@@ -1,0 +1,128 @@
+{
+ "stopped": null,
+ "rows": [
+  {
+   "id": "F01",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 36,
+   "change": "keep only the own-layer taps",
+   "result": "killed",
+   "killed_by": [
+    "LightVolumeRenderTests.AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame",
+    "LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(distance: 4.75)",
+    "LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(distance: 4.25)"
+   ],
+   "seconds": 33.4528697909991,
+   "original": "if (offset[faceAxis] == 0)",
+   "replacement": "if (offset[faceAxis] != 0)",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "F02",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 36,
+   "change": "keep every tap: the sweep blend",
+   "result": "killed",
+   "killed_by": [
+    "VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays",
+    "VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace",
+    "VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceGetsOnlyAFifthOfTodaysLeak"
+   ],
+   "seconds": 33.27932112500093,
+   "original": "if (offset[faceAxis] == 0)",
+   "replacement": "if (false)",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "F03",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 41,
+   "change": "no renormalization of the kept weights",
+   "result": "killed",
+   "killed_by": [
+    "VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays"
+   ],
+   "seconds": 33.31170979199851,
+   "original": "return light / total;",
+   "replacement": "return light;",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "F04",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 16,
+   "change": "no coarse light past the grid edge",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 33.188006499998664,
+   "original": "return parentOutgoing(q, level, direction);",
+   "replacement": "return vec4(0, 0, 0, 1);",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "F05",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 79,
+   "change": "final pass keeps the blend at surface",
+   "result": "killed",
+   "killed_by": [
+    "VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays",
+    "VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace",
+    "VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceGetsOnlyAFifthOfTodaysLeak"
+   ],
+   "seconds": 33.13349075000042,
+   "original": "surface ? incidentAcrossFace",
+   "replacement": "pass.finalPass == 0u ? incidentAcrossFace",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "F06",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 79,
+   "change": "the wrong face axis",
+   "result": "killed",
+   "killed_by": [
+    "VolumeSurfaceReadTests.AWallLitByASmallEmitterLightsAReceiverThatSeesOnlyTheWallAsTheArithmeticSays",
+    "VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays",
+    "VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace"
+   ],
+   "seconds": 33.04536770900086,
+   "original": "incidentAcrossFace(level, c, d, side / 2)",
+   "replacement": "incidentAcrossFace(level, c, d, (side / 2 + 1) % 3)",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "F07",
+   "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+   "line": 55,
+   "change": "bounce pass also for empty faces",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 33.224830958000894,
+   "original": "if (pass.finalPass == 0u && !surface)",
+   "replacement": "if (pass.finalPass == 0u && false)",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  }
+ ]
+}

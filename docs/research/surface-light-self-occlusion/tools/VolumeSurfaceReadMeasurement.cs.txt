@@ -205,6 +205,7 @@ public sealed class VolumeSurfaceReadTests
     [InlineData(0.5f, 1f, 7f, 4.32f, 3.68f, 120f)]
     [InlineData(1f, 1f, 7f, 4.32f, 3.68f, 120f)]
     [InlineData(0.25f, 16f, 8f, 4.32f, 0.32f, 60f)]
+    [InlineData(0.25f, 16f, 8f, 1.32f, 0.68f, 60f)]
     [InlineData(0.5f, 16f, 8f, 4.32f, 0.32f, 60f)]
     [InlineData(1f, 16f, 8f, 4.32f, 0.32f, 60f)]
     public void Wider(float cell, float emitterSide, float receiverHalf, float frontCells, float emitterCells, float fovDegrees)
@@ -257,6 +258,82 @@ public sealed class VolumeSurfaceReadTests
                 $"wider cell {cell} emitter {emitterSide} receiver ±{receiverHalf} h {frontCells + emitterCells} fov {fovDegrees}: mean {measured / n:F5} exact {exact / n:F5} ratio {measured / exact:F4}; central ±1 cell {cm / nc:F5} exact {ce / nc:F5} ratio {cm / ce:F4}"
             );
             Log($"  profile x/cell:measured/exact{profile}");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void SecondBounce()
+    {
+        const float c = 0.25f;
+        VulkanRenderer renderer = CreateVolumeRenderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
+            );
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ);
+            scene.Camera.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            scene.Lights.Clear();
+            scene.Ambient = default;
+            float wallZ = -3.68f * c, receiverZ = 3.32f * c, h = receiverZ - wallZ;
+            const float wallHalf = 6 * c, emitterX = 3 * c, emitterSide = c, receiverHalf = c;
+            scene.Instances.Add(Panel(mesh: box, material: white, position: new(0, 0, wallZ - 0.08f * c), scale: new(2 * wallHalf, 2 * wallHalf, 0.16f * c), entity: 1));
+            scene.Instances.Add(Panel(mesh: box, material: white, position: new(0, 0, receiverZ + 0.08f * c), scale: new(2 * receiverHalf, 2 * receiverHalf, 0.16f * c), entity: 2));
+            scene.Instances.Add(
+                Panel(mesh: plane, material: glow, position: new(emitterX, 0, receiverZ), scale: new(emitterSide), entity: 3, rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2))
+            );
+            renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+
+            // The wall's irradiance on a 96 x 96 grid, from the emitter by 8 x 8 midpoints.
+            const int nw = 96, ne = 8;
+            double dw = 2.0 * wallHalf / nw, de = emitterSide / ne;
+            var wall = new double[nw * nw];
+            for (int i = 0; i < nw; i++)
+            for (int j = 0; j < nw; j++)
+            {
+                double qx = -wallHalf + (i + 0.5) * dw, qy = -wallHalf + (j + 0.5) * dw, e = 0;
+                for (int a = 0; a < ne; a++)
+                for (int b = 0; b < ne; b++)
+                {
+                    double sx = emitterX - emitterSide / 2 + (a + 0.5) * de, sy = -emitterSide / 2 + (b + 0.5) * de;
+                    double r2 = (qx - sx) * (qx - sx) + (qy - sy) * (qy - sy) + h * h;
+                    e += h * h / (r2 * r2);
+                }
+                wall[i * nw + j] = 8 * e * de * de;
+            }
+            double measured = 0, exact = 0;
+            int n = 0;
+            float tan = MathF.Tan(Gpu.Fov / 2);
+            for (int py = 0; py < Size; py++)
+            for (int px = 0; px < Size; px++)
+            {
+                float ndcX = (px + 0.5f) / Size * 2 - 1, ndcY = 1 - (py + 0.5f) / Size * 2;
+                double x = -ndcX * tan * receiverZ, y = ndcY * tan * receiverZ;
+                if (Math.Abs(x) > 0.9 * receiverHalf || Math.Abs(y) > 0.9 * receiverHalf)
+                    continue;
+                double e = 0;
+                for (int i = 0; i < nw; i++)
+                for (int j = 0; j < nw; j++)
+                {
+                    double qx = -wallHalf + (i + 0.5) * dw, qy = -wallHalf + (j + 0.5) * dw;
+                    double r2 = (qx - x) * (qx - x) + (qy - y) * (qy - y) + h * h;
+                    e += wall[i * nw + j] / Math.PI * h * h / (r2 * r2);
+                }
+                exact += e * dw * dw;
+                measured += Math.PI * hdr[4 * (py * Size + px)];
+                n++;
+            }
+            double wallCenter = wall[(nw / 2) * nw + nw / 2 + (int)(emitterX / dw)];
+            Log($"second bounce: receiver mean E measured {measured / n:F6} exact {exact / n:F6} ratio {measured / exact:F4} ({n} pixels); wall under the emitter E {wallCenter:F4}");
         }
         finally
         {

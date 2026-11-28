@@ -9,16 +9,36 @@ layout(push_constant) uniform Filter
     uint finalPass;
 }
 pass;
-// The sweep interpolates four upwind cells, some in the same layer as the receiver.
-// At a surface those grazing taps can bring radiance from the far side of its own
-// wall. The strictly upwind corner of the same stencil lies across each crossed
-// face. Use that corner for the last step of a bounce onto occupied geometry.
-vec4 incidentAtSurface(int level, int local, int direction, vec3 step)
+// The outgoing light along `direction` of the cell at `q` of `level`, or of the coarser grid where `q` lies outside.
+vec4 outgoingAt(int level, ivec3 q, int direction)
 {
-    ivec3 q = coordinates(level, local) - ivec3(sign(step));
     if (!withinGrid(level, q))
         return parentOutgoing(q, level, direction);
     return outgoingOf(volume.field[fieldIndex(level, direction, cellIndex(level, q))]);
+}
+// The light that arrives along `direction` at the face of cell `c` that lies on the axis `faceAxis`, where that face
+// holds surface. The sweep's incoming light blends four upwind taps (sweepTap), and some of them lie in the cell's own
+// layer along `faceAxis`. Where a wall is thinner than a cell, those cells hold the wall's other face, whose light must
+// not reach this one. So this read keeps only the taps that lie across the face, with the sweep's weights scaled to add
+// up to 1. The kept taps keep the sweep's slope, so in open air a beam lands where the sweep puts it. For a direction
+// whose major axis is `faceAxis`, every tap lies across the face, and the read equals the sweep's incoming light. A
+// direction that reaches the face has a nonzero component along `faceAxis`, so at least one tap with a weight of 1/3 or
+// more lies across it.
+vec4 incidentAcrossFace(int level, ivec3 c, int direction, int faceAxis)
+{
+    ivec3 step = directionStep(direction);
+    vec4 light = vec4(0);
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec3 offset;
+        float fraction = sweepTap(step, i, offset);
+        if (offset[faceAxis] == 0)
+            continue;
+        light += fraction * outgoingAt(level, c + offset, direction);
+        total += fraction;
+    }
+    return light / total;
 }
 
 void main()
@@ -28,10 +48,15 @@ void main()
     if (cell >= CellCount)
         return;
     int k = cell * 6 + side;
-    if (pass.finalPass == 0u && volume.surfaces[k].areaNormal.w == 0)
+    // The bounce pass gives light only to the cell faces that hold surface. The final pass gives every cell face the
+    // value that a surface on screen reads (volume_receive.glsl): a cell face with surface takes the light that crosses
+    // it, and one without takes the sweep's incoming light.
+    bool surface = volume.surfaces[k].areaNormal.w != 0;
+    if (pass.finalPass == 0u && !surface)
         return;
     int level = levelOfCell(cell);
     int local = cell - firstCellOf(level);
+    ivec3 c = coordinates(level, local);
     vec3 n = axisNormal(side);
     if (pass.finalPass == 0u)
     {
@@ -50,8 +75,8 @@ void main()
         // All octants use the same four angular samples.
         float weight = cosine;
         float glossy = weight * cosine * cosine * cosine;
-        int index = fieldIndex(level, d, local);
-        vec4 light = pass.finalPass == 0u ? incidentAtSurface(level, local, d, step) : incomingOf(volume.field[index]);
+        vec4 light =
+            surface ? incidentAcrossFace(level, c, d, side / 2) : incomingOf(volume.field[fieldIndex(level, d, local)]);
         diffuse += weight * light;
         specular += glossy * light;
         total += vec2(weight, glossy);

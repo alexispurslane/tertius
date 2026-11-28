@@ -47,8 +47,59 @@ The upwind and across-face reads remove the light from the unlit face's middle. 
 - With a large emitter the field is smooth, so that shift does not matter. There the old read loses light, because 6/9 of its taps for the grazing directions pass through the receiver's own slab, which blocks part of them.
 - The across-face read keeps the sweep's lateral position and drops only the taps in the cell's own layer. So it is as close as the better of the two other reads in every scene above.
 
+## The decision and the second bounce
+
+The project orchestrator chose the across-face read in both filter passes, as one function (scope (a)). The bounce pass's diagonal corner goes away with it. The condition: measure the second bounce's change first, and ship only the final pass if the second bounce's change is visible in the deck.
+
+The second-bounce scene (0.25 m grid): the one-sided emitter of 1c (radiance 8 in red) lies in the receiver's plane, 3c to the side of a white receiver of 2c, and both face a white wall 7c away. The receiver cannot see the emitter, so its light is the wall's reflection: the volume's second bounce. The arithmetic: the wall's radiance is E_wall / π, with E_wall from the emitter on 96 × 96 patches (64 × 64 in the test), and the receiver's E is the integral over the wall. `evidence/mode*.log` hold the runs, with the probe of [tools/probe-modes.patch](tools/probe-modes.patch).
+
+| Bounce pass / final pass | Receiver's mean E / arithmetic |
+|---|---|
+| today: diagonal corner / blend | 0.763 |
+| across-face / blend | 0.943 |
+| across-face / across-face | 0.943 |
+| diagonal corner at surface in both (the #42 switch) | 0.716 |
+| large emitter at h = 2c, across-face in both | 0.913 (today 0.886) |
+
+The deck (`tools/deck-still.json`, 1280 × 720, render size 848 × 477, the automatic exposure, a frozen world), in scene-linear luminance (`tools/deck-compare.py`):
+
+| Change | Frame mean | Largest tile (8 × 4) | Bottom tile row, the near floor | Per pixel, 1st / 50th / 99th percentile | Exposure |
+|---|---|---|---|---|---|
+| the bounce pass alone | +0.000000% | below 0.00001 | 0.00% | 0.00 / 0.00 / 0.00% | −3.1500 stops, as today |
+| both passes | +0.178% | +4.29% (column 5, row 3) | +1.34, +2.12, +3.17, +3.80, +3.64, +4.29, +3.19, +1.96% | 0.00 / 0.00 / +4.76% | −3.1655 stops |
+
+The second bounce's change is invisible in the deck. The deck's sources are neutral, so `restrainNeutral` keeps 2% of their bounce, and the second bounce of that is tiny. The whole change comes from the final pass, on the near floor inside the 0.25 m grid, and no pixel gets darker. [evidence/deck-difference-x16.png](evidence/deck-difference-x16.png) is the absolute difference of the display pictures times 16 (the exposure differs by 0.0155 stops there). [evidence/deck-bounce-only-difference-x16.png](evidence/deck-bounce-only-difference-x16.png) is the same for the bounce pass alone, and it is black.
+
+## Hardening of the fix
+
+The fix: `sweepTap` and `majorAxis` in `volume.glsl` hold the sweep's stencil once, `volume_sweep.comp` uses them, and `incidentAcrossFace` in `volume_filter.comp` reads it in both filter passes. GLSL has no coverage tool here. Every changed line runs in every frame of every volume test, and the mutants below check that the tests notice a change of each one. [mutants.json](mutants.json) is the list (tools/mutate.py, the classes VolumeSurfaceReadTests and LightVolumeRenderTests), and `evidence/mutation-results-*.json` hold the results.
+
+| Id | Line | Change | Result |
+|---|---|---|---|
+| F01 | volume_filter.comp 36 | keep only the own-layer taps | killed |
+| F02 | volume_filter.comp 36 | keep every tap: the sweep's blend | killed |
+| F03 | volume_filter.comp 41 | no scaling of the kept weights | killed |
+| F04 | volume_filter.comp 16 | no coarse-grid light past the grid's edge | survived: judgment call |
+| F05 | volume_filter.comp 79 | the final pass keeps the blend at surface | killed |
+| F06 | volume_filter.comp 79 | the wrong face axis | killed |
+| F07 | volume_filter.comp 55 | the bounce pass also for cell faces without surface | survived: equivalent |
+| G01 | volume.glsl 44 | a tie of components goes to the later axis | survived: equivalent |
+| G02 | volume.glsl 57 | swapped bilinear weights | killed |
+| G03 | volume.glsl 59 | the tap downwind along the major axis | killed |
+| G04 | volume.glsl 60 | the tap downwind along the first minor axis | killed |
+| G05 | volume.glsl 55 | the slope 1/2 for every direction | killed |
+| S01 | volume_sweep.comp 50 | the sweep reads downwind | killed |
+| S02 | volume_sweep.comp 48 | the sweep keeps its taps of weight 0 | survived: equivalent |
+
+10 of 14 killed, 3 equivalent, 1 judgment call.
+- F07 is equivalent: `volume_source.comp` skips a bucket without area before it reads `volume.bounce[k]`, so the bounce value of a cell face without surface is never read.
+- G01 is equivalent: only the diagonal directions such as (1, 1, 1) have tied components. Their slopes are 1 on both minor axes, so their one tap of nonzero weight is the corner one cell back on every axis, whichever axis is the major one. The sweep then visits the cells in slices along another axis, and each cell still finds that corner in the slice before it.
+- S02 is equivalent: a tap of weight 0 adds 0 times a finite value. The sweep clamps the outgoing light to 65,504, and `parentOutgoing` reads stored values.
+- F04 is a judgment call. The branch serves a cell face with surface on a grid's outer layer when light enters the grid from beyond that face. A receiver reads such a cell only inside the level's fade, where the coarser grid gives the rest of the light, and the sweep's own `upstream` keeps the same `parentOutgoing` (G05 and S01 reach it). The probe scene for a test, a wall that runs past the fine grid's side lit from beyond it ([evidence/edge-profile.log](evidence/edge-profile.log)), has light that rises 20% from pixel to pixel through the fade. So a dip of 10 to 15% there has no clean bound. The diagonal-corner read before the fix had the same untested branch.
+
 ## Files
 
 - [tools/VolumeSurfaceReadMeasurement.cs.txt](tools/VolumeSurfaceReadMeasurement.cs.txt): the measurement test (`KnownAnswer`, `Wider`, `ThinWall`). Copy it into `tests/Tertius.Rendering.Tests/` as a `.cs` file and run it with `--filter-class "*.VolumeSurfaceReadTests"` and `ISSUE49_LOG=<file>`. It prints the numbers and asserts nothing.
-- [tools/probe-across-face.patch](tools/probe-across-face.patch): the across-face read in the final pass, against main.
+- [tools/probe-across-face.patch](tools/probe-across-face.patch): the across-face read in the final pass, against main. [tools/probe-modes.patch](tools/probe-modes.patch): the four reads behind `#define READ_PROBE` (0 today, 1 across-face in the bounce pass only, 2 across-face in both, 3 the diagonal corner at surface in both).
+- [tools/deck.sh](tools/deck.sh) renders the deck with its scene-linear frame, and [tools/deck-compare.py](tools/deck-compare.py) compares two of them.
 - `evidence/old*.log` main, `evidence/new*.log` the upwind read, `evidence/face.log` the across-face read. `old.log` and `new.log` are the first runs: in `old.log` the chip lines still count the chip's own pixels. The chip lines in all logs show no step, because the chip (0.05c) missed every raster sample of the volume, so they measure nothing.
