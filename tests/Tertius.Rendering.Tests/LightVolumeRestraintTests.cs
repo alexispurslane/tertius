@@ -8,7 +8,7 @@ namespace Tertius.Rendering.Tests;
 /// The rule judges one surface and one light. Gray paint under gray light keeps 2% of its bounce. A color's colored part
 /// keeps the weight of its saturation s, mix(0.02, 1, ramp(s)) with ramp(s) = min(1, (s / 0.78)³), and its gray level
 /// keeps 2%. The paint's colored part takes the whole light, and gray paint keeps of each lamp's light the weight of that
-/// lamp's saturation. Glow enters in full.
+/// lamp's saturation. In the second sweep, the incoming bounce light is judged as one light. Glow enters in full.
 ///
 /// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. A reflector panel
 /// 1.1 m ahead and below the view's center faces the receiver. A star up and ahead lights only the reflector's face toward
@@ -291,5 +291,59 @@ public sealed class LightVolumeRestraintTests
 
         free.Should().BeGreaterThan(1e-3f, "a glow that no light carries lights the receiver");
         held.Should().BeLessThan(0.01f * free, "the lamp's entity sends its power through the lamp alone");
+    }
+
+    /// <summary>
+    /// A glow panel lying flat below the reflector and ahead of it, toward the receiver, with black paint. With no star, the
+    /// reflector takes only the glow's light, in the first sweep, and sends it on in the second sweep.
+    /// </summary>
+    private static Panel GlowBelow(Vector3 radiance) =>
+        new(new(1.25f, -1.6f, -1.52f), new(1.5f, 0.02f, 0.75f), Vector4.UnitW) { Emission = radiance };
+
+    /// <summary>
+    /// The receiver's light from the second bounce of a reflector of <paramref name="paint"/> under a glow of
+    /// <paramref name="radiance"/>: the light with that reflector minus the light with a black reflector in its place,
+    /// which blocks the same light and sends none.
+    /// </summary>
+    private static Vector3 SecondBounce(Vector4 paint, Vector3 radiance) =>
+        ReceiverLight(panels: [GlowBelow(radiance), Reflector(paint)], stars: [])
+        - ReceiverLight(panels: [GlowBelow(radiance), Reflector(Vector4.UnitW)], stars: []);
+
+    [Fact]
+    public void GrayPaintLitOnlyByAWhiteGlowKeepsTwoPercentOfItsSecondBounce()
+    {
+        // A red reflector keeps the white glow's red in full: one unit. Gray paint of reflectance 0.8 keeps 2% of the
+        // white light that falls on it, 0.016 units in every channel.
+        Vector3 white = new(32);
+        float unit = SecondBounce(Red, white).X;
+
+        Vector3 gray = SecondBounce(GrayPaint(0.8f), white);
+
+        unit.Should().BeGreaterThan(1e-4f, "a red reflector sends the glow's red on in the second bounce");
+        ShouldBeNear(
+            light: gray / unit,
+            expected: new Vector3(0.02f * 0.8f),
+            tolerance: 0.008f,
+            because: "the second bounce judges its incoming light as one light, and white light on gray paint keeps 2%"
+        );
+    }
+
+    [Fact]
+    public void GrayPaintLitOnlyByAnOrangeGlowKeepsItsSecondBounceInFull()
+    {
+        // A red reflector keeps the orange glow's red in full: one unit. Orange light is saturated, so gray paint of
+        // reflectance 0.8 keeps it in full: 0.8 times orange (1, 0.4, 0).
+        Vector3 orange = 32 * Orange;
+        float unit = SecondBounce(Red, orange).X;
+
+        Vector3 gray = SecondBounce(GrayPaint(0.8f), orange);
+
+        unit.Should().BeGreaterThan(1e-4f, "a red reflector sends the glow's red on in the second bounce");
+        ShouldBeNear(
+            light: gray / unit,
+            expected: 0.8f * Orange,
+            tolerance: 0.12f,
+            because: "the second bounce keeps saturated light on gray paint in full"
+        );
     }
 }
