@@ -17,7 +17,8 @@ The code is the stack's head (#22 with the #42 prototype). Sizes are exact. Coun
 
 - 2026-11-28: the across-face read (A1) is the fix of #49, in both rounds of the filter. Its lead builds it.
 - 2026-11-28: the user chose A2 for #48, "the surface's own normal". It starts as a prototype with two takes.
-- #47 is not chosen.
+- 2026-11-28: the user chose two sides for #47: "okay, two sides, let's implement it". Opaque walls (candidate C) stay the fallback.
+- 2026-11-28: the design of #47 keeps the user's choice and changes the store of candidate D. It is on the wiki page `light-volume-walls`. The note at the end of candidate D says why.
 
 ## 1. The model
 
@@ -224,6 +225,8 @@ In a cell with a wall across a direction, the entering light is in front of the 
 - **Unknown:** energy near the end of a wall, slanted walls, and whether the side test is stable when the camera moves the grid by one cell. It needs a prototype with the closed-box test of #47 and the thin-wall test of #49.
 - **Source:** this code. I know no paper that does it this way. Its relatives are the directional blockers of B and C.
 - **Keeps the fix of #49:** yes, as one of its two branches.
+
+**After the choice: where D's second side is stored.** The design work found, by arithmetic, cells that two lights cannot hold. A cell where two walls meet (every edge of a closed box) has one wall for its two lights, and the second wall covers only a part of the cell's cross-section, so about half of the light on one side of it passes. A cell where a floor meets a hull holds three spaces. A slanted wall crosses the taps of its own layer. So the design keeps one light per cell, the light at a fixed reference point of the cell, and a surface between the reference points of two cells stops the sweep's tap between them and shows its own lit face. A wall then has its two sides in two cells. That needs the mean position of each cell face's surfaces (the same 1.35 MB) and no growth of the sweep's working memory. Its limits are on the wiki page.
 
 ### E. Other bases for the receiver (for #48)
 
