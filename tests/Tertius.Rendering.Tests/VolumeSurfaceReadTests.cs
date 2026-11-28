@@ -174,7 +174,9 @@ public sealed class VolumeSurfaceReadTests
 
         // Main showed 0.0164 here, 2.15% of the lit face: the sweep's blend took 6/9 of each grazing direction from the
         // wall's own cells, which hold the lit face's light. Nothing on the near side can light the face.
-        middle.Should().BeLessThan(0.0005f * LitFaceRed, "a cell face with surface takes no light from its own layer");
+        middle
+            .Should()
+            .BeLessThan(0.0005f * LitFaceRed, "a cell face with surface takes no light from its own layer");
     }
 
     [Fact]
@@ -188,7 +190,8 @@ public sealed class VolumeSurfaceReadTests
         // Main showed 0.0109 here, 1.43% of the lit face, and the across-face read leaves 0.0021, 0.27%. In these 0.08 m
         // the surface's trilinear read blends in the open cells beside the wall, which hold no surface and so keep the
         // sweep's blend of their own layer: this is the step that a neighbor cell without surface leaves on a receiver.
-        band.Should().BeLessThan(0.004f * LitFaceRed, "only the open cells beside the wall bring the lit face's light");
+        band.Should()
+            .BeLessThan(0.004f * LitFaceRed, "only the open cells beside the wall bring the lit face's light");
     }
 
     [Theory]
@@ -233,7 +236,9 @@ public sealed class VolumeSurfaceReadTests
 
             // The sweep's 32 directions give a small source as beams, so the mean over the view (±2.5 cells) is 9.5%
             // above the arithmetic. The diagonal upwind corner put each beam's last hop 2/3 cell farther out: −10.4%.
-            ratio.Should().BeInRange(0.95, 1.15, "the light that crosses the receiver's face keeps the sweep's own slope");
+            ratio
+                .Should()
+                .BeInRange(0.95, 1.15, "the light that crosses the receiver's face keeps the sweep's own slope");
         }
         finally
         {
@@ -340,7 +345,7 @@ public sealed class VolumeSurfaceReadTests
             // receiver's irradiance from the wall. The camera looks along +z, so its right is the world's −x.
             const int patches = 64;
             const double patch = 2.0 * wallHalf / patches;
-            var wall = new double[patches * patches];
+            double[] wall = new double[patches * patches];
             for (int i = 0; i < patches; i++)
             for (int j = 0; j < patches; j++)
             {
