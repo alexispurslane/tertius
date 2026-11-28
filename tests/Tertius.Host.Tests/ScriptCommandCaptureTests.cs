@@ -719,6 +719,40 @@ public sealed class ScriptCommandCaptureTests : IDisposable
     }
 
     [Theory]
+    [InlineData(new string[0], false)]
+    [InlineData(new[] { "--step-timestamps", "off" }, false)]
+    [InlineData(new[] { "--step-timestamps", "on" }, true)]
+    public void TheStepTimestampsOptionTurnsTheHeadlessRenderersStepStampsOnAndOffKeepsThemOff(
+        string[] stepTimestamps,
+        bool stamped
+    )
+    {
+        string script = ScriptFile(
+            """{ "scene": "lit-box", "window": { "width": 160, "height": 90 }, "steps": [ { "do": "capture", "name": "front" } ] }"""
+        );
+        var settings = new List<bool>();
+
+        int code = ScriptCommand.Run(
+            args: ["--script", script, "--headless", "--out", Out, .. stepTimestamps],
+            scenes: [LitBoxScene],
+            output: output,
+            error: error,
+            createRenderer: options =>
+            {
+                settings.Add(options.StepTimestamps);
+                return VulkanRenderer.CreateHeadless(options);
+            }
+        );
+
+        code.Should().Be(ScriptCommand.Ok, error.ToString());
+        settings
+            .Should()
+            .ContainSingle()
+            .Which.Should()
+            .Be(stamped, "a measured run keeps one stamp per pass unless asked for the steps");
+    }
+
+    [Theory]
     [InlineData(new string[0], false, 2)]
     [InlineData(new[] { "--in-flight", "1" }, false, 1)]
     [InlineData(new[] { "--in-flight", "2" }, true, 2)]
