@@ -250,7 +250,9 @@ public sealed class GpuTimingTests
     {
         string[] groups =
         [
-            .. TimingsOfTheThirdFrame(passTimestamps: false, lightVolume: true).Passes.ToArray().Select(pass => pass.Pass),
+            .. TimingsOfTheThirdFrame(passTimestamps: false, lightVolume: true)
+                .Passes.ToArray()
+                .Select(pass => pass.Pass),
         ];
 
         GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: false, lightVolume: true, stepTimestamps: true);
