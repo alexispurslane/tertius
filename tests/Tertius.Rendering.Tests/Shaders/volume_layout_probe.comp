@@ -19,7 +19,7 @@ bool cellKeepsItsStorageAndGroup(int level, int local)
         if (index / cellsOf(level) != direction || index % cellsOf(level) != local)
             return false;
     }
-    int groups = 0;
+    int groups = 0, covering = -1;
     for (int tile = 0; tile < tilesOf(level); ++tile)
     {
         ivec3 low = tileOrigin(level, tile);
@@ -29,8 +29,10 @@ bool cellKeepsItsStorageAndGroup(int level, int local)
         if (any(notEqual((low - side / 2) % 4, ivec3(0))))
             return false;
         ++groups;
+        covering = tile;
     }
-    return groups == 1;
+    // The outgoing pass finds a cell's group light by tileIndex, so it must name the one group that covers the cell.
+    return groups == 1 && tileIndex(level, c) == firstTileOf(level) + covering;
 }
 
 bool openSkyReachesCell(int level, int local)

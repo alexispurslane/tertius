@@ -14,9 +14,10 @@ struct SurfaceBucket
     // area times the paints' weighted colored parts, w area times their gray levels.
     uvec4 color;
     // rgb holds one of two things, by pass. After the capture (volume_surface.frag): area times emission, as integers
-    // at EmissionScale. After the shading (volume_shade.frag): area times total outgoing radiance, as float bits, in
-    // every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a bucket
-    // with nonzero emission words has area, and the restriction and the source pass read only float bits. w is unused.
+    // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
+    // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
+    // bucket with nonzero emission words has area, and the restriction and the source pass read only float bits. w is
+    // unused.
     uvec4 source;
 };
 #ifndef VOLUME_SET
@@ -30,6 +31,9 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 grids[Levels]; // lowest corner relative to the camera (m), cell width (m)
     uvec4 stats;        // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];
+    // Per lighting group and side, entry g = tileIndex x 6 + side (volume_shade.frag): [2 g] the direct light on a unit
+    // white diffuse surface, [2 g + 1] what gray paint keeps of it, judged lamp by lamp.
+    vec4 groupLight[TileCount * 12];
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
     vec4 bounce[CellCount * 6];
     vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals

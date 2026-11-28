@@ -15,17 +15,23 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int Directions = 32;
     private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
     private const int OuterTilesPerAxis = 6;
+    private const int TileCount = (Levels - 1) * 64 + OuterTilesPerAxis * OuterTilesPerAxis * OuterTilesPerAxis;
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
-    /// <summary>The size of the volume's buffer in bytes: 15,258,176 (14.55 MiB).</summary>
-    internal const uint BufferBytes = HeaderBytes + SurfaceBytes + 16 * CellCount * (Directions + 6 + 12);
+    /// <summary>
+    /// The size of the volume's buffer in bytes: 15,324,224 (14.61 MiB). Each lighting group and side keeps two vectors
+    /// of its direct light, and each cell its surfaces and transport.
+    /// </summary>
+    internal const uint BufferBytes =
+        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 * 2 + CellCount * (Directions + 6 + 12));
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline geometry;
     private readonly Pipeline shading;
+    private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
     private readonly Pipeline source;
     private readonly Pipeline sweep;
@@ -69,6 +75,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
             geometry = Graphics("volume_surface", VertexInput.PositionAndTexCoord);
             shading = Graphics("volume_shade", VertexInput.None);
+            outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             source = Compute("volume_source");
             sweep = Compute("volume_sweep");
@@ -151,6 +158,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Rasterize(context, grids);
         // Before restriction, each lighting group sees only geometry captured at its own resolution.
         ShadeGroups(context);
+        Dispatch(context: context, pipeline: outgoing, index: 0, x: WorkGroups(CellCount), y: 6);
         for (uint parent = 1; parent < Levels; parent++)
         {
             int side = SideOf((int)parent);
@@ -300,6 +308,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, sweep, null);
         device.Vk.DestroyPipeline(device.Device, source, null);
         device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
+        device.Vk.DestroyPipeline(device.Device, outgoing, null);
         device.Vk.DestroyPipeline(device.Device, shading, null);
         device.Vk.DestroyPipeline(device.Device, geometry, null);
         Buffer.Dispose();

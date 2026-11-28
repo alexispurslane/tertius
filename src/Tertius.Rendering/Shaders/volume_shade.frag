@@ -66,18 +66,8 @@ void main()
     int level = int(gl_FragCoord.y);
     if (gl_HelperInvocation || level >= Levels || tile >= tilesOf(level))
         return;
-    ivec3 origin = tileOrigin(level, tile);
-    GroupLight light = whiteLightAt(level, side, origin);
-    for (int i = 0; i < 64; ++i)
-    {
-        ivec3 c = origin + ivec3(i % 4, (i / 4) % 4, i / 16);
-        if (!withinGrid(level, c))
-            continue;
-        int k = bucketIndex(level, c, side);
-        if (volume.surfaces[k].areaNormal.w <= 0)
-            continue;
-        vec3 emission = vec3(volume.surfaces[k].source.rgb) * EmissionScale;
-        vec3 reflected = reflectedLight(volume.surfaces[k].color, light.total, light.grayKept);
-        volume.surfaces[k].source.rgb = floatBitsToUint(emission + reflected);
-    }
+    int group = (firstTileOf(level) + tile) * 6 + side;
+    GroupLight light = whiteLightAt(level, side, tileOrigin(level, tile));
+    volume.groupLight[2 * group] = vec4(light.total, 0);
+    volume.groupLight[2 * group + 1] = vec4(light.grayKept, 0);
 }
