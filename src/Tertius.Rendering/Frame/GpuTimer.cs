@@ -19,8 +19,11 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class GpuTimer : IDisposable
 {
-    /// <summary>The most passes that one frame can time: a pool holds a stamp before them and one after each.</summary>
-    public const int MaxPasses = 40;
+    /// <summary>
+    /// The most timings that one frame can hold, of passes and of steps: a pool holds a stamp before them and one after
+    /// each.
+    /// </summary>
+    public const int MaxPasses = 64;
 
     private const uint Queries = MaxPasses + 1;
 
@@ -29,13 +32,21 @@ internal sealed unsafe class GpuTimer : IDisposable
     private readonly ulong[] results = new ulong[2 * Queries];
     private readonly PassTiming[] timings = new PassTiming[MaxPasses];
 
+    /// <summary>The name and stage of the pass that <see cref="FrameGraph.Record"/> records now, for its step timings.</summary>
+    private (string Name, FrameGraph.Stage Stage) recording = ("", default);
+
     /// <param name="eachPass">
     /// Whether the graph stamps after every pass, or only where a cost group of the render scale ends.
     /// </param>
-    public GpuTimer(VulkanDevice device, int framesInFlight, bool eachPass)
+    /// <param name="eachStep">
+    /// Whether a pass that marks its steps also stamps after each of them. It takes effect only with
+    /// <paramref name="eachPass"/>.
+    /// </param>
+    public GpuTimer(VulkanDevice device, int framesInFlight, bool eachPass, bool eachStep = false)
     {
         this.device = device;
         EachPass = eachPass;
+        EachStep = eachPass && eachStep;
         int count = device.Timestamps.Supported ? framesInFlight : 0;
         var made = new List<SlotQueries>(count);
         var info = new QueryPoolCreateInfo
@@ -77,6 +88,12 @@ internal sealed unsafe class GpuTimer : IDisposable
     /// last pass of each cost group of the render scale, so that each timing holds a group.
     /// </summary>
     public bool EachPass { get; }
+
+    /// <summary>
+    /// Whether <see cref="AfterStep"/> stamps after each step that a pass marks (RendererOptions.StepTimestamps). Only
+    /// with <see cref="EachPass"/>, because a stamp inside a cost group would split the group.
+    /// </summary>
+    public bool EachStep { get; }
 
     /// <summary>
     /// The timings of the last frame whose GPU work finished, or null before one has. The passes are this timer's storage,
@@ -142,13 +159,33 @@ internal sealed unsafe class GpuTimer : IDisposable
         Stamp(commandBuffer: commandBuffer, slot: slot, query: 0);
     }
 
+    /// <summary>Names the pass that <see cref="FrameGraph.Record"/> records next, so that its steps carry its name and stage.</summary>
+    public void Recording(string pass, FrameGraph.Stage stage) => recording = (pass, stage);
+
+    /// <summary>
+    /// With <see cref="EachStep"/>, writes the stamp after <paramref name="step"/> of the pass being recorded: a timing
+    /// named "pass: step", with the pass's stage.
+    /// </summary>
+    public void AfterStep(CommandBuffer commandBuffer, int slot, string step)
+    {
+        if (EachStep)
+            After(
+                commandBuffer: commandBuffer,
+                slot: slot,
+                pass: new($"{recording.Name}: {step}", 0) { Stage = recording.Stage }
+            );
+    }
+
     /// <summary>Writes the stamp after <paramref name="pass"/>, once all work recorded before it has finished.</summary>
+    /// <exception cref="InvalidOperationException">The frame already holds <see cref="MaxPasses"/> timings.</exception>
     public void After(CommandBuffer commandBuffer, int slot, PassTiming pass)
     {
         if (!Supported)
             return;
         SlotQueries queries = slots[slot];
         int count = queries.Passes;
+        if (count == MaxPasses)
+            throw new InvalidOperationException($"A frame holds at most {MaxPasses} timings of passes and steps.");
         queries.Descriptions[count] = pass;
         queries.Passes = count + 1;
         Stamp(commandBuffer: commandBuffer, slot: slot, query: (uint)(count + 1));

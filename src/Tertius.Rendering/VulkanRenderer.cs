@@ -187,7 +187,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 shaders,
                 options
             );
-            timer = Own(new GpuTimer(device, options.FramesInFlight, eachPass: options.PassTimestamps));
+            timer = Own(
+                new GpuTimer(
+                    device: device,
+                    framesInFlight: options.FramesInFlight,
+                    eachPass: options.PassTimestamps,
+                    eachStep: options.StepTimestamps
+                )
+            );
             context = CreateContext();
         }
         catch

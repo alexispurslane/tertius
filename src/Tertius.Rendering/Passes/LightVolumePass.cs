@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Silk.NET.Vulkan;
 
@@ -124,6 +125,33 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
+    /// <summary>
+    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the source, the sweep
+    /// of each level from the outer grid in, and the filter. Made once, so that a frame without step timings allocates
+    /// nothing.
+    /// </summary>
+    private static readonly string[][] BounceSteps =
+    [
+        .. Enumerable
+            .Range(1, 2)
+            .Select(bounce =>
+                (string[])
+                    [
+                        $"bounce {bounce} source",
+                        .. Enumerable
+                            .Range(0, Levels)
+                            .Reverse()
+                            .Select(level =>
+                                string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"bounce {bounce} sweep of the {0.25 * (1 << level)} m grid"
+                                )
+                            ),
+                        $"bounce {bounce} filter",
+                    ]
+            ),
+    ];
+
     public override void Record(FrameContext context)
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
@@ -156,9 +184,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         Rasterize(context, grids);
+        context.TimeStep("capture");
         // Before restriction, each lighting group sees only geometry captured at its own resolution.
         ShadeGroups(context);
+        context.TimeStep("shading");
         Dispatch(context: context, pipeline: outgoing, index: 0, x: WorkGroups(CellCount), y: 6);
+        context.TimeStep("outgoing light");
         for (uint parent = 1; parent < Levels; parent++)
         {
             int side = SideOf((int)parent);
@@ -170,13 +201,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 y: 6
             );
         }
+        context.TimeStep("transfer to the coarser grids");
 
         for (uint bounce = 0; bounce <= 1; bounce++)
         {
+            string[] steps = BounceSteps[bounce];
             Dispatch(context: context, pipeline: source, index: bounce, x: WorkGroups(CellCount), y: Directions);
+            context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
+            {
                 Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
+                context.TimeStep(steps[Levels - level]);
+            }
             Dispatch(context: context, pipeline: filter, index: bounce, x: WorkGroups(CellCount), y: 6);
+            context.TimeStep(steps[^1]);
         }
     }
 
