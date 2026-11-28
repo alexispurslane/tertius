@@ -115,6 +115,37 @@ public sealed class VolumeSurfaceReadTests
         return measured / expected;
     }
 
+    // The irradiance at the view-plane point p of a receiver whose light is a white wall's (ρ = 1) reflection of one
+    // emitter: the wall, of half-width `wallHalf`, lies at the distance h. The square emitter, of side `side` and
+    // radiance 8, lies in the receiver's plane at (emitterX, 0) and faces the wall. The wall sends ρ E / π, from the
+    // emitter's irradiance on 64 × 64 patches. The camera looks along +z, so its right is the world's −x.
+    private static Func<Vector2, double> SecondBounceIrradiance(float wallHalf, float side, float emitterX, float h)
+    {
+        const int patches = 64;
+        double patch = 2.0 * wallHalf / patches;
+        double[] wall = new double[patches * patches];
+        for (int i = 0; i < patches; i++)
+        for (int j = 0; j < patches; j++)
+        {
+            Vector2 q = new((float)(-wallHalf + (i + 0.5) * patch), (float)(-wallHalf + (j + 0.5) * patch));
+            wall[i * patches + j] =
+                SquareIrradiance(point: q, radiance: 8, side: side, center: new(emitterX, 0), h: h) / Math.PI;
+        }
+        return p =>
+        {
+            double sum = 0;
+            for (int i = 0; i < patches; i++)
+            for (int j = 0; j < patches; j++)
+            {
+                double dx = -wallHalf + (i + 0.5) * patch + p.X,
+                    dy = -wallHalf + (j + 0.5) * patch - p.Y;
+                double r2 = dx * dx + dy * dy + (double)h * h;
+                sum += wall[i * patches + j] * h * h / (r2 * r2);
+            }
+            return sum * patch * patch;
+        };
+    }
+
     // The thin wall: 1 m × 1 m × 0.04 m at z −1.12 to −1.08 m, so both faces lie in one cell of the 0.25 m grid
     // (z −1.25 to −1.0 m). The orange star lights only its far face. The camera looks at the near face from 1.08 m.
     private static float[] RenderThinWall()
@@ -341,35 +372,11 @@ public sealed class VolumeSurfaceReadTests
             );
             renderer.Render(scene, 1f);
 
-            // The wall's radiance ρ E / π with ρ = 1, from the emitter's irradiance on 64 × 64 patches, then the
-            // receiver's irradiance from the wall. The camera looks along +z, so its right is the world's −x.
-            const int patches = 64;
-            const double patch = 2.0 * wallHalf / patches;
-            double[] wall = new double[patches * patches];
-            for (int i = 0; i < patches; i++)
-            for (int j = 0; j < patches; j++)
-            {
-                Vector2 q = new((float)(-wallHalf + (i + 0.5) * patch), (float)(-wallHalf + (j + 0.5) * patch));
-                wall[i * patches + j] =
-                    SquareIrradiance(point: q, radiance: 8, side: cell, center: new(emitterX, 0), h: h) / Math.PI;
-            }
             double ratio = IrradianceRatio(
                 hdr: renderer.ReadHdr(),
                 depth: front,
                 half: 0.9f * receiverHalf,
-                exact: p =>
-                {
-                    double sum = 0;
-                    for (int i = 0; i < patches; i++)
-                    for (int j = 0; j < patches; j++)
-                    {
-                        double dx = -wallHalf + (i + 0.5) * patch + p.X,
-                            dy = -wallHalf + (j + 0.5) * patch - p.Y;
-                        double r2 = dx * dx + dy * dy + (double)h * h;
-                        sum += wall[i * patches + j] * h * h / (r2 * r2);
-                    }
-                    return sum * patch * patch;
-                }
+                exact: SecondBounceIrradiance(wallHalf: wallHalf, side: cell, emitterX: emitterX, h: h)
             );
 
             // Main gave 0.763 of the arithmetic: its bounce pass took the wall's incoming light from the diagonal upwind
