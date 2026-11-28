@@ -8,10 +8,16 @@ The code is the stack's head (#22 with the #42 prototype). Sizes are exact. Coun
 
 - The volume stores, for each cell and each of 32 directions, two numbers: the light that enters the cell and the light that leaves it. It stores one share of light that passes the cell. It gives a surface on screen six values per cell, one for each signed axis.
 - All three faults come from one limit: a cell has no inside. It cannot say on which side of a wall its light is, and a surface cannot say which part of the cell's light can reach it.
-- #49: a surface reads light that left the other face of its own wall. A change of one line removes 97% of it (measured).
+- #49: a surface reads light that left the other face of its own wall. A change of one function removes it in the face's middle (measured).
 - #48: a surface reads light from behind its own plane. The six values are a method made for light from far away.
 - #47: light that enters a cell on one side of a wall is in the cell for surfaces on both sides.
 - Two candidates repair more than one fault. Candidate A gives a cell face that holds surface the light for that surface: it repairs #49 and, for captured surfaces, #48. It needs no memory. Candidate D treats the existing pair "enters, leaves" as the two sides of a wall: it repairs #47 and #49. Neither is a known technique with a paper behind it. Both come from this code.
+
+## State of the decisions
+
+- 2026-11-28: the across-face read (A1) is the fix of #49, in both rounds of the filter. Its lead builds it.
+- 2026-11-28: the user chose A2 for #48, "the surface's own normal". It starts as a prototype with two takes.
+- #47 is not chosen.
 
 ## 1. The model
 
@@ -141,7 +147,7 @@ A thin wall is lit on one face. Light leaves that face in directions that are ti
 
 - Measured (#42 worktree, `wall-back-orange.png`): the unlit face of a 0.04 m wall shows (2.02, 0.81, 0) in scene-linear RGB, 12.5 times the real wash on the receiver wall. Today's rule gives the same value.
 - No clear share is involved. The light does not pass the wall. It moves along it, and the cell cannot say on which side.
-- The filter's first round already avoids this for the surfaces of the volume: `incidentAtSurface` takes the one cell that lies strictly upwind, across each cell face that the direction crosses. Its comment names the fault. The second round, which makes the lobes, does not.
+- The filter's first round already avoids this for the surfaces of the volume: `incidentAtSurface` takes the one cell that lies diagonally upwind, across each cell face that the direction crosses. Its comment names the fault. The second round, which makes the lobes, does not. The diagonal cell has an error of its own, which candidate A1 states.
 
 ### #48: a surface reads light from behind its own plane (P4)
 
@@ -168,14 +174,14 @@ Each candidate says what it stores, what it costs at our sizes, what it does not
 
 ### A. A cell face with surface gets the light for its own surface
 
-The filter's first round already does this for the second bounce: it takes the strictly upwind cell and weights the directions by the surface's own mean normal (`n = normalize(areaNormal)`). The candidate makes the second round do the same for a cell face that holds surface. It has two parts, which can ship apart.
+The filter's first round already does this for the second bounce: it takes the diagonally upwind cell and weights the directions by the surface's own mean normal (`n = normalize(areaNormal)`). The candidate makes the second round do the same for a cell face that holds surface, and corrects which cells both rounds take. It has two parts, which can ship apart.
 
-**A1. The strictly upwind cell (the fix of #49).**
-- Stores nothing new. One line in `volume_filter.comp`.
-- Measured: the unlit face falls by 97% (99.85% in its middle). The rest is a band of 0.075 m at the face's edges, where the receiver's 8-cell read takes neighbor cells without surface, which keep the old read.
-- Measured side effect: the real wash on the receiver rises by 27% in the test scene, and the deck's near floor by 2.7% on average. No lit side gets darker. Whether the new value is the more correct one is not known. The #49 lead measures it first, against a scene with a known answer.
-- Does not repair #48 or #47. For a surface that stands on a thin floor, it takes more of the light under the floor than today in the directions that rise along the floor (the strictly upwind cell is then the cell below).
-- Source: this code. Time: none expected, because it replaces one read by one read.
+**A1. The across-face read (the fix of #49).** A cell face with surface takes no light from its own layer: of the sweep's four upwind cells, it takes only those that lie across the cell face's own axis, with the sweep's weights made to add up to 1.
+- Stores nothing new. One function in `volume_filter.comp`, used by both rounds.
+- Measured (#49 lead, a scene with a known answer, the same at all three cell sizes): the unlit face of a thin wall falls to zero in its middle. A band at the face's edges keeps about a fifth of today's value, because the receiver's 8-cell read takes neighbor cells without surface, which keep the old read. For a small emitter across open air, the receiver's mean is +9.5% against the exact value, the same as today. Near a large emitter it is −4.4%, where today gives −4.9%.
+- The first form of this fix took the one cell that lies diagonally upwind, as the first round does today. It removes the wall fault as well, but it moves each beam of a small source 2/3 of a cell too far sideways: −10.4% in the small-emitter scene. So the first round's diagonal cell has that error today, and the fix replaces it there too.
+- Does not repair #48 or #47. For a surface that stands on a thin floor, the cells across its own axis can still lie under the floor.
+- Source: this code. Time: none expected, because it reads at most the same four cells.
 
 **A2. The surface's own normal, and the receiver reads its own cell face.**
 - The lobe of a cell face with surface is weighted by the mean normal of the surfaces in it, not by the axis. Then the lobe has no light from behind that surface. A receiver reads the lobe of the cell face that the capture puts it in (the largest component of its normal), in place of three lobes.
@@ -209,7 +215,7 @@ The filter's first round already does this for the second bounce: it takes the s
 In a cell with a wall across a direction, the entering light is in front of the wall, and the light that the wall's far face sends is behind it. The field already stores both (P2). The candidate makes the sweep and the surfaces treat them as two states.
 
 - **In the sweep:** a tap from a neighbor cell in the wall's own layer carries two kinds of light today as one number: light that passed the neighbor (still in front of the wall) and light that the neighbor's far face sent (behind the wall). The sweep hands them on apart: the first to this cell's entering light, the second straight to this cell's leaving light. Where this cell has no wall, both join again. It needs the share of the cell that the wall spans, from the bucket's area along its own normal.
-- **At a surface:** a cell face with surface takes, per direction, the light of its own side of the cell's wall. In front of the wall, that is the strictly upwind cell (A1). Behind the wall, it is what the wall's face sent plus what came through real holes: the leaving light minus the passed part, which the filter can form from the stored pair and the cell's six buckets.
+- **At a surface:** a cell face with surface takes, per direction, the light of its own side of the cell's wall. In front of the wall, that is the across-face read (A1). Behind the wall, it is what the wall's face sent plus what came through real holes: the leaving light minus the passed part, which the filter can form from the stored pair and the cell's six buckets.
 - **Stores:** to know its side, a cell face needs the mean position of its surfaces: 16 bytes per cell face, 1.35 MB (9% of the buffer). The sweep's working memory per work group doubles, from 10,368 to 20,736 bytes. Vulkan guarantees only 16,384, so this needs half floats or a device check. The `field` does not grow.
 - **Time (estimate):** the sweep gains a few operations per tap. The filter gains a side test and six bucket reads for cell faces with surface in cells that have a wall. I expect under 10% of the volume's time, and this is the least certain number in the document.
 - **Repairs:** both halves of #47 for a wall that spans its cell, at every cell size. #49, as the case "in front of the wall".
@@ -238,7 +244,7 @@ In a cell with a wall across a direction, the entering light is in front of the 
 
 | Candidate | #47 travel | #47 surfaces in the wall's cell | #48 | #49 | New memory | Keeps the #49 fix |
 |---|---|---|---|---|---|---|
-| A1 strictly upwind cell | no | no (slightly worse in some directions) | no | yes, 97% measured | 0 | is the fix |
+| A1 across-face read | no | no | no | yes, measured | 0 | is the fix |
 | A2 own normal, own cell face | no | no | yes for captured surfaces, 74% expected | no | 0 | yes |
 | B six clear shares | edge cells only | no | no | no | 340 KB | yes |
 | C spanning wall stops all | yes | no | no | no | 0 | yes |
@@ -253,7 +259,7 @@ In a cell with a wall across a direction, the entering light is in front of the 
 
 ## 5. What is not known
 
-1. Whether A1's higher light on real receivers (+27% in the test scene) is the more correct value. The #49 lead measures it first.
+1. How much the across-face read changes the second bounce. The #49 lead measures it before the fix. (Settled since the first version: the across-face read is as close to the known answer as the better of the old read and the diagonal cell, in every measured scene.)
 2. The time of each pass.
 3. The size of A2's step where a curved surface changes its cell face.
 4. Everything about D beyond the argument: it has no prototype.
@@ -261,7 +267,7 @@ In a cell with a wall across a direction, the entering light is in front of the 
 
 ## 6. My recommendation (apart from the candidates)
 
-1. A1 now, as the #49 pull request, if the known-answer test favors it.
+1. A1 now, as the #49 pull request. The known-answer test favors the across-face read.
 2. A2 next, as a prototype behind a switch with two takes: the panel case of #48, and a curved surface that turns through 45° for the step. It costs no memory and makes the receiver cheaper, so it is the cheapest way to know whether #48 needs a new basis at all.
 3. For #47, a prototype of D against the closed-box test before any choice between D and C. C is small and certain but takes light from the washes. D keeps the light and has open questions.
 4. B and E only if those fail.
