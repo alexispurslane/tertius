@@ -39,7 +39,7 @@ The thin wall (0.25 m grid): a 1 m × 1 m × 0.04 m gray wall (0.8) at z −1.12
 | edge band (|x| > 0.40 m, |y| < 0.25 m), mean | 0.0109 | 0.0021 | 0.0021 |
 | edge band, largest pixel | 0.0121 | 0.0032 | 0.0032 |
 
-The upwind and across-face reads remove the light from the unlit face's middle. Over the whole face 5.2% of the old value stays, all of it in the edge bands. The #42 wall kept 3% because it is wider, so its bands weigh less. In the bands the surface's trilinear read blends in the cells beside the wall, which hold no surface and keep the old read.
+The upwind and across-face reads remove the light from the unlit face's middle. Over the whole face 5.2% of the old value stays, all of it in the edge bands. The #42 wall kept 3% because it is wider, so its bands weigh less. In the bands the surface's trilinear read blends in the cells beside the wall, which hold no surface and keep the old read. Issue #52 holds that residue. Issue #49's Expected (a face mean under 1% of the value before the fix) took its number from the middle of the #42 face. The line orchestrator replaced it with two bounds: the middle under 0.05% of the lit face's radiance and the edge band under 0.4%. `VolumeSurfaceReadTests` holds both bounds at each cell size.
 
 ## What causes the differences
 
@@ -69,6 +69,14 @@ The deck (`tools/deck-still.json`, 1280 × 720, render size 848 × 477, the auto
 | both passes | +0.178% | +4.29% (column 5, row 3) | +1.34, +2.12, +3.17, +3.80, +3.64, +4.29, +3.19, +1.96% | 0.00 / 0.00 / +4.76% | −3.1655 stops |
 
 The second bounce's change is invisible in the deck. The deck's sources are neutral, so `restrainNeutral` keeps 2% of their bounce, and the second bounce of that is tiny. The whole change comes from the final pass, on the near floor inside the 0.25 m grid, and no pixel gets darker. [evidence/deck-difference-x16.png](evidence/deck-difference-x16.png) is the absolute difference of the display pictures times 16 (the exposure differs by 0.0155 stops there). [evidence/deck-bounce-only-difference-x16.png](evidence/deck-bounce-only-difference-x16.png) is the same for the bounce pass alone, and it is black.
+
+## The deck before and after the fix
+
+The full-art hangar deck (`tools/deck-still.json`, `demo-exit` at frame 500, the deck camera) at 1280 × 720 and the fixed exposure −3.1500351 stops, today's settled automatic value (`evidence/deck-*-exposure.json`): a frozen world, the capture c of three. Left: the base commit 8b0929e01 (`tools/deck.sh --base`). Middle: the fix at b0ea485ca. Right: the absolute difference of the two display pictures, times 16.
+
+![the deck before the fix, after the fix, and the difference times 16](evidence/deck-triple.png)
+
+In scene-linear luminance (`tools/deck-compare.py`), the frame mean rises by 0.178%. The largest tile (column 5, row 3 of 8 × 4, the near floor) rises by 4.29%. The bottom tile row rises by +1.34, +2.12, +3.17, +3.80, +3.64, +4.29, +3.19 and +1.96%. Per pixel, the 1st, 50th and 99th percentiles of the change are 0.00, 0.00 and +4.76%, so no pixel gets darker. Only the near floor inside the 0.25 m grid changes, and the edge of the change is the V of that grid's fade. The floor's own cells hold its slab, and the sweep's blend took 6/9 of the floor's grazing light through them. The single pictures: [before](evidence/deck-before.png), [after](evidence/deck-after.png), [difference × 16](evidence/deck-fix-difference-x16.png).
 
 ## Hardening of the fix
 
