@@ -149,7 +149,12 @@ public sealed class VolumeSurfaceReadTests
                 )
             );
             scene.Instances.Add(
-                Slab(mesh: box, material: gray, position: new(0, 0, -4.40f * cell), scale: new(4 * cell, 4 * cell, 0.16f * cell))
+                Slab(
+                    mesh: box,
+                    material: gray,
+                    position: new(0, 0, -4.40f * cell),
+                    scale: new(4 * cell, 4 * cell, 0.16f * cell)
+                )
             );
             renderer.Render(scene, 1f);
             return renderer.ReadHdr();
@@ -183,10 +188,7 @@ public sealed class VolumeSurfaceReadTests
     [InlineData(1f)]
     public void TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(float cell)
     {
-        float middle = UnlitFaceRed(
-            hdr: RenderThinWall(cell),
-            inside: p => MathF.Abs(p.X) < 1 && MathF.Abs(p.Y) < 1
-        );
+        float middle = UnlitFaceRed(hdr: RenderThinWall(cell), inside: p => MathF.Abs(p.X) < 1 && MathF.Abs(p.Y) < 1);
 
         // The sweep's blend gave 0.0164 here at 0.25 m, 2.15% of the lit face: it took 6/9 of each grazing direction
         // from the wall's own cells, which hold the lit face's light. Nothing on the near side can light the face.
