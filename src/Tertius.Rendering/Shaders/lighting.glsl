@@ -101,6 +101,12 @@ struct DirectTerms
 {
     vec3 diffuse;
     vec3 specular;
+#ifdef VOLUME_JUDGES_LAMPS
+    // The light volume's shading (volume_shade.frag) alone defines VOLUME_JUDGES_LAMPS, after it includes volume.glsl.
+    // Its restraint judges each lamp's light alone (grayPaintKeeps), so modelLight's sum also holds, over the lamps,
+    // what gray paint keeps of each lamp's diffuse light. No other shader compiles the field.
+    vec3 grayKept;
+#endif
 };
 
 // The unit half vector of L and V, or `fallback` where L = −V and the two have no half vector.
@@ -760,14 +766,6 @@ DirectTerms pathLight(uint index, bool fiber, uint shape, ShadingInput s, Surfac
     return terms;
 }
 
-#ifdef VOLUME_JUDGES_LAMPS
-// The light volume's shading (volume_shade.frag) alone defines VOLUME_JUDGES_LAMPS. Its restraint judges each lamp's
-// light alone (volume.glsl, grayPaintKeeps), so the loop below also sums, over the lamps, what gray paint keeps of
-// each lamp's diffuse light. No other shader compiles the sum.
-vec3 grayPaintKeeps(vec3 light);
-vec3 volumeGrayPaintKeeps = vec3(0);
-#endif
-
 // modelLight's loop over the lights of the list of one shape, `shape`, added to `sum`. `fiber` as in respond, `tinted`
 // and `shape` as in lightIrradiance. modelLight is the one caller, and it passes constants. A light's response is
 // evaluated only where its shadows let some of it through.
@@ -791,7 +789,7 @@ void shapeLight(bool fiber, bool tinted, uint shape, ShadingInput s, SurfaceLobe
             sum.diffuse += terms.diffuse * visibility;
             sum.specular += terms.specular * visibility;
 #ifdef VOLUME_JUDGES_LAMPS
-            volumeGrayPaintKeeps += grayPaintKeeps(terms.diffuse * visibility);
+            sum.grayKept += grayPaintKeeps(terms.diffuse * visibility);
 #endif
         }
     }
@@ -808,6 +806,9 @@ DirectTerms modelLight(
     DirectTerms sum;
     sum.diffuse = vec3(0.0);
     sum.specular = vec3(0.0);
+#ifdef VOLUME_JUDGES_LAMPS
+    sum.grayKept = vec3(0.0);
+#endif
     shapeLight(fiber, tinted, PointShape, s, lobes, V, shadowMaps, view, sum);
     shapeLight(fiber, tinted, TubeShape, s, lobes, V, shadowMaps, view, sum);
     shapeLight(fiber, tinted, RectShape, s, lobes, V, shadowMaps, view, sum);

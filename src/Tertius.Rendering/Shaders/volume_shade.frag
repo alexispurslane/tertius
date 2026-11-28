@@ -3,23 +3,17 @@
 #include "frame.glsl"
 #include "vectors.glsl"
 #include "gbuffer_inputs.glsl"
-// shapeLight also sums what gray paint keeps of each lamp alone, into volumeGrayPaintKeeps (volume.glsl, the restraint).
-#define VOLUME_JUDGES_LAMPS
-#include "lighting.glsl"
 #define VOLUME_ACCESS
 #include "volume.glsl"
+// directLight also returns what gray paint keeps of each lamp alone, in DirectTerms.grayKept (volume.glsl, the
+// restraint).
+#define VOLUME_JUDGES_LAMPS
+#include "lighting.glsl"
 
-// The direct light of one lighting group: `total` falls on a unit white diffuse surface, and gray paint keeps
-// `grayKept` of it, judged lamp by lamp (grayPaintKeeps).
-struct GroupLight
+// The light of the lighting group of `level` whose lowest cell is `origin`, on the side `side`.
+GroupLight groupLightAt(int level, int side, ivec3 origin)
 {
-    vec3 total;
-    vec3 grayKept;
-};
-
-GroupLight whiteLightAt(int level, int side, ivec3 origin)
-{
-    GroupLight none = GroupLight(vec3(0), vec3(0));
+    GroupLight none = GroupLight(vec4(0), vec4(0));
     if (frame.counts.x == 0u)
         return none;
     vec3 normal = vec3(0), position = vec3(0);
@@ -56,7 +50,7 @@ GroupLight whiteLightAt(int level, int side, ivec3 origin)
     s.position += 0.5 * g.w * s.normal;
     atomicAdd(volume.stats.x, 1u);
     DirectTerms light = directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u));
-    return GroupLight(min(light.diffuse, vec3(MaxRadiance)), min(volumeGrayPaintKeeps, vec3(MaxRadiance)));
+    return GroupLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
 }
 
 void main()
@@ -66,8 +60,6 @@ void main()
     int level = int(gl_FragCoord.y);
     if (gl_HelperInvocation || level >= Levels || tile >= tilesOf(level))
         return;
-    int group = (firstTileOf(level) + tile) * 6 + side;
-    GroupLight light = whiteLightAt(level, side, tileOrigin(level, tile));
-    volume.groupLight[2 * group] = vec4(light.total, 0);
-    volume.groupLight[2 * group + 1] = vec4(light.grayKept, 0);
+    GroupLight light = groupLightAt(level, side, tileOrigin(level, tile));
+    volume.groupLight[groupIndex(firstTileOf(level) + tile, side)] = light;
 }

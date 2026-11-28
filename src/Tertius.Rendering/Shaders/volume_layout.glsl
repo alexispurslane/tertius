@@ -94,6 +94,12 @@ int tileIndex(int level, ivec3 c)
     ivec3 t = (c + tileShiftOf(level)) / 4;
     return firstTileOf(level) + t.x + n * (t.y + n * t.z);
 }
+// The index of the light of the lighting group `tile`, among all levels' groups, on the side `side`: the shading pass
+// writes it (volume_shade.frag) and the outgoing pass reads it (volume_outgoing.comp).
+int groupIndex(int tile, int side)
+{
+    return tile * 6 + side;
+}
 // The lowest cell of a level's group `tile`, which can lie outside the grid for a group of the guard shell.
 ivec3 tileOrigin(int level, int tile)
 {

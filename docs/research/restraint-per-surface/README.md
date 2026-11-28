@@ -8,8 +8,6 @@ The build removed every prototype switch of this record from the code: `RESTRAIN
 
 The two crossing films that show the shipped rule: `captures/issue42/v3BL-g1.0/crossing-second.mkv` (the rule) beside `captures/issue42/v0-g1.0/crossing-second.mkv` (today), measured in "The second-bounce crossing at gain 1". They stay in the worktree's captures and are not committed.
 
-RESULTS
-
 ## Terms
 
 - **Cell face:** one of the six sides of one grid cell. The directional light volume keeps one record for each cell face, in three grids with cell widths of 0.25, 0.5 and 1 m.

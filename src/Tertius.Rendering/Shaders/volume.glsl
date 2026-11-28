@@ -3,9 +3,9 @@
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
 const float NeutralSourceShare = 0.02;
-// The color words of a cell face sum products as small as area x 0.02 x reflectance in integers, and one fragment adds
-// up to about 256 area units. One step per unit biased a gray fragment by up to 15%. 64 steps per unit keep about 200
-// steps for one fragment of 0.65 gray paint at the neutral share.
+// The color words of a cell face sum, in integers, products as small as area x weight x colored part, and one fragment
+// adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
+// about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
 const float ReflectanceScale = 64.0;
 struct SurfaceBucket
 {
@@ -20,6 +20,13 @@ struct SurfaceBucket
     // unused.
     uvec4 source;
 };
+// The direct light of one lighting group and side (volume_shade.frag): `total` falls on a unit white diffuse surface,
+// and gray paint keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
+struct GroupLight
+{
+    vec4 total;
+    vec4 grayKept;
+};
 #ifndef VOLUME_SET
 #define VOLUME_SET 3
 #endif
@@ -31,9 +38,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 grids[Levels]; // lowest corner relative to the camera (m), cell width (m)
     uvec4 stats;        // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];
-    // Per lighting group and side, entry g = tileIndex x 6 + side (volume_shade.frag): [2 g] the direct light on a unit
-    // white diffuse surface, [2 g + 1] what gray paint keeps of it, judged lamp by lamp.
-    vec4 groupLight[TileCount * 12];
+    GroupLight groupLight[TileCount * 6]; // per lighting group and side, at groupIndex (volume_layout.glsl)
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
     vec4 bounce[CellCount * 6];
     vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
@@ -85,7 +90,7 @@ vec4 parentOutgoing(ivec3 c, int level, int direction)
 //
 // The paint's half runs in the capture, per fragment (capturedPaint): each cell face sums area times the paint's
 // weighted colored part in color.rgb and area times its gray level in color.w. The light's half runs where each light
-// exists (grayPaintKeeps): per lamp in the first bounce (shapeLight sums it into volumeGrayPaintKeeps), and on the
+// exists (grayPaintKeeps): per lamp in the first bounce (shapeLight sums it into DirectTerms.grayKept), and on the
 // incoming bounce light in the second bounce. After that every step only adds and multiplies (reflectedLight), so one
 // surface's light does not depend on the grid cell that holds it or on its neighbours in the cell. Glow enters in full.
 // Three functions hold the rule: colorSplit, restraintWeight and grayPaintKeeps.

@@ -481,9 +481,13 @@ class TheShuttleGlowFaces(unittest.TestCase):
     """A glow face of the shuttle emits from its painted side only, and its back is an opaque face that does not glow
     (shuttle_cabin.py, _back_glow_faces). The reader gives a double-sided material reversed copies of its triangles
     (GlbReader.WithBackFaces), so a double-sided glow material would glow into the closed inside of the hull (#20, #47).
-    The faces that this guards: the eight lamp patches on the nose (glow0 to glow3) and the two small glow0 patches
-    under the cockpit ceiling. The opaque back applies to the glow bake's faces (`*.glowN`): the hull's backs block
-    sightlines from inside, and the cabin's own screens are single-sided faces of the overlay."""
+    The faces that this guards: the eight lamp patches on the nose (glow0 to glow3), the two small glow0 patches under
+    the cockpit ceiling, and the cabin's three screens (Cabin_Display). A face's opaque back is either a reversed copy
+    of the face in an opaque single-sided material, as the glow bake's faces (`*.glowN`) get, or an opaque face at most
+    BACK_DEPTH behind it, as the screens have in the instrument panel 2 to 3 cm behind them."""
+
+    # The farthest that an opaque face behind a glow face counts as its back: 5 cm, in the model's units (1.6 m each).
+    BACK_DEPTH = 0.05 / 1.6
 
     MODEL = TOOLS.parent / "content/tertius.demo/bin/assets/blue-danube/lunar-shuttle/lunarshuttle.model/model.glb"
 
@@ -491,7 +495,7 @@ class TheShuttleGlowFaces(unittest.TestCase):
         if not self.MODEL.exists():
             self.skipTest("needs the cooked Lunar Shuttle (tools/blue-danube-assets/setup.sh --only lunar-shuttle)")
         self.doc, accessor = _read_glb(self.MODEL)
-        self.glow, self.backs = [], {}
+        self.glow, self.backs, self.opaque = [], {}, []
         for mesh in self.doc["meshes"]:
             for part in mesh["primitives"]:
                 material = self.doc["materials"][part["material"]]
@@ -506,6 +510,42 @@ class TheShuttleGlowFaces(unittest.TestCase):
                         self.glow.append((material, corners))
                     else:
                         self.backs.setdefault(self._turn(corners), []).append(material)
+                        if material.get("alphaMode", "OPAQUE") == "OPAQUE":
+                            self.opaque.append(corners)
+
+    def _opaque_face_behind(self, corners):
+        """Whether the ray from the triangle's centre straight back, against its winding's normal, meets an opaque face
+        within BACK_DEPTH (the Moller-Trumbore test)."""
+
+        def sub(u, v):
+            return [u[i] - v[i] for i in range(3)]
+
+        def cross(u, v):
+            return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+
+        def dot(u, v):
+            return sum(u[i] * v[i] for i in range(3))
+
+        normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]))
+        length = dot(normal, normal) ** 0.5
+        if length == 0:
+            return False
+        back = [-c / length for c in normal]
+        centre = [sum(c[i] for c in corners) / 3 for i in range(3)]
+        for a, b, c in self.opaque:
+            e1, e2 = sub(b, a), sub(c, a)
+            p = cross(back, e2)
+            det = dot(e1, p)
+            if abs(det) < 1e-12:
+                continue
+            s = sub(centre, a)
+            u = dot(s, p) / det
+            q = cross(s, e1)
+            v = dot(back, q) / det
+            t = dot(e2, q) / det
+            if u >= 0 and v >= 0 and u + v <= 1 and 1e-6 < t <= self.BACK_DEPTH:
+                return True
+        return False
 
     @staticmethod
     def _turn(corners):
@@ -543,13 +583,13 @@ class TheShuttleGlowFaces(unittest.TestCase):
         if double:
             self.fail("these glow faces also glow from their back, into the hull: " + self._patches(double))
 
-    def test_every_glow_triangle_has_an_opaque_single_sided_back_that_does_not_glow(self):
+    def test_every_glow_triangle_has_an_opaque_back_that_does_not_glow(self):
         bare = []
         for material, corners in self.glow:
-            if ".glow" not in material["name"]:
-                continue  # the cabin's own screens, such as Cabin_Display, are single-sided faces of the overlay
             backs = self.backs.get(self._turn(corners[::-1]), [])
-            if not any(b.get("alphaMode", "OPAQUE") == "OPAQUE" and not b.get("doubleSided", False) for b in backs):
+            reversed_copy = any(
+                b.get("alphaMode", "OPAQUE") == "OPAQUE" and not b.get("doubleSided", False) for b in backs)
+            if not reversed_copy and not self._opaque_face_behind(corners):
                 bare.append((material, corners))
         self.assertTrue(any(".glow" in m["name"] for m, _ in self.glow), "the shuttle has glow faces of the glow bake")
         if bare:
