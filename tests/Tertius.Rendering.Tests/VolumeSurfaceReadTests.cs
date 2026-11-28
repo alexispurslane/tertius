@@ -14,6 +14,7 @@ namespace Tertius.Rendering.Tests;
 [Collection(GpuCollection.Name)]
 public sealed class VolumeSurfaceReadTests
 {
+    // The image side of Gpu.VolumeRenderer, in pixels.
     private const int Size = 64;
 
     // The orange star of the thin-wall scenes, the irradiance it gives per unit of its color, and the wall's reflectance.
@@ -23,23 +24,6 @@ public sealed class VolumeSurfaceReadTests
 
     // The red radiance of the lit face of the thin wall: a Lambertian face of reflectance ρ under irradiance E sends ρ E / π.
     private static readonly float LitFaceRed = WallReflectance * StarIrradiance / MathF.PI;
-
-    private static VulkanRenderer CreateVolumeRenderer() =>
-        VulkanRenderer.CreateHeadless(
-            new RendererOptions
-            {
-                Width = Size,
-                Height = Size,
-                WarmUpFrames = 0,
-                Validation = true,
-                Impostors = false,
-                Upscaling = new NoUpscaling(),
-                Exposure = new FixedExposure(0),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenTrace = new NoScreenTrace(),
-                LightVolume = true,
-            }
-        );
 
     private static RenderInstance Slab(MeshId mesh, MaterialId material, Vector3 position, Vector3 scale) =>
         Gpu.Instance(
@@ -62,14 +46,6 @@ public sealed class VolumeSurfaceReadTests
             rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2),
             entity: 2
         );
-
-    private static RenderSnapshot DarkSnapshot()
-    {
-        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ);
-        scene.Lights.Clear();
-        scene.Ambient = default;
-        return scene;
-    }
 
     // The point that pixel (px, py) sees on the plane `depth` ahead of the camera: x along the camera's right, y up.
     private static Vector2 PlanePoint(int px, int py, float depth)
@@ -146,11 +122,12 @@ public sealed class VolumeSurfaceReadTests
         };
     }
 
-    // The thin wall: 1 m × 1 m × 0.04 m at z −1.12 to −1.08 m, so both faces lie in one cell of the 0.25 m grid
-    // (z −1.25 to −1.0 m). The orange star lights only its far face. The camera looks at the near face from 1.08 m.
-    private static float[] RenderThinWall()
+    // The thin wall, in cells of width `cell`: 4 × 4 × 0.16 cells at z −4.48 to −4.32 cells, so both faces lie in one
+    // cell of the grid of `cell` (z −5 to −4 cells), and the near face reads only that grid. At 0.25 m it is 1 m × 1 m
+    // × 0.04 m. The orange star lights only its far face. The camera looks at the near face from 4.32 cells.
+    private static float[] RenderThinWall(float cell)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -161,7 +138,7 @@ public sealed class VolumeSurfaceReadTests
                     Reflectance: 0
                 )
             );
-            RenderSnapshot scene = DarkSnapshot();
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Lights.Add(
                 Gpu.StarLight(
                     direction: -Vector3.UnitZ,
@@ -171,7 +148,9 @@ public sealed class VolumeSurfaceReadTests
                     chainDepth: TestChains.Root
                 )
             );
-            scene.Instances.Add(Slab(mesh: box, material: gray, position: new(0, 0, -1.10f), scale: new(1, 1, 0.04f)));
+            scene.Instances.Add(
+                Slab(mesh: box, material: gray, position: new(0, 0, -4.40f * cell), scale: new(4 * cell, 4 * cell, 0.16f * cell))
+            );
             renderer.Render(scene, 1f);
             return renderer.ReadHdr();
         }
@@ -181,7 +160,7 @@ public sealed class VolumeSurfaceReadTests
         }
     }
 
-    // The mean red of the thin wall's unlit face over the pixels whose plane point (m) passes `inside`.
+    // The mean red of the thin wall's unlit face over the pixels whose plane point, in cells, passes `inside`.
     private static float UnlitFaceRed(float[] hdr, Func<Vector2, bool> inside)
     {
         float sum = 0;
@@ -189,7 +168,7 @@ public sealed class VolumeSurfaceReadTests
         for (int py = 0; py < Size; py++)
         for (int px = 0; px < Size; px++)
         {
-            if (!inside(PlanePoint(px: px, py: py, depth: 1.08f)))
+            if (!inside(PlanePoint(px: px, py: py, depth: 4.32f)))
                 continue;
             sum += hdr[4 * (py * Size + px)];
             count++;
@@ -198,29 +177,38 @@ public sealed class VolumeSurfaceReadTests
         return sum / count;
     }
 
-    [Fact]
-    public void TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace()
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(float cell)
     {
-        float middle = UnlitFaceRed(RenderThinWall(), p => MathF.Abs(p.X) < 0.25f && MathF.Abs(p.Y) < 0.25f);
+        float middle = UnlitFaceRed(
+            hdr: RenderThinWall(cell),
+            inside: p => MathF.Abs(p.X) < 1 && MathF.Abs(p.Y) < 1
+        );
 
-        // Main showed 0.0164 here, 2.15% of the lit face: the sweep's blend took 6/9 of each grazing direction from the
-        // wall's own cells, which hold the lit face's light. Nothing on the near side can light the face.
+        // The sweep's blend gave 0.0164 here at 0.25 m, 2.15% of the lit face: it took 6/9 of each grazing direction
+        // from the wall's own cells, which hold the lit face's light. Nothing on the near side can light the face.
         middle
             .Should()
             .BeLessThan(0.0005f * LitFaceRed, "a cell face with surface takes no light from its own layer");
     }
 
-    [Fact]
-    public void NearAThinWallsEdgeItsUnlitFaceGetsOnlyAFifthOfTodaysLeak()
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(float cell)
     {
         float band = UnlitFaceRed(
-            RenderThinWall(),
-            p => MathF.Abs(p.X) is > 0.40f and < 0.48f && MathF.Abs(p.Y) < 0.25f
+            hdr: RenderThinWall(cell),
+            inside: p => MathF.Abs(p.X) is > 1.6f and < 1.92f && MathF.Abs(p.Y) < 1
         );
 
-        // Main showed 0.0109 here, 1.43% of the lit face, and the across-face read leaves 0.0021, 0.27%. In these 0.08 m
-        // the surface's trilinear read blends in the open cells beside the wall, which hold no surface and so keep the
-        // sweep's blend of their own layer: this is the step that a neighbor cell without surface leaves on a receiver.
+        // In these 0.32 cells the surface's trilinear read blends in the open cells beside the wall, which hold no surface
+        // and keep the sweep's blend of their own layer. At 0.25 m the blend everywhere gave 0.0109 here, 1.43% of the
+        // lit face, and the across-face read gives 0.0021, 0.27%.
         band.Should()
             .BeLessThan(0.004f * LitFaceRed, "only the open cells beside the wall bring the lit face's light");
     }
@@ -231,7 +219,7 @@ public sealed class VolumeSurfaceReadTests
     [InlineData(1f)]
     public void ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(float cell)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -240,7 +228,7 @@ public sealed class VolumeSurfaceReadTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot();
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             // The receiver's front face 4.32 cells ahead, so it reads only the grid of `cell`; the emitter of one cell
             // 3.68 cells behind the camera, facing the receiver: h = 8 cells.
             float front = 4.32f * cell,
@@ -266,7 +254,7 @@ public sealed class VolumeSurfaceReadTests
             );
 
             // The sweep's 32 directions give a small source as beams, so the mean over the view (±2.5 cells) is 9.5%
-            // above the arithmetic. The diagonal upwind corner put each beam's last hop 2/3 cell farther out: −10.4%.
+            // above the arithmetic. A diagonal upwind corner put each beam's last hop 2/3 cell farther out: −10.4%.
             ratio
                 .Should()
                 .BeInRange(0.95, 1.15, "the light that crosses the receiver's face keeps the sweep's own slope");
@@ -281,7 +269,7 @@ public sealed class VolumeSurfaceReadTests
     public void ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays()
     {
         const float cell = 0.25f;
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -290,7 +278,7 @@ public sealed class VolumeSurfaceReadTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot();
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             // An emitter of 16 × 16 cells, the whole grid, 0.68 cells behind the camera, and the receiver's front face
             // 1.32 cells ahead: h = 2 cells, so every direction of the receiver's half-sphere reaches the emitter.
             const float front = 1.32f * cell,
@@ -316,8 +304,8 @@ public sealed class VolumeSurfaceReadTests
                 exact: p => SquareIrradiance(point: p, radiance: 8, side: side, center: Vector2.Zero, h: h)
             );
 
-            // Main gave 0.886 of the arithmetic: 6/9 of its grazing taps passed through the receiver's own slab, which
-            // blocks part of them. A cell face with surface takes only the taps across the face: 0.913.
+            // The sweep's blend gave 0.886 of the arithmetic: 6/9 of its grazing taps passed through the receiver's own
+            // slab, which blocks part of them. A cell face with surface takes only the taps across the face: 0.913.
             ratio.Should().BeInRange(0.90, 1.05, "the receiver's own slab does not shade its face");
         }
         finally
@@ -330,7 +318,7 @@ public sealed class VolumeSurfaceReadTests
     public void AWallLitByASmallEmitterLightsAReceiverThatSeesOnlyTheWallAsTheArithmeticSays()
     {
         const float cell = 0.25f;
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -339,7 +327,7 @@ public sealed class VolumeSurfaceReadTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot();
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             // The camera looks along +z at the receiver's face, which faces −z, 3.32 cells ahead. The emitter of one
             // cell lies in the receiver's plane, 3 cells to its side and out of the view, and faces −z too, so the
             // receiver cannot see it. Both face a white wall 3.68 cells behind the camera: h = 7 cells. The receiver's
@@ -379,8 +367,8 @@ public sealed class VolumeSurfaceReadTests
                 exact: SecondBounceIrradiance(wallHalf: wallHalf, side: cell, emitterX: emitterX, h: h)
             );
 
-            // Main gave 0.763 of the arithmetic: its bounce pass took the wall's incoming light from the diagonal upwind
-            // corner, 2/3 cell off each beam. The across-face read in the bounce pass gives 0.943.
+            // A bounce pass that took the wall's incoming light from the diagonal upwind corner, 2/3 cell off each beam,
+            // gave 0.763 of the arithmetic. The across-face read in the bounce pass gives 0.943.
             ratio.Should().BeInRange(0.90, 1.05, "the second bounce keeps the sweep's own slope too");
         }
         finally

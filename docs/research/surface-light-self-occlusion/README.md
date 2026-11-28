@@ -39,7 +39,7 @@ The thin wall (0.25 m grid): a 1 m × 1 m × 0.04 m gray wall (0.8) at z −1.12
 | edge band (|x| > 0.40 m, |y| < 0.25 m), mean | 0.0109 | 0.0021 | 0.0021 |
 | edge band, largest pixel | 0.0121 | 0.0032 | 0.0032 |
 
-The upwind and across-face reads remove the light from the unlit face's middle. Over the whole face 5.2% of the old value stays, all of it in the edge bands. The #42 wall kept 3% because it is wider, so its bands weigh less. In the bands the surface's trilinear read blends in the cells beside the wall, which hold no surface and keep the old read.
+The upwind and across-face reads remove the light from the unlit face's middle. Over the whole face 5.2% of the old value stays, all of it in the edge bands. The #42 wall kept 3% because it is wider, so its bands weigh less. In the bands the surface's trilinear read blends in the cells beside the wall, which hold no surface and keep the old read. Issue #52 holds that residue. Issue #49's Expected (a face mean under 1% of the value before the fix) took its number from the middle of the #42 face. The line orchestrator replaced it with two bounds: the middle under 0.05% of the lit face's radiance and the edge band under 0.4%. `VolumeSurfaceReadTests` holds both bounds at each cell size.
 
 ## What causes the differences
 
