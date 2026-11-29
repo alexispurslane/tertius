@@ -342,6 +342,97 @@ public sealed class LightVolumeRenderTests
     }
 
     /// <summary>
+    /// The case of the corridor walk (#67): a shadow edge passes between a colored surface and a gray surface, and the
+    /// camera steps 2 cm across the place where the 0.5 m grid moves by a whole cell. A sun from above lights a gray
+    /// floor 1.1 m below the camera. A roof casts a shadow on the floor's part left of x = -1 m, and a red strip lies in
+    /// that shadow. A gray wall stands at the floor's far end and gets the light that the floor sends, so its red shows
+    /// the red strip's light. The camera stands at x = 0.24 m and then at x = 0.26 m, so only the 0.5 m grid snaps, by
+    /// one cell along x; the other grids keep their cells. The two settled pictures must agree, whether the strip's
+    /// light is right or wrong. The bound is a share of the wall's red with the roof taken away, when the sun reaches
+    /// the strip: the camera's 2 cm step changes the wall's red by about 2e-3 of that share within a cell.
+    /// </summary>
+    /// <remarks>
+    /// Main fails this test: the wall's red is 8.9e-5 at x = 0.24 m and 0.0470 at x = 0.26 m, and 0.0839 in the sun.
+    /// Main evaluates the sun once for a block of 4 × 4 × 4 cells, at the mean place of the block's surfaces, and the
+    /// snap moves the block's faces along x by one cell. At x = 0.24 m the strip's block has its mean place in the
+    /// shadow; at x = 0.26 m the block holds more of the sunlit floor, and its mean place lies in the sun.
+    /// </remarks>
+    [Fact(Skip = "#67: on main the wall's red changes from 8.9e-5 to 0.0470 across the snap; the bound is 1.7e-3")]
+    public void AWallBesideAShadowedRedStripGetsTheSameLightWhenTheCameraStepsAcrossASnapOfTheHalfMetreGrid()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            float sunlit = WallRedFrom(renderer, ShadowEdgeBetweenRedAndGray(renderer, roof: false), new(0.24f, 0, 0));
+            RenderSnapshot scene = ShadowEdgeBetweenRedAndGray(renderer, roof: true);
+            float before = WallRedFrom(renderer, scene, new(0.24f, 0, 0));
+            float after = WallRedFrom(renderer, scene, new(0.26f, 0, 0));
+
+            sunlit.Should().BeGreaterThan(0.01f, "the strip lights the wall when the sun reaches it");
+            after
+                .Should()
+                .BeApproximately(before, 0.02f * sunlit, "the light that the strip sends does not depend on the snap");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // The floor's top lies 1.1 m below the camera and spans z = -2.1 m to -3.9 m ahead. Gray floor lies at x = -2.3 m to
+    // -1.7 m and -1.3 m to 0.3 m, the red strip between them. The roof's shadow covers x < -1 m. The sun leans toward
+    // -z, so the wall's face gets no direct light.
+    private static RenderSnapshot ShadowEdgeBetweenRedAndGray(VulkanRenderer renderer, bool roof)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), 1));
+        MaterialId red = renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitX + Vector4.UnitW, 1));
+        RenderSnapshot scene = Gpu.Snapshot(new(0, 1, -0.2f), starIrradiance: 20);
+        scene.Ambient = default;
+        scene.Instances.Add(BoxPanel(box, gray, new(new(-2.0f, -1.14f, -3.0f), new(0.6f, 0.08f, 1.8f), 1)));
+        scene.Instances.Add(BoxPanel(box, red, new(new(-1.5f, -1.14f, -3.0f), new(0.4f, 0.08f, 1.8f), 2)));
+        scene.Instances.Add(BoxPanel(box, gray, new(new(-0.5f, -1.14f, -3.0f), new(1.6f, 0.08f, 1.8f), 3)));
+        scene.Instances.Add(BoxPanel(box, gray, new(new(-1.0f, -0.3f, -3.95f), new(2.6f, 1.6f, 0.08f), 4)));
+        if (roof)
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: gray,
+                    position: new(-2.25f, 0.9f, -3.0f),
+                    scale: new(2.5f, 0.08f, 3.2f),
+                    chainDepth: TestChains.CamerasFrame,
+                    flags: RenderFlags.CastsShadow,
+                    radius: 2.1f,
+                    entity: 5
+                )
+            );
+        return scene;
+    }
+
+    // Renders three frames from `eye` after a cut and gives the mean red of the wall's pixels at x = -1.9 m to -1.1 m and
+    // y = -1.0 m to -0.4 m, beside the strip's far end.
+    private static float WallRedFrom(VulkanRenderer renderer, RenderSnapshot scene, Vector3 eye)
+    {
+        RenderCenterRedFrom(renderer, scene, eye);
+        RenderCenterRed(renderer, scene);
+        RenderCenterRed(renderer, scene);
+        float[] hdr = renderer.ReadHdr();
+        float scale = 32 / MathF.Tan(Gpu.Fov / 2);
+        const float face = -3.91f;
+        int Column(float x) => (int)MathF.Round(32 + (x - eye.X) / -face * scale);
+        int Row(float y) => (int)MathF.Round(32 - y / -face * scale);
+        float sum = 0;
+        int count = 0;
+        for (int row = Row(-0.4f); row <= Row(-1.0f); row++)
+        for (int col = Column(-1.9f); col <= Column(-1.1f); col++)
+        {
+            sum += hdr[4 * (row * 64 + col)];
+            count++;
+        }
+        return sum / count;
+    }
+
+    /// <summary>
     /// The outer grid's fade ends 7.5 cells from the camera, wherever the grid snaps. A wall 7.6 m ahead gets none of the
     /// grid's light at any of five places of the camera within its 1 m cell, and a wall 7.4 m ahead gets some at each.
     /// </summary>
