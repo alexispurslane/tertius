@@ -1,0 +1,784 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// Walls in the directional light volume (issue #47, the wiki page light-volume-walls): the volume keeps one light per
+/// cell and direction, the light at the cell's reference point, and a surface between the reference points of two cells
+/// stops the light between them and shows its own lit face. The scenes are given in cells of width c; the camera is at
+/// the origin, so every grid's cell borders lie at whole multiples of c. Each scene has no lamp, no ambient light and no
+/// environment, its surfaces have no specular reflectance, and its only light is a red emitter of radiance 8. So a white
+/// receiver's red HDR value is its irradiance divided by π.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class VolumeWallTests
+{
+    private const float Radiance = 8;
+
+    private static VulkanRenderer CreateVolumeRenderer(int size) =>
+        VulkanRenderer.CreateHeadless(
+            new RendererOptions
+            {
+                Width = size,
+                Height = size,
+                WarmUpFrames = 0,
+                Validation = true,
+                Impostors = false,
+                Upscaling = new NoUpscaling(),
+                Exposure = new FixedExposure(0),
+                EnvironmentMap = new NoEnvironmentMap(),
+                ScreenTrace = new NoScreenTrace(),
+                LightVolume = true,
+            }
+        );
+
+    /// <summary>The meshes and materials of every scene here.</summary>
+    private readonly record struct Kit(MeshId Box, MeshId Plane, MaterialId White, MaterialId Glow)
+    {
+        public static Kit Of(VulkanRenderer renderer) =>
+            new(
+                Box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                Plane: renderer.CreateMesh(Primitives.Plane(0.5f)),
+                White: renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0)),
+                Glow: renderer.CreateMaterial(
+                    new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
+                )
+            );
+
+        /// <summary>A box from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
+        public RenderInstance Slab(MaterialId material, Vector3 min, Vector3 max) =>
+            Gpu.Instance(
+                mesh: Box,
+                material: material,
+                position: (min + max) / 2,
+                scale: max - min,
+                chainDepth: TestChains.CamerasFrame,
+                entity: 1
+            );
+
+        /// <summary>
+        /// A one-sided emitter: the unit plane, whose front faces +y and spans its local x and z, turned by
+        /// <paramref name="rotation"/>, scaled to <paramref name="width"/> along its local x and <paramref name="depth"/>
+        /// along its local z, and centered at <paramref name="center"/>.
+        /// </summary>
+        public RenderInstance Emitter(Vector3 center, Quaternion rotation, float width, float depth) =>
+            Gpu.Instance(
+                mesh: Plane,
+                material: Glow,
+                position: center,
+                scale: new(width, 1, depth),
+                chainDepth: TestChains.CamerasFrame,
+                rotation: rotation,
+                entity: 2
+            );
+    }
+
+    // Turns of the unit plane's front (+y) to the five other axis directions. The comment gives where its local x and z go.
+    private static readonly Quaternion FacingPlusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2); // x, −y
+    private static readonly Quaternion FacingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2); // x, +y
+    private static readonly Quaternion FacingMinusX = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2); // +y, z
+    private static readonly Quaternion FacingMinusY = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI); // x, −z
+
+    /// <summary>The point that pixel (px, py) of a square view of <paramref name="size"/> pixels sees on the plane
+    /// <paramref name="depth"/> ahead of a camera at the origin that looks along −z: x right, y up.</summary>
+    private static Vector2 PlanePoint(int px, int py, int size, float depth)
+    {
+        float tan = MathF.Tan(Gpu.Fov / 2);
+        return new(((px + 0.5f) / size * 2 - 1) * tan * depth, (1 - (py + 0.5f) / size * 2) * tan * depth);
+    }
+
+    /// <summary>
+    /// The mean irradiance that a white receiver on the plane <paramref name="depth"/> ahead shows (π times its red HDR
+    /// value), and the mean of <paramref name="exact"/>, over the pixels whose plane point passes <paramref name="inside"/>.
+    /// </summary>
+    private static (double Measured, double Exact) Irradiance(
+        float[] hdr,
+        float depth,
+        Func<Vector2, bool> inside,
+        Func<Vector2, double> exact
+    )
+    {
+        int size = (int)Math.Sqrt(hdr.Length / 4);
+        double measured = 0,
+            expected = 0;
+        int count = 0;
+        for (int py = 0; py < size; py++)
+        for (int px = 0; px < size; px++)
+        {
+            Vector2 p = PlanePoint(px: px, py: py, size: size, depth: depth);
+            if (!inside(p))
+                continue;
+            measured += MathF.PI * hdr[4 * (py * size + px)];
+            expected += exact(p);
+            count++;
+        }
+        count.Should().BeGreaterThan(0, "the region must hold pixels");
+        return (measured / count, expected / count);
+    }
+
+    /// <summary>
+    /// The irradiance at <paramref name="point"/> of a receiver plane z = <paramref name="receiverZ"/> that faces +z, from a
+    /// Lambertian rectangle of radiance <see cref="Radiance"/> with the corner <paramref name="corner"/>, the edges
+    /// <paramref name="u"/> and <paramref name="v"/>, and the front normal <paramref name="normal"/>: E = L ∫ cos θr cos θe
+    /// / r² dA over 48 × 48 midpoints, with each cosine clamped at 0. Nothing between the two occludes.
+    /// </summary>
+    private static double RectangleIrradiance(
+        Vector2 point,
+        float receiverZ,
+        Vector3 corner,
+        Vector3 u,
+        Vector3 v,
+        Vector3 normal
+    )
+    {
+        const int n = 48;
+        var p = new Vector3(point, receiverZ);
+        double sum = 0;
+        for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++)
+        {
+            Vector3 q = corner + (i + 0.5f) / n * u + (j + 0.5f) / n * v;
+            Vector3 d = q - p;
+            double r2 = d.LengthSquared();
+            double cosR = Math.Max(0, d.Z),
+                cosE = Math.Max(0, -Vector3.Dot(normal, d));
+            sum += cosR * cosE / (r2 * r2);
+        }
+        return Radiance * sum * Vector3.Cross(u, v).Length() / (n * n);
+    }
+
+    /// <summary>The irradiance at the middle of a receiver that faces a parallel square emitter of side
+    /// <paramref name="side"/>, centered on it, from the distance <paramref name="h"/> (m).</summary>
+    private static double FacingSquareIrradiance(float side, float h) =>
+        RectangleIrradiance(
+            point: Vector2.Zero,
+            receiverZ: 0,
+            corner: new(-side / 2, -side / 2, h),
+            u: new(side, 0, 0),
+            v: new(0, side, 0),
+            normal: -Vector3.UnitZ
+        );
+
+    private static void Report(string line) => TestContext.Current.TestOutputHelper?.WriteLine(line);
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 1. A closed box.
+
+    /// <summary>
+    /// A white box closed by six slabs of 0.16 cells from <paramref name="min"/> to <paramref name="max"/> (in cells), with
+    /// a red emitter of 2 × 2 cells on the inside of its far wall, facing the near wall. Returns the irradiance that the
+    /// near wall's outer face shows away from its edges, as a share of the emitter's irradiance at the middle of the near
+    /// wall's inner face.
+    /// </summary>
+    private static double ClosedBoxLeak(float cell, Vector3 min, Vector3 max)
+    {
+        const float t = 0.16f;
+        VulkanRenderer renderer = CreateVolumeRenderer(64);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            Vector3 lo = min * cell,
+                hi = max * cell,
+                inner = new Vector3(t * cell);
+            scene.Instances.Add(kit.Slab(kit.White, lo, hi with { X = lo.X + inner.X }));
+            scene.Instances.Add(kit.Slab(kit.White, lo with { X = hi.X - inner.X }, hi));
+            scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Y = lo.Y + inner.Y }));
+            scene.Instances.Add(kit.Slab(kit.White, lo with { Y = hi.Y - inner.Y }, hi));
+            scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Z = lo.Z + inner.Z }));
+            scene.Instances.Add(kit.Slab(kit.White, lo with { Z = hi.Z - inner.Z }, hi));
+            Vector2 middle = new Vector2(lo.X + hi.X, lo.Y + hi.Y) / 2;
+            float emitterZ = lo.Z + inner.Z + 0.02f * cell;
+            scene.Instances.Add(kit.Emitter(center: new(middle, emitterZ), rotation: FacingPlusZ, width: 2 * cell, depth: 2 * cell));
+            renderer.Render(scene, 1f);
+
+            double lit = FacingSquareIrradiance(side: 2 * cell, h: hi.Z - inner.Z - emitterZ);
+            // The near wall's outer face faces +z: the receiver looks toward the camera, so its own irradiance is measured.
+            float margin = 0.15f * cell;
+            (double outside, _) = Irradiance(
+                hdr: renderer.ReadHdr(),
+                depth: -hi.Z,
+                inside: p => p.X > lo.X + margin && p.X < hi.X - margin && p.Y > lo.Y + margin && p.Y < hi.Y - margin,
+                exact: _ => 0
+            );
+            return outside / lit;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(float cell)
+    {
+        // Every wall lies inside a cell, and every edge and corner of the box is a cell with two or three walls. The +x,
+        // +y and near walls hold their cell's reference point on the box's inner side, the others on the outer side.
+        double leak = ClosedBoxLeak(cell: cell, min: new(-1.3f, -1.3f, -6.4f), max: new(1.86f, 1.86f, -4.14f));
+
+        Report($"closed box, walls inside cells, cell {cell}: outside / inside = {leak:G4}");
+        leak.Should().BeLessThan(1e-3, "every link from a cell inside the box to one outside crosses a wall");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AClosedBoxWhoseWallsLieOnCellBordersSendsNoLightOut(float cell)
+    {
+        // Each wall's middle lies on a cell border, so its two faces lie in two cells.
+        double leak = ClosedBoxLeak(cell: cell, min: new(-1.08f, -1.08f, -7.08f), max: new(2.08f, 2.08f, -4.92f));
+
+        Report($"closed box, walls on cell borders, cell {cell}: outside / inside = {leak:G4}");
+        leak.Should().BeLessThan(1e-3, "every link from a cell inside the box to one outside crosses a wall");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 2. A single-sided sheet.
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void ASurfaceBehindASingleSidedSheetTakesNoLightFromTheSheetsFront(float cell)
+    {
+        VulkanRenderer renderer = CreateVolumeRenderer(64);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            // A white one-sided sheet of 40 m, 0.6 cells behind the camera, faces away from it. An emitter of 8 cells
+            // 2.4 cells behind the sheet lights its front. The receiver 4.32 cells ahead faces the sheet's back.
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: kit.Plane,
+                    material: kit.White,
+                    position: new(0, 0, 0.6f * cell),
+                    scale: new(40, 1, 40),
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: FacingPlusZ,
+                    entity: 3
+                )
+            );
+            scene.Instances.Add(kit.Emitter(center: new(0, 0, 3 * cell), rotation: FacingMinusZ, width: 8 * cell, depth: 8 * cell));
+            scene.Instances.Add(kit.Slab(kit.White, new(-4 * cell, -4 * cell, -4.48f * cell), new(4 * cell, 4 * cell, -4.32f * cell)));
+            renderer.Render(scene, 1f);
+
+            double lit = FacingSquareIrradiance(side: 8 * cell, h: 2.4f * cell);
+            (double behind, _) = Irradiance(
+                hdr: renderer.ReadHdr(),
+                depth: 4.32f * cell,
+                inside: p => MathF.Abs(p.X) < 2 * cell && MathF.Abs(p.Y) < 2 * cell,
+                exact: _ => 0
+            );
+
+            Report($"single-sided sheet, cell {cell}: behind / front = {behind / lit:G4}");
+            (behind / lit).Should().BeLessThan(1e-3, "the sheet stops the light that crosses it from either side");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 3. A surface on a thin floor, and light under a floor.
+
+    /// <summary>
+    /// A white floor of 40 m and 0.08 cells whose top lies at <paramref name="floorInCell"/> of the cell row y −2 to −1
+    /// cells, and an emitter of 8 cells 2.5 cells under the top that lights the floor's underside. A white box of 0.28 cells
+    /// stands on the floor, its front face 4.95 cells ahead (at 0.05 of its cell row along z). Returns the irradiance on
+    /// the box's front face as a share of the irradiance under the floor: the screen pixels' mean, and the mean of the
+    /// cell faces that hold the face (the +z lobe of the cells x −2 to 1, y −2, z −5).
+    /// </summary>
+    private static (double Pixel, double CellFace) SurfaceOnAThinFloor(float cell, float floorInCell)
+    {
+        VulkanRenderer renderer = CreateVolumeRenderer(256);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            float top = (-2 + floorInCell) * cell;
+            scene.Instances.Add(kit.Slab(kit.White, new(-20, top - 0.08f * cell, -20), new(20, top, 20)));
+            scene.Instances.Add(
+                kit.Emitter(
+                    center: new(0, top - 2.5f * cell, -4.95f * cell),
+                    rotation: Quaternion.Identity,
+                    width: 8 * cell,
+                    depth: 8 * cell
+                )
+            );
+            scene.Instances.Add(
+                kit.Slab(kit.White, new(-2.5f * cell, top, -5.45f * cell), new(2.5f * cell, top + 0.28f * cell, -4.95f * cell))
+            );
+            renderer.Render(scene, 1f);
+
+            double lit = FacingSquareIrradiance(side: 8 * cell, h: 2.42f * cell);
+            (double face, _) = Irradiance(
+                hdr: renderer.ReadHdr(),
+                depth: 4.95f * cell,
+                inside: p => MathF.Abs(p.X) < 1.5f * cell && p.Y > top + 0.05f * cell && p.Y < top + 0.23f * cell,
+                exact: _ => 0
+            );
+            float[] lobes = renderer.ReadVolumeFiltered();
+            int level = cell switch { 0.25f => 0, 0.5f => 1, _ => 2 },
+                side = level == 2 ? 18 : 16;
+            double cellFace = Enumerable
+                .Range(-2, 4)
+                .Average(x =>
+                {
+                    int index = level * 4096 + (x + side / 2) + side * ((-2 + side / 2) + side * (-5 + side / 2));
+                    return MathF.PI * lobes[4 * (index * 12 + 4)];
+                });
+            return (face / lit, cellFace / lit);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f, 0.3f)]
+    [InlineData(0.5f, 0.3f)]
+    [InlineData(1f, 0.3f)]
+    [InlineData(0.25f, 0.7f)]
+    [InlineData(0.5f, 0.7f)]
+    [InlineData(1f, 0.7f)]
+    public void TheCellFaceOfASurfaceOnAThinFloorGetsNoneOfTheLightUnderTheFloor(float cell, float floorInCell)
+    {
+        // The floor's top lies below the row's reference points (17/32) at 0.3 and above them at 0.7.
+        (_, double cellFace) = SurfaceOnAThinFloor(cell: cell, floorInCell: floorInCell);
+
+        Report($"cell face of a surface on a thin floor at {floorInCell} of its cell, cell {cell}: share {cellFace:G4}");
+        cellFace.Should().BeLessThan(1e-3, "the cell face reads from its own place, above the floor");
+    }
+
+    [Theory]
+    [InlineData(0.25f, 0.3f)]
+    [InlineData(0.5f, 0.3f)]
+    [InlineData(1f, 0.3f)]
+    [InlineData(0.25f, 0.7f)]
+    [InlineData(0.5f, 0.7f)]
+    [InlineData(1f, 0.7f)]
+    public void AScreenPixelOfASurfaceOnAThinFloorGetsLittleOfTheLightUnderTheFloor(float cell, float floorInCell)
+    {
+        // A measurement (issue #52): a pixel blends 8 cells, and in the lower half of its cell row it takes up to 15% from
+        // the row below the floor, whose cell faces hold no surface and give their cell's light.
+        (double pixel, _) = SurfaceOnAThinFloor(cell: cell, floorInCell: floorInCell);
+
+        Report($"pixel of a surface on a thin floor at {floorInCell} of its cell, cell {cell}: share {pixel:G4}");
+        pixel.Should().BeLessThan(0.06, "the bound is the measured one");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void LightUnderAThinFloorDoesNotRiseToASurfaceAFewCellsAwayAboveIt(float cell)
+    {
+        // The floor of 40 m fills its cell row y −2 to −1 cells, its top at −1.7 cells. An emitter 2.42 cells under it,
+        // near the camera (z −3.5 to −0.5 cells), lights its underside. Light under the floor that travels away from the
+        // camera and rises at a shallow slope crosses the floor's cells today. A white wall 7 cells ahead stands on the
+        // floor and faces the camera; its pixels from 1.3 to 1.9 cells above the floor read only the rows above the floor.
+        VulkanRenderer renderer = CreateVolumeRenderer(128);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            float top = -1.7f * cell;
+            scene.Instances.Add(kit.Slab(kit.White, new(-20, top - 0.08f * cell, -20), new(20, top, 20)));
+            scene.Instances.Add(
+                kit.Emitter(center: new(0, top - 2.5f * cell, -2 * cell), rotation: Quaternion.Identity, width: 8 * cell, depth: 3 * cell)
+            );
+            scene.Instances.Add(kit.Slab(kit.White, new(-3 * cell, top, -7.16f * cell), new(3 * cell, top + 2.2f * cell, -7 * cell)));
+            renderer.Render(scene, 1f);
+
+            double lit = RectangleIrradiance(
+                point: Vector2.Zero,
+                receiverZ: 0,
+                corner: new(-4 * cell, -1.5f * cell, 2.42f * cell),
+                u: new(8 * cell, 0, 0),
+                v: new(0, 3 * cell, 0),
+                normal: -Vector3.UnitZ
+            );
+            (double above, _) = Irradiance(
+                hdr: renderer.ReadHdr(),
+                depth: 7 * cell,
+                inside: p => MathF.Abs(p.X) < 1.5f * cell && p.Y > top + 1.3f * cell && p.Y < top + 1.9f * cell,
+                exact: _ => 0
+            );
+
+            Report($"light under a floor at a surface 5 cells away above it, cell {cell}: share {above / lit:G4}");
+            (above / lit).Should().BeLessThan(1e-3, "every path from under the floor to the wall crosses the floor");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 4. and 5. Washes along walls, against arithmetic.
+
+    /// <summary>A red emitter wall, its corner, its two edges and its front normal (m).</summary>
+    private readonly record struct Wall(Vector3 Corner, Vector3 U, Vector3 V, Vector3 Normal)
+    {
+        /// <summary>A wall at x = <paramref name="x"/> that faces −x, from y0 to y1 and z0 to z1 (m).</summary>
+        public static Wall FacingMinusXAt(float x, float y0, float y1, float z0, float z1) =>
+            new(Corner: new(x, y0, z0), U: new(0, y1 - y0, 0), V: new(0, 0, z1 - z0), Normal: -Vector3.UnitX);
+
+        public RenderInstance Instance(Kit kit, Quaternion rotation) =>
+            kit.Emitter(center: Corner + (U + V) / 2, rotation: rotation, width: U.Length(), depth: V.Length());
+
+        public double Irradiance(Vector2 p, float receiverZ) =>
+            RectangleIrradiance(point: p, receiverZ: receiverZ, corner: Corner, u: U, v: V, normal: Normal);
+    }
+
+    /// <summary>
+    /// Renders a white receiver slab whose face lies 4.32 cells ahead from <paramref name="receiverMin"/> to
+    /// <paramref name="receiverMax"/> (x, y in m) beside the emitter walls <paramref name="walls"/>, and returns the mean
+    /// irradiance and the arithmetic's mean over the pixels whose plane point passes <paramref name="inside"/>.
+    /// </summary>
+    private static (double Measured, double Exact) Wash(
+        float cell,
+        Vector2 receiverMin,
+        Vector2 receiverMax,
+        Func<Vector2, bool> inside,
+        params (Wall Wall, Quaternion Rotation)[] walls
+    )
+    {
+        VulkanRenderer renderer = CreateVolumeRenderer(128);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            float face = -4.32f * cell;
+            scene.Instances.Add(kit.Slab(kit.White, new(receiverMin, face - 0.16f * cell), new(receiverMax, face)));
+            foreach ((Wall wall, Quaternion rotation) in walls)
+                scene.Instances.Add(wall.Instance(kit, rotation));
+            renderer.Render(scene, 1f);
+            return Irradiance(
+                hdr: renderer.ReadHdr(),
+                depth: -face,
+                inside: inside,
+                exact: p => walls.Sum(w => w.Wall.Irradiance(p, face))
+            );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // A wall 4 cells deep from the receiver's face toward the camera.
+    private static Wall StraightWall(float cell, float x, float y0, float y1) =>
+        Wall.FacingMinusXAt(x: x * cell, y0: y0 * cell, y1: y1 * cell, z0: -4.32f * cell, z1: -0.32f * cell);
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWashAlongAWallKeepsTheLightThatArithmeticGives(float cell)
+    {
+        // The wall lies at 0.7 of its cell, so the reference points of its cells lie on its front side.
+        (double measured, double exact) = Wash(
+            cell: cell,
+            receiverMin: new(-4 * cell, -3 * cell),
+            receiverMax: new(1.7f * cell, 3 * cell),
+            inside: p => p.X > 0.6f * cell && p.X < 1.6f * cell && MathF.Abs(p.Y) < 1.5f * cell,
+            (StraightWall(cell: cell, x: 1.7f, y0: -3, y1: 3), FacingMinusX)
+        );
+
+        Report($"wash along a wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+        (measured / exact).Should().BeInRange(0.85, 1.15, "the wall's own cells do not stop the light that left it");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(float cell)
+    {
+        // The wall of the straight case turned by 30° about z, around its middle line: its normal is (−cos 30°, sin 30°, 0).
+        float angle = MathF.PI / 6;
+        Vector3 along = new(MathF.Sin(angle), MathF.Cos(angle), 0),
+            normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0);
+        Vector3 middle = new(1.7f * cell, 0, -4.32f * cell);
+        var wall = new Wall(Corner: middle - 3 * cell * along, U: 6 * cell * along, V: new(0, 0, 4 * cell), Normal: normal);
+        float Ahead(Vector2 p) => Vector3.Dot(new Vector3(p.X - middle.X, p.Y - middle.Y, 0), normal);
+        (double measured, double exact) = Wash(
+            cell: cell,
+            receiverMin: new(-4 * cell, -3 * cell),
+            receiverMax: new(4 * cell, 3 * cell),
+            inside: p => Ahead(p) is var d && d > 0.1f * cell && d < 1.1f * cell && MathF.Abs(p.Y) < 1.5f * cell,
+            (wall, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle))
+        );
+
+        Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+        // Measured: 0.797 to 0.802 (today 0.422 to 0.427).
+        (measured / exact).Should().BeInRange(0.75, 1.2, "the bound is the measured one");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(float cell)
+    {
+        // An inner corner: one wall faces −x at x = 1.7 cells, one faces −y at y = 1.7 cells, and they meet in the cell
+        // (1, 1).
+        Wall side = StraightWall(cell: cell, x: 1.7f, y0: -3, y1: 1.7f);
+        var top = new Wall(
+            Corner: new(-4 * cell, 1.7f * cell, -4.32f * cell),
+            U: new(5.7f * cell, 0, 0),
+            V: new(0, 0, 4 * cell),
+            Normal: -Vector3.UnitY
+        );
+        (double measured, double exact) = Wash(
+            cell: cell,
+            receiverMin: new(-4 * cell, -3 * cell),
+            receiverMax: new(1.7f * cell, 1.7f * cell),
+            inside: p => p.X > 0.6f * cell && p.X < 1.6f * cell && p.Y > 0.6f * cell && p.Y < 1.6f * cell,
+            (side, FacingMinusX),
+            (top, FacingMinusY)
+        );
+
+        Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+        // Measured: 0.915 to 0.968 (today 0.387 to 0.390).
+        (measured / exact).Should().BeInRange(0.85, 1.15, "the bound is the measured one");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(float cell)
+    {
+        // The wall ends at y = 0.6 cells, inside the cell row 0 to 1.
+        (double measured, double exact) = Wash(
+            cell: cell,
+            receiverMin: new(-4 * cell, -3 * cell),
+            receiverMax: new(4 * cell, 3 * cell),
+            inside: p => p.X > 0.6f * cell && p.X < 1.6f * cell && p.Y > 0.1f * cell && p.Y < 1.5f * cell,
+            (StraightWall(cell: cell, x: 1.7f, y0: -3, y1: 0.6f), FacingMinusX)
+        );
+
+        Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+        // Measured: 0.77 in the 0.25 m cells, 1.02 in the others (today 0.48 to 0.52).
+        (measured / exact).Should().BeInRange(0.7, 1.1, "the bound is the measured one");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWallThatEndsInsideACellCreatesNoLightBehindItsEndBeyondItsBound(float cell)
+    {
+        // Behind the wall's plane and past its end, the one-sided emitter gives no light. The share is against the
+        // arithmetic of the region in front of its end.
+        Wall wall = StraightWall(cell: cell, x: 1.7f, y0: -3, y1: 0.6f);
+        (double behind, _) = Wash(
+            cell: cell,
+            receiverMin: new(-4 * cell, -3 * cell),
+            receiverMax: new(4 * cell, 3 * cell),
+            inside: p => p.X > 1.8f * cell && p.X < 2.8f * cell && p.Y > 1.0f * cell && p.Y < 1.6f * cell,
+            (wall, FacingMinusX)
+        );
+        double front = wall.Irradiance(new(1.1f * cell, 0.6f * cell), -4.32f * cell);
+
+        Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
+        // Measured: 0.099 to 0.138 (today 0.052 to 0.057, when the wash itself was half as bright).
+        (behind / front).Should().BeLessThan(0.15, "the bound is the measured one");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 6. Films: the grid that follows the camera, and a wall that moves through a still grid.
+
+    /// <summary>
+    /// The straight wash, drawn once for each camera z in <paramref name="cameraZ"/> (in cells) with the wall at the x of
+    /// the same index in <paramref name="wallX"/> (in cells), one renderer for the whole film. Returns the measured
+    /// irradiance over arithmetic of each frame, over the receiver points 0.4 to 1.4 cells in front of the wall.
+    /// </summary>
+    private static double[] WashFilm(float cell, float[] cameraZ, float[] wallX)
+    {
+        VulkanRenderer renderer = CreateVolumeRenderer(128);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            float face = -4.32f * cell;
+            var ratios = new double[cameraZ.Length];
+            for (int frame = 0; frame < cameraZ.Length; frame++)
+            {
+                RenderSnapshot scene = Gpu.DarkSnapshot();
+                scene.Time = frame / 60.0;
+                var eye = new Vector3(0, 0, cameraZ[frame] * cell);
+                scene.Camera.Position = eye;
+                scene.Camera.PreviousPosition = frame == 0 ? eye : new(0, 0, cameraZ[frame - 1] * cell);
+                float x = wallX[frame];
+                Wall wall = StraightWall(cell: cell, x: x, y0: -3, y1: 3);
+                scene.Instances.Add(kit.Slab(kit.White, new(-4 * cell, -3 * cell, face - 0.16f * cell), new(x * cell, 3 * cell, face)));
+                scene.Instances.Add(wall.Instance(kit, FacingMinusX));
+                renderer.Render(scene, 1f);
+                (double measured, double exact) = Irradiance(
+                    hdr: renderer.ReadHdr(),
+                    depth: -face + eye.Z,
+                    inside: p => p.X > (x - 1.4f) * cell && p.X < (x - 0.4f) * cell && MathF.Abs(p.Y) < 1.5f * cell,
+                    exact: p => wall.Irradiance(p, face)
+                );
+                ratios[frame] = measured / exact;
+            }
+            return ratios;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static double LargestStep(double[] values) => values.Zip(values.Skip(1), (a, b) => Math.Abs(b - a)).Max();
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWashDoesNotStepWhenTheCameraMovesTheGridByOneCell(float cell)
+    {
+        // The camera walks from −0.40 to −0.60 cells in steps of 0.02 cells. Every grid snaps to whole cells of its own
+        // size when the camera passes −0.5 cells, so the reference points stay where they are in the world.
+        float[] cameraZ = [.. Enumerable.Range(0, 11).Select(i => -0.40f - 0.02f * i)];
+        double[] ratios = WashFilm(cell: cell, cameraZ: cameraZ, wallX: [.. cameraZ.Select(_ => 1.7f)]);
+
+        Report($"grid moved by one cell, cell {cell}: ratios {string.Join(" ", ratios.Select(r => r.ToString("F4")))}");
+        LargestStep(ratios).Should().BeLessThan(0.02, "the bound is the measured one");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWallThatMovesAcrossAReferencePointStepsTheWashByAMeasuredAmount(float cell)
+    {
+        // A measurement for the report: the wall moves from 1.40 to 1.66 cells in steps of 0.02 cells, across the
+        // reference points of its cells at 1.53 cells (17/32), and the camera stands still.
+        float[] wallX = [.. Enumerable.Range(0, 14).Select(i => 1.40f + 0.02f * i)];
+        double[] ratios = WashFilm(cell: cell, cameraZ: [.. wallX.Select(_ => 0f)], wallX: wallX);
+
+        Report($"wall across a reference point, cell {cell}: ratios {string.Join(" ", ratios.Select(r => r.ToString("F4")))}");
+        Report($"wall across a reference point, cell {cell}: largest step {LargestStep(ratios):F4}");
+        ratios.Should().OnlyContain(r => r > 0.3, "the wall's light reaches the receiver in every frame");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The weak case of the design: a pixel beside a wall's thin side that reads a cell face without surface.
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void TheThinSideOfAWallInsideACellShowsABandOfTheOtherSidesLight(float cell)
+    {
+        // A measurement for the report. A white wall of 0.08 cells at x = 1.25 to 1.33 cells: its cells' reference points
+        // (1.53) lie on its +x side, which an emitter at x = 4.5 cells lights. The receiver lies on the −x side, where the
+        // arithmetic gives no light. The band's light is a share of the emitter's irradiance 0.125 cells beside the wall
+        // on the lit side.
+        VulkanRenderer renderer = CreateVolumeRenderer(128);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            float face = -4.32f * cell;
+            scene.Instances.Add(kit.Slab(kit.White, new(-4 * cell, -3 * cell, face - 0.16f * cell), new(1.25f * cell, 3 * cell, face)));
+            scene.Instances.Add(kit.Slab(kit.White, new(1.25f * cell, -3 * cell, face), new(1.33f * cell, 3 * cell, -0.32f * cell)));
+            var emitter = new Wall(
+                Corner: new(4.5f * cell, -3 * cell, face),
+                U: new(0, 6 * cell, 0),
+                V: new(0, 0, 4 * cell),
+                Normal: -Vector3.UnitX
+            );
+            scene.Instances.Add(emitter.Instance(kit, FacingMinusX));
+            renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+            double lit = emitter.Irradiance(new(1.455f * cell, 0), face);
+
+            var profile = new List<string>();
+            for (int bin = 0; bin < 10; bin++)
+            {
+                float x0 = 1.25f - 0.125f * (bin + 1),
+                    x1 = x0 + 0.125f;
+                (double band, _) = Irradiance(
+                    hdr: hdr,
+                    depth: -face,
+                    inside: p => p.X > x0 * cell && p.X < x1 * cell && MathF.Abs(p.Y) < 1.5f * cell,
+                    exact: _ => 0
+                );
+                profile.Add($"{x0:F3}..{x1:F3}: {band / lit:F4}");
+            }
+            Report($"thin side band, cell {cell}, share of the lit side by x (cells): {string.Join(", ", profile)}");
+            lit.Should().BeGreaterThan(0);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Mirrored scenes: the reference point lies off the cell's center.
+
+    [Theory]
+    [InlineData(0.25f, 2.0f)]
+    [InlineData(0.25f, 2.5f)]
+    [InlineData(1f, 2.0f)]
+    [InlineData(1f, 2.5f)]
+    public void AnEmitterAndItsMirrorImageLightAReceiverAlike(float cell, float emitterAt)
+    {
+        // A measurement for the report. A one-sided emitter of 4 cells at z = −sign × emitterAt cells faces a white
+        // receiver whose face lies at z = sign × 4.32 cells; the camera at the origin looks at the receiver. The emitter
+        // lies on a cell border at 2.0 cells and in the middle of a cell at 2.5 cells.
+        var light = new double[2];
+        for (int i = 0; i < 2; i++)
+        {
+            float sign = i == 0 ? -1 : 1;
+            VulkanRenderer renderer = CreateVolumeRenderer(64);
+            try
+            {
+                var kit = Kit.Of(renderer);
+                RenderSnapshot scene = Gpu.DarkSnapshot();
+                scene.Camera.Rotation = sign < 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+                scene.Camera.PreviousRotation = scene.Camera.Rotation;
+                float face = sign * 4.32f * cell;
+                // The receiver slab lies behind its face, away from the emitter.
+                scene.Instances.Add(sign < 0
+                    ? kit.Slab(kit.White, new(-3 * cell, -3 * cell, face - 0.16f * cell), new(3 * cell, 3 * cell, face))
+                    : kit.Slab(kit.White, new(-3 * cell, -3 * cell, face), new(3 * cell, 3 * cell, face + 0.16f * cell)));
+                scene.Instances.Add(
+                    kit.Emitter(
+                        center: new(0, 0, -sign * emitterAt * cell),
+                        rotation: sign < 0 ? FacingMinusZ : FacingPlusZ,
+                        width: 4 * cell,
+                        depth: 4 * cell
+                    )
+                );
+                renderer.Render(scene, 1f);
+                (light[i], _) = Irradiance(
+                    hdr: renderer.ReadHdr(),
+                    depth: 4.32f * cell,
+                    inside: p => MathF.Abs(p.X) < 1.5f * cell && MathF.Abs(p.Y) < 1.5f * cell,
+                    exact: _ => 0
+                );
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+
+        Report($"mirrored emitter at {emitterAt} cells, cell {cell}: light {light[0]:G4} and {light[1]:G4}, ratio {light[1] / light[0]:G4}");
+        light[0].Should().BeGreaterThan(0);
+    }
+}

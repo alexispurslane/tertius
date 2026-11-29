@@ -10,10 +10,10 @@ layout(push_constant) uniform Filter
 }
 pass;
 // The outgoing light along `direction` of the cell at `q` of `level`, or of the coarser grid where `q` lies outside.
-vec4 outgoingAt(int level, ivec3 q, int direction)
+vec4 outgoingAt(int level, ivec3 q, ivec3 inside, int direction)
 {
     if (!withinGrid(level, q))
-        return parentOutgoing(q, level, direction);
+        return parentLight(level, q, inside, direction, pass.finalPass);
     return outgoingOf(volume.field[fieldIndex(level, direction, cellIndex(level, q))]);
 }
 // The light that arrives along `direction` at the face of cell `c` that lies on the axis `faceAxis`, where that face
@@ -32,10 +32,36 @@ vec4 incidentAcrossFace(int level, ivec3 c, int direction, int faceAxis)
         float fraction = sweepTap(step, i, offset);
         if (fraction == 0.0 || offset[faceAxis] == 0)
             continue;
-        light += fraction * outgoingAt(level, c + offset, direction);
+        light += fraction * outgoingAt(level, c + offset, c, direction);
         total += fraction;
     }
     return light / total;
+}
+
+// PROTOTYPE of #47: the light that arrives along `direction` at the surfaces of bucket `k` of cell `c`, read from their own
+// place: their mean point, a small step along their normal. It keeps the across-face read's taps and sends each through
+// a link from that point (linkTo). A share that a plate stops without showing light leaves the weights, as the taps of
+// the reader's own layer do.
+vec4 incidentAtReader(int level, ivec3 c, int k, int direction, int faceAxis)
+{
+    Plate own;
+    plateOf(k, own);
+    vec3 at = own.point + own.normal / 64.0;
+    ivec3 step = directionStep(direction);
+    vec4 light = vec4(0);
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec3 offset;
+        float fraction = sweepTap(step, i, offset);
+        if (offset[faceAxis] == 0 || fraction == 0.0)
+            continue;
+        float dark;
+        vec4 link = linkTo(level, c, at, offset, direction, pass.finalPass, k, dark);
+        light += fraction * (link.a * outgoingAt(level, c + offset, c, direction) + vec4(link.rgb, 0));
+        total += fraction * (1.0 - dark);
+    }
+    return total > 0.0 ? light / total : vec4(0);
 }
 
 void main()
@@ -72,12 +98,15 @@ void main()
         // All octants use the same four angular samples.
         float weight = cosine;
         float glossy = weight * cosine * cosine * cosine;
-        vec4 light =
-            surface ? incidentAcrossFace(level, c, d, side / 2) : incomingOf(volume.field[fieldIndex(level, d, local)]);
+        vec4 light = !surface ? incomingOf(volume.field[fieldIndex(level, d, local)])
+                     : wallsOn() ? incidentAtReader(level, c, k, d, side / 2)
+                                 : incidentAcrossFace(level, c, d, side / 2);
         diffuse += weight * light;
         specular += glossy * light;
         total += vec2(weight, glossy);
     }
+    if (plateTests != 0u)
+        atomicAdd(volume.stats.z, plateTests);
     if (pass.finalPass == 0u)
         volume.bounce[k] = diffuse / total.x;
     else

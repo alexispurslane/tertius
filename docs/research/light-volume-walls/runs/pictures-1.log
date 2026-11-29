@@ -1,0 +1,8 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 5, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 5.002s
+[0m[0m

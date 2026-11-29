@@ -1,0 +1,218 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.25) [OUTPUT] wash along a slanted wall, cell 0.25: measured / arithmetic = 0.4224
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.25) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.42238513555638507.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(444,0): at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        wash along a slanted wall, cell 0.25: measured / arithmetic = 0.4224
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.5) [OUTPUT] wash along a slanted wall, cell 0.5: measured / arithmetic = 0.4267
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.5) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.4267357727002484.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(444,0): at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash along a slanted wall, cell 0.5: measured / arithmetic = 0.4267
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 1) [OUTPUT] wash along a slanted wall, cell 1: measured / arithmetic = 0.4274
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 1) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.42743385176662047.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(444,0): at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash along a slanted wall, cell 1: measured / arithmetic = 0.4274
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(cell: 0.25) [OUTPUT] closed box, walls inside cells, cell 0.25: outside / inside = 1.472E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(cell: 0.5) [OUTPUT] closed box, walls inside cells, cell 0.5: outside / inside = 1.472E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(cell: 1) [OUTPUT] closed box, walls inside cells, cell 1: outside / inside = 1.472E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellCreatesNoLightBehindItsEndBeyondItsBound(cell: 0.25) [OUTPUT] light behind a wall's end, cell 0.25: behind / front = 0.05247
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellCreatesNoLightBehindItsEndBeyondItsBound(cell: 0.5) [OUTPUT] light behind a wall's end, cell 0.5: behind / front = 0.05685
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellCreatesNoLightBehindItsEndBeyondItsBound(cell: 1) [OUTPUT] light behind a wall's end, cell 1: behind / front = 0.05727
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.25, floorInCell: 0.300000012) [OUTPUT] surface on a thin floor at 0.3 of its cell, cell 0.25: above / below = 0.3366
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.25, floorInCell: 0.300000012) [FAIL]
+[0m[37m      Expected (face / lit) to be less than 0.001 because the light under the floor reaches nothing above it, but found 0.3365888821565538 (difference of 0.3355888821565538).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(338,0): at Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Single cell, Single floorInCell)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        surface on a thin floor at 0.3 of its cell, cell 0.25: above / below = 0.3366
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.5, floorInCell: 0.300000012) [OUTPUT] surface on a thin floor at 0.3 of its cell, cell 0.5: above / below = 0.3366
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.5, floorInCell: 0.300000012) [FAIL]
+[0m[37m      Expected (face / lit) to be less than 0.001 because the light under the floor reaches nothing above it, but found 0.3365886274197344 (difference of 0.3355886274197344).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(338,0): at Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Single cell, Single floorInCell)
+[0m[37m           at InvokeStub_VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        surface on a thin floor at 0.3 of its cell, cell 0.5: above / below = 0.3366
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 1, floorInCell: 0.300000012) [OUTPUT] surface on a thin floor at 0.3 of its cell, cell 1: above / below = 0.3368
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 1, floorInCell: 0.300000012) [FAIL]
+[0m[37m      Expected (face / lit) to be less than 0.001 because the light under the floor reaches nothing above it, but found 0.3368221943883461 (difference of 0.3358221943883461).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(338,0): at Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Single cell, Single floorInCell)
+[0m[37m           at InvokeStub_VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        surface on a thin floor at 0.3 of its cell, cell 1: above / below = 0.3368
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.25, floorInCell: 0.699999988) [OUTPUT] surface on a thin floor at 0.7 of its cell, cell 0.25: above / below = 0.2719
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.25, floorInCell: 0.699999988) [FAIL]
+[0m[37m      Expected (face / lit) to be less than 0.001 because the light under the floor reaches nothing above it, but found 0.2718972955511405 (difference of 0.2708972955511405).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(338,0): at Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Single cell, Single floorInCell)
+[0m[37m           at InvokeStub_VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        surface on a thin floor at 0.7 of its cell, cell 0.25: above / below = 0.2719
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.5, floorInCell: 0.699999988) [OUTPUT] surface on a thin floor at 0.7 of its cell, cell 0.5: above / below = 0.2719
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 0.5, floorInCell: 0.699999988) [FAIL]
+[0m[37m      Expected (face / lit) to be less than 0.001 because the light under the floor reaches nothing above it, but found 0.27189736011905125 (difference of 0.27089736011905124).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(338,0): at Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Single cell, Single floorInCell)
+[0m[37m           at InvokeStub_VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        surface on a thin floor at 0.7 of its cell, cell 0.5: above / below = 0.2719
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 1, floorInCell: 0.699999988) [OUTPUT] surface on a thin floor at 0.7 of its cell, cell 1: above / below = 0.2719
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(cell: 1, floorInCell: 0.699999988) [FAIL]
+[0m[37m      Expected (face / lit) to be less than 0.001 because the light under the floor reaches nothing above it, but found 0.2719176419487752 (difference of 0.2709176419487752).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(338,0): at Tertius.Rendering.Tests.VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Single cell, Single floorInCell)
+[0m[37m           at InvokeStub_VolumeWallTests.ASurfaceOnAThinFloorInsideTheFloorsCellReadsTheLightOfItsOwnSide(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        surface on a thin floor at 0.7 of its cell, cell 1: above / below = 0.2719
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxWhoseWallsLieOnCellBordersSendsNoLightOut(cell: 0.25) [OUTPUT] closed box, walls on cell borders, cell 0.25: outside / inside = 3.958E-08
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxWhoseWallsLieOnCellBordersSendsNoLightOut(cell: 0.5) [OUTPUT] closed box, walls on cell borders, cell 0.5: outside / inside = 3.958E-08
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxWhoseWallsLieOnCellBordersSendsNoLightOut(cell: 1) [OUTPUT] closed box, walls on cell borders, cell 1: outside / inside = 3.958E-08
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceBehindASingleSidedSheetTakesNoLightFromTheSheetsFront(cell: 0.25) [OUTPUT] single-sided sheet, cell 0.25: behind / front = 0
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceBehindASingleSidedSheetTakesNoLightFromTheSheetsFront(cell: 0.5) [OUTPUT] single-sided sheet, cell 0.5: behind / front = 7.693E-07
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.ASurfaceBehindASingleSidedSheetTakesNoLightFromTheSheetsFront(cell: 1) [OUTPUT] single-sided sheet, cell 1: behind / front = 7.693E-07
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.25) [OUTPUT] wash in a corner of two walls, cell 0.25: measured / arithmetic = 0.3896
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.25) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.3896053015436406.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(472,0): at Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Single cell)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        wash in a corner of two walls, cell 0.25: measured / arithmetic = 0.3896
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.5) [OUTPUT] wash in a corner of two walls, cell 0.5: measured / arithmetic = 0.3866
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.5) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.3866417440039893.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(472,0): at Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash in a corner of two walls, cell 0.5: measured / arithmetic = 0.3866
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 1) [OUTPUT] wash in a corner of two walls, cell 1: measured / arithmetic = 0.3869
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 1) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.3868568293776089.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(472,0): at Tertius.Rendering.Tests.VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash in a corner of two walls, cell 1: measured / arithmetic = 0.3869
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.25) [OUTPUT] wash at a wall's end, cell 0.25: measured / arithmetic = 0.4831
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.25) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.4830890799058855.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(491,0): at Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Single cell)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        wash at a wall's end, cell 0.25: measured / arithmetic = 0.4831
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.5) [OUTPUT] wash at a wall's end, cell 0.5: measured / arithmetic = 0.5191
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.5) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.5190808219508074.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(491,0): at Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash at a wall's end, cell 0.5: measured / arithmetic = 0.5191
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 1) [OUTPUT] wash at a wall's end, cell 1: measured / arithmetic = 0.5216
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 1) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.8 and 1.2 because the bound is the measured one, but found 0.5215679086886186.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(491,0): at Tertius.Rendering.Tests.VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash at a wall's end, cell 1: measured / arithmetic = 0.5216
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.25) [OUTPUT] wash along a wall, cell 0.25: measured / arithmetic = 0.4579
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.25) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.85 and 1.15 because the wall's own cells do not stop the light that left it, but found 0.4578932641161838.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(419,0): at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(Single cell)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        wash along a wall, cell 0.25: measured / arithmetic = 0.4579
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.5) [OUTPUT] wash along a wall, cell 0.5: measured / arithmetic = 0.4541
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.5) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.85 and 1.15 because the wall's own cells do not stop the light that left it, but found 0.4541251331660881.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(419,0): at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash along a wall, cell 0.5: measured / arithmetic = 0.4541
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 1) [OUTPUT] wash along a wall, cell 1: measured / arithmetic = 0.4556
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 1) [FAIL]
+[0m[37m      Expected (measured / exact) to be between 0.85 and 1.15 because the wall's own cells do not stop the light that left it, but found 0.4556434437544804.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(419,0): at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AWashAlongAWallKeepsTheLightThatArithmeticGives(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        wash along a wall, cell 1: measured / arithmetic = 0.4556
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 30, Errors: 0, Failed: 18, Skipped: 0, Not Run: 0, Time: 29.343s
+[0m[0m

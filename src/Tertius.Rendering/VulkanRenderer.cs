@@ -667,7 +667,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
             // A capture that waits for its frame hands it over now. Its frame has finished, so the stats below describe it
             // (https://github.com/alexispurslane/tertius/wiki/auto-exposure, "Writers and readers").
             if (!capturesInFlight)
+            {
                 FinishSlot(frame);
+                AppendVolumeCounters();
+            }
         }
 
         LastFrameStats = StatsOf(
@@ -1323,6 +1326,34 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ScreenTraceImages.LightChangeMask
                 ?? throw new InvalidOperationException("The original specular history keeps no light age.")
         );
+
+    /// <summary>
+    /// PROTOTYPE of #47: the research switch TERTIUS_DEBUG_VOLUME_COUNTS names a file, and each captured frame appends the
+    /// volume's counters to it: lighting evaluations, plate tests of the source pass, plate tests of the filter.
+    /// </summary>
+    private void AppendVolumeCounters()
+    {
+        if (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_COUNTS") is not { Length: > 0 } path)
+            return;
+        if (Graph.Passes.OfType<LightVolumePass>().SingleOrDefault() is not { } volume)
+            return;
+        uint[] words = ReadBufferWords(volume.Buffer, offset: LightVolumePass.CounterOffset, bytes: 12);
+        File.AppendAllText(path, $"{words[0]} {words[1]} {words[2]}\n");
+    }
+
+    /// <summary>
+    /// The volume's filtered lobes of the last frame (<see cref="LightVolumePass.FilteredOffset"/>): 48 floats per cell, the
+    /// cells of the finest grid first. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal float[] ReadVolumeFiltered() =>
+        [
+            .. ReadBufferWords(
+                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+                    offset: LightVolumePass.FilteredOffset,
+                    bytes: LightVolumePass.FilteredBytes
+                )
+                .Select(BitConverter.UInt32BitsToSingle),
+        ];
 
     internal uint ReadVolumeLightEvaluations() =>
         ReadBufferWords(
@@ -2383,7 +2414,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             shaders,
             options
         );
-        LightVolumePass? lightVolume = CreateLightVolumePass(shaders);
+        LightVolumePass? lightVolume = CreateLightVolumePass(shaders, options.LightVolumeWalls);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace, lightVolume);
         // After the tracer, whose light-change mask FSR reads.
@@ -2399,7 +2430,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return (atlas, manager, shadows, trace, upscale, composite);
     }
 
-    private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders)
+    private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders, bool walls)
     {
         if (layouts.VolumeSet.Handle == 0)
             return null;
@@ -2408,7 +2439,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             allocator: Allocator,
             layouts: layouts,
             shaders: shaders,
-            constants: ShadingConstants
+            constants: ShadingConstants,
+            walls: walls
         );
         // After ShadowPass, LocalShadowPass and GeometryPass write shadows and materials, and before ScreenTrace and Composite.
         Graph.Add(FrameGraph.Stage.ScreenTrace, volume);

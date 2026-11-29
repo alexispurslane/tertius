@@ -18,9 +18,18 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int TileCount = (Levels - 1) * 64 + OuterTilesPerAxis * OuterTilesPerAxis * OuterTilesPerAxis;
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
-    private const uint SurfaceBytes = CellCount * 6 * 48;
+    private const uint SurfaceBytes = CellCount * 6 * 64;
 
-    /// <summary>The size of the volume's buffer in bytes: 15,291,200 (14.58 MiB).</summary>
+    /// <summary>
+    /// The byte offset of the filtered lobes (volume.glsl, LightGrid.filtered): 12 vec4 per cell, the six diffuse lobes
+    /// first, in the order of the signed axes (+x, −x, +y, −y, +z, −z).
+    /// </summary>
+    internal const uint FilteredOffset = HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6));
+
+    /// <summary>The bytes of the filtered lobes.</summary>
+    internal const uint FilteredBytes = 16 * CellCount * 12;
+
+    /// <summary>The size of the volume's buffer in bytes: 16,637,504 (15.87 MiB).</summary>
     internal const uint BufferBytes =
         HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6 + 12));
     private readonly VulkanDevice device;
@@ -32,6 +41,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline source;
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
+
+    // PROTOTYPE of #47: the research flags in the header's word stats.w (volume.glsl, WallsFlag and GlowInFullFlag).
+    private readonly uint researchFlags;
 
     private struct Draw
     {
@@ -50,10 +62,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         ShaderLibrary shaders,
-        ShaderConstants constants
+        ShaderConstants constants,
+        bool walls
     )
     {
         this.device = device;
+        researchFlags =
+            (walls ? 1u : 0u) | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_GLOW_IN_FULL") == "1" ? 2u : 0u)
+            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_CENTERED_REFERENCE") == "1" ? 4u : 0u);
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,
@@ -121,7 +137,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     public override void Record(FrameContext context)
     {
-        Span<Vector4> grids = stackalloc Vector4[Levels];
+        // The header: the grids, then the counters (zero) and the research flags.
+        Span<Vector4> grids = stackalloc Vector4[Levels + 1];
         Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
         for (int level = 0; level < Levels; level++)
         {
@@ -130,27 +147,28 @@ internal sealed unsafe class LightVolumePass : RenderPass
             float Origin(double x) => (float)Math.IEEERemainder(x, width) - side / 2 * width;
             grids[level] = new(x: Origin(anchor.X), y: Origin(anchor.Y), z: Origin(anchor.Z), w: width);
         }
+        grids[Levels] = new(x: 0, y: 0, z: 0, w: BitConverter.UInt32BitsToSingle(researchFlags));
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
                 commandBuffer: context.CommandBuffer,
                 dstBuffer: Buffer.Handle,
                 dstOffset: 0,
-                dataSize: Levels * 16,
+                dataSize: HeaderBytes,
                 pData: data
             );
         context.Vk.CmdFillBuffer(
             commandBuffer: context.CommandBuffer,
             dstBuffer: Buffer.Handle,
-            dstOffset: Levels * 16,
-            size: SurfaceBytes + 16,
+            dstOffset: HeaderBytes,
+            size: SurfaceBytes,
             data: 0
         );
 
         context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.VertexInput);
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
-        Rasterize(context, grids);
+        Rasterize(context, grids[..Levels]);
         for (uint parent = 1; parent < Levels; parent++)
         {
             int side = SideOf((int)parent);
@@ -168,7 +186,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             Dispatch(context: context, pipeline: source, index: bounce, x: WorkGroups(CellCount), y: Directions);
             for (int level = Levels - 1; level >= 0; level--)
-                Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
+                Dispatch(context: context, pipeline: sweep, index: (uint)level | bounce << 8, x: Directions, y: 1);
             Dispatch(context: context, pipeline: filter, index: bounce, x: WorkGroups(CellCount), y: 6);
         }
     }
