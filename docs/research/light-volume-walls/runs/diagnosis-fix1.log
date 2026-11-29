@@ -1,0 +1,12 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.WhereTheClosedBoxsLightLeavesIt(cell: 0.5, floorGap: 1.60000002) [OUTPUT] grid 1: corner <-4, -4, -4> m from the camera, width 0.5; box <-0.65, -0.65, -3.2>..<0.93, 0.93, -2.07>
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.WhereTheClosedBoxsLightLeavesIt(cell: 0.5, floorGap: 1.60000002) [OUTPUT] largest red outgoing of a cell inside the box: 4
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.WhereTheClosedBoxsLightLeavesIt(cell: 0.5, floorGap: 1.60000002) [OUTPUT] over every outside cell and direction: red 0.000374; created by pass from inside 0, by pass from a wall cell 0, shown 0.0001118; largest CPU mismatch 1.16E-08 of the inside's largest
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.WhereTheClosedBoxsLightLeavesIt(cell: 0.5, floorGap: 1.60000002) [OUTPUT] 0 cell-directions create red over 1e-4 of the inside's largest. The largest 12:
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 1, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 2.691s
+[0m[0m

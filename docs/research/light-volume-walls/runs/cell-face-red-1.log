@@ -1,0 +1,11 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 0.25) [OUTPUT] closed box, cell faces that read outside it, cell 0.25: largest red / inside's largest = 1.127E-06, 3.025E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 0.5) [OUTPUT] closed box, cell faces that read outside it, cell 0.5: largest red / inside's largest = 1.127E-06, 3.025E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 1) [OUTPUT] closed box, cell faces that read outside it, cell 1: largest red / inside's largest = 1.127E-06
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 3, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 3.318s
+[0m[0m

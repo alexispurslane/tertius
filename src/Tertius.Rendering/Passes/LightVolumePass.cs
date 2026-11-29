@@ -27,6 +27,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint FilteredOffset =
         HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6));
 
+    /// <summary>PROTOTYPE of #47, for the diagnosis: the byte offsets of the surface buckets, the field and the bounce.</summary>
+    internal const uint SurfacesOffset = HeaderBytes;
+
+    internal const uint FieldOffset = HeaderBytes + SurfaceBytes + 16 * TileCount * 6;
+
+    internal const uint BounceOffset = FieldOffset + 16 * CellCount * Directions;
+
     /// <summary>The bytes of the filtered lobes.</summary>
     internal const uint FilteredBytes = 16 * CellCount * 12;
 
@@ -71,7 +78,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         researchFlags =
             (walls ? 1u : 0u)
             | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_GLOW_IN_FULL") == "1" ? 2u : 0u)
-            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_CENTERED_REFERENCE") == "1" ? 4u : 0u);
+            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_CENTERED_REFERENCE") == "1" ? 4u : 0u)
+            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REFERENCE_33_64") == "1" ? 8u : 0u);
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,

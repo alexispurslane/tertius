@@ -16,7 +16,7 @@ public sealed class VolumeWallTests
 {
     private const float Radiance = 8;
 
-    private static VulkanRenderer CreateVolumeRenderer(int size) =>
+    private static VulkanRenderer CreateVolumeRenderer(int size, bool lightVolume = true) =>
         VulkanRenderer.CreateHeadless(
             new RendererOptions
             {
@@ -29,7 +29,7 @@ public sealed class VolumeWallTests
                 Exposure = new FixedExposure(0),
                 EnvironmentMap = new NoEnvironmentMap(),
                 ScreenTrace = new NoScreenTrace(),
-                LightVolume = true,
+                LightVolume = lightVolume,
             }
         );
 
@@ -173,29 +173,14 @@ public sealed class VolumeWallTests
     /// </summary>
     private static double ClosedBoxLeak(float cell, Vector3 min, Vector3 max)
     {
-        const float t = 0.16f;
         VulkanRenderer renderer = CreateVolumeRenderer(64);
         try
         {
-            var kit = Kit.Of(renderer);
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            Vector3 lo = min * cell,
-                hi = max * cell,
-                inner = new(t * cell);
-            scene.Instances.Add(kit.Slab(kit.White, lo, hi with { X = lo.X + inner.X }));
-            scene.Instances.Add(kit.Slab(kit.White, lo with { X = hi.X - inner.X }, hi));
-            scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Y = lo.Y + inner.Y }));
-            scene.Instances.Add(kit.Slab(kit.White, lo with { Y = hi.Y - inner.Y }, hi));
-            scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Z = lo.Z + inner.Z }));
-            scene.Instances.Add(kit.Slab(kit.White, lo with { Z = hi.Z - inner.Z }, hi));
-            Vector2 middle = new Vector2(lo.X + hi.X, lo.Y + hi.Y) / 2;
-            float emitterZ = lo.Z + inner.Z + 0.02f * cell;
-            scene.Instances.Add(
-                kit.Emitter(center: new(middle, emitterZ), rotation: FacingPlusZ, width: 2 * cell, depth: 2 * cell)
-            );
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: min, max: max);
             renderer.Render(scene, 1f);
 
-            double lit = FacingSquareIrradiance(side: 2 * cell, h: hi.Z - inner.Z - emitterZ);
+            double lit = FacingSquareIrradiance(side: 2 * cell, h: hi.Z - inner - emitterZ);
             // The near wall's outer face faces +z: the receiver looks toward the camera, so its own irradiance is measured.
             float margin = 0.15f * cell;
             (double outside, _) = Irradiance(
@@ -210,6 +195,142 @@ public sealed class VolumeWallTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Adds the closed box of <see cref="ClosedBoxLeak"/> from <paramref name="min"/> to <paramref name="max"/> (in cells)
+    /// and its emitter. Returns the box's corners and the wall thickness (m), and the emitter's z (m).
+    /// </summary>
+    private static (Vector3 Lo, Vector3 Hi, float Inner, float EmitterZ) AddClosedBox(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        float cell,
+        Vector3 min,
+        Vector3 max
+    )
+    {
+        const float t = 0.16f;
+        var kit = Kit.Of(renderer);
+        Vector3 lo = min * cell,
+            hi = max * cell,
+            inner = new(t * cell);
+        scene.Instances.Add(kit.Slab(kit.White, lo, hi with { X = lo.X + inner.X }));
+        scene.Instances.Add(kit.Slab(kit.White, lo with { X = hi.X - inner.X }, hi));
+        scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Y = lo.Y + inner.Y }));
+        scene.Instances.Add(kit.Slab(kit.White, lo with { Y = hi.Y - inner.Y }, hi));
+        scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Z = lo.Z + inner.Z }));
+        scene.Instances.Add(kit.Slab(kit.White, lo with { Z = hi.Z - inner.Z }, hi));
+        Vector2 middle = new Vector2(lo.X + hi.X, lo.Y + hi.Y) / 2;
+        float emitterZ = lo.Z + inner.Z + 0.02f * cell;
+        scene.Instances.Add(
+            kit.Emitter(center: new(middle, emitterZ), rotation: FacingPlusZ, width: 2 * cell, depth: 2 * cell)
+        );
+        return (lo, hi, inner.X, emitterZ);
+    }
+
+    /// <summary>
+    /// The closed box of <see cref="AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut"/> above a white floor
+    /// <paramref name="floorGap"/> cells under it, seen from outside: the camera stands at (5, 4, 1) cells and looks at the
+    /// box's middle, so that the box lies in the grid of <paramref name="cell"/>. Returns the largest and the mean
+    /// irradiance that the view's pixels show (π times their red HDR value), each as a share of the emitter's irradiance
+    /// at the middle of the near wall's inner face. Every pixel shows an outer face of the box or the floor.
+    /// </summary>
+    internal static (double Largest, double Mean) ClosedBoxOnAFloor(
+        float cell,
+        float floorGap,
+        bool lightVolume,
+        Action<VulkanRenderer, Vector3, Vector3, Vector3>? inspect = null,
+        Vector3? eyeInCells = null
+    )
+    {
+        VulkanRenderer renderer = CreateVolumeRenderer(128, lightVolume);
+        try
+        {
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(
+                renderer: renderer,
+                scene: scene,
+                cell: cell,
+                min: new(-1.3f, -1.3f, -6.4f),
+                max: new(1.86f, 1.86f, -4.14f)
+            );
+            var kit = Kit.Of(renderer);
+            scene.Instances.Add(
+                kit.Slab(
+                    kit.White,
+                    new(-40 * cell, lo.Y - (floorGap + 0.1f) * cell, -40 * cell),
+                    new(40 * cell, lo.Y - floorGap * cell, 40 * cell)
+                )
+            );
+            Vector3 eye = (eyeInCells ?? new Vector3(5, 4, 1)) * cell;
+            scene.Camera.Position = eye;
+            scene.Camera.PreviousPosition = eye;
+            scene.Camera.Rotation = VolumeWallPictures.LookAt(eye, new Vector3(0.28f, 0.28f, -5.27f) * cell);
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            renderer.Render(scene, 1f);
+            inspect?.Invoke(arg1: renderer, arg2: eye, arg3: lo, arg4: hi);
+
+            double lit = FacingSquareIrradiance(side: 2 * cell, h: hi.Z - inner - emitterZ);
+            float[] hdr = renderer.ReadHdr();
+            double largest = 0,
+                sum = 0;
+            for (int i = 0; i < hdr.Length; i += 4)
+            {
+                largest = Math.Max(largest, MathF.PI * hdr[i]);
+                sum += MathF.PI * hdr[i];
+            }
+            return (largest / lit, sum / (hdr.Length / 4) / lit);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(float cell)
+    {
+        // The volume's side of the pictures' test: every filtered lobe of the box's grid, and of the next coarser grid,
+        // that reads at a place outside the box. A lobe of the box's inner face reads inside the box even when its cell's
+        // reference point lies outside, so it may hold the emitter's light: the pixels' blend of such lobes is #52's.
+        int level = (int)Math.Round(Math.Log2(cell / 0.25f));
+        var shares = new List<double>();
+        ClosedBoxOnAFloor(
+            cell: cell,
+            floorGap: 1.6f,
+            lightVolume: true,
+            inspect: (renderer, eye, lo, hi) =>
+            {
+                for (int l = level; l <= Math.Min(level + 1, 2); l++)
+                    shares.Add(VolumeWallDiagnosis.LargestReadOutside(renderer: renderer, level: l, eye: eye, lo: lo, hi: hi));
+            }
+        );
+
+        Report($"closed box, cell faces that read outside it, cell {cell}: largest red / inside's largest = {string.Join(", ", shares.Select(v => v.ToString("G4")))}");
+        shares.Should().AllSatisfy(v => v.Should().BeLessThan(1e-3, "no link carries the emitter's light out of the box"));
+    }
+
+    [Theory]
+    [InlineData(0.25f, 0.5f)]
+    [InlineData(0.5f, 0.5f)]
+    [InlineData(1f, 0.5f)]
+    [InlineData(0.25f, 1.6f)]
+    [InlineData(0.5f, 1.6f)]
+    [InlineData(1f, 1.6f)]
+    public void AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(float cell, float floorGap)
+    {
+        // The pictures' test: the box of AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut above a floor, seen from
+        // outside. The bound is the same view without the light volume, which shows no red at all, plus 1e-3.
+        (double largest, double mean) = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap, lightVolume: true);
+        (double largestWithout, double meanWithout) = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap, lightVolume: false);
+
+        Report(
+            $"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4} (without the volume {largestWithout:G4}), mean {mean:G4} (without {meanWithout:G4})"
+        );
+        largest.Should().BeLessThan(largestWithout + 1e-3, "no light of the emitter inside the box reaches anything outside it");
     }
 
     [Theory]

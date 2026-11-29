@@ -104,6 +104,7 @@ vec3 restrainNeutral(vec3 radiance)
 const uint WallsFlag = 1u;      // walls between reference points
 const uint GlowInFullFlag = 2u; // the capture does not restrain glow
 const uint CenteredReferenceFlag = 4u; // research: the reference point at the cell's center
+const uint NearReferenceFlag = 8u;     // research: the reference point at 33/64 of the cell
 bool wallsOn()
 {
     return (volume.stats.w & WallsFlag) != 0u;
@@ -119,6 +120,8 @@ bool glowInFull()
 const vec3 OffCenterReference = vec3(17.0 / 32.0);
 vec3 cellReference()
 {
+    if ((volume.stats.w & NearReferenceFlag) != 0u)
+        return vec3(33.0 / 64.0);
     return (volume.stats.w & CenteredReferenceFlag) != 0u ? vec3(0.5) : OffCenterReference;
 }
 
@@ -189,11 +192,47 @@ vec3 outgoingLight(int k, uint bounceNumber)
 // The plate tests that this invocation made, which its pass adds to the counters.
 uint plateTests = 0u;
 
+// Where a straight path from `a` to `b` meets the plane of `plate`, as the share of the path from `a`, 0 to 1.
+float hitParameter(Plate plate, vec3 a, vec3 b)
+{
+    float sa = dot(a - plate.point, plate.normal), sb = dot(b - plate.point, plate.normal);
+    return sa / (sa - sb);
+}
+
+// The share of the light that a plate shows at the parameter `shownAt` of the path from `from` to `at` (both in cell
+// widths from the lowest corner of cell `c`) that reaches `at`: the product of what every other plate that the path
+// crosses after it lets through. The cells and the bucket `reader` are those of linkTo.
+float visibleAfter(int level, ivec3 c, vec3 from, vec3 at, ivec3 low, ivec3 high, int reader, float shownAt)
+{
+    float visible = 1.0;
+    for (int x = low.x; x <= high.x; ++x)
+        for (int y = low.y; y <= high.y; ++y)
+            for (int z = low.z; z <= high.z; ++z)
+            {
+                ivec3 q = ivec3(x, y, z);
+                if (!withinGrid(level, c + q))
+                    continue;
+                for (int side = 0; side < 6; ++side)
+                {
+                    int k = bucketIndex(level, c + q, side);
+                    Plate plate;
+                    if (k == reader || !plateOf(k, plate))
+                        continue;
+                    ++plateTests;
+                    float share = stopped(plate, from - vec3(q), at - vec3(q));
+                    if (share > 0.0 && hitParameter(plate, from - vec3(q), at - vec3(q)) > shownAt)
+                        visible *= 1.0 - share;
+                }
+            }
+    return visible;
+}
+
 // What arrives along `direction` at the point `at` of cell `c` (cell widths from its lowest corner) through the tap at
 // `offset`, from the reference point of the cell there. Every plate of the cells between the two cells takes part. The
-// rgb is the light that the stopping plates show: those that face `at` and send light along the direction. The a is the
-// share of the upwind cell's light that arrives. `dark` is the share that plates stop without showing light. The bucket
-// `reader` takes no part (-1 for none).
+// rgb is the light that the stopping plates show: those that face `at` and send light along the direction, each by the
+// share that the plates which the path crosses after it let through to `at`. The a is the share of the upwind cell's
+// light that arrives. `dark` is the share that plates stop without showing light. The bucket `reader` takes no part (-1
+// for none).
 vec4 linkTo(int level, ivec3 c, vec3 at, ivec3 offset, int direction, uint bounceNumber, int reader, out float dark)
 {
     vec3 from = vec3(offset) + cellReference();
@@ -227,12 +266,13 @@ vec4 linkTo(int level, ivec3 c, vec3 at, ivec3 offset, int direction, uint bounc
                     toward += share;
                     if (dot(plate.normal, step) > 0.0)
                     {
-                        showing += share;
-                        shown += share * outgoingLight(k, bounceNumber);
+                        float seen = share * visibleAfter(level, c, from, at, low, high, reader, hitParameter(plate, from - vec3(q), b));
+                        showing += seen;
+                        shown += seen * outgoingLight(k, bounceNumber);
                     }
                 }
             }
-    float scale = 1.0 / max(1.0, toward);
+    float scale = 1.0 / max(1.0, showing);
     float passing = 1.0 - min(1.0, max(toward, away));
     dark = max(0.0, 1.0 - passing - showing * scale);
     return vec4(shown * scale, passing);

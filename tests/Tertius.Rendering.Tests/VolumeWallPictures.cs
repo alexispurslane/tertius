@@ -17,7 +17,7 @@ public sealed class VolumeWallPictures
     private static string Switch =>
         Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME_WALLS") == "1" ? "on" : "off";
 
-    private static Quaternion LookAt(Vector3 eye, Vector3 target)
+    internal static Quaternion LookAt(Vector3 eye, Vector3 target)
     {
         var forward = Vector3.Normalize(target - eye);
         var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));

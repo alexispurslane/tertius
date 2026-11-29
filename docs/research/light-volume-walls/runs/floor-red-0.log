@@ -1,0 +1,74 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.25, floorGap: 0.5) [OUTPUT] closed box on a floor 0.5 cells under it, cell 0.25: largest 0.3349 (without the volume 0.001085), mean 0.01333 (without 5.414E-07)
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.25, floorGap: 0.5) [FAIL]
+[0m[37m      Expected largest to be less than 0.0020846173694774274 because no light of the emitter inside the box reaches anything outside it, but found 0.3348949504144831 (difference of 0.3328103330450057).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(300,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        closed box on a floor 0.5 cells under it, cell 0.25: largest 0.3349 (without the volume 0.001085), mean 0.01333 (without 5.414E-07)
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.5, floorGap: 0.5) [OUTPUT] closed box on a floor 0.5 cells under it, cell 0.5: largest 0.3349 (without the volume 0.001085), mean 0.01332 (without 5.414E-07)
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.5, floorGap: 0.5) [FAIL]
+[0m[37m      Expected largest to be less than 0.0020846173694774274 because no light of the emitter inside the box reaches anything outside it, but found 0.3348949504144831 (difference of 0.3328103330450057).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(300,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box on a floor 0.5 cells under it, cell 0.5: largest 0.3349 (without the volume 0.001085), mean 0.01332 (without 5.414E-07)
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 1, floorGap: 0.5) [OUTPUT] closed box on a floor 0.5 cells under it, cell 1: largest 0.3214 (without the volume 0.001085), mean 0.008068 (without 5.414E-07)
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 1, floorGap: 0.5) [FAIL]
+[0m[37m      Expected largest to be less than 0.0020846173694774274 because no light of the emitter inside the box reaches anything outside it, but found 0.3214260061485809 (difference of 0.3193413887791035).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(300,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box on a floor 0.5 cells under it, cell 1: largest 0.3214 (without the volume 0.001085), mean 0.008068 (without 5.414E-07)
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.25, floorGap: 1.60000002) [OUTPUT] closed box on a floor 1.6 cells under it, cell 0.25: largest 0.1408 (without the volume 0.001085), mean 0.01374 (without 6.712E-07)
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.25, floorGap: 1.60000002) [FAIL]
+[0m[37m      Expected largest to be less than 0.0020846173694774274 because no light of the emitter inside the box reaches anything outside it, but found 0.14084033321561554 (difference of 0.1387557158461381).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(300,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box on a floor 1.6 cells under it, cell 0.25: largest 0.1408 (without the volume 0.001085), mean 0.01374 (without 6.712E-07)
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.5, floorGap: 1.60000002) [OUTPUT] closed box on a floor 1.6 cells under it, cell 0.5: largest 0.1408 (without the volume 0.001085), mean 0.01371 (without 6.712E-07)
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.5, floorGap: 1.60000002) [FAIL]
+[0m[37m      Expected largest to be less than 0.0020846173694774274 because no light of the emitter inside the box reaches anything outside it, but found 0.14084033321561554 (difference of 0.1387557158461381).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(300,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box on a floor 1.6 cells under it, cell 0.5: largest 0.1408 (without the volume 0.001085), mean 0.01371 (without 6.712E-07)
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 1, floorGap: 1.60000002) [OUTPUT] closed box on a floor 1.6 cells under it, cell 1: largest 0.03468 (without the volume 0.001085), mean 0.00358 (without 6.712E-07)
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 1, floorGap: 1.60000002) [FAIL]
+[0m[37m      Expected largest to be less than 0.0020846173694774274 because no light of the emitter inside the box reaches anything outside it, but found 0.03468485848758303 (difference of 0.032600241118105604).
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(300,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box on a floor 1.6 cells under it, cell 1: largest 0.03468 (without the volume 0.001085), mean 0.00358 (without 6.712E-07)
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 6, Errors: 0, Failed: 6, Skipped: 0, Not Run: 0, Time: 9.692s
+[0m[0m

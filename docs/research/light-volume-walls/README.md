@@ -26,6 +26,8 @@ Each "off" value comes from the head at the start of the work (`runs/red-start-h
 |---|---|---|---|
 | Closed box, walls inside cells: near face outside / inside | 1.5e-5 | 1.2e-7 | < 1e-3 |
 | Closed box, walls on cell borders | 4e-8 | 0 | < 1e-3 |
+| Closed box: cell faces that read outside it (new, after the repair) | 0.16 to 0.51 | 1.1e-6, 3.0e-5 in the coarser grid | < 1e-3 |
+| Closed box on a floor: the largest pixel outside it (new, after the repair) | 0.035 to 0.335 | 0.021 to 0.476 (#52's read) | < view without the volume + 1e-3 (fails) |
 | Surface behind a single-sided sheet | ≤ 7.7e-7 | 0 | < 1e-3 |
 | 3a: cell face on a thin floor, floor at 0.3 / 0.7 of the cell | 0.306 / 0.408 | 0 / 0 | < 1e-3 |
 | 3b: screen pixel on a thin floor, floor at 0.3 / 0.7 | 0.337 / 0.272 | 0.0458 / 6.5e-6 | < 0.06 |
@@ -50,32 +52,99 @@ Known-answer tests of #49 and before, with the switch on (`runs/known-answer-3-w
 
 With the switch off, all 41 pass (`runs/known-answer-3-walls0.log`).
 
-## The closed box leaks onto a floor
+The repair of `linkTo` (below) moves the tests of this table by at most 0.004: the wash along a wall to 0.972 and 0.916,
+the corner to 0.912 to 0.966, and the step of a wall across a reference point to 0.030 and 0.065 (`runs/walls-fix1.log`).
+The known-answer tests keep their values; only OppositeFaces fails (`runs/known-answer-fix1.log`).
 
-The test of the closed box measures only the middle of the near wall's outer face. The pictures put the same box (0.5 m
-cells) above a gray floor. With the switch on, red light from the emitter inside the box shows on the floor under the
-box and in front of it. With the light volume off, no red shows. So the volume carries the red light.
+## The closed box leaks onto a floor: cause and repair
 
-Red excess (red minus green, 8-bit codes) of the pictures:
+The first test of the closed box measures only the middle of the near wall's outer face. The pictures put the same box
+(0.5 m cells) above a gray floor. With the first prototype and the switch on, red light from the emitter inside the box
+showed on the floor under the box and in front of it. With the light volume off, no red shows.
 
-| Picture | Off: pixels over 20 / sum over 5 | On: pixels over 20 / sum over 5 |
-|---|---|---|
-| Near view, floor 0.5 cells under the box | 45,694 / 3.70M | 30,834 / 2.81M |
-| Near view, floor 1.6 cells under | 53,063 / 2.72M | 24,280 / 1.68M |
-| Far view (only the 0.5 m grid holds the box), floor 1.6 cells under | 62,698 / 3.82M | 26,124 / 1.61M |
-| Far view, box and floor raised 0.4 cells | 64,637 / 4.04M | 16,296 / 1.07M |
-| Far view, light volume off | 0 / 0 | |
+### Cause
 
-Under the switch, the summed red excess drops to 26% to 76% of today's. The far view shows that the edge between two grid levels does
-not cause it. When the bottom wall lies at 0.7 to 0.86 of its cell, the reference point of its cell lies below the box.
-Raising the box puts the wall at 0.1 to 0.26 of its cell, and the leak drops by a third. It then remains at the box's
-bottom edges. The cause is not found. The next step is to read the filtered field of the cells around the box and find
-the first outside cell that holds red light.
+`tests/Tertius.Rendering.Tests/VolumeWallDiagnosis.cs` reads the volume's buffer after one frame and repeats on the CPU
+the link of every tap into each cell whose reference point lies outside the box. Its sum matches the GPU's outgoing light
+to 2e-4 of the inside's largest (`runs/diagnosis-1.log`).
+
+- No red reached an outside cell through a tap's pass share from a cell inside the box: 0 of the 172.1 summed over the
+  outside cells and directions.
+- All of it came as shown light. The source was the plate of the far wall's inner face and the emitter (one +z bucket,
+  in the cell row whose reference point lies behind the far wall). A path from that row's reference point to an outside
+  cell beside the box crosses that plate first and a side wall after it. `linkTo` let the plate show its light to the
+  path's end, because the end lies in front of the plate's plane and the path crosses the plate's rectangle. The side
+  wall's plates counted only toward the pass share, which they set to 0. They did not hide the light that the plate
+  showed.
+
+This is hypothesis H-A of the line orchestrator in a sharper form. The rule "a plate shows its face to the end point of a
+path that it stops" is right only when no other plate stops the path between the plate and the end point.
+
+### Repair inside `linkTo`
+
+A plate's shown light now reaches the end point only by the share that every plate that the path crosses after it lets
+through (`visibleAfter` in volume.glsl):
+
+```glsl
+float seen = share * visibleAfter(level, c, from, at, low, high, reader, hitParameter(plate, from - vec3(q), b));
+showing += seen;
+shown += seen * outgoingLight(k, bounceNumber);
+...
+float scale = 1.0 / max(1.0, showing);
+```
+
+where
+
+- `share` = the share of the path that this plate stops (`stopped`).
+- `hitParameter(...)` = where the path meets this plate's plane, as the share of the path from the upwind reference point
+  `from` to the end point `at`, 0 to 1.
+- `visibleAfter(...)` = the product of (1 − share) over every other plate in the link's cells that the path crosses at a
+  larger parameter, so between this plate and `at`.
+- `showing` = the summed visible shares of the plates that show light. `scale` keeps their sum at most 1. It was
+  1 / max(1, toward), the count of all plates that face `at`, which the visible shares now replace.
+
+The pass share and the dark share keep their rule. `visibleAfter` loops over the link's plates again for each plate that
+shows light, so the plate tests of a link grow by the link's plates for each showing plate.
+
+### Measurements
+
+| Measure | Today (switch off) | Prototype before the repair | After the repair |
+|---|---|---|---|
+| Red over every outside cell and direction, 0.5 m grid | | 172.1 | 0.000374 |
+| AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt, 0.5 m grid / next coarser (bound 1e-3) | 0.408 / 0.512 | 0.0787 / 3.1e-5 | 1.1e-6 / 3.0e-5 |
+| Same, 1 m grid | 0.162 | 0.0787 | 1.1e-6 |
+| AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt, floor 1.6 cells under, cell 0.25 / 0.5 m: largest, mean | 0.141, 0.0137 | 0.147, 0.0073 | 0.121, 0.0050 |
+| Same, cell 1 m | 0.035, 0.0036 | 0.059, 0.0026 | 0.021, 0.00063 |
+| Same, floor 0.5 cells under, cell 0.25 / 0.5 m | 0.335, 0.0133 | 0.479, 0.0078 | 0.476, 0.0076 |
+
+The second test is the volume's side of the picture: the largest red of a filtered lobe that reads at a place outside the
+box, as a share of the largest red outgoing light inside the box. A lobe reads at its cell face's plate, so a lobe of
+the box's inner face reads inside the box, even when its cell's reference point lies outside.
+
+### What remains in the pixels
+
+After the repair, the pictures' test still fails. Every lobe that reads outside the box is clean (at most 4.5e-6 of the
+inside's light in the 0.5 m grid and 8.2e-5 in the 1 m grid, `runs/diagnosis-lobes.log`). The remaining red comes from
+the screen receiver. A floor pixel reads 0.45 cells above the floor and blends the lobes of 8 cells. One row of those
+cells holds the box's bottom wall, and that row's +y lobe belongs to the bottom wall's inner face, which is lit red. The
+same happens in the 1 m grid, where the pixel's share fades to the coarser grid. This is the pixel's read of #52. A lower
+eye, whose floor lies wholly in the 0.5 m grid's full share, still gives 0.078 (`runs/diagnosis-eye.log`).
+
+Red excess (red minus green, 8-bit codes, pixels over 20 / sum over 5) of the pictures:
+
+| Picture | Off | On, before the repair | On, after the repair |
+|---|---|---|---|
+| Near view, floor 0.5 cells under the box | 45,694 / 3.70M | 30,834 / 2.81M | 26,682 / 2.23M |
+| Near view, floor 1.6 cells under | 53,063 / 2.72M | 24,280 / 1.68M | 8,507 / 0.43M |
+| Far view (only the 0.5 m grid holds the box), floor 1.6 cells under | 62,698 / 3.82M | 26,124 / 1.61M | 21,778 / 1.17M |
+| Far view, box and floor raised 0.4 cells | 64,637 / 4.04M | 16,296 / 1.07M | 7,187 / 0.36M |
+| Far view, light volume off | 0 / 0 | | |
 
 ## Open questions of the design
 
 1. **The rectangle rule at a box's edges and corners.** The closed boxes of the tests pass at 1e-7 or 0 on the near face.
-   The floor pictures above leak at the bottom edges, so the rule (or another part) leaves a gap there. At a wall's end
+   The floor pictures leaked at the box's edges, but the cause was the order of plates along a path, not the rectangle
+   rule (see "The closed box leaks onto a floor"). At a wall's end
    the wash is 0.766 of the arithmetic at 0.25 m and 1.021 at 0.5 and 1 m. The light behind the end is 0.099 to 0.138
    of the front. It is the blur of the sharp edge at the emitter's plane, and it grows with the restored wash.
 2. **How far the known-answer tests move.** The small emitter goes from 1.095 to 0.910. The opposite faces of the outer
@@ -102,7 +171,7 @@ the first outside cell that holds red light.
    | Scene | Source pass | Filter |
    |---|---|---|
    | Deck | 1,654,024 | 536,289 |
-   | Cockpit at 1:41 | 5,389,552 | 4,584,164 |
+   | Cockpit at 1:41 | 5,389,552 (7,805,190 after the repair) | 4,584,164 (6,601,650 after the repair) |
 
 ## Cost of the reads
 
@@ -136,20 +205,47 @@ whole coordinate then gives 2.73 times the arithmetic. So the prototype keeps 17
 
 ## The cockpit at 1:41
 
-The three films are means of 120 frames at the fixed exposure of the #20 study. All three use the unfixed shuttle of this
-worktree's content folder (model.glb SHA-256 796463e0bfdf). "today" is the switch off with the glow restrained. "off"
-and "on" send the glow in full (`TERTIUS_VOLUME_GLOW_IN_FULL=1`). The numbers are mean RGB differences in 8-bit codes,
-from `tools/cockpit_regions.py`.
+The films are means of 120 frames at the fixed exposure of the #20 study (6.0043726). All of them use the unfixed shuttle
+of this worktree's content folder (model.glb SHA-256 796463e0bfdf). "today" is the switch off with the glow restrained.
+"off" and "on" send the glow in full (`TERTIUS_VOLUME_GLOW_IN_FULL=1`). "on, before the repair" is the first
+prototype; "on" has the repair of `linkTo`. The numbers are mean RGB differences in 8-bit codes, from
+`tools/cockpit_regions.py`.
 
 | Film | Dark canopy | Overhead panel | Left wall | Cabin floor | Console |
 |---|---|---|---|---|---|
 | off − today | +21.0, +20.2, +14.3 | +42.4, +41.1, +31.4 | +12.9, +12.9, +10.5 | +29.9, +31.4, +30.9 | +13.2, +11.7, +9.2 |
-| on − today | +13.0, +12.5, +9.1 | +62.8, +61.6, +49.6 | +9.0, +9.1, +7.4 | +6.7, +6.9, +6.2 | +5.1, +4.7, +3.7 |
-| on − off | −8.0, −7.7, −5.2 | +20.4, +20.5, +18.1 | −3.9, −3.9, −3.1 | −23.2, −24.4, −24.7 | −8.1, −7.1, −5.5 |
+| on, before the repair − today | +13.0, +12.5, +9.1 | +62.8, +61.6, +49.6 | +9.0, +9.1, +7.4 | +6.7, +6.9, +6.2 | +5.1, +4.7, +3.7 |
+| on − today | +1.9, +1.8, +1.1 | +3.6, +3.0, +1.6 | +9.8, +9.9, +8.1 | +9.3, +9.7, +8.8 | +6.7, +6.2, +5.1 |
+| on − off | −19.2, −18.5, −13.2 | −38.8, −38.1, −29.8 | −3.1, −3.0, −2.4 | −20.6, −21.7, −22.1 | −6.5, −5.5, −4.2 |
 
-The switch removes 78% of the floor's rise, but the floor still rises 6.7 codes above today (the bound is 3.5). The
-overhead panel gets 20 codes more than with the switch off. Its cause is not found: it can be the wash that the switch
-restores, or the leak of the closed box above.
+- The overhead panel's +20 codes over the switch off came from the leak: with the repair, the panel lies 3.6 codes over
+  today and 38.8 under the switch off.
+- The cabin floor lies 9.3 codes over today (the bound is 3.5). This film sends the glow in full and "today" restrains
+  it, so the difference holds both the walls and the glow. A film with the switch on and the glow restrained would
+  separate the two. It is not taken.
+- Plate tests per frame in this film: source 7,805,190 and filter 6,601,650 (before the repair 5,389,552 and
+  4,584,164).
+
+## The reference point at 33/64
+
+The research flag 8 (`TERTIUS_VOLUME_REFERENCE_33_64=1`) puts the reference point at 33/64 of the cell. The runs
+`runs/walls-fix1.log` and `runs/known-answer-fix1.log` (17/32) and `runs/ref33-walls.log` and `runs/ref33-known.log`
+(33/64) have the switch on and the repair in.
+
+| Measure | 17/32 | 33/64 |
+|---|---|---|
+| OppositeFacesOfTheOuterFade (bound 2%) | fails: 0.2433 against 0.2857 | passes |
+| Mirrored emitter on a border / in a cell's middle | 0.851 / 1.0 | 0.851 / 1.0 |
+| Wash at a wall's end, 0.25 m / 0.5 and 1 m | 0.766 / 1.021 | 0.766 / 1.021 |
+| Light behind a wall's end | 0.099 to 0.138 | 0.099 to 0.138 |
+| One-cell emitter across open air (ASmallEmitterAcrossOpenAir, 0.85 to 1.15) | passes (0.910) | passes |
+| Wash along a wall, 0.25 m / 0.5 and 1 m | 0.972 / 0.916 | 0.972 / 0.916 |
+| Wall moved across a reference point: largest step, 0.25 / 0.5 / 1 m | 0.030 / 0.065 / 0.030 | 0.046 / 0.065 / 0.046 |
+| The other 40 known-answer tests | pass | pass |
+
+The mirrored emitter of VolumeWallTests does not move at all between the two offsets. So its 15% does not come from the
+offset's size. The emitter lies exactly on a cell border, and the plate of a surface on a border goes into the cell on one
+side of it. That choice does not depend on the reference point.
 
 ## Design changes against the wiki page
 
@@ -165,6 +261,11 @@ restores, or the leak of the closed box above.
 - **Debug counters**: the source pass adds its plate tests to `stats.y` and the filter to `stats.z`.
   `TERTIUS_DEBUG_VOLUME_COUNTS` names a file for them.
 - **A test hook** `VulkanRenderer.ReadVolumeFiltered()` reads the filtered field.
+- **Order along the path in `linkTo`**: a plate's shown light reaches the end point only by the share that the plates
+  after it on the path let through (`visibleAfter`). See "The closed box leaks onto a floor".
+- **Research flag 8**: the reference point at 33/64 (`TERTIUS_VOLUME_REFERENCE_33_64=1`).
+- **Test hooks for the diagnosis**: `VulkanRenderer.ReadVolumeWords()` and the offsets `LightVolumePass.SurfacesOffset`,
+  `FieldOffset` and `BounceOffset`.
 - **The research flag "glow in full"** (`TERTIUS_VOLUME_GLOW_IN_FULL=1`) sends emission unrestrained, for the cockpit
   pair.
 
@@ -173,6 +274,8 @@ restores, or the leak of the closed box above.
 - `evidence/`: the picture pairs as JPEG sheets, off on the left and on on the right. The far-novolume sheet has the
   light volume off on the left.
 - `runs/`: the logs of each GPU take.
+- `tests/Tertius.Rendering.Tests/VolumeWallDiagnosis.cs`: the CPU replay of the links (runs only with
+  `TERTIUS_WALL_DIAGNOSIS` set).
 - `tools/takes.sh`: the takes (tests, pictures, cockpit, deck). `tools/cockpit_regions.py`: the region means.
   `tools/cockpit.json` and `tools/deck-counts.json`: the demo scripts.
 - The full PNGs are in `captures/issue47/` of the worktree, which git ignores.

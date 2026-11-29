@@ -1,0 +1,53 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 0.25) [OUTPUT] closed box, cell faces that read outside it, cell 0.25: largest red / inside's largest = 0.07871, 3.115E-05
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 0.25) [FAIL]
+[0m[37m      Expected shares to contain only items satisfying the inspector:
+[0m[37m      	At index 0:
+[0m[37m      		Expected v to be less than 0.001 because no link carries the emitter's light out of the box, but found 0.07871389389038086 (difference of 0.07771389389038086)
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.<>c__DisplayClass91_1.<AllSatisfy>b__5(AssertionChain chain)
+[0m[37m           at AwesomeAssertions.Execution.AssertionChain.WithExpectation(String message, Action`1 chain, Object[] args)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.AllSatisfy(Action`1 expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(313,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(Single cell)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        closed box, cell faces that read outside it, cell 0.25: largest red / inside's largest = 0.07871, 3.115E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 0.5) [OUTPUT] closed box, cell faces that read outside it, cell 0.5: largest red / inside's largest = 0.07871, 3.115E-05
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 0.5) [FAIL]
+[0m[37m      Expected shares to contain only items satisfying the inspector:
+[0m[37m      	At index 0:
+[0m[37m      		Expected v to be less than 0.001 because no link carries the emitter's light out of the box, but found 0.07871389389038086 (difference of 0.07771389389038086)
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.<>c__DisplayClass91_1.<AllSatisfy>b__5(AssertionChain chain)
+[0m[37m           at AwesomeAssertions.Execution.AssertionChain.WithExpectation(String message, Action`1 chain, Object[] args)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.AllSatisfy(Action`1 expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(313,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box, cell faces that read outside it, cell 0.5: largest red / inside's largest = 0.07871, 3.115E-05
+[0m[90m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 1) [OUTPUT] closed box, cell faces that read outside it, cell 1: largest red / inside's largest = 0.07872
+[0m[91m    Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(cell: 1) [FAIL]
+[0m[37m      Expected shares to contain only items satisfying the inspector:
+[0m[37m      	At index 0:
+[0m[37m      		Expected v to be less than 0.001 because no link carries the emitter's light out of the box, but found 0.07871599495410919 (difference of 0.07771599495410919)
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.<>c__DisplayClass91_1.<AllSatisfy>b__5(AssertionChain chain)
+[0m[37m           at AwesomeAssertions.Execution.AssertionChain.WithExpectation(String message, Action`1 chain, Object[] args)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.AllSatisfy(Action`1 expected, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/VolumeWallTests.cs(313,0): at Tertius.Rendering.Tests.VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(Single cell)
+[0m[37m           at InvokeStub_VolumeWallTests.AClosedBoxSendsNoLightToACellFaceThatReadsOutsideIt(Object, Span`1)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[0m[90m      Output:
+[0m[37m        closed box, cell faces that read outside it, cell 1: largest red / inside's largest = 0.07872
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 3, Errors: 0, Failed: 3, Skipped: 0, Not Run: 0, Time: 3.561s
+[0m[0m

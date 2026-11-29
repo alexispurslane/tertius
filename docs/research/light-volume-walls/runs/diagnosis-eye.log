@@ -1,0 +1,11 @@
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.TheFloorsRedByTheEyesPlace(cell: 0.5, floorGap: 1.60000002, eyeX: 5, eyeY: 4) [OUTPUT] eye (5, 4, 1) cells: largest 0.1207, mean 0.004963
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.TheFloorsRedByTheEyesPlace(cell: 0.5, floorGap: 1.60000002, eyeX: 5, eyeY: 2) [OUTPUT] eye (5, 2, 1) cells: largest 0.07814, mean 0.002784
+[0m[90m    Tertius.Rendering.Tests.VolumeWallDiagnosis.TheFloorsRedByTheEyesPlace(cell: 0.5, floorGap: 1.60000002, eyeX: 2, eyeY: 2) [OUTPUT] eye (2, 2, 1) cells: largest 0.07811, mean 0.003444
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '7ffc9b67017d47921cafa114e8ea9cfd0082b8d2a22a35be40867ff727a28f80')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 3, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 3.426s
+[0m[0m

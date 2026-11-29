@@ -1355,6 +1355,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
 
+    /// <summary>PROTOTYPE of #47, for the diagnosis: every word of the volume's buffer. It waits for the device to be idle.</summary>
+    internal uint[] ReadVolumeWords() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: 0,
+            bytes: LightVolumePass.BufferBytes
+        );
+
     internal uint ReadVolumeLightEvaluations() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
