@@ -178,7 +178,9 @@ public sealed class LightVolumeInheritanceTests
         float[] outsides = RedTints(panels: red, camera: new(0.05f, 0, 0), receiverX: 0.125f, readX: readX);
         float[] acrosses = RedTints(panels: red, camera: new(0.2f, 0, 0), receiverX: 0.125f, readX: readX);
         for (int i = 0; i < readX.Length; i++)
-            VolumeTestReport.Write($"reflector across the fine grid's face / outside, read at x {readX[i]} m: {acrosses[i] / outsides[i]:G4}");
+            VolumeTestReport.Write(
+                $"reflector across the fine grid's face / outside, read at x {readX[i]} m: {acrosses[i] / outsides[i]:G4}"
+            );
         float outside = outsides[1];
         float across = acrosses[1];
 

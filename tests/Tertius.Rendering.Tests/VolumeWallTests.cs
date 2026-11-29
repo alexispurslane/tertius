@@ -422,7 +422,9 @@ public sealed class VolumeWallTests
         Report(
             $"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4} (without the volume {largestWithout:G4}), mean {mean:G4} (without {meanWithout:G4})"
         );
-        largest.Should().BeLessThan(measuredBound, "until #52, a floor pixel blends the box's inner face by this much at most");
+        largest
+            .Should()
+            .BeLessThan(measuredBound, "until #52, a floor pixel blends the box's inner face by this much at most");
     }
 
     [Theory]
@@ -682,7 +684,9 @@ public sealed class VolumeWallTests
             var kit = Kit.Of(renderer);
             RenderSnapshot scene = Gpu.DarkSnapshot();
             Vector3 c = ExtentCell;
-            float left = c.X - 1, right = c.X + sheetEnd * cell, height = c.Y + 0.5f * cell;
+            float left = c.X - 1,
+                right = c.X + sheetEnd * cell,
+                height = c.Y + 0.5f * cell;
             scene.Instances.Add(
                 kit.Emitter(
                     center: new((left + right) / 2, height, c.Z + 0.5f * cell),
@@ -734,7 +738,9 @@ public sealed class VolumeWallTests
 
         Report($"floor that ends 0.6 cell before a wall: estimate {estimate}, decided {decided}, moved {moved}");
         moved.Should().Be(0u);
-        decided.W.Should().BeApproximately(estimate.W, 1e-4f, "the wall's plane lies more than one sample from the edge");
+        decided
+            .W.Should()
+            .BeApproximately(estimate.W, 1e-4f, "the wall's plane lies more than one sample from the edge");
     }
 
     [Fact]
@@ -746,7 +752,9 @@ public sealed class VolumeWallTests
 
         Report($"floor that ends 0.05 cell before a wall: estimate {estimate}, decided {decided}, moved {moved}");
         moved.Should().Be(1u);
-        decided.W.Should().BeApproximately(0.85f, 1f / 256, "the wall's plane is the better estimate of the floor's end");
+        decided
+            .W.Should()
+            .BeApproximately(0.85f, 1f / 256, "the wall's plane is the better estimate of the floor's end");
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -1166,9 +1174,17 @@ public sealed class VolumeWallTests
         try
         {
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin + OddShift, max: InsideCellsMax);
+            AddClosedBox(
+                renderer: renderer,
+                scene: scene,
+                cell: cell,
+                min: InsideCellsMin + OddShift,
+                max: InsideCellsMax
+            );
             var kit = Kit.Of(renderer);
-            scene.Instances.Add(kit.Slab(kit.White, new Vector3(-40, -3.1f, -40) * cell, new Vector3(40, -2.94f, 40) * cell));
+            scene.Instances.Add(
+                kit.Slab(kit.White, new Vector3(-40, -3.1f, -40) * cell, new Vector3(40, -2.94f, 40) * cell)
+            );
             scene.Instances.Add(
                 Gpu.Instance(
                     mesh: kit.Box,
@@ -1176,7 +1192,8 @@ public sealed class VolumeWallTests
                     position: new Vector3(3.3f, 0.4f, -2.7f) * cell,
                     scale: new Vector3(0.16f, 4, 5) * cell,
                     chainDepth: TestChains.CamerasFrame,
-                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.6f) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.3f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.6f)
+                        * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.3f),
                     entity: 4
                 )
             );

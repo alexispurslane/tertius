@@ -109,7 +109,7 @@ internal static class VolumeBufferReads
         int area = (int)words[at + 3];
         Vector3 oriented = new((int)words[at], (int)words[at + 1], (int)words[at + 2]);
         Vector3 point = new Vector3((int)words[at + 12], (int)words[at + 13], (int)words[at + 14]) / (256f * area);
-        Vector3 magnitude = Vector3.Abs(oriented);
+        var magnitude = Vector3.Abs(oriented);
         int axis = (magnitude.X >= MathF.Max(magnitude.Y, magnitude.Z), magnitude.Y >= magnitude.Z) switch
         {
             (true, _) => 0,
@@ -117,7 +117,7 @@ internal static class VolumeBufferReads
             _ => 2,
         };
         Vector2 center = new(point[(axis + 1) % 3], point[(axis + 2) % 3]);
-        Vector2 reach = Vector2.Clamp(Vector2.Min(center, Vector2.One - center), Vector2.Zero, new(0.5f));
+        var reach = Vector2.Clamp(Vector2.Min(center, Vector2.One - center), Vector2.Zero, new(0.5f));
         Vector4 estimate = new(center - reach, (center + reach).X, (center + reach).Y);
         int extent = (int)(LightVolumePass.PlateExtentsOffset / 4) + bucket * 4;
         static Vector2 Unpack(uint word) => new((word & 65535) / 65535f, (word >> 16) / 65535f);

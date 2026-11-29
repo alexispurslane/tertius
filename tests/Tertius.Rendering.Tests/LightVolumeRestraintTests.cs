@@ -75,7 +75,10 @@ public sealed class LightVolumeRestraintTests
         IEnumerable<Vector3> stars,
         Vector3 camera = default,
         RenderLight? lamp = null
-    ) => ReceiverReads(panels: panels, stars: stars, camera: camera, lamp: lamp, receiverX: camera.X, readX: [camera.X])[0];
+    ) =>
+        ReceiverReads(panels: panels, stars: stars, camera: camera, lamp: lamp, receiverX: camera.X, readX: [camera.X])[
+            0
+        ];
 
     /// <summary>
     /// As <see cref="ReceiverLight"/>, with the receiver centered at x <paramref name="receiverX"/> m: its RGB at the
