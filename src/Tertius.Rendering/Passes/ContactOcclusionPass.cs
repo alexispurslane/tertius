@@ -19,7 +19,15 @@ namespace Tertius.Rendering;
 /// <para>Invariants, checked by <see cref="AssertInvariants"/>:</para>
 /// <list type="bullet">
 /// <item>Every image has the size of the targets that the sets bind.</item>
+/// <item>The two histories and the open share are three distinct images: the dispatch reads one history while it writes
+/// the other and the open share.</item>
+/// <item>The set of each parity binds the other parity's history to read, its own history to write, and the open share,
+/// as the pass made them last.</item>
 /// </list>
+/// <para>
+/// The composite's light set binds <see cref="OpenShare"/> too, so the renderer resizes this pass before the composite
+/// (<see cref="CompositePass.AssertInvariants"/>).
+/// </para>
 /// </remarks>
 internal sealed unsafe class ContactOcclusionPass : RenderPass
 {
@@ -35,6 +43,9 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     private readonly Pipeline pipeline;
     private readonly GpuImage[] histories = new GpuImage[2];
     private readonly DescriptorSet[] sets;
+
+    /// <summary>The images that the set of each parity binds, as <see cref="Create"/> wrote them: read, write and share.</summary>
+    private readonly (GpuImage Last, GpuImage This, GpuImage Share)[] bound = new (GpuImage Last, GpuImage This, GpuImage Share)[2];
     private RenderTargets targets;
     private SurfaceHistory surfaces;
 
@@ -77,7 +88,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 
     public override void Record(FrameContext context)
     {
-        Contract.Requires(context.Targets == targets && Fits());
+        Contract.Requires(context.Targets == targets && Fits() && BindsByParity());
         BarrierBatch barriers = context.Barriers;
         int parity = context.History.Parity;
         barriers.Image(targets.Distance, ImageUse.SampledCompute);
@@ -123,11 +134,16 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         targets = resized;
         surfaces = resizedSurfaces;
         Create();
-        Contract.Ensures(Fits());
+        Contract.Ensures(Fits() && Distinct() && BindsByParity());
     }
 
     /// <summary>Checks the invariants in the class remarks.</summary>
-    internal void AssertInvariants() => Contract.Invariant(Fits());
+    internal void AssertInvariants()
+    {
+        Contract.Invariant(Fits());
+        Contract.Invariant(Distinct());
+        Contract.Invariant(BindsByParity());
+    }
 
     [MemberNotNull(nameof(OpenShare))]
     private void Create()
@@ -147,6 +163,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             layouts.WriteStorageImage(set: set, binding: 3, image: histories[1 - parity]);
             layouts.WriteStorageImage(set: set, binding: 4, image: histories[parity]);
             layouts.WriteStorageImage(set: set, binding: 5, image: OpenShare);
+            bound[parity] = (histories[1 - parity], histories[parity], OpenShare);
         }
     }
 
@@ -168,6 +185,16 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         && SameExtent(histories[1].Extent, targets.Extent);
 
     private static bool SameExtent(Extent2D a, Extent2D b) => a.Width == b.Width && a.Height == b.Height;
+
+    private bool Distinct() => histories[0] != histories[1] && histories[0] != OpenShare && histories[1] != OpenShare;
+
+    private bool BindsByParity()
+    {
+        for (int parity = 0; parity < bound.Length; parity++)
+            if (bound[parity] != (histories[1 - parity], histories[parity], OpenShare))
+                return false;
+        return true;
+    }
 
     private void DestroyImages()
     {

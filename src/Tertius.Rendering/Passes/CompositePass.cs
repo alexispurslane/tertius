@@ -9,6 +9,10 @@ namespace Tertius.Rendering;
 /// The indirect estimates come from the environment's closed forms and the tracer's specular history. Sky and impostor
 /// pixels retain their scene radiance. Under skin scatter it also writes the skin's scene diffuse radiance and mask.
 /// </summary>
+/// <remarks>
+/// Invariant, checked by <see cref="AssertInvariants"/>: the light set binds the contact occlusion pass's current open
+/// share, or the empty share without that pass.
+/// </remarks>
 internal sealed unsafe class CompositePass : RenderPass
 {
     private readonly VulkanDevice device;
@@ -22,6 +26,9 @@ internal sealed unsafe class CompositePass : RenderPass
     private readonly GpuImage emptyGuide;
     private readonly ContactOcclusionPass? contact;
     private readonly GpuImage emptyShare;
+
+    /// <summary>The open share that the light set binds, as <see cref="Resize"/> wrote it.</summary>
+    private GpuImage? boundShare;
 
     /// <param name="scatter">True under <see cref="SeparableSubsurface"/>, whose targets hold the diffuse image.</param>
     /// <param name="tracer">The screen tracer, whose signals' slow histories the composite reads, or null under <see cref="NoScreenTrace"/>.</param>
@@ -127,12 +134,19 @@ internal sealed unsafe class CompositePass : RenderPass
         ];
         for (int binding = 0; binding < light.Length; binding++)
             layouts.WriteStorageImage(set: LightSet, binding: (uint)binding, image: light[binding]);
+        boundShare = contact?.OpenShare ?? emptyShare;
         layouts.WriteStorageImage(
             set: LightSet,
             binding: DescriptorLayouts.LightSetOpenShareBinding,
-            image: contact?.OpenShare ?? emptyShare
+            image: boundShare
         );
+        Contract.Ensures(BindsOpenShare());
     }
+
+    /// <summary>Checks the invariant in the class remarks.</summary>
+    internal void AssertInvariants() => Contract.Invariant(BindsOpenShare());
+
+    private bool BindsOpenShare() => boundShare == (contact?.OpenShare ?? emptyShare);
 
     /// <summary>Defines the zero history bound by disabled indirect paths, independently of mutable scene targets.</summary>
     public override void Prepare(FrameContext context)
@@ -170,6 +184,7 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Record(FrameContext context)
     {
+        Contract.Requires(BindsOpenShare());
         Prepare(context);
         RenderTargets targets = context.Targets;
         BarrierBatch barriers = context.Barriers;

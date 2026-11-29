@@ -363,6 +363,147 @@ public sealed class ContactOcclusionRenderTests
         worst.Should().BeLessThan(1e-6f, "{0}; pixel {1} differs most", because, worstPixel);
     }
 
+    /// <summary>
+    /// Films the contact scene under the ambient light at 60 frames a second: 40 draws with the box at its place, then
+    /// <paramref name="drawsAfter"/> draws with the box 1 m to the side. Returns the last draw's image.
+    /// </summary>
+    private static float[] FilmTheBoxMovingAway(bool contactOcclusion, int drawsAfter)
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderInstance standing = ContactBox(box, white);
+            // The same entity, 1 m along +x: it jumps there in one tick.
+            RenderInstance moved = Slab(
+                box: box,
+                material: white,
+                min: new(0.75f, FloorTop, -BoxFront - 0.5f),
+                max: new(1.25f, FloorTop + 0.5f, -BoxFront),
+                entity: 2
+            );
+            for (int draw = 0; draw < 40 + drawsAfter; draw++)
+            {
+                RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+                scene.Instances.Add(ContactFloor(box, white));
+                scene.Instances.Add(draw < 40 ? standing : moved);
+                renderer.Render(scene, 1f / 60);
+            }
+
+            return renderer.ReadHdr();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway()
+    {
+        float main = RedAround(FilmTheBoxMovingAway(contactOcclusion: false, drawsAfter: 24), FootPoint, ContactCamera);
+        float shared = RedAround(
+            FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 24),
+            FootPoint,
+            ContactCamera
+        );
+
+        VolumeTestReport.Write(
+            $"the old foot 24 draws after the box left: {shared:G4} against {main:G4} without the share"
+        );
+        shared
+            .Should()
+            .BeApproximately(
+                main,
+                0.02f * main,
+                "the share's history keeps at most 8 draws, so the shadow of the box's old place fades by 7/8 in each draw"
+            );
+    }
+
+    [Fact]
+    public void AnOpenFlatWallHasAnOpenShareOfOne()
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Lit(SceneLight.Ambient, Quaternion.Identity);
+            // 3 m ahead and far wider and taller than the view.
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: new(-20, -15, -3.2f), max: new(20, 15, -3), entity: 1)
+            );
+            renderer.Render(scene, 1f);
+            float[] share = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+
+            float least = 1;
+            for (int i = 0; i < Width * Height; i++)
+                least = MathF.Min(least, share[2 * i]);
+            VolumeTestReport.Write($"open flat wall: the least open share {least:G5}");
+            least
+                .Should()
+                .BeGreaterThan(
+                    0.999f,
+                    "the share divides the light that reaches the point by the light without blockers, so nothing blocked gives 1"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The contact scene under the ambient light at twice the test size: drawn once at the test size and then, after a
+    /// resize, at twice it, or by a renderer made at twice it.
+    /// </summary>
+    private static float[] RenderContactSceneAtTwiceTheSize(bool resized)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: resized ? Width : 2 * Width,
+            height: resized ? Height : 2 * Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            contactOcclusion: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+            scene.Instances.Add(ContactFloor(box, white));
+            scene.Instances.Add(ContactBox(box, white));
+            if (resized)
+            {
+                renderer.Render(scene, 1f);
+                renderer.Resize(2 * Width, 2 * Height);
+            }
+
+            renderer.Render(scene, 1f);
+            renderer.AssertContactOcclusionInvariants();
+            return renderer.ReadHdr();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize()
+    {
+        float[] fresh = RenderContactSceneAtTwiceTheSize(resized: false);
+        float[] resized = RenderContactSceneAtTwiceTheSize(resized: true);
+
+        resized.Should().HaveCount(fresh.Length, "both images have twice the test size");
+        ShouldMatch(
+            resized,
+            fresh,
+            "a resize makes the open share and its histories again, and the composite reads the new open share"
+        );
+    }
+
     [Fact]
     public void DirectLightIsUnchangedAtTheFootOfABox()
     {

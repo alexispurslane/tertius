@@ -1265,6 +1265,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
         contactOcclusion is { } pass ? ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values : null;
 
     /// <summary>
+    /// Checks the invariants of the contact occlusion pass and of the composite, which binds the pass's open share. A test
+    /// hook, for any build.
+    /// </summary>
+    internal void AssertContactOcclusionInvariants()
+    {
+        contactOcclusion?.AssertInvariants();
+        compositePass.AssertInvariants();
+    }
+
+    /// <summary>
     /// The emission and demodulated direct-light images after the last frame, RGBA per pixel from the top.
     /// A diagnostic hook that waits for the device before each copy.
     /// </summary>
