@@ -1,0 +1,9 @@
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+commit: db26020de + WallFacesStayInClear = true
+content root: /Users/alexispurslane/Development/tertius/content
+shuttle sha256: 5fa69fb0be669664d2f0986700c027d176c7bde524ae643df9d3c2a7122331d5
+exposure: -0.04481906
+script: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/captures/issue47/trace-before/script.json
+uptime:  08:42:13  up  20:02,  2 users,  load average: 8.94, 4.42, 4.14
+GPU processes before the take: 0
+exit 0; 120 frames

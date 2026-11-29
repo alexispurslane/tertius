@@ -1,0 +1,13 @@
+cockpit: 180 frames; camera from [0.15, 0.94, 0.96] to [0.0, 1.95, -6.56] (m, in its frame)
+  snaps of the 0.25 m grid (frame where the new grid first shows, axis): [(2, 'z'), (7, 'x'), (7, 'z'), (13, 'z'), (18, 'z'), (23, 'z'), (28, 'z'), (31, 'y'), (33, 'z'), (38, 'z'), (43, 'z'), (48, 'z'), (54, 'z'), (59, 'y'), (59, 'z'), (64, 'z'), (69, 'z'), (74, 'z'), (79, 'z'), (84, 'z'), (88, 'y'), (89, 'z'), (94, 'z'), (99, 'z'), (104, 'z'), (110, 'z'), (115, 'z'), (117, 'y'), (120, 'z'), (125, 'z'), (130, 'z'), (135, 'z'), (140, 'z'), (147, 'z'), (159, 'z')]
+  snaps of the 0.5 m grid (frame where the new grid first shows, axis): [(5, 'z'), (15, 'z'), (25, 'z'), (36, 'z'), (45, 'y'), (46, 'z'), (56, 'z'), (66, 'z'), (77, 'z'), (87, 'z'), (97, 'z'), (103, 'y'), (107, 'z'), (117, 'z'), (127, 'z'), (137, 'z'), (152, 'z')]
+  snaps of the 1.0 m grid (frame where the new grid first shows, axis): [(10, 'z'), (31, 'z'), (51, 'z'), (71, 'z'), (74, 'y'), (92, 'z'), (112, 'z'), (132, 'z'), (170, 'z')]
+  snaps of the 2.0 m grid (frame where the new grid first shows, axis): [(16, 'y'), (41, 'z'), (82, 'z'), (122, 'z')]
+| Region | main: largest change between neighbor frames (frame) | rule: same (frame) | rule minus main: largest change (frame) |
+|---|---|---|---|
+| dark canopy | +80.45 (127, snap 0.5 m) | +83.41 (127, snap 0.5 m) | -4.41 (117, snap 0.5 m); median |d| 0.09 |
+| overhead panel | +64.44 (127, snap 0.5 m) | +64.44 (127, snap 0.5 m) | -5.90 (117, snap 0.5 m); median |d| 0.03 |
+| left wall | +16.90 (127, snap 0.5 m) | +16.64 (127, snap 0.5 m) | -1.59 (97, snap 0.5 m); median |d| 0.11 |
+| cabin floor | -23.03 (97, snap 0.5 m) | -24.06 (97, snap 0.5 m) | -5.12 (132, snap 1.0 m); median |d| 0.12 |
+| console beside the display | -40.15 (97, snap 0.5 m) | -40.73 (97, snap 0.5 m) | -7.12 (132, snap 1.0 m); median |d| 0.16 |
+| right wall | -50.00 (97, snap 0.5 m) | -51.11 (97, snap 0.5 m) | +2.25 (127, snap 0.5 m); median |d| 0.18 |

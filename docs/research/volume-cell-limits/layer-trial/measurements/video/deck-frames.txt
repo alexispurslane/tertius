@@ -1,0 +1,14 @@
+deck: 180 frames; camera from [0.07, 0.96, -6.57] to [0.07, 0.95, -3.58] (m, in its frame)
+  snaps of the 0.25 m grid (frame where the new grid first shows, axis): [(12, 'z'), (27, 'z'), (42, 'z'), (57, 'z'), (72, 'z'), (87, 'z'), (102, 'z'), (117, 'z'), (132, 'z'), (147, 'z'), (162, 'z'), (177, 'z')]
+  snaps of the 0.5 m grid (frame where the new grid first shows, axis): [(20, 'z'), (50, 'z'), (80, 'z'), (110, 'z'), (140, 'z'), (170, 'z')]
+  snaps of the 1.0 m grid (frame where the new grid first shows, axis): [(5, 'z'), (65, 'z'), (125, 'z')]
+  snaps of the 2.0 m grid (frame where the new grid first shows, axis): [(95, 'z')]
+| Region | main: largest change between neighbor frames (frame) | rule: same (frame) | rule minus main: largest change (frame) |
+|---|---|---|---|
+| left hull wall, low | -3.62 (125, snap 1.0 m) | -3.59 (125, snap 1.0 m) | +0.16 (65, snap 1.0 m); median |d| 0.01 |
+| dark right wall | -6.02 (125, snap 1.0 m) | -6.10 (125, snap 1.0 m) | -0.08 (125, snap 1.0 m); median |d| 0.01 |
+| lit right wall | -0.93 (31) | -0.93 (31) | +0.06 (125, snap 1.0 m); median |d| 0.00 |
+| far ceiling over the door | -0.82 (31) | -0.82 (31) | -0.00 (174); median |d| 0.00 |
+| floor in front | -1.32 (125, snap 1.0 m) | -1.00 (125, snap 1.0 m) | +0.33 (125, snap 1.0 m); median |d| 0.01 |
+| floor at the left wall's foot | -2.76 (125, snap 1.0 m) | -2.25 (125, snap 1.0 m) | +0.51 (125, snap 1.0 m); median |d| 0.01 |
+| floor at the right wall's foot | -5.86 (125, snap 1.0 m) | -4.45 (125, snap 1.0 m) | +1.41 (125, snap 1.0 m); median |d| 0.01 |
