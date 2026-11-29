@@ -346,9 +346,6 @@ class DemoTiming(unittest.TestCase):
             root = Path(folder)
             commands = root / "commands"
             commands.mkdir()
-            git = commands / "git"
-            git.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$DEMO_TEST_ROOT"\n')
-            git.chmod(0o755)
             dotnet = commands / "dotnet"
             dotnet.write_text("#!/usr/bin/env bash\nexit 0\n")
             dotnet.chmod(0o755)
@@ -370,7 +367,14 @@ class DemoTiming(unittest.TestCase):
                 "GPU_CALIBRATION_BIN": str(root / "no-gpu-clock"),
                 "TERTIUS_GPU_LOCK": str(root / "gpu.lock"),
                 "TERTIUS_GPU_QUEUE": str(root / "gpu.queue"),
+                "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
             }
+            # The script times the tree of the working directory's git top level (tools/tree.sh), so the folder is a
+            # repository with one commit.
+            (root / ".gitignore").write_text("out/\ngpu.*\n")
+            for git in [["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "first"]]:
+                subprocess.run(["git", *git], cwd=root, env=env, check=True, capture_output=True)
             return subprocess.run(
                 ["bash", str(Path(__file__).with_name("demo-timing.sh").resolve()), str(root / "out"), str(script), *options],
                 env=env, cwd=root, capture_output=True, text=True, check=False, timeout=30,
@@ -402,7 +406,8 @@ class DemoTiming(unittest.TestCase):
         result = self.launch(report, "\n".join(["timed-start", "timed-end", capture, span]) + "\n")
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines()[:2], [capture, span])
+        self.assertTrue(result.stdout.splitlines()[0].startswith("Tree: "), "the tree's line comes first")
+        self.assertEqual(result.stdout.splitlines()[1:3], [capture, span])
         self.assertTrue(result.stdout.splitlines()[-1].startswith("GPU clock over the timed span:"))
 
     def test_a_legacy_report_without_validity_fields_keeps_its_individual_pass_output(self):
@@ -414,7 +419,8 @@ class DemoTiming(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "", "a legacy report needs no warning field")
-        self.assertEqual(result.stdout.splitlines()[:2], [capture, span])
+        self.assertTrue(result.stdout.splitlines()[0].startswith("Tree: "), "the tree's line comes first")
+        self.assertEqual(result.stdout.splitlines()[1:3], [capture, span])
         self.assertTrue(result.stdout.splitlines()[-1].startswith("GPU clock over the timed span:"))
 
 

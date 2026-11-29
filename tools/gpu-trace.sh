@@ -27,6 +27,10 @@
 # draws each capture and writes no image),
 # <out>/passes.md (the table, also printed) and <out>/passes.json (every counter of every pass).
 set -euo pipefail
+# The tree is the git top level of the working directory (tools/tree.sh). The check comes first, so that a caller in a
+# copy that git does not own hears that on every machine.
+source "$(dirname "${BASH_SOURCE[0]}")/tree.sh"
+root=$(tree_root) || exit 2
 if [[ "$(uname)" != Darwin ]]; then
   echo "gpu-trace.sh records with Xcode's xctrace, which runs only on macOS." >&2
   exit 2
@@ -69,8 +73,8 @@ script=${1:?usage: tools/gpu-trace.sh [options] <script.json> [demo options]}
 shift
 demo_options=("$@")
 script=$(realpath "$script")
-root=$(git rev-parse --show-toplevel)
 cd "$root"
+tree_line "$root" || exit 2
 out=$(realpath -m "${out:-captures/gpu-trace/$(basename "$script" .json)-$start}")
 if [[ -e "$out/run.trace" ]]; then
   echo "$out/run.trace exists. Remove the folder or pass another --out." >&2
