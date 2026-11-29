@@ -1280,18 +1280,17 @@ public sealed class VolumeWallTests
                     rotation: FacingPlusZ,
                     entity: 3
                 ),
-                .. new[] { (Rotation: FacingPlusZ, Entity: 4u), (Rotation: FacingMinusZ, Entity: 5u) }
-                    .Select(side =>
-                        Gpu.Instance(
-                            mesh: kit.Plane,
-                            material: kit.White,
-                            position: card,
-                            scale: new(0.5f * c, 1, 0.5f * c),
-                            chainDepth: TestChains.CamerasFrame,
-                            rotation: side.Rotation,
-                            entity: side.Entity
-                        )
-                    ),
+                .. new[] { (Rotation: FacingPlusZ, Entity: 4u), (Rotation: FacingMinusZ, Entity: 5u) }.Select(side =>
+                    Gpu.Instance(
+                        mesh: kit.Plane,
+                        material: kit.White,
+                        position: card,
+                        scale: new(0.5f * c, 1, 0.5f * c),
+                        chainDepth: TestChains.CamerasFrame,
+                        rotation: side.Rotation,
+                        entity: side.Entity
+                    )
+                ),
             ]
         );
 
@@ -1316,18 +1315,21 @@ public sealed class VolumeWallTests
         const float c = 0.25f;
         uint[] words = VolumeWordsOf(kit =>
             [
-                .. new[] { (Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2), Entity: 3u), (Rotation: FacingMinusX, Entity: 4u) }
-                    .Select(side =>
-                        Gpu.Instance(
-                            mesh: kit.Plane,
-                            material: kit.White,
-                            position: new(0.25f * c, 0, -3.5f * c),
-                            scale: new(40, 1, 40),
-                            chainDepth: TestChains.CamerasFrame,
-                            rotation: side.Rotation,
-                            entity: side.Entity
-                        )
-                    ),
+                .. new[]
+                {
+                    (Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2), Entity: 3u),
+                    (Rotation: FacingMinusX, Entity: 4u),
+                }.Select(side =>
+                    Gpu.Instance(
+                        mesh: kit.Plane,
+                        material: kit.White,
+                        position: new(0.25f * c, 0, -3.5f * c),
+                        scale: new(40, 1, 40),
+                        chainDepth: TestChains.CamerasFrame,
+                        rotation: side.Rotation,
+                        entity: side.Entity
+                    )
+                ),
             ]
         );
 
@@ -1339,7 +1341,9 @@ public sealed class VolumeWallTests
         );
         Report($"double-sided sheet: pass share {passing:G4}, sent {string.Join(", ", sent)}");
         passing.Should().Be(0, "the sheet stops the light from behind it");
-        sent.Sum().Should().BeApproximately(1, 3f / 32767, "the front side shows its whole light to the point in front");
+        sent.Sum()
+            .Should()
+            .BeApproximately(1, 3f / 32767, "the front side shows its whole light to the point in front");
     }
 
     [Fact]
@@ -1384,11 +1388,17 @@ public sealed class VolumeWallTests
             cell: (8, 8, 4),
             offset: (-1, -1, 0)
         );
-        Report($"four corner cards: links with more than three senders {many}, pass share {passing:G4}, sent {string.Join(", ", sent)}");
+        Report(
+            $"four corner cards: links with more than three senders {many}, pass share {passing:G4}, sent {string.Join(", ", sent)}"
+        );
         many.Should().BeGreaterThan(0, "the link has four sending plates");
         sent.Should().HaveCount(3, "the store keeps three sending plates");
-        (passing + sent.Sum()).Should().BeApproximately(1, 4f / 32767, "no plate stops the path, so all its light passes or is sent");
-        sent.Sum().Should().BeGreaterThan(0.5f, "four cards of a quarter cell face each send their light along the link");
+        (passing + sent.Sum())
+            .Should()
+            .BeApproximately(1, 4f / 32767, "no plate stops the path, so all its light passes or is sent");
+        sent.Sum()
+            .Should()
+            .BeGreaterThan(0.5f, "four cards of a quarter cell face each send their light along the link");
     }
 
     // ---------------------------------------------------------------------------------------------------------------
