@@ -4,9 +4,12 @@
 #   bash hook/tools/research73/job.sh <transfer code>
 # 1. It receives the cooked Blue Danube models from the Mac (runpodctl, the code of one send) and stops unless the
 #    shuttle is the fixed one (sha256 5fa69fb0be66...).
-# 2. It builds the demo and runs tools/research73/dump73.json: the corridor walk's ticks to frame 126 (tick 1258), a
-#    capture, one tick, a capture, with the volume dumped after both (the research hook's arrays included).
+# 2. It builds the demo and runs tools/research73/dump73.json: the corridor walk's ticks to tick 1256, a capture, one
+#    tick, a capture, with the volume dumped after both (the research hook's arrays included). On the worker these two
+#    ticks put the camera where the Mac's walk frames 126 and 127 have it (the simulations of the two machines differ).
 # 3. It packs each dump with reduce.py and keeps the pose dumps, a JPEG of each frame and the logs' tails in out/.
+# 4. If the job holds a tree `main`, it builds it, runs the same script without the dump, and compares its two frames
+#    with the hook's pixel by pixel (out/main-check.txt).
 set -euo pipefail
 work=$PWD
 out=$work/out
@@ -49,14 +52,37 @@ TERTIUS_CONTENT_ROOT=$work/content TERTIUS_DEBUG_VOLUME_FRAMES=1-2 TERTIUS_DEBUG
 }
 stamp rendered
 tail -40 "$out/render.log" > "$out/render-tail.txt"
-python3 -I tools/research73/reduce.py "$work/dump/v-1" "$out/frame-126.npz"
-python3 -I tools/research73/reduce.py "$work/dump/v-2" "$out/frame-127.npz"
-cp "$work/dump/run/p01258.json" "$work/dump/run/p01259.json" "$out/"
+python3 -I tools/research73/reduce.py "$work/dump/v-1" "$out/frame-1256.npz"
+python3 -I tools/research73/reduce.py "$work/dump/v-2" "$out/frame-1257.npz"
+cp "$work/dump/run/p01256.json" "$work/dump/run/p01257.json" "$out/"
 python3 -I -c "
 import sys
 from PIL import Image
-for name in ('f126', 'f127'):
+for name in ('f1256', 'f1257'):
     Image.open(f'{sys.argv[1]}/{name}.png').convert('RGB').save(f'{sys.argv[2]}/{name}.jpg', quality=88)
 " "$work/dump/run" "$out"
+if [ -d "$work/main" ]; then
+    cd "$work/main"
+    dotnet build src/Tertius.Demo -c Release -nologo -v:q > "$out/main-build.log" 2>&1 || {
+        tail -20 "$out/main-build.log" >&2
+        exit 7
+    }
+    TERTIUS_CONTENT_ROOT=$work/content src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo \
+        --script "$work/hook/tools/research73/dump73.json" --headless --out "$work/main-run" --exposure 2.4775 \
+        > "$out/main-render.log" 2>&1 || {
+        tail -30 "$out/main-render.log" >&2
+        exit 8
+    }
+    python3 -I -c "
+import sys
+import numpy as np
+from PIL import Image
+for name in ('f1256', 'f1257'):
+    a = np.asarray(Image.open(f'{sys.argv[1]}/{name}.png')).astype(int)
+    b = np.asarray(Image.open(f'{sys.argv[2]}/{name}.png')).astype(int)
+    print(name, 'hook minus main: largest', np.abs(a - b).max(), 'mean', np.abs(a - b).mean())
+" "$work/dump/run" "$work/main-run" | tee "$out/main-check.txt"
+    stamp main
+fi
 stamp end
 ls -la "$out"

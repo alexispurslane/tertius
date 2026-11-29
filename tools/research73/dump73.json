@@ -63,15 +63,15 @@
   },
   {
    "do": "run",
-   "ticks": 127
+   "ticks": 125
   },
   {
    "do": "capture",
-   "name": "f126"
+   "name": "f1256"
   },
   {
    "do": "dump",
-   "name": "p01258"
+   "name": "p01256"
   },
   {
    "do": "run",
@@ -79,11 +79,11 @@
   },
   {
    "do": "capture",
-   "name": "f127"
+   "name": "f1257"
   },
   {
    "do": "dump",
-   "name": "p01259"
+   "name": "p01257"
   }
  ]
 }
