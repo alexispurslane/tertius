@@ -79,6 +79,25 @@ float sweepTap(ivec3 step, int i, out ivec3 offset)
     offset[v] = -corner.y * sign(step[v]);
     return weights.x * weights.y;
 }
+// Whether the sweep's tap at `offset` (sweepTap) lies across the cell faces on `axis`: one cell back along that axis.
+// A cell face with surface reads only the taps that cross its axis (volume_filter.comp, #49), and a wall cell passes on
+// only the taps that do not cross its wall's axis (volume_sweep.comp, the layer rule of #47).
+bool tapCrossesAxis(ivec3 offset, int axis)
+{
+    return offset[axis] != 0;
+}
+// THE LAYER RULE (#47, trial): the source pass marks each axis on which a surface spans the cell (WallAcross) in the
+// sign bit of the transfer's rgb, which holds a sum of light and so is never negative. The sweep reads the marks with
+// wallAxes and the transfer with transferOf.
+const float WallAcross = 0.9;
+uvec3 wallAxes(uvec4 transferBits)
+{
+    return transferBits.xyz >> 31;
+}
+vec4 transferOf(uvec4 transferBits)
+{
+    return uintBitsToFloat(uvec4(transferBits.xyz & 0x7fffffffu, transferBits.w));
+}
 vec3 axisNormal(int side)
 {
     vec3 n = vec3(0);

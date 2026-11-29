@@ -4,6 +4,7 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
+const bool WallFacesStayInClear = false;
 layout(push_constant) uniform Source
 {
     uint bounceNumber;
@@ -20,7 +21,10 @@ void main()
     ivec3 c = coordinates(level, local);
     vec3 step = vec3(directionStep(direction));
     vec3 projected = step / max(max(abs(step.x), abs(step.y)), abs(step.z));
-    float front = 0, back = 0;
+    // The facing and the turned-away projected area, summed per axis of the buckets, and the axes on which a surface
+    // spans the cell (the layer rule, volume.glsl).
+    vec3 frontOn = vec3(0), backOn = vec3(0);
+    uvec3 walls = uvec3(0);
     vec3 source = vec3(0);
     for (int side = 0; side < 6; ++side)
     {
@@ -29,11 +33,15 @@ void main()
         ivec4 an = bucket.areaNormal;
         if (an.w == 0)
             continue;
+        int axis = side / 2;
+        // A bucket whose surface covers WallAcross of the cell's cross-section on its own axis spans the cell.
+        if (abs(float(an[axis])) / 4096.0 >= WallAcross)
+            walls[axis] = 1u;
         float area = dot(vec3(an.xyz), projected) / 4096.0;
-        back += max(-area, 0);
+        backOn[axis] += max(-area, 0);
         if (area <= 0)
             continue;
-        front += area;
+        frontOn[axis] += area;
         vec3 radiance = uintBitsToFloat(bucket.source.rgb) / float(an.w);
         if (pass.bounceNumber != 0u)
         {
@@ -43,8 +51,13 @@ void main()
         }
         source += area * radiance;
     }
-    float clear = 1.0 - min(1.0, max(front, back));
+    float front = frontOn.x + frontOn.y + frontOn.z;
+    // The layer rule: the sweep keeps only the taps from a wall's own layer, which move away from the wall's face on
+    // their side and cannot meet it. So the wall's own cell faces, both signs of its axis, leave the clear share, and
+    // the cell's other faces count as before. WallFacesStayInClear = true keeps main's clear share (a trial switch).
+    vec3 counted = WallFacesStayInClear ? vec3(1) : vec3(1) - vec3(walls);
+    float clear = 1.0 - min(1.0, max(dot(frontOn, counted), dot(backOn, counted)));
 
     vec4 transfer = vec4(source / max(1.0, front), clear);
-    volume.field[fieldIndex(level, direction, local)] = floatBitsToUint(transfer);
+    volume.field[fieldIndex(level, direction, local)] = floatBitsToUint(transfer) | uvec4(walls << 31, 0u);
 }
