@@ -52,11 +52,13 @@ void main()
     }
     float front = frontOn.x + frontOn.y + frontOn.z;
     // The layer rule: the sweep keeps only the taps from a wall's own layer, which move away from the wall's face on
-    // their side and cannot meet it. So the wall's own cell faces, both signs of its axis, leave the clear share, and
-    // the cell's other faces count as before. A source inside the layer on the wall's other side breaks this (#68).
+    // their side and cannot meet it. So the cell faces on the wall's axis, both signs, leave the clear share with every
+    // surface in them, and the cell's other faces count as before. A source inside the layer on the wall's other side,
+    // or a surface parallel to the wall beside it in the same cell, breaks this: such a surface stops no light along
+    // the layer (#68).
     vec3 counted = vec3(1) - vec3(walls);
     float clear = 1.0 - min(1.0, max(dot(frontOn, counted), dot(backOn, counted)));
 
     vec4 transfer = vec4(source / max(1.0, front), clear);
-    volume.field[fieldIndex(level, direction, local)] = floatBitsToUint(transfer) | uvec4(walls << 31, 0u);
+    volume.field[fieldIndex(level, direction, local)] = packTransfer(transfer, walls);
 }

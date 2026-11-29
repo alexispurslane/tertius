@@ -87,8 +87,8 @@ bool tapCrossesAxis(ivec3 offset, int axis)
     return offset[axis] != 0;
 }
 // The layer rule (#47): the source pass marks each axis on which a surface spans the cell (WallAcross) in the
-// sign bit of the transfer's rgb, which holds a sum of light and so is never negative. The sweep reads the marks with
-// wallAxes and the transfer with transferOf.
+// sign bit of the transfer's rgb, which holds a sum of light and so is never negative. The source pass writes the
+// transfer and its marks with packTransfer, and the sweep reads them with wallAxes and transferOf.
 const float WallAcross = 0.9;
 uvec3 wallAxes(uvec4 transferBits)
 {
@@ -97,6 +97,10 @@ uvec3 wallAxes(uvec4 transferBits)
 vec4 transferOf(uvec4 transferBits)
 {
     return uintBitsToFloat(uvec4(transferBits.xyz & 0x7fffffffu, transferBits.w));
+}
+uvec4 packTransfer(vec4 transfer, uvec3 walls)
+{
+    return floatBitsToUint(transfer) | uvec4(walls << 31, 0u);
 }
 vec3 axisNormal(int side)
 {

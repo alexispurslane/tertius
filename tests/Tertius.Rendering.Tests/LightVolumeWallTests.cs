@@ -208,14 +208,17 @@ public sealed class LightVolumeWallTests
     {
         // The layer rule takes a cell as a wall cell when a face covers WallAcross, 0.9, of its cross-section, so that a
         // wall that misses a raster sample in each cell, as a grille does, still drops the taps across its layer. The
-        // holes let a little real light through along these tilted lines, so the bound is a share of the open light.
+        // capture samples each cell face at 4 × 4 points and the holes take one of them, so the volume sees no hole:
+        // measured 2.9e-4 of the open light at both cell sizes, the solid wall's share. Main before the rule
+        // (4163e5a3b) passed 0.458 at 0.25 m and 0.370 at 0.5 m. Right: the holes' own share, about 1/16 of the light
+        // that meets the grille, which the capture cannot see.
         double open = ReceiverLight(layout: Along, cell: cell, wall: WallKind.None);
         double walled = ReceiverLight(layout: Along, cell: cell, wall: WallKind.Grille);
 
         VolumeTestReport.Write(
             $"along a grille that covers 15/16 of each cell, cell {cell}: receiver's light without it {open:G4}, with it {walled:G4}, share {walled / open:G4}"
         );
-        (walled / open).Should().BeLessThan(0.05, "a wall that covers 15/16 of each cell is a wall cell");
+        (walled / open).Should().BeLessThan(1e-3, "a wall that covers 15/16 of each cell is a wall cell");
     }
 
     [Theory]
@@ -244,7 +247,7 @@ public sealed class LightVolumeWallTests
     [InlineData(0.25f, 0.8f)]
     [InlineData(0.5f, 0.5f)]
     [InlineData(0.5f, 0.8f)]
-    public void ASourceInsideAWallsLayerOnItsFarSideLeaksNoMoreThanTodaysPin(float cell, float place)
+    public void ASourceInsideAWallsLayerOnItsFarSideLeaksTodaysPinnedShare(float cell, float place)
     {
         Layout layout = InsideTheLayer(place);
         double open = ReceiverLight(layout: layout, cell: cell, wall: WallKind.None);
@@ -258,9 +261,10 @@ public sealed class LightVolumeWallTests
         // crosses the wall. The layer rule keeps a wall cell's taps along its layer and passes that light undimmed, so
         // a source inside the layer on the wall's far side reaches the other side in full: measured 1.000 at both cell
         // sizes and places. Main before the rule (4163e5a3b) dimmed it by a third in each wall cell: 0.512. The bound
-        // pins the rule's leak; #68's repair lowers it to 1e-3.
+        // pins the rule's leak on both sides, so a change that dims it or lets it grow shows; #68's repair replaces the
+        // bound with one under 1e-3.
         (walled / open)
             .Should()
-            .BeLessThan(1.01, "the bound pins today's leak of #68, not a right value");
+            .BeInRange(0.99, 1.01, "the bound pins today's leak of #68, not a right value");
     }
 }

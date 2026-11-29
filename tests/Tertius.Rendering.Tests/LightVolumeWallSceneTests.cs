@@ -12,6 +12,7 @@ namespace Tertius.Rendering.Tests;
 /// HDR value is its irradiance divided by π.
 /// <para>
 /// Most bounds here pin today's value: each is a little wider than the spread of the rule's values over the cell sizes.
+/// Where that band would hold main's value at a cell size, the test takes a bound per cell size that excludes it.
 /// Each comment gives the value of main before the rule (4163e5a3b) and the value that the arithmetic calls right, so
 /// that a bound reads as a pin of today and not as a claim that today is right. The wiki page light-volume-walls has the
 /// tables of the parked designs.
@@ -320,10 +321,10 @@ public sealed class LightVolumeWallSceneTests
     [Theory]
     [InlineData(0.25f, 0.5f, 0.30, 0.325)]
     [InlineData(0.5f, 0.5f, 0.30, 0.325)]
-    [InlineData(1f, 0.5f, 0.30, 0.325)]
+    [InlineData(1f, 0.5f, 0.300, 0.312)]
     [InlineData(0.25f, 1.6f, 0.1415, 0.145)]
     [InlineData(0.5f, 1.6f, 0.1415, 0.145)]
-    [InlineData(1f, 1.6f, 0.0347, 0.0356)]
+    [InlineData(1f, 1.6f, 0.0348, 0.0354)]
     public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
         float cell,
         float floorGap,
@@ -470,10 +471,10 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell)
+    [InlineData(0.25f, 0.426, 0.431)]
+    [InlineData(0.5f, 0.428, 0.431)]
+    [InlineData(1f, 0.4285, 0.4315)]
+    public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
         // (−cos 30°, sin 30°, 0).
@@ -497,10 +498,11 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Main before the rule: 0.422 to 0.427. Right: 1.
+        // Measured: 0.4283, 0.4294 and 0.4301 at 0.25, 0.5 and 1 m. Main before the rule: 0.4224, 0.4267 and 0.4274.
+        // Right: 1.
         (measured / exact)
             .Should()
-            .BeInRange(0.425, 0.435, "the bound pins today's value, not a right value");
+            .BeInRange(low, high, "the bound pins today's value, not a right value");
     }
 
     [Theory]
@@ -536,10 +538,10 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void AWashAtAWallsEndShowsTodaysPinnedShareOfTheArithmetic(float cell)
+    [InlineData(0.25f, 0.51, 0.53)]
+    [InlineData(0.5f, 0.545, 0.565)]
+    [InlineData(1f, 0.548, 0.568)]
+    public void AWashAtAWallsEndShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wall ends at y = 0.6 cells, inside the cell row 0 to 1.
         (double measured, double exact) = Wash(
@@ -551,17 +553,18 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Main before the rule: 0.483, 0.519 and 0.522 at 0.25, 0.5 and 1 m. Right: 1.
+        // Measured: 0.5208, 0.5549 and 0.558 at 0.25, 0.5 and 1 m. Main before the rule: 0.4831, 0.5191 and 0.5216.
+        // Right: 1.
         (measured / exact)
             .Should()
-            .BeInRange(0.51, 0.57, "the bound pins today's value, not a right value");
+            .BeInRange(low, high, "the bound pins today's value, not a right value");
     }
 
     [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell)
+    [InlineData(0.25f, 0.0575, 0.0605)]
+    [InlineData(0.5f, 0.0615, 0.0645)]
+    [InlineData(1f, 0.062, 0.065)]
+    public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell, double low, double high)
     {
         // Behind the wall's plane and past its end, the one-sided emitter gives no light. The share is against the
         // arithmetic of the region in front of its end.
@@ -576,21 +579,24 @@ public sealed class LightVolumeWallSceneTests
         double front = wall.Irradiance(new(1.1f * cell, 0.6f * cell), -4.32f * cell);
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
-        // Main before the rule: 0.052, 0.057 and 0.057 at 0.25, 0.5 and 1 m. Right: 0.
+        // Measured: 0.05886, 0.06285 and 0.06335 at 0.25, 0.5 and 1 m. Main before the rule: 0.05247, 0.05685 and
+        // 0.05727. Right: 0.
         (behind / front)
             .Should()
-            .BeInRange(0.055, 0.067, "the bound pins today's value, not a right value");
+            .BeInRange(low, high, "the bound pins today's value, not a right value");
     }
 
     [Fact]
-    public void AWashBesideAWallChangesLittleWhenTheFineGridsEdgeMovesOverIt()
+    public void AWashBesideAWallStepsByTodaysPinnedShareWhenTheFineGridsEdgeMovesOverIt()
     {
         // The 0.25 m grid holds 16 cells, so with the camera at z = 0 it ends 2 m ahead, and with the camera 0.5 m back,
         // one cell of the 0.5 m grid, it ends 1.5 m ahead. The 0.5 m grid's cell borders stay where they were. The
         // receiver's face lies 1.75 m ahead of the first place, so its read points move from the 0.25 m grid to the
         // 0.5 m grid. The emitter wall at x = 0.45 m faces −x and spans its cells. The read region, 0.05 m to 0.25 m in
-        // x, lies in the wall's layer of cells at 0.5 m (0 to 0.5 m) and outside it at 0.25 m (0.25 to 0.5 m): the case
-        // of the old shuttle's walk, where the 0.5 m grid's snaps changed which layer a surface lay in (#68).
+        // x, lies in the wall's layer of cells at 0.5 m (0 to 0.5 m) and outside it at 0.25 m (0.25 to 0.5 m), so the
+        // move changes which layer the read lies in. The step is mostly the hand-over from the 0.25 m grid to the 0.5 m
+        // grid, which main has too; this scene does not reproduce the 5.9-level step of the corridor walk (#68), and
+        // the rule's change differs from main's by 0.007 of the fine grid's value.
         const float face = -1.75f;
         var wall = Wall.FacingMinusXAt(x: 0.45f, y0: -1.5f, y1: 1.5f, z0: face, z1: -0.25f);
         (double Measured, double Exact) At(float cameraZ) =>
@@ -611,7 +617,8 @@ public sealed class LightVolumeWallSceneTests
             $"wash beside a wall as the fine grid's edge moves over it: 0.25 m grid {fine / exact:G4}, 0.5 m grid {coarse / exact:G4} of the arithmetic, change {change:G4}"
         );
         // Measured: 0.627 of the arithmetic in the 0.25 m grid and 0.381 in the 0.5 m grid, a change of −0.393. Main
-        // before the rule: 0.556 and 0.342, a change of −0.386, which is main's own step at a snap (#67). Right: 0.
-        Math.Abs(change).Should().BeLessThan(0.40, "the bound pins today's change, not a right value");
+        // before the rule: 0.556 and 0.342, a change of −0.386, the hand-over step that main has too. Right: 0. The
+        // bound pins the rule's change on both sides and excludes main's.
+        change.Should().BeInRange(-0.398, -0.389, "the bound pins today's change, not a right value");
     }
 }
