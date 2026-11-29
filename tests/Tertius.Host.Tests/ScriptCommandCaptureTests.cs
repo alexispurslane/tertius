@@ -10,46 +10,12 @@ namespace Tertius.Host.Tests;
 public sealed class ScriptCommandCaptureTests : IDisposable
 {
     /// <summary>
-    /// The timed passes of a headless frame with the renderer's defaults, in frame order: the deformation first, the local
-    /// shadows after the cascades, the environment map's faces and prefilter after them, the surface test after the
-    /// G-buffer, the back faces, the depth pyramid and key and fill before the direct pass, the directional light volume
-    /// before the screen tracer's passes and its accumulation between the direct pass and the composite, the skin scatter's two passes after the composite, the atmosphere's haze before the
-    /// transparent pass, FSR before the output-sized bloom and tone map. A pass that records nothing, such as the haze without an atmosphere, still
-    /// takes its timestamps.
+    /// The passes of <paramref name="renderer"/> in its frame graph's recording order (ARCHITECTURE.md, "The order of a
+    /// rendered frame", item 19, has the exposure adapt step after the tone map since #4). A scripted run skips none.
+    /// Disposal empties the graph, so a test reads it when the run makes the renderer.
     /// </summary>
-    private static readonly string[] FramePasses =
-    [
-        "deformation",
-        "shadow maps",
-        "local shadows",
-        "environment faces",
-        "environment prefilter",
-        "G-buffer",
-        "back faces",
-        "surface test",
-        "depth pyramid",
-        "key and fill",
-        "direct light",
-        "directional light volume",
-        "light pyramid",
-        "ray plan",
-        "reflection rays",
-        "screen trace resolve",
-        "reflection share",
-        "accumulate indirect specular",
-        "composite",
-        "scatter rows",
-        "scatter columns",
-        "haze",
-        "transparent",
-        "exposure",
-        "FSR 3.1",
-        "exposure adapt",
-        "bloom",
-        "tone map",
-        "outlines",
-        "capture",
-    ];
+    private static string[] FramePasses(VulkanRenderer renderer) =>
+        [.. renderer.Graph.Passes.Select(pass => pass.Name)];
 
     private readonly string folder = NewFolder();
     private readonly StringWriter output = new();
@@ -207,6 +173,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             """{ "scene": "lit-box", "window": { "width": 160, "height": 90 }, "steps": [ { "do": "film", "name": "box", "frames": 6, "every": 1 } ] }"""
         );
         var made = new List<VulkanRenderer>();
+        string[] framePasses = [];
 
         int code = ScriptCommand.Run(
             args: ["--script", script, "--headless", "--out", Out],
@@ -216,6 +183,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             createRenderer: options =>
             {
                 made.Add(VulkanRenderer.CreateHeadless(options));
+                framePasses = FramePasses(made[^1]);
                 return made[^1];
             }
         );
@@ -226,7 +194,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
         string file = Path.Combine(Out, ScriptCommand.GpuTimingsFile);
         using var timings = JsonDocument.Parse(File.ReadAllText(file));
         JsonElement[] passes = [.. timings.RootElement.GetProperty("passes").EnumerateArray()];
-        passes.Select(pass => pass.GetProperty("pass").GetString()).Should().Equal(FramePasses);
+        passes.Select(pass => pass.GetProperty("pass").GetString()).Should().Equal(framePasses);
         passes
             .Select(pass => pass.GetProperty("frames").GetInt32())
             .Should()
@@ -302,6 +270,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             """{ "scene": "lit-box", "window": { "width": 160, "height": 90 }, "steps": [ { "do": "film", "name": "box", "frames": 6, "every": 1 } ] }"""
         );
         var made = new List<VulkanRenderer>();
+        string[] framePasses = [];
 
         int code = ScriptCommand.Run(
             args: ["--script", script, "--headless", "--out", Out],
@@ -311,6 +280,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             createRenderer: options =>
             {
                 made.Add(VulkanRenderer.CreateHeadless(options));
+                framePasses = FramePasses(made[^1]);
                 return made[^1];
             }
         );
@@ -327,7 +297,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             .Equal(
                 made[0].StampsLatchLate
                     ? ["GPU frame span"]
-                    : [.. FramePasses.Select(pass => "GPU " + pass), "GPU frame span"]
+                    : [.. framePasses.Select(pass => "GPU " + pass), "GPU frame span"]
             );
     }
 
@@ -338,6 +308,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             """{ "scene": "lit-box", "window": { "width": 160, "height": 90 }, "steps": [ { "do": "film", "name": "box", "frames": 3, "every": 1 } ] }"""
         );
         var made = new List<VulkanRenderer>();
+        string[] framePasses = [];
 
         int code = ScriptCommand.Run(
             args:
@@ -360,6 +331,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             createRenderer: options =>
             {
                 made.Add(VulkanRenderer.CreateHeadless(options));
+                framePasses = FramePasses(made[^1]);
                 return made[^1];
             }
         );
@@ -377,7 +349,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             .EnumerateArray()
             .Select(pass => pass.GetProperty("pass").GetString())
             .Should()
-            .Equal(FramePasses);
+            .Equal(framePasses);
         json.RootElement.GetProperty("stampsLatchLate").GetBoolean().Should().Be(made[0].StampsLatchLate);
         output
             .ToString()
@@ -512,6 +484,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             """{ "scene": "lit-box", "window": { "width": 160, "height": 90 }, "steps": [ { "do": "film", "name": "box", "frames": 6, "every": 1 } ] }"""
         );
         var made = new List<VulkanRenderer>();
+        string[] framePasses = [];
 
         int code = ScriptCommand.Run(
             args: ["--script", script, "--headless", "--out", Out],
@@ -521,6 +494,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             createRenderer: options =>
             {
                 made.Add(VulkanRenderer.CreateHeadless(options));
+                framePasses = FramePasses(made[^1]);
                 return made[^1];
             }
         );
@@ -530,7 +504,7 @@ public sealed class ScriptCommandCaptureTests : IDisposable
             Assert.Skip($"{made[0].DeviceName} writes no timestamps on its graphics queue.");
         string[] lines = output.ToString().Split(Environment.NewLine);
         int span = Array.FindIndex(lines, line => line.StartsWith("GPU frame span: ", StringComparison.Ordinal));
-        string[] expected = made[0].StampsLatchLate ? [ScriptCommand.LateStampsNote] : [$"GPU {FramePasses[^1]}"];
+        string[] expected = made[0].StampsLatchLate ? [ScriptCommand.LateStampsNote] : [$"GPU {framePasses[^1]}"];
         lines[(span - expected.Length)..span]
             .Select(line =>
                 line.StartsWith("GPU ", StringComparison.Ordinal)
