@@ -154,16 +154,25 @@ void researchFaces(int level, int side, ivec3 origin, GroupLight group)
         volume.researchLight[base + 0] = group;
         vec3 p2, n2;
         bool two = researchBlockPlace(level, side, origin + 2 * ((c - origin) / 2), 2, p2, n2);
-        // One call of the light loop for every place, so that the compiler inlines it once: the variants 1 to 6, then
-        // the fragment samples, whose area-weighted mean is variant 8.
+        // One call of the light loop for every place, so that the compiler inlines it once: the variants 1 to 6, 10 and
+        // 11, then the fragment samples, whose area-weighted mean is variant 8.
         vec4 total = vec4(0), gray = vec4(0);
         float weight = 0;
         int samples = min(place.w, ResearchSamples);
-        for (int v = 1; v < 7 + samples; ++v)
+        // The cell's center with the surface's place along the face's axis only: what one word of the capture can hold.
+        vec3 axisPlace = center;
+        axisPlace[side / 2] = surface[side / 2];
+        for (int i = 1; i < 9 + samples; ++i)
         {
+            // The variant that this place fills, or -1 for a fragment sample.
+            int v = i < 7 ? i : i < 9 ? i + 3 : -1;
             vec3 at = surface, normal = n;
             float w = 0;
-            if (v == 1)
+            if (v == 10)
+                at = axisPlace;
+            else if (v == 11)
+                at = axisPlace + 0.1 * g.w * n;
+            else if (v == 1)
             {
                 at = p2;
                 normal = n2;
@@ -176,14 +185,14 @@ void researchFaces(int level, int side, ivec3 origin, GroupLight group)
                 at = center;
             else if (v == 6)
                 at = surface + 0.1 * g.w * n;
-            else if (v >= 7)
+            else if (v < 0)
             {
-                vec4 fragmentSample = volume.researchSamples[k * ResearchSamples + v - 7];
+                vec4 fragmentSample = volume.researchSamples[k * ResearchSamples + i - 9];
                 at = fragmentSample.xyz;
                 w = fragmentSample.w;
             }
             GroupLight light = (v == 1 && !two) ? none : researchLightAt(at, normal);
-            if (v < 7)
+            if (v >= 0)
                 volume.researchLight[base + v] = light;
             else
             {

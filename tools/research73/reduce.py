@@ -10,7 +10,7 @@ The .npz holds:
   diffuse    (CELLS, 6, 4) float16: the filtered diffuse lobes of the second bounce
   place      (CELLS * 6, 4) int32: the capture's sums of area x place in the cell (1/1024 cell) and fragment count
   faces      (n,) int32: the cell faces with paint, as cell x 6 + side
-  light      (n, 10, 6) float16: their light at each place variant (total rgb, grayKept rgb)
+  light      (n, 12, 6) float16: their light at each place variant (total rgb, grayKept rgb)
   samples    (n, 16, 4) uint8: their first 16 fragments: place in the cell (1/256 cell) and area / 2
   pixels     (m, 2) int32, distance (m,) float32, octa (m, 2) float32: the pixels of #67's six regions
   size       (2,) int32: the targets' width and height
@@ -20,7 +20,7 @@ import sys
 
 import numpy as np
 
-LEVELS, REACH, DIRS, VARIANTS, SAMPLES = 3, 16, 32, 10, 16
+LEVELS, REACH, DIRS, VARIANTS, SAMPLES = 3, 16, 32, 12, 16
 SIDE = [REACH, REACH, REACH + 2]
 CELLS = sum(s ** 3 for s in SIDE)
 FIRST = [0, REACH ** 3, 2 * REACH ** 3]

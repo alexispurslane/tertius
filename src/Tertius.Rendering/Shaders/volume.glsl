@@ -9,7 +9,7 @@ const float NeutralSourceShare = 0.02;
 const float ReflectanceScale = 64.0;
 // RESEARCH of #73: see LightGrid.
 const int ResearchSamples = 16;
-const int ResearchVariants = 10;
+const int ResearchVariants = 12;
 struct SurfaceBucket
 {
     ivec4 areaNormal; // xyz oriented area vector, w area

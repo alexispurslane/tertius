@@ -37,7 +37,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 * 2 + CellCount * (Directions + 6 + 12));
     private const uint ResearchSamplesBytes = CellCount * 6 * 16 * 16;
     private const uint ResearchPlaceBytes = CellCount * 6 * 16;
-    private const uint ResearchBytes = ResearchSamplesBytes + ResearchPlaceBytes + CellCount * 6 * 10 * 32;
+    private const uint ResearchBytes = ResearchSamplesBytes + ResearchPlaceBytes + CellCount * 6 * 12 * 32;
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
