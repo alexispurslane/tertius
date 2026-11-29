@@ -1140,6 +1140,208 @@ public sealed class VolumeWallTests
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    // Decisions of the plate tests, read on single stored links of the 0.25 m grid. With the camera at the origin, cell
+    // (i, j, k) of that grid spans x from (i − 8) to (i − 7) cells, and so on.
+
+    /// <summary>Renders <paramref name="instances"/> once in the dark at cells of 0.25 m and returns the volume's words.</summary>
+    private static uint[] VolumeWordsOf(Func<Kit, IEnumerable<RenderInstance>> instances)
+    {
+        VulkanRenderer renderer = CreateVolumeRenderer(64);
+        try
+        {
+            var kit = Kit.Of(renderer);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.AddRange(instances(kit));
+            renderer.Render(scene, 1f);
+            return renderer.ReadVolumeWords();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AClosedCornerStopsAPathThatPassesExactlyThroughItsEdge()
+    {
+        // A box whose outer corner edge runs along y at 0.75 of cell (8, 8, 4) on x and on z: its +x face ends at z 0.75 and
+        // its +z face at x 0.75. The path from that cell's reference point (inside the box) to the reference point of
+        // cell (9, 8, 5) runs along the diagonal and meets both faces exactly on their shared edge. The store packs a
+        // rectangle's edges in 16 bits, and 0.75 packs to 0.7499962, just short of the edge. The tolerance of a plate's
+        // edge (EdgeTolerance in volume.glsl) still lets the path meet both faces, so the corner stops it.
+        const float c = 0.25f;
+        uint[] words = VolumeWordsOf(kit =>
+            [kit.Slab(kit.White, new(-2, -2, -3), new(0.75f * c, 2, (-4 + 0.75f) * c))]
+        );
+
+        (float passing, _) = VolumeBufferReads.StoredLink(words: words, level: 0, cell: (9, 8, 5), offset: (-1, 0, -1));
+        Report($"closed corner on the path's line: pass share {passing:G4}");
+        passing.Should().Be(0, "both faces of the corner stop the path through their shared edge");
+    }
+
+    [Fact]
+    public void AWallThroughACellsReferencePointShowsItsFrontThereAndStopsTheLightBehindIt()
+    {
+        // A one-sided wall facing +x whose plane passes exactly through the reference points of the cells x 8 (33/64 of
+        // the cell). A point on a plate's plane counts as in front of it (inFront in volume.glsl), so the link from the
+        // cell behind the wall, (7, 8, 4), to the reference point of (8, 8, 4) crosses the wall: the wall stops the light
+        // from behind and sends its own front's light there.
+        const float c = 0.25f;
+        var facingPlusX = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2);
+        uint[] words = VolumeWordsOf(kit =>
+            [
+                Gpu.Instance(
+                    mesh: kit.Plane,
+                    material: kit.White,
+                    position: new(33f / 64 * c, 0, -3.5f * c),
+                    scale: new(40, 1, 40),
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: facingPlusX,
+                    entity: 3
+                ),
+            ]
+        );
+
+        (float passing, float[] sent) = VolumeBufferReads.StoredLink(
+            words: words,
+            level: 0,
+            cell: (8, 8, 4),
+            offset: (-1, 0, 0)
+        );
+        Report($"wall through the reference point: pass share {passing:G4}, sent {string.Join(", ", sent)}");
+        passing.Should().Be(0, "the wall stops the light from behind it");
+        sent.Sum().Should().BeApproximately(1, 3f / 32767, "the reference point on the plane sees the wall's front");
+    }
+
+    [Fact]
+    public void ASmallDoubleSidedCardStopsThePathThroughItsCellFaceByItsCoverOnce()
+    {
+        // A card of 0.5 by 0.5 cells in the middle of cell (8, 8, 4), with a face toward +z and one toward −z. Each side is
+        // one plate: its mean point in the middle of the cell face, so its rectangle spans the cell face, and its area
+        // covers a quarter of it. A path through the card's cell face meets both plates. The two sides of one thin sheet
+        // stop the path once (passShare takes the larger of the shares that face either way, not their sum), so a
+        // quarter stops and three quarters pass.
+        const float c = 0.25f;
+        Vector3 middle = new(0.5f * c, 0.5f * c, (-4 + 0.5f) * c);
+        uint[] words = VolumeWordsOf(kit =>
+            [
+                Gpu.Instance(
+                    mesh: kit.Plane,
+                    material: kit.White,
+                    position: middle,
+                    scale: new(0.5f * c, 1, 0.5f * c),
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: FacingPlusZ,
+                    entity: 3
+                ),
+                Gpu.Instance(
+                    mesh: kit.Plane,
+                    material: kit.White,
+                    position: middle,
+                    scale: new(0.5f * c, 1, 0.5f * c),
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: FacingMinusZ,
+                    entity: 4
+                ),
+            ]
+        );
+
+        (float passing, float[] sent) = VolumeBufferReads.StoredLink(
+            words: words,
+            level: 0,
+            cell: (8, 8, 4),
+            offset: (0, 0, -1)
+        );
+        Report($"double-sided card: pass share {passing:G4}, sent {string.Join(", ", sent)}");
+        passing.Should().BeApproximately(0.75f, 0.02f, "the card's two sides stop the path by its cover once");
+    }
+
+    [Fact]
+    public void ADoubleSidedSheetSendsItsFrontsLightPastItsOwnBackSide()
+    {
+        // A sheet of 40 m at x 0.25 of the cells x 8, with a face toward +x and one toward −x on one plane. The link from
+        // the cell behind it, (7, 8, 4), to the reference point of (8, 8, 4) crosses the sheet from its back. The front
+        // plate sends its light there, judged from its place 1/64 cell in front of its plane, so the back plate on the
+        // same plane does not hide it.
+        const float c = 0.25f;
+        uint[] words = VolumeWordsOf(kit =>
+            [
+                .. new[] { (Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2), Entity: 3u), (Rotation: FacingMinusX, Entity: 4u) }
+                    .Select(side =>
+                        Gpu.Instance(
+                            mesh: kit.Plane,
+                            material: kit.White,
+                            position: new(0.25f * c, 0, -3.5f * c),
+                            scale: new(40, 1, 40),
+                            chainDepth: TestChains.CamerasFrame,
+                            rotation: side.Rotation,
+                            entity: side.Entity
+                        )
+                    ),
+            ]
+        );
+
+        (float passing, float[] sent) = VolumeBufferReads.StoredLink(
+            words: words,
+            level: 0,
+            cell: (8, 8, 4),
+            offset: (-1, 0, 0)
+        );
+        Report($"double-sided sheet: pass share {passing:G4}, sent {string.Join(", ", sent)}");
+        passing.Should().Be(0, "the sheet stops the light from behind it");
+        sent.Sum().Should().BeApproximately(1, 3f / 32767, "the front side shows its whole light to the point in front");
+    }
+
+    [Fact]
+    public void AStoredLinkThatDropsASendingPlateStillPassesOrSendsAllOfItsLight()
+    {
+        // Four cards of a quarter of a cell face each, on the diagonal of the link from cell (7, 7, 4) to cell (8, 8, 4):
+        // a card toward +x and one toward +y in each of the two cells, in a corner of its cell face. The path crosses each
+        // card's plane from behind, inside the card's column but outside its rectangle, so each card sends its area share
+        // without stopping the path, and nothing stops it. The four sent shares sum to at most 1, the store keeps three,
+        // and those take the fourth's share: what the link passes and what it sends add up to the whole light.
+        const float c = 0.25f;
+        var facingPlusX = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2);
+        // Each card: its cell (x, y) of the grid, its plane's place in the cell, its span on the other axis in the cell, and
+        // whether it faces +x (else +y). Every card spans z 0 to 0.5 of the cell row z 4.
+        (int X, int Y, float Plane, float Low, bool FacesX)[] cards =
+        [
+            (8, 8, 0.125f, 0.5f, true),
+            (8, 8, 0.125f, 0.5f, false),
+            (7, 7, 0.875f, 0f, true),
+            (7, 7, 0.875f, 0f, false),
+        ];
+        uint[] words = VolumeWordsOf(kit =>
+            cards.Select(
+                (card, i) =>
+                    Gpu.Instance(
+                        mesh: kit.Plane,
+                        material: kit.White,
+                        position: card.FacesX
+                            ? new((card.X - 8 + card.Plane) * c, (card.Y - 8 + card.Low + 0.25f) * c, (-4 + 0.25f) * c)
+                            : new((card.X - 8 + card.Low + 0.25f) * c, (card.Y - 8 + card.Plane) * c, (-4 + 0.25f) * c),
+                        scale: new(0.5f * c, 1, 0.5f * c),
+                        chainDepth: TestChains.CamerasFrame,
+                        rotation: card.FacesX ? facingPlusX : Quaternion.Identity,
+                        entity: 3 + (uint)i
+                    )
+            )
+        );
+        uint many = words[LightVolumePass.PlateCountsOffset / 4 + 7];
+        (float passing, float[] sent) = VolumeBufferReads.StoredLink(
+            words: words,
+            level: 0,
+            cell: (8, 8, 4),
+            offset: (-1, -1, 0)
+        );
+        Report($"four corner cards: links with more than three senders {many}, pass share {passing:G4}, sent {string.Join(", ", sent)}");
+        many.Should().BeGreaterThan(0, "the link has four sending plates");
+        sent.Should().HaveCount(3, "the store keeps three sending plates");
+        (passing + sent.Sum()).Should().BeApproximately(1, 4f / 32767, "no plate stops the path, so all its light passes or is sent");
+        sent.Sum().Should().BeGreaterThan(0.5f, "four cards of a quarter cell face each send their light along the link");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
     // Mirrored scenes: the reference point lies off the cell's center.
 
     [Theory]
