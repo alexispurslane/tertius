@@ -8,7 +8,11 @@ internal readonly record struct WithoutMap;
 /// its first (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, "Which faces a frame draws"). Both hold M entries, one per served
 /// map.
 /// </summary>
-internal readonly record struct WithMap(ReadOnlyMemory<FaceMask> Faces, ReadOnlyMemory<IrradianceReading?> Irradiance);
+internal readonly record struct WithMap(
+    ReadOnlyMemory<FaceMask> Faces,
+    ReadOnlyMemory<IrradianceReading?> Irradiance,
+    FaceMask DiffuseFaces = FaceMask.None
+);
 
 /// <summary>
 /// What the batcher prepares for the map this frame (https://github.com/alexispurslane/tertius/wiki/environment-map, "Which faces a frame draws"). Its
@@ -43,7 +47,8 @@ internal readonly record struct EnvironmentFaceDraw(
     FaceBasis Basis,
     SidedRuns Far,
     SidedRuns Middle,
-    SidedRuns Near
+    SidedRuns Near,
+    bool Diffuse = false
 )
 {
     /// <summary>The commands of depth range <paramref name="range"/>, indexed by <see cref="DepthRanges"/>.</summary>

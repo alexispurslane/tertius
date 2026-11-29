@@ -151,18 +151,25 @@ internal sealed class SceneBatcher(
 
         scene.Atmosphere = PaintedAtmosphere.Prepare(snapshot: snapshot, alpha: alpha, eye: scene.Camera.Offset);
         // With the map off, one map stands for none, and every object takes map 0 (decision 24).
-        (ReadOnlyMemory<FaceMask> drawn, scene.Ambient) = environment switch
+        (ReadOnlyMemory<FaceMask> drawn, scene.Ambient, FaceMask diffuseFaces) = environment switch
         {
-            WithMap { Faces: var faces, Irradiance: var readings } => (
+            WithMap { Faces: var faces, Irradiance: var readings, DiffuseFaces: var diffuse } => (
                 faces,
-                new AmbientSource(new MapAmbient(readings))
+                new AmbientSource(new MapAmbient(readings)),
+                diffuse
             ),
             WithoutMap => (
                 new ReadOnlyMemory<FaceMask>(NoFaces),
-                new AmbientSource(new HemisphereAmbient(snapshot.Ambient))
+                new AmbientSource(new HemisphereAmbient(snapshot.Ambient)),
+                FaceMask.None
             ),
         };
         ReadOnlySpan<FaceMask> facesOfMaps = drawn.Span;
+        // RESEARCH (#74): a light reaches the frame when it reaches a face of the diffuse capture too.
+        Span<FaceMask> lightFaces = stackalloc FaceMask[facesOfMaps.Length];
+        facesOfMaps.CopyTo(lightFaces);
+        if (lightFaces.Length > 0)
+            lightFaces[^1] |= diffuseFaces;
         scene.MapCount = facesOfMaps.Length;
         InterpolateMapAxes(snapshot: snapshot, alpha: alpha, scene: scene);
         for (int range = 0; range < DepthRanges.Count; range++)
@@ -177,7 +184,7 @@ internal sealed class SceneBatcher(
             snapshot: snapshot,
             alpha: alpha,
             cutoffIrradiance: LightUnits.CutoffIrradiance(highestStops),
-            faces: facesOfMaps,
+            faces: lightFaces,
             scene: scene
         );
         // After the lights, which take the cascade sets, and before the far shadows, which follow what each set draws.
@@ -188,6 +195,7 @@ internal sealed class SceneBatcher(
         Batch(scene, scene.Meshes);
         // After the main view, so that its instances and commands keep the places that they have without the map.
         BatchFaces(meshes: scene.Meshes, faces: facesOfMaps, scene: scene);
+        BatchDiffuseFaces(meshes: scene.Meshes, map: facesOfMaps.Length - 1, faces: diffuseFaces, scene: scene);
         WriteConstants(snapshot, scene);
     }
 
@@ -699,6 +707,28 @@ internal sealed class SceneBatcher(
         }
     }
 
+    /// <summary>RESEARCH (#74): prepares the faces of the near map's diffuse capture, as the near map's own faces.</summary>
+    private void BatchDiffuseFaces(ReadOnlySpan<MeshInfo> meshes, int map, FaceMask faces, PreparedScene scene)
+    {
+        if (faces == FaceMask.None || map < 0)
+            return;
+        ReadOnlySpan<PreparedInstance> instances = scene.PlacedSpan;
+        for (int layer = 0; layer < CubeFaces.Count; layer++)
+        {
+            var face = (CubeFace)layer;
+            if ((faces & CubeFaces.Of(face)) != 0)
+                BatchFace(
+                    meshes: meshes,
+                    instances: instances,
+                    map: map,
+                    face: face,
+                    basis: CubeFaces.Basis(face, scene.MapAxes[map]),
+                    scene: scene,
+                    diffuse: true
+                );
+        }
+    }
+
     /// <summary>Prepares the view of one face of map <paramref name="map"/>, whose axes are <paramref name="basis"/>.</summary>
     private void BatchFace(
         ReadOnlySpan<MeshInfo> meshes,
@@ -706,7 +736,8 @@ internal sealed class SceneBatcher(
         int map,
         CubeFace face,
         FaceBasis basis,
-        PreparedScene scene
+        PreparedScene scene,
+        bool diffuse = false
     )
     {
         int opaqueCount = 0;
@@ -746,7 +777,8 @@ internal sealed class SceneBatcher(
                 Basis: basis,
                 Far: faceRanges[DepthRanges.Far].Sided,
                 Middle: faceRanges[DepthRanges.Middle].Sided,
-                Near: faceRanges[DepthRanges.Near].Sided
+                Near: faceRanges[DepthRanges.Near].Sided,
+                Diffuse: diffuse
             )
         );
     }

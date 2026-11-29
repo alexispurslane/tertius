@@ -229,6 +229,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         2 * PrefilterLevels.DownsampleDispatches(PrefilterLevels.RadianceLevels(EnvironmentMapSetting.MaxFaceSize))
         + PrefilterLevels.Dispatches(PrefilterLevels.Count(EnvironmentMapSetting.MaxFaceSize))
         + 1
+        // RESEARCH (#74): the diffuse capture's downsample.
+        + 1
     );
 
     private readonly VulkanDevice device;
@@ -1027,10 +1029,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + (ScreenTraceStorageBuffers + ScreenTraceVolumeBuffers) * ScreenTraceSets
                     + (VolumeSet.Handle == 0 ? 0u : 2u)
                     + 3
+                    // RESEARCH (#74): the diffuse capture's prefilter set.
+                    + 1
             ),
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
             // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
-            new(DescriptorType.Sampler, 3 * frames + 4 + glowSourceSets),
+            new(DescriptorType.Sampler, 3 * frames + 5 + glowSourceSets),
             // 21 for the G-buffer, post and atlas sets, seven per frame set for the three tables, the blue-noise mask, the
             // specular map, the irradiance cube and the distance cube, one per glow source set, two for the meter set, one
             // per pyramid level set, one for each pyramid's tail set, one for the prefilter set, one for the shadow bounds
@@ -1051,6 +1055,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 2 * SurfaceTestSets
                     + SignalSetSampledImages * SignalSets
                     + (ScreenTraceSampledImages + ScreenTraceLightImages) * ScreenTraceSets
+                    // RESEARCH (#74): the diffuse capture's prefilter set.
+                    + 1
             ),
             // Three per pyramid level set, each tail set's mips, four per environment levels set, three for the scatter set,
             // one for the shadow bounds set, four per surface test set, SignalSetImages per signal set, six for the light
@@ -1088,7 +1094,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             sizes: SharedPoolSizes(frames, glowSourceSets),
             maxSets: 2 * frames
                 + (VolumeSet.Handle == 0 ? 0u : 1u)
-                + 12
+                + 13
                 + Pyramids
                 + glowSourceSets
                 + PyramidLevelSets

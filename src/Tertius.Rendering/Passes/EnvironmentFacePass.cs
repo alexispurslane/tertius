@@ -105,8 +105,17 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
 
     public override string Name => "environment faces";
 
-    /// <summary>The texels of a face, W × W.</summary>
-    private Extent2D FaceExtent => new((uint)map.Setting.FaceSize, (uint)map.Setting.FaceSize);
+    /// <summary>The texels of a face, W × W, or S × S for a face of the diffuse capture (RESEARCH, #74).</summary>
+    private Extent2D FaceExtent(in EnvironmentFaceDraw draw) => new((uint)FaceSizeOf(draw), (uint)FaceSizeOf(draw));
+
+    private int FaceSizeOf(in EnvironmentFaceDraw draw) =>
+        draw.Diffuse && map.Diffuse is { } diffuse ? diffuse.FaceSize : map.Setting.FaceSize;
+
+    /// <summary>The cubes that <paramref name="draw"/> draws into, and the layer of its face in them.</summary>
+    private (ReadOnlyMemory<DrawnCube> Cubes, uint Layer) TargetOf(in EnvironmentFaceDraw draw) =>
+        draw.Diffuse && map.Diffuse is { } diffuse
+            ? (diffuse.DrawnCubes, (uint)draw.Face)
+            : (map.DrawnCubes.ToArray(), (uint)(CubeFaces.Count * draw.Map + (int)draw.Face));
 
     public override void Record(FrameContext context)
     {
@@ -125,10 +134,10 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         // cascades that the light pass samples; its G-buffer bindings hold the targets of the frame before, which no face
         // reads.
         context.BindSceneSets();
-        context.SetViewport(FaceExtent);
         GeometryPass.BindGeometry(context);
         foreach (EnvironmentFaceDraw face in faces)
         {
+            context.SetViewport(FaceExtent(face));
             RecordSurfaces(context, face);
             RecordLight(context, face);
         }
@@ -137,6 +146,9 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         // image stayed in that use since the last frame's prefilter.
         foreach (DrawnCube cube in map.DrawnCubes)
             cube.ReturnToReaders();
+        if (map.Diffuse is { } diffuse)
+            foreach (DrawnCube cube in diffuse.DrawnCubes)
+                cube.ReturnToReaders();
     }
 
     public override void Dispose()
@@ -160,7 +172,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             map.FaceSurface.DrawnBy(barriers: context.Barriers, attachments: record, anew: range == DepthRanges.Far);
             context.Barriers.Image(map.FaceDepth, ImageUse.DepthAttachment, discard: true);
             context.Barriers.Flush(vk, commandBuffer);
-            BeginRange(context: context, range: range, record: record);
+            BeginRange(context: context, range: range, record: record, extent: FaceExtent(draw));
             SidedRuns runs = draw[range];
             if (runs.Count > 0)
             {
@@ -176,7 +188,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// Begins the rendering of one range of a face into the attachments of the surface record,
     /// <paramref name="record"/>, with the face depth cleared to the range's far boundary.
     /// </summary>
-    private void BeginRange(FrameContext context, int range, Span<RenderingAttachmentInfo> record)
+    private void BeginRange(FrameContext context, int range, Span<RenderingAttachmentInfo> record, Extent2D extent)
     {
         var depth = new RenderingAttachmentInfo
         {
@@ -190,7 +202,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         var rendering = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new(new Offset2D(0, 0), FaceExtent),
+            RenderArea = new(new Offset2D(0, 0), extent),
             LayerCount = 1,
             ColorAttachmentCount = (uint)record.Length,
             PDepthAttachment = &depth,
@@ -210,16 +222,16 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
-        uint layer = (uint)(CubeFaces.Count * draw.Map + (int)draw.Face);
+        (ReadOnlyMemory<DrawnCube> cubes, uint layer) = TargetOf(draw);
         map.FaceSurface.ReadBy(context.Barriers);
-        DiscardFace(barriers: context.Barriers, layer: layer);
+        DiscardFace(barriers: context.Barriers, cubes: cubes.Span, layer: layer);
         context.Barriers.Flush(vk, commandBuffer);
 
-        BeginLight(context, layer);
+        BeginLight(context: context, cubes: cubes.Span, layer: layer, extent: FaceExtent(draw));
         DrawLight(context, draw);
         vk.CmdEndRendering(commandBuffer);
 
-        ToPrefilter(context.Barriers, layer);
+        ToPrefilter(context.Barriers, cubes.Span, layer);
         context.Barriers.Flush(vk, commandBuffer);
     }
 
@@ -246,7 +258,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         );
         var push = new FaceLightPushConstants
         {
-            Forward = new(draw.Basis.Forward, 1f / map.Setting.FaceSize),
+            Forward = new(draw.Basis.Forward, 1f / FaceSizeOf(draw)),
             Right = new(draw.Basis.Right, 0),
             Up = new(draw.Basis.Up, 0),
             Map = (uint)draw.Map,
@@ -267,9 +279,9 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// anew, after the last frame's readers of each image finished reading it: their recorded stages, which change only
     /// after the last face.
     /// </summary>
-    private void DiscardFace(BarrierBatch barriers, uint layer)
+    private static void DiscardFace(BarrierBatch barriers, ReadOnlySpan<DrawnCube> cubes, uint layer)
     {
-        foreach (DrawnCube cube in map.DrawnCubes)
+        foreach (DrawnCube cube in cubes)
             barriers.ImageLevels(
                 image: cube.Image,
                 baseMip: 0,
@@ -289,9 +301,8 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// Begins the light rendering of one face: level 0 of its layer in each drawn cube, whose every texel the fullscreen
     /// triangle writes.
     /// </summary>
-    private void BeginLight(FrameContext context, uint layer)
+    private static void BeginLight(FrameContext context, ReadOnlySpan<DrawnCube> cubes, uint layer, Extent2D extent)
     {
-        ReadOnlySpan<DrawnCube> cubes = map.DrawnCubes;
         RenderingAttachmentInfo* colors = stackalloc RenderingAttachmentInfo[cubes.Length];
         for (int output = 0; output < cubes.Length; output++)
             colors[output] = new()
@@ -305,7 +316,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         var rendering = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new(new Offset2D(0, 0), FaceExtent),
+            RenderArea = new(new Offset2D(0, 0), extent),
             LayerCount = 1,
             ColorAttachmentCount = (uint)cubes.Length,
             PColorAttachments = colors,
@@ -316,9 +327,9 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// <summary>
     /// Makes level 0 of one face of each drawn cube read-only for the prefilter, after the light pass's color writes.
     /// </summary>
-    private void ToPrefilter(BarrierBatch barriers, uint layer)
+    private static void ToPrefilter(BarrierBatch barriers, ReadOnlySpan<DrawnCube> cubes, uint layer)
     {
-        foreach (DrawnCube cube in map.DrawnCubes)
+        foreach (DrawnCube cube in cubes)
             barriers.ImageLevels(
                 image: cube.Image,
                 baseMip: 0,

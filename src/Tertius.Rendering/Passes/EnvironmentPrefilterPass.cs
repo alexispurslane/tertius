@@ -79,10 +79,17 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         {
             Span<FaceMask> faces = stackalloc FaceMask[map.Capacity];
             faces.Clear();
+            FaceMask diffuse = FaceMask.None;
             foreach (EnvironmentFaceDraw face in scene.EnvironmentFaces)
-                faces[face.Map] |= CubeFaces.Of(face.Face);
-            RecordMips(vk: vk, commandBuffer: commandBuffer, barriers: barriers, faces: faces);
-            RecordLevels(context, faces);
+                if (face.Diffuse)
+                    diffuse |= CubeFaces.Of(face.Face);
+                else
+                    faces[face.Map] |= CubeFaces.Of(face.Face);
+            if (faces.ContainsAnyExcept(FaceMask.None))
+                RecordMips(vk: vk, commandBuffer: commandBuffer, barriers: barriers, faces: faces);
+            if (diffuse != FaceMask.None && map.Diffuse is { Levels: > 1 } capture)
+                RecordDiffuseMips(vk: vk, commandBuffer: commandBuffer, barriers: barriers, capture: capture);
+            RecordLevels(context: context, faces: faces, diffuse: diffuse, nearMap: scene.MapCount - 1);
         }
 
         RecordIrradiance(context);
@@ -91,6 +98,9 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         // maps' just now, the others since their last one.
         foreach (DrawnCube cube in map.DrawnCubes)
             cube.ReturnToReaders();
+        if (map.Diffuse is { } diffuseCapture)
+            foreach (DrawnCube cube in diffuseCapture.DrawnCubes)
+                cube.ReturnToReaders();
         map.Specular.State = ResourceUses.Describe(ImageUse.SampledFragment);
         // Right after the irradiance, so a reading is the irradiance that this frame's passes use.
         map.RecordReadback(
@@ -141,6 +151,54 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
                 dstAccess: read.Access
             );
         }
+    }
+
+    /// <summary>
+    /// RESEARCH (#74): makes level 1 of the diffuse capture's radiance cube, the irradiance's source of 32 texels at S = 64,
+    /// from its level 0, and leaves both levels read-only for the irradiance.
+    /// </summary>
+    private void RecordDiffuseMips(Vk vk, CommandBuffer commandBuffer, BarrierBatch barriers, DiffuseCapture capture)
+    {
+        GpuImage image = capture.Radiance;
+        ToGeneral(
+            barriers: barriers,
+            image: image,
+            baseMip: 0,
+            mipCount: 1,
+            oldLayout: ImageLayout.ShaderReadOnlyOptimal,
+            after: image.State.Stages,
+            layers: AllLayers
+        );
+        ToGeneral(
+            barriers: barriers,
+            image: image,
+            baseMip: 1,
+            mipCount: (uint)(capture.Levels - 1),
+            oldLayout: ImageLayout.Undefined,
+            after: image.State.Stages,
+            layers: AllLayers
+        );
+        barriers.Flush(vk, commandBuffer);
+        var push = new EnvironmentDownsamplePushConstants
+        {
+            LevelSize = (uint)(capture.FaceSize >> 1),
+            LevelCount = (uint)(capture.Levels - 1),
+            Map = 0,
+        };
+        Push(vk: vk, commandBuffer: commandBuffer, push: &push, offset: 0, size: (uint)sizeof(EnvironmentDownsamplePushConstants));
+        DispatchRun(vk: vk, commandBuffer: commandBuffer, pipeline: downsample, levelsSet: capture.DownsampleSet, size: push.LevelSize);
+        ResourceState read = ResourceUses.Describe(ImageUse.SampledCompute);
+        barriers.ImageLevels(
+            image: image,
+            baseMip: 0,
+            mipCount: (uint)capture.Levels,
+            oldLayout: ImageLayout.General,
+            newLayout: read.Layout,
+            srcStages: PipelineStageFlags2.ComputeShaderBit,
+            srcAccess: AccessFlags2.ShaderStorageWriteBit,
+            dstStages: read.Stages,
+            dstAccess: read.Access
+        );
     }
 
     /// <summary>
@@ -256,7 +314,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     }
 
     /// <summary>Updates the specular levels and the diffuse contribution of each captured face.</summary>
-    private void RecordLevels(FrameContext context, ReadOnlySpan<FaceMask> faces)
+    private void RecordLevels(FrameContext context, ReadOnlySpan<FaceMask> faces, FaceMask diffuse, int nearMap)
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
@@ -273,14 +331,23 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
                 after: specular.State.Stages,
                 layers: new LayerRange(FirstLayer(index), CubeFaces.Count)
             );
-        int lastDrawn = faces.LastIndexOfAnyExcept(FaceMask.None);
+        bool hasDiffuse = map.Diffuse is not null;
+        int lastDrawn = Math.Max(faces.LastIndexOfAnyExcept(FaceMask.None), diffuse != FaceMask.None ? nearMap : -1);
         for (int index = 0; index <= lastDrawn; index++)
         {
-            if (faces[index] == FaceMask.None)
+            // RESEARCH (#74): with the diffuse capture, the near map's irradiance convolves its faces alone.
+            FaceMask irradianceFaces = hasDiffuse && index == nearMap ? diffuse : faces[index];
+            if (faces[index] == FaceMask.None && irradianceFaces == FaceMask.None)
                 continue;
             barriers.Buffer(map.IrradianceContributions, BufferUse.ComputeWrite);
             barriers.Flush(vk, commandBuffer);
-            RecordMap(context: context, index: index, faces: faces[index]);
+            RecordMap(
+                context: context,
+                index: index,
+                faces: faces[index],
+                irradianceFaces: irradianceFaces,
+                fromDiffuse: hasDiffuse && index == nearMap
+            );
             // The next map writes through the same level views. Order the writes through those views.
             if (index < lastDrawn)
                 AfterWrites(barriers: barriers, image: specular, baseMip: 0, mipCount: levels);
@@ -300,31 +367,42 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         );
     }
 
-    private void RecordMap(FrameContext context, int index, FaceMask faces)
+    private void RecordMap(FrameContext context, int index, FaceMask faces, FaceMask irradianceFaces, bool fromDiffuse)
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
-        vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, irradiance);
-        var push = new EnvironmentIrradiancePushConstants
+        if (irradianceFaces != FaceMask.None)
         {
-            Map = (uint)index,
-            Faces = (uint)faces,
-            Draw = unchecked((uint)context.Number),
-            BlendFrames = map.IrradianceBlendFrames(index),
-        };
-        Push(
-            vk: vk,
-            commandBuffer: commandBuffer,
-            push: &push,
-            offset: 0,
-            size: (uint)sizeof(EnvironmentIrradiancePushConstants)
-        );
-        vk.CmdDispatch(
-            commandBuffer: commandBuffer,
-            groupCountX: CubeFaces.Count * IrradianceCube.WorkgroupsPerFace,
-            groupCountY: 1,
-            groupCountZ: (uint)BitOperations.PopCount(push.Faces)
-        );
+            if (fromDiffuse && map.Diffuse is { } capture)
+                BindSets(vk: vk, commandBuffer: commandBuffer, firstSet: 0, sets: [capture.PrefilterSet]);
+            vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, irradiance);
+            var push = new EnvironmentIrradiancePushConstants
+            {
+                Map = (uint)index,
+                Faces = (uint)irradianceFaces,
+                Draw = unchecked((uint)context.Number),
+                BlendFrames = map.IrradianceBlendFrames(index),
+                SourceLayer = fromDiffuse ? 0u : (uint)index,
+            };
+            Push(
+                vk: vk,
+                commandBuffer: commandBuffer,
+                push: &push,
+                offset: 0,
+                size: (uint)sizeof(EnvironmentIrradiancePushConstants)
+            );
+            vk.CmdDispatch(
+                commandBuffer: commandBuffer,
+                groupCountX: CubeFaces.Count * IrradianceCube.WorkgroupsPerFace,
+                groupCountY: 1,
+                groupCountZ: (uint)BitOperations.PopCount(push.Faces)
+            );
+            if (fromDiffuse)
+                BindSets(vk: vk, commandBuffer: commandBuffer, firstSet: 0, sets: [map.PrefilterSet]);
+        }
+
+        if (faces == FaceMask.None)
+            return;
         // Both dispatches read the radiance mips and write separate resources.
         (uint First, uint Count) specularFaces = FaceRun(faces);
         vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, prefilter);

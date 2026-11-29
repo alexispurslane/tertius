@@ -19,6 +19,7 @@ layout(push_constant, std430) uniform IrradiancePush
     uint faces;
     uint draw;
     uint blendFrames;
+    uint sourceLayer;
 } prefilter;
 
 // One round of the source: xyz the unit direction ω of a texel's center, w its solid angle, and its light.
@@ -62,7 +63,7 @@ void main()
         // The exact ray through a texel center at an integer level reads that texel alone. The layer coordinate float(m)
         // is an integer, which Vulkan rounds to itself.
         sourceLight[index] = textureLod(
-            samplerCubeArray(radianceMap, environmentSampler), vec4(ray, float(prefilter.map)), sourceLevel);
+            samplerCubeArray(radianceMap, environmentSampler), vec4(ray, float(prefilter.sourceLayer)), sourceLevel);
         memoryBarrierShared();
         barrier();
         for (uint i = lane; i < Invocations; i += Lanes)

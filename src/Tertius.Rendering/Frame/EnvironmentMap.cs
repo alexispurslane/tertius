@@ -19,6 +19,25 @@ internal enum EnvironmentImage
 }
 
 /// <summary>
+/// RESEARCH (#74, research/issue-74-k, never for merge): the switches of the near map's diffuse capture.
+/// TERTIUS_NEAR_DIFFUSE_K = K, 1 to 6, turns the diffuse capture on with K faces per draw; 0 or unset leaves main's map.
+/// TERTIUS_NEAR_DIFFUSE_S = S, 32 or 64, its face size. TERTIUS_NEAR_FULL_K = K draws the near map's full capture K faces
+/// per draw in its own turn instead, with no diffuse capture.
+/// </summary>
+internal static class NearCaptureResearch
+{
+    public static readonly int DiffuseK = Read("TERTIUS_NEAR_DIFFUSE_K", 0);
+    public static readonly int DiffuseSize = Read("TERTIUS_NEAR_DIFFUSE_S", 32);
+    public static readonly int FullK = Read("TERTIUS_NEAR_FULL_K", 0);
+
+    /// <summary>TERTIUS_FORCE_REFRESH = 1: every draw refreshes every face of every map, the #73 lead's control with no lag.</summary>
+    public static readonly bool ForceRefresh = Read("TERTIUS_FORCE_REFRESH", 0) == 1;
+
+    private static int Read(string name, int fallback) =>
+        int.TryParse(Environment.GetEnvironmentVariable(name), out int value) ? value : fallback;
+}
+
+/// <summary>
 /// The scene environment maps, one for each served frame of the camera's chain (https://github.com/alexispurslane/tertius/wiki/environment-map, "Images and
 /// buffers", and https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, "Images, buffers, growth and descriptors"): the radiance maps
 /// and the distance cubes that the face pass draws (https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "The distance store"), the
@@ -91,6 +110,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
     private readonly uint[] blendDrawsOfMaps = new uint[EnvironmentChain.MaxMaps];
     private int drawnForLength;
+    private FaceMask diffuseFaces;
     private MapImages images;
     private DrawnCube[] drawnCubes = [];
 
@@ -142,6 +162,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             }
 
             IrradianceSet = layouts.AllocateEnvironmentLevelsSet();
+            if (NearCaptureResearch.DiffuseK > 0)
+                Diffuse = new DiffuseCapture(device: device, allocator: allocator, layouts: layouts, faceSize: NearCaptureResearch.DiffuseSize);
             WriteImageSets();
             drawnCubes = DrawnCubesOf(images);
         }
@@ -153,6 +175,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     }
 
     public SceneEnvironmentMap Setting { get; }
+
+    /// <summary>RESEARCH (#74): the near map's diffuse capture, or null when it is off.</summary>
+    public DiffuseCapture? Diffuse { get; }
+
+    /// <summary>RESEARCH (#74): the faces of the diffuse capture that the last <see cref="FacesFor"/> chose.</summary>
+    public FaceMask DiffuseFaces => diffuseFaces;
 
     /// <summary>L, the levels of the specular maps: <see cref="PrefilterLevels.Count"/> of the face size.</summary>
     public int Levels { get; }
@@ -266,6 +294,23 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
+        }
+
+        // RESEARCH (#74): the near map's own schedule, of the diffuse capture or of its full capture.
+        int near = served.Length - 1;
+        bool nearRefreshes = EnvironmentFaces.RefreshesAll(drawnFor: DrawnFor, served: served, map: near, everyFace: everyFace);
+        diffuseFaces = FaceMask.None;
+        int nearK = Diffuse is not null ? NearCaptureResearch.DiffuseK : NearCaptureResearch.FullK;
+        if (nearK > 0)
+        {
+            Span<FaceMask> own = stackalloc FaceMask[1];
+            EnvironmentFaces.InTurn(frame, nearK, own);
+            FaceMask nearFaces = nearRefreshes ? FaceMask.All : own[0];
+            blendDrawsOfMaps[near] = nearRefreshes ? 1 : (uint)EnvironmentFaces.TurnDraws(maps: 1, facesPerFrame: nearK);
+            if (Diffuse is not null)
+                diffuseFaces = nearFaces;
+            else
+                faces[near] |= nearFaces;
         }
         return facesOfMaps.AsMemory(0, served.Length);
     }
@@ -505,6 +550,16 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         }
 
         WriteLevelsSet(set: IrradianceSet, views: images.IrradianceLevelViews);
+        if (Diffuse is { } diffuse)
+        {
+            layouts.WriteImage(set: diffuse.PrefilterSet, binding: 0, arrayElement: 0, image: diffuse.Radiance);
+            layouts.WriteBuffer(
+                set: diffuse.PrefilterSet,
+                binding: 2,
+                type: DescriptorType.StorageBuffer,
+                buffer: IrradianceContributions
+            );
+        }
     }
 
     /// <summary>
@@ -523,6 +578,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     public void Dispose()
     {
+        Diffuse?.Dispose();
         images?.Dispose();
         foreach (GpuBuffer? readback in readbacks)
             readback?.Dispose();
@@ -769,4 +825,106 @@ internal sealed class DrawnCube(GpuImage image, ImageUse readers, ImageView[] fa
     /// accesses, which the next barrier of the image waits for.
     /// </summary>
     public void ReturnToReaders() => image.State = ResourceUses.Describe(readers);
+}
+
+/// <summary>
+/// RESEARCH (#74): the near map's diffuse capture, one cube of S texels per face in the near map's axes: a radiance cube
+/// with its levels down to the irradiance's source of 32 texels, and a distance cube of one level that only the light
+/// pipeline's second output needs.
+/// </summary>
+internal sealed unsafe class DiffuseCapture : IDisposable
+{
+    private readonly VulkanDevice device;
+    private readonly ImageView[] radianceFaceViews = new ImageView[CubeFaces.Count];
+    private readonly ImageView[] distanceFaceViews = new ImageView[CubeFaces.Count];
+    private readonly ImageView[] radianceLevelViews;
+
+    public DiffuseCapture(VulkanDevice device, DeviceAllocator allocator, DescriptorLayouts layouts, int faceSize)
+    {
+        this.device = device;
+        FaceSize = faceSize;
+        Levels = System.Numerics.BitOperations.Log2((uint)(faceSize / IrradianceCube.SourceFaceSize)) + 1;
+        var extent = new Extent2D((uint)faceSize, (uint)faceSize);
+        Radiance = Create(
+            device: device,
+            allocator: allocator,
+            extent: extent,
+            format: EnvironmentMap.RadianceFormat,
+            levels: (uint)Levels,
+            name: "diffuse capture radiance"
+        );
+        Distance = Create(
+            device: device,
+            allocator: allocator,
+            extent: extent,
+            format: EnvironmentMap.DistanceFormat,
+            levels: 1,
+            name: "diffuse capture distance"
+        );
+        for (int layer = 0; layer < CubeFaces.Count; layer++)
+        {
+            radianceFaceViews[layer] = Radiance.CreateLayerView((uint)layer);
+            distanceFaceViews[layer] = Distance.CreateLayerView((uint)layer);
+        }
+        radianceLevelViews = new ImageView[Levels];
+        for (int level = 0; level < Levels; level++)
+            radianceLevelViews[level] = Radiance.CreateLevelView((uint)level);
+        PrefilterSet = layouts.AllocateEnvironmentPrefilterSet();
+        DownsampleSet = layouts.AllocateEnvironmentLevelsSet();
+        for (int binding = 0; binding < PrefilterLevels.LevelsPerDispatch; binding++)
+            layouts.WriteStorageImage(
+                set: DownsampleSet,
+                binding: (uint)binding,
+                view: radianceLevelViews[Math.Min(binding, Levels - 1)]
+            );
+        DrawnCubes =
+        [
+            new(image: Radiance, readers: ImageUse.SampledCompute, faceViews: radianceFaceViews, downsampleSets: [DownsampleSet]),
+            new(image: Distance, readers: ImageUse.SampledFragmentCompute, faceViews: distanceFaceViews, downsampleSets: []),
+        ];
+    }
+
+    private static GpuImage Create(VulkanDevice device, DeviceAllocator allocator, Extent2D extent, Format format, uint levels, string name) =>
+        GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            extent: extent,
+            format: format,
+            usage: ImageUsageFlags.ColorAttachmentBit
+                | ImageUsageFlags.SampledBit
+                | ImageUsageFlags.StorageBit
+                | ImageUsageFlags.TransferSrcBit,
+            mipLevels: levels,
+            name: name,
+            arrayLayers: CubeFaces.Count,
+            cubeArray: true
+        );
+
+    /// <summary>S, the texels along one side of a face.</summary>
+    public int FaceSize { get; }
+
+    /// <summary>The radiance cube's levels: 1 at S = 32, 2 at S = 64.</summary>
+    public int Levels { get; }
+
+    public GpuImage Radiance { get; }
+    public GpuImage Distance { get; }
+
+    /// <summary>Set 0 of the prefilter layout with the diffuse capture's radiance at binding 0.</summary>
+    public DescriptorSet PrefilterSet { get; }
+
+    /// <summary>The levels set of the radiance cube's one downsample: binding b holds level b.</summary>
+    public DescriptorSet DownsampleSet { get; }
+
+    /// <summary>The cubes that the face pass draws, in the order of the light shader's outputs.</summary>
+    public DrawnCube[] DrawnCubes { get; }
+
+    public void Dispose()
+    {
+        foreach (ImageView[] views in new[] { radianceFaceViews, distanceFaceViews, radianceLevelViews })
+            foreach (ImageView view in views ?? [])
+                if (view.Handle != 0)
+                    device.Vk.DestroyImageView(device.Device, view, null);
+        Radiance?.Dispose();
+        Distance?.Dispose();
+    }
 }

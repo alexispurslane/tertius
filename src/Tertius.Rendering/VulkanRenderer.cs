@@ -811,7 +811,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         Span<long> served = servedChain.AsSpan(0, EnvironmentChain.Maps(snapshot.Chain.Count));
         EnvironmentChain.Serve(snapshot.Chain, served);
         ReadOnlyMemory<FaceMask> faces = map.FacesFor(frame: FrameNumber, served: served, everyFace: everyFace);
-        return new(new WithMap(Faces: faces, Irradiance: map.ReadingsOf(served.Length)));
+        return new(new WithMap(Faces: faces, Irradiance: map.ReadingsOf(served.Length), DiffuseFaces: map.DiffuseFaces));
     }
 
     /// <summary>The served chain of <paramref name="snapshot"/>, frame ids root first, as <see cref="EnvironmentDrawFor"/> wrote it.</summary>

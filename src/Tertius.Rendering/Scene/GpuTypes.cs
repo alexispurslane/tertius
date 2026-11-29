@@ -1032,6 +1032,9 @@ internal struct EnvironmentIrradiancePushConstants
 
     /// <summary>Draws from capture to the last draw of the blend, inclusive.</summary>
     public uint BlendFrames;
+
+    /// <summary>RESEARCH (#74): the cube of binding 0 that the convolution reads: the map, or 0 in the diffuse capture.</summary>
+    public uint SourceLayer;
 }
 
 /// <summary>
