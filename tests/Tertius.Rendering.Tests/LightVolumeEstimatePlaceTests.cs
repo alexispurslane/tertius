@@ -5,7 +5,7 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// Where the directional light volume evaluates the lights for a surface's first bounce (issue #73): once per cell face
-/// with paint, at the area-weighted place of the face's surface in its cell, a tenth of a cell off the surface. These
+/// with paint, at the area-weighted place of the face's surface in its cell, 5 cm off the surface. These
 /// tests pin what that one place gives a face that holds two surfaces.
 ///
 /// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. The 0.5 m cell at

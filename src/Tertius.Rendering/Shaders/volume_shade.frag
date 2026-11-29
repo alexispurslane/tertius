@@ -10,10 +10,13 @@
 #define VOLUME_JUDGES_LAMPS
 #include "lighting.glsl"
 
-// How far the place where a face's light is evaluated stands off its surface along the surface's normal, in cells. The
-// stand-off keeps the shadow lookups clear of the surface itself. In #73's replay of the corridor walk, the wrong light
-// per grid (0.25, 0.5 and 1 m) was 1%, 2% and 16% at a tenth of a cell, against 2%, 4% and 18% on the surface.
-const float SurfaceStandOff = 0.1;
+// How far the place where a face's light is evaluated stands off its surface along the surface's normal, in meters. The
+// stand-off keeps the shadow lookups clear of the surface itself, which is a matter of the shadow map's filtered
+// footprint, a length in the world, so it is one length in every grid and does not grow with the cell. #73's replay
+// of the three-word place gave the wrong first-bounce light per grid (0.25, 0.5 and 1 m) at 5 cm: 0.8%, 1.5% and
+// 14.3% in the corridor at tick 1257, and 18.7%, 2.4% and 12.3% on the deck at tick 399. A tenth of a cell in every
+// grid gave 0.8%, 1.5% and 13.9%, and 23.3%, 2.4% and 16.6%.
+const float SurfaceStandOff = 0.05;
 
 // The light of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at the surface's
 // area-weighted place in its cell, a stand-off along the surface's normal.
@@ -30,7 +33,7 @@ FaceLight faceLightAt(int k)
 
     ShadingInput s;
     s.normal = normalizedOr(vec3(bucket.areaNormal.xyz), axisNormal(side));
-    s.position = g.xyz + local * g.w + SurfaceStandOff * g.w * s.normal;
+    s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
     s.geometricNormal = s.normal;
     s.metallic = 0;
     s.baseColor = vec3(1);
