@@ -15,6 +15,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int OuterWidth = 1;
     private const int Directions = 32;
     private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
+
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl).
     private const int FaceColumns = 4096;
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;

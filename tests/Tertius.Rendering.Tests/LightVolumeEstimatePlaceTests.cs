@@ -150,6 +150,4 @@ public sealed class LightVolumeEstimatePlaceTests
             .Should()
             .BeGreaterThan(0.4f, "beside the gray panel, the red panel takes the light of the two panels' mean place");
     }
-
-
 }

@@ -253,5 +253,4 @@ public sealed class LightVolumeInheritanceTests
 
         with.Should().BeGreaterThan(without + 1e-5f, "the second bounce carries the red strips' color");
     }
-
 }
