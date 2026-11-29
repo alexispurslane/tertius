@@ -1,0 +1,310 @@
+{
+ "stopped": null,
+ "rows": [
+  {
+   "id": "S01",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 42,
+   "change": "radius 0.25 to 0.5 m",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint(slices: 1)",
+    "ContactOcclusionRenderTests.ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint(slices: 2)"
+   ],
+   "seconds": 51.47661379199417,
+   "original": "const float Radius = 0.25;",
+   "replacement": "const float Radius = 0.5;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S04",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 53,
+   "change": "no plane tolerance",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 43.78144458400493,
+   "original": "const float PlaneTolerance = 0.002;",
+   "replacement": "const float PlaneTolerance = 0.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S05",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 55,
+   "change": "history of 64 draws",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway"
+   ],
+   "seconds": 43.390625375002855,
+   "original": "const float Cap = 8.0;",
+   "replacement": "const float Cap = 64.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S06",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 55,
+   "change": "no history",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AStillContactShadowChangesLittleFromOneDrawToTheNext",
+    "ContactOcclusionRenderTests.TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay"
+   ],
+   "seconds": 43.734879041003296,
+   "original": "const float Cap = 8.0;",
+   "replacement": "const float Cap = 1.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S07",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 90,
+   "change": "no fallback to the center ray",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 45.36614629099495,
+   "original": "if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))",
+   "replacement": "if (false)",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S08",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 95,
+   "change": "slabs without a back",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 41.99895370801096,
+   "original": "float backZ = slab.y > 0.0 ? frontZ + (1.0 / slab.y - centerZ) : 1e30;",
+   "replacement": "float backZ = 1e30;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S10",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 111,
+   "change": "tolerance not a plane",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 45.95050641600392,
+   "original": "if (height <= tolerance)",
+   "replacement": "if (height <= 0.0)",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S11",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 113,
+   "change": "blockers do not sink",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 44.831793916004244,
+   "original": "toBlocker -= tolerance * normal;",
+   "replacement": "",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S12",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 117,
+   "change": "no falloff at the edge",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 44.80533995899896,
+   "original": "float weight = clamp((Radius - blockerDistance) / (FalloffShare * Radius), 0.0, 1.0);",
+   "replacement": "float weight = 1.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S13",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 126,
+   "change": "view vector of the camera, not the point",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 47.1562206660019,
+   "original": "vec3 toEye = normalize(-point);",
+   "replacement": "vec3 toEye = -frame.cameraForward.xyz;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S15",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 135,
+   "change": "slices over a quarter turn",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay"
+   ],
+   "seconds": 59.85467166699527,
+   "original": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;",
+   "replacement": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * HalfPi;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S18",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 153,
+   "change": "linear steps",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 115.78958179200708,
+   "original": "vec2 along = screenStep * max(1.0, t * t * radiusPixels);",
+   "replacement": "vec2 along = screenStep * max(1.0, t * radiusPixels);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S19",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 153,
+   "change": "a step can read the pixel itself",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 53.314990999992006,
+   "original": "vec2 along = screenStep * max(1.0, t * t * radiusPixels);",
+   "replacement": "vec2 along = screenStep * t * t * radiusPixels;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S22",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 163,
+   "change": "no slice: 0",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 45.67088429100113,
+   "original": "return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;",
+   "replacement": "return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 0.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S23",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 189,
+   "change": "history never holds",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AStillContactShadowChangesLittleFromOneDrawToTheNext",
+    "ContactOcclusionRenderTests.TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay"
+   ],
+   "seconds": 45.141058249995694,
+   "original": "if (holdsHistory(r))",
+   "replacement": "if (false)",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S25",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 198,
+   "change": "history keeps the fresh share",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AStillContactShadowChangesLittleFromOneDrawToTheNext"
+   ],
+   "seconds": 44.854673416994046,
+   "original": "imageStore(history, pixel, vec4(share, frames, 0.0, 0.0));\n    imageStore(openShare",
+   "replacement": "imageStore(history, pixel, vec4(fresh, frames, 0.0, 0.0));\n    imageStore(openShare",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S26",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 199,
+   "change": "composite reads the fresh share",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AStillContactShadowChangesLittleFromOneDrawToTheNext",
+    "ContactOcclusionRenderTests.TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay"
+   ],
+   "seconds": 45.807852291996824,
+   "original": "imageStore(openShare, pixel, vec4(share, frames, 0.0, 0.0));",
+   "replacement": "imageStore(openShare, pixel, vec4(fresh, frames, 0.0, 0.0));",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C03",
+   "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+   "line": 2237,
+   "change": "slices never reach the shader",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.OneSliceAndTwoSlicesWalkDifferentDirectionsInADraw"
+   ],
+   "seconds": 45.359661666007014,
+   "original": "ContactOcclusionSlices = options.ContactOcclusionSlices,",
+   "replacement": "",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C06",
+   "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+   "line": 167,
+   "change": "a set reads its own history",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway",
+    "ContactOcclusionRenderTests.AStillContactShadowChangesLittleFromOneDrawToTheNext"
+   ],
+   "seconds": 50.978699582992704,
+   "original": "layouts.WriteStorageImage(set: set, binding: 3, image: histories[1 - parity]);",
+   "replacement": "layouts.WriteStorageImage(set: set, binding: 3, image: histories[parity]);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C08",
+   "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+   "line": 124,
+   "change": "last column of groups dropped",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne"
+   ],
+   "seconds": 54.35332916700281,
+   "original": "groupCountX: (extent.Width + GroupSize - 1) / GroupSize,",
+   "replacement": "groupCountX: extent.Width / GroupSize,",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  }
+ ]
+}

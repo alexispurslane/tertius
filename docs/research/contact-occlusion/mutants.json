@@ -1,0 +1,470 @@
+[
+ {
+  "id": "S01",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 42,
+  "original": "const float Radius = 0.25;",
+  "replacement": "const float Radius = 0.5;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "radius 0.25 to 0.5 m"
+ },
+ {
+  "id": "S02",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 45,
+  "original": "const float FalloffShare = 0.2;",
+  "replacement": "const float FalloffShare = 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "falloff over the whole radius"
+ },
+ {
+  "id": "S03",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 50,
+  "original": "const int Steps = 4;",
+  "replacement": "const int Steps = 1;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "1 step per side"
+ },
+ {
+  "id": "S04",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 53,
+  "original": "const float PlaneTolerance = 0.002;",
+  "replacement": "const float PlaneTolerance = 0.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "no plane tolerance"
+ },
+ {
+  "id": "S05",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 55,
+  "original": "const float Cap = 8.0;",
+  "replacement": "const float Cap = 64.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "history of 64 draws"
+ },
+ {
+  "id": "S06",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 55,
+  "original": "const float Cap = 8.0;",
+  "replacement": "const float Cap = 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "no history"
+ },
+ {
+  "id": "S07",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 90,
+  "original": "if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))",
+  "replacement": "if (false)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "no fallback to the center ray"
+ },
+ {
+  "id": "S08",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 95,
+  "original": "float backZ = slab.y > 0.0 ? frontZ + (1.0 / slab.y - centerZ) : 1e30;",
+  "replacement": "float backZ = 1e30;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "slabs without a back"
+ },
+ {
+  "id": "S09",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 103,
+  "original": "float nearZ = max(frontZ, (b - root) / a);",
+  "replacement": "float nearZ = (b - root) / a;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "slab front ignored"
+ },
+ {
+  "id": "S10",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 111,
+  "original": "if (height <= tolerance)",
+  "replacement": "if (height <= 0.0)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "tolerance not a plane"
+ },
+ {
+  "id": "S11",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 113,
+  "original": "toBlocker -= tolerance * normal;",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "blockers do not sink"
+ },
+ {
+  "id": "S12",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 117,
+  "original": "float weight = clamp((Radius - blockerDistance) / (FalloffShare * Radius), 0.0, 1.0);",
+  "replacement": "float weight = 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "no falloff at the edge"
+ },
+ {
+  "id": "S13",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 126,
+  "original": "vec3 toEye = normalize(-point);",
+  "replacement": "vec3 toEye = -frame.cameraForward.xyz;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "view vector of the camera, not the point"
+ },
+ {
+  "id": "S14",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 130,
+  "original": "float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);",
+  "replacement": "float radiusPixels = Radius / viewDepth * 0.25 * frame.viewport.y / length(frame.cameraUp.xyz);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "half the screen radius"
+ },
+ {
+  "id": "S15",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 135,
+  "original": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;",
+  "replacement": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * HalfPi;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "slices over a quarter turn"
+ },
+ {
+  "id": "S16",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 135,
+  "original": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;",
+  "replacement": "float phi = float(slice) / float(contactOcclusionSlices) * Pi;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "slices do not turn"
+ },
+ {
+  "id": "S17",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 148,
+  "original": "float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);",
+  "replacement": "float low1 = cos(n - HalfPi), low0 = cos(n + HalfPi);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "low horizons swapped"
+ },
+ {
+  "id": "S18",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 153,
+  "original": "vec2 along = screenStep * max(1.0, t * t * radiusPixels);",
+  "replacement": "vec2 along = screenStep * max(1.0, t * radiusPixels);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "linear steps"
+ },
+ {
+  "id": "S19",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 153,
+  "original": "vec2 along = screenStep * max(1.0, t * t * radiusPixels);",
+  "replacement": "vec2 along = screenStep * t * t * radiusPixels;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "a step can read the pixel itself"
+ },
+ {
+  "id": "S20",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 158,
+  "original": "h0 = n + clamp(h0 - n, -HalfPi, HalfPi);",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "horizon 0 not clamped to the hemisphere"
+ },
+ {
+  "id": "S21",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 163,
+  "original": "return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;",
+  "replacement": "return unblocked > 0.0 ? clamp(open / float(contactOcclusionSlices), 0.0, 1.0) : 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "no ratio: plain GTAO sum"
+ },
+ {
+  "id": "S22",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 163,
+  "original": "return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;",
+  "replacement": "return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 0.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "no slice: 0"
+ },
+ {
+  "id": "S23",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 189,
+  "original": "if (holdsHistory(r))",
+  "replacement": "if (false)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "history never holds"
+ },
+ {
+  "id": "S24",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 197,
+  "original": "float share = mix(last.x, fresh, 1.0 / frames);",
+  "replacement": "float share = mix(last.x, fresh, 1.0 / Cap);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "fixed blend from the first draw"
+ },
+ {
+  "id": "S25",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 198,
+  "original": "imageStore(history, pixel, vec4(share, frames, 0.0, 0.0));\n    imageStore(openShare",
+  "replacement": "imageStore(history, pixel, vec4(fresh, frames, 0.0, 0.0));\n    imageStore(openShare",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "history keeps the fresh share"
+ },
+ {
+  "id": "S26",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 199,
+  "original": "imageStore(openShare, pixel, vec4(share, frames, 0.0, 0.0));",
+  "replacement": "imageStore(openShare, pixel, vec4(fresh, frames, 0.0, 0.0));",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "composite reads the fresh share"
+ },
+ {
+  "id": "S27",
+  "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+  "line": 176,
+  "original": "imageStore(openShare, pixel, vec4(1.0, 0.0, 0.0, 0.0));",
+  "replacement": "imageStore(openShare, pixel, vec4(0.0, 0.0, 0.0, 0.0));",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "sky share 0"
+ },
+ {
+  "id": "P01",
+  "file": "src/Tertius.Rendering/Shaders/composite_pass.glsl",
+  "line": 105,
+  "original": "indirectDiffuse *= imageLoad(openShare, pixel).r;",
+  "replacement": "indirectDiffuse *= 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "composite does not multiply"
+ },
+ {
+  "id": "C01",
+  "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+  "line": 485,
+  "original": "if (options.ContactOcclusionSlices is < 1 or > RendererOptions.MaxContactOcclusionSlices)",
+  "replacement": "if (options.ContactOcclusionSlices is < 0 or > RendererOptions.MaxContactOcclusionSlices)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "0 slices admitted"
+ },
+ {
+  "id": "C02",
+  "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+  "line": 485,
+  "original": "if (options.ContactOcclusionSlices is < 1 or > RendererOptions.MaxContactOcclusionSlices)",
+  "replacement": "if (options.ContactOcclusionSlices is < 1 or > 5)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "5 slices admitted"
+ },
+ {
+  "id": "C03",
+  "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+  "line": 2237,
+  "original": "ContactOcclusionSlices = options.ContactOcclusionSlices,",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "slices never reach the shader"
+ },
+ {
+  "id": "C04",
+  "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+  "line": 1135,
+  "original": "contactOcclusion?.Resize(targets, surfaceHistory);\n        compositePass.Resize(targets);",
+  "replacement": "compositePass.Resize(targets);\n        contactOcclusion?.Resize(targets, surfaceHistory);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "composite resized first"
+ },
+ {
+  "id": "C05",
+  "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+  "line": 2236,
+  "original": "ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,",
+  "replacement": "ContactOcclusionOn = options.ScreenTrace is ScreenTrace,",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "composite multiplies with the pass off"
+ },
+ {
+  "id": "C06",
+  "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+  "line": 167,
+  "original": "layouts.WriteStorageImage(set: set, binding: 3, image: histories[1 - parity]);",
+  "replacement": "layouts.WriteStorageImage(set: set, binding: 3, image: histories[parity]);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "a set reads its own history"
+ },
+ {
+  "id": "C07",
+  "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+  "line": 170,
+  "original": "bound[parity] = (histories[1 - parity], histories[parity], OpenShare);",
+  "replacement": "bound[parity] = (histories[parity], histories[1 - parity], OpenShare);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "bound record of the wrong parity"
+ },
+ {
+  "id": "C08",
+  "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+  "line": 124,
+  "original": "groupCountX: (extent.Width + GroupSize - 1) / GroupSize,",
+  "replacement": "groupCountX: extent.Width / GroupSize,",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "last column of groups dropped"
+ },
+ {
+  "id": "C09",
+  "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+  "line": 157,
+  "original": "histories[1] = CreateImage(extent, \"open share history 1\");",
+  "replacement": "histories[1] = histories[0];",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "one image for both histories"
+ },
+ {
+  "id": "C10",
+  "file": "src/Tertius.Rendering/Passes/CompositePass.cs",
+  "line": 137,
+  "original": "boundShare = contact?.OpenShare ?? emptyShare;",
+  "replacement": "boundShare = emptyShare;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "ContactOcclusionRenderTests"
+  ],
+  "note": "composite binds the empty share"
+ },
+ {
+  "id": "H01",
+  "file": "src/Tertius.Host/ScriptCommand.Options.cs",
+  "line": 125,
+  "original": "if (ContactOcclusionOff)\n                options.ContactOcclusion = false;",
+  "replacement": "",
+  "project": "tests/Tertius.Host.Tests",
+  "class": [
+   "ScriptCommandCaptureTests"
+  ],
+  "note": "--contact-occlusion off ignored"
+ }
+]
