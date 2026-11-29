@@ -45,7 +45,11 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     private readonly DescriptorSet[] sets;
 
     /// <summary>The images that the set of each parity binds, as <see cref="Create"/> wrote them: read, write and share.</summary>
-    private readonly (GpuImage Last, GpuImage This, GpuImage Share)[] bound = new (GpuImage Last, GpuImage This, GpuImage Share)[2];
+    private readonly (GpuImage Last, GpuImage This, GpuImage Share)[] bound = new (
+        GpuImage Last,
+        GpuImage This,
+        GpuImage Share
+    )[2];
     private RenderTargets targets;
     private SurfaceHistory surfaces;
 
