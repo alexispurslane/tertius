@@ -325,7 +325,7 @@ public sealed class ContactOcclusionRenderTests
     {
         // A floor turned by 2° about an axis off the world's axes: its normal is no axis, so its 16-bit normals round,
         // and the plane of each pixel cuts its neighbors' rays a little above or below their own surface.
-        Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 0.2f, 0.7f)), 2 * MathF.PI / 180);
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 0.2f, 0.7f)), 2 * MathF.PI / 180);
         Quaternion camera = Gpu.PitchDown(5 * MathF.PI / 180);
         float[] main = RenderGrazingFloor(contactOcclusion: false, camera: camera, tilt: tilt);
         float[] shared = RenderGrazingFloor(contactOcclusion: true, camera: camera, slices: slices, tilt: tilt);
@@ -346,7 +346,10 @@ public sealed class ContactOcclusionRenderTests
         floorPixels.Should().BeGreaterThan(Width * Height / 3, "the floor fills about the lower half of the view");
         leastShare
             .Should()
-            .BeGreaterThan(0.99f, "a blocker within the plane's tolerance counts as the plane, so the floor blocks none of its light");
+            .BeGreaterThan(
+                0.99f,
+                "a blocker within the plane's tolerance counts as the plane, so the floor blocks none of its light"
+            );
     }
 
     [Fact]
@@ -354,7 +357,7 @@ public sealed class ContactOcclusionRenderTests
     {
         // Rolled by 35° each way, the line from the foot to the box runs at 55° and at 125° on the screen. The slices
         // spread over half a turn, so they cover both lines alike.
-        float FootLight(float roll)
+        static float FootLight(float roll)
         {
             Quaternion camera = ContactCamera * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
             VulkanRenderer renderer = Renderer(contactOcclusion: true);
@@ -378,7 +381,12 @@ public sealed class ContactOcclusionRenderTests
         float right = FootLight(-35 * MathF.PI / 180);
 
         VolumeTestReport.Write($"foot of the box with the view rolled 35° each way: {left:G4} and {right:G4}");
-        left.Should().BeApproximately(right, 0.03f * right, "the scene is mirror symmetric, and the slices cover every line on the screen alike");
+        left.Should()
+            .BeApproximately(
+                right,
+                0.03f * right,
+                "the scene is mirror symmetric, and the slices cover every line on the screen alike"
+            );
     }
 
     /// <summary>
@@ -547,7 +555,9 @@ public sealed class ContactOcclusionRenderTests
             }
 
             float meanChange = change / shadowed;
-            VolumeTestReport.Write($"still contact shadow: {shadowed} pixels, mean change of the share in one draw {meanChange:G4}");
+            VolumeTestReport.Write(
+                $"still contact shadow: {shadowed} pixels, mean change of the share in one draw {meanChange:G4}"
+            );
             shadowed.Should().BeGreaterThan(20, "the box's foot and sides are in shadow");
             meanChange
                 .Should()
@@ -599,10 +609,15 @@ public sealed class ContactOcclusionRenderTests
         }
 
         float meanDifference = difference / shadowed;
-        VolumeTestReport.Write($"one draw, 1 slice against 2: {shadowed} pixels in shadow, mean difference {meanDifference:G4}");
+        VolumeTestReport.Write(
+            $"one draw, 1 slice against 2: {shadowed} pixels in shadow, mean difference {meanDifference:G4}"
+        );
         meanDifference
             .Should()
-            .BeGreaterThan(1e-3f, "RendererOptions.ContactOcclusionSlices sets the slices that the pass walks in each draw");
+            .BeGreaterThan(
+                1e-3f,
+                "RendererOptions.ContactOcclusionSlices sets the slices that the pass walks in each draw"
+            );
     }
 
     [Fact]
