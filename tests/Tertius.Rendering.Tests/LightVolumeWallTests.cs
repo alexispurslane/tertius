@@ -85,7 +85,9 @@ public sealed class LightVolumeWallTests
                 )
             );
             if (wall)
-                scene.Instances.Add(Slab(material: black, min: new(0.14f, -40, -40), max: new(0.30f, 40, 40), entity: 3));
+                scene.Instances.Add(
+                    Slab(material: black, min: new(0.14f, -40, -40), max: new(0.30f, 40, 40), entity: 3)
+                );
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
             double sum = 0;
@@ -111,7 +113,9 @@ public sealed class LightVolumeWallTests
         double open = ReceiverLight(layout: layout, cell: cell, wall: false);
         double walled = ReceiverLight(layout: layout, cell: cell, wall: true);
 
-        TestContext.Current.TestOutputHelper!.WriteLine($"{direction} the wall, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}");
+        TestContext.Current.TestOutputHelper!.WriteLine(
+            $"{direction} the wall, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}"
+        );
         open.Should().BeGreaterThan(0.5, "without the wall the emitter lights the receiver");
         (walled / open).Should().BeLessThan(1e-3, "every line from the emitter to the receiver crosses the wall");
     }
