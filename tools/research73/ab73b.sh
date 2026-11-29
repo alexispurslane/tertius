@@ -15,16 +15,18 @@ work=$PWD
 out=$work/out
 mkdir -p "$out"
 code=$1 rounds=$2 dense=$work/hook/$3
+# AB73_DECK (the Mac check only): a shorter deck script than deck-timing.json.
 shift 3
 trees=("$@")
 tools=$work/hook/tools/research73
 stamp() { echo "STAMP $1 $(date +%s)" | tee -a "$out/stamps.txt"; }
 stamp start
 nvidia-smi --query-gpu=name,driver_version --format=csv > "$out/hardware.txt" 2>&1 || true
-runpodctl="$(nix build --no-link --print-out-paths \
+[ -n "${AB73_RECEIVED:-}" ] || runpodctl="$(nix build --no-link --print-out-paths \
     'github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9#runpodctl' 2> "$out/runpodctl.log")/bin/runpodctl"
 mkdir -p "$work/x"
-(cd "$work/x" && timeout 300 "$runpodctl" receive "$code") > "$out/receive.log" 2>&1 || {
+# AB73_RECEIVED=1 (the Mac check only): the archive already lies in x/, so nothing is received.
+[ -n "${AB73_RECEIVED:-}" ] || (cd "$work/x" && timeout 300 "$runpodctl" receive "$code") > "$out/receive.log" 2>&1 || {
     tail -20 "$out/receive.log" >&2
     exit 3
 }
@@ -41,7 +43,7 @@ echo "shuttle sha256: $shuttle" | tee "$out/shuttle.txt"
 }
 pids=()
 for tree in "${trees[@]}"; do
-    (cd "$work/$tree" && dotnet build src/Tertius.Demo -c Release -nologo -v:q > "$out/build-$tree.log" 2>&1) &
+    (cd "$work/$tree" && dotnet build src/Tertius.Demo -c Release -nologo -v:q --disable-build-servers > "$out/build-$tree.log" 2>&1) &
     pids+=($!)
 done
 for pid in "${pids[@]}"; do wait "$pid" || { tail -n 20 "$out"/build-*.log >&2; exit 4; }; done
@@ -51,7 +53,7 @@ nvidia-smi --query-gpu=timestamp,clocks.sm,clocks.mem,temperature.gpu,power.draw
 clocks=$!
 trap 'kill "$clocks" 2> /dev/null || true' EXIT
 mkdir -p "$out/warm"
-bash "$tools/run73.sh" "$work/${trees[0]}" "$tools/deck-timing.json" "$out/warm/run" ||
+bash "$tools/run73.sh" "$work/${trees[0]}" "${AB73_DECK:-$tools/deck-timing.json}" "$out/warm/run" ||
     { tail -20 "$out/warm/run.log" >&2; exit 6; }
 stamp warm
 for ((round = 1; round <= rounds; round++)); do
@@ -62,7 +64,7 @@ for ((round = 1; round <= rounds; round++)); do
     fi
     for tree in "${order[@]}"; do
         mkdir -p "$out/$tree"
-        bash "$tools/run73.sh" "$work/$tree" "$tools/deck-timing.json" "$out/$tree/run-$round" ||
+        bash "$tools/run73.sh" "$work/$tree" "${AB73_DECK:-$tools/deck-timing.json}" "$out/$tree/run-$round" ||
             { tail -20 "$out/$tree/run-$round.log" >&2; exit 7; }
         stamp "$tree-$round"
     done
