@@ -24,7 +24,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// The byte offset of the filtered lobes (volume.glsl, LightGrid.filtered): 12 vec4 per cell, the six diffuse lobes
     /// first, in the order of the signed axes (+x, −x, +y, −y, +z, −z).
     /// </summary>
-    internal const uint FilteredOffset = HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6));
+    internal const uint FilteredOffset =
+        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6));
 
     /// <summary>The bytes of the filtered lobes.</summary>
     internal const uint FilteredBytes = 16 * CellCount * 12;
@@ -68,7 +69,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         this.device = device;
         researchFlags =
-            (walls ? 1u : 0u) | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_GLOW_IN_FULL") == "1" ? 2u : 0u)
+            (walls ? 1u : 0u)
+            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_GLOW_IN_FULL") == "1" ? 2u : 0u)
             | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_CENTERED_REFERENCE") == "1" ? 4u : 0u);
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(

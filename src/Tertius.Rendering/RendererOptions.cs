@@ -104,7 +104,8 @@ public sealed class RendererOptions
     /// PROTOTYPE of #47 (the wiki page light-volume-walls): the light volume keeps the two sides of a wall apart. The
     /// research switch TERTIUS_LIGHT_VOLUME_WALLS=1 turns it on. The final build removes the switch.
     /// </summary>
-    public bool LightVolumeWalls { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME_WALLS") == "1";
+    public bool LightVolumeWalls { get; set; } =
+        Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME_WALLS") == "1";
 
     /// <summary>
     /// The warm-up draws of a headless still under <see cref="ScreenTrace"/>, 0 to <see cref="MaxWarmUpFrames"/>: the

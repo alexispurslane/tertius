@@ -181,7 +181,7 @@ public sealed class VolumeWallTests
             RenderSnapshot scene = Gpu.DarkSnapshot();
             Vector3 lo = min * cell,
                 hi = max * cell,
-                inner = new Vector3(t * cell);
+                inner = new(t * cell);
             scene.Instances.Add(kit.Slab(kit.White, lo, hi with { X = lo.X + inner.X }));
             scene.Instances.Add(kit.Slab(kit.White, lo with { X = hi.X - inner.X }, hi));
             scene.Instances.Add(kit.Slab(kit.White, lo, hi with { Y = lo.Y + inner.Y }));
@@ -190,7 +190,9 @@ public sealed class VolumeWallTests
             scene.Instances.Add(kit.Slab(kit.White, lo with { Z = hi.Z - inner.Z }, hi));
             Vector2 middle = new Vector2(lo.X + hi.X, lo.Y + hi.Y) / 2;
             float emitterZ = lo.Z + inner.Z + 0.02f * cell;
-            scene.Instances.Add(kit.Emitter(center: new(middle, emitterZ), rotation: FacingPlusZ, width: 2 * cell, depth: 2 * cell));
+            scene.Instances.Add(
+                kit.Emitter(center: new(middle, emitterZ), rotation: FacingPlusZ, width: 2 * cell, depth: 2 * cell)
+            );
             renderer.Render(scene, 1f);
 
             double lit = FacingSquareIrradiance(side: 2 * cell, h: hi.Z - inner.Z - emitterZ);
@@ -264,8 +266,12 @@ public sealed class VolumeWallTests
                     entity: 3
                 )
             );
-            scene.Instances.Add(kit.Emitter(center: new(0, 0, 3 * cell), rotation: FacingMinusZ, width: 8 * cell, depth: 8 * cell));
-            scene.Instances.Add(kit.Slab(kit.White, new(-4 * cell, -4 * cell, -4.48f * cell), new(4 * cell, 4 * cell, -4.32f * cell)));
+            scene.Instances.Add(
+                kit.Emitter(center: new(0, 0, 3 * cell), rotation: FacingMinusZ, width: 8 * cell, depth: 8 * cell)
+            );
+            scene.Instances.Add(
+                kit.Slab(kit.White, new(-4 * cell, -4 * cell, -4.48f * cell), new(4 * cell, 4 * cell, -4.32f * cell))
+            );
             renderer.Render(scene, 1f);
 
             double lit = FacingSquareIrradiance(side: 8 * cell, h: 2.4f * cell);
@@ -313,7 +319,11 @@ public sealed class VolumeWallTests
                 )
             );
             scene.Instances.Add(
-                kit.Slab(kit.White, new(-2.5f * cell, top, -5.45f * cell), new(2.5f * cell, top + 0.28f * cell, -4.95f * cell))
+                kit.Slab(
+                    kit.White,
+                    new(-2.5f * cell, top, -5.45f * cell),
+                    new(2.5f * cell, top + 0.28f * cell, -4.95f * cell)
+                )
             );
             renderer.Render(scene, 1f);
 
@@ -325,13 +335,18 @@ public sealed class VolumeWallTests
                 exact: _ => 0
             );
             float[] lobes = renderer.ReadVolumeFiltered();
-            int level = cell switch { 0.25f => 0, 0.5f => 1, _ => 2 },
+            int level = cell switch
+                {
+                    0.25f => 0,
+                    0.5f => 1,
+                    _ => 2,
+                },
                 side = level == 2 ? 18 : 16;
             double cellFace = Enumerable
                 .Range(-2, 4)
                 .Average(x =>
                 {
-                    int index = level * 4096 + (x + side / 2) + side * ((-2 + side / 2) + side * (-5 + side / 2));
+                    int index = level * 4096 + x + side / 2 + side * (-2 + side / 2 + side * (-5 + side / 2));
                     return MathF.PI * lobes[4 * (index * 12 + 4)];
                 });
             return (face / lit, cellFace / lit);
@@ -354,7 +369,9 @@ public sealed class VolumeWallTests
         // The floor's top lies below the row's reference points (17/32) at 0.3 and above them at 0.7.
         (_, double cellFace) = SurfaceOnAThinFloor(cell: cell, floorInCell: floorInCell);
 
-        Report($"cell face of a surface on a thin floor at {floorInCell} of its cell, cell {cell}: share {cellFace:G4}");
+        Report(
+            $"cell face of a surface on a thin floor at {floorInCell} of its cell, cell {cell}: share {cellFace:G4}"
+        );
         cellFace.Should().BeLessThan(1e-3, "the cell face reads from its own place, above the floor");
     }
 
@@ -393,9 +410,16 @@ public sealed class VolumeWallTests
             float top = -1.7f * cell;
             scene.Instances.Add(kit.Slab(kit.White, new(-20, top - 0.08f * cell, -20), new(20, top, 20)));
             scene.Instances.Add(
-                kit.Emitter(center: new(0, top - 2.5f * cell, -2 * cell), rotation: Quaternion.Identity, width: 8 * cell, depth: 3 * cell)
+                kit.Emitter(
+                    center: new(0, top - 2.5f * cell, -2 * cell),
+                    rotation: Quaternion.Identity,
+                    width: 8 * cell,
+                    depth: 3 * cell
+                )
             );
-            scene.Instances.Add(kit.Slab(kit.White, new(-3 * cell, top, -7.16f * cell), new(3 * cell, top + 2.2f * cell, -7 * cell)));
+            scene.Instances.Add(
+                kit.Slab(kit.White, new(-3 * cell, top, -7.16f * cell), new(3 * cell, top + 2.2f * cell, -7 * cell))
+            );
             renderer.Render(scene, 1f);
 
             double lit = RectangleIrradiance(
@@ -509,7 +533,12 @@ public sealed class VolumeWallTests
         Vector3 along = new(MathF.Sin(angle), MathF.Cos(angle), 0),
             normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0);
         Vector3 middle = new(1.7f * cell, 0, -4.32f * cell);
-        var wall = new Wall(Corner: middle - 3 * cell * along, U: 6 * cell * along, V: new(0, 0, 4 * cell), Normal: normal);
+        var wall = new Wall(
+            Corner: middle - 3 * cell * along,
+            U: 6 * cell * along,
+            V: new(0, 0, 4 * cell),
+            Normal: normal
+        );
         float Ahead(Vector2 p) => Vector3.Dot(new Vector3(p.X - middle.X, p.Y - middle.Y, 0), normal);
         (double measured, double exact) = Wash(
             cell: cell,
@@ -521,7 +550,9 @@ public sealed class VolumeWallTests
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured: 0.797 to 0.802 (today 0.422 to 0.427).
-        (measured / exact).Should().BeInRange(0.75, 1.2, "the bound is the measured one");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.75, 1.2, "the bound is the measured one");
     }
 
     [Theory]
@@ -550,7 +581,9 @@ public sealed class VolumeWallTests
 
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured: 0.915 to 0.968 (today 0.387 to 0.390).
-        (measured / exact).Should().BeInRange(0.85, 1.15, "the bound is the measured one");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.85, 1.15, "the bound is the measured one");
     }
 
     [Theory]
@@ -570,7 +603,9 @@ public sealed class VolumeWallTests
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured: 0.77 in the 0.25 m cells, 1.02 in the others (today 0.48 to 0.52).
-        (measured / exact).Should().BeInRange(0.7, 1.1, "the bound is the measured one");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.7, 1.1, "the bound is the measured one");
     }
 
     [Theory]
@@ -593,7 +628,9 @@ public sealed class VolumeWallTests
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
         // Measured: 0.099 to 0.138 (today 0.052 to 0.057, when the wash itself was half as bright).
-        (behind / front).Should().BeLessThan(0.15, "the bound is the measured one");
+        (behind / front)
+            .Should()
+            .BeLessThan(0.15, "the bound is the measured one");
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -611,7 +648,7 @@ public sealed class VolumeWallTests
         {
             var kit = Kit.Of(renderer);
             float face = -4.32f * cell;
-            var ratios = new double[cameraZ.Length];
+            double[] ratios = new double[cameraZ.Length];
             for (int frame = 0; frame < cameraZ.Length; frame++)
             {
                 RenderSnapshot scene = Gpu.DarkSnapshot();
@@ -621,7 +658,9 @@ public sealed class VolumeWallTests
                 scene.Camera.PreviousPosition = frame == 0 ? eye : new(0, 0, cameraZ[frame - 1] * cell);
                 float x = wallX[frame];
                 Wall wall = StraightWall(cell: cell, x: x, y0: -3, y1: 3);
-                scene.Instances.Add(kit.Slab(kit.White, new(-4 * cell, -3 * cell, face - 0.16f * cell), new(x * cell, 3 * cell, face)));
+                scene.Instances.Add(
+                    kit.Slab(kit.White, new(-4 * cell, -3 * cell, face - 0.16f * cell), new(x * cell, 3 * cell, face))
+                );
                 scene.Instances.Add(wall.Instance(kit, FacingMinusX));
                 renderer.Render(scene, 1f);
                 (double measured, double exact) = Irradiance(
@@ -668,7 +707,9 @@ public sealed class VolumeWallTests
         float[] wallX = [.. Enumerable.Range(0, 14).Select(i => 1.40f + 0.02f * i)];
         double[] ratios = WashFilm(cell: cell, cameraZ: [.. wallX.Select(_ => 0f)], wallX: wallX);
 
-        Report($"wall across a reference point, cell {cell}: ratios {string.Join(" ", ratios.Select(r => r.ToString("F4")))}");
+        Report(
+            $"wall across a reference point, cell {cell}: ratios {string.Join(" ", ratios.Select(r => r.ToString("F4")))}"
+        );
         Report($"wall across a reference point, cell {cell}: largest step {LargestStep(ratios):F4}");
         ratios.Should().OnlyContain(r => r > 0.3, "the wall's light reaches the receiver in every frame");
     }
@@ -692,8 +733,12 @@ public sealed class VolumeWallTests
             var kit = Kit.Of(renderer);
             RenderSnapshot scene = Gpu.DarkSnapshot();
             float face = -4.32f * cell;
-            scene.Instances.Add(kit.Slab(kit.White, new(-4 * cell, -3 * cell, face - 0.16f * cell), new(1.25f * cell, 3 * cell, face)));
-            scene.Instances.Add(kit.Slab(kit.White, new(1.25f * cell, -3 * cell, face), new(1.33f * cell, 3 * cell, -0.32f * cell)));
+            scene.Instances.Add(
+                kit.Slab(kit.White, new(-4 * cell, -3 * cell, face - 0.16f * cell), new(1.25f * cell, 3 * cell, face))
+            );
+            scene.Instances.Add(
+                kit.Slab(kit.White, new(1.25f * cell, -3 * cell, face), new(1.33f * cell, 3 * cell, -0.32f * cell))
+            );
             var emitter = new Wall(
                 Corner: new(4.5f * cell, -3 * cell, face),
                 U: new(0, 6 * cell, 0),
@@ -740,7 +785,7 @@ public sealed class VolumeWallTests
         // A measurement for the report. A one-sided emitter of 4 cells at z = −sign × emitterAt cells faces a white
         // receiver whose face lies at z = sign × 4.32 cells; the camera at the origin looks at the receiver. The emitter
         // lies on a cell border at 2.0 cells and in the middle of a cell at 2.5 cells.
-        var light = new double[2];
+        double[] light = new double[2];
         for (int i = 0; i < 2; i++)
         {
             float sign = i == 0 ? -1 : 1;
@@ -749,13 +794,24 @@ public sealed class VolumeWallTests
             {
                 var kit = Kit.Of(renderer);
                 RenderSnapshot scene = Gpu.DarkSnapshot();
-                scene.Camera.Rotation = sign < 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+                scene.Camera.Rotation =
+                    sign < 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
                 scene.Camera.PreviousRotation = scene.Camera.Rotation;
                 float face = sign * 4.32f * cell;
                 // The receiver slab lies behind its face, away from the emitter.
-                scene.Instances.Add(sign < 0
-                    ? kit.Slab(kit.White, new(-3 * cell, -3 * cell, face - 0.16f * cell), new(3 * cell, 3 * cell, face))
-                    : kit.Slab(kit.White, new(-3 * cell, -3 * cell, face), new(3 * cell, 3 * cell, face + 0.16f * cell)));
+                scene.Instances.Add(
+                    sign < 0
+                        ? kit.Slab(
+                            kit.White,
+                            new(-3 * cell, -3 * cell, face - 0.16f * cell),
+                            new(3 * cell, 3 * cell, face)
+                        )
+                        : kit.Slab(
+                            kit.White,
+                            new(-3 * cell, -3 * cell, face),
+                            new(3 * cell, 3 * cell, face + 0.16f * cell)
+                        )
+                );
                 scene.Instances.Add(
                     kit.Emitter(
                         center: new(0, 0, -sign * emitterAt * cell),
@@ -778,7 +834,9 @@ public sealed class VolumeWallTests
             }
         }
 
-        Report($"mirrored emitter at {emitterAt} cells, cell {cell}: light {light[0]:G4} and {light[1]:G4}, ratio {light[1] / light[0]:G4}");
+        Report(
+            $"mirrored emitter at {emitterAt} cells, cell {cell}: light {light[0]:G4} and {light[1]:G4}, ratio {light[1] / light[0]:G4}"
+        );
         light[0].Should().BeGreaterThan(0);
     }
 }

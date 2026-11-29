@@ -14,7 +14,8 @@ public sealed class VolumeWallPictures
 {
     private static string? Folder => Environment.GetEnvironmentVariable("TERTIUS_WALL_PICTURES");
 
-    private static string Switch => Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME_WALLS") == "1" ? "on" : "off";
+    private static string Switch =>
+        Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME_WALLS") == "1" ? "on" : "off";
 
     private static Quaternion LookAt(Vector3 eye, Vector3 target)
     {
@@ -70,9 +71,9 @@ public sealed class VolumeWallPictures
             scene.Camera.Rotation = LookAt(eye, target);
             scene.Camera.PreviousRotation = scene.Camera.Rotation;
             build(renderer, scene);
-            Directory.CreateDirectory(Folder!);
+            Directory.CreateDirectory(Folder);
             Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: name)
-                .Save(Path.Combine(Folder!, $"{name}-{Switch}.png"));
+                .Save(Path.Combine(Folder, $"{name}-{Switch}.png"));
         }
         finally
         {
@@ -121,7 +122,7 @@ public sealed class VolumeWallPictures
             lightVolume: !view.EndsWith("novolume"),
             build: (renderer, scene) =>
             {
-                var kit = Kit(renderer);
+                (MeshId Box, MeshId Plane, MaterialId White, MaterialId Glow) kit = Kit(renderer);
                 Vector3 lo = new Vector3(-1.3f, -1.3f, -6.4f) * c + new Vector3(0, up, 0),
                     hi = new Vector3(1.86f, 1.86f, -4.14f) * c + new Vector3(0, up, 0),
                     t = new(0.16f * c);
@@ -131,7 +132,14 @@ public sealed class VolumeWallPictures
                 scene.Instances.Add(Slab(box: kit.Box, material: kit.White, min: lo with { Y = hi.Y - t.Y }, max: hi));
                 scene.Instances.Add(Slab(box: kit.Box, material: kit.White, min: lo, max: hi with { Z = lo.Z + t.Z }));
                 scene.Instances.Add(Slab(box: kit.Box, material: kit.White, min: lo with { Z = hi.Z - t.Z }, max: hi));
-                scene.Instances.Add(Slab(box: kit.Box, material: kit.White, min: new(-6, lo.Y - (floorGap + 0.1f) * c, -8), max: new(6, lo.Y - floorGap * c, 2)));
+                scene.Instances.Add(
+                    Slab(
+                        box: kit.Box,
+                        material: kit.White,
+                        min: new(-6, lo.Y - (floorGap + 0.1f) * c, -8),
+                        max: new(6, lo.Y - floorGap * c, 2)
+                    )
+                );
                 scene.Instances.Add(
                     Gpu.Instance(
                         mesh: kit.Plane,
@@ -159,8 +167,15 @@ public sealed class VolumeWallPictures
             stops: -2.5f,
             build: (renderer, scene) =>
             {
-                var kit = Kit(renderer);
-                scene.Instances.Add(Slab(box: kit.Box, material: kit.White, min: new(-4, -1.66f * c, -4), max: new(1.7f * c, -1.5f * c, 2)));
+                (MeshId Box, MeshId Plane, MaterialId White, MaterialId Glow) kit = Kit(renderer);
+                scene.Instances.Add(
+                    Slab(
+                        box: kit.Box,
+                        material: kit.White,
+                        min: new(-4, -1.66f * c, -4),
+                        max: new(1.7f * c, -1.5f * c, 2)
+                    )
+                );
                 scene.Instances.Add(
                     Gpu.Instance(
                         mesh: kit.Plane,
