@@ -1,0 +1,194 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// MEASUREMENT ONLY (issue #48, the A2 prototype of the #49 lead): prints the numbers of the two takes and asserts
+/// nothing. Run it once with each setting of the research switch (tools/a2-switch.py). The log goes to $A2_LOG, the take
+/// 2 frames to $A2_OUT, and $A2_LABEL names the run.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class A2Takes
+{
+    private static readonly string Label = Environment.GetEnvironmentVariable("A2_LABEL") ?? "run";
+
+    private static void Log(string line)
+    {
+        TestContext.Current.TestOutputHelper!.WriteLine(line);
+        File.AppendAllText(Environment.GetEnvironmentVariable("A2_LOG") ?? "/dev/null", $"{Label} {line}\n");
+    }
+
+    private static VulkanRenderer Renderer(int size) =>
+        VulkanRenderer.CreateHeadless(
+            new RendererOptions
+            {
+                Width = size,
+                Height = size,
+                WarmUpFrames = 0,
+                Validation = true,
+                Impostors = false,
+                Upscaling = new NoUpscaling(),
+                Exposure = new FixedExposure(0),
+                EnvironmentMap = new NoEnvironmentMap(),
+                ScreenTrace = new NoScreenTrace(),
+                LightVolume = true,
+            }
+        );
+
+    // The rotation that turns the plane mesh's normal (+y) to `normal`.
+    private static Quaternion Facing(Vector3 normal)
+    {
+        Vector3 n = Vector3.Normalize(normal);
+        float cos = Vector3.Dot(Vector3.UnitY, n);
+        if (cos < -0.9999f)
+            return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
+        Vector3 axis = Vector3.Cross(Vector3.UnitY, n);
+        return axis.LengthSquared() < 1e-12f
+            ? Quaternion.Identity
+            : Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(cos));
+    }
+
+    private static RenderInstance Square(MeshId plane, MaterialId material, Vector3 center, Vector3 normal, float side,
+        uint entity) =>
+        Gpu.Instance(
+            mesh: plane,
+            material: material,
+            position: center,
+            scale: new(side),
+            chainDepth: TestChains.CamerasFrame,
+            rotation: Facing(normal),
+            entity: entity
+        );
+
+    // The camera ray through the middle of pixel (px, py) of a square frame of `size` pixels.
+    private static Vector3 Ray(int px, int py, int size)
+    {
+        float tan = MathF.Tan(Gpu.Fov / 2);
+        float x = ((px + 0.5f) / size * 2 - 1) * tan;
+        float y = (1 - (py + 0.5f) / size * 2) * tan;
+        return Vector3.Normalize(new(x, y, -1));
+    }
+
+    // Take 1: the panel case of #48. A down-facing tilted receiver, a one-sided white square of side 0.6 m at
+    // (0, 0.3, −1.3) with the normal of the 1:41 panel, and a small red emitter 0.84 m from it, above and beside it,
+    // where the cosine at the receiver is −0.28 (the near ceiling patch of the cockpit). Case "behind": that emitter
+    // alone, so all of the receiver's light is false. Case "floor": the same and a white floor 0.8 m below, so the true
+    // light is the floor's bounce. Case "mirror": the emitter mirrored to the front of the receiver's plane (cosine
+    // +0.28), the direct light that the same source gives from in front.
+    [Theory]
+    [InlineData("behind")]
+    [InlineData("floor")]
+    [InlineData("mirror")]
+    public void Take1(string scene)
+    {
+        const int size = 64;
+        Vector3 n = Vector3.Normalize(new(-0.39f, -0.84f, 0.38f));
+        Vector3 center = new(0, 0.3f, -1.3f);
+        Vector3 d = Vector3.Normalize(new(-0.68f, 0.71f, 0.14f));
+        if (scene == "mirror")
+            d -= 2 * Vector3.Dot(d, n) * n;
+        Vector3 emitterAt = center + 0.84f * d;
+        VulkanRenderer renderer = Renderer(size);
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
+            );
+            RenderSnapshot snapshot = Gpu.DarkSnapshot();
+            snapshot.Instances.Add(Square(plane: plane, material: white, center: center, normal: n, side: 0.6f, entity: 1));
+            snapshot.Instances.Add(Square(plane: plane, material: glow, center: emitterAt, normal: -d, side: 0.15f, entity: 2));
+            if (scene == "floor")
+                snapshot.Instances.Add(Square(plane: plane, material: white, center: new(0, -0.5f, -1.3f), normal: Vector3.UnitY, side: 4, entity: 3));
+            renderer.Render(snapshot, 1f);
+            float[] hdr = renderer.ReadHdr();
+
+            // The receiver's pixels: camera rays that meet its plane within the middle 70% of its square.
+            Quaternion toLocal = Quaternion.Inverse(Facing(n));
+            double sum = 0;
+            int count = 0;
+            for (int py = 0; py < size; py++)
+            for (int px = 0; px < size; px++)
+            {
+                Vector3 ray = Ray(px, py, size);
+                float t = Vector3.Dot(center, n) / Vector3.Dot(ray, n);
+                Vector3 local = Vector3.Transform(t * ray - center, toLocal);
+                if (t <= 0 || MathF.Abs(local.X) > 0.21f || MathF.Abs(local.Z) > 0.21f)
+                    continue;
+                sum += hdr[4 * (py * size + px)];
+                count++;
+            }
+            double cosine = Vector3.Dot(d, n);
+            Log(
+                $"take1 {scene} receiver-red {sum / count:F6} pixels {count} cosine {cosine:F3} "
+                    + $"direct-arithmetic-red {8 * 0.0225 * Math.Max(cosine, 0) / (0.84 * 0.84) / Math.PI:F6}"
+            );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // Take 2: a sphere of radius 0.5 m at (0, 0, −1.4) seen head on. Case "even": a red emitter of 3 m × 3 m behind
+    // the camera at z = +0.6, facing the sphere. Case "near": a red emitter of 0.25 m, 0.9 m from the sphere's center
+    // along (1, 0, 1)/√2, facing it, so it lights the sphere's 45° line between the +x and +z faces. The run writes the
+    // frame as PNG and the HDR as raw floats, and logs the red along the middle row and column.
+    [Theory]
+    [InlineData("even")]
+    [InlineData("near")]
+    public void Take2(string scene)
+    {
+        const int size = 256;
+        Vector3 center = new(0, 0, -1.4f);
+        string folder = Environment.GetEnvironmentVariable("A2_OUT") ?? Path.GetTempPath();
+        VulkanRenderer renderer = Renderer(size);
+        try
+        {
+            MeshId sphere = renderer.CreateMesh(Primitives.Sphere(0.5f));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+            MaterialId glow = renderer.CreateMaterial(
+                new(
+                    BaseColor: Vector4.UnitW,
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Emissive: scene == "even" ? new(1, 0, 0) : new(8, 0, 0)
+                )
+            );
+            RenderSnapshot snapshot = Gpu.DarkSnapshot();
+            snapshot.Instances.Add(
+                Gpu.Instance(
+                    mesh: sphere,
+                    material: white,
+                    position: center,
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            if (scene == "even")
+                snapshot.Instances.Add(Square(plane: plane, material: glow, center: new(0, 0, 0.6f), normal: -Vector3.UnitZ, side: 3, entity: 2));
+            else
+            {
+                Vector3 toward = Vector3.Normalize(new(1, 0, 1));
+                snapshot.Instances.Add(Square(plane: plane, material: glow, center: center + 0.9f * toward, normal: -toward, side: 0.25f, entity: 2));
+            }
+            renderer.CaptureNextFrame(new PngCaptureSink(Path.Combine(folder, $"take2-{scene}-{Label}.png")));
+            renderer.Render(snapshot, 1f);
+            float[] hdr = renderer.ReadHdr();
+            File.WriteAllBytes(
+                Path.Combine(folder, $"take2-{scene}-{Label}.f32"),
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(hdr.AsSpan()).ToArray()
+            );
+            Log($"take2 {scene} row {string.Join(" ", Enumerable.Range(0, size).Select(px => hdr[4 * (128 * size + px)].ToString("F5")))}");
+            Log($"take2 {scene} col {string.Join(" ", Enumerable.Range(0, size).Select(py => hdr[4 * (py * size + 128)].ToString("F5")))}");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+}

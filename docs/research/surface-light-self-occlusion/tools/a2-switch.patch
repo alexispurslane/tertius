@@ -1,0 +1,83 @@
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index c4590e040..a97acc2fb 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -2,6 +2,7 @@
+ // Each signed dominant-normal bucket sums geometry in units of 1/4096 of one cell face.
+ #include "volume_layout.glsl"
+ const float EmissionScale = 4.0;
++#define SURFACE_OWN_FACE 1
+ const float NeutralSourceShare = 0.02;
+ struct SurfaceBucket
+ {
+diff --git a/src/Tertius.Rendering/Shaders/volume_filter.comp b/src/Tertius.Rendering/Shaders/volume_filter.comp
+index 2f4a2fc35..0a3516afa 100644
+--- a/src/Tertius.Rendering/Shaders/volume_filter.comp
++++ b/src/Tertius.Rendering/Shaders/volume_filter.comp
+@@ -55,7 +55,7 @@ void main()
+     int local = cell - firstCellOf(level);
+     ivec3 c = coordinates(level, local);
+     vec3 n = axisNormal(side);
+-    if (pass.finalPass == 0u)
++    if (pass.finalPass == 0u || (SURFACE_OWN_FACE != 0 && surface))
+     {
+         vec3 areaNormal = vec3(volume.surfaces[k].areaNormal.xyz);
+         if (any(notEqual(areaNormal, vec3(0))))
+diff --git a/src/Tertius.Rendering/Shaders/volume_receive.glsl b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+index 69984d87f..9a818d12b 100644
+--- a/src/Tertius.Rendering/Shaders/volume_receive.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+@@ -31,7 +31,14 @@ float levelWeight(int level, vec4 grid, vec3 p)
+     vec3 offset = abs(p - center);
+     return clamp(0.5 * float(Reach) - 0.5 - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
+ }
+-void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec4 diffuse, out vec4 glossy)
++// The cell face that the capture puts a surface of geometric normal g in (volume_surface.frag).
++int ownSide(vec3 g)
++{
++    vec3 a = abs(g);
++    int axis = a.x >= max(a.y, a.z) ? 0 : a.y >= a.z ? 1 : 2;
++    return axis * 2 + int(g[axis] < 0.0);
++}
++void volumeAt(int level, vec3 p, vec3 n, vec3 g, vec3 reflection, bool specular, out vec4 diffuse, out vec4 glossy)
+ {
+     int last = sideOf(level) - 1;
+     vec3 local = clamp(p - 0.5, 0.0, float(last));
+@@ -44,8 +51,15 @@ void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec
+         ivec3 corner = ivec3(i % 2, (i / 2) % 2, i / 4);
+         vec3 w = mix(1.0 - f, f, vec3(corner));
+         float weight = w.x * w.y * w.z;
+-        int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
++        int cell = firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)));
++        int first = cell * 12;
++#if SURFACE_OWN_FACE
++        int own = ownSide(g);
++        diffuse += weight * (volume.surfaces[cell * 6 + own].areaNormal.w != 0 ? volume.filtered[first + own]
++                                                                              : volumeLobes(first, n));
++#else
+         diffuse += weight * volumeLobes(first, n);
++#endif
+         if (specular)
+             glossy += weight * volumeLobes(first + 6, reflection);
+     }
+@@ -96,7 +110,7 @@ void applyLightVolume(
+         if (weight == 0.0)
+             continue;
+         vec4 ld, lg;
+-        volumeAt(level, p + 0.45 * s.geometricNormal, s.normal, reflected, needsSpecular, ld, lg);
++        volumeAt(level, p + 0.45 * s.geometricNormal, s.normal, s.geometricNormal, reflected, needsSpecular, ld, lg);
+         d += weight * (ld - vec4(0, 0, 0, 1));
+         g += weight * (lg - vec4(0, 0, 0, 1));
+         remaining -= weight;
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_incident_probe.comp b/tests/Tertius.Rendering.Tests/Shaders/volume_incident_probe.comp
+index 1098662a4..069536727 100644
+--- a/tests/Tertius.Rendering.Tests/Shaders/volume_incident_probe.comp
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_incident_probe.comp
+@@ -13,6 +13,6 @@ void main()
+     vec4 grid = volume.grids[0];
+     vec3 p = (s.position - grid.xyz) / grid.w + 0.45 * s.geometricNormal;
+     vec4 diffuse, glossy;
+-    volumeAt(0, p, s.normal, normalize(reflect(-view, s.normal)), true, diffuse, glossy);
++    volumeAt(0, p, s.normal, s.geometricNormal, normalize(reflect(-view, s.normal)), true, diffuse, glossy);
+     imageStore(specularSample, pixel, glossy);
+ }
