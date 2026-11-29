@@ -23,16 +23,28 @@ public sealed class LightVolumeEstimatePlaceTests
     private readonly record struct Panel(Vector3 Center, Vector3 Size, Vector4 Color);
 
     /// <summary>The red panel: its face toward the receiver at z -1.86 m, x 0.05 to 0.35 m, y -1.95 to -1.55 m.</summary>
-    private static readonly Panel RedPanel = new(new(0.2f, -1.75f, -1.85f), new(0.3f, 0.4f, 0.02f), new(x: 1, y: 0, z: 0, w: 1));
+    private static readonly Panel RedPanel = new(
+        new(0.2f, -1.75f, -1.85f),
+        new(0.3f, 0.4f, 0.02f),
+        new(x: 1, y: 0, z: 0, w: 1)
+    );
 
     /// <summary>The gray panel: its face toward the receiver at z -1.11 m, x 0.525 to 0.975 m, y -1.475 to -1.025 m.</summary>
-    private static readonly Panel GrayPanel = new(new(0.75f, -1.25f, -1.1f), new(0.45f, 0.45f, 0.02f), new(x: 1, y: 1, z: 1, w: 1));
+    private static readonly Panel GrayPanel = new(
+        new(0.75f, -1.25f, -1.1f),
+        new(0.45f, 0.45f, 0.02f),
+        new(x: 1, y: 1, z: 1, w: 1)
+    );
 
     /// <summary>
     /// The black wall between the red panel and the star, at x 0.42 to 0.47 m. Black paint adds no surface to the
     /// lighting group and reflects nothing.
     /// </summary>
-    private static readonly Panel BlackWall = new(new(0.445f, -1.65f, -1.95f), new(0.05f, 0.7f, 0.3f), new(x: 0, y: 0, z: 0, w: 1));
+    private static readonly Panel BlackWall = new(
+        new(0.445f, -1.65f, -1.95f),
+        new(0.05f, 0.7f, 0.3f),
+        new(x: 0, y: 0, z: 0, w: 1)
+    );
 
     private static VulkanRenderer CreateRenderer() =>
         VulkanRenderer.CreateHeadless(
@@ -118,7 +130,8 @@ public sealed class LightVolumeEstimatePlaceTests
 
         float shadowed = ReceiverRedWash([RedPanel, GrayPanel, BlackWall]);
 
-        (shadowed / lit).Should()
+        (shadowed / lit)
+            .Should()
             .BeLessThan(
                 0.1f,
                 "the star does not reach the red panel, so its first-bounce light is the light that its shadow lets "
