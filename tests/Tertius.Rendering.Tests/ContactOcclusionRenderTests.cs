@@ -18,6 +18,16 @@ public sealed class ContactOcclusionRenderTests
     /// <summary>The front face of the contact scene's box, in m along −z.</summary>
     private const float BoxFront = 1.25f;
 
+    /// <summary>
+    /// The bound of the mean change, from one draw to the next, of the open share of a still contact shadow's pixels:
+    /// twice the 0.0058 measured with the history of 8 draws on the development Mac (2026-11-29). Each draw blends its new
+    /// slices in at 1/8, so a pass without the history changes several times as much.
+    /// </summary>
+    private const float MeanChangeOfAStillShadow = 0.012f;
+
+    /// <summary>The step of a filmed draw, in s: 60 frames a second.</summary>
+    private const double FrameSeconds = 1.0 / 60;
+
     /// <summary>The top of the contact scene's floor, in m along y.</summary>
     private const float FloorTop = -1.5f;
 
@@ -44,13 +54,15 @@ public sealed class ContactOcclusionRenderTests
         bool contactOcclusion,
         bool lightVolume = false,
         bool screenTrace = true,
-        int slices = RendererOptions.DefaultContactOcclusionSlices
+        int slices = RendererOptions.DefaultContactOcclusionSlices,
+        int warmUpFrames = RendererOptions.DefaultWarmUpFrames
     ) =>
         Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
+            warmUpFrames: warmUpFrames,
             lightVolume: lightVolume,
             contactOcclusion: contactOcclusion,
             contactOcclusionSlices: slices
@@ -225,8 +237,9 @@ public sealed class ContactOcclusionRenderTests
     public void ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint(int slices)
     {
         ContactMaterials materials = new(Floor: White, Box: White);
-        // 0.40 m in front of the box's front face, so every point of the box lies more than 0.25 m away.
-        Vector3 point = new(0, FloorTop, -BoxFront + 0.40f);
+        // 0.30 m in front of the box's front face, so every point of the box lies more than 0.25 m away, but within twice
+        // that.
+        Vector3 point = new(0, FloorTop, -BoxFront + 0.30f);
         float main = RedAround(
             RenderContactScene(contactOcclusion: false, light: SceneLight.Ambient, materials: materials),
             point,
@@ -241,11 +254,15 @@ public sealed class ContactOcclusionRenderTests
         shared.Should().BeApproximately(main, 0.01f * main, "the box lies outside the radius of the floor point");
     }
 
-    /// <summary>Renders a flat floor that the camera, 0.3 m above it, sees at grazing angles, under the ambient light.</summary>
+    /// <summary>
+    /// Renders a flat floor that the camera, 0.3 m above it, sees at grazing angles, under the ambient light. The floor
+    /// turns by <paramref name="tilt"/> about its center 0.4 m below the camera.
+    /// </summary>
     private static float[] RenderGrazingFloor(
         bool contactOcclusion,
         Quaternion camera,
-        int slices = RendererOptions.DefaultContactOcclusionSlices
+        int slices = RendererOptions.DefaultContactOcclusionSlices,
+        Quaternion? tilt = null
     )
     {
         VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, slices: slices);
@@ -255,7 +272,15 @@ public sealed class ContactOcclusionRenderTests
             MaterialId floor = renderer.CreateMaterial(White);
             RenderSnapshot scene = Lit(SceneLight.Ambient, camera);
             scene.Instances.Add(
-                Slab(box: box, material: floor, min: new(-40, -0.5f, -80), max: new(40, -0.3f, 1), entity: 1)
+                Gpu.Instance(
+                    mesh: box,
+                    material: floor,
+                    position: new(0, -0.4f, -39.5f),
+                    scale: new(80, 0.2f, 81),
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: tilt,
+                    entity: 1
+                )
             );
             renderer.Render(scene, 1f);
             return renderer.ReadHdr();
@@ -273,8 +298,8 @@ public sealed class ContactOcclusionRenderTests
     {
         // Turned down by 5°: the floor fills the lower half of the view, at 5° from the view's center and less toward the horizon.
         Quaternion camera = Gpu.PitchDown(5 * MathF.PI / 180);
-        float[] main = RenderGrazingFloor(false, camera);
-        float[] shared = RenderGrazingFloor(true, camera, slices);
+        float[] main = RenderGrazingFloor(contactOcclusion: false, camera: camera);
+        float[] shared = RenderGrazingFloor(contactOcclusion: true, camera: camera, slices: slices);
 
         int floorPixels = 0;
         float leastShare = 1;
@@ -291,6 +316,69 @@ public sealed class ContactOcclusionRenderTests
         );
         floorPixels.Should().BeGreaterThan(Width * Height / 3, "the floor fills the lower half of the view");
         leastShare.Should().BeGreaterThan(0.99f, "nothing stands on the flat floor, so no light is blocked");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ATiltedFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight(int slices)
+    {
+        // A floor turned by 2° about an axis off the world's axes: its normal is no axis, so its 16-bit normals round,
+        // and the plane of each pixel cuts its neighbors' rays a little above or below their own surface.
+        Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 0.2f, 0.7f)), 2 * MathF.PI / 180);
+        Quaternion camera = Gpu.PitchDown(5 * MathF.PI / 180);
+        float[] main = RenderGrazingFloor(contactOcclusion: false, camera: camera, tilt: tilt);
+        float[] shared = RenderGrazingFloor(contactOcclusion: true, camera: camera, slices: slices, tilt: tilt);
+
+        int floorPixels = 0;
+        float leastShare = 1;
+        for (int i = 0; i < Width * Height; i++)
+        {
+            if (main[4 * i] <= 1e-4f)
+                continue;
+            floorPixels++;
+            leastShare = MathF.Min(leastShare, shared[4 * i] / main[4 * i]);
+        }
+
+        VolumeTestReport.Write(
+            $"tilted grazing floor, {slices} slices per draw: {floorPixels} pixels, the least share of main's light {leastShare:G5}"
+        );
+        floorPixels.Should().BeGreaterThan(Width * Height / 3, "the floor fills about the lower half of the view");
+        leastShare
+            .Should()
+            .BeGreaterThan(0.99f, "a blocker within the plane's tolerance counts as the plane, so the floor blocks none of its light");
+    }
+
+    [Fact]
+    public void TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay()
+    {
+        // Rolled by 35° each way, the line from the foot to the box runs at 55° and at 125° on the screen. The slices
+        // spread over half a turn, so they cover both lines alike.
+        float FootLight(float roll)
+        {
+            Quaternion camera = ContactCamera * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
+            VulkanRenderer renderer = Renderer(contactOcclusion: true);
+            try
+            {
+                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+                MaterialId white = renderer.CreateMaterial(White);
+                RenderSnapshot scene = Lit(SceneLight.Ambient, camera);
+                scene.Instances.Add(ContactFloor(box, white));
+                scene.Instances.Add(ContactBox(box, white));
+                renderer.Render(scene, 1f);
+                return RedAround(renderer.ReadHdr(), FootPoint, camera);
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+
+        float left = FootLight(35 * MathF.PI / 180);
+        float right = FootLight(-35 * MathF.PI / 180);
+
+        VolumeTestReport.Write($"foot of the box with the view rolled 35° each way: {left:G4} and {right:G4}");
+        left.Should().BeApproximately(right, 0.03f * right, "the scene is mirror symmetric, and the slices cover every line on the screen alike");
     }
 
     /// <summary>
@@ -364,12 +452,12 @@ public sealed class ContactOcclusionRenderTests
     }
 
     /// <summary>
-    /// Films the contact scene under the ambient light at 60 frames a second: 40 draws with the box at its place, then
-    /// <paramref name="drawsAfter"/> draws with the box 1 m to the side. Returns the last draw's image.
+    /// Films the contact scene under the ambient light at 60 frames a second, one draw per frame: 40 draws with the box
+    /// at its place, then <paramref name="drawsAfter"/> draws with the box 1 m to the side. Returns the last draw's image.
     /// </summary>
     private static float[] FilmTheBoxMovingAway(bool contactOcclusion, int drawsAfter)
     {
-        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion);
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, warmUpFrames: 0);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -388,7 +476,10 @@ public sealed class ContactOcclusionRenderTests
                 RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
                 scene.Instances.Add(ContactFloor(box, white));
                 scene.Instances.Add(draw < 40 ? standing : moved);
-                renderer.Render(scene, 1f / 60);
+                // The headless clock reads the snapshot's time: a step of 0 would make each draw a still, which resets
+                // every history.
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
             }
 
             return renderer.ReadHdr();
@@ -422,9 +513,112 @@ public sealed class ContactOcclusionRenderTests
     }
 
     [Fact]
+    public void AStillContactShadowChangesLittleFromOneDrawToTheNext()
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: true, warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+            scene.Instances.Add(ContactFloor(box, white));
+            scene.Instances.Add(ContactBox(box, white));
+            // The headless clock reads the snapshot's time, so each draw steps one frame and keeps the histories.
+            for (int draw = 0; draw < 40; draw++)
+            {
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
+            }
+
+            float[] before = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+            scene.Time = 40 * FrameSeconds;
+            renderer.Render(scene, 1f);
+            float[] after = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+
+            // The pixels in shadow: those whose share is below 0.98 in either draw.
+            int shadowed = 0;
+            float change = 0;
+            for (int i = 0; i < Width * Height; i++)
+            {
+                if (MathF.Min(before[2 * i], after[2 * i]) >= 0.98f)
+                    continue;
+                shadowed++;
+                change += MathF.Abs(after[2 * i] - before[2 * i]);
+            }
+
+            float meanChange = change / shadowed;
+            VolumeTestReport.Write($"still contact shadow: {shadowed} pixels, mean change of the share in one draw {meanChange:G4}");
+            shadowed.Should().BeGreaterThan(20, "the box's foot and sides are in shadow");
+            meanChange
+                .Should()
+                .BeLessThan(
+                    MeanChangeOfAStillShadow,
+                    "the history of 8 draws blends each draw's new slices in at 1/8, so a still share moves little"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>The open share of the contact scene under the ambient light after one draw with no history.</summary>
+    private static float[] OpenShareOfOneDraw(int slices)
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: true, slices: slices, warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+            scene.Instances.Add(ContactFloor(box, white));
+            scene.Instances.Add(ContactBox(box, white));
+            renderer.Render(scene, 1f);
+            return renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void OneSliceAndTwoSlicesWalkDifferentDirectionsInADraw()
+    {
+        float[] one = OpenShareOfOneDraw(slices: 1);
+        float[] two = OpenShareOfOneDraw(slices: 2);
+
+        int shadowed = 0;
+        float difference = 0;
+        for (int i = 0; i < Width * Height; i++)
+        {
+            if (MathF.Min(one[2 * i], two[2 * i]) >= 0.98f)
+                continue;
+            shadowed++;
+            difference += MathF.Abs(one[2 * i] - two[2 * i]);
+        }
+
+        float meanDifference = difference / shadowed;
+        VolumeTestReport.Write($"one draw, 1 slice against 2: {shadowed} pixels in shadow, mean difference {meanDifference:G4}");
+        meanDifference
+            .Should()
+            .BeGreaterThan(1e-3f, "RendererOptions.ContactOcclusionSlices sets the slices that the pass walks in each draw");
+    }
+
+    [Fact]
     public void AnOpenFlatWallHasAnOpenShareOfOne()
     {
-        VulkanRenderer renderer = Renderer(contactOcclusion: true);
+        // A size that is no multiple of the pass's workgroups of 8 × 8 pixels, as the dynamic render scale gives, so the
+        // last groups of each row and column reach past the image.
+        const int width = 164,
+            height = 124;
+        VulkanRenderer renderer = Gpu.Headless(
+            width: width,
+            height: height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            contactOcclusion: true
+        );
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -437,8 +631,9 @@ public sealed class ContactOcclusionRenderTests
             renderer.Render(scene, 1f);
             float[] share = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
 
+            share.Should().HaveCount(2 * width * height, "the share has two channels at the render size");
             float least = 1;
-            for (int i = 0; i < Width * Height; i++)
+            for (int i = 0; i < width * height; i++)
                 least = MathF.Min(least, share[2 * i]);
             VolumeTestReport.Write($"open flat wall: the least open share {least:G5}");
             least
