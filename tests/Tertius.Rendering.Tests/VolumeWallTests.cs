@@ -950,7 +950,7 @@ public sealed class VolumeWallTests
         );
 
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.915 to 0.968 (today 0.387 to 0.390).
+        // Measured: 0.878 to 0.884 (main before #47: 0.387 to 0.390).
         (measured / exact)
             .Should()
             .BeInRange(0.85, 1.15, "the bound is the measured one");
