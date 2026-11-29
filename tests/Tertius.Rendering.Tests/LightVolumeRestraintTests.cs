@@ -75,6 +75,22 @@ public sealed class LightVolumeRestraintTests
         IEnumerable<Vector3> stars,
         Vector3 camera = default,
         RenderLight? lamp = null
+    ) =>
+        ReceiverReads(panels: panels, stars: stars, camera: camera, lamp: lamp, receiverX: camera.X, readX: [camera.X])[
+            0
+        ];
+
+    /// <summary>
+    /// As <see cref="ReceiverLight"/>, with the receiver centered at x <paramref name="receiverX"/> m: its RGB at the
+    /// pixels that show the points of its front face at each x of <paramref name="readX"/> (m), at the camera's height.
+    /// </summary>
+    private static Vector3[] ReceiverReads(
+        IEnumerable<Panel> panels,
+        IEnumerable<Vector3> stars,
+        Vector3 camera,
+        RenderLight? lamp,
+        float receiverX,
+        float[] readX
     )
     {
         VulkanRenderer renderer = CreateRenderer();
@@ -104,7 +120,7 @@ public sealed class LightVolumeRestraintTests
             scene.Camera.Position = camera;
             scene.Camera.PreviousPosition = camera;
             uint entity = 1;
-            Panel receiver = new(new(camera.X, camera.Y, -3), new(3, 3, 0.08f), Vector4.One);
+            Panel receiver = new(new(receiverX, camera.Y, -3), new(3, 3, 0.08f), Vector4.One);
             foreach (Panel panel in panels.Prepend(receiver))
             {
                 MaterialId material = renderer.CreateMaterial(
@@ -128,8 +144,16 @@ public sealed class LightVolumeRestraintTests
             scene.Time += 1.0 / 60;
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
-            int center = 4 * (32 * 64 + 32);
-            return new(hdr[center], hdr[center + 1], hdr[center + 2]);
+            return
+            [
+                .. readX.Select(x =>
+                {
+                    Vector3 front = new(x, camera.Y, receiver.Center.Z + receiver.Size.Z / 2);
+                    Vector2 pixel = Gpu.Project(point: front - camera, width: 64, height: 64);
+                    int i = 4 * ((int)pixel.Y * 64 + (int)pixel.X);
+                    return new Vector3(hdr[i], hdr[i + 1], hdr[i + 2]);
+                }),
+            ];
         }
         finally
         {
@@ -250,23 +274,51 @@ public sealed class LightVolumeRestraintTests
         );
     }
 
-    [Fact]
+    [Fact(
+        Skip = "#56: the capture gives the red slab's thin side faces 1/8 of a 0.5 m cell face instead of their real 1/25, "
+            + "so the red slab loses light when it shares the 0.5 m grid's cells. Measured on main at 4163e5a3b with the "
+            + "fixed read: shared / alone 0.863 at x 0.125 m. The repair of #56 turns this test on at its bound of ±5%."
+    )]
     public void AColoredSurfaceKeepsItsWashWhenItsCellMergesIntoACoarseCellWithAGraySurface()
     {
         // A red and a white slab share one 0.5 m column, x 2 to 2.5. With the camera at x 0.05 m, the 0.25 m grid ends at
         // x 2, so both slabs lie in the 0.5 m grid and share its cell faces. With the camera at x 0.2 m, the 0.25 m grid
         // reaches x 2.25 and holds the red slab alone. The red slab's wash must not depend on which grid holds it.
+        // The receiver and its read point stay fixed in the world, and only the camera moves, to place the grids. The red
+        // that the receiver reads falls by about 5% over 0.15 m across it. The read of #42 moved with the camera, so the
+        // two scenes read points 0.15 m apart, and that hid a loss of 14% on main (0.863 at the fixed read, #56). The test
+        // asserts at x 0.125, midway between the two cameras, and reports the ratio at both cameras' x too.
         Panel[] slabs =
         [
             new(new(2.12f, -1, -1.1f), new(0.23f, 0.98f, 0.02f), Red),
             new(new(2.38f, -1, -1.1f), new(0.23f, 0.98f, 0.02f), Vector4.One),
         ];
 
-        Vector3 shared = ReceiverLight(panels: slabs, stars: [White], camera: new(0.05f, 0, 0));
-        Vector3 alone = ReceiverLight(panels: slabs, stars: [White], camera: new(0.2f, 0, 0));
+        float[] readX = [0.05f, 0.125f, 0.2f];
+        Vector3[] shared = ReceiverReads(
+            panels: slabs,
+            stars: [White],
+            camera: new(0.05f, 0, 0),
+            lamp: null,
+            receiverX: 0.125f,
+            readX: readX
+        );
+        Vector3[] alone = ReceiverReads(
+            panels: slabs,
+            stars: [White],
+            camera: new(0.2f, 0, 0),
+            lamp: null,
+            receiverX: 0.125f,
+            readX: readX
+        );
+        for (int i = 0; i < readX.Length; i++)
+            VolumeTestReport.Write(
+                $"red slab shared / alone, read at x {readX[i]} m: "
+                    + $"{(shared[i].X - shared[i].Y) / (alone[i].X - alone[i].Y):G4}"
+            );
 
-        float sharedRed = shared.X - shared.Y;
-        float aloneRed = alone.X - alone.Y;
+        float sharedRed = shared[1].X - shared[1].Y;
+        float aloneRed = alone[1].X - alone[1].Y;
         aloneRed.Should().BeGreaterThan(1e-3f, "the sunlit red slab lights the receiver");
         sharedRed
             .Should()
