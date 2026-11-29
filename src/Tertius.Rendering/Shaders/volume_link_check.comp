@@ -1,0 +1,29 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+// The link store's invariant, checked on demand (LightVolumePass.CheckLinks): every stored link equals the link that
+// neighborLink computes directly from the surfaces, word for word. Counts the links that differ in stats.w.
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    // The last work group runs past the last cell.
+    if (cell >= CellCount)
+        return;
+    int level = levelOfCell(cell);
+    ivec3 c = coordinates(level, cell - firstCellOf(level));
+    uint wrong = 0u;
+    for (int slot = 0; slot < 27; ++slot)
+    {
+        if (slot == 13)
+            continue;
+        ivec3 offset = ivec3(slot % 3, slot / 3 % 3, slot / 9) - 1;
+        if (any(notEqual(volume.links[cell * 27 + slot], packLink(neighborLink(level, c, offset)))))
+            ++wrong;
+    }
+    if (wrong != 0u)
+        atomicAdd(volume.stats.w, wrong);
+}

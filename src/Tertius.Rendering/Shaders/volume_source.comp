@@ -9,6 +9,25 @@ layout(push_constant) uniform Source
     uint bounceNumber;
 }
 pass;
+
+// Adds the plate of bucket `k` to the debug plate counts, if the lamps or its glow light it: to the lit plates, and to
+// those that send nothing if no stored link sends their light.
+void countPlate(int cell, int side, int k)
+{
+    if (all(equal(outgoingLight(k, 0u), vec3(0))))
+        return;
+    uint area = uint(volume.surfaces[k].areaNormal.w);
+    atomicAdd(volume.plateCounts[0].z, 1u);
+    atomicAdd(volume.plateCounts[0].w, area);
+    uint facts = volume.plateFacts[cell];
+    if ((facts >> (SendsOnALinkBit + side) & 1u) == 0u)
+    {
+        atomicAdd(volume.plateCounts[0].x, 1u);
+        atomicAdd(volume.plateCounts[0].y, area);
+    }
+}
+// For each cell and direction, from the link store: each tap's pass share, and the light that the plates of the four
+// taps' links send, weighted by the taps' weights (linkLight). The sweep reads both from the transfer word.
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x), direction = int(gl_WorkGroupID.y);
@@ -17,49 +36,24 @@ void main()
         return;
     int level = levelOfCell(cell);
     int local = cell - firstCellOf(level);
-    ivec3 c = coordinates(level, local);
-    if (wallsOn())
+    ivec3 step = directionStep(direction);
+    vec3 shown = vec3(0);
+    vec4 passing = vec4(1);
+    for (int i = 0; i < 4; ++i)
     {
-        // Per tap: the share of the upwind cell's light that reaches this cell's reference point, and the light that the
-        // plates between them show in place of the rest (linkTo). The sweep weights both by the tap's weight.
-        ivec3 tapStep = directionStep(direction);
-        vec3 shown = vec3(0);
-        vec4 passing = vec4(1);
-        for (int i = 0; i < 4; ++i)
-        {
-            ivec3 offset;
-            float fraction = sweepTap(tapStep, i, offset);
-            if (fraction == 0.0)
-                continue;
-            float dark;
-            vec4 link = linkTo(level, c, cellReference(), offset, direction, pass.bounceNumber, -1, dark);
-            shown += fraction * link.rgb;
-            passing[i] = link.a;
-        }
-        if (plateTests != 0u)
-            atomicAdd(volume.stats.y, plateTests);
-        volume.field[fieldIndex(level, direction, local)] = uvec4(floatBitsToUint(shown), packUnorm4x8(passing));
-        return;
-    }
-    vec3 step = vec3(directionStep(direction));
-    vec3 projected = step / max(max(abs(step.x), abs(step.y)), abs(step.z));
-    float front = 0, back = 0;
-    vec3 source = vec3(0);
-    for (int side = 0; side < 6; ++side)
-    {
-        int k = cell * 6 + side;
-        ivec4 an = volume.surfaces[k].areaNormal;
-        if (an.w == 0)
+        ivec3 offset;
+        float fraction = sweepTap(step, i, offset);
+        if (fraction == 0.0)
             continue;
-        float area = dot(vec3(an.xyz), projected) / 4096.0;
-        back += max(-area, 0);
-        if (area <= 0)
-            continue;
-        front += area;
-        source += area * outgoingLight(k, pass.bounceNumber);
+        float dark;
+        vec4 link =
+            linkLight(unpackLink(volume.links[cell * 27 + linkSlot(offset)]), direction, pass.bounceNumber, dark);
+        shown += fraction * link.rgb;
+        passing[i] = link.a;
     }
-    float clear = 1.0 - min(1.0, max(front, back));
-
-    vec4 transfer = vec4(source / max(1.0, front), clear);
-    volume.field[fieldIndex(level, direction, local)] = floatBitsToUint(transfer);
+    if (pass.bounceNumber == 0u && direction == 0)
+        for (int side = 0; side < 6; ++side)
+            if (volume.surfaces[cell * 6 + side].areaNormal.w != 0)
+                countPlate(cell, side, cell * 6 + side);
+    volume.field[fieldIndex(level, direction, local)] = uvec4(floatBitsToUint(shown), packUnorm4x8(passing));
 }

@@ -101,13 +101,6 @@ public sealed class RendererOptions
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
-    /// PROTOTYPE of #47 (the wiki page light-volume-walls): the light volume keeps the two sides of a wall apart. The
-    /// research switch TERTIUS_LIGHT_VOLUME_WALLS=1 turns it on. The final build removes the switch.
-    /// </summary>
-    public bool LightVolumeWalls { get; set; } =
-        Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME_WALLS") == "1";
-
-    /// <summary>
     /// The warm-up draws of a headless still under <see cref="ScreenTrace"/>, 0 to <see cref="MaxWarmUpFrames"/>: the
     /// draws of the still's snapshot before the shown one, in which the tracer's signals converge
     /// (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 10, "The still rule"). The default is 32.
@@ -150,4 +143,14 @@ public sealed class RendererOptions
     /// (ARCHITECTURE.md, "GPU timings").
     /// </summary>
     public bool PassTimestamps { get; set; } = true;
+
+    /// <summary>
+    /// Whether a pass that marks its steps also gets a timestamp after each of them, so that
+    /// <see cref="RenderStats.GpuTimings"/> splits the pass's time by step. Today only the directional light volume marks
+    /// its steps. A step's timing has the name of its pass and of the step, such as "directional light volume: capture",
+    /// and the pass's own timing then holds only what the pass records after its last step. It works only together with
+    /// <see cref="PassTimestamps"/>, because a stamp inside a cost group would split the group that the render scale
+    /// weighs. Off by default, so that a measured run keeps one timestamp per pass (ARCHITECTURE.md, "GPU timings").
+    /// </summary>
+    public bool StepTimestamps { get; set; }
 }

@@ -32,7 +32,6 @@ void main()
     vec4 fractions;
     for (int i = 0; i < 4; ++i)
         fractions[i] = sweepTap(step, i, offsets[i]);
-    bool walls = wallsOn();
     for (int slice = 0; slice < side; ++slice)
     {
         // The 9 × 9 invocations cover a slice in 2 × 2 blocks of 9 × 9 cells, so a slice of MaxSide cells takes as
@@ -48,25 +47,16 @@ void main()
             c[u] = xy.x;
             c[v] = xy.y;
             int index = fieldIndex(level, direction, cellIndex(level, c));
+            // The transfer word holds the light that the cell's links show and each tap's pass share (volume_source.comp).
+            // The cell's light is the light at its reference point, and both halves of the field hold it.
             uvec4 word = volume.field[index];
-            // With walls (PROTOTYPE of #47) the word holds the light that the cell's links show and each tap's pass share,
-            // and the cell's light is the light at its reference point: both halves of the field hold it.
-            vec4 passing = walls ? unpackUnorm4x8(word.w) : vec4(1);
+            vec4 passing = unpackUnorm4x8(word.w);
             vec4 incoming = vec4(0);
             for (int i = 0; i < 4; ++i)
                 if (fractions[i] != 0.0)
                     incoming += fractions[i] * passing[i] * upstream(c + offsets[i], c, u, v, slice, level, direction);
-            vec4 outgoing;
-            if (walls)
-            {
-                outgoing = min(incoming + vec4(uintBitsToFloat(word.xyz), 0), vec4(65504));
-                incoming = outgoing;
-            }
-            else
-            {
-                vec4 transfer = uintBitsToFloat(word);
-                outgoing = min(incoming * transfer.a + vec4(transfer.rgb, 0), vec4(65504));
-            }
+            vec4 outgoing = min(incoming + vec4(uintBitsToFloat(word.xyz), 0), vec4(65504));
+            incoming = outgoing;
             plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;
             volume.field[index] =
                 uvec4(packHalf2x16(vec2(incoming.r, outgoing.r)), packHalf2x16(vec2(incoming.g, outgoing.g)),

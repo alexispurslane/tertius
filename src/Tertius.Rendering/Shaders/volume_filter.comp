@@ -16,36 +16,16 @@ vec4 outgoingAt(int level, ivec3 q, ivec3 inside, int direction)
         return parentLight(level, q, inside, direction, pass.finalPass);
     return outgoingOf(volume.field[fieldIndex(level, direction, cellIndex(level, q))]);
 }
-// The light that arrives along `direction` at the face of cell `c` that lies on the axis `faceAxis`, where that face
-// holds surface: of the sweep's upwind taps (sweepTap), only those that lie across the face, with their weights scaled
-// to add up to 1. ARCHITECTURE.md, "Directional light volume", says why. For a direction whose major axis is
-// `faceAxis`, every tap lies across the face, and the read equals the sweep's incoming light. Every direction has a
-// nonzero component on every axis, so the kept weights add up to at least 1/3.
-vec4 incidentAcrossFace(int level, ivec3 c, int direction, int faceAxis)
+// The light that arrives along `direction` at the surfaces of the cell face `side` of cell `c` (bucket `k`), read from
+// their own place: their mean point, a small step along their normal. Of the sweep's upwind taps (sweepTap) it keeps
+// only those that lie across the face (#49; ARCHITECTURE.md, "Directional light volume", says why), and it sends each
+// through a link from that point (linkTo). A share that a plate stops without showing light leaves the weights, as the
+// taps of the reader's own layer do. For a direction whose major axis is the face's, every tap lies across the face.
+vec4 incidentAtReader(int level, ivec3 c, int side, int k, int direction)
 {
-    ivec3 step = directionStep(direction);
-    vec4 light = vec4(0);
-    float total = 0.0;
-    for (int i = 0; i < 4; ++i)
-    {
-        ivec3 offset;
-        float fraction = sweepTap(step, i, offset);
-        if (fraction == 0.0 || offset[faceAxis] == 0)
-            continue;
-        light += fraction * outgoingAt(level, c + offset, c, direction);
-        total += fraction;
-    }
-    return light / total;
-}
-
-// PROTOTYPE of #47: the light that arrives along `direction` at the surfaces of bucket `k` of cell `c`, read from their own
-// place: their mean point, a small step along their normal. It keeps the across-face read's taps and sends each through
-// a link from that point (linkTo). A share that a plate stops without showing light leaves the weights, as the taps of
-// the reader's own layer do.
-vec4 incidentAtReader(int level, ivec3 c, int k, int direction, int faceAxis)
-{
+    int faceAxis = side / 2;
     Plate own;
-    plateOf(k, own);
+    plateOf(level, c, side, own);
     vec3 at = own.point + own.normal / 64.0;
     ivec3 step = directionStep(direction);
     vec4 light = vec4(0);
@@ -98,9 +78,8 @@ void main()
         // All octants use the same four angular samples.
         float weight = cosine;
         float glossy = weight * cosine * cosine * cosine;
-        vec4 light = !surface ? incomingOf(volume.field[fieldIndex(level, d, local)])
-                     : wallsOn() ? incidentAtReader(level, c, k, d, side / 2)
-                                 : incidentAcrossFace(level, c, d, side / 2);
+        vec4 light =
+            surface ? incidentAtReader(level, c, side, k, d) : incomingOf(volume.field[fieldIndex(level, d, local)]);
         diffuse += weight * light;
         specular += glossy * light;
         total += vec2(weight, glossy);

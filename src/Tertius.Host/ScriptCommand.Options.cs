@@ -86,6 +86,9 @@ public static partial class ScriptCommand
         /// <summary>True to stamp only the render scale's cost groups, as the window does, false to keep a stamp per pass.</summary>
         public bool PassTimestampsOff { get; init; }
 
+        /// <summary>True to also stamp after each step of a pass that marks its steps, false to keep one stamp per pass.</summary>
+        public bool StepTimestampsOn { get; init; }
+
         /// <summary>The frame count, 1 or 2, or null to keep the renderer's count and capture policy.</summary>
         public int? FramesInFlight { get; init; }
 
@@ -118,6 +121,8 @@ public static partial class ScriptCommand
                 options.Subsurface = new NoSubsurface();
             if (PassTimestampsOff)
                 options.PassTimestamps = false;
+            if (StepTimestampsOn)
+                options.StepTimestamps = true;
             if (FramesInFlight is { } count)
             {
                 options.FramesInFlight = count;

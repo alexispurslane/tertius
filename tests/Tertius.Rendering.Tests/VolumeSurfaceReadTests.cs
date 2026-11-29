@@ -257,9 +257,7 @@ public sealed class VolumeSurfaceReadTests
 
             // The sweep's 32 directions give a small source as beams, so the mean over the view (±2.5 cells) is 9.5%
             // above the arithmetic. A diagonal upwind corner put each beam's last hop 2/3 cell farther out: −10.4%.
-            // PROTOTYPE of #47: with the walls switch on, the emitter's light leaves from its plate's mean point and the
-            // receiver reads at its own place, so the ratio is 0.910 (1.095 with the switch off). The bound is
-            // symmetric about 1 and holds both values.
+            // Measured with the walls of #47: 1.095.
             ratio
                 .Should()
                 .BeInRange(0.85, 1.15, "the light that crosses the receiver's face keeps the sweep's own slope");

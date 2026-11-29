@@ -187,7 +187,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 shaders,
                 options
             );
-            timer = Own(new GpuTimer(device, options.FramesInFlight, eachPass: options.PassTimestamps));
+            timer = Own(
+                new GpuTimer(
+                    device: device,
+                    framesInFlight: options.FramesInFlight,
+                    eachPass: options.PassTimestamps,
+                    eachStep: options.StepTimestamps
+                )
+            );
             context = CreateContext();
         }
         catch
@@ -669,7 +676,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             if (!capturesInFlight)
             {
                 FinishSlot(frame);
-                AppendVolumeCounters();
             }
         }
 
@@ -1328,20 +1334,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
         );
 
     /// <summary>
-    /// PROTOTYPE of #47: the research switch TERTIUS_DEBUG_VOLUME_COUNTS names a file, and each captured frame appends the
-    /// volume's counters to it: lighting evaluations, plate tests of the source pass, plate tests of the filter.
-    /// </summary>
-    private void AppendVolumeCounters()
-    {
-        if (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_COUNTS") is not { Length: > 0 } path)
-            return;
-        if (Graph.Passes.OfType<LightVolumePass>().SingleOrDefault() is not { } volume)
-            return;
-        uint[] words = ReadBufferWords(volume.Buffer, offset: LightVolumePass.CounterOffset, bytes: 12);
-        File.AppendAllText(path, $"{words[0]} {words[1]} {words[2]}\n");
-    }
-
-    /// <summary>
     /// The volume's filtered lobes of the last frame (<see cref="LightVolumePass.FilteredOffset"/>): 48 floats per cell, the
     /// cells of the finest grid first. A test hook: it waits for the device to be idle.
     /// </summary>
@@ -1355,13 +1347,31 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
 
-    /// <summary>PROTOTYPE of #47, for the diagnosis: every word of the volume's buffer. It waits for the device to be idle.</summary>
+    /// <summary>Every word of the volume's buffer. A test hook: it waits for the device to be idle.</summary>
     internal uint[] ReadVolumeWords() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
             offset: 0,
             bytes: LightVolumePass.BufferBytes
         );
+
+    /// <summary>
+    /// The volume's counters of the last frame: lighting evaluations, plate tests of the link pass, plate tests of the
+    /// filter, and the links that the check of <see cref="CheckVolumeLinksNextFrame"/> found wrong. A test hook: it waits
+    /// for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeCounters() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.CounterOffset,
+            bytes: 16
+        );
+
+    /// <summary>
+    /// Makes the next frame check the volume's link store against the links that its surfaces give directly
+    /// (<see cref="LightVolumePass.CheckLinks"/>). <see cref="ReadVolumeCounters"/> then gives the count of wrong links.
+    /// </summary>
+    internal void CheckVolumeLinksNextFrame() => Graph.Passes.OfType<LightVolumePass>().Single().CheckLinks = true;
 
     internal uint ReadVolumeLightEvaluations() =>
         ReadBufferWords(
@@ -2422,7 +2432,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             shaders,
             options
         );
-        LightVolumePass? lightVolume = CreateLightVolumePass(shaders, options.LightVolumeWalls);
+        LightVolumePass? lightVolume = CreateLightVolumePass(shaders);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace, lightVolume);
         // After the tracer, whose light-change mask FSR reads.
@@ -2438,7 +2448,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return (atlas, manager, shadows, trace, upscale, composite);
     }
 
-    private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders, bool walls)
+    private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders)
     {
         if (layouts.VolumeSet.Handle == 0)
             return null;
@@ -2447,8 +2457,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             allocator: Allocator,
             layouts: layouts,
             shaders: shaders,
-            constants: ShadingConstants,
-            walls: walls
+            constants: ShadingConstants
         );
         // After ShadowPass, LocalShadowPass and GeometryPass write shadows and materials, and before ScreenTrace and Composite.
         Graph.Add(FrameGraph.Stage.ScreenTrace, volume);

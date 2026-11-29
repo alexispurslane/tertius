@@ -1,0 +1,82 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+// The occupied bits of the 3 × 3 × 3 cells around `c`, bit linkSlot(offset) for the cell at `offset`. A cell outside
+// the grid holds no surface.
+uint neighborhood(int level, ivec3 c)
+{
+    uint mask = 0u;
+    for (int z = -1; z <= 1; ++z)
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x)
+            {
+                ivec3 n = c + ivec3(x, y, z);
+                if (!withinGrid(level, n))
+                    continue;
+                int cell = firstCellOf(level) + cellIndex(level, n);
+                if ((volume.occupied[cell >> 5] & 1u << (cell & 31)) != 0u)
+                    mask |= 1u << linkSlot(ivec3(x, y, z));
+            }
+    return mask;
+}
+
+// The occupied bits that the link from the neighbor at `offset` reads: those of the cells between it and the cell.
+uint cellsBetween(ivec3 offset)
+{
+    uint mask = 0u;
+    ivec3 low = min(offset, ivec3(0)), high = max(offset, ivec3(0));
+    for (int z = low.z; z <= high.z; ++z)
+        for (int y = low.y; y <= high.y; ++y)
+            for (int x = low.x; x <= high.x; ++x)
+                mask |= 1u << linkSlot(ivec3(x, y, z));
+    return mask;
+}
+
+// The link store, once per frame: for each cell and each of its 26 neighbors, the link from the neighbor's reference
+// point to the cell's (neighborLink). A link whose cells hold no surface passes everything and shows nothing, so a
+// cell whose 3 × 3 × 3 neighborhood holds no surface reads no plate. It also writes the plate facts (plateFacts in
+// volume.glsl): of the cell's own plates, whether each one's place sees the cell's reference point, and of every plate
+// that a stored link sends, that a link sends it. The frame clears the facts before this pass.
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    // The last work group runs past the last cell.
+    if (cell >= CellCount)
+        return;
+    int level = levelOfCell(cell);
+    ivec3 c = coordinates(level, cell - firstCellOf(level));
+    uint occupied = neighborhood(level, c);
+    if ((occupied & 1u << 13) != 0u)
+        for (int side = 0; side < 6; ++side)
+        {
+            Plate plate;
+            if (!plateOf(level, c, side, plate) || !inFront(planeOf(plate), CellReference))
+                continue;
+            vec3 place = plate.point + plate.normal / 64.0;
+            if (passShare(level, c, place, CellReference, ivec3(0), ivec3(0), cell * 6 + side) == 1.0)
+                atomicOr(volume.plateFacts[cell], 1u << (SeesItsReferenceBit + side));
+        }
+    for (int slot = 0; slot < 27; ++slot)
+    {
+        if (slot == 13)
+            continue;
+        ivec3 offset = ivec3(slot % 3, slot / 3 % 3, slot / 9) - 1;
+        Link link;
+        link.passing = 1.0;
+        link.senders = 0;
+        link.found = 0;
+        if ((occupied & cellsBetween(offset)) != 0u)
+            link = neighborLink(level, c, offset);
+        volume.links[cell * 27 + slot] = packLink(link);
+        if (link.found > LinkShows)
+            atomicAdd(volume.plateCounts[1].w, 1u);
+        for (int i = 0; i < link.senders; ++i)
+            atomicOr(volume.plateFacts[link.bucket[i] / 6], 1u << (SendsOnALinkBit + link.bucket[i] % 6));
+    }
+    if (plateTests != 0u)
+        atomicAdd(volume.stats.y, plateTests);
+}

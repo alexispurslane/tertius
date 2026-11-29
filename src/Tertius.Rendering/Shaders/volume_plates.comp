@@ -1,0 +1,111 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+// The distance within which the capture cannot tell where a plate ends: one sample, in cell widths.
+const float CapturePitch = 1.0 / float(CaptureSamplesPerCell);
+
+// Whether the plates `p` and `q` of one cell meet at an edge by their sides: each one's mean point lies in front of the
+// other's plane (an inner corner), or each lies behind it (an outer corner).
+bool meetBySides(Plate p, Plate q)
+{
+    return inFront(planeOf(q), p.point) == inFront(planeOf(p), q.point);
+}
+
+// The rectangle of the plate `p` of cell `c` and the share of it that the plate covers, decided from the six plates of
+// the cell. The capture knows a plate's plane exactly and its edges only to one sample (CapturePitch), and only an edge
+// that the capture measured can be corrected. The estimate (bucketPlate) puts one edge on each axis on the nearer cell
+// border by its own construction: that edge is the assumption that the plate goes on into the next cell, not a measured
+// end, so an edge on the cell border stays. An edge inside the cell moves onto the plane of another plate of the cell
+// that crosses p's plane within one sample of the edge: of those candidates, the nearest one that meets p by its sides
+// (meetBySides), or the nearest one if none meets it. An edge without a candidate keeps the estimate. After a move, a
+// plate whose area lies within one row of samples of its rectangle's area covers the rectangle fully, since the capture
+// counts the area in samples too. `moved` returns the number of edges that moved.
+void decideExtent(int level, ivec3 c, int side, inout Plate p, out uint moved)
+{
+    moved = 0u;
+    Plate others[5];
+    int count = 0;
+    for (int s = 0; s < 6; ++s)
+        if (s != side && bucketPlate(level, c, s, others[count]))
+            ++count;
+    vec4 extent = p.extent;
+    for (int edge = 0; edge < 4; ++edge)
+    {
+        // Edges 0 and 1 are the low edges on u and v, and 2 and 3 the high ones.
+        if (extent[edge] == 0.0 || extent[edge] == 1.0)
+            continue;
+        int along = edge % 2, w = (p.axis + 1 + along) % 3, across = (p.axis + 2 - along) % 3;
+        float best = extent[edge], nearest = 2.0, nearestMeeting = 2.0;
+        for (int i = 0; i < count; ++i)
+        {
+            Plate q = others[i];
+            if (q.axis != w)
+                continue;
+            // Where q's plane crosses the line of p's plane through p's mean point along w.
+            vec3 at = p.point;
+            Plane plane = planeOf(q);
+            at[w] = (plane.offset - plane.normal[p.axis] * at[p.axis] - plane.normal[across] * at[across]) /
+                    plane.normal[w];
+            float distance = abs(at[w] - extent[edge]);
+            if (distance > CapturePitch)
+                continue;
+            if (distance < nearest)
+            {
+                nearest = distance;
+                if (nearestMeeting > 1.0)
+                    best = at[w];
+            }
+            if (meetBySides(p, q) && distance < nearestMeeting)
+            {
+                nearestMeeting = distance;
+                best = at[w];
+            }
+        }
+        if (best != extent[edge])
+        {
+            extent[edge] = clamp(best, 0.0, 1.0);
+            ++moved;
+        }
+    }
+    extent.zw = max(extent.zw, extent.xy);
+    p.extent = extent;
+    if (moved == 0u)
+        return;
+    vec2 size = extent.zw - extent.xy;
+    float covered = abs(p.area[p.axis]), rectangle = size.x * size.y;
+    p.cover = rectangle - covered <= CapturePitch * max(size.x, size.y) ? 1.0 : min(1.0, covered / max(rectangle, 1e-6));
+}
+
+// The plate pass, once per frame after the transfer to the coarser grids and before the link pass: each plate's
+// rectangle and cover (plateExtents in volume.glsl), which plateOf and so every link read.
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    // The last work group runs past the last cell.
+    if (cell >= CellCount)
+        return;
+    if ((volume.occupied[cell >> 5] & 1u << (cell & 31)) == 0u)
+        return;
+    int level = levelOfCell(cell);
+    ivec3 c = coordinates(level, cell - firstCellOf(level));
+    for (int side = 0; side < 6; ++side)
+    {
+        Plate p;
+        if (!bucketPlate(level, c, side, p))
+            continue;
+        uint moved;
+        decideExtent(level, c, side, p, moved);
+        volume.plateExtents[cell * 6 + side] =
+            uvec4(packUnorm2x16(p.extent.xy), packUnorm2x16(p.extent.zw), floatBitsToUint(p.cover), moved);
+        atomicAdd(volume.plateCounts[1].z, 1u);
+        if (moved != 0u)
+        {
+            atomicAdd(volume.plateCounts[1].x, 1u);
+            atomicAdd(volume.plateCounts[1].y, moved);
+        }
+    }
+}

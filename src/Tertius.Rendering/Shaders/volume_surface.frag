@@ -47,28 +47,20 @@ void main()
         m.metallic *
         textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, uvDx, uvDy).b;
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
+    vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, draw.words.z), vec3(32256));
-    if (!glowInFull())
-        glow = restrainNeutral(glow);
-    // RESEARCH of #47, the switch of #20 (tools/nose-glow-switch.patch on the #20 branch): the shuttle art's nose lamps lie
-    // ahead of and below the camera with emission above 4 (glow0 4.45, glow1 11.28, glow2 17.8, glow3 51.65). N0: they
-    // send no glow. N1: only their front sides send it; glow3 faces forward (-z), glow1 down, glow0 and glow2 up.
-    float e = max(m.emissive.r, max(m.emissive.g, m.emissive.b));
-    if ((volume.stats.w & (NoseGlowNoneFlag | NoseGlowFrontFlag)) != 0u && world.z < -4.0 && world.y < -1.5 && e > 4.0)
-    {
-        bool front = e > 40.0 ? n.z < 0.0 : (abs(e - 11.28) < 1.0 ? n.y < 0.0 : n.y > 0.0);
-        if ((volume.stats.w & NoseGlowNoneFlag) != 0u || !front)
-            glow = vec3(0);
-    }
     float area = length(crossArea) / (g.w * g.w) * 4096.0;
-    int k = (firstCellOf(finest) + cellIndex(finest, c)) * 6 + side;
+    int k = bucketIndex(finest, c, side);
     vec3 place = (world - g.xyz) / g.w - vec3(c);
     atomicAdd(volume.surfaces[k].areaNormal.w, int(round(area)));
+    int cell = k / 6;
+    atomicOr(volume.occupied[cell >> 5], 1u << (cell & 31));
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
-        atomicAdd(volume.surfaces[k].color[i], uint(round(area * diffuse[i])));
-        atomicAdd(volume.surfaces[k].emission[i], uint(round(area * glow[i] / EmissionScale)));
+        atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
+        atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
         atomicAdd(volume.surfaces[k].moment[i], int(round(area * place[i] * 256.0)));
     }
+    atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
 }

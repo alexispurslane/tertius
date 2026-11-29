@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Silk.NET.Vulkan;
 
@@ -25,33 +26,70 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// first, in the order of the signed axes (+x, −x, +y, −y, +z, −z).
     /// </summary>
     internal const uint FilteredOffset =
-        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6));
+        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 * 2 + CellCount * (Directions + 6));
 
-    /// <summary>PROTOTYPE of #47, for the diagnosis: the byte offsets of the surface buckets, the field and the bounce.</summary>
+    /// <summary>The byte offsets of the surface buckets, the field and the bounce, for the tests' reads of the buffer.</summary>
     internal const uint SurfacesOffset = HeaderBytes;
 
-    internal const uint FieldOffset = HeaderBytes + SurfaceBytes + 16 * TileCount * 6;
+    internal const uint FieldOffset = HeaderBytes + SurfaceBytes + 16 * TileCount * 6 * 2;
 
     internal const uint BounceOffset = FieldOffset + 16 * CellCount * Directions;
 
     /// <summary>The bytes of the filtered lobes.</summary>
     internal const uint FilteredBytes = 16 * CellCount * 12;
 
-    /// <summary>The size of the volume's buffer in bytes: 16,637,504 (15.87 MiB).</summary>
-    internal const uint BufferBytes =
-        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 + CellCount * (Directions + 6 + 12));
+    /// <summary>
+    /// The byte offset of the link store (volume.glsl, LightGrid.links): 27 entries of 16 bytes per cell, 6,058,368 bytes.
+    /// </summary>
+    internal const uint LinksOffset = FilteredOffset + FilteredBytes;
+
+    // The occupied bits, one per cell, in 440 words (volume_layout.glsl, OccupiedWords).
+    private const uint OccupiedOffset = LinksOffset + 16 * CellCount * 27;
+    private const uint OccupiedBytes = 440 * 4;
+
+    /// <summary>
+    /// The byte offset of the plate facts (volume.glsl, LightGrid.plateFacts): one word per cell. The plate counts follow
+    /// them, a uvec4 at <see cref="PlateCountsOffset"/>.
+    /// </summary>
+    internal const uint PlateFactsOffset = OccupiedOffset + OccupiedBytes;
+
+    /// <summary>
+    /// The byte offset of the plates' extents that the plate pass decides (volume.glsl, LightGrid.plateExtents): 16 bytes
+    /// per bucket, 1,346,304 bytes.
+    /// </summary>
+    internal const uint PlateExtentsOffset = PlateFactsOffset + 4 * CellCount;
+
+    /// <summary>
+    /// The byte offset of the debug plate counts (volume.glsl, LightGrid.plateCounts), two uvec4 of the last frame: lit
+    /// plates that send nothing, their area, lit plates, their area, in the first bounce; then plates with a moved edge,
+    /// moved edges and plates, of the plate pass.
+    /// </summary>
+    internal const uint PlateCountsOffset = PlateExtentsOffset + 16 * CellCount * 6;
+
+    /// <summary>
+    /// The capture's samples per cell along each axis of a cell face (volume_layout.glsl, CaptureSamplesPerCell). The
+    /// plate pass takes a plate's edges to be known to one sample.
+    /// </summary>
+    private const int CaptureSamplesPerCell = 4;
+
+    /// <summary>
+    /// The size of the volume's buffer in bytes: 24,133,088 (23.02 MiB). Each lighting group and side keeps two vectors
+    /// of its direct light, and each cell its surfaces, transport, links and plate facts and extents.
+    /// </summary>
+    internal const uint BufferBytes = PlateCountsOffset + 32;
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline geometry;
     private readonly Pipeline shading;
+    private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
     private readonly Pipeline source;
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
-
-    // PROTOTYPE of #47: the research flags in the header's word stats.w (volume.glsl, WallsFlag and GlowInFullFlag).
-    private readonly uint researchFlags;
+    private readonly Pipeline plates;
+    private readonly Pipeline link;
+    private readonly Pipeline linkCheck;
 
     private struct Draw
     {
@@ -70,20 +108,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         ShaderLibrary shaders,
-        ShaderConstants constants,
-        bool walls
+        ShaderConstants constants
     )
     {
         this.device = device;
-        researchFlags =
-            (walls ? 1u : 0u)
-            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_GLOW_IN_FULL") == "1" ? 2u : 0u)
-            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_NOSE_GLOW") switch
-            {
-                "N0" => 16u,
-                "N1" => 32u,
-                _ => 0u,
-            });
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,
@@ -101,10 +129,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
             geometry = Graphics("volume_surface", VertexInput.PositionAndTexCoord);
             shading = Graphics("volume_shade", VertexInput.None);
+            outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             source = Compute("volume_source");
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
+            plates = Compute("volume_plates");
+            link = Compute("volume_link");
+            linkCheck = Compute("volume_link_check");
         }
         catch
         {
@@ -137,6 +169,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     public GpuBuffer Buffer { get; }
 
     /// <summary>
+    /// Whether the next frame checks the link store's invariant after the link pass (volume_link_check.comp): every
+    /// stored link equals the link that the surfaces give directly. The check counts the links that differ in the
+    /// header's word stats.w (<see cref="CounterOffset"/> + 12), and the frame clears this flag. Tests set it.
+    /// </summary>
+    internal bool CheckLinks { get; set; }
+
+    /// <summary>
     /// Whether a sphere, camera-relative, can reach a cell of the outer grid. The grid's center lies at most half a cell
     /// from the camera along any axis, so the grid lies within (OuterSide + 1) / 2 cells of the camera.
     /// </summary>
@@ -149,9 +188,36 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
+    /// <summary>
+    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the source, the sweep
+    /// of each level from the outer grid in, and the filter. Made once, so that a frame without step timings allocates
+    /// nothing.
+    /// </summary>
+    private static readonly string[][] BounceSteps =
+    [
+        .. Enumerable
+            .Range(1, 2)
+            .Select(bounce =>
+                (string[])
+                    [
+                        $"bounce {bounce} source",
+                        .. Enumerable
+                            .Range(0, Levels)
+                            .Reverse()
+                            .Select(level =>
+                                string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"bounce {bounce} sweep of the {0.25 * (1 << level)} m grid"
+                                )
+                            ),
+                        $"bounce {bounce} filter",
+                    ]
+            ),
+    ];
+
     public override void Record(FrameContext context)
     {
-        // The header: the grids, then the counters (zero) and the research flags.
+        // The header: the grids, then the counters (zero).
         Span<Vector4> grids = stackalloc Vector4[Levels + 1];
         Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
         for (int level = 0; level < Levels; level++)
@@ -161,7 +227,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             float Origin(double x) => (float)Math.IEEERemainder(x, width) - side / 2 * width;
             grids[level] = new(x: Origin(anchor.X), y: Origin(anchor.Y), z: Origin(anchor.Z), w: width);
         }
-        grids[Levels] = new(x: 0, y: 0, z: 0, w: BitConverter.UInt32BitsToSingle(researchFlags));
+        grids[Levels] = default;
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
@@ -178,11 +244,31 @@ internal sealed unsafe class LightVolumePass : RenderPass
             size: SurfaceBytes,
             data: 0
         );
+        context.Vk.CmdFillBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: Buffer.Handle,
+            dstOffset: OccupiedOffset,
+            size: OccupiedBytes + 4 * CellCount,
+            data: 0
+        );
+        context.Vk.CmdFillBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: Buffer.Handle,
+            dstOffset: PlateCountsOffset,
+            size: BufferBytes - PlateCountsOffset,
+            data: 0
+        );
 
         context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.VertexInput);
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         Rasterize(context, grids[..Levels]);
+        context.TimeStep("capture");
+        // Before restriction, each lighting group sees only geometry captured at its own resolution.
+        ShadeGroups(context);
+        context.TimeStep("shading");
+        Dispatch(context: context, pipeline: outgoing, index: 0, x: WorkGroups(CellCount), y: 6);
+        context.TimeStep("outgoing light");
         for (uint parent = 1; parent < Levels; parent++)
         {
             int side = SideOf((int)parent);
@@ -194,14 +280,29 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 y: 6
             );
         }
-        ShadeGroups(context);
+        context.TimeStep("transfer to the coarser grids");
+        Dispatch(context: context, pipeline: plates, index: 0, x: WorkGroups(CellCount), y: 1);
+        context.TimeStep("plate extents");
+        Dispatch(context: context, pipeline: link, index: 0, x: WorkGroups(CellCount), y: 1);
+        context.TimeStep("links");
+        if (CheckLinks)
+        {
+            Dispatch(context: context, pipeline: linkCheck, index: 0, x: WorkGroups(CellCount), y: 1);
+            CheckLinks = false;
+        }
 
         for (uint bounce = 0; bounce <= 1; bounce++)
         {
+            string[] steps = BounceSteps[bounce];
             Dispatch(context: context, pipeline: source, index: bounce, x: WorkGroups(CellCount), y: Directions);
+            context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
+            {
                 Dispatch(context: context, pipeline: sweep, index: (uint)level | bounce << 8, x: Directions, y: 1);
+                context.TimeStep(steps[Levels - level]);
+            }
             Dispatch(context: context, pipeline: filter, index: bounce, x: WorkGroups(CellCount), y: 6);
+            context.TimeStep(steps[^1]);
         }
     }
 
@@ -224,9 +325,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     private void Rasterize(FrameContext context, ReadOnlySpan<Vector4> grids)
     {
-        // 4 × 4 pixels per cell. Every level projects its cells into the same OuterSide × OuterSide cells
-        // (volume_surface.vert), so the inner levels sample their cells as before at the lower corner.
-        BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
+        // CaptureSamplesPerCell × CaptureSamplesPerCell pixels per cell. Every level projects its cells into the same
+        // OuterSide × OuterSide cells (volume_surface.vert), so the inner levels sample their cells as before at the lower
+        // corner.
+        BeginRaster(
+            context,
+            geometry,
+            new((uint)(OuterSide * CaptureSamplesPerCell), (uint)(OuterSide * CaptureSamplesPerCell))
+        );
         GeometryPass.BindGeometry(context);
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
@@ -329,10 +435,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     public override void Dispose()
     {
+        device.Vk.DestroyPipeline(device.Device, linkCheck, null);
+        device.Vk.DestroyPipeline(device.Device, link, null);
+        device.Vk.DestroyPipeline(device.Device, plates, null);
         device.Vk.DestroyPipeline(device.Device, filter, null);
         device.Vk.DestroyPipeline(device.Device, sweep, null);
         device.Vk.DestroyPipeline(device.Device, source, null);
         device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
+        device.Vk.DestroyPipeline(device.Device, outgoing, null);
         device.Vk.DestroyPipeline(device.Device, shading, null);
         device.Vk.DestroyPipeline(device.Device, geometry, null);
         Buffer.Dispose();
