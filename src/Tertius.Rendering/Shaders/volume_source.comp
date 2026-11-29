@@ -4,6 +4,11 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
+// The share of a cell's cross-section that one bucket's surface must cover, on the bucket's own axis, to count as a wall
+// across the cell. A flat wall that spans the cell covers 1. A wall that ends at the cell's middle covers 1/2, and a strip
+// or a wall's end keeps the projected-area rule. The margin of 0.1 takes the capture's raster error and a slanted wall
+// that leaves the cell through a side by a little.
+const float WallAcross = 0.9;
 layout(push_constant) uniform Source
 {
     uint bounceNumber;
@@ -21,6 +26,7 @@ void main()
     vec3 step = vec3(directionStep(direction));
     vec3 projected = step / max(max(abs(step.x), abs(step.y)), abs(step.z));
     float front = 0, back = 0;
+    bool wall = false;
     vec3 source = vec3(0);
     for (int side = 0; side < 6; ++side)
     {
@@ -29,7 +35,14 @@ void main()
         ivec4 an = bucket.areaNormal;
         if (an.w == 0)
             continue;
-        float area = dot(vec3(an.xyz), projected) / 4096.0;
+        // A wall across the cell (#47): a bucket whose surface covers WallAcross of the cell's cross-section on the
+        // bucket's own axis. It stops every direction that crosses its plane, also the tilted ones, which the projected
+        // area alone lets through in part (a third of an axis wall's area for the directions (1, 3, 1)). A direction
+        // within about 3 degrees of the plane does not cross it.
+        vec3 normal = vec3(an.xyz);
+        if (abs(normal[side / 2]) / 4096.0 >= WallAcross && abs(dot(normalize(step), normalize(normal))) > 0.05)
+            wall = true;
+        float area = dot(normal, projected) / 4096.0;
         back += max(-area, 0);
         if (area <= 0)
             continue;
@@ -43,7 +56,7 @@ void main()
         }
         source += area * radiance;
     }
-    float clear = 1.0 - min(1.0, max(front, back));
+    float clear = wall ? 0.0 : 1.0 - min(1.0, max(front, back));
 
     vec4 transfer = vec4(source / max(1.0, front), clear);
     volume.field[fieldIndex(level, direction, local)] = floatBitsToUint(transfer);
