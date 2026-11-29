@@ -5,9 +5,8 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// Where the directional light volume evaluates the lights for a surface's first bounce (issue #73): once per cell face
-/// with paint, at the area-weighted place of the face's surface along the face's axis, at the cell's center along the
-/// other two axes, a tenth of a cell off the surface. These tests pin what that one place gives a face that holds two
-/// surfaces.
+/// with paint, at the area-weighted place of the face's surface in its cell, a tenth of a cell off the surface. These
+/// tests pin what that one place gives a face that holds two surfaces.
 ///
 /// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. The 0.5 m cell at
 /// x 0 to 0.5 m, y -1 to -0.5 m and z -2.5 to -2 m, just beyond the 0.25 m grid, holds two thin panels that face the
@@ -132,7 +131,7 @@ public sealed class LightVolumeEstimatePlaceTests
     /// takes its light at its own place, in the plate's shadow. With the gray panel in the same cell and on the same side,
     /// the face's one place is the two surfaces' mean, beside the plate's shadow, so the red panel sends most of its
     /// lit wash. A change that gives each surface its own light fails here; then this test becomes the statement that
-    /// the shadowed red panel sends no wash beside the gray panel either.
+    /// the shadowed red panel sends no wash beside the gray panel either. Issue #80 tracks this limit.
     /// </summary>
     [Fact]
     public void TwoSurfacesOfOneSideInOneCellShareTheLightAtTheirMeanPlace()

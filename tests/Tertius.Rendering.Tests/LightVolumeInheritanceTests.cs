@@ -201,7 +201,7 @@ public sealed class LightVolumeInheritanceTests
         // The bound was 0.05 of the open tint until #73. Main then gave 0.018, but only because the white sheet shared
         // the strips' lighting group and darkened their light: a black sheet, which joined no group, let 0.090 through.
         // With one estimate per cell face, both sheets let 0.11 through (Mac): the partial occlusion of the coarse cells
-        // around the sheet's edges and along the tilted directions.
+        // around the sheet's edges and along the tilted directions. Issue #77 tracks that leak.
         blocked.Should().BeLessThan(open * 0.15f, "the coarse grid keeps the fine surfaces' area for occlusion");
     }
 
