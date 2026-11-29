@@ -18,7 +18,8 @@ public sealed class ScriptCommandCaptureTests : IDisposable
     /// atmosphere, still takes its timestamps. The renderer adds every pass when it is made, and its disposal at the end of
     /// the run empties the graph, so a test reads the passes when the run makes the renderer.
     /// </summary>
-    private static string[] FramePasses(VulkanRenderer renderer) => [.. renderer.Graph.Passes.Select(pass => pass.Name)];
+    private static string[] FramePasses(VulkanRenderer renderer) =>
+        [.. renderer.Graph.Passes.Select(pass => pass.Name)];
 
     private readonly string folder = NewFolder();
     private readonly StringWriter output = new();
