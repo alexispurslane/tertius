@@ -298,7 +298,7 @@ public sealed class VolumeSurfaceReadTests
     // The cards whose receiver lies on their normal or behind their plane. The card tilted 60° would lie at x −6.9 cells
     // there, at the edge of the finest grid, and its normal receiver measures 0.53 to 0.61 under every rule.
     public static TheoryData<float, string> CellsAndTilts() =>
-        new(from cell in new[] { 0.25f, 0.5f, 1f } from tilt in new[] { "30 degrees", "lamp" } select (cell, tilt));
+        [with(from cell in new[] { 0.25f, 0.5f, 1f } from tilt in new[] { "30 degrees", "lamp" } select (cell, tilt))];
 
     // The card whose normal is `normal`, placed so that the line from its center to the receiver's center makes `angle`
     // degrees with that normal, on the side of the camera (+z), in cells. The card is the plane mesh's square turned
@@ -306,10 +306,10 @@ public sealed class VolumeSurfaceReadTests
     private static (Vector3 Center, Quaternion Rotation) Card(Vector3 normal, float angle)
     {
         Vector3 receiver = new(0, 0, -ReceiverDepth);
-        Vector3 up = Vector3.Normalize(Vector3.UnitZ - normal.Z * normal);
+        var up = Vector3.Normalize(Vector3.UnitZ - normal.Z * normal);
         float a = angle * MathF.PI / 180;
         Vector3 away = -(MathF.Cos(a) * normal - MathF.Sin(a) * up);
-        Vector3 axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, normal));
+        var axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, normal));
         return (receiver + CardDistance * away, Quaternion.CreateFromAxisAngle(axis, MathF.Acos(normal.Y)));
     }
 
@@ -398,7 +398,12 @@ public sealed class VolumeSurfaceReadTests
     // The receiver's mean irradiance over the arithmetic's, reported.
     private static double TiltedCardRatio(float cell, string tilt, int angle)
     {
-        (double measured, double exact) = TiltedCard(cell: cell, normal: CardNormals[tilt], angle: angle, turned: false);
+        (double measured, double exact) = TiltedCard(
+            cell: cell,
+            normal: CardNormals[tilt],
+            angle: angle,
+            turned: false
+        );
         VolumeTestReport.Write(
             $"tilted card ({tilt}), receiver {angle} degrees off its normal, cell {cell}: measured / arithmetic = {measured / exact:G4} (arithmetic {exact / MathF.PI:G4} HDR)"
         );
@@ -407,21 +412,18 @@ public sealed class VolumeSurfaceReadTests
 
     [Theory]
     [MemberData(nameof(CellsAndTilts))]
-    public void ATiltedSmallEmitterLightsAReceiverOnItsNormalAsTheArithmeticSays(float cell, string tilt)
-    {
+    public void ATiltedSmallEmitterLightsAReceiverOnItsNormalAsTheArithmeticSays(float cell, string tilt) =>
         // Measured 0.945 (30°) and 1.077 to 1.097 (lamp); main before #47's sending amount: 0.800 to 0.825 and 0.993 to
         // 1.013. The aligned card's test measured +9.5% from the sweep's 32 directions, with ±15%.
         TiltedCardRatio(cell: cell, tilt: tilt, angle: 0)
             .Should()
             .BeInRange(0.80, 1.20, "a tilted plate sends its projected area along the directions near its normal");
-    }
 
     [Theory]
     [InlineData(0.25f)]
     [InlineData(0.5f)]
     [InlineData(1f)]
-    public void ACardSeenNearlyEdgeOnSendsItsProjectedAreaAlongItsGrazingDirections(float cell)
-    {
+    public void ACardSeenNearlyEdgeOnSendsItsProjectedAreaAlongItsGrazingDirections(float cell) =>
         // The card tilted 60° from −z, n = (0.866, 0, −0.5), and the receiver 78° off its normal, along (−1, 0, −3). Its
         // light arrives along (−1, ±1, −3), 79° off the card's normal, whose taps' paths cross the card's plane from
         // both sides. For (−1, 1, −3) the taps' paths p and weights are (0, 0, −1) 4/9, (−1, 0, −1) 2/9, (0, 1, −1) 2/9
@@ -433,7 +435,6 @@ public sealed class VolumeSurfaceReadTests
         TiltedCardRatio(cell: cell, tilt: "60 degrees", angle: 78)
             .Should()
             .BeInRange(0.85, 1.20, "a tilted plate sends its projected area along its grazing directions too");
-    }
 
     [Theory]
     [MemberData(nameof(CellsAndTilts))]
@@ -443,7 +444,9 @@ public sealed class VolumeSurfaceReadTests
         VolumeTestReport.Write(
             $"tilted card ({tilt}) turned away, cell {cell}: receiver behind its plane / the lit case's arithmetic = {measured / lit:G4}"
         );
-        (measured / lit).Should().BeLessThan(1e-3, "no direction with a positive projected area reaches behind the card's plane");
+        (measured / lit)
+            .Should()
+            .BeLessThan(1e-3, "no direction with a positive projected area reaches behind the card's plane");
     }
 
     [Fact]
