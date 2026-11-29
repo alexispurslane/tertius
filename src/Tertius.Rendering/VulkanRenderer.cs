@@ -100,6 +100,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
     // The screen tracer's images and its reflection history, under ScreenTrace, or null.
     private readonly ScreenTraceImages? screenTrace;
     private readonly CompositePass compositePass;
+
+    /// <summary>The contact occlusion pass under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>, else null.</summary>
+    private ContactOcclusionPass? contactOcclusion;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -1123,6 +1126,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
         ScatterImages?.Resize(targets);
         keyFillImages?.Resize(targets);
+        // Before the composite, whose light set binds the open share.
+        contactOcclusion?.Resize(targets, surfaceHistory);
         compositePass.Resize(targets);
         upscalePass?.Resize();
     }
@@ -1245,6 +1250,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// waits for the device to be idle and submits its own copy.
     /// </summary>
     internal float[] ReadHdr() => ReadLevel(image: targets.Hdr, layer: 0, mip: 0).Values;
+
+    /// <summary>
+    /// The open share of the last frame, (share, history length) per pixel, row by row from the top, or null without
+    /// contact occlusion (<see cref="ContactOcclusionPass.OpenShare"/>). A test hook: it waits for the device to be idle
+    /// and submits its own copy.
+    /// </summary>
+    internal float[]? ReadOpenShare() =>
+        contactOcclusion is { } pass ? ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values : null;
 
     /// <summary>
     /// The emission and demodulated direct-light images after the last frame, RGBA per pixel from the top.
@@ -1727,6 +1740,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         {
             Format.R16Sfloat => (1, StoredChannel.Half),
             Format.R16G16B16A16Sfloat => (4, StoredChannel.Half),
+            Format.R16G16Sfloat => (2, StoredChannel.Half),
             Format.R32Sfloat => (1, StoredChannel.Float),
             Format.R32G32Sfloat => (2, StoredChannel.Float),
             Format.R32G32B32A32Sfloat => (4, StoredChannel.Float),
@@ -2204,6 +2218,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 options.ScreenTrace is ScreenTrace
                 && Environment.GetEnvironmentVariable("TERTIUS_REFLECTION_SHARING") == "1",
             LightVolumeOn = options.LightVolume,
+            ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
         };
 
     /// <summary>
@@ -2393,13 +2408,15 @@ public sealed unsafe class VulkanRenderer : IRenderer
         LightVolumePass? lightVolume = CreateLightVolumePass(shaders);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace, lightVolume);
+        contactOcclusion = AddContactOcclusionPass(shaders, options);
         // After the tracer, whose light-change mask FSR reads.
         UpscalePass? upscale = AddUpscalePass(shaders, options.FramesInFlight, trace);
         CompositePass composite = AddPassesAfterGeometry(
             shaders: shaders,
             options: options,
             tracer: trace,
-            volume: lightVolume
+            volume: lightVolume,
+            contact: contactOcclusion
         );
         AddScatterPasses(shaders);
         Own(Graph);
@@ -2509,6 +2526,27 @@ public sealed unsafe class VulkanRenderer : IRenderer
             );
     }
 
+    /// <summary>
+    /// The contact occlusion pass under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>, in the
+    /// depth pyramid's stage after the pyramid, whose finest level it reads. Null otherwise: without the screen tracer there
+    /// is no depth pyramid, and the open share is 1. The graph owns the pass.
+    /// </summary>
+    private ContactOcclusionPass? AddContactOcclusionPass(ShaderLibrary shaders, RendererOptions options)
+    {
+        if (options.ScreenTrace is not ScreenTrace || !options.ContactOcclusion)
+            return null;
+        var pass = new ContactOcclusionPass(
+            device: device,
+            allocator: Allocator,
+            shaders: shaders,
+            layouts: layouts,
+            targets: targets,
+            surfaces: surfaceHistory
+        );
+        Graph.Add(FrameGraph.Stage.DepthPyramid, pass);
+        return pass;
+    }
+
     /// <summary>The bloom levels that <paramref name="bloom"/> builds: 0 for <see cref="NoBloom"/>.</summary>
     private static int GlowLevelsOf(BloomSetting bloom) =>
         bloom switch
@@ -2520,7 +2558,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// <summary>
     /// Adds the direct pass and the composite, which writes the diffuse image too under <see cref="SeparableSubsurface"/>.
     /// </summary>
-    private CompositePass AddLightingPasses(ShaderLibrary shaders, ScreenTraceImages? tracer, LightVolumePass? volume)
+    private CompositePass AddLightingPasses(
+        ShaderLibrary shaders,
+        ScreenTraceImages? tracer,
+        LightVolumePass? volume,
+        ContactOcclusionPass? contact
+    )
     {
         // Before the direct pass, in its stage: it reads the tile records of this frame.
         if (keyFillImages is { } keyFill)
@@ -2553,7 +2596,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             scatter: ScatterImages is not null,
             tracer: tracer,
             volume: volume,
-            targets: targets
+            targets: targets,
+            contact: contact
         );
         Graph.Add(FrameGraph.Stage.Composite, composite);
         return composite;
@@ -2567,10 +2611,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ShaderLibrary shaders,
         RendererOptions options,
         ScreenTraceImages? tracer,
-        LightVolumePass? volume
+        LightVolumePass? volume,
+        ContactOcclusionPass? contact
     )
     {
-        CompositePass composite = AddLightingPasses(shaders, tracer, volume);
+        CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, volume: volume, contact: contact);
         Graph.Add(FrameGraph.Stage.Haze, new HazePass(device: device, shaders: shaders, layouts: layouts));
         Graph.Add(
             FrameGraph.Stage.Transparent,

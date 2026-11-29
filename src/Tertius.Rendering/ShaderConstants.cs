@@ -24,6 +24,15 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of lightVolumeOn in screen_trace.glsl.</summary>
     public const uint LightVolumeOnId = 12;
 
+    /// <summary>The constant_id of contactOcclusionOn in composite_pass.glsl.</summary>
+    public const uint ContactOcclusionOnId = 13;
+
+    /// <summary>
+    /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
+    /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
+    /// </summary>
+    public bool ContactOcclusionOn { get; init; }
+
     /// <summary>
     /// True when the directional light volume is active so the screen tracer applies its environment transmission on
     /// off-screen misses and its local indirect light on hits.
@@ -130,6 +139,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ReflectionSharingPrototypeId, VkBool(values.ReflectionSharingPrototype)),
             (TileCornerMeansId, VkBool(values.TileCornerMeans)),
             (LightVolumeOnId, VkBool(values.LightVolumeOn)),
+            (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -161,7 +171,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 12;
+    public const int Count = 13;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

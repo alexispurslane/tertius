@@ -24,6 +24,7 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.ScreenTraceOnId] = False,
             [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.5f)),
             [ShaderConstants.ReflectionSharingPrototypeId] = False,
+            [ShaderConstants.ContactOcclusionOnId] = False,
         },
         ["screen_trace_block_rays.comp"] = new()
         {

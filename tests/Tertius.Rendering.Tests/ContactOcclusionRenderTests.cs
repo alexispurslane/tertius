@@ -154,20 +154,9 @@ public sealed class ContactOcclusionRenderTests
     /// <summary>The floor point 5 cm in front of the box's front face, on the box's center line.</summary>
     private static readonly Vector3 FootPoint = new(0, FloorTop, -BoxFront + 0.05f);
 
-    // Main has no open share, so the box's foot keeps all of its light. The cases are skipped until the prototype of #70.
-    private const string NoOpenShare =
-        "#70: main has no open share, so the floor at the box's foot keeps all of its diffuse indirect light. Measured on "
-        + "main at cfb6320d2: ";
-
     [Theory]
-    [InlineData(
-        SceneLight.Ambient,
-        Skip = NoOpenShare + "0.09005 with and without the switch under the ambient light."
-    )]
-    [InlineData(
-        SceneLight.VolumeEmitter,
-        Skip = NoOpenShare + "1.785 with and without the switch under the volume's light."
-    )]
+    [InlineData(SceneLight.Ambient)]
+    [InlineData(SceneLight.VolumeEmitter)]
     public void AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(SceneLight light)
     {
         ContactMaterials materials = new(Floor: White, Box: White);
