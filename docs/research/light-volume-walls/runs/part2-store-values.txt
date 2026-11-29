@@ -1,0 +1,83 @@
+red slab shared / alone, read at x 0.05 m: 0.9642
+red slab shared / alone, read at x 0.125 m: 0.9593
+red slab shared / alone, read at x 0.2 m: 0.987
+flat glowing wall: largest share of its own glow taken back 0.000319
+reflector across the fine grid's face / outside, read at x 0.05 m: 0.966
+reflector across the fine grid's face / outside, read at x 0.125 m: 0.9689
+reflector across the fine grid's face / outside, read at x 0.2 m: 0.9372
+cell face of a surface on a thin floor at 0.7 of its cell, cell 1: share 0
+cell face of a surface on a thin floor at 0.7 of its cell, cell 0.5: share 0
+cell face of a surface on a thin floor at 0.3 of its cell, cell 0.5: share 0
+cell face of a surface on a thin floor at 0.7 of its cell, cell 0.25: share 0
+cell face of a surface on a thin floor at 0.3 of its cell, cell 0.25: share 0
+cell face of a surface on a thin floor at 0.3 of its cell, cell 1: share 0
+wash along a slanted wall, cell 0.25: measured / arithmetic = 0.776
+wash along a slanted wall, cell 1: measured / arithmetic = 0.7812
+wash along a slanted wall, cell 0.5: measured / arithmetic = 0.7798
+sheet that ends in open space: estimate <0, 0, 0.99990845, 0.49919128>, decided <0, 0, 1, 0.4991989>, moved 0
+closed box, walls inside cells, cell 0.25: outside / inside = 8.727E-08
+closed box, walls inside cells, cell 0.5: outside / inside = 8.727E-08
+closed box, walls inside cells, cell 1: outside / inside = 8.727E-08
+grid moved by one cell, cell 0.5: ratios 0.9834 0.9829 0.9832 0.9835 0.9819 0.9827 0.9831 0.9834 0.9837 0.9822 0.9830
+grid moved by one cell, cell 1: ratios 0.9870 0.9864 0.9867 0.9871 0.9854 0.9863 0.9866 0.9870 0.9873 0.9857 0.9866
+grid moved by one cell, cell 0.25: ratios 0.9910 0.9904 0.9908 0.9911 0.9893 0.9903 0.9906 0.9910 0.9914 0.9897 0.9906
+light behind a wall's end, cell 0.5: behind / front = 0.1276
+light behind a wall's end, cell 0.25: behind / front = 0.1135
+light behind a wall's end, cell 1: behind / front = 0.1283
+pixel of a surface on a thin floor at 0.3 of its cell, cell 0.25: share 0.04576
+pixel of a surface on a thin floor at 0.3 of its cell, cell 1: share 0.04579
+pixel of a surface on a thin floor at 0.7 of its cell, cell 1: share 6.469E-06
+pixel of a surface on a thin floor at 0.7 of its cell, cell 0.25: share 6.574E-06
+pixel of a surface on a thin floor at 0.7 of its cell, cell 0.5: share 6.574E-06
+pixel of a surface on a thin floor at 0.3 of its cell, cell 0.5: share 0.04576
+closed box on a floor 0.5 cells under it, cell 1: largest 0.4971 (without the volume 0.001085), mean 0.007302 (without 5.414E-07)
+closed box on a floor 1.6 cells under it, cell 0.5: largest 0.1218 (without the volume 0.001085), mean 0.004984 (without 6.712E-07)
+closed box on a floor 0.5 cells under it, cell 0.5: largest 0.4971 (without the volume 0.001085), mean 0.008168 (without 5.414E-07)
+closed box on a floor 1.6 cells under it, cell 1: largest 0.02056 (without the volume 0.001085), mean 0.0006174 (without 6.712E-07)
+closed box on a floor 0.5 cells under it, cell 0.25: largest 0.4971 (without the volume 0.001085), mean 0.008169 (without 5.414E-07)
+closed box on a floor 1.6 cells under it, cell 0.25: largest 0.1218 (without the volume 0.001085), mean 0.004985 (without 6.712E-07)
+closed box, walls on cell borders, cell 0.5: outside / inside = 0
+closed box, walls on cell borders, cell 1: outside / inside = 0
+closed box, walls on cell borders, cell 0.25: outside / inside = 0
+mirrored emitter at 2 cells, cell 1: light 3.508 and 2.986, ratio 0.8513
+mirrored emitter at 2 cells, cell 0.25: light 3.508 and 2.986, ratio 0.8513
+mirrored emitter at 2.5 cells, cell 1: light 2.507 and 2.507, ratio 1
+mirrored emitter at 2.5 cells, cell 0.25: light 2.507 and 2.507, ratio 1
+wall across a reference point, cell 0.5: ratios 0.9890 0.9923 0.9846 0.9871 0.9787 0.9803 0.9279 0.9341 0.9398 0.9460 0.9518 0.9580 0.9638 0.9701
+wall across a reference point, cell 0.5: largest step 0.0525
+wall across a reference point, cell 1: ratios 0.9923 0.9956 0.9879 0.9903 0.9819 0.9834 0.9315 0.9378 0.9434 0.9497 0.9554 0.9617 0.9674 0.9737
+wall across a reference point, cell 1: largest step 0.0519
+wall across a reference point, cell 0.25: ratios 0.9971 1.0004 0.9926 0.9950 0.9865 0.9880 0.9369 0.9432 0.9488 0.9551 0.9608 0.9671 0.9727 0.9791
+wall across a reference point, cell 0.25: largest step 0.0511
+single-sided sheet, cell 1: behind / front = 0
+single-sided sheet, cell 0.5: behind / front = 0
+single-sided sheet, cell 0.25: behind / front = 0
+wash in a corner of two walls, cell 0.5: measured / arithmetic = 0.8784
+wash in a corner of two walls, cell 0.25: measured / arithmetic = 0.8843
+wash in a corner of two walls, cell 1: measured / arithmetic = 0.8791
+thin side band, cell 0.5, share of the lit side by x (cells): 1.125..1.250: 0.8348, 1.000..1.125: 0.6931, 0.875..1.000: 0.5277, 0.750..0.875: 0.3624, 0.625..0.750: 0.2206, 0.500..0.625: 0.0789, 0.375..0.500: 0.0000, 0.250..0.375: 0.0000, 0.125..0.250: 0.0000, 0.000..0.125: 0.0000
+thin side band, cell 1, share of the lit side by x (cells): 1.125..1.250: 0.8358, 1.000..1.125: 0.6939, 0.875..1.000: 0.5284, 0.750..0.875: 0.3628, 0.625..0.750: 0.2209, 0.500..0.625: 0.0790, 0.375..0.500: 0.0000, 0.250..0.375: 0.0000, 0.125..0.250: 0.0000, 0.000..0.125: 0.0000
+thin side band, cell 0.25, share of the lit side by x (cells): 1.125..1.250: 0.8371, 1.000..1.125: 0.6950, 0.875..1.000: 0.5292, 0.750..0.875: 0.3634, 0.625..0.750: 0.2212, 0.500..0.625: 0.0791, 0.375..0.500: 0.0000, 0.250..0.375: 0.0000, 0.125..0.250: 0.0000, 0.000..0.125: 0.0000
+wash at a wall's end, cell 0.5: measured / arithmetic = 0.9701
+wash at a wall's end, cell 0.25: measured / arithmetic = 0.8804
+wash at a wall's end, cell 1: measured / arithmetic = 0.974
+floor that ends 0.05 cell before a wall: estimate <3.8146973E-05, 0, 1, 0.75038654>, decided <0, 0, 1, 0.85000384>, moved 1
+link store, cell 0.5: 0 wrong links, 303753 plate tests of the link pass
+link store, cell 1: 0 wrong links, 200852 plate tests of the link pass
+link store, cell 0.25: 0 wrong links, 301050 plate tests of the link pass
+closed box (on borders), cell faces that read outside it, cell 0.25: largest red / inside's largest = 0 at nowhere; 0 at nowhere
+closed box (inside cells), cell faces that read outside it, cell 1: largest red / inside's largest = 0 at nowhere
+closed box (inside cells), cell faces that read outside it, cell 0.25: largest red / inside's largest = 6.378E-05 at cell (4, 9, 15) face 4 reading at <0.379, 1.379, 2.129> m; 0.0001773 at cell (3, 5, 15) face 4 reading at <-1.242, -0.242, 3.758> m
+closed box (shifted), cell faces that read outside it, cell 1: largest red / inside's largest = 0 at nowhere
+closed box (inside cells), cell faces that read outside it, cell 0.5: largest red / inside's largest = 0 at nowhere; 0 at nowhere
+closed box (on borders), cell faces that read outside it, cell 1: largest red / inside's largest = 0 at nowhere
+closed box (on borders), cell faces that read outside it, cell 0.5: largest red / inside's largest = 0 at nowhere; 0 at nowhere
+closed box (shifted), cell faces that read outside it, cell 0.5: largest red / inside's largest = 0 at nowhere; 0 at nowhere
+closed box (shifted), cell faces that read outside it, cell 0.25: largest red / inside's largest = 5.428E-05 at cell (4, 9, 14) face 4 reading at <0.379, 1.379, 1.879> m; 0.0001462 at cell (3, 5, 15) face 4 reading at <-1.242, -0.242, 3.758> m
+light under a floor at a surface 5 cells away above it, cell 0.25: share 2.087E-09
+light under a floor at a surface 5 cells away above it, cell 1: share 0
+light under a floor at a surface 5 cells away above it, cell 0.5: share 2.087E-09
+floor that ends 0.6 cell before a wall: estimate <4.5776367E-05, 0, 1, 0.25039673>, decided <0, 0, 1, 0.25040054>, moved 0
+wash along a wall, cell 0.25: measured / arithmetic = 0.9517
+wash along a wall, cell 0.5: measured / arithmetic = 0.9446
+wash along a wall, cell 1: measured / arithmetic = 0.9475

@@ -151,4 +151,27 @@ internal static class VolumeBufferReads
         uint word = words[(int)(LightVolumePass.FieldOffset / 4) + index * 4];
         return (float)BitConverter.UInt16BitsToHalf((ushort)(word >> 16));
     }
+
+    /// <summary>
+    /// The stored link (volume.glsl, packLink) from the neighbor at <paramref name="offset"/> to the cell
+    /// <paramref name="cell"/> of <paramref name="level"/>, in the buffer's <paramref name="words"/>: its pass share and the
+    /// sent shares of its sending plates, the largest first.
+    /// </summary>
+    public static (float Passing, float[] Sent) StoredLink(
+        uint[] words,
+        int level,
+        (int X, int Y, int Z) cell,
+        (int X, int Y, int Z) offset
+    )
+    {
+        int slot = (offset.X + 1) + 3 * (offset.Y + 1) + 9 * (offset.Z + 1);
+        int index = (FirstCellOf(level) + CellIndex(level: level, x: cell.X, y: cell.Y, z: cell.Z)) * 27 + slot;
+        int at = (int)(LightVolumePass.LinksOffset / 4) + 4 * index;
+        uint head = words[at];
+        int senders = (int)(head >> 16 & 3u);
+        return (
+            (head & 65535u) / 65535f,
+            [.. Enumerable.Range(1, senders).Select(i => (words[at + i] >> 17) / 32767f)]
+        );
+    }
 }

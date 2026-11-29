@@ -785,6 +785,24 @@ public sealed class VolumeWallTests
         Vector2 receiverMax,
         Func<Vector2, bool> inside,
         params (Wall Wall, Quaternion Rotation)[] walls
+    ) =>
+        Wash(
+            cell: cell,
+            receiverMin: receiverMin,
+            receiverMax: receiverMax,
+            inside: inside,
+            inspect: null,
+            walls: walls
+        );
+
+    // As Wash, and `inspect` reads the renderer after the frame.
+    private static (double Measured, double Exact) Wash(
+        float cell,
+        Vector2 receiverMin,
+        Vector2 receiverMax,
+        Func<Vector2, bool> inside,
+        Action<VulkanRenderer>? inspect,
+        (Wall Wall, Quaternion Rotation)[] walls
     )
     {
         VulkanRenderer renderer = CreateVolumeRenderer(128);
@@ -797,6 +815,7 @@ public sealed class VolumeWallTests
             foreach ((Wall wall, Quaternion rotation) in walls)
                 scene.Instances.Add(wall.Instance(kit, rotation));
             renderer.Render(scene, 1f);
+            inspect?.Invoke(renderer);
             return Irradiance(
                 hdr: renderer.ReadHdr(),
                 depth: -face,
@@ -833,13 +852,10 @@ public sealed class VolumeWallTests
         (measured / exact).Should().BeInRange(0.85, 1.15, "the wall's own cells do not stop the light that left it");
     }
 
-    [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(float cell)
+    // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
+    // (−cos 30°, sin 30°, 0).
+    private static (double Measured, double Exact) SlantedWash(float cell, Action<VulkanRenderer>? inspect = null)
     {
-        // The wall of the straight case turned by 30° about z, around its middle line: its normal is (−cos 30°, sin 30°, 0).
         float angle = MathF.PI / 6;
         Vector3 along = new(MathF.Sin(angle), MathF.Cos(angle), 0),
             normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0);
@@ -851,13 +867,49 @@ public sealed class VolumeWallTests
             Normal: normal
         );
         float Ahead(Vector2 p) => Vector3.Dot(new Vector3(p.X - middle.X, p.Y - middle.Y, 0), normal);
-        (double measured, double exact) = Wash(
+        return Wash(
             cell: cell,
             receiverMin: new(-4 * cell, -3 * cell),
             receiverMax: new(4 * cell, 3 * cell),
             inside: p => Ahead(p) is var d && d > 0.1f * cell && d < 1.1f * cell && MathF.Abs(p.Y) < 1.5f * cell,
-            (wall, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle))
+            inspect: inspect,
+            walls: [(wall, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle))]
         );
+    }
+
+    [Fact]
+    public void AStoredLinkWithMoreThanThreeSendingPlatesKeepsTheirWholeSentShare()
+    {
+        // In the slanted wash at cell 0.25 m, one link has four sending plates (the census of the replay,
+        // docs/research/light-volume-walls/tools/replay/fourth2.py): the link into cell (10, 11, 4) of the 0.25 m grid
+        // from its neighbor at (1, −1, −1). Its plates send 0.688, 0.208, 0.052 and 0.052 after the cap, a sum of 1, and
+        // no light passes it. The store keeps three plates, and they take the fourth's share in proportion, so the link
+        // still sends its whole share: only the fourth plate's color is lost.
+        (float Passing, float[] Sent) link = default;
+        uint many = 0;
+        SlantedWash(
+            cell: 0.25f,
+            inspect: renderer =>
+            {
+                uint[] words = renderer.ReadVolumeWords();
+                many = words[LightVolumePass.PlateCountsOffset / 4 + 7];
+                link = VolumeBufferReads.StoredLink(words: words, level: 0, cell: (10, 11, 4), offset: (1, -1, -1));
+            }
+        );
+
+        many.Should().Be(1, "the scene holds the one link with four sending plates");
+        link.Sent.Should().HaveCount(3, "the store keeps three sending plates");
+        link.Passing.Should().Be(0, "the four plates fill the link");
+        link.Sent.Sum().Should().BeApproximately(1, 3f / 32767, "the kept plates take the dropped plate's share");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(float cell)
+    {
+        (double measured, double exact) = SlantedWash(cell);
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured: 0.776 to 0.781 (main before #47: 0.422 to 0.427). A plate sends where the path crosses its plane over

@@ -387,8 +387,8 @@ public sealed class VolumeSurfaceReadTests
         // A flat glowing wall cannot light itself, so the right share is 0. The broad reflection weighs the lobes by the
         // square of the reflected view direction, and at the view's corners that takes in the side lobes of the cells in
         // front of the wall. Those lobes rightly hold the wall's glow, which arrives along the wall (#47 gives them L / 2,
-        // as arithmetic does), but half of each one lies behind the receiver's own surface. Measured: at most 3.05e-4 of
-        // the glow, at the top-left corner. Main before #47 gave about 5e-6, an estimate from the replay's lobes
+        // as arithmetic does), but half of each one lies behind the receiver's own surface. Measured: at most 3.19e-4 of
+        // the glow, at the top-left corner (3.05e-4 before the store gave a link's dropped plates' share to its kept ones). Main before #47 gave about 5e-6, an estimate from the replay's lobes
         // (docs/research/light-volume-walls/tools/replay/flat2.py), because its sweep left the wall's own layer of cells
         // with a quarter of that light. When #48 clips the lobes to the receiver's half, the bound becomes 0 plus rounding.
         const float glow = 1 / 16f;

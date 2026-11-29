@@ -303,6 +303,8 @@ vec3 outgoingLight(int k, uint bounceNumber)
 uint plateTests = 0u;
 
 // The most plates whose light one link carries. A link's cells hold at most 48 plates, and few of them face a path's end.
+// This is the store's limit: a link with more sending plates keeps the LinkShows largest, which take the others' share,
+// and the others' colors are lost. The 1:41 cockpit frame of the demo has 367 such links of up to 6 plates (#47).
 const int LinkShows = 3;
 
 // The pass share of a straight path from `from` to `to`, both in cell widths from the lowest corner of cell `c`, over
@@ -343,7 +345,7 @@ struct Link
     int senders;            // how many plates send light to `at`, at most LinkShows
     int bucket[LinkShows];  // those plates' buckets, by their sent share, the largest first
     float sent[LinkShows];  // each one's area share of its cell face times what its own place sees of `at`
-    int found;              // how many plates send, also those past LinkShows, whose light the link drops
+    int found;              // how many plates send, also those past LinkShows, whose colors the link drops
 };
 
 // The link from `from` to `at`, both in cell widths from the lowest corner of cell `c`, over the plates of the cells
@@ -355,7 +357,9 @@ struct Link
 //   path crosses its plane over the cell, also where the crossing lies in the next cell along the plate's axis, as for a
 //   slanted wall. A plate that another plate hides from `at`, such as an inner face of a box seen from beside the box,
 //   sends nothing there.
-// - The sent shares of one link sum to at most 1: a larger sum scales them all down to 1.
+// - The sent shares of one link sum to at most 1: a larger sum scales them all down to 1. The link keeps the LinkShows
+//   plates with the largest shares, and they take the shares of the plates past LinkShows in proportion, so the link
+//   sends the whole share that the rule gives; only the dropped plates' colors are lost (`found` counts them).
 // - The pass share is the smaller of the stopped plates' pass share and 1 minus the sum of the sent shares, so that the
 //   light that the plates send takes its share from the light that passes.
 Link linkBetween(int level, ivec3 c, vec3 from, vec3 at, ivec3 low, ivec3 high, int reader)
@@ -412,12 +416,13 @@ Link linkBetween(int level, ivec3 c, vec3 from, vec3 at, ivec3 low, ivec3 high, 
                     }
                 }
             }
-    if (sending > 1.0)
-    {
-        for (int i = 0; i < link.senders; ++i)
-            link.sent[i] /= sending;
-        sending = 1.0;
-    }
+    // The kept plates take the dropped plates' share in proportion, and the sent shares sum to at most 1.
+    float kept = 0.0;
+    for (int i = 0; i < link.senders; ++i)
+        kept += link.sent[i];
+    sending = min(1.0, sending);
+    for (int i = 0; i < link.senders; ++i)
+        link.sent[i] *= sending / kept;
     link.passing = max(0.0, min(1.0 - min(1.0, max(toward, away)), 1.0 - sending));
     return link;
 }
