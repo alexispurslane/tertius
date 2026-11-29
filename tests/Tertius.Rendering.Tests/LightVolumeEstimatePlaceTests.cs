@@ -4,46 +4,54 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// Where the directional light volume takes the lights for a surface's first bounce (issue #73): a surface's first-bounce
-/// light is the lights' light at a place on that surface, within a stated error.
+/// Where the directional light volume evaluates the lights for a surface's first bounce (issue #73): once per cell face
+/// with paint, at the area-weighted place of the face's surface along the face's axis, at the cell's center along the
+/// other two axes, a tenth of a cell off the surface. These tests pin what that one place gives a face that holds two
+/// surfaces.
 ///
-/// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. A saturated red
-/// panel and a larger gray panel 1.1 to 1.9 m ahead and below face the receiver, 0.75 m apart, in one block of 4 x 4 x 4
-/// cells of the 0.25 m grid: x 0 to 1 m, y -2 to -1 m and z -2 to -1 m. Before #73 such a block shared one estimate of
-/// the lights, taken between the two panels. A star ahead, up and to the right lights
-/// their faces toward the receiver. A thin black wall beside the red panel puts the red panel in its shadow, and leaves
-/// the gray panel and the space between the two in the light. The gray paint keeps 2% of the white light in every
-/// channel (the restraint, #42), so the receiver's red minus its green is the red panel's wash alone.
+/// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. The 0.5 m cell at
+/// x 0 to 0.5 m, y -1 to -0.5 m and z -2.5 to -2 m, just beyond the 0.25 m grid, holds two thin panels that face the
+/// receiver: a red one whose face lies at z -2.48 m, near the cell's far side, and a gray one at z -2.04 m, near its
+/// near side. A star below and ahead lights faces that look along -Z or -Y; the panels are 5 mm thick, so their faces
+/// that look down hold little area. The gray paint keeps 2% of the white light in every channel (the restraint, #42), so
+/// the receiver's red minus its green is the red panel's wash alone.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeEstimatePlaceTests
 {
-    // Toward the star: to the right (+X), a little up and ahead (-Z), so that it lights the faces that look along -Z.
-    private static readonly Vector3 TowardTheStar = Vector3.Normalize(new(1, 0.3f, -0.5f));
+    // Toward the star: steeply below and ahead, so that the light to a face crosses a plane 0.3 m lower 0.15 m further
+    // along -Z, and the light to the panels passes below the receiver.
+    private static readonly Vector3 BelowAndAhead = Vector3.Normalize(new(0, -1, -0.5f));
 
     private readonly record struct Panel(Vector3 Center, Vector3 Size, Vector4 Color);
 
-    /// <summary>The red panel: its face toward the receiver at z -1.86 m, x 0.05 to 0.35 m, y -1.95 to -1.55 m.</summary>
+    /// <summary>The red panel: its face toward the receiver at z -2.48 m, x 0.05 to 0.2 m, y -0.95 to -0.55 m.</summary>
     private static readonly Panel RedPanel = new(
-        new(0.2f, -1.75f, -1.85f),
-        new(0.3f, 0.4f, 0.02f),
+        new(0.125f, -0.75f, -2.4775f),
+        new(0.15f, 0.4f, 0.005f),
         new(x: 1, y: 0, z: 0, w: 1)
     );
 
-    /// <summary>The gray panel: its face toward the receiver at z -1.11 m, x 0.525 to 0.975 m, y -1.475 to -1.025 m.</summary>
+    /// <summary>The gray panel: its face toward the receiver at z -2.04 m, x 0.25 to 0.45 m, y -0.95 to -0.55 m.</summary>
     private static readonly Panel GrayPanel = new(
-        new(0.75f, -1.25f, -1.1f),
-        new(0.45f, 0.45f, 0.02f),
+        new(0.35f, -0.75f, -2.0375f),
+        new(0.2f, 0.4f, 0.005f),
         new(x: 1, y: 1, z: 1, w: 1)
     );
 
     /// <summary>
-    /// The black wall between the red panel and the star, at x 0.42 to 0.47 m. Black paint has no paint sums, so the
-    /// volume takes no estimate for it, and it reflects nothing.
+    /// A black plate at y -1.05 m, below the cell and off the light's path to the receiver, at x -0.1 to 0.6 m and z
+    /// -2.95 to -2.554 m. The light to a place at the cell's center height (-0.75 m) crosses the plate's height 0.15 m
+    /// further along -Z:
+    /// <list type="bullet">
+    /// <item>the red face's own place, 0.05 m off its surface at z -2.53 m, crosses at -2.68 m, 12.6 cm inside the plate;</item>
+    /// <item>the two panels' mean place, about z -2.279 m, crosses at -2.429 m, 12.5 cm beside it.</item>
+    /// </list>
+    /// Black paint has no paint sums, so the volume takes no estimate for the plate, and it reflects nothing.
     /// </summary>
-    private static readonly Panel BlackWall = new(
-        new(0.445f, -1.65f, -1.95f),
-        new(0.05f, 0.7f, 0.3f),
+    private static readonly Panel Plate = new(
+        new(0.25f, -1.05f, -2.752f),
+        new(0.7f, 0.02f, 0.396f),
         new(x: 0, y: 0, z: 0, w: 1)
     );
 
@@ -71,12 +79,12 @@ public sealed class LightVolumeEstimatePlaceTests
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            RenderSnapshot scene = Gpu.Snapshot(TowardTheStar);
+            RenderSnapshot scene = Gpu.Snapshot(BelowAndAhead);
             scene.Ambient = default;
             scene.Lights.Clear();
             scene.Lights.Add(
                 Gpu.StarLight(
-                    direction: TowardTheStar,
+                    direction: BelowAndAhead,
                     irradiance: 20,
                     angularRadius: Gpu.StarAngularRadius,
                     color: Vector3.One,
@@ -119,29 +127,29 @@ public sealed class LightVolumeEstimatePlaceTests
         }
     }
 
+    /// <summary>
+    /// A PIN of the known limit, not a wish: the right value is near 0. Alone in its cell, the shadowed red panel's face
+    /// takes its light at its own place, in the plate's shadow. With the gray panel in the same cell and on the same side,
+    /// the face's one place is the two surfaces' mean, beside the plate's shadow, so the red panel sends most of its
+    /// lit wash. A change that gives each surface its own light fails here; then this test becomes the statement that
+    /// the shadowed red panel sends no wash beside the gray panel either.
+    /// </summary>
     [Fact]
-    public void ALitGrayPanelBesideAShadowedRedPanelLendsItNoLight()
+    public void TwoSurfacesOfOneSideInOneCellShareTheLightAtTheirMeanPlace()
     {
-        // The unit: the red panel's wash with the wall gone and the red panel in the light.
         float lit = ReceiverRedWash([RedPanel, GrayPanel]);
         lit.Should().BeGreaterThan(1e-3f, "a sunlit red panel washes the receiver red");
 
-        // The shadowed red panel's wash without the gray panel holds what its shadow lets through: 0.074 of the lit
-        // wash (Mac, #73), the shadow map's leak beside the wall's edge. The gray panel may add its bounce light to
-        // the red panel, but not the star's light at the gray panel's place: before #73 the two panels shared one
-        // estimate of the lights, and the shadowed red panel sent 0.78 of its lit wash more with the gray panel there.
-        float alone = ReceiverRedWash([RedPanel, BlackWall]);
-        float beside = ReceiverRedWash([RedPanel, GrayPanel, BlackWall]);
+        float alone = ReceiverRedWash([RedPanel, Plate]);
+        float beside = ReceiverRedWash([RedPanel, GrayPanel, Plate]);
 
-        ((beside - alone) / lit)
+        (alone / lit).Should().BeLessThan(0.2f, "alone in its cell, the red panel takes the light of its own place");
+        // Measured 0.57 on the Mac (#73): less than the whole lit wash, because the mean place's light is partly in the
+        // plate's filtered shadow, but well above the red panel's own light.
+        (beside / lit)
             .Should()
-            .BeLessThan(
-                0.1f,
-                "the star does not reach the red panel, so a lit gray panel beside it adds only its bounce light (the "
-                    + "receiver's red wash in the light {0}, in the shadow {1} alone and {2} beside the gray panel)",
-                lit,
-                alone,
-                beside
-            );
+            .BeGreaterThan(0.4f, "beside the gray panel, the red panel takes the light of the two panels' mean place");
     }
+
+
 }

@@ -352,12 +352,13 @@ public sealed class LightVolumeRenderTests
     /// the strip: the camera's 2 cm step changes the wall's red by about 2e-3 of that share within a cell.
     /// </summary>
     /// <remarks>
-    /// Main fails this test: the wall's red is 8.9e-5 at x = 0.24 m and 0.0470 at x = 0.26 m, and 0.0839 in the sun.
-    /// Main evaluates the sun once for a block of 4 × 4 × 4 cells, at the mean place of the block's surfaces, and the
-    /// snap moves the block's faces along x by one cell. At x = 0.24 m the strip's block has its mean place in the
-    /// shadow; at x = 0.26 m the block holds more of the sunlit floor, and its mean place lies in the sun.
+    /// Main at c0b1d63bf failed this test: the wall's red was 8.9e-5 at x = 0.24 m and 0.0470 at x = 0.26 m, and 0.0839
+    /// in the sun. Main evaluated the sun once for a block of 4 × 4 × 4 cells, at the mean place of the block's surfaces,
+    /// and the snap moved the block's faces along x by one cell. At x = 0.24 m the strip's block had its mean place in
+    /// the shadow; at x = 0.26 m the block held more of the sunlit floor, and its mean place lay in the sun. Since #73
+    /// each cell face takes its own estimate at its surface's place.
     /// </remarks>
-    [Fact(Skip = "#67: on main the wall's red changes from 8.9e-5 to 0.0470 across the snap; the bound is 1.7e-3")]
+    [Fact]
     public void AWallBesideAShadowedRedStripGetsTheSameLightWhenTheCameraStepsAcrossASnapOfTheHalfMetreGrid()
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
@@ -379,10 +380,46 @@ public sealed class LightVolumeRenderTests
         }
     }
 
+    /// <summary>
+    /// The shadowed strip of the scene above sends the wall only bounce light, on both sides of the 0.5 m grid's snap
+    /// (#73). The roof's shadow edge lies 0.3 m beside the strip, so the sun reaches no part of it. The strip faces up and
+    /// sees no sunlit floor beside it, only the wall and the roof's underside, which get no direct sun. Gray light on
+    /// gray paint keeps 2% (the restraint, #42), so the strip in the shadow gets at most a few hundredths of the light
+    /// that it gets in the sun. The strip's wash is the wall's red with the red strip less the wall's red with a gray
+    /// strip, which leaves out the neutral light of the half-lit floor at the shadow's edge. The bound is 0.02 of the
+    /// strip's wash in the sun.
+    /// </summary>
+    /// <remarks>
+    /// Main at c0b1d63bf gave 0.001 of the sunlit red at x = 0.24 m and 0.56 at x = 0.26 m, where the strip's lighting
+    /// group had its mean place in the sun.
+    /// </remarks>
+    [Fact]
+    public void AShadowedRedStripSendsTheWallOnlyBounceLightOnEitherSideOfTheSnap()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            float Wash(bool roof, float eye) =>
+                WallRedFrom(renderer, ShadowEdgeBetweenRedAndGray(renderer, roof), new(eye, 0, 0))
+                - WallRedFrom(renderer, ShadowEdgeBetweenRedAndGray(renderer, roof, redStrip: false), new(eye, 0, 0));
+            float sunlit = Wash(roof: false, eye: 0.24f);
+            float before = Wash(roof: true, eye: 0.24f);
+            float after = Wash(roof: true, eye: 0.26f);
+
+            sunlit.Should().BeGreaterThan(0.01f, "the strip lights the wall when the sun reaches it");
+            (before / sunlit).Should().BeLessThan(0.02f, "the roof keeps the sun off the strip before the snap");
+            (after / sunlit).Should().BeLessThan(0.02f, "the roof keeps the sun off the strip after the snap");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     // The floor's top lies 1.1 m below the camera and spans z = -2.1 m to -3.9 m ahead. Gray floor lies at x = -2.3 m to
     // -1.7 m and -1.3 m to 0.3 m, the red strip between them. The roof's shadow covers x < -1 m. The sun leans toward
     // -z, so the wall's face gets no direct light.
-    private static RenderSnapshot ShadowEdgeBetweenRedAndGray(VulkanRenderer renderer, bool roof)
+    private static RenderSnapshot ShadowEdgeBetweenRedAndGray(VulkanRenderer renderer, bool roof, bool redStrip = true)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), 1));
@@ -390,7 +427,9 @@ public sealed class LightVolumeRenderTests
         RenderSnapshot scene = Gpu.Snapshot(new(0, 1, -0.2f), starIrradiance: 20);
         scene.Ambient = default;
         scene.Instances.Add(BoxPanel(box, gray, new(new(-2.0f, -1.14f, -3.0f), new(0.6f, 0.08f, 1.8f), 1)));
-        scene.Instances.Add(BoxPanel(box, red, new(new(-1.5f, -1.14f, -3.0f), new(0.4f, 0.08f, 1.8f), 2)));
+        scene.Instances.Add(
+            BoxPanel(box, redStrip ? red : gray, new(new(-1.5f, -1.14f, -3.0f), new(0.4f, 0.08f, 1.8f), 2))
+        );
         scene.Instances.Add(BoxPanel(box, gray, new(new(-0.5f, -1.14f, -3.0f), new(1.6f, 0.08f, 1.8f), 3)));
         scene.Instances.Add(BoxPanel(box, gray, new(new(-1.0f, -0.3f, -3.95f), new(2.6f, 1.6f, 0.08f), 4)));
         if (roof)
