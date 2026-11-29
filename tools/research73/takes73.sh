@@ -4,6 +4,8 @@
 #   bash takes73.sh <work> <out> <video tree> <tree>...
 # TAKES73_SCRIPTS names another folder of the four scripts (still-corridor, still-cockpit, still-deck and walk.json),
 # such as the Mac check's short copies; by default they are this folder's. TERTIUS_CONTENT_ROOT names the content.
+# TAKES73_SCENES names the still scenes (default: corridor cockpit deck; empty for the walk alone), and
+# TAKES73_WALK_STOPS the walk's exposure when the corridor's still is not taken.
 set -euo pipefail
 work=$1 out=$2 video=$3
 shift 3
@@ -24,7 +26,7 @@ from PIL import Image
 Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2], quality=92)
 " "$1" "$2"; }
 settled() { python3 -I -c "import json, sys; print(json.load(open(sys.argv[1]))[-1]['stops'])" "$1/exposure.json"; }
-for scene in corridor cockpit deck; do
+for scene in ${TAKES73_SCENES-corridor cockpit deck}; do
     script=$scripts/still-$scene.json
     mkdir -p "$work/s"
     render "${trees[0]}" "$script" "$work/s/$scene-settle"
@@ -46,7 +48,7 @@ json.dump({'tick': d['tick'], 'camera': d['camera'], 'pose': pose}, open(sys.arg
 " "$work/s/$scene-${trees[0]}/p-still.json" "$out/camera-$scene.json"
     stamp "$scene"
 done
-stops=$(grep corridor "$out/exposures.txt" | cut -d' ' -f2)
+stops=${TAKES73_WALK_STOPS:-$(grep corridor "$out/exposures.txt" | cut -d' ' -f2)}
 for tree in "${trees[0]}" "$video"; do
     render "$tree" "$scripts/walk.json" "$work/walk-$tree" --exposure "$stops"
     python3 -I "$tools/means73.py" corridor "$out/walk-means-$tree.json" "$work/walk-$tree"/cockpit-*.png

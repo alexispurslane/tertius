@@ -47,5 +47,6 @@ done
 for pid in "${pids[@]}"; do wait "$pid" || { tail -n 20 "$out"/build-*.log >&2; exit 4; }; done
 stamp built
 bash "$tools/takes73.sh" "$work" "$out" "$video" "${trees[@]}"
+# The takes read TAKES73_SCENES and TAKES73_WALK_STOPS from the job's command line.
 stamp end
 ls -la "$out"
