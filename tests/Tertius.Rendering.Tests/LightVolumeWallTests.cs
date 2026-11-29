@@ -157,6 +157,8 @@ public sealed class LightVolumeWallTests
         // a source inside the layer on the wall's far side reaches the other side in full: measured 1.000 at both cell
         // sizes and places. Main before the rule (4163e5a3b) dimmed it by a third in each wall cell: 0.512. The bound
         // pins the rule's leak; #68's repair lowers it to 1e-3.
-        (walled / open).Should().BeLessThan(1.01, "the bound pins today's leak of #68, not a right value");
+        (walled / open)
+            .Should()
+            .BeLessThan(1.01, "the bound pins today's leak of #68, not a right value");
     }
 }

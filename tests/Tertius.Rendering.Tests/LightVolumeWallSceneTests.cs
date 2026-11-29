@@ -464,7 +464,9 @@ public sealed class LightVolumeWallSceneTests
         Report($"wash along a wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Main before the rule: 0.454 to 0.458. Right: 1. The wall's own faces take no share of the light along its
         // layer, which gives back light that main's cells took from the wash.
-        (measured / exact).Should().BeInRange(0.50, 0.53, "the bound pins today's value, not a right value");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.50, 0.53, "the bound pins today's value, not a right value");
     }
 
     [Theory]
@@ -479,7 +481,12 @@ public sealed class LightVolumeWallSceneTests
         Vector3 along = new(MathF.Sin(angle), MathF.Cos(angle), 0),
             normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0);
         Vector3 middle = new(1.7f * cell, 0, -4.32f * cell);
-        var wall = new Wall(Corner: middle - 3 * cell * along, U: 6 * cell * along, V: new(0, 0, 4 * cell), Normal: normal);
+        var wall = new Wall(
+            Corner: middle - 3 * cell * along,
+            U: 6 * cell * along,
+            V: new(0, 0, 4 * cell),
+            Normal: normal
+        );
         float Ahead(Vector2 p) => Vector3.Dot(new Vector3(p.X - middle.X, p.Y - middle.Y, 0), normal);
         (double measured, double exact) = Wash(
             cell: cell,
@@ -491,7 +498,9 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Main before the rule: 0.422 to 0.427. Right: 1.
-        (measured / exact).Should().BeInRange(0.425, 0.435, "the bound pins today's value, not a right value");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.425, 0.435, "the bound pins today's value, not a right value");
     }
 
     [Theory]
@@ -521,7 +530,9 @@ public sealed class LightVolumeWallSceneTests
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Main before the rule: 0.387 to 0.390. Right: 1. In the corner's cell each wall drops the taps that cross the
         // other wall's layer, so the corner keeps less than main.
-        (measured / exact).Should().BeInRange(0.368, 0.385, "the bound pins today's value, not a right value");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.368, 0.385, "the bound pins today's value, not a right value");
     }
 
     [Theory]
@@ -541,7 +552,9 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Main before the rule: 0.483, 0.519 and 0.522 at 0.25, 0.5 and 1 m. Right: 1.
-        (measured / exact).Should().BeInRange(0.51, 0.57, "the bound pins today's value, not a right value");
+        (measured / exact)
+            .Should()
+            .BeInRange(0.51, 0.57, "the bound pins today's value, not a right value");
     }
 
     [Theory]
@@ -564,7 +577,9 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
         // Main before the rule: 0.052, 0.057 and 0.057 at 0.25, 0.5 and 1 m. Right: 0.
-        (behind / front).Should().BeInRange(0.055, 0.067, "the bound pins today's value, not a right value");
+        (behind / front)
+            .Should()
+            .BeInRange(0.055, 0.067, "the bound pins today's value, not a right value");
     }
 
     [Fact]
