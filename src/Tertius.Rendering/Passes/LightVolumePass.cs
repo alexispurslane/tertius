@@ -21,10 +21,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
-    private const uint SurfaceBytes = CellCount * 6 * 48;
+    private const uint SurfaceBytes = CellCount * 6 * 64;
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 17,950,784 (17.12 MiB). Each cell face keeps two vectors of its direct
+    /// The size of the volume's buffer in bytes: 19,297,088 (18.40 MiB). Each cell face keeps two vectors of its direct
     /// light, and each cell its surfaces and transport.
     /// </summary>
     internal const uint BufferBytes =

@@ -16,7 +16,7 @@
 const float SurfaceStandOff = 0.1;
 
 // The light of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at the surface's
-// place along the face's axis, at the cell's center along the other two axes, a stand-off along the surface's normal.
+// area-weighted place in its cell, a stand-off along the surface's normal.
 FaceLight faceLightAt(int k)
 {
     FaceLight none = FaceLight(vec4(0), vec4(0));
@@ -26,8 +26,7 @@ FaceLight faceLightAt(int k)
     int level = levelOfCell(cell);
     SurfaceBucket bucket = volume.surfaces[k];
     vec4 g = volume.grids[level];
-    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + 0.5;
-    local[side / 2] += surfacePlace(bucket) - 0.5;
+    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surfacePlace(bucket);
 
     ShadingInput s;
     s.normal = normalizedOr(vec3(bucket.areaNormal.xyz), axisNormal(side));
