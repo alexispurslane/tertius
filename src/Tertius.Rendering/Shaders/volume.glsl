@@ -103,8 +103,8 @@ vec3 restrainNeutral(vec3 radiance)
 // PROTOTYPE of #47 (the wiki page light-volume-walls): research flags in stats.w, which LightVolumePass writes.
 const uint WallsFlag = 1u;      // walls between reference points
 const uint GlowInFullFlag = 2u; // the capture does not restrain glow
-const uint CenteredReferenceFlag = 4u; // research: the reference point at the cell's center
-const uint NearReferenceFlag = 8u;     // research: the reference point at 33/64 of the cell
+const uint NoseGlowNoneFlag = 16u;  // research (#20's N0): the shuttle's nose patches send no glow
+const uint NoseGlowFrontFlag = 32u; // research (#20's N1): the nose patches send glow from their front sides only
 bool wallsOn()
 {
     return (volume.stats.w & WallsFlag) != 0u;
@@ -116,13 +116,11 @@ bool glowInFull()
 
 // The reference point of every cell, in cell widths from the cell's lowest corner: the volume's light of a cell and
 // direction is the light at this point. It lies off the center, so that a wall at a round coordinate (the middle or the
-// edge of a cell) never passes through it.
-const vec3 OffCenterReference = vec3(17.0 / 32.0);
+// edge of a cell) never passes through it, and only 1/64 cell off it, more than a plate's mean point moves by the steps
+// of its moment (1/256 cell), so that a scene and its mirror image read nearly the same points.
 vec3 cellReference()
 {
-    if ((volume.stats.w & NearReferenceFlag) != 0u)
-        return vec3(33.0 / 64.0);
-    return (volume.stats.w & CenteredReferenceFlag) != 0u ? vec3(0.5) : OffCenterReference;
+    return vec3(33.0 / 64.0);
 }
 
 // One bucket seen as a flat piece of surface.

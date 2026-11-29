@@ -78,8 +78,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         researchFlags =
             (walls ? 1u : 0u)
             | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_GLOW_IN_FULL") == "1" ? 2u : 0u)
-            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_CENTERED_REFERENCE") == "1" ? 4u : 0u)
-            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REFERENCE_33_64") == "1" ? 8u : 0u);
+            | (Environment.GetEnvironmentVariable("TERTIUS_VOLUME_NOSE_GLOW") switch
+            {
+                "N0" => 16u,
+                "N1" => 32u,
+                _ => 0u,
+            });
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,

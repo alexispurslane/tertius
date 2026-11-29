@@ -505,7 +505,7 @@ public sealed class VolumeWallTests
     [InlineData(1f, 0.7f)]
     public void TheCellFaceOfASurfaceOnAThinFloorGetsNoneOfTheLightUnderTheFloor(float cell, float floorInCell)
     {
-        // The floor's top lies below the row's reference points (17/32) at 0.3 and above them at 0.7.
+        // The floor's top lies below the row's reference points (33/64) at 0.3 and above them at 0.7.
         (_, double cellFace) = SurfaceOnAThinFloor(cell: cell, floorInCell: floorInCell);
 
         Report(
@@ -842,7 +842,7 @@ public sealed class VolumeWallTests
     public void AWallThatMovesAcrossAReferencePointStepsTheWashByAMeasuredAmount(float cell)
     {
         // A measurement for the report: the wall moves from 1.40 to 1.66 cells in steps of 0.02 cells, across the
-        // reference points of its cells at 1.53 cells (17/32), and the camera stands still.
+        // reference points of its cells at 1.52 cells (33/64), and the camera stands still.
         float[] wallX = [.. Enumerable.Range(0, 14).Select(i => 1.40f + 0.02f * i)];
         double[] ratios = WashFilm(cell: cell, cameraZ: [.. wallX.Select(_ => 0f)], wallX: wallX);
 
@@ -923,7 +923,10 @@ public sealed class VolumeWallTests
     {
         // A measurement for the report. A one-sided emitter of 4 cells at z = −sign × emitterAt cells faces a white
         // receiver whose face lies at z = sign × 4.32 cells; the camera at the origin looks at the receiver. The emitter
-        // lies on a cell border at 2.0 cells and in the middle of a cell at 2.5 cells.
+        // lies on a cell border at 2.0 cells and in the middle of a cell at 2.5 cells. On the border, the two give 0.851
+        // of each other: the capture puts a surface that lies exactly on a cell border into one of the two cells, the
+        // cell above it, so the emitter and its mirror image lie in cells on different sides of their border. That is
+        // where the 15% comes from, not the reference point's offset: 17/32 and 33/64 give the same ratio.
         double[] light = new double[2];
         for (int i = 0; i < 2; i++)
         {

@@ -33,6 +33,21 @@ cockpit)
       --headless --out "$out" --exposure 6.0043726 > "$out/render.log" 2>&1
   done
   ;;
+nose)
+  # The back sides of the nose patches (#47's Expected): switch on, glow in full, the unfixed shuttle. A: the nose as it
+  # is. B: the nose patches send their front sides only (#20's N1). C: they send nothing (#20's N0). Run with the films
+  # to take as arguments, such as "nose A B".
+  export TERTIUS_CONTENT_ROOT="$root/content"
+  shift
+  for c in "$@"; do
+    out=captures/issue47/nose/$c
+    [ -f "$out/exposure.json" ] && continue
+    mkdir -p "$out"
+    case $c in A) n=;; B) n=N1;; C) n=N0;; esac
+    env TERTIUS_LIGHT_VOLUME_WALLS=1 TERTIUS_VOLUME_GLOW_IN_FULL=1 TERTIUS_VOLUME_NOSE_GLOW=$n TERTIUS_DEBUG_VOLUME_COUNTS="$root/$out/counts.txt" \
+      "$demo" --script docs/research/light-volume-walls/tools/cockpit.json --headless --out "$out" --exposure 6.0043726 > "$out/render.log" 2>&1
+  done
+  ;;
 deck)
   out=captures/issue47/deck
   mkdir -p "$out"

@@ -14,7 +14,7 @@ public sealed class VolumeWallDiagnosis
 {
     private const int Directions = 32;
     private static readonly int[] Sides = [16, 16, 18];
-    private const float Reference = 17f / 32;
+    private const float Reference = 33f / 64;
 
     private static void Report(string line) => TestContext.Current.TestOutputHelper?.WriteLine(line);
 
