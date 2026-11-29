@@ -901,6 +901,9 @@ public sealed class VolumeWallTests
         link.Sent.Should().HaveCount(3, "the store keeps three sending plates");
         link.Passing.Should().Be(0, "the four plates fill the link");
         link.Sent.Sum().Should().BeApproximately(1, 3f / 32767, "the kept plates take the dropped plate's share");
+        // The three largest stay, the largest first: 0.688 / (0.688 + 0.208 + 0.052) = 0.726.
+        link.Sent.Should().BeInDescendingOrder("the store keeps its plates by their sent share, the largest first");
+        link.Sent[0].Should().BeApproximately(0.726f, 0.01f, "the store keeps the plates with the largest shares");
     }
 
     [Theory]
@@ -1254,6 +1257,53 @@ public sealed class VolumeWallTests
         );
         Report($"double-sided card: pass share {passing:G4}, sent {string.Join(", ", sent)}");
         passing.Should().BeApproximately(0.75f, 0.02f, "the card's two sides stop the path by its cover once");
+    }
+
+    [Fact]
+    public void AWallBehindASmallDoubleSidedCardSendsWhatTheCardLetsThrough()
+    {
+        // A wall toward +z at z 0.75 of cell (8, 8, 3), and the card of
+        // ASmallDoubleSidedCardStopsThePathThroughItsCellFaceByItsCoverOnce at z 0.25 of cell (8, 8, 4), between the wall
+        // and the reference point of (8, 8, 4). The link from (8, 8, 3) crosses the wall from behind, so the wall sends,
+        // by what its place sees of the reference point (passShare): the card's two sides stop a quarter of that view
+        // once, so the wall sends three quarters.
+        const float c = 0.25f;
+        Vector3 card = new(0.5f * c, 0.5f * c, (-4 + 0.25f) * c);
+        uint[] words = VolumeWordsOf(kit =>
+            [
+                Gpu.Instance(
+                    mesh: kit.Plane,
+                    material: kit.White,
+                    position: new(0, 0, (-5 + 0.75f) * c),
+                    scale: new(40, 1, 40),
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: FacingPlusZ,
+                    entity: 3
+                ),
+                .. new[] { (Rotation: FacingPlusZ, Entity: 4u), (Rotation: FacingMinusZ, Entity: 5u) }
+                    .Select(side =>
+                        Gpu.Instance(
+                            mesh: kit.Plane,
+                            material: kit.White,
+                            position: card,
+                            scale: new(0.5f * c, 1, 0.5f * c),
+                            chainDepth: TestChains.CamerasFrame,
+                            rotation: side.Rotation,
+                            entity: side.Entity
+                        )
+                    ),
+            ]
+        );
+
+        (float passing, float[] sent) = VolumeBufferReads.StoredLink(
+            words: words,
+            level: 0,
+            cell: (8, 8, 4),
+            offset: (0, 0, -1)
+        );
+        Report($"wall behind a double-sided card: pass share {passing:G4}, sent {string.Join(", ", sent)}");
+        passing.Should().Be(0, "the wall stops the path");
+        sent[0].Should().BeApproximately(0.75f, 0.02f, "the card's two sides take a quarter of the wall's view once");
     }
 
     [Fact]
