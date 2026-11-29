@@ -152,46 +152,33 @@ void researchFaces(int level, int side, ivec3 origin, GroupLight group)
         vec3 surface = g.xyz + (vec3(c) + vec3(place.xyz) / (1024.0 * max(float(an.w), 1.0))) * g.w;
         int base = k * ResearchVariants;
         volume.researchLight[base + 0] = group;
-        vec3 p2, n2;
-        bool two = researchBlockPlace(level, side, origin + 2 * ((c - origin) / 2), 2, p2, n2);
-        // One call of the light loop for every place, so that the compiler inlines it once: the variants 1 to 6, 10 and
-        // 11, then the fragment samples, whose area-weighted mean is variant 8.
+        // One call of the light loop for every place, so that the compiler inlines it once. Variants 1 to 4: the cell's
+        // center with the surface's place along the face's axis only (one word), at stand-offs of 0, 0.05, 0.1 and 0.2
+        // cell. Variants 5, 6, 7 and 9: the surface's full place (three words) at the same stand-offs. Then the fragment
+        // samples, whose area-weighted mean is variant 8 (the yardstick). Variants 10 and 11 are unused.
         vec4 total = vec4(0), gray = vec4(0);
         float weight = 0;
         int samples = min(place.w, ResearchSamples);
-        // The cell's center with the surface's place along the face's axis only: what one word of the capture can hold.
         vec3 axisPlace = center;
         axisPlace[side / 2] = surface[side / 2];
+        const float standOff[4] = float[4](0.0, 0.05, 0.1, 0.2);
         for (int i = 1; i < 9 + samples; ++i)
         {
             // The variant that this place fills, or -1 for a fragment sample.
-            int v = i < 7 ? i : i < 9 ? i + 3 : -1;
+            int v = i < 8 ? i : i == 8 ? 9 : -1;
             vec3 at = surface, normal = n;
             float w = 0;
-            if (v == 10)
-                at = axisPlace;
-            else if (v == 11)
-                at = axisPlace + 0.1 * g.w * n;
-            else if (v == 1)
-            {
-                at = p2;
-                normal = n2;
-            }
-            else if (v == 2)
-                at = center + 0.5 * g.w * n;
-            else if (v == 3)
-                at = center + 0.25 * g.w * n;
-            else if (v == 4)
-                at = center;
-            else if (v == 6)
-                at = surface + 0.1 * g.w * n;
-            else if (v < 0)
+            if (v >= 1 && v <= 4)
+                at = axisPlace + standOff[v - 1] * g.w * n;
+            else if (v >= 5)
+                at = surface + standOff[v == 9 ? 3 : v - 5] * g.w * n;
+            else
             {
                 vec4 fragmentSample = volume.researchSamples[k * ResearchSamples + i - 9];
                 at = fragmentSample.xyz;
                 w = fragmentSample.w;
             }
-            GroupLight light = (v == 1 && !two) ? none : researchLightAt(at, normal);
+            GroupLight light = researchLightAt(at, normal);
             if (v >= 0)
                 volume.researchLight[base + v] = light;
             else
@@ -202,14 +189,8 @@ void researchFaces(int level, int side, ivec3 origin, GroupLight group)
             }
         }
         volume.researchLight[base + 8] = weight > 0.0 ? GroupLight(total / weight, gray / weight) : none;
-        // Variant 7: the lights at the surface place with the shadows looked up at the group's place. Variant 9: the
-        // group's place without the atmosphere's sun.
-        for (int v = 7; v <= 9; v += 2)
-        {
-            bool split = v == 7;
-            volume.researchLight[base + v] = researchSplitLight(split ? surface + 0.1 * g.w * n : groupPlace,
-                split ? n : groupNormal, groupPlace, !split);
-        }
+        volume.researchLight[base + 10] = none;
+        volume.researchLight[base + 11] = none;
     }
 }
 

@@ -65,6 +65,14 @@ def main(prefix, out):
     dist = np.fromfile(f"{prefix}-distance.bin", np.float32)
     H = int(round(math.sqrt(dist.size * 9 / 16)))
     Wd = dist.size // H
+    if H * Wd != dist.size:
+        # Not 16:9: keep the volume only (the counts need no pixels).
+        np.savez_compressed(out, grids=grids, surfaces=surfaces, group=group, diffuse=diffuse, place=place, faces=faces,
+                            light=light, samples=samples, pixels=np.zeros((0, 2), np.int32),
+                            distance=np.zeros(0, np.float32), octa=np.zeros((0, 2), np.float32),
+                            size=np.array([0, 0], np.int32))
+        print(f"{out}: {len(faces)} faces with paint, no pixels (the targets are not 16:9)")
+        return
     dist = dist.reshape(H, Wd)
     nrm = np.fromfile(f"{prefix}-normals.bin", np.float32).reshape(H, Wd, 4)
     s = Wd / 1280
