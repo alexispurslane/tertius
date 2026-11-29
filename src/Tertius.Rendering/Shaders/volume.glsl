@@ -55,6 +55,30 @@ ivec3 directionStep(int d)
         v[major] = 3;
     return v * (ivec3(1) - 2 * ivec3(octant & 1, (octant >> 1) & 1, octant >> 2));
 }
+// The axis along which a sweep in direction `step` advances one cell per slice: the axis of its largest component.
+int majorAxis(ivec3 step)
+{
+    ivec3 magnitude = abs(step);
+    return magnitude.x >= max(magnitude.y, magnitude.z) ? 0 : magnitude.y >= magnitude.z ? 1 : 2;
+}
+// The sweep's stencil (volume_sweep.comp). A cell's incoming light along `step` is the sum, over the taps i = 0 to 3, of
+// the returned weight times the outgoing light of the cell at `offset` from it. Each tap lies one cell back along the
+// major axis and 0 or 1 cell back along each minor axis. The weights are bilinear in the slopes of the two minor
+// components and add up to 1, so a tap can have the weight 0.
+float sweepTap(ivec3 step, int i, out ivec3 offset)
+{
+    ivec3 magnitude = abs(step);
+    int axis = majorAxis(step);
+    int u = (axis + 1) % 3, v = (axis + 2) % 3;
+    vec2 shift = vec2(magnitude[u], magnitude[v]) / float(magnitude[axis]);
+    ivec2 corner = ivec2(i % 2, i / 2);
+    vec2 weights = mix(1.0 - shift, shift, vec2(corner));
+    offset = ivec3(0);
+    offset[axis] = -sign(step[axis]);
+    offset[u] = -corner.x * sign(step[u]);
+    offset[v] = -corner.y * sign(step[v]);
+    return weights.x * weights.y;
+}
 vec3 axisNormal(int side)
 {
     vec3 n = vec3(0);
