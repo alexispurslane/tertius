@@ -1331,6 +1331,22 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 ?? throw new InvalidOperationException("The original specular history keeps no light age.")
         );
 
+    /// <summary>
+    /// RESEARCH of #67, read only: writes every word of the volume's buffer (<c>-words.bin</c>), the buffer's offsets for
+    /// the replay (<c>-meta.txt</c>: nine zeros, then the byte offsets of the surfaces, the field, the bounce light and the
+    /// buffer's end), and the distance, normal and HDR targets. It waits for the device to be idle.
+    /// </summary>
+    public void DebugDumpVolume(string prefix)
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        uint[] words = ReadBufferWords(buffer);
+        System.IO.File.WriteAllBytes(prefix + "-words.bin", MemoryMarshal.AsBytes(words.AsSpan()).ToArray());
+        System.IO.File.WriteAllText(prefix + "-meta.txt", "0 0 0 0 0 0 0 0 0 " + LightVolumePass.DumpOffsets);
+        System.IO.File.WriteAllBytes(prefix + "-distance.bin", MemoryMarshal.AsBytes(ReadDistance().AsSpan()).ToArray());
+        System.IO.File.WriteAllBytes(prefix + "-normals.bin", MemoryMarshal.AsBytes(ReadNormals().AsSpan()).ToArray());
+        System.IO.File.WriteAllBytes(prefix + "-hdr.bin", MemoryMarshal.AsBytes(ReadHdr().AsSpan()).ToArray());
+    }
+
     internal uint ReadVolumeLightEvaluations() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,

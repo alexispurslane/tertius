@@ -7,6 +7,9 @@ const float NeutralSourceShare = 0.02;
 // adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
 // about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
 const float ReflectanceScale = 64.0;
+// RESEARCH of #73: see LightGrid.
+const int ResearchSamples = 16;
+const int ResearchVariants = 10;
 struct SurfaceBucket
 {
     ivec4 areaNormal; // xyz oriented area vector, w area
@@ -42,6 +45,13 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
     vec4 bounce[CellCount * 6];
     vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
+    // RESEARCH of #73, never for merge: per cell face, up to ResearchSamples captured fragments (xyz place relative to
+    // the camera in m, w area in 1/4096 of a cell face), the sums of area times the fragments' place in their cell
+    // (xyz, 1/1024 of a cell) with the fragment count in w, and the direct light of each place variant
+    // (volume_shade.frag, researchFaces).
+    vec4 researchSamples[CellCount * 6 * ResearchSamples];
+    ivec4 researchPlace[CellCount * 6];
+    GroupLight researchLight[CellCount * 6 * ResearchVariants];
 }
 volume;
 ivec3 directionStep(int d)

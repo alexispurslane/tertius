@@ -25,8 +25,19 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// The size of the volume's buffer in bytes: 15,324,224 (14.61 MiB). Each lighting group and side keeps two vectors
     /// of its direct light, and each cell its surfaces and transport.
     /// </summary>
-    internal const uint BufferBytes =
+    /// <summary>RESEARCH of #67: the byte offsets of the surfaces, the field, the bounce light and the buffer's end.</summary>
+    internal static string DumpOffsets =>
+        $"{HeaderBytes} {HeaderBytes + SurfaceBytes + 32 * TileCount * 6} {HeaderBytes + SurfaceBytes + 32 * TileCount * 6 + 16 * CellCount * Directions} {ResearchOffset} {ResearchOffset}";
+
+    internal const uint BufferBytes = ResearchOffset + ResearchBytes;
+
+    // RESEARCH of #73, never for merge: the research arrays after the filtered lobes (volume.glsl, LightGrid): the
+    // fragment samples, the place sums, which every frame clears, and the light of each place variant.
+    internal const uint ResearchOffset =
         HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+    private const uint ResearchSamplesBytes = CellCount * 6 * 16 * 16;
+    private const uint ResearchPlaceBytes = CellCount * 6 * 16;
+    private const uint ResearchBytes = ResearchSamplesBytes + ResearchPlaceBytes + CellCount * 6 * 10 * 32;
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
@@ -177,6 +188,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
             dstBuffer: Buffer.Handle,
             dstOffset: Levels * 16,
             size: SurfaceBytes + 16,
+            data: 0
+        );
+        context.Vk.CmdFillBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: Buffer.Handle,
+            dstOffset: ResearchOffset + ResearchSamplesBytes,
+            size: ResearchPlaceBytes,
             data: 0
         );
 

@@ -59,4 +59,11 @@ void main()
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
+    // RESEARCH of #73, never for merge: the fragment's place, for the surface place and the samples of the yardstick.
+    vec3 local = (world - g.xyz) / g.w - vec3(c);
+    for (int i = 0; i < 3; ++i)
+        atomicAdd(volume.researchPlace[k][i], int(round(area * local[i] * 1024.0)));
+    int slot = atomicAdd(volume.researchPlace[k].w, 1);
+    if (slot < ResearchSamples)
+        volume.researchSamples[k * ResearchSamples + slot] = vec4(world, area);
 }
