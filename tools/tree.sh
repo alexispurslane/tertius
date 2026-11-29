@@ -25,9 +25,13 @@ tree_root() {
 }
 
 # tree_line <root>: prints one line that names the tree: its path, its commit and whether it has changes that no commit
-# holds. It also sets tree_commit to that commit and tree_uncommitted to true or false, for a record of the run.
+# holds. It also sets tree_commit to that commit and tree_uncommitted to true or false, for a record of the run. It fails
+# with a message when the tree has no commit, because then no record can name one.
 tree_line() {
-  tree_commit=$(git -C "$1" rev-parse HEAD)
+  tree_commit=$(git -C "$1" rev-parse --verify -q HEAD) || {
+    echo "$1 has no commit. Commit the tree (git add -A, git commit) before the run." >&2
+    return 1
+  }
   tree_uncommitted=false
   [[ -z "$(git -C "$1" status --porcelain)" ]] || tree_uncommitted=true
   local changes=""

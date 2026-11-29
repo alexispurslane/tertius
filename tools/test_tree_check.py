@@ -138,9 +138,36 @@ class TreeCheck(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"Tree: {export} at commit {nested.git('rev-parse', 'HEAD')}", result.stdout)
 
+    def test_the_timing_from_a_subfolder_of_the_tree_times_the_tree(self):
+        (self.repo.root / "captures/notes").mkdir(parents=True)
+        commit = self.repo.git("rev-parse", "HEAD")
+        for folder in ["src/Tertius.Demo", "captures/notes"]:
+            with self.subTest(folder=folder):
+                result = self.repo.timing(cwd=self.repo.root / folder)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"Tree: {self.repo.root} at commit {commit}", result.stdout)
+
+    def test_the_timing_fails_in_a_tree_without_a_commit_and_runs_nothing(self):
+        export = self.repo.root / "captures/main-tree"
+        Repository.add_tree(export)
+        subprocess.run(["git", "init", "-q"], cwd=export, env=self.repo.env, check=True, capture_output=True)
+
+        result = self.repo.timing(cwd=export)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{export} has no commit", result.stderr)
+        self.assertFalse((self.repo.root / "out/gpu-timings.json").exists(), "the demo must not run")
+
     def test_the_trace_and_the_test_runner_fail_from_a_nested_export_too(self):
         export = self.repo.root / "captures/main-tree"
         Repository.add_tree(export)
+        # A Linux machine outside the dev shell, as in CI: the tree's message must come before the trace's own checks
+        # of the platform and the shell.
+        uname = self.repo.commands / "uname"
+        uname.write_text("#!/usr/bin/env bash\necho Linux\n")
+        uname.chmod(0o755)
+        self.repo.env.pop("TERTIUS_VULKAN_DIR", None)
         for tool, args in [("gpu-trace.sh", ["script.json"]), ("test-all.sh", ["-m", "Core"])]:
             with self.subTest(tool=tool):
                 result = self.repo.run(tool, *args, cwd=export)

@@ -27,7 +27,7 @@ tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$tools/tree.sh"
 root=$(tree_root) || exit 2
 cd "$root"
-tree_line "$root"
+tree_line "$root" || exit 2
 mkdir -p "$out"
 
 dotnet build src/Tertius.Demo -c Release -v quiet -nologo > "$out/build.log" 2>&1 || { tail -20 "$out/build.log" >&2; exit 1; }

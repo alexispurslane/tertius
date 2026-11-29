@@ -16,6 +16,10 @@
 # The exit code is 1 if a build failed, a test failed or a test run ended without its summary, and 0 otherwise. It is 2 for a wrong option or a module with no test project.
 # A module where no test matches the filter is not a failure. Its line says "no tests ran".
 set -euo pipefail
+# The tree is the git top level of the working directory (tools/tree.sh). The check comes first, so that a caller in a
+# copy that git does not own hears that on every machine.
+source "$(dirname "${BASH_SOURCE[0]}")/tree.sh"
+root=$(tree_root) || exit 2
 # The build copies the Jolt library and the Vulkan loader next to each output from the dev shell's variables, so
 # the tests need no DYLD_* variable. Without the dev shell, the GPU tests cannot find libvulkan.
 if [[ -z "${TERTIUS_VULKAN_DIR:-}" ]]; then
@@ -40,10 +44,7 @@ shift $((OPTIND - 1))
 passthrough=("$@")
 IFS=, read -r -a configurations <<< "$configurations"
 IFS=, read -r -a modules <<< "$modules"
-# The tree is the git top level of the working directory (tools/tree.sh).
-source "$(dirname "${BASH_SOURCE[0]}")/tree.sh"
-root=$(tree_root) || exit 2
-tree_line "$root"
+tree_line "$root" || exit 2
 for module in ${modules[@]+"${modules[@]}"}; do
   if [[ ! -d "$root/tests/Tertius.$module.Tests" ]]; then
     echo "No test project tests/Tertius.$module.Tests. $usage" >&2
