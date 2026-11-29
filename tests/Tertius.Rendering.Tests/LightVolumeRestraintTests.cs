@@ -184,6 +184,26 @@ public sealed class LightVolumeRestraintTests
     }
 
     [Fact]
+    public void AFaintlyTintedLampOnGrayPaintGivesADimWashOfItsOwnHue()
+    {
+        // The light's half of the rule. A beige star (0.7, 0.6, 0.5) has saturation 0.286 and weight 0.068, as beige
+        // paint has. On white paint its colored part (0.2, 0.1, 0) keeps that weight, (0.0136, 0.0068, 0), and its gray
+        // level 0.5 keeps 2%: 0.01 in every channel.
+        float unit = OneUnit();
+
+        Vector3 beige = ReceiverLight(panels: [Reflector(Vector4.One)], stars: [new(0.7f, 0.6f, 0.5f)]);
+
+        float gray = beige.Z;
+        gray.Should().BeApproximately(0.010f * unit, 0.0015f * unit, "the lamp's gray level keeps 2%");
+        (beige.X - gray)
+            .Should()
+            .BeApproximately(0.0136f * unit, 0.0014f * unit, "the red of the lamp's tint keeps its weight");
+        (beige.Y - gray)
+            .Should()
+            .BeApproximately(0.0068f * unit, 0.0010f * unit, "the green of the lamp's tint keeps its weight");
+    }
+
+    [Fact]
     public void ASaturatedPaintUnderAWhiteLampKeepsItsColoredWashInFullAndTwoPercentOfItsGray()
     {
         // Red (0.9, 0.1, 0.1) has saturation 0.89, so its colored part (0.8, 0, 0) keeps weight 1. Its gray level 0.1

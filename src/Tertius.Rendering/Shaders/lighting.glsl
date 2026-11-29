@@ -786,10 +786,12 @@ void shapeLight(bool fiber, bool tinted, uint shape, ShadingInput s, SurfaceLobe
         if (visibility > 0.0)
         {
             DirectTerms terms = pathLight(i, fiber, shape, s, lobes, V, p);
-            sum.diffuse += terms.diffuse * visibility;
+            vec3 diffuse = terms.diffuse * visibility;
+            sum.diffuse += diffuse;
             sum.specular += terms.specular * visibility;
 #ifdef VOLUME_JUDGES_LAMPS
-            sum.grayKept += grayPaintKeeps(terms.diffuse * visibility);
+            // The same shadowed light as the total, so the gray paint never keeps light that the shadow takes.
+            sum.grayKept += grayPaintKeeps(diffuse);
 #endif
         }
     }
