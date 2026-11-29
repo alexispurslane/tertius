@@ -9,12 +9,13 @@
 #    with run73.sh, the order of the trees reversed in every second round. Each run writes
 #    out/<tree>/run-<round>/gpu-timings.json.
 # 4. Then it times the first and the last tree <rounds> times on <dense script> (a path in the hook tree), in the same
-#    alternating order, into out/dense-<tree>/run-<round>/.
+#    alternating order, into out/dense-<tree>/run-<round>/. A <dense script> of "none" leaves this step out.
 set -euo pipefail
 work=$PWD
 out=$work/out
 mkdir -p "$out"
-code=$1 rounds=$2 dense=$work/hook/$3
+code=$1 rounds=$2 dense=$work/hook/$3 dense_rounds=$2
+[ "$3" != none ] || dense_rounds=0
 # AB73_DECK (the Mac check only): a shorter deck script than deck-timing.json.
 shift 3
 trees=("$@")
@@ -70,7 +71,7 @@ for ((round = 1; round <= rounds; round++)); do
     done
 done
 pair=("${trees[0]}" "${trees[${#trees[@]} - 1]}")
-for ((round = 1; round <= rounds; round++)); do
+for ((round = 1; round <= dense_rounds; round++)); do
     order=("${pair[@]}")
     ((round % 2 == 0)) && order=("${pair[1]}" "${pair[0]}")
     for tree in "${order[@]}"; do
