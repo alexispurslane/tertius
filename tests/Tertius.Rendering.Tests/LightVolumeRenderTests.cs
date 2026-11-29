@@ -8,23 +8,6 @@ public sealed class LightVolumeRenderTests
 {
     private readonly record struct Panel(Vector3 Position, Vector3 Scale, uint Entity);
 
-    private static VulkanRenderer CreateVolumeRenderer(bool screenTrace = false, float exposureStops = 0) =>
-        VulkanRenderer.CreateHeadless(
-            new RendererOptions
-            {
-                Width = 64,
-                Height = 64,
-                WarmUpFrames = 0,
-                Validation = true,
-                Impostors = false,
-                Upscaling = new NoUpscaling(),
-                Exposure = new FixedExposure(exposureStops),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
-                LightVolume = true,
-            }
-        );
-
     private static RenderInstance BoxPanel(MeshId box, MaterialId material, Panel panel) =>
         Gpu.Instance(
             mesh: box,
@@ -34,14 +17,6 @@ public sealed class LightVolumeRenderTests
             chainDepth: TestChains.CamerasFrame,
             entity: panel.Entity
         );
-
-    private static RenderSnapshot DarkSnapshot(Vector3 lightDirection)
-    {
-        RenderSnapshot scene = Gpu.Snapshot(lightDirection);
-        scene.Lights.Clear();
-        scene.Ambient = default;
-        return scene;
-    }
 
     private static float RenderCenterRed(VulkanRenderer renderer, RenderSnapshot scene)
     {
@@ -85,7 +60,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void AnOffscreenEmitterLightsTheReceiverAndOpaqueSheetsReduceItByProjectedArea()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -93,7 +68,7 @@ public sealed class LightVolumeRenderTests
             MaterialId red = renderer.CreateMaterial(
                 new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2), new(4, 4, 0.08f), 1)));
             scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, 1.5f), new(2, 2, 0.08f), 2)));
 
@@ -126,7 +101,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void RebasingTheSnapshotOriginAcrossACameraCutPreservesVolumeLighting()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -134,7 +109,7 @@ public sealed class LightVolumeRenderTests
             MaterialId red = renderer.CreateMaterial(
                 new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2), new(4, 4, 0.08f), 1)));
             scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, 1.5f), new(2, 2, 0.08f), 2)));
 
@@ -163,7 +138,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void ASourceOutsideTheFineGridStillLightsTheReceiverThroughTheCoarseGrid()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -171,7 +146,7 @@ public sealed class LightVolumeRenderTests
             MaterialId red = renderer.CreateMaterial(
                 new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2), new(4, 4, 0.08f), 1)));
             scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, 1.5f), new(2, 2, 0.08f), 2)));
             float near = RenderCenterRed(renderer, scene);
@@ -199,17 +174,6 @@ public sealed class LightVolumeRenderTests
     }
 
     [Fact]
-    public void ANeutralOffscreenEmitterAddsFarLessIndirectLightThanAColoredOneOfTheSamePeakRadiance()
-    {
-        float colored = MeasureOffscreenEmitterRed(emissive: new(8, 0, 0), exposureStops: 0);
-        float neutral = MeasureOffscreenEmitterRed(emissive: new(8, 8, 8), exposureStops: 0);
-
-        colored.Should().BeGreaterThan(0.01f, "a saturated red emitter keeps its full indirect contribution");
-        neutral.Should().BeGreaterThan(0.0001f, "neutral emission is restrained rather than removed");
-        neutral.Should().BeLessThan(colored * 0.1f, "low-saturation emission is restrained relative to color");
-    }
-
-    [Fact]
     public void ChangingExposureKeepsTheVolumesSceneRadianceUnchanged()
     {
         float baseReflector = MeasureOffscreenReflectorRed(baseColor: Vector4.One, exposureStops: 0);
@@ -228,13 +192,13 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void AGlossySurfaceOccludesOffscreenEnvironmentMissesBehindAnOpaqueWall()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer(screenTrace: true);
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId glossy = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 0.2f, Reflectance: 1));
             MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Ambient = new AmbientLight
             {
                 SkyColor = new(10),
@@ -262,7 +226,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void AGlossyHitSurfaceWithoutSpecularHistoryOccludesEnvironmentReflectionsOnAResetFrame()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer(screenTrace: true);
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -273,7 +237,7 @@ public sealed class LightVolumeRenderTests
                 new(BaseColor: Vector4.One, Roughness: 0.2f, Model: new StandardShading(Metallic: 1))
             );
             MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Ambient = new AmbientLight
             {
                 SkyColor = new(10),
@@ -321,7 +285,7 @@ public sealed class LightVolumeRenderTests
     [InlineData(7.3f)]
     public void AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(float distance)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             RenderSnapshot scene = WallBeforeAWideEmitter(renderer, wall: -0.5f - distance, emitter: 1.5f);
@@ -355,7 +319,7 @@ public sealed class LightVolumeRenderTests
     [InlineData(7.2f)]
     public void AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(float distance)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             var lights = new List<float>();
@@ -384,7 +348,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void TheOuterFadeEndsSevenAndAHalfCellsFromTheCameraWhereverTheGridSnaps()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             var beyond = new List<float>();
@@ -418,7 +382,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             RenderSnapshot scene = WallBeforeAWideEmitter(renderer, wall: -7.5f, emitter: 1.5f);
@@ -443,13 +407,13 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void WallsInTheOuterGridsShellCloseTheSkyFromAReceiverNearTheCamera()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Ambient = new AmbientLight
             {
                 SkyColor = new(10),
@@ -509,7 +473,7 @@ public sealed class LightVolumeRenderTests
     [InlineData(4.75f)]
     public void AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(float distance)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -517,7 +481,7 @@ public sealed class LightVolumeRenderTests
             MaterialId red = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Emissive: new(8, 0, 0))
             );
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2), new(4, 4, 0.08f), 1)));
             scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, distance), new(6, 6, 0.08f), 2)));
 
@@ -534,7 +498,7 @@ public sealed class LightVolumeRenderTests
     [Fact]
     public void OppositeFacesOfTheOuterFadeReceiveTheSameLightFromMirroredScenes()
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -545,7 +509,7 @@ public sealed class LightVolumeRenderTests
             var lights = new List<float>();
             foreach (float sign in new[] { -1f, 1f })
             {
-                RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+                RenderSnapshot scene = Gpu.DarkSnapshot();
                 scene.Camera.Rotation =
                     sign < 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
                 scene.Camera.PreviousRotation = scene.Camera.Rotation;
@@ -576,7 +540,7 @@ public sealed class LightVolumeRenderTests
         MaterialId red = renderer.CreateMaterial(
             new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
         );
-        RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+        RenderSnapshot scene = Gpu.DarkSnapshot();
         scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, wall), new(6, 6, 0.08f), 1)));
         scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, emitter), new(12, 12, 0.08f), 2)));
         return scene;
@@ -607,7 +571,7 @@ public sealed class LightVolumeRenderTests
 
     private static float MeasureWideReflectorRed(float distance)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -627,7 +591,7 @@ public sealed class LightVolumeRenderTests
 
     private static float MeasureOffscreenReflectorRed(Vector4 baseColor, float exposureStops)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer(exposureStops: exposureStops);
+        VulkanRenderer renderer = Gpu.VolumeRenderer(exposureStops: exposureStops);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -647,7 +611,7 @@ public sealed class LightVolumeRenderTests
 
     private static float MeasureOffscreenEmitterRed(Vector3 emissive, float exposureStops)
     {
-        VulkanRenderer renderer = CreateVolumeRenderer(exposureStops: exposureStops);
+        VulkanRenderer renderer = Gpu.VolumeRenderer(exposureStops: exposureStops);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -655,7 +619,7 @@ public sealed class LightVolumeRenderTests
             MaterialId source = renderer.CreateMaterial(
                 new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: emissive)
             );
-            RenderSnapshot scene = DarkSnapshot(Vector3.UnitZ);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(BoxPanel(box, receiver, new(new(0, 0, -2), new(4, 4, 0.08f), 1)));
             scene.Instances.Add(BoxPanel(box, source, new(new(0, 0, 1.5f), new(2, 2, 0.08f), 2)));
             return RenderCenterRed(renderer, scene);

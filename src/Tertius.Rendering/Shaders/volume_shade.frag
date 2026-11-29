@@ -3,14 +3,19 @@
 #include "frame.glsl"
 #include "vectors.glsl"
 #include "gbuffer_inputs.glsl"
-#include "lighting.glsl"
 #define VOLUME_ACCESS
 #include "volume.glsl"
+// directLight also returns what gray paint keeps of each lamp alone, in DirectTerms.grayKept (volume.glsl, the
+// restraint).
+#define VOLUME_JUDGES_LAMPS
+#include "lighting.glsl"
 
-vec3 whiteLightAt(int level, int side, ivec3 origin)
+// The light of the lighting group of `level` whose lowest cell is `origin`, on the side `side`.
+GroupLight groupLightAt(int level, int side, ivec3 origin)
 {
+    GroupLight none = GroupLight(vec4(0), vec4(0));
     if (frame.counts.x == 0u)
-        return vec3(0);
+        return none;
     vec3 normal = vec3(0), position = vec3(0);
     float sum = 0;
     for (int i = 0; i < 64; ++i)
@@ -20,7 +25,7 @@ vec3 whiteLightAt(int level, int side, ivec3 origin)
         if (!withinGrid(level, c))
             continue;
         int k = bucketIndex(level, c, side);
-        if (all(equal(volume.surfaces[k].color.rgb, uvec3(0))))
+        if (all(equal(volume.surfaces[k].color, uvec4(0))))
             continue;
         ivec4 an = volume.surfaces[k].areaNormal;
         float w = float(an.w);
@@ -29,7 +34,7 @@ vec3 whiteLightAt(int level, int side, ivec3 origin)
         sum += w;
     }
     if (sum <= 0.0)
-        return vec3(0);
+        return none;
 
     vec4 g = volume.grids[level];
     ShadingInput s;
@@ -44,7 +49,8 @@ vec3 whiteLightAt(int level, int side, ivec3 origin)
     s.model = ShadingStandard;
     s.position += 0.5 * g.w * s.normal;
     atomicAdd(volume.stats.x, 1u);
-    return min(directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u)).diffuse, vec3(MaxRadiance));
+    DirectTerms light = directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u));
+    return GroupLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
 }
 
 void main()
@@ -54,19 +60,6 @@ void main()
     int level = int(gl_FragCoord.y);
     if (gl_HelperInvocation || level >= Levels || tile >= tilesOf(level))
         return;
-    ivec3 origin = tileOrigin(level, tile);
-    vec3 light = whiteLightAt(level, side, origin);
-    for (int i = 0; i < 64; ++i)
-    {
-        ivec3 c = origin + ivec3(i % 4, (i / 4) % 4, i / 16);
-        if (!withinGrid(level, c))
-            continue;
-        int k = bucketIndex(level, c, side);
-        float area = float(volume.surfaces[k].areaNormal.w);
-        if (area <= 0.0)
-            continue;
-        vec3 emission = vec3(volume.surfaces[k].source.rgb) * EmissionScale;
-        vec3 diffuse = restrainNeutral(vec3(volume.surfaces[k].color.rgb) * light / area);
-        volume.surfaces[k].source.rgb = floatBitsToUint(emission + area * diffuse);
-    }
+    GroupLight light = groupLightAt(level, side, tileOrigin(level, tile));
+    volume.groupLight[groupIndex(firstTileOf(level) + tile, side)] = light;
 }

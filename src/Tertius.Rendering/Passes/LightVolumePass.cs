@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Silk.NET.Vulkan;
 
@@ -15,17 +16,23 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int Directions = 32;
     private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
     private const int OuterTilesPerAxis = 6;
+    private const int TileCount = (Levels - 1) * 64 + OuterTilesPerAxis * OuterTilesPerAxis * OuterTilesPerAxis;
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
-    /// <summary>The size of the volume's buffer in bytes: 15,258,176 (14.55 MiB).</summary>
-    internal const uint BufferBytes = HeaderBytes + SurfaceBytes + 16 * CellCount * (Directions + 6 + 12);
+    /// <summary>
+    /// The size of the volume's buffer in bytes: 15,324,224 (14.61 MiB). Each lighting group and side keeps two vectors
+    /// of its direct light, and each cell its surfaces and transport.
+    /// </summary>
+    internal const uint BufferBytes =
+        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 * 2 + CellCount * (Directions + 6 + 12));
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline geometry;
     private readonly Pipeline shading;
+    private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
     private readonly Pipeline source;
     private readonly Pipeline sweep;
@@ -69,6 +76,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
             geometry = Graphics("volume_surface", VertexInput.PositionAndTexCoord);
             shading = Graphics("volume_shade", VertexInput.None);
+            outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             source = Compute("volume_source");
             sweep = Compute("volume_sweep");
@@ -117,6 +125,33 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
+    /// <summary>
+    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the source, the sweep
+    /// of each level from the outer grid in, and the filter. Made once, so that a frame without step timings allocates
+    /// nothing.
+    /// </summary>
+    private static readonly string[][] BounceSteps =
+    [
+        .. Enumerable
+            .Range(1, 2)
+            .Select(bounce =>
+                (string[])
+                    [
+                        $"bounce {bounce} source",
+                        .. Enumerable
+                            .Range(0, Levels)
+                            .Reverse()
+                            .Select(level =>
+                                string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"bounce {bounce} sweep of the {0.25 * (1 << level)} m grid"
+                                )
+                            ),
+                        $"bounce {bounce} filter",
+                    ]
+            ),
+    ];
+
     public override void Record(FrameContext context)
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
@@ -149,8 +184,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         Rasterize(context, grids);
+        context.TimeStep("capture");
         // Before restriction, each lighting group sees only geometry captured at its own resolution.
         ShadeGroups(context);
+        context.TimeStep("shading");
+        Dispatch(context: context, pipeline: outgoing, index: 0, x: WorkGroups(CellCount), y: 6);
+        context.TimeStep("outgoing light");
         for (uint parent = 1; parent < Levels; parent++)
         {
             int side = SideOf((int)parent);
@@ -162,13 +201,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 y: 6
             );
         }
+        context.TimeStep("transfer to the coarser grids");
 
         for (uint bounce = 0; bounce <= 1; bounce++)
         {
+            string[] steps = BounceSteps[bounce];
             Dispatch(context: context, pipeline: source, index: bounce, x: WorkGroups(CellCount), y: Directions);
+            context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
+            {
                 Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
+                context.TimeStep(steps[Levels - level]);
+            }
             Dispatch(context: context, pipeline: filter, index: bounce, x: WorkGroups(CellCount), y: 6);
+            context.TimeStep(steps[^1]);
         }
     }
 
@@ -300,6 +346,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, sweep, null);
         device.Vk.DestroyPipeline(device.Device, source, null);
         device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
+        device.Vk.DestroyPipeline(device.Device, outgoing, null);
         device.Vk.DestroyPipeline(device.Device, shading, null);
         device.Vk.DestroyPipeline(device.Device, geometry, null);
         Buffer.Dispose();

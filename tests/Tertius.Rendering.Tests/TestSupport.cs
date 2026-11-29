@@ -72,7 +72,8 @@ internal static class Gpu
         bool passTimestamps = true,
         LightPairSetting lightPairs = default,
         bool outputDither = true,
-        bool lightVolume = false
+        bool lightVolume = false,
+        bool stepTimestamps = false
     ) =>
         VulkanRenderer.CreateHeadless(
             new()
@@ -95,6 +96,7 @@ internal static class Gpu
                 ScreenTrace = screenTrace,
                 WarmUpFrames = warmUpFrames,
                 PassTimestamps = passTimestamps,
+                StepTimestamps = stepTimestamps,
                 LightPairs = lightPairs,
                 OutputDither = outputDither,
                 LightVolume = lightVolume,
@@ -235,6 +237,37 @@ internal static class Gpu
 
     /// <summary>The color of the test star, which scales its power per channel.</summary>
     public static readonly Vector3 StarColor = new(1f, 0.96f, 0.9f);
+
+    /// <summary>
+    /// A 64 × 64 headless renderer for the directional light volume's tests: the volume on, no environment map, no
+    /// upscaling and no impostors, at the fixed exposure <paramref name="exposureStops"/>, with the screen tracer only
+    /// when <paramref name="screenTrace"/> asks for it.
+    /// </summary>
+    public static VulkanRenderer VolumeRenderer(bool screenTrace = false, float exposureStops = 0) =>
+        VulkanRenderer.CreateHeadless(
+            new RendererOptions
+            {
+                Width = 64,
+                Height = 64,
+                WarmUpFrames = 0,
+                Validation = true,
+                Impostors = false,
+                Upscaling = new NoUpscaling(),
+                Exposure = new FixedExposure(exposureStops),
+                EnvironmentMap = new NoEnvironmentMap(),
+                ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
+                LightVolume = true,
+            }
+        );
+
+    /// <summary>A snapshot of <see cref="Snapshot"/> with no light and no ambient light: only emission lights a pixel.</summary>
+    public static RenderSnapshot DarkSnapshot()
+    {
+        RenderSnapshot scene = Snapshot(Vector3.UnitZ);
+        scene.Lights.Clear();
+        scene.Ambient = default;
+        return scene;
+    }
 
     /// <summary>
     /// A snapshot with the camera at the origin, the test ambient light, and one light: the test star, a point light

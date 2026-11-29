@@ -1,0 +1,130 @@
+{
+ "stopped": null,
+ "rows": [
+  {
+   "id": "G01",
+   "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+   "line": 44,
+   "change": "ties go to the later axis",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 70.85735029200077,
+   "original": "magnitude.x >= max(magnitude.y, magnitude.z) ? 0 : magnitude.y >= magnitude.z ? 1 : 2",
+   "replacement": "magnitude.x > max(magnitude.y, magnitude.z) ? 0 : magnitude.y > magnitude.z ? 1 : 2",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "G02",
+   "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+   "line": 57,
+   "change": "swapped bilinear weights",
+   "result": "killed",
+   "killed_by": [
+    "LightVolumeRenderTests.AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame",
+    "LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(distance: 4.75)",
+    "LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(distance: 4.25)"
+   ],
+   "seconds": 70.63121095899987,
+   "original": "mix(1.0 - shift, shift, vec2(corner))",
+   "replacement": "mix(shift, 1.0 - shift, vec2(corner))",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "G03",
+   "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+   "line": 59,
+   "change": "downwind along the major axis",
+   "result": "killed",
+   "killed_by": [
+    "LightVolumeRenderTests.AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame",
+    "LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 7.30000019)",
+    "LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 6.69999981)"
+   ],
+   "seconds": 70.79211641599977,
+   "original": "offset[axis] = -sign(step[axis]);",
+   "replacement": "offset[axis] = sign(step[axis]);",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "G04",
+   "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+   "line": 60,
+   "change": "downwind along the first minor axis",
+   "result": "killed",
+   "killed_by": [
+    "VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays",
+    "VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace",
+    "VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceGetsOnlyAFifthOfTodaysLeak"
+   ],
+   "seconds": 72.1177979160002,
+   "original": "offset[u] = -corner.x * sign(step[u]);",
+   "replacement": "offset[u] = corner.x * sign(step[u]);",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "G05",
+   "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+   "line": 55,
+   "change": "slope 1/2 for every direction",
+   "result": "killed",
+   "killed_by": [
+    "LightVolumeRenderTests.ASourceOutsideTheFineGridStillLightsTheReceiverThroughTheCoarseGrid",
+    "LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(distance: 7.19999981)",
+    "LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(distance: 6.80000019)"
+   ],
+   "seconds": 70.98741704200074,
+   "original": "/ float(magnitude[axis])",
+   "replacement": "/ 2.0",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "S01",
+   "file": "src/Tertius.Rendering/Shaders/volume_sweep.comp",
+   "line": 50,
+   "change": "sweep reads downwind",
+   "result": "killed",
+   "killed_by": [
+    "LightVolumeRenderTests.AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame",
+    "LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 7.30000019)",
+    "LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 6.69999981)"
+   ],
+   "seconds": 69.33380941700125,
+   "original": "upstream(c + offset,",
+   "replacement": "upstream(c - offset,",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  },
+  {
+   "id": "S02",
+   "file": "src/Tertius.Rendering/Shaders/volume_sweep.comp",
+   "line": 48,
+   "change": "sweep keeps zero-weight taps",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 32.81023245799952,
+   "original": "if (fraction == 0.0)",
+   "replacement": "if (fraction < 0.0)",
+   "classes": [
+    "VolumeSurfaceReadTests",
+    "LightVolumeRenderTests"
+   ]
+  }
+ ]
+}
