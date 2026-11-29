@@ -30,7 +30,21 @@ public sealed class LightVolumeInheritanceTests
     /// both. The panels are boxes of the given sizes, opaque and fully rough. Without the star, only emission lights the
     /// scene.
     /// </summary>
-    private static float CenterRedTint(IEnumerable<Panel> panels, Vector3 camera = default, bool star = true)
+    private static float CenterRedTint(IEnumerable<Panel> panels, bool star = true) =>
+        RedTints(panels: panels, camera: default, receiverX: 0, readX: [0], star: star)[0];
+
+    /// <summary>
+    /// As <see cref="CenterRedTint"/>, with the camera at <paramref name="camera"/> and the receiver centered at x
+    /// <paramref name="receiverX"/> m: its red tint at the pixels that show the points of its front face at each x of
+    /// <paramref name="readX"/> (m), at the camera's height.
+    /// </summary>
+    private static float[] RedTints(
+        IEnumerable<Panel> panels,
+        Vector3 camera,
+        float receiverX,
+        float[] readX,
+        bool star = true
+    )
     {
         var renderer = VulkanRenderer.CreateHeadless(
             new RendererOptions
@@ -57,7 +71,7 @@ public sealed class LightVolumeInheritanceTests
             scene.Camera.Position = camera;
             scene.Camera.PreviousPosition = camera;
             uint entity = 1;
-            Panel receiver = new(new(camera.X, camera.Y, ReceiverZ), new(3, 3, 0.08f), Vector4.One);
+            Panel receiver = new(new(receiverX, camera.Y, ReceiverZ), new(3, 3, 0.08f), Vector4.One);
             foreach (Panel panel in panels.Prepend(receiver))
             {
                 MaterialId material = renderer.CreateMaterial(
@@ -80,8 +94,16 @@ public sealed class LightVolumeInheritanceTests
             scene.Time += 1.0 / 60;
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
-            int center = 4 * (32 * 64 + 32);
-            return hdr[center] - hdr[center + 1];
+            return
+            [
+                .. readX.Select(x =>
+                {
+                    Vector3 front = new(x, camera.Y, receiver.Center.Z + receiver.Size.Z / 2);
+                    Vector2 pixel = Gpu.Project(point: front - camera, width: 64, height: 64);
+                    int i = 4 * ((int)pixel.Y * 64 + (int)pixel.X);
+                    return hdr[i] - hdr[i + 1];
+                }),
+            ];
         }
         finally
         {
@@ -143,9 +165,19 @@ public sealed class LightVolumeInheritanceTests
         // 0.5 m grid the camera's x, rounded to 0.5 m, ± 4 m. Between these camera positions the 0.5 m grid stays put and
         // the 0.25 m grid's +X face moves from 2 m to 2.25 m: the reflector at x 2 to 2.5 lies outside the fine grid, then
         // across its face. Across the face, one 0.5 m cell holds inherited fine surfaces and the coarse grid's own.
+        // The receiver and its read point stay fixed in the world, and only the camera moves, to place the grids. The read
+        // of #42 moved with the camera, so the two scenes read points 0.15 m apart, across which the red changes. The test
+        // asserts at x 0.125, midway between the two cameras, and reports the ratio at both cameras' x too.
         Panel[] red = [new(new(2.25f, -1, -1.1f), new(0.48f, 0.98f, 0.02f), Red)];
-        float outside = CenterRedTint(red, camera: new(0.05f, 0, 0));
-        float across = CenterRedTint(red, camera: new(0.2f, 0, 0));
+        float[] readX = [0.05f, 0.125f, 0.2f];
+        float[] outsides = RedTints(panels: red, camera: new(0.05f, 0, 0), receiverX: 0.125f, readX: readX);
+        float[] acrosses = RedTints(panels: red, camera: new(0.2f, 0, 0), receiverX: 0.125f, readX: readX);
+        for (int i = 0; i < readX.Length; i++)
+            VolumeTestReport.Write(
+                $"reflector across the fine grid's face / outside, read at x {readX[i]} m: {acrosses[i] / outsides[i]:G4}"
+            );
+        float outside = outsides[1];
+        float across = acrosses[1];
 
         outside.Should().BeGreaterThan(1e-4f);
         across
