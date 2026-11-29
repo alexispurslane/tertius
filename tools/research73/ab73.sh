@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# RESEARCH tool code of #73, never for merge: the timing A/B of the light volume's candidates on a GPU worker, run in
+# the job's work folder. The tree `hook` is research/issue-73-dump (this tree), and the other trees are the ones to time,
+# main first.
+#   bash hook/tools/research73/ab73.sh <transfer code> <rounds> <tree>...
+# 1. It receives the cooked Blue Danube models (as job.sh does) and stops unless the shuttle is the fixed one.
+# 2. It builds every tree's Release demo, the trees side by side.
+# 3. It warms the card with one run of the first tree, then times each tree <rounds> times on the deck (deck-timing.json:
+#    demo-exit, 399 ticks, then 120 filmed frames) with run73.sh. The order of the trees reverses in every second round.
+#    Each run writes out/<tree>/run-<round>/gpu-timings.json.
+# 4. It dumps the volume on the deck with the research hook (dump73-deck.sh) and packs it with reduce.py, for the
+#    counts of estimates there.
+set -euo pipefail
+work=$PWD
+out=$work/out
+mkdir -p "$out"
+code=$1 rounds=$2
+shift 2
+trees=("$@")
+tools=$work/hook/tools/research73
+stamp() { echo "STAMP $1 $(date +%s)" | tee -a "$out/stamps.txt"; }
+stamp start
+nvidia-smi --query-gpu=name,driver_version --format=csv > "$out/hardware.txt" 2>&1 || true
+runpodctl="$(nix build --no-link --print-out-paths \
+    'github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9#runpodctl' 2> "$out/runpodctl.log")/bin/runpodctl"
+mkdir -p "$work/x"
+(cd "$work/x" && timeout 300 "$runpodctl" receive "$code") > "$out/receive.log" 2>&1 || {
+    tail -20 "$out/receive.log" >&2
+    exit 3
+}
+stamp received
+export TERTIUS_CONTENT_ROOT=$work/content
+assets=$TERTIUS_CONTENT_ROOT/tertius.demo/bin/assets
+mkdir -p "$assets"
+tar -xzf "$work/x/blue-danube.tgz" -C "$assets"
+shuttle=$(sha256sum "$assets/blue-danube/lunar-shuttle/lunarshuttle.model/model.glb" | cut -c1-64)
+echo "shuttle sha256: $shuttle" | tee "$out/shuttle.txt"
+[ "$shuttle" = 5fa69fb0be669664d2f0986700c027d176c7bde524ae643df9d3c2a7122331d5 ] || {
+    echo "the shuttle is not the fixed one" >&2
+    exit 5
+}
+pids=()
+for tree in hook "${trees[@]}"; do
+    (cd "$work/$tree" && dotnet build src/Tertius.Demo -c Release -nologo -v:q > "$out/build-$tree.log" 2>&1) &
+    pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid" || { tail -n 20 "$out"/build-*.log >&2; exit 4; }; done
+stamp built
+nvidia-smi --query-gpu=timestamp,clocks.sm,clocks.mem,temperature.gpu,power.draw --format=csv -lms 500 \
+    > "$out/clocks.csv" 2>&1 &
+clocks=$!
+trap 'kill "$clocks" 2> /dev/null || true' EXIT
+mkdir -p "$out/warm"
+bash "$tools/run73.sh" "$work/${trees[0]}" "$tools/deck-timing.json" "$out/warm/run" ||
+    { tail -20 "$out/warm/run.log" >&2; exit 6; }
+stamp warm
+for ((round = 1; round <= rounds; round++)); do
+    order=("${trees[@]}")
+    if ((round % 2 == 0)); then
+        order=()
+        for ((i = ${#trees[@]} - 1; i >= 0; i--)); do order+=("${trees[i]}"); done
+    fi
+    for tree in "${order[@]}"; do
+        mkdir -p "$out/$tree"
+        bash "$tools/run73.sh" "$work/$tree" "$tools/deck-timing.json" "$out/$tree/run-$round" ||
+            { tail -20 "$out/$tree/run-$round.log" >&2; exit 7; }
+        stamp "$tree-$round"
+    done
+done
+kill "$clocks" 2> /dev/null || true
+bash "$tools/dump73-deck.sh" "$work/hook" "$work/deck" || { tail -30 "$work/deck.log" >&2; exit 8; }
+python3 -I "$tools/reduce.py" "$work/deck/v-1" "$out/deck-0400.npz"
+cp "$work/deck/run/p00400.json" "$out/"
+python3 -I -c "
+import sys
+from PIL import Image
+Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2], quality=88)
+" "$work/deck/run/d0400.png" "$out/d0400.jpg"
+rm -rf "$out/warm"/run
+stamp end
