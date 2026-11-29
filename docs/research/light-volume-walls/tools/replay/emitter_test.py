@@ -1,5 +1,9 @@
-"""Research tool code of #63: the known answers of the tilted-emitter tests by the arithmetic of the light volume's
-source rule, so that a later rule can be checked against them.
+"""Research tool code of #63: the projected-area sum of a tilted card for receivers that are planes across the grid's
+axes. It is the arithmetic of the rule that a surface sends its area projected on each direction, before the source
+pass caps a cell at one cell face of area (source / max(1, front) in volume_source.comp) and before the card's own
+cells absorb part of each other's light (clear). It models neither, so its numbers are not main's amounts. No test uses
+it yet: the tests of VolumeSurfaceReadTests compare with quadrature over a finite read square (tilted_answers.py). It
+is kept as the reference that a later rule's per-direction amounts can be summed against.
 
 The emitter is a square card of side S cells and light 1, with unit normal n, in a dark grid. Each receiver is a large
 one-sided plane perpendicular to one axis, two cells from the card's center, facing the card:
@@ -9,8 +13,8 @@ one-sided plane perpendicular to one axis, two cells from the card's center, fac
 A receiver catches the beams of the directions d that move toward it. Its known answer is the sum over its cells of
 its face lobe:
   answer = (1 / C) sum over those d of cos(d) right(d) |d[m]| / |d[r]|
-where right(d) = max(0, A . step / max|step|) for the card's area vector A (cell units), the amount that the source pass
-(volume_source.comp) sends along d, cos(d) = the cosine between -d and the receiver's normal, C = the sum of cos(d) over
+where right(d) = max(0, A . step / max|step|) for the card's area vector A (cell units), the card's projected area
+along d, cos(d) = the cosine between -d and the receiver's normal, C = the sum of cos(d) over
 the face's hemisphere (the lobe's own normalization), m = d's major axis and r = the receiver's axis: a beam along d
 crosses |d[m]| / |d[r]| cells of one layer across r. The behind receiver is an infinite plane, and part of it lies in
 front of a tilted card's plane, so its answer is not 0: the directions that leave the card's front and move across its

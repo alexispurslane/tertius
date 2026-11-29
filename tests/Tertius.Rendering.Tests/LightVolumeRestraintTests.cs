@@ -275,19 +275,20 @@ public sealed class LightVolumeRestraintTests
     }
 
     [Fact(
-        Skip = "#56: the capture gives the red slab's thin side faces 1/8 of a 0.5 m cell face instead of their real 1/25, "
-            + "so the red slab loses light when it shares the 0.5 m grid's cells. Measured on main at 4163e5a3b with the "
-            + "fixed read: shared / alone 0.863 at x 0.125 m. The repair of #56 turns this test on at its bound of ±5%."
+        Skip = "#56: when the 0.25 m grid holds the red slab alone, its capture counts the slab's sunlit 2 cm top face 3.4 "
+            + "times too large, and the 0.5 m grid inherits it. When the slab shares the 0.5 m grid's cells, that grid's own "
+            + "capture misses the face. So the slab alone reads too much red. Measured on main at 4163e5a3b with the fixed "
+            + "read: shared / alone 0.863 at x 0.125 m. The repair of #56 turns this test on at its bound of ±5%."
     )]
     public void AColoredSurfaceKeepsItsWashWhenItsCellMergesIntoACoarseCellWithAGraySurface()
     {
         // A red and a white slab share one 0.5 m column, x 2 to 2.5. With the camera at x 0.05 m, the 0.25 m grid ends at
         // x 2, so both slabs lie in the 0.5 m grid and share its cell faces. With the camera at x 0.2 m, the 0.25 m grid
         // reaches x 2.25 and holds the red slab alone. The red slab's wash must not depend on which grid holds it.
-        // The receiver and its read point stay fixed in the world, and only the camera moves, to place the grids. The red
-        // that the receiver reads falls by about 5% over 0.15 m across it. The read of #42 moved with the camera, so the
-        // two scenes read points 0.15 m apart, and that hid a loss of 14% on main (0.863 at the fixed read, #56). The test
-        // asserts at x 0.125, midway between the two cameras, and reports the ratio at both cameras' x too.
+        // The receiver and its read point stay fixed in the world, and only the camera moves, to place the grids. The read
+        // of #42 moved with the camera, so the two scenes read points 0.15 m apart, across which the red changes. On main
+        // that read passed the bound of ±5%, but the fixed read gives 0.863: the slab alone reads 16% too much red (#56).
+        // The test asserts at x 0.125, midway between the two cameras, and reports the ratio at both cameras' x too.
         Panel[] slabs =
         [
             new(new(2.12f, -1, -1.1f), new(0.23f, 0.98f, 0.02f), Red),

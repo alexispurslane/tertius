@@ -273,12 +273,16 @@ public sealed class VolumeSurfaceReadTests
     // the white receiver's face 4.32 cells ahead, facing the camera, read over ±2 cells. The emitter is a one-sided card
     // of 2 × 2 cells and radiance 8, its center 8 cells from the receiver's center, behind the camera. Its normal is
     // tilted 30° or 60° from −z, or is the starboard nose lamp's normal (0.41, 0.26, −0.87) of the shuttle (#59).
-    // docs/research/light-volume-walls/tools/replay/tilted_answers.py gives the same answers by quadrature.
+    // docs/research/light-volume-walls/tools/replay/tilted_answers.py gives the known answers of the three tests here by
+    // quadrature.
     //
-    // The source pass (volume_source.comp) sends each cell's surface along each of the 32 directions by its area
-    // projected on the direction, max(0, A · step / max|step|) for the area vector A in cell faces. These tests hold that
-    // rule to arithmetic for a tilted card, which no other test does: the work on #47 broke it for tilted surfaces, and
-    // only pictures of the shuttle's nose lamps showed it.
+    // The source pass (volume_source.comp) sums, for each cell and each of the 32 directions, the area of each bucket
+    // projected on the direction, front = Σ max(0, A · step / max|step|) for the area vector A in cell faces. It sends the
+    // buckets' light weighted by those areas and divided by max(1, front), so one cell never sends more than one cell
+    // face of area. It passes the light that enters the cell by clear = 1 − min(1, max(front, back)), so the card's own
+    // cells absorb part of the light of its cells upstream. These tests hold the result to arithmetic for a tilted card,
+    // which no other test does: the work on #47 broke it for tilted surfaces, and only pictures of the shuttle's nose
+    // lamps showed it.
 
     private const float CardSide = 2,
         CardDistance = 8,
@@ -294,7 +298,8 @@ public sealed class VolumeSurfaceReadTests
     };
 
     // The cards whose receiver lies on their normal or behind their plane. The card tilted 60° would lie at x −6.9 cells
-    // there, at the edge of the finest grid, and its normal receiver measures 0.53 to 0.61 under every rule.
+    // there, at the edge of the finest grid. Its normal receiver measured 0.53 to 0.61 in the work on #47, on the parked
+    // branch t3/light-volume-wall-sides, under main's rule and under the walls' rules. It was not measured here.
     public static TheoryData<float, string> CellsAndTilts() =>
         [with(from cell in new[] { 0.25f, 0.5f, 1f } from tilt in new[] { "30 degrees", "lamp" } select (cell, tilt))];
 
@@ -415,8 +420,10 @@ public sealed class VolumeSurfaceReadTests
         // The known answer is CardIrradiance's quadrature over the read square. Measured on main at 4163e5a3b: 0.800 to
         // 0.825 for the card tilted 30° and 0.993 to 1.013 at the lamp's tilt. The aligned card's test measures +9.5%
         // from the sweep's 32 directions, so the upper bound is 1.20 for both. The lower bound of the 30° card, 0.78,
-        // keeps the light that main loses at that tilt until a rule sends the full projected area; the lamp's, 0.90,
-        // lies 9% under its lowest measured value.
+        // lies under main's lowest measured value. Main's loss at that tilt is not measured to its cause: a cell of the
+        // card can hold about 1.15 cell faces of area, so the cap of one cell face applies along some directions, and
+        // the card's own cells absorb part of each other's light. The lamp's bound, 0.90, lies 9% under its lowest
+        // measured value.
         double lowest = tilt == "30 degrees" ? 0.78 : 0.90;
         TiltedCardRatio(cell: cell, tilt: tilt, angle: 0)
             .Should()
