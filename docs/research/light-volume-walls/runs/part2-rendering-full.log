@@ -1,0 +1,93 @@
+uptime-start:  00:32:55  up 11:53,  2 users,  load average: 8.83, 7.71, 7.44
+waited: 0s
+Running tests from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+roughness=0.045: finest area radiance=626.3260669158196, evaluations=159290, converged=True
+roughness=0.20000000298023224: finest area radiance=519.6646780823439, evaluations=37842, converged=True
+skipped Tertius.Rendering.Tests.StoreRoundingTests.EachStorePathIntoAHalfFloatReportsItsRounding
+  Set TERTIUS_STORE_ROUNDING_REPORT to a file to measure the store paths.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.GpuCalibrationTests.TheFmaProbeReportsEachDispatchFromTheFirstAfterIdle
+  Set TERTIUS_GPU_CALIBRATION=1 to measure the probes.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.GpuCalibrationTests.EachProbeReportsItsGpuTimeAndItsShareOfThePeak
+  Set TERTIUS_GPU_CALIBRATION=1 to measure the probes.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.GpuCalibrationTests.TheFmaProbeReportsItsTimeAfterSecondsOfFullLoad
+  Set TERTIUS_GPU_CALIBRATION=1 to measure the probes.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.GpuTimingTests.OnADriverWhoseStampsLatchWhenTheWorkBeforeThemEndsAPassThatRecordsNothingReportsNearlyNoTimeOfItsOwn
+  Apple M1 Max's stamps latch late, so a pass's own time can hold the next pass's work, and only the sum of neighbouring passes holds (ARCHITECTURE.md, "GPU timings").
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.Fsr3UpscalerTests.TheMaximumWindowAllocationReportsItsGpuTimeAtEachActiveSize(activeWidth: 1280, activeHeight: 720)
+  Set TERTIUS_FSR_TIMING=1 to measure FSR's GPU time.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.Fsr3UpscalerTests.TheMaximumWindowAllocationReportsItsGpuTimeAtEachActiveSize(activeWidth: 960, activeHeight: 536)
+  Set TERTIUS_FSR_TIMING=1 to measure FSR's GPU time.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.Fsr3UpscalerTests.TheMaximumWindowAllocationReportsItsGpuTimeAtEachActiveSize(activeWidth: 1920, activeHeight: 1080)
+  Set TERTIUS_FSR_TIMING=1 to measure FSR's GPU time.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.Fsr3UpscalerTests.AnUpscaleFrom1280x720To1920x1080ReportsItsGpuTime
+  Set TERTIUS_FSR_TIMING=1 to measure FSR's GPU time.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.Fsr3UpscalerTests.AnUpscaleFrom1280x720To1920x1080ReportsItsGpuTimePerFrameWhenEightFramesShareASubmission
+  Set TERTIUS_FSR_TIMING=1 to measure FSR's GPU time.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+failed Tertius.Rendering.Tests.OutputDitherTests.WithoutTheDitherAFlatValueShowsOneCodeEverywhere(target: Srgb) (883ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected image.Rgba[i] to be 0x27 because no dither moves pixel 71, but found 0x26 (difference of -1).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.Be(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.OutputDitherTests.WithoutTheDitherAFlatValueShowsOneCodeEverywhere(Target target) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/OutputDitherTests.cs:325
+    at InvokeStub_OutputDitherTests.WithoutTheDitherAFlatValueShowsOneCodeEverywhere(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+skipped Tertius.Rendering.Tests.LocalShadowRenderTests.AWallsSideFaceUnderARoofsEdgeTakesNoLightFromASpotLampsTile
+  The tiles keep the symmetric filter (t1-gout): the lit-side rule hardened every lamp's shadow. The leak that this test pins is t1-hdtm, whose fix turns it green.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+skipped Tertius.Rendering.Tests.BloomExposureIsolationTests.TheFilmsWriteTheirLastFramesAndTheirExposuresOnRequest
+  Set TERTIUS_BLOOM_ISOLATION_REPORT to a folder to write the films' report.
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+Uncapped accepted history: roughness=0.8, part=0, age=2112, radiance=1
+Uncapped accepted history: roughness=0.8, part=1, age=2112, radiance=1
+Uncapped accepted history: roughness=0.045, part=0, age=2112, radiance=1
+Uncapped accepted history: roughness=0.045, part=1, age=2112, radiance=1
+Uncapped accepted history: roughness=0.045, part=0, age=2112, radiance=1
+Uncapped accepted history: roughness=0.045, part=1, age=2112, radiance=1
+Uncapped accepted history: roughness=0.045, part=0, age=2112, radiance=1
+Uncapped accepted history: roughness=0.045, part=1, age=2112, radiance=1
+Uncapped accepted history: roughness=0.8, part=0, age=2112, radiance=1
+Uncapped accepted history: roughness=0.8, part=1, age=2112, radiance=1
+Uncapped accepted history: roughness=0.8, part=0, age=2112, radiance=1
+Uncapped accepted history: roughness=0.8, part=1, age=2112, radiance=1
+Long-history step after 10 frames: radiance=1.9436865, accepted age=62.72346
+Long-history step after 10 frames: radiance=1.9436865, accepted age=62.72346
+Small updates after long history: before=1.0000889, after=1.0005603, age=2120
+Small updates after long history: before=1.0000889, after=1.0005603, age=2120
+Small updates after long history: before=1.0000889, after=1.0005603, age=2120
+Unhandled exception. System.IO.DirectoryNotFoundException: Could not find a part of the path '/Users/alexispurslane/Development/tertius/.git/worktrees/t3-b67add1f-0dc50d255c9044c2/tertius-tested/Checked/Tertius.Rendering.Tests'.
+Directory path: '/Users/alexispurslane/Development/tertius/.git/worktrees/t3-b67add1f-0dc50d255c9044c2/tertius-tested/Checked/Tertius.Rendering.Tests'
+   at System.IO.FileSystem.DeleteFile(String fullPath)
+   at Tertius.TestRecord.TestRecorder.OnTestSessionFinishingAsync(ITestSessionContext testSessionContext) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tools/Tertius.TestRecord/TestRecorder.cs:line 94
+   at Microsoft.Testing.Platform.Hosts.CommonHost.NotifyTestSessionEndAsync(ITestSessionContext testSessionContext, BaseMessageBus baseMessageBus, ServiceProvider serviceProvider, IPlatformOpenTelemetryService otelService)
+   at Microsoft.Testing.Platform.Hosts.CommonHost.ExecuteRequestAsync(ProxyOutputDevice outputDevice, ITestSessionContext testSessionInfo, ServiceProvider serviceProvider, BaseMessageBus baseMessageBus, ITestFramework testFramework, ClientInfo client, Boolean isDiscoveryRequest)
+   at Microsoft.Testing.Platform.Hosts.CommonHost.ExecuteRequestAsync(ProxyOutputDevice outputDevice, ITestSessionContext testSessionInfo, ServiceProvider serviceProvider, BaseMessageBus baseMessageBus, ITestFramework testFramework, ClientInfo client, Boolean isDiscoveryRequest)
+   at Microsoft.Testing.Platform.Hosts.ConsoleTestHost.InternalRunAsync(CancellationToken cancellationToken, List`1 _)
+   at Microsoft.Testing.Platform.Hosts.ConsoleTestHost.InternalRunAsync(CancellationToken cancellationToken, List`1 _)
+   at Microsoft.Testing.Platform.Hosts.CommonHost.RunTestAppAsync(IPlatformOpenTelemetryService platformOTelService, CancellationToken testApplicationCancellationToken, List`1 alreadyDisposed)
+   at Microsoft.Testing.Platform.Hosts.CommonHost.RunAsync()
+   at Microsoft.Testing.Platform.Hosts.CommonHost.RunAsync()
+   at Microsoft.Testing.Platform.Hosts.CommonHost.RunAsync()
+   at Microsoft.Testing.Platform.Builder.TestApplication.RunAsync()
+   at Xunit.MicrosoftTestingPlatform.TestPlatformTestFramework.RunAsync(String[] args, Action`2 extensionRegistration) in /_/src/common/MicrosoftTestingPlatform/TestPlatformTestFramework.cs:line 396
+   at Xunit.AutoGenerated._iI7pCrdXa.XunitAutoGeneratedEntryPoint.Main(String[] args) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/obj/Checked/net11.0/XunitAutoGeneratedEntryPoint.cs:line 15
+/Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64) failed with 1 error(s) [+3918/x1/?12] (26m 42s 138ms)
+Exit code: 134
+
+Test run summary: Failed!
+  total: 3931
+  failed: 1
+  succeeded: 3918
+  skipped: 12
+  duration: 26m 42s 457ms
+Test run completed with non-success exit code: 134 (see: https://aka.ms/testingplatform/exitcodes)
+uptime-end:  00:59:40  up 12:20,  2 users,  load average: 6.74, 6.21, 6.37

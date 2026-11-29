@@ -1,8 +1,9 @@
-# Light-volume walls: the prototype of #47
+# Light-volume walls: issue #47
 
-This folder records part 1 of issue #47, "keep a wall's two sides apart in the directional light volume". The design is
-the wiki page light-volume-walls. The prototype sits behind one research switch, `TERTIUS_LIGHT_VOLUME_WALLS=1`
-(`RendererOptions.LightVolumeWalls`). The source pass computes the links. Part 2 removes the switch.
+This folder records issue #47, "keep a wall's two sides apart in the directional light volume". The design is the wiki
+page light-volume-walls. Part 1 built a prototype behind the research switch `TERTIUS_LIGHT_VOLUME_WALLS=1`, and the
+sections after "Part 2" record it. Part 2 removed the switch, so the walls are the only model, and settled the sending
+rule. ARCHITECTURE.md, section "Directional light volume", describes the result.
 
 Terms used below:
 
@@ -16,7 +17,97 @@ Terms used below:
 - **Reader**: a cell face with surface. Under the switch, it reads its incident light at its own plate's mean point,
   1/64 cell in front of the plate.
 
-## Test results
+## Part 2: the final model
+
+Part 2 merged main (#22, #42, #49 and main's shuttle) and made these changes:
+
+- The walls are always on. The reference point is 33/64 of a cell. No research flag is left.
+- The plate pass (`volume_plates.comp`) decides each plate's rectangle once per frame by rule R1b: an edge on a cell
+  border stays; an edge inside the cell moves onto the plane of another plate of the cell within one capture sample,
+  first the nearest plate that meets it by sides, else the nearest.
+- The link pass (`volume_link.comp`) builds the links once per frame and stores them. `volume_link_check.comp` checks
+  the store on demand: 0 wrong links at every cell size.
+- The sending rule is (e), below.
+- #49's `incidentAcrossFace` had no caller left. `incidentAtReader` in `volume_filter.comp` replaces it.
+
+### The sending rule
+
+A plate sends its own light along a link. Five rules were tried in the CPU replay (`tools/replay/replay.py`) and on the
+GPU:
+
+| Rule | A plate sends its light to the link's end when | Dropped because |
+|---|---|---|
+| (a) old | the path meets its rectangle, hidden by the plates nearer the end | a closed box's lit inner face showed its light outside (needed `visibleAfter`) |
+| (b) D1 | as (a), and "shown by a link" decides per plate | it did not fire: "shown" is per plate, not per direction |
+| (c) | the path crosses its plane from behind to front inside its cell, by its area share times what its place sees of the end | the slanted wash fell to 0.64 |
+| (d) footprint | by the share of a one-cell square around the crossing that its rectangle covers | it moved light half a cell sideways (strips' ratio 1.12, 462 links with more than 3 senders) |
+| (e) | as (c), but the crossing must lie inside the cell only on the plate's two other axes (its column); a link's sent shares sum to at most 1 | kept |
+
+The replay matched the GPU in every column that it could answer. It predicted the slanted wash under (e) at 0.775, and
+the GPU gave 0.776 to 0.781.
+
+### The matrix
+
+GPU values at the cell sizes 0.25 / 0.5 / 1 m (`runs/part2-matrix-c-values.txt`, `runs/part2-matrix-e-values.txt`).
+Main is the head before #47 (the "Off" column below). (a) is part 1 after the repair of `linkTo`. (c) equals (e) in
+every row but the slanted wash.
+
+| Test | Main | (a) | (c) | (e) |
+|---|---|---|---|---|
+| Wash along a wall | 0.454 to 0.458 | 0.972, 0.916 | as (e) | 0.952 / 0.945 / 0.948 |
+| Wash along a slanted wall | 0.422 to 0.427 | 0.797 to 0.802 | 0.641 to 0.648 | 0.776 / 0.780 / 0.781 |
+| Corner of two walls | 0.387 to 0.390 | 0.912 to 0.966 | as (e) | 0.884 / 0.878 / 0.879 |
+| Wall's end | 0.483 to 0.522 | 0.766, 1.021 | as (e) | 0.880 / 0.970 / 0.974 |
+| Behind a wall's end / front | 0.052 to 0.057 | 0.099 to 0.138 | as (e) | 0.114 / 0.128 / 0.128 |
+| Closed box, worst cell face read outside | 0.16 to 0.51 | 3.0e-5 | as (e) | 1.8e-4 |
+| Strips with white / alone (#42) | not recorded here | not recorded here | as (e) | 1.072 |
+| Small emitter across open air | 1.095 | 0.910 | as (e) | 1.095 |
+| Mirrored emitter, border / middle | 1.40 or 1.30 / 1.0 | 0.851 / 1.0 | as (e) | 0.851 / 1.0 |
+| Grid moved by one cell, largest change between frames | about 0.011 | about 0.0013 | as (e) | 0.0018 / 0.0016 / 0.0017 |
+| Wall across a reference point, largest step | 0.0099 | 0.030, 0.065 | as (e) | 0.051 / 0.053 / 0.052 |
+
+The slanted wall: (a) 0.797 to 0.802, (c) 0.641 to 0.648, (d) not measured on the GPU (its replay lobe was 2.75
+against (a)'s 2.862, so about 0.77), (e) 0.776 to 0.781, main 0.422 to 0.427.
+
+The wall across a reference point steps once, in the frame where the wall's plane passes the reference points of its
+cells (x 1.50 to 1.52 cells, reference at 1.516), and the links from them stop sending its light.
+
+Links with more than three sending plates: 1 in the slanted wash under (e), 0 under (c). Its four plates send 0.688,
+0.208, 0.052 and 0.052 after the cap. The store keeps the three largest, so the link loses 0.052 of its sent light.
+
+### The read of the restraint tests
+
+Two tests of #42 compared two scenes with the camera at x 0.05 and x 0.2 m, and read the screen's center pixel of a
+receiver that was centered on the camera. So the two scenes read points 0.15 m apart, and the red falls by about 5% over
+that distance. Both tests now read one world point, x 0.125, and only the camera moves. The bounds did not change.
+
+| Test, ratio | Main, old read | Main, fixed read | (e), old read | (e), fixed read |
+|---|---|---|---|---|
+| Red slab shared / alone (bound ±5%) | 0.966 (replay) | 0.867 (replay) | 1.064 (GPU) | 0.959 (GPU) |
+| Reflector across the fine grid's face / outside (bound ±25%) | 0.967 (replay) | 1.078 (replay) | 0.869 (GPU) | 0.969 (GPU) |
+
+At the fixed read, the GPU gives the red slab 0.964 / 0.959 / 0.987 at x 0.05 / 0.125 / 0.2
+(`runs/part2-fixed-reads-values.txt`). The replay gives 0.964 / 0.958 / 0.950. It agrees at x 0.05 and 0.125, but not
+at x 0.2, for a reason not found.
+
+The remaining loss under (e) and main's 13% come from the capture of the slab's thin faces, not from the walls
+(`tools/replay/cause.py`, `cause2.py`). The red slab's −z faces send the same red power in both scenes (0.7111 alone,
+0.7115 shared). In the alone scene, the 0.25 m grid catches the 2 cm thin faces, one capture sample each (0.0156 m²,
+3.4 times the top face's real area), and the 0.5 m grid inherits them. The 0.5 m grid's own capture, in the shared
+scene, misses them. The sunlit top face adds light, and the dark side faces stop some.
+
+| Alone scene in the replay | (e): shared / alone | Main: shared / alone |
+|---|---|---|
+| As captured | 0.9575 | 0.8673 |
+| Without the +y top face | 1.1103 | 1.0006 |
+| Without the ±x and −y faces | 0.8748 | 0.8673 |
+| Without every thin face | 1.0006 | 1.0006 |
+
+The strips of #42 rise for the same reason. #42's rule predicts a ratio of 1.02, and the GPU gives 1.072: a red strip's
+thin dark side face covers 1/8 of its 0.5 m cell face in the capture instead of its real 1/25, and it takes that share of
+the light that passes, in the scene of the strips alone.
+
+## Part 1: test results
 
 Each "off" value comes from the head at the start of the work (`runs/red-start-head.log`) or from a switch-off run
 (`runs/walls-0.log`). Each "on" value comes from `runs/walls-1.log`. A range covers the three cell sizes 0.25, 0.5 and
@@ -274,8 +365,9 @@ side of it. That choice does not depend on the reference point.
 - `evidence/`: the picture pairs as JPEG sheets, off on the left and on on the right. The far-novolume sheet has the
   light volume off on the left.
 - `runs/`: the logs of each GPU take.
-- `tests/Tertius.Rendering.Tests/VolumeWallDiagnosis.cs`: the CPU replay of the links (runs only with
-  `TERTIUS_WALL_DIAGNOSIS` set).
+- `tools/replay/`: the CPU replay of part 2 (`replay.py`) and its scripts, run on buffer dumps (`*-words.bin` and
+  `*-meta.txt`) in the current folder. The dumps are in `captures/issue47/dump*/` of the worktree, which git ignores.
+  Part 1's replay, `VolumeWallDiagnosis.cs`, is removed.
 - `tools/takes.sh`: the takes (tests, pictures, cockpit, deck). `tools/cockpit_regions.py`: the region means.
   `tools/cockpit.json` and `tools/deck-counts.json`: the demo scripts.
 - The full PNGs are in `captures/issue47/` of the worktree, which git ignores.

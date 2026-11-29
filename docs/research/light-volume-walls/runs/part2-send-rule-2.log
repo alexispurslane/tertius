@@ -1,0 +1,74 @@
+uptime-start:  23:10:28  up 10:30,  2 users,  load average: 7.35, 6.58, 5.93
+waited: 0s
+waiting for another Nix process to finish fetching input 'git+file:///Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2'...
+error (ignored): SQLite database '/Users/alexispurslane/.cache/nix/eval-cache-v6/d070e80785d25c88e4c648b4f5194f5e3faa82d18d2b1c2789aa6fd8f2041707.sqlite' is busy
+Running tests from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.AColoredSurfaceKeepsItsWashWhenItsCellMergesIntoACoarseCellWithAGraySurface (1s 799ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between 0.002179496F and 0.0024089166F because each surface is judged alone, before the cell face adds it to the white slab, but found 0.0024418198F.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.AColoredSurfaceKeepsItsWashWhenItsCellMergesIntoACoarseCellWithAGraySurface() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:268
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+skipped Tertius.Rendering.Tests.GpuTimingTests.OnADriverWhoseStampsLatchWhenTheWorkBeforeThemEndsAPassThatRecordsNothingReportsNearlyNoTimeOfItsOwn
+  Apple M1 Max's stamps latch late, so a pass's own time can hold the next pass's work, and only the sum of neighbouring passes holds (ARCHITECTURE.md, "GPU timings").
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+failed Tertius.Rendering.Tests.GpuTimingTests.WithStepTimestampsTheLightVolumeTimesEachStepInOrderAndTheTimingsStillAddUpToTheSpan (939ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected volume.Select(pass => pass.Pass) to be equal to {"directional light volume: capture", "directional light volume: shading", "directional light volume: outgoing light", "directional light volume: transfer to the coarser grids", "directional light volume: bounce 1 source", "directional light volume: bounce 1 sweep of the 1 m grid", "directional light volume: bounce 1 sweep of the 0.5 m grid", "directional light volume: bounce 1 sweep of the 0.25 m grid", "directional light volume: bounce 1 filter", "directional light volume: bounce 2 source", "directional light volume: bounce 2 sweep of the 1 m grid", "directional light volume: bounce 2 sweep of the 0.5 m grid", "directional light volume: bounce 2 sweep of the 0.25 m grid", "directional light volume: bounce 2 filter", "directional light volume"} because each step has its own stamp, and the pass's own timing holds what it records after its last step, but {"directional light volume: capture", "directional light volume: shading", "directional light volume: outgoing light", "directional light volume: transfer to the coarser grids", "directional light volume: plate extents", "directional light volume: links", "directional light volume: bounce 1 source", "directional light volume: bounce 1 sweep of the 1 m grid", "directional light volume: bounce 1 sweep of the 0.5 m grid", "directional light volume: bounce 1 sweep of the 0.25 m grid", "directional light volume: bounce 1 filter", "directional light volume: bounce 2 source", "directional light volume: bounce 2 sweep of the 1 m grid", "directional light volume: bounce 2 sweep of the 0.5 m grid", "directional light volume: bounce 2 sweep of the 0.25 m grid"} differs at index 4.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Execution.GivenSelector`1.FailWith(String message, Func`2[] args)
+    at AwesomeAssertions.Collections.GenericCollectionAssertions`3.<>c__DisplayClass104_0`1.<AssertSubjectEquality>b__0(AssertionChain chain)
+    at AwesomeAssertions.Execution.AssertionChain.WithExpectation(String message, Action`1 chain, Object[] args)
+    at AwesomeAssertions.Collections.GenericCollectionAssertions`3.AssertSubjectEquality[TExpectation](IEnumerable`1 expectation, Func`3 equalityComparison, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.GpuTimingTests.WithStepTimestampsTheLightVolumeTimesEachStepInOrderAndTheTimingsStillAddUpToTheSpan() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/GpuTimingTests.cs:218
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.25) (904ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.75 and 1.2 because the bound is the measured one, but found 0.6408512254141092.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallTests.cs:793
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    wash along a slanted wall, cell 0.25: measured / arithmetic = 0.6409
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 1) (939ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.75 and 1.2 because the bound is the measured one, but found 0.6476938924588027.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallTests.cs:793
+    at InvokeStub_VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash along a slanted wall, cell 1: measured / arithmetic = 0.6477
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.5) (931ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.75 and 1.2 because the bound is the measured one, but found 0.645923756565605.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallTests.cs:793
+    at InvokeStub_VolumeWallTests.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash along a slanted wall, cell 0.5: measured / arithmetic = 0.6459
+    
+  Error output
+/Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64) failed with 5 error(s) [+141/x5/?1] (2m 56s 651ms)
+Exit code: 2
+
+Test run summary: Failed!
+  total: 147
+  failed: 5
+  succeeded: 141
+  skipped: 1
+  duration: 2m 57s 030ms
+Test run completed with non-success exit code: 2 (see: https://aka.ms/testingplatform/exitcodes)
+uptime-end:  23:13:28  up 10:33,  2 users,  load average: 5.77, 6.09, 5.83

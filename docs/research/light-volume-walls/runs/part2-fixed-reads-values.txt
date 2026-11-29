@@ -1,0 +1,6 @@
+red slab shared / alone, read at x 0.05 m: 0.9642
+red slab shared / alone, read at x 0.125 m: 0.9593
+red slab shared / alone, read at x 0.2 m: 0.987
+reflector across the fine grid's face / outside, read at x 0.05 m: 0.966
+reflector across the fine grid's face / outside, read at x 0.125 m: 0.9689
+reflector across the fine grid's face / outside, read at x 0.2 m: 0.9372

@@ -1,0 +1,12 @@
+uptime-start:  00:02:20  up 11:22,  2 users,  load average: 5.04, 4.14, 3.83
+waited: 0s
+Running tests from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+/Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64) passed [+11/x0/?0] (24s 300ms)
+
+Test run summary: Passed!
+  total: 11
+  failed: 0
+  succeeded: 11
+  skipped: 0
+  duration: 24s 681ms
+uptime-end:  00:02:47  up 11:23,  2 users,  load average: 4.92, 4.22, 3.87
