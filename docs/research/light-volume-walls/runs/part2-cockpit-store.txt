@@ -1,0 +1,5 @@
+level 0 done: 128 so far
+level 1 done: 270 so far
+level 2 done: 367 so far
+links with more than three senders: 367; by level [128, 142, 97]
+dropped sent share per link: mean 0.1159, largest 0.2963; of the link's sent light: mean 12.0%, largest 29.6%; senders per link up to 6

@@ -1,0 +1,13 @@
+lit plates 2885, sending on no stored link 207; their area 43.7951 of 673.4005 m^2 (6.50%), power 1.5335e+05 of 4.9415e+05 (31.03%)
+  no crossing: 11 plates, area 0.16%, power 0.00%
+  sees no end: 196 plates, area 6.35%, power 31.03%
+  dropped by the store: 0 plates, area 0.00%, power 0.00%
+largest by power:
+  level 2 cell (5, 6, 3) side 5: area 0.7395 m^2, power share 15.49%, sees no end (crossings 13, seen 0), plate point [0.65  0.317 0.494], normal [-0.42  0.23 -0.88], world [ -1.35  -1.68 -14.51]
+  level 2 cell (8, 6, 3) side 5: area 0.7395 m^2, power share 15.49%, sees no end (crossings 12, seen 0), plate point [0.35  0.317 0.494], normal [ 0.42  0.23 -0.88], world [  1.35  -1.68 -14.51]
+  level 2 cell (7, 10, 7) side 4: area 0.0293 m^2, power share 0.03%, sees no end (crossings 13, seen 0), plate point [0.583 0.115 0.813], normal [-0.21  0.57  0.8 ], world [  0.58   2.11 -10.19]
+  level 1 cell (4, 7, 4) side 2: area 0.1365 m^2, power share 0.00%, sees no end (crossings 10, seen 0), plate point [0.779 0.205 0.326], normal [-0.22  0.97  0.08], world [ -0.11   0.6  -10.84]
+  level 2 cell (3, 8, 15) side 0: area 1.5071 m^2, power share 0.00%, sees no end (crossings 9, seen 0), plate point [0.249 0.538 0.482], normal [ 0.96 -0.21  0.18], world [-3.75  0.54 -2.52]
+  level 2 cell (10, 8, 15) side 1: area 1.5071 m^2, power share 0.00%, sees no end (crossings 9, seen 0), plate point [0.751 0.538 0.482], normal [-0.96 -0.21  0.18], world [ 3.75  0.54 -2.52]
+  level 2 cell (2, 6, 17) side 0: area 1.4287 m^2, power share 0.00%, sees no end (crossings 8, seen 0), plate point [0.203 0.54  0.466], normal [0.97 0.14 0.22], world [-4.8  -1.46 -0.53]
+  level 2 cell (11, 6, 17) side 1: area 1.4307 m^2, power share 0.00%, sees no end (crossings 9, seen 0), plate point [0.796 0.539 0.465], normal [-0.97  0.14  0.22], world [ 4.8  -1.46 -0.54]

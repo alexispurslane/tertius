@@ -107,6 +107,72 @@ The strips of #42 rise for the same reason. #42's rule predicts a ratio of 1.02,
 thin dark side face covers 1/8 of its 0.5 m cell face in the capture instead of its real 1/25, and it takes that share of
 the light that passes, in the scene of the strips alone.
 
+### The cockpit at 1:41 under (e)
+
+The issue's Expected section judges each cabin region on the stored light of its own cell faces: the filtered diffuse
+lobe of each cell face that holds the region's surface, on the surface's own side. With the nose as is (A) against #20's
+case N1, the nose's front side only (B), A − B must stay at most 0.0002 in luma (Rec. 709 weights), in the 0.5 m and the
+1 m grid. A and B are volume dumps of film frame 60 of the 1:41 shot, glow unrestrained, with the walls and rule (e)
+built (`tools/cabin-take.sh`, `tools/cockpit-research-patch.py`). `tools/replay/cabin.py` reads the GPU's filtered
+lobes from them (`runs/part2-cabin-own-faces.txt`):
+
+| Region | Grid | Cell faces with surface | A − B of their own lobes | B |
+|---|---|---|---|---|
+| Cabin floor | 0.5 m | 97 | 0.0000 | 0.0009 |
+| Cabin floor | 1 m | 26 | 0.0000 | 0.0010 |
+| Console | 0.5 m | 17 | 0.0000 | 0.0004 |
+| Console | 1 m | 7 | 0.0000 | 0.0001 |
+| Left wall | 0.5 m | 96 | 0.0191 | 0.0045 |
+| Left wall | 1 m | 43 | 0.0200 | 0.0029 |
+
+The 0.0002 bound rests on this recorded measurement. A test cannot hold it without the shuttle's content, because the
+bound is in the shuttle's light units. The closed-box tests of `VolumeWallTests` bound the same leak relative to the
+light inside the box: below 1e-3 at every cell size, measured at most 1.8e-4.
+
+The floor's and the console's screen pixels still change (+10.4 and +5.6 levels against N1). That light enters through
+the broad specular read of cell faces without surface, from below the floor's plane (`tools/replay/cabin2.py`,
+`cabin3.py`). It belongs to #48.
+
+**The left wall's path.** `tools/replay/trace.py` follows the 1 m grid's largest left-wall lobe upstream, cell by cell
+(`runs/part2-left-wall-trace.txt`, picture `evidence/left-wall-path.png`):
+
+| Step | Cell (1 m grid) | Cabin place of its center | Outgoing A − B | Plates there | The tap that brings most |
+|---|---|---|---|---|---|
+| Reader | (4, 7, 5) side 0 | plate at (−2.30, −0.51, −12.49) | lobe 0.364 | the left wall | direction 4, tap (1, −1, 0), pass 1.00 |
+| 1 | (5, 6, 5) | (−1.48, −1.48, −12.48) | 1.81 | none | tap (1, 0, −1), pass 1.00 |
+| 2 | (6, 6, 4) | (−0.48, −1.48, −13.48) | 4.47 | none | tap (1, 0, 0), pass 1.00 |
+| 3 | (7, 6, 4) | (0.52, −1.48, −13.48) | 4.45 | none | tap (1, 0, −1): pass 0.00, shows 3.55 |
+
+- At step 3, the link from cell (8, 6, 3) sends 0.588 of its share from side 4, the starboard nose lamp's back face
+  (light A 26.7, B 0.01), and 0.412 from side 1, the hull skin.
+- The path runs through open cells at cabin y −1.48, a meter under the cabin floor (y −0.5). Every link on it passes
+  1.00. So the light is real light in the space under the floor, and no link is wrong.
+- The left wall's 1 m cell spans y −1 to 0, so one plate holds the wall both under and above the floor. Its mean point
+  lies at y −0.51, 1 cm under the floor's plane, so its cell face reads the space under the floor. The wall's pixels
+  above the floor take that light.
+- Only a finer cell, or a plate split at the floor, separates the two. The 0.5 m grid's left wall (0.0191) was not
+  traced cell by cell. The 0.5 m grid holds no lamp (it ends at z −13), so its share of this light enters from the 1 m
+  grid.
+
+**Plates that send on no link.** In the A dump, 207 of 2885 lit plates send on no stored link: 6.50% of the lit area and
+31.03% of the lit power (`tools/replay/unsent.py`, `runs/part2-unsent-plates.txt`).
+
+- 11 plates have no crossing link. They hold 0.16% of the area and none of the power.
+- 196 plates cross links whose end point they do not see.
+- The store drops no plate whole.
+- Two plates carry the power, 15.49% each: side 5 of the 1 m cells (5, 6, 3) and (8, 6, 3), the nose lamps' front
+  faces (`glow3`).
+
+The model (`tools/glbcell.py`) puts only opaque, double-sided fuselage and glow patches in cell (5, 6, 3), and no glass.
+The lamp is a painted patch of the nose's outer skin, and its front face looks forward, out into space. The end points
+of its crossing links lie in front of the lamp's plane but behind the skin's side plate (sides 0 and 1, cover 1),
+because flat plates stand in for a curved skin. So the lost light is the lamps' outward light, which no cabin surface
+would get. The 0.5 m grid does not reach the nose in this shot, so the dump cannot say whether a finer grid sends it.
+
+**The store.** 367 of the cockpit's stored links have more than three sending plates, up to 6 (`tools/replay/fourth3.py`,
+`runs/part2-cockpit-store.txt`). Before the kept plates took the dropped share, those links lost 12.0% of their sent
+light on average and 29.6% at most.
+
 ## Part 1: test results
 
 Each "off" value comes from the head at the start of the work (`runs/red-start-head.log`) or from a switch-off run
@@ -370,4 +436,7 @@ side of it. That choice does not depend on the reference point.
   Part 1's replay, `VolumeWallDiagnosis.cs`, is removed.
 - `tools/takes.sh`: the takes (tests, pictures, cockpit, deck). `tools/cockpit_regions.py`: the region means.
   `tools/cockpit.json` and `tools/deck-counts.json`: the demo scripts.
+- `tools/cabin-take.sh` and `tools/cockpit-research-patch.py`: the A and B dumps of the 1:41 frame. The patch is a
+  research switch that is applied for the take and then reverted. `tools/glbcell.py`: the model's triangles in one cell.
+  `tools/left_wall_path.py`: draws `evidence/left-wall-path.png` from the trace.
 - The full PNGs are in `captures/issue47/` of the worktree, which git ignores.

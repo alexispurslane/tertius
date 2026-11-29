@@ -1,0 +1,9 @@
+plate counts A: [np.uint32(207), np.uint32(300174), np.uint32(2885), np.uint32(7947404)] [np.uint32(2052), np.uint32(2417), np.uint32(5732), np.uint32(367)]
+== level 1 (0.5 m cells), grid corner [-4.1  -4.15 -4.  ]
+  cabin floor: 97 cell faces with surface; mean A-B luma of their own lobes 0.0000 (B 0.0009); of 258 open neighbor faces 0.0009; pixel-like read A-B 0.0000 of B 0.0010: from faces with surface 0.0000, without 0.0000
+  left wall: 96 cell faces with surface; mean A-B luma of their own lobes 0.0191 (B 0.0045); of 319 open neighbor faces 0.0369; pixel-like read A-B 0.0206 of B 0.0038: from faces with surface 0.0159, without 0.0047
+  console: 17 cell faces with surface; mean A-B luma of their own lobes 0.0000 (B 0.0004); of 99 open neighbor faces 0.0001; pixel-like read A-B 0.0000 of B 0.0009: from faces with surface 0.0000, without 0.0000
+== level 2 (1.0 m cells), grid corner [-8.6  -9.15 -9.  ]
+  cabin floor: 26 cell faces with surface; mean A-B luma of their own lobes 0.0000 (B 0.0010); of 94 open neighbor faces 0.0416; pixel-like read A-B -0.0000 of B 0.0014: from faces with surface -0.0000, without -0.0000
+  left wall: 43 cell faces with surface; mean A-B luma of their own lobes 0.0200 (B 0.0029); of 135 open neighbor faces 0.0383; pixel-like read A-B 0.0169 of B 0.0028: from faces with surface 0.0147, without 0.0022
+  console: 7 cell faces with surface; mean A-B luma of their own lobes 0.0000 (B 0.0001); of 38 open neighbor faces 0.0021; pixel-like read A-B 0.0000 of B 0.0005: from faces with surface 0.0000, without 0.0000
