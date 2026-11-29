@@ -15,18 +15,19 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int OuterWidth = 1;
     private const int Directions = 32;
     private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
-    private const int OuterTilesPerAxis = 6;
-    private const int TileCount = (Levels - 1) * 64 + OuterTilesPerAxis * OuterTilesPerAxis * OuterTilesPerAxis;
+    // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl).
+    private const int FaceColumns = 4096;
+    private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 15,324,224 (14.61 MiB). Each lighting group and side keeps two vectors
-    /// of its direct light, and each cell its surfaces and transport.
+    /// The size of the volume's buffer in bytes: 17,950,784 (17.12 MiB). Each cell face keeps two vectors of its direct
+    /// light, and each cell its surfaces and transport.
     /// </summary>
     internal const uint BufferBytes =
-        HeaderBytes + SurfaceBytes + 16 * (TileCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+        HeaderBytes + SurfaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12));
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
@@ -185,8 +186,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         Rasterize(context, grids);
         context.TimeStep("capture");
-        // Before restriction, each lighting group sees only geometry captured at its own resolution.
-        ShadeGroups(context);
+        // Before restriction, each cell face sees only the surface captured in its own cell.
+        ShadeFaces(context);
         context.TimeStep("shading");
         Dispatch(context: context, pipeline: outgoing, index: 0, x: WorkGroups(CellCount), y: 6);
         context.TimeStep("outgoing light");
@@ -218,13 +219,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
     }
 
-    // Evaluates the lights once per lighting group and side (volume_shade.frag).
-    private void ShadeGroups(FrameContext context)
+    // Evaluates the lights once per cell face with paint (volume_shade.frag).
+    private void ShadeFaces(FrameContext context)
     {
         context.Barriers.Image(context.Shadows.Image, ImageUse.SampledFragment);
         context.ShadowAtlas?.DeclareSampled(context.Barriers, ImageUse.SampledFragment);
-        // One pixel per lighting group and side, one row per level: the outer level's groups set the width.
-        BeginRaster(context, shading, new(OuterTilesPerAxis * OuterTilesPerAxis * OuterTilesPerAxis * 6, Levels));
+        BeginRaster(context, shading, new(FaceColumns, FaceRows));
         context.Vk.CmdDraw(
             commandBuffer: context.CommandBuffer,
             vertexCount: 3,

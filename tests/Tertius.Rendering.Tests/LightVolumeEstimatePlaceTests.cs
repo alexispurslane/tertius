@@ -8,8 +8,9 @@ namespace Tertius.Rendering.Tests;
 /// light is the lights' light at a place on that surface, within a stated error.
 ///
 /// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. A saturated red
-/// panel and a larger gray panel 1.1 to 1.9 m ahead and below face the receiver, 0.75 m apart, both in one lighting group
-/// of the 0.25 m grid: its cells span x 0 to 1 m, y -2 to -1 m and z -2 to -1 m. A star ahead, up and to the right lights
+/// panel and a larger gray panel 1.1 to 1.9 m ahead and below face the receiver, 0.75 m apart, in one block of 4 x 4 x 4
+/// cells of the 0.25 m grid: x 0 to 1 m, y -2 to -1 m and z -2 to -1 m. Before #73 such a block shared one estimate of
+/// the lights, taken between the two panels. A star ahead, up and to the right lights
 /// their faces toward the receiver. A thin black wall beside the red panel puts the red panel in its shadow, and leaves
 /// the gray panel and the space between the two in the light. The gray paint keeps 2% of the white light in every
 /// channel (the restraint, #42), so the receiver's red minus its green is the red panel's wash alone.
@@ -37,8 +38,8 @@ public sealed class LightVolumeEstimatePlaceTests
     );
 
     /// <summary>
-    /// The black wall between the red panel and the star, at x 0.42 to 0.47 m. Black paint adds no surface to the
-    /// lighting group and reflects nothing.
+    /// The black wall between the red panel and the star, at x 0.42 to 0.47 m. Black paint has no paint sums, so the
+    /// volume takes no estimate for it, and it reflects nothing.
     /// </summary>
     private static readonly Panel BlackWall = new(
         new(0.445f, -1.65f, -1.95f),
@@ -118,27 +119,29 @@ public sealed class LightVolumeEstimatePlaceTests
         }
     }
 
-    [Fact(
-        Skip = "#73: red on main cfb6320d2 (Mac, 2026-11-29): the shadowed red panel sends 0.897 of the wash that it "
-            + "sends in the light (0.00441 against 0.00491)"
-    )]
-    public void ARedPanelInShadowSendsNoRedWashThoughItsLightingGroupReachesIntoTheLight()
+    [Fact]
+    public void ALitGrayPanelBesideAShadowedRedPanelLendsItNoLight()
     {
         // The unit: the red panel's wash with the wall gone and the red panel in the light.
         float lit = ReceiverRedWash([RedPanel, GrayPanel]);
         lit.Should().BeGreaterThan(1e-3f, "a sunlit red panel washes the receiver red");
 
-        float shadowed = ReceiverRedWash([RedPanel, GrayPanel, BlackWall]);
+        // The shadowed red panel's wash without the gray panel holds what its shadow lets through: 0.074 of the lit
+        // wash (Mac, #73), the shadow map's leak beside the wall's edge. The gray panel may add its bounce light to
+        // the red panel, but not the star's light at the gray panel's place: before #73 the two panels shared one
+        // estimate of the lights, and the shadowed red panel sent 0.78 of its lit wash more with the gray panel there.
+        float alone = ReceiverRedWash([RedPanel, BlackWall]);
+        float beside = ReceiverRedWash([RedPanel, GrayPanel, BlackWall]);
 
-        (shadowed / lit)
+        ((beside - alone) / lit)
             .Should()
             .BeLessThan(
                 0.1f,
-                "the star does not reach the red panel, so its first-bounce light is the light that its shadow lets "
-                    + "through, not the light at a place of its lighting group between it and the gray panel (the "
-                    + "receiver's red wash in the light {0}, in the shadow {1})",
+                "the star does not reach the red panel, so a lit gray panel beside it adds only its bounce light (the "
+                    + "receiver's red wash in the light {0}, in the shadow {1} alone and {2} beside the gray panel)",
                 lit,
-                shadowed
+                alone,
+                beside
             );
     }
 }

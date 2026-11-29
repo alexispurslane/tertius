@@ -59,4 +59,5 @@ void main()
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
+    atomicAdd(volume.surfaces[k].source.w, surfacePlaceWord(area, (world[axis] - g[axis]) / g.w - float(c[axis])));
 }

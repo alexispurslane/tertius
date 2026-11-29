@@ -7,6 +7,9 @@ const float NeutralSourceShare = 0.02;
 // adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
 // about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
 const float ReflectanceScale = 64.0;
+// The steps per cell of a surface's place along its face's axis (SurfaceBucket.source.w). One fragment adds up to about
+// 256 area units, so a step of 1/256 cell keeps a single fragment's place to about 1/65536 cell.
+const float SurfacePlaceScale = 256.0;
 struct SurfaceBucket
 {
     ivec4 areaNormal; // xyz oriented area vector, w area
@@ -16,13 +19,15 @@ struct SurfaceBucket
     // rgb holds one of two things, by pass. After the capture (volume_surface.frag): area times emission, as integers
     // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
     // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
-    // bucket with nonzero emission words has area, and the restriction and the source pass read only float bits. w is
-    // unused.
+    // bucket with nonzero emission words has area, and the restriction and the source pass read only float bits. w
+    // holds the capture's sum of area times the surface's place along the face's axis, measured from the cell's low
+    // face in SurfacePlaceScale steps per cell (surfacePlace). The restriction leaves w alone, so a face's place is that
+    // of the surface captured in its own cell.
     uvec4 source;
 };
-// The direct light of one lighting group and side (volume_shade.frag): `total` falls on a unit white diffuse surface,
-// and gray paint keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
-struct GroupLight
+// The direct light of one cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and gray paint
+// keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
+struct FaceLight
 {
     vec4 total;
     vec4 grayKept;
@@ -38,7 +43,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 grids[Levels]; // lowest corner relative to the camera (m), cell width (m)
     uvec4 stats;        // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];
-    GroupLight groupLight[TileCount * 6]; // per lighting group and side, at groupIndex (volume_layout.glsl)
+    // Per cell face, at bucketIndex: the shading pass writes the faces with paint, and the outgoing pass reads them.
+    FaceLight faceLight[CellCount * 6];
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
     vec4 bounce[CellCount * 6];
     vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
@@ -84,6 +90,18 @@ vec3 axisNormal(int side)
     vec3 n = vec3(0);
     n[side / 2] = (side % 2 == 0) ? 1.0 : -1.0;
     return n;
+}
+// What one captured fragment adds to SurfaceBucket.source.w: its area (the units of areaNormal) times its place along
+// the face's axis, from 0 at the cell's low face to 1 at its high face.
+uint surfacePlaceWord(float area, float along)
+{
+    return uint(round(area * clamp(along, 0.0, 1.0) * SurfacePlaceScale));
+}
+// The area-weighted place of a cell face's captured surface along the face's axis, from 0 at the cell's low face to 1 at
+// its high face. It reads the capture's sums, so it holds only before the restriction adds the finer grid's area.
+float surfacePlace(SurfaceBucket bucket)
+{
+    return float(bucket.source.w) / (SurfacePlaceScale * max(float(bucket.areaNormal.w), 1.0));
 }
 
 vec4 outgoingOf(uvec4 pair)
