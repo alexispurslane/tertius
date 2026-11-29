@@ -74,7 +74,8 @@ internal static class Gpu
         bool outputDither = true,
         bool lightVolume = false,
         bool stepTimestamps = false,
-        bool contactOcclusion = false
+        bool contactOcclusion = false,
+        int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices
     ) =>
         VulkanRenderer.CreateHeadless(
             new()
@@ -102,6 +103,7 @@ internal static class Gpu
                 OutputDither = outputDither,
                 LightVolume = lightVolume,
                 ContactOcclusion = contactOcclusion,
+                ContactOcclusionSlices = contactOcclusionSlices,
             }
         );
 

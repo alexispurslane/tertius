@@ -482,6 +482,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 nameof(options),
                 $"WarmUpFrames must be 0 to {RendererOptions.MaxWarmUpFrames}, not {options.WarmUpFrames}."
             );
+        if (options.ContactOcclusionSlices is < 1 or > RendererOptions.MaxContactOcclusionSlices)
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                $"ContactOcclusionSlices must be 1 to {RendererOptions.MaxContactOcclusionSlices}, not {options.ContactOcclusionSlices}."
+            );
     }
 
     /// <summary>The first problem of the settings in <paramref name="options"/> that are unions, in their order there, or null.</summary>
@@ -2219,6 +2224,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 && Environment.GetEnvironmentVariable("TERTIUS_REFLECTION_SHARING") == "1",
             LightVolumeOn = options.LightVolume,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
+            ContactOcclusionSlices = options.ContactOcclusionSlices,
         };
 
     /// <summary>
@@ -2541,7 +2547,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             shaders: shaders,
             layouts: layouts,
             targets: targets,
-            surfaces: surfaceHistory
+            surfaces: surfaceHistory,
+            constants: ShadingConstants
         );
         Graph.Add(FrameGraph.Stage.DepthPyramid, pass);
         return pass;

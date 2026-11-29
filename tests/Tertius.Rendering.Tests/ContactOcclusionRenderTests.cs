@@ -40,14 +40,20 @@ public sealed class ContactOcclusionRenderTests
 
     private static readonly MaterialDesc White = new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0);
 
-    private static VulkanRenderer Renderer(bool contactOcclusion, bool lightVolume = false, bool screenTrace = true) =>
+    private static VulkanRenderer Renderer(
+        bool contactOcclusion,
+        bool lightVolume = false,
+        bool screenTrace = true,
+        int slices = RendererOptions.DefaultContactOcclusionSlices
+    ) =>
         Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
             lightVolume: lightVolume,
-            contactOcclusion: contactOcclusion
+            contactOcclusion: contactOcclusion,
+            contactOcclusionSlices: slices
         );
 
     /// <summary>A snapshot of the camera at <paramref name="camera"/> with the light of <paramref name="light"/> alone.</summary>
@@ -85,10 +91,15 @@ public sealed class ContactOcclusionRenderTests
     /// <paramref name="light"/>. Under <see cref="SceneLight.VolumeEmitter"/>, an emitter of 2 m faces down 1.3 m above
     /// the floor over the box, outside the view, and the light volume carries its light.
     /// </summary>
-    private static float[] RenderContactScene(bool contactOcclusion, SceneLight light, ContactMaterials materials)
+    private static float[] RenderContactScene(
+        bool contactOcclusion,
+        SceneLight light,
+        ContactMaterials materials,
+        int slices = RendererOptions.DefaultContactOcclusionSlices
+    )
     {
         bool volume = light == SceneLight.VolumeEmitter;
-        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, lightVolume: volume);
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, lightVolume: volume, slices: slices);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -155,15 +166,27 @@ public sealed class ContactOcclusionRenderTests
     private static readonly Vector3 FootPoint = new(0, FloorTop, -BoxFront + 0.05f);
 
     [Theory]
-    [InlineData(SceneLight.Ambient)]
-    [InlineData(SceneLight.VolumeEmitter)]
-    public void AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(SceneLight light)
+    [InlineData(SceneLight.Ambient, 1)]
+    [InlineData(SceneLight.Ambient, 2)]
+    [InlineData(SceneLight.VolumeEmitter, 1)]
+    [InlineData(SceneLight.VolumeEmitter, 2)]
+    public void AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(SceneLight light, int slices)
     {
         ContactMaterials materials = new(Floor: White, Box: White);
-        float main = RedAround(RenderContactScene(false, light, materials), FootPoint, ContactCamera);
-        float shared = RedAround(RenderContactScene(true, light, materials), FootPoint, ContactCamera);
+        float main = RedAround(
+            RenderContactScene(contactOcclusion: false, light: light, materials: materials),
+            FootPoint,
+            ContactCamera
+        );
+        float shared = RedAround(
+            RenderContactScene(contactOcclusion: true, light: light, materials: materials, slices: slices),
+            FootPoint,
+            ContactCamera
+        );
 
-        VolumeTestReport.Write($"foot of the box under {light}: {main:G4} without the open share, {shared:G4} with it");
+        VolumeTestReport.Write(
+            $"foot of the box under {light}, {slices} slices per draw: {main:G4} without the open share, {shared:G4} with it"
+        );
         main.Should().BeGreaterThan(1e-4f, "the light reaches the floor in front of the box");
         shared
             .Should()
@@ -181,29 +204,51 @@ public sealed class ContactOcclusionRenderTests
         ContactMaterials materials = new(Floor: White, Box: White);
         // 0.95 m beside the box's side face.
         Vector3 open = new(1.2f, FloorTop, -BoxFront + 0.05f);
-        float main = RedAround(RenderContactScene(false, light, materials), open, ContactCamera);
-        float shared = RedAround(RenderContactScene(true, light, materials), open, ContactCamera);
+        float main = RedAround(
+            RenderContactScene(contactOcclusion: false, light: light, materials: materials),
+            open,
+            ContactCamera
+        );
+        float shared = RedAround(
+            RenderContactScene(contactOcclusion: true, light: light, materials: materials),
+            open,
+            ContactCamera
+        );
 
         main.Should().BeGreaterThan(1e-4f, "the light reaches the open floor");
         shared.Should().BeApproximately(main, 0.01f * main, "no geometry lies within 0.25 m of the open floor point");
     }
 
-    [Fact]
-    public void ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint(int slices)
     {
         ContactMaterials materials = new(Floor: White, Box: White);
         // 0.40 m in front of the box's front face, so every point of the box lies more than 0.25 m away.
         Vector3 point = new(0, FloorTop, -BoxFront + 0.40f);
-        float main = RedAround(RenderContactScene(false, SceneLight.Ambient, materials), point, ContactCamera);
-        float shared = RedAround(RenderContactScene(true, SceneLight.Ambient, materials), point, ContactCamera);
+        float main = RedAround(
+            RenderContactScene(contactOcclusion: false, light: SceneLight.Ambient, materials: materials),
+            point,
+            ContactCamera
+        );
+        float shared = RedAround(
+            RenderContactScene(contactOcclusion: true, light: SceneLight.Ambient, materials: materials, slices: slices),
+            point,
+            ContactCamera
+        );
 
         shared.Should().BeApproximately(main, 0.01f * main, "the box lies outside the radius of the floor point");
     }
 
     /// <summary>Renders a flat floor that the camera, 0.3 m above it, sees at grazing angles, under the ambient light.</summary>
-    private static float[] RenderGrazingFloor(bool contactOcclusion, Quaternion camera)
+    private static float[] RenderGrazingFloor(
+        bool contactOcclusion,
+        Quaternion camera,
+        int slices = RendererOptions.DefaultContactOcclusionSlices
+    )
     {
-        VulkanRenderer renderer = Renderer(contactOcclusion);
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, slices: slices);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -221,13 +266,15 @@ public sealed class ContactOcclusionRenderTests
         }
     }
 
-    [Fact]
-    public void AFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight(int slices)
     {
         // Turned down by 5°: the floor fills the lower half of the view, at 5° from the view's center and less toward the horizon.
         Quaternion camera = Gpu.PitchDown(5 * MathF.PI / 180);
         float[] main = RenderGrazingFloor(false, camera);
-        float[] shared = RenderGrazingFloor(true, camera);
+        float[] shared = RenderGrazingFloor(true, camera, slices);
 
         int floorPixels = 0;
         float leastShare = 1;
@@ -239,7 +286,9 @@ public sealed class ContactOcclusionRenderTests
             leastShare = MathF.Min(leastShare, shared[4 * i] / main[4 * i]);
         }
 
-        VolumeTestReport.Write($"grazing floor: {floorPixels} pixels, the least share of main's light {leastShare:G5}");
+        VolumeTestReport.Write(
+            $"grazing floor, {slices} slices per draw: {floorPixels} pixels, the least share of main's light {leastShare:G5}"
+        );
         floorPixels.Should().BeGreaterThan(Width * Height / 3, "the floor fills the lower half of the view");
         leastShare.Should().BeGreaterThan(0.99f, "nothing stands on the flat floor, so no light is blocked");
     }
@@ -248,9 +297,12 @@ public sealed class ContactOcclusionRenderTests
     /// Renders a wall 5 m ahead, facing the camera, and a pole 4 cm thick 3 m in front of it, under the ambient light. The
     /// camera looks along −z.
     /// </summary>
-    private static float[] RenderPoleBeforeWall(bool contactOcclusion)
+    private static float[] RenderPoleBeforeWall(
+        bool contactOcclusion,
+        int slices = RendererOptions.DefaultContactOcclusionSlices
+    )
     {
-        VulkanRenderer renderer = Renderer(contactOcclusion);
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, slices: slices);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -271,11 +323,13 @@ public sealed class ContactOcclusionRenderTests
         }
     }
 
-    [Fact]
-    public void AThinPoleInFrontOfAFarWallLeavesNoDarkHaloOnTheWall()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AThinPoleInFrontOfAFarWallLeavesNoDarkHaloOnTheWall(int slices)
     {
         float[] main = RenderPoleBeforeWall(false);
-        float[] shared = RenderPoleBeforeWall(true);
+        float[] shared = RenderPoleBeforeWall(true, slices);
 
         // The pole covers the columns 79 and 80. The wall's pixels within 20 columns of it, on the middle rows.
         float leastShare = 1;
@@ -288,7 +342,9 @@ public sealed class ContactOcclusionRenderTests
             leastShare = MathF.Min(leastShare, shared[4 * i] / main[4 * i]);
         }
 
-        VolumeTestReport.Write($"wall beside the pole: the least share of main's light {leastShare:G5}");
+        VolumeTestReport.Write(
+            $"wall beside the pole, {slices} slices per draw: the least share of main's light {leastShare:G5}"
+        );
         main[4 * (60 * Width + 60)].Should().BeGreaterThan(1e-4f, "the ambient light reaches the wall");
         leastShare.Should().BeGreaterThan(0.99f, "the pole stands 3 m in front of the wall, far outside the radius");
     }
@@ -311,8 +367,8 @@ public sealed class ContactOcclusionRenderTests
     public void DirectLightIsUnchangedAtTheFootOfABox()
     {
         ContactMaterials materials = new(Floor: White, Box: White);
-        float[] main = RenderContactScene(false, SceneLight.Lamp, materials);
-        float[] shared = RenderContactScene(true, SceneLight.Lamp, materials);
+        float[] main = RenderContactScene(contactOcclusion: false, light: SceneLight.Lamp, materials: materials);
+        float[] shared = RenderContactScene(contactOcclusion: true, light: SceneLight.Lamp, materials: materials);
 
         RedAround(main, FootPoint, ContactCamera).Should().BeGreaterThan(1e-3f, "the lamp lights the box's foot");
         ShouldMatch(
@@ -331,8 +387,8 @@ public sealed class ContactOcclusionRenderTests
             Floor: new(BaseColor: Vector4.UnitW, Roughness: 0.1f, Reflectance: 1),
             Box: White
         );
-        float[] main = RenderContactScene(false, SceneLight.Ambient, materials);
-        float[] shared = RenderContactScene(true, SceneLight.Ambient, materials);
+        float[] main = RenderContactScene(contactOcclusion: false, light: SceneLight.Ambient, materials: materials);
+        float[] shared = RenderContactScene(contactOcclusion: true, light: SceneLight.Ambient, materials: materials);
 
         // The floor's pixels from the foot toward the camera, which reflect the box's lower part.
         Vector2 foot = Gpu.Project(point: FootPoint, cameraRotation: ContactCamera, width: Width, height: Height);
@@ -357,8 +413,8 @@ public sealed class ContactOcclusionRenderTests
             Floor: White,
             Box: new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(0.2f, 0.1f, 0.05f))
         );
-        float[] main = RenderContactScene(false, SceneLight.Ambient, materials);
-        float[] shared = RenderContactScene(true, SceneLight.Ambient, materials);
+        float[] main = RenderContactScene(contactOcclusion: false, light: SceneLight.Ambient, materials: materials);
+        float[] shared = RenderContactScene(contactOcclusion: true, light: SceneLight.Ambient, materials: materials);
 
         // The box's front face 8 cm above the floor.
         Vector3 boxFoot = new(0, FloorTop + 0.08f, -BoxFront);
@@ -397,4 +453,23 @@ public sealed class ContactOcclusionRenderTests
             "without the screen tracer there is no depth pyramid, and the open share is 1"
         );
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(RendererOptions.MaxContactOcclusionSlices + 1)]
+    public void ASliceCountOutsideOneToFourIsRefusedWhenTheRendererIsMade(int slices) =>
+        FluentActions
+            .Invoking(() =>
+                VulkanRenderer.CreateHeadless(
+                    new()
+                    {
+                        Width = 64,
+                        Height = 64,
+                        ContactOcclusionSlices = slices,
+                    }
+                )
+            )
+            .Should()
+            .ThrowExactly<ArgumentOutOfRangeException>()
+            .WithMessage($"*ContactOcclusionSlices must be 1 to 4, not {slices}*");
 }

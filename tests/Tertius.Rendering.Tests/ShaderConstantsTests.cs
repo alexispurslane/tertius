@@ -45,6 +45,10 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.TileCornerMeansId] = False,
         },
         ["skin_scatter_rows.comp"] = new() { [ShaderConstants.ScatterTapsPerSideId] = new(Type: "int", Default: 1) },
+        ["contact_occlusion.comp"] = new()
+        {
+            [ShaderConstants.ContactOcclusionSlicesId] = new(Type: "int", Default: 2),
+        },
         ["direct.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,

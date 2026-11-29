@@ -43,8 +43,9 @@ const float Radius = 0.25;
 // The share of Radius over which a blocker's weight falls to 0 at its edge, so that a blocker that moves across the
 // edge fades instead of popping.
 const float FalloffShare = 0.2;
-// The slices of each pixel in each draw, spread evenly over half a turn from the blue noise's angle.
-const int Slices = 2;
+// The slices of each pixel in each draw, spread evenly over half a turn from the blue noise's angle
+// (RendererOptions.ContactOcclusionSlices).
+layout(constant_id = 14) const int contactOcclusionSlices = 2;
 // The steps on each side of a slice, at the squares of evenly spaced fractions of the radius on the screen.
 const int Steps = 4;
 // The height above a point's tangent plane up to which a blocker counts as that plane, as a share of the point's view
@@ -118,7 +119,7 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
 }
 
 // The open share of a pixel that shows a surface at `point`, camera-relative in world axes, with the geometric normal
-// `normal`, from Slices slices that start at the blue noise's angle `turn` and steps that start at `offset`, both from
+// `normal`, from contactOcclusionSlices slices that start at the blue noise's angle `turn` and steps that start at `offset`, both from
 // 0 to 1.
 float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset)
 {
@@ -129,9 +130,9 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
     float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);
     float tolerance = PlaneTolerance * viewDepth;
     float open = 0.0, unblocked = 0.0;
-    for (int slice = 0; slice < Slices; slice++)
+    for (int slice = 0; slice < contactOcclusionSlices; slice++)
     {
-        float phi = (float(slice) + turn) / float(Slices) * Pi;
+        float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;
         // The slice's direction on the screen, in pixels with y down, and in the world.
         vec2 screenStep = vec2(cos(phi), sin(phi));
         vec3 direction = screenStep.x * right - screenStep.y * up;

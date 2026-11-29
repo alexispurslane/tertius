@@ -40,6 +40,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 
     /// <param name="targets">The targets, whose pyramid and motion target the sets bind, and whose size the images take.</param>
     /// <param name="surfaces">The surface history, whose test image the sets bind.</param>
+    /// <param name="constants">The shading constants, which hold the slices per draw.</param>
     /// <exception cref="NotSupportedException"><see cref="ShareFormat"/> is not a storage image on the device.</exception>
     public ContactOcclusionPass(
         VulkanDevice device,
@@ -47,7 +48,8 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
         RenderTargets targets,
-        SurfaceHistory surfaces
+        SurfaceHistory surfaces,
+        ShaderConstants constants
     )
     {
         if ((device.FormatProperties(ShareFormat).OptimalTilingFeatures & FormatFeatureFlags.StorageImageBit) == 0)
@@ -64,6 +66,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             Name = "contact occlusion",
             Shader = "contact_occlusion.comp",
             Layout = layouts.ContactOcclusionLayout,
+            Constants = constants,
         }.Create(device, shaders);
     }
 
