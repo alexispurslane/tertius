@@ -1,0 +1,21 @@
+rule: the layer rule ; band: right
+check: the forward read of the initial weights 0.00061
+floor at the right wall's foot, 0.5 m grid, 666 pixels; read from above (every direction moving down): 0.00061 (red)
+   16.0% level 1 cell (5, 9, 12) side 5: place [-0.67  1.82 -9.96] n [-0.16 -0.59 -0.79] light 1.475; sent by a stored link True; path to the floor passes 0.54
+    6.7% level 2 cell (5, 8, 13) side 0: place [-2.68  0.53 -7.53] n [ 0.94 -0.26  0.22] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    6.1% level 2 cell (9, 11, 16) side 3: place [ 1.38  3.19 -4.5 ] n [-0.27 -0.96  0.06] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    5.4% level 1 cell (1, 6, 15) side 0: place [-2.7   0.22 -8.22] n [ 0.96 -0.25  0.16] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    5.0% level 1 cell (5, 10, 11) side 5: place [ -0.57   2.1  -10.19] n [-0.19 -0.57 -0.8 ] light 1.107; sent by a stored link False; path to the floor passes 0.54
+    4.2% level 1 cell (5, 9, 11) side 5: place [ -0.61   1.93 -10.05] n [-0.15 -0.59 -0.79] light 1.261; sent by a stored link True; path to the floor passes 0.54
+    3.6% level 1 cell (1, 6, 14) side 0: place [-2.71  0.25 -8.75] n [ 0.97 -0.24  0.11] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    3.0% level 2 cell (9, 8, 13) side 1: place [ 1.54  0.12 -7.63] n [-1.  0.  0.] light 0.045; sent by a stored link False; path to the floor passes 1.00
+    3.0% level 1 cell (2, 6, 15) side 0: place [-2.44  0.31 -8.31] n [ 0.94 -0.28  0.21] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    2.9% level 1 cell (2, 6, 14) side 0: place [-2.35  0.25 -8.75] n [ 0.92 -0.28  0.26] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    2.9% level 1 cell (1, 6, 13) side 0: place [-2.65  0.25 -9.25] n [ 0.97 -0.24  0.11] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    1.7% level 2 cell (5, 9, 13) side 0: place [-2.52  1.32 -7.5 ] n [ 0.94 -0.25  0.22] light 0.002; sent by a stored link False; path to the floor passes 1.00
+    1.5% level 2 cell (10, 8, 13) side 1: place [ 2.68  0.53 -7.53] n [-0.94 -0.26  0.22] light 0.003; sent by a stored link False; path to the floor passes 1.00
+    1.2% level 1 cell (2, 7, 14) side 0: place [-2.2   0.75 -8.75] n [ 0.92 -0.28  0.26] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    1.2% level 1 cell (1, 5, 15) side 0: place [-2.75 -0.25 -8.25] n [ 0.95 -0.26  0.17] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    1.1% level 1 cell (2, 7, 15) side 0: place [-2.32  0.75 -8.25] n [ 0.94 -0.28  0.21] light 0.001; sent by a stored link False; path to the floor passes 1.00
+    1.1% level 2 cell (9, 10, 15) side 3: place [ 1.76  2.78 -5.55] n [-0.64 -0.76  0.16] light 0.002; sent by a stored link True; path to the floor passes 0.66
+of main's read from above: lit plates that no stored link sends, path open (#59) 69%; path crosses a surface (pass <= 0.5) 8%; sent by a stored link, path open 23%

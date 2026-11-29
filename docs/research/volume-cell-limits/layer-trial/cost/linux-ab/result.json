@@ -1,0 +1,37 @@
+{
+  "id": "86ada401-0e10-479f-97ca-9195767a5f04-u1",
+  "status": "ok",
+  "runpodStatus": "COMPLETED",
+  "executionTime": 242911,
+  "delayTime": 1935,
+  "error": null,
+  "files": [
+    "plain/clocks.csv",
+    "plain/layer/run-1/gpu-timings.json",
+    "plain/layer/run-2/gpu-timings.json",
+    "plain/layer/run-3/gpu-timings.json",
+    "plain/layer/run-4/gpu-timings.json",
+    "plain/layer/run-5/gpu-timings.json",
+    "plain/main/run-1/gpu-timings.json",
+    "plain/main/run-2/gpu-timings.json",
+    "plain/main/run-3/gpu-timings.json",
+    "plain/main/run-4/gpu-timings.json",
+    "plain/main/run-5/gpu-timings.json",
+    "steps/layer/run-1/gpu-timings.json",
+    "steps/main/run-1/gpu-timings.json"
+  ],
+  "log": "$ DEMO_ARGS=\"--size 1920x1080 --video none --gray-box --gpu-run deformation..outlines\" bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 5 main layer && mv out plain\nbuilding main\n    0 Error(s)\n\nTime Elapsed 00:00:58.21\nbuilding layer\n    0 Error(s)\n\nTime Elapsed 00:00:46.38\nwarming up with main\nmain run 1: GPU frame span: mean 11.396 ms, median 11.359 ms, p95 11.665 ms over 120 frames\nlayer run 1: GPU frame span: mean 11.357 ms, median 11.320 ms, p95 11.637 ms over 120 frames\nlayer run 2: GPU frame span: mean 11.382 ms, median 11.341 ms, p95 11.645 ms over 120 frames\nmain run 2: GPU frame span: mean 11.377 ms, median 11.341 ms, p95 11.654 ms over 120 frames\nmain run 3: GPU frame span: mean 11.396 ms, median 11.357 ms, p95 11.675 ms over 120 frames\nlayer run 3: GPU frame span: mean 11.364 ms, median 11.327 ms, p95 11.632 ms over 120 frames\nlayer run 4: GPU frame span: mean 11.333 ms, median 11.338 ms, p95 11.655 ms over 120 frames\nmain run 4: GPU frame span: mean 11.380 ms, median 11.339 ms, p95 11.662 ms over 120 frames\nmain run 5: GPU frame span: mean 11.397 ms, median 11.355 ms, p95 11.672 ms over 120 frames\nlayer run 5: GPU frame span: mean 11.371 ms, median 11.329 ms, p95 11.652 ms over 120 frames\n$ DEMO_ARGS=\"--size 1920x1080 --video none --gray-box --gpu-run deformation..outlines --step-timestamps on\" bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 1 main layer && mv out steps\nbuilding main\n    0 Error(s)\n\nTime Elapsed 00:00:06.22\nbuilding layer\n    0 Error(s)\n\nTime Elapsed 00:00:03.09\nwarming up with main\nmain run 1: GPU frame span: mean 11.395 ms, median 11.360 ms, p95 11.672 ms over 120 frames\nlayer run 1: GPU frame span: mean 11.403 ms, median 11.368 ms, p95 11.668 ms over 120 frames\n",
+  "skipped": {},
+  "steps": [
+    {
+      "command": "DEMO_ARGS=\"--size 1920x1080 --video none --gray-box --gpu-run deformation..outlines\" bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 5 main layer && mv out plain",
+      "exitCode": 0,
+      "seconds": 208.19690309790894
+    },
+    {
+      "command": "DEMO_ARGS=\"--size 1920x1080 --video none --gray-box --gpu-run deformation..outlines --step-timestamps on\" bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 1 main layer && mv out steps",
+      "exitCode": 0,
+      "seconds": 27.078710390953347
+    }
+  ]
+}

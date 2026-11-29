@@ -1,0 +1,9 @@
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/captures/issue47/main-tree
+commit: 4163e5a3b (export, no commit)
+content root: /Users/alexispurslane/Development/tertius/content
+shuttle sha256: 5fa69fb0be669664d2f0986700c027d176c7bde524ae643df9d3c2a7122331d5
+exposure: 2.8312
+script: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/captures/issue47/layer/video/deck-video.json
+uptime:  08:39:00  up  19:59,  2 users,  load average: 2.66, 3.16, 3.83
+GPU processes before the take: 0
+exit 0; 180 frames

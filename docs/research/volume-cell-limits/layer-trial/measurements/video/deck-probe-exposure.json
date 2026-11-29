@@ -1,0 +1,47 @@
+[
+  {
+    "frame": 0,
+    "capture": "x00250",
+    "stops": 2.8047996
+  },
+  {
+    "frame": 1,
+    "capture": "x00350",
+    "stops": 1.941405
+  },
+  {
+    "frame": 2,
+    "capture": "x00450",
+    "stops": 2.526764
+  },
+  {
+    "frame": 3,
+    "capture": "x00550",
+    "stops": 2.8312433
+  },
+  {
+    "frame": 4,
+    "capture": "x00650",
+    "stops": 3.093047
+  },
+  {
+    "frame": 5,
+    "capture": "x00750",
+    "stops": 3.3606129
+  },
+  {
+    "frame": 6,
+    "capture": "x00850",
+    "stops": 3.444369
+  },
+  {
+    "frame": 7,
+    "capture": "x00950",
+    "stops": 3.6883252
+  },
+  {
+    "frame": 8,
+    "capture": "x01050",
+    "stops": 3.8193421
+  }
+]

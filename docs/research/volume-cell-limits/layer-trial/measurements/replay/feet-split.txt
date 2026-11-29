@@ -1,0 +1,8 @@
+left wall's foot: read from above main 0.000535, layer 0.000522, change -0.000013 (-2.5%)
+  crosses a surface (pass <= 0.5): main 0.000068, layer 0.000065, change -0.000003 (22% of the change)
+  open, no stored link (#59): main 0.000399, layer 0.000393, change -0.000006 (49% of the change)
+  open, sent by a stored link: main 0.000068, layer 0.000064, change -0.000004 (29% of the change)
+right wall's foot: read from above main 0.000608, layer 0.000607, change -0.000001 (-0.2%)
+  crosses a surface (pass <= 0.5): main 0.000042, layer 0.000047, change +0.000005 (-369% of the change)
+  open, no stored link (#59): main 0.000408, layer 0.000417, change +0.000009 (-720% of the change)
+  open, sent by a stored link: main 0.000158, layer 0.000142, change -0.000016 (1190% of the change)

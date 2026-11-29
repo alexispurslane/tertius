@@ -1,0 +1,9 @@
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+commit: 4893138c1 (the pushed head)
+content root: /Users/alexispurslane/Development/tertius/content
+shuttle sha256: 5fa69fb0be669664d2f0986700c027d176c7bde524ae643df9d3c2a7122331d5
+exposure: 2.4775
+script: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/captures/issue47/layer/video/cockpit-video.json
+uptime:  09:45:44  up  21:06,  2 users,  load average: 9.67, 11.00, 9.68
+GPU processes before the take: 2
+exit 0; 180 frames

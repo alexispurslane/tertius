@@ -4,7 +4,8 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// A wall that spans its cells in the directional light volume (issue #47). Each scene is given in cells of width c, and
+/// A wall that spans its cells in the directional light volume (issues #47 and #68). Each scene is given in cells of
+/// width c, and
 /// the camera is at the origin, so every grid's cell borders lie at whole multiples of c. A scene has no lamp, no ambient
 /// light and no environment, and its only light is a red emitter. A black wall slab of 0.16 c lies inside the cell layer
 /// 0 ≤ x ≤ c and reaches 40 c along y and z both ways, past the outer grid. The emitter lies at x ≥ 1.1 c, outside the
@@ -49,8 +50,49 @@ public sealed class LightVolumeWallTests
         EmitterSize: new(1.9f, 2)
     );
 
-    /// <summary>The red light that the left half of the view shows, summed over its pixels. Only the receiver lies there.</summary>
-    private static double ReceiverLight(Layout layout, float cell, bool wall)
+    // Inside the wall's layer: the receiver of Along, and a narrow emitter that faces −z from behind the camera, as in
+    // Along, but on the wall's far side inside the wall's own layer of cells, 0.30 c < x < c. A line from it to the
+    // receiver crosses the wall, so the right value is 0. The layer rule passes the light along the layer (#68).
+    private static Layout InsideTheLayer(float place) =>
+        new(
+            ReceiverMin: Along.ReceiverMin,
+            ReceiverMax: Along.ReceiverMax,
+            EmitterCenter: new(place, 0, 6),
+            EmitterTurn: Along.EmitterTurn,
+            EmitterSize: new(0.3f, 2)
+        );
+
+    /// <summary>The wall between the emitter and the receiver.</summary>
+    private enum WallKind
+    {
+        /// <summary>No wall: the open light.</summary>
+        None,
+
+        /// <summary>The slab of 0.16 c, whole.</summary>
+        Solid,
+
+        /// <summary>
+        /// The slab with a hole of 0.25 c × 0.25 c at the low corner of each cell for 16 cells in y and 18 in z around the
+        /// light's path, and whole beyond. The raster samples a cell face at 4 × 4 points, so each hole takes one sample:
+        /// the wall covers 15/16 of each cell's cross-section.
+        /// </summary>
+        Grille,
+
+        /// <summary>
+        /// A one-sided black card of 0.85 c × 0.85 c at x = 0.5 c, its front toward the emitter (+x). It covers 0.72 of
+        /// its cells' cross-section, under WallAcross, so its cells are no wall cells.
+        /// </summary>
+        CardFacingTheEmitter,
+
+        /// <summary>The card of <see cref="CardFacingTheEmitter"/>, its front toward the receiver (−x).</summary>
+        CardFacingTheReceiver,
+    }
+
+    /// <summary>
+    /// The red light that the left half of the view shows, summed over its pixels, with the wall <paramref name="wall"/>.
+    /// Only the receiver lies there.
+    /// </summary>
+    private static double ReceiverLight(Layout layout, float cell, WallKind wall)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -84,10 +126,45 @@ public sealed class LightVolumeWallTests
                     entity: 2
                 )
             );
-            if (wall)
+            if (wall == WallKind.Solid)
                 scene.Instances.Add(
                     Slab(material: black, min: new(0.14f, -40, -40), max: new(0.30f, 40, 40), entity: 3)
                 );
+            if (wall is WallKind.CardFacingTheEmitter or WallKind.CardFacingTheReceiver)
+                scene.Instances.Add(
+                    Gpu.Instance(
+                        mesh: plane,
+                        material: black,
+                        position: new Vector3(0.5f, 0, -4) * cell,
+                        scale: new Vector3(0.85f, 1, 0.85f) * cell,
+                        chainDepth: TestChains.CamerasFrame,
+                        rotation: Quaternion.CreateFromAxisAngle(
+                            Vector3.UnitZ,
+                            wall == WallKind.CardFacingTheEmitter ? -MathF.PI / 2 : MathF.PI / 2
+                        ),
+                        entity: 3
+                    )
+                );
+            if (wall == WallKind.Grille)
+            {
+                // The holed part spans y from −8 to 8 cells and z from −8 to 10; four whole slabs close the rest.
+                const float x0 = 0.14f,
+                    x1 = 0.30f;
+                scene.Instances.Add(Slab(material: black, min: new(x0, -40, -40), max: new(x1, -8, 40), entity: 3));
+                scene.Instances.Add(Slab(material: black, min: new(x0, 8, -40), max: new(x1, 40, 40), entity: 3));
+                scene.Instances.Add(Slab(material: black, min: new(x0, -8, -40), max: new(x1, 8, -8), entity: 3));
+                scene.Instances.Add(Slab(material: black, min: new(x0, -8, 10), max: new(x1, 8, 40), entity: 3));
+                for (int y = -8; y < 8; y++)
+                {
+                    scene.Instances.Add(
+                        Slab(material: black, min: new(x0, y + 0.25f, -8), max: new(x1, y + 1, 10), entity: 3)
+                    );
+                    for (int z = -8; z < 10; z++)
+                        scene.Instances.Add(
+                            Slab(material: black, min: new(x0, y, z + 0.25f), max: new(x1, y + 0.25f, z + 1), entity: 3)
+                        );
+                }
+            }
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
             double sum = 0;
@@ -102,27 +179,92 @@ public sealed class LightVolumeWallTests
         }
     }
 
-    // Main lets light through a wall that spans its cells along the tilted directions: a cell with a wall across it
-    // passes 2/3 of the light along (1, 3, 1) through an x wall. The cases that fail on main are skipped until #47.
-    private const string ThroughTheWall =
-        "#47: main lets light through a wall across its cells along the tilted directions. A repair must bring the "
-        + "share of the open light that passes the wall under 1e-3. Measured on main at 4163e5a3b: ";
-
+    // Main at 4163e5a3b let light through a wall across its cells along the tilted directions: a cell with a wall across
+    // it passed 2/3 of the light along (1, 3, 1) through an x wall. Measured there: 0.433 of the open light along the
+    // wall at both cell sizes, and 1.03e-3 across it at 0.25 m. The layer rule (#47) drops the taps that cross a wall's
+    // layer, so no line through the wall carries light.
     [Theory]
-    [InlineData("across", 0.25f, Skip = ThroughTheWall + "1.03e-3 across the wall at 0.25 m.")]
+    [InlineData("across", 0.25f)]
     [InlineData("across", 0.5f)]
-    [InlineData("along", 0.25f, Skip = ThroughTheWall + "0.433 along the wall at 0.25 m.")]
-    [InlineData("along", 0.5f, Skip = ThroughTheWall + "0.433 along the wall at 0.5 m.")]
+    [InlineData("along", 0.25f)]
+    [InlineData("along", 0.5f)]
     public void LightDoesNotTravelThroughAWallThatSpansItsCells(string direction, float cell)
     {
         Layout layout = direction == "across" ? Across : Along;
-        double open = ReceiverLight(layout: layout, cell: cell, wall: false);
-        double walled = ReceiverLight(layout: layout, cell: cell, wall: true);
+        double open = ReceiverLight(layout: layout, cell: cell, wall: WallKind.None);
+        double walled = ReceiverLight(layout: layout, cell: cell, wall: WallKind.Solid);
 
         VolumeTestReport.Write(
             $"{direction} the wall, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}"
         );
         open.Should().BeGreaterThan(0.5, "without the wall the emitter lights the receiver");
         (walled / open).Should().BeLessThan(1e-3, "every line from the emitter to the receiver crosses the wall");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void AWallThatCoversFifteenSixteenthsOfEachCellStillStopsTheLightAlongIt(float cell)
+    {
+        // The layer rule takes a cell as a wall cell when a face covers WallAcross, 0.9, of its cross-section, so that a
+        // wall that misses a raster sample in each cell, as a grille does, still drops the taps across its layer. The
+        // capture samples each cell face at 4 × 4 points and the holes take one of them, so the volume sees no hole:
+        // measured 2.9e-4 of the open light at both cell sizes, the solid wall's share. Main before the rule
+        // (4163e5a3b) passed 0.458 at 0.25 m and 0.370 at 0.5 m. Right: the holes' own share, about 1/16 of the light
+        // that meets the grille, which the capture cannot see.
+        double open = ReceiverLight(layout: Along, cell: cell, wall: WallKind.None);
+        double walled = ReceiverLight(layout: Along, cell: cell, wall: WallKind.Grille);
+
+        VolumeTestReport.Write(
+            $"along a grille that covers 15/16 of each cell, cell {cell}: receiver's light without it {open:G4}, with it {walled:G4}, share {walled / open:G4}"
+        );
+        (walled / open).Should().BeLessThan(1e-3, "a wall that covers 15/16 of each cell is a wall cell");
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void AOneSidedCardStopsTheSameLightWhicheverWayItFaces(float cell)
+    {
+        // The clear share of a cell takes the larger of the area that faces a direction and the area that turns away
+        // from it, so a one-sided surface stops light from behind as from the front. The layer rule leaves that alone
+        // outside wall cells.
+        double open = ReceiverLight(layout: Across, cell: cell, wall: WallKind.None);
+        double front = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheEmitter);
+        double back = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheReceiver);
+
+        VolumeTestReport.Write(
+            $"a one-sided card across the light, cell {cell}: open {open:G4}, front to the emitter {front:G4}, back to it {back:G4}"
+        );
+        (open - front).Should().BeGreaterThan(0.05 * open, "the card stops a part of the light");
+        ((open - back) / (open - front))
+            .Should()
+            .BeInRange(0.8, 1.25, "the card stops about the same light from either side");
+    }
+
+    [Theory]
+    [InlineData(0.25f, 0.5f)]
+    [InlineData(0.25f, 0.8f)]
+    [InlineData(0.5f, 0.5f)]
+    [InlineData(0.5f, 0.8f)]
+    public void ASourceInsideAWallsLayerOnItsFarSideLeaksTodaysPinnedShare(float cell, float place)
+    {
+        Layout layout = InsideTheLayer(place);
+        double open = ReceiverLight(layout: layout, cell: cell, wall: WallKind.None);
+        double walled = ReceiverLight(layout: layout, cell: cell, wall: WallKind.Solid);
+
+        VolumeTestReport.Write(
+            $"source inside the wall's layer at x {place} c, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}, share {walled / open:G4}"
+        );
+        open.Should().BeGreaterThan(0.1, "without the wall the emitter lights the receiver");
+        // KNOWN LIMIT, #68: the right value is 0 (under 1e-3), because every line from the emitter to the receiver
+        // crosses the wall. The layer rule keeps a wall cell's taps along its layer and passes that light undimmed, so
+        // a source inside the layer on the wall's far side reaches the other side in full: measured 1.000 at both cell
+        // sizes and places. Main before the rule (4163e5a3b) dimmed it by a third in each wall cell: 0.512. The bound
+        // pins the rule's leak on both sides, so a change that dims it or lets it grow shows; #68's repair replaces the
+        // bound with one under 1e-3.
+        (walled / open)
+            .Should()
+            .BeInRange(0.99, 1.01, "the bound pins today's leak of #68, not a right value");
     }
 }

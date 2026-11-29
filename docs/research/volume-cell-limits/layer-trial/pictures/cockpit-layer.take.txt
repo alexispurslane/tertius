@@ -1,0 +1,9 @@
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+commit: 97997790c
+content root: /Users/alexispurslane/Development/tertius/content
+shuttle sha256: 5fa69fb0be669664d2f0986700c027d176c7bde524ae643df9d3c2a7122331d5
+exposure: 5.94955
+script: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/captures/issue47/trial/pairs/cockpit.json
+uptime:  08:24:26  up  19:44,  2 users,  load average: 3.76, 4.52, 4.89
+GPU processes before the take: 0
+exit 0; 120 frames

@@ -1,0 +1,26 @@
+FIXED shuttle 5fa69fb0be66, the corridor walk, exposure 2.4775 held. LEFT main 4163e5a3b (captures/issue47/main-tree), RIGHT layer rule 4893138c1 (the pushed head, worktree t3-b67add1f)
+1. Change from the frame before at the snap frames: rule / main / rule minus main
+| Frame (grids) | dark canopy | overhead panel | left wall | cabin floor | console beside the display | right wall |
+|---|---|---|---|---|---|---|
+| 97 (0.5 m) | -15.10 / -15.15 / +0.04 | -16.90 / -20.69 / +3.78 | -0.45 / +1.14 / -1.59 | -24.06 / -23.03 / -1.03 | -40.73 / -40.15 / -0.58 | -51.11 / -50.00 / -1.11 |
+| 107 (0.5 m) | -3.99 / -2.79 / -1.20 | -3.42 / -7.31 / +3.88 | -3.27 / -3.32 / +0.06 | -1.98 / -1.89 / -0.09 | +3.11 / +1.54 / +1.57 | -3.67 / -4.04 / +0.37 |
+| 117 (0.25 m, 0.5 m) | -18.70 / -14.29 / -4.41 | -12.58 / -6.68 / -5.90 | -16.44 / -15.86 / -0.58 | -6.30 / -5.76 / -0.54 | +1.08 / +0.89 / +0.20 | -12.25 / -14.45 / +2.20 |
+| 127 (0.5 m) | +83.41 / +80.45 / +2.95 | +64.44 / +64.44 / +0.01 | +16.64 / +16.90 / -0.26 | +12.16 / +11.81 / +0.36 | -0.33 / -0.79 / +0.46 | +13.90 / +11.65 / +2.25 |
+| 132 (1.0 m) | +2.70 / +2.69 / +0.01 | -4.82 / -4.70 / -0.12 | +0.42 / -0.51 / +0.93 | +0.51 / +0.60 / -0.09 | -0.80 / -0.97 / +0.17 | -0.05 / -0.14 / +0.09 |
+2. Largest rule-minus-main change over all 179 frame pairs (frame, grids)
+| dark canopy | -4.41 (117, 0.25 m, 0.5 m) | median abs 0.09 |
+| overhead panel | -5.90 (117, 0.25 m, 0.5 m) | median abs 0.03 |
+| left wall | -1.59 (97, 0.5 m) | median abs 0.11 |
+| cabin floor | -1.68 (5, 0.5 m) | median abs 0.09 |
+| console beside the display | -3.08 (105, no snap) | median abs 0.12 |
+| right wall | +2.25 (127, 0.5 m) | median abs 0.17 |
+3. Rule minus main of the means
+| Frame | dark canopy | overhead panel | left wall | cabin floor | console beside the display | right wall |
+|---|---|---|---|---|---|---|
+| 96 | -0.10 | -1.15 | -1.89 | +0.28 | -3.86 | -4.84 |
+| 97 | -0.06 | +2.63 | -3.48 | -0.75 | -4.44 | -5.95 |
+| 106 | +1.11 | +0.87 | -3.16 | -0.64 | -14.94 | -6.81 |
+| 107 | -0.09 | +4.76 | -3.11 | -0.73 | -13.36 | -6.44 |
+| 116 | -1.99 | +5.22 | -2.31 | -0.27 | -8.97 | -7.57 |
+| 117 | -6.40 | -0.68 | -2.89 | -0.81 | -8.78 | -5.37 |
+| 118 | -6.43 | -0.08 | -3.05 | -0.90 | -8.78 | -5.51 |
