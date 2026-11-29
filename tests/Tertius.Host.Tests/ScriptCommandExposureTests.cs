@@ -11,6 +11,12 @@ namespace Tertius.Host.Tests;
 /// </summary>
 public sealed class ScriptCommandExposureTests : IDisposable
 {
+    /// <summary>
+    /// How far, in stops, a shown exposure may lie from an independently settled exposure of the same view, as in the
+    /// renderer's tests of camera cuts (CameraCutExposureTests).
+    /// </summary>
+    private const float ToleranceStops = 1f / 16;
+
     private readonly string folder = NewFolder();
     private readonly StringWriter output = new();
     private readonly StringWriter error = new();
@@ -43,7 +49,7 @@ public sealed class ScriptCommandExposureTests : IDisposable
     }
 
     [Fact]
-    public void AHeadlessFilmUnderAutomaticExposureWritesTheExposureOfEveryShownFrameMovingTowardTheBrightView()
+    public void AHeadlessFilmUnderAutomaticExposureWritesTheSettledExposureOfTheNewViewForEveryShownFrameAfterACameraCut()
     {
         string settle = ScriptFile(
             "settle.json",
@@ -86,13 +92,22 @@ public sealed class ScriptCommandExposureTests : IDisposable
             .Select(reading => reading.Capture)
             .Should()
             .Equal(["dark-000000", "bright-000000", "bright-000001", "bright-000002", "bright-000003"]);
-        float[] stops = [.. readings.Select(reading => reading.Stops)];
-        stops
+        float dark = readings[0].Stops;
+        // The switch to the camera "bright" is a camera cut. Since #4, the first shown frame after a cut takes the exposure
+        // of the new view from its own shading, so it shows the settled exposure of the bright view and does not adapt to it
+        // from the dark one. The view then stays still, so the later frames stay at that target.
+        readings[1..]
             .Should()
-            .BeInDescendingOrder("each frame of the bright view adapts further into the light")
-            .And.OnlyHaveUniqueItems("each frame of the bright view adapts for 0.5 s")
-            .And.AllSatisfy(each => each.Should().BeGreaterThan(bright, "the approach never passes its target"));
-        (stops[0] - bright).Should().BeGreaterThan(3, "the dark box is about 5 stops darker than the bright one");
+            .AllSatisfy(reading =>
+                reading
+                    .Stops.Should()
+                    .BeApproximately(
+                        bright,
+                        ToleranceStops,
+                        $"{reading.Capture} shows the still bright view, and the cut opened at its settled exposure"
+                    )
+            );
+        (dark - bright).Should().BeGreaterThan(3, "the dark box is about 5 stops darker than the bright one");
     }
 
     [Fact]
