@@ -459,21 +459,45 @@ Link storedForm(Link link)
     return unpackLink(packLink(link));
 }
 
-// What a link carries along `direction` in the bounce `bounceNumber`. rgb: the light that its plates send, of those that
-// face along the direction, divided by the larger of 1 and the sum of their sent shares. a: its pass share. `dark` is
-// the share that the link neither passes nor fills with sent light.
+// The factor by which a reader multiplies a plate's sent share along `direction`, for the plate's oriented area `area`
+// (any unit). A plate sends on a link where the link's path crosses its plane from behind inside its column, by
+// |area[axis]| (linkBetween), so its share per direction depends on its place in its cell. Its mean over the places in
+// the cell is sum_i w_i max(0, area . p_i) over the sweep's taps i (sweepTap) of weight w_i and path p_i = -offset_i:
+// tap i's paths cross the plane inside the column |n . p_i| / |n[axis]| times per place, and each sends |area[axis]|.
+// The factor makes that mean equal to a flat diffuse emitter's amount along the direction, its projected area over
+// one cell's beam, max(0, area . step) / max|step|: main's source rule (#47, #59). Where no tap's path crosses the plane
+// from behind, the mean is 0; the projected area, sum_i w_i (area . p_i), is then at most 0 too, and the factor is 0.
+float sentScale(vec3 area, int direction)
+{
+    ivec3 step = directionStep(direction);
+    float projected = max(0.0, dot(area, vec3(step))) / float(max(abs(step.x), max(abs(step.y), abs(step.z))));
+    float mean = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec3 offset;
+        float weight = sweepTap(step, i, offset);
+        mean += weight * max(0.0, dot(area, vec3(-offset)));
+    }
+    return mean > 0.0 ? projected / mean : 0.0;
+}
+
+// What a link carries along `direction` in the bounce `bounceNumber`. rgb: the light that its plates send along the
+// direction, each sent share times sentScale, divided by the larger of 1 and the sum of those scaled shares. a: its
+// pass share. `dark` is the share that the link neither passes nor fills with sent light. Every reader of a link's sent
+// light (the source pass, the filter, the transfer from the coarser grid) reads it here.
 vec4 linkLight(Link link, int direction, uint bounceNumber, out float dark)
 {
-    vec3 step = vec3(directionStep(direction));
     float showing = 0.0;
     vec3 shown = vec3(0);
     for (int i = 0; i < link.senders; ++i)
     {
         int k = link.bucket[i];
-        if (dot(vec3(volume.surfaces[k].areaNormal.xyz), step) <= 0.0)
+        float share = link.sent[i] * sentScale(vec3(volume.surfaces[k].areaNormal.xyz), direction);
+        // A plate that faces away from the direction has the factor 0; skipping it saves its light's read.
+        if (share <= 0.0)
             continue;
-        showing += link.sent[i];
-        shown += link.sent[i] * outgoingLight(k, bounceNumber);
+        showing += share;
+        shown += share * outgoingLight(k, bounceNumber);
     }
     float scale = 1.0 / max(1.0, showing);
     dark = max(0.0, 1.0 - link.passing - showing * scale);

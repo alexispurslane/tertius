@@ -915,11 +915,14 @@ public sealed class VolumeWallTests
         (double measured, double exact) = SlantedWash(cell);
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.776 to 0.781 (main before #47: 0.422 to 0.427). A plate sends where the path crosses its plane over
-        // its cell's column, so each cell's piece of the slanted wall sends also where its plane runs on into the next cell.
+        // Measured: 0.721 to 0.726 (main before #47: 0.422 to 0.427; the arithmetic: 1). A plate sends where the path
+        // crosses its plane over its cell's column, so each cell's piece of the slanted wall sends also where its plane
+        // runs on into the next cell. Before the reader scaled the sent shares to the projected area (sentScale), the wash
+        // measured 0.776 to 0.781, with the excess that the crossing rule sends along grazing directions. Issue #60 holds
+        // the rest of the loss.
         (measured / exact)
             .Should()
-            .BeInRange(0.75, 1.2, "the bound is the measured one");
+            .BeInRange(0.70, 1.2, "the bound is the measured one");
     }
 
     [Theory]
