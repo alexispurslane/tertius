@@ -12,8 +12,8 @@ namespace Tertius.Host.Tests;
 public sealed class ScriptCommandExposureTests : IDisposable
 {
     /// <summary>
-    /// How far, in stops, a shown exposure may lie from an independently settled exposure of the same view, as in the
-    /// renderer's tests of camera cuts (CameraCutExposureTests).
+    /// How far, in stops, a shown exposure may lie from an independently settled exposure of the same view, as in
+    /// the renderer's tests of camera cuts (CameraCutExposureTests).
     /// </summary>
     private const float ToleranceStops = 1f / 16;
 
@@ -49,7 +49,7 @@ public sealed class ScriptCommandExposureTests : IDisposable
     }
 
     [Fact]
-    public void AHeadlessFilmUnderAutomaticExposureWritesTheSettledExposureOfTheNewViewForEveryShownFrameAfterACameraCut()
+    public void AHeadlessFilmUnderAutomaticExposureWritesTheSettledExposureOfTheNewViewForEveryFrameAfterACameraCut()
     {
         string settle = ScriptFile(
             "settle.json",
@@ -93,9 +93,9 @@ public sealed class ScriptCommandExposureTests : IDisposable
             .Should()
             .Equal(["dark-000000", "bright-000000", "bright-000001", "bright-000002", "bright-000003"]);
         float dark = readings[0].Stops;
-        // The switch to the camera "bright" is a camera cut. Since #4, the first shown frame after a cut takes the exposure
-        // of the new view from its own shading, so it shows the settled exposure of the bright view and does not adapt to it
-        // from the dark one. The view then stays still, so the later frames stay at that target.
+        // The switch to the camera "bright" is a camera cut. Since #4, the first shown frame after a cut has the
+        // exposure of the new view (ARCHITECTURE.md, "The order of a rendered frame", item 19). The view then stays
+        // still, so the later frames stay at that target.
         readings[1..]
             .Should()
             .AllSatisfy(reading =>

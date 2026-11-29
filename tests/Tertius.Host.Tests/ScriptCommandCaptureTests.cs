@@ -10,13 +10,9 @@ namespace Tertius.Host.Tests;
 public sealed class ScriptCommandCaptureTests : IDisposable
 {
     /// <summary>
-    /// The timed passes of one frame of <paramref name="renderer"/>, in the order in which its frame graph records them. The
-    /// graph's stages (<see cref="FrameGraph.Stage"/>) hold that order, so these tests read it and do not copy it. Since #4,
-    /// the exposure adapt step follows the tone map: the first shown frame after a camera cut takes its exposure before the
-    /// passes that display it, and an ordinary frame adapts the exposure for the next frame after every display pass has read
-    /// this frame's exposure. A scripted run skips no pass, and a pass that records nothing, such as the haze without an
-    /// atmosphere, still takes its timestamps. The renderer adds every pass when it is made, and its disposal at the end of
-    /// the run empties the graph, so a test reads the passes when the run makes the renderer.
+    /// The passes of <paramref name="renderer"/> in its frame graph's recording order (ARCHITECTURE.md, "The order of a
+    /// rendered frame", item 19, has the exposure adapt step after the tone map since #4). A scripted run skips none.
+    /// Disposal empties the graph, so a test reads it when the run makes the renderer.
     /// </summary>
     private static string[] FramePasses(VulkanRenderer renderer) =>
         [.. renderer.Graph.Passes.Select(pass => pass.Name)];
