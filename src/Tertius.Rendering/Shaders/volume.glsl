@@ -7,7 +7,7 @@ const float NeutralSourceShare = 0.02;
 // adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
 // about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
 const float ReflectanceScale = 64.0;
-// The steps per cell of a surface's place in its cell (SurfaceBucket.place). One fragment adds up to about 256 area
+// The steps per cell of a surface's place in its cell (LightGrid.surfacePlace). One fragment adds up to about 256 area
 // units, so a step of 1/256 cell keeps a single fragment's place to about 1/65536 cell.
 const float SurfacePlaceScale = 256.0;
 struct SurfaceBucket
@@ -22,10 +22,6 @@ struct SurfaceBucket
     // bucket with nonzero emission words has area, and the restriction and the source pass read only float bits. w is
     // unused.
     uvec4 source;
-    // xyz: the capture's sums of area times the fragments' place in the cell along x, y and z, measured from the cell's
-    // low corner in SurfacePlaceScale steps per cell (surfacePlace). The restriction leaves them alone, so a face's place
-    // is that of the surface captured in its own cell. w is unused.
-    uvec4 place;
 };
 // The direct light of one cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and gray paint
 // keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
@@ -45,6 +41,14 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 grids[Levels]; // lowest corner relative to the camera (m), cell width (m)
     uvec4 stats;        // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];
+    // Per cell face, at bucketIndex: the capture's sums of area times its fragments' place in the cell along x, y and z,
+    // from the cell's low corner, in SurfacePlaceScale steps per cell; w is unused. The capture (volume_surface.frag)
+    // writes them and only the shading pass (volume_shade.frag, surfacePlace) reads them. They lie apart from
+    // SurfaceBucket because the passes that stream the records (the outgoing pass, the restriction, the sources and the
+    // filter) do not use the place: inside the record they made each record 64 bytes in place of 48, and those passes
+    // 0.055 ms slower on the timing deck (#73). The restriction leaves them alone, so a face's place is that of the
+    // surface captured in its own cell. The per-frame clear zeroes them with the records.
+    uvec4 surfacePlace[CellCount * 6];
     // Per cell face, at bucketIndex: the shading pass writes the faces with paint, and the outgoing pass reads them.
     FaceLight faceLight[CellCount * 6];
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
@@ -116,18 +120,18 @@ vec3 axisNormal(int side)
     n[side / 2] = (side % 2 == 0) ? 1.0 : -1.0;
     return n;
 }
-// What one captured fragment adds to SurfaceBucket.place: its area (the units of areaNormal) times its place in the
+// What one captured fragment adds to LightGrid.surfacePlace: its area (the units of areaNormal) times its place in the
 // cell, from 0 at the cell's low corner to 1 at its high corner along each axis.
 uvec3 surfacePlaceWords(float area, vec3 local)
 {
     return uvec3(round(area * clamp(local, 0.0, 1.0) * SurfacePlaceScale));
 }
-// The area-weighted place of a cell face's captured surface in its cell, from 0 at the cell's low corner to 1 at its
-// high corner along each axis. It reads the capture's sums, so it holds only before the restriction adds the finer grid's
-// area.
-vec3 surfacePlace(SurfaceBucket bucket)
+// The area-weighted place of the captured surface of the cell face `k` (bucketIndex) in its cell, from 0 at the cell's
+// low corner to 1 at its high corner along each axis. It reads the capture's sums, so it holds only before the
+// restriction adds the finer grid's area.
+vec3 surfacePlace(int k)
 {
-    return vec3(bucket.place.xyz) / (SurfacePlaceScale * max(float(bucket.areaNormal.w), 1.0));
+    return vec3(volume.surfacePlace[k].xyz) / (SurfacePlaceScale * max(float(volume.surfaces[k].areaNormal.w), 1.0));
 }
 
 vec4 outgoingOf(uvec4 pair)

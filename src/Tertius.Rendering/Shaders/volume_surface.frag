@@ -58,7 +58,7 @@ void main()
         atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
         atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
-        atomicAdd(volume.surfaces[k].place[i], place[i]);
+        atomicAdd(volume.surfacePlace[k][i], place[i]);
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
 }

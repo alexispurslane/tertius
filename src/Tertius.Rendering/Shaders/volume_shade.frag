@@ -27,12 +27,11 @@ FaceLight faceLightAt(int k)
         return none;
     int cell = k / 6, side = k % 6;
     int level = levelOfCell(cell);
-    SurfaceBucket bucket = volume.surfaces[k];
     vec4 g = volume.grids[level];
-    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surfacePlace(bucket);
+    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surfacePlace(k);
 
     ShadingInput s;
-    s.normal = normalizedOr(vec3(bucket.areaNormal.xyz), axisNormal(side));
+    s.normal = normalizedOr(vec3(volume.surfaces[k].areaNormal.xyz), axisNormal(side));
     s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
     s.geometricNormal = s.normal;
     s.metallic = 0;
