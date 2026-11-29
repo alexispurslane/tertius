@@ -1,0 +1,237 @@
+{
+  "device": "NVIDIA RTX 2000 Ada Generation",
+  "width": 1920,
+  "height": 1080,
+  "frame": {
+    "frames": 120,
+    "meanMs": 11.433223733333339,
+    "medianMs": 11.395232,
+    "p95Ms": 11.702336
+  },
+  "passes": [
+    {
+      "pass": "deformation",
+      "frames": 120,
+      "meanMs": 9.199999999999986E-05,
+      "medianMs": 9.6E-05,
+      "p95Ms": 0.000128
+    },
+    {
+      "pass": "shadow maps",
+      "frames": 120,
+      "meanMs": 0.10823040000000003,
+      "medianMs": 0.10808,
+      "p95Ms": 0.111328
+    },
+    {
+      "pass": "local shadows",
+      "frames": 120,
+      "meanMs": 0.1515442666666667,
+      "medianMs": 0.161184,
+      "p95Ms": 0.175552
+    },
+    {
+      "pass": "environment faces",
+      "frames": 120,
+      "meanMs": 0.10509493333333329,
+      "medianMs": 0.08851200000000001,
+      "p95Ms": 0.163008
+    },
+    {
+      "pass": "environment prefilter",
+      "frames": 120,
+      "meanMs": 0.062080266666666675,
+      "medianMs": 0.06216,
+      "p95Ms": 0.063776
+    },
+    {
+      "pass": "G-buffer",
+      "frames": 120,
+      "meanMs": 0.29953199999999996,
+      "medianMs": 0.299312,
+      "p95Ms": 0.30384
+    },
+    {
+      "pass": "back faces",
+      "frames": 120,
+      "meanMs": 0.055501866666666615,
+      "medianMs": 0.055488,
+      "p95Ms": 0.056128
+    },
+    {
+      "pass": "surface test",
+      "frames": 120,
+      "meanMs": 0.13666853333333331,
+      "medianMs": 0.136608,
+      "p95Ms": 0.137312
+    },
+    {
+      "pass": "depth pyramid",
+      "frames": 120,
+      "meanMs": 0.23707759999999997,
+      "medianMs": 0.236832,
+      "p95Ms": 0.237728
+    },
+    {
+      "pass": "key and fill",
+      "frames": 120,
+      "meanMs": 0.11821866666666667,
+      "medianMs": 0.117968,
+      "p95Ms": 0.120864
+    },
+    {
+      "pass": "direct light",
+      "frames": 120,
+      "meanMs": 1.5628144000000002,
+      "medianMs": 1.529776,
+      "p95Ms": 1.836
+    },
+    {
+      "pass": "directional light volume",
+      "frames": 120,
+      "meanMs": 1.3514906666666673,
+      "medianMs": 1.3495840000000001,
+      "p95Ms": 1.361472
+    },
+    {
+      "pass": "light pyramid",
+      "frames": 120,
+      "meanMs": 0.18796053333333343,
+      "medianMs": 0.18798399999999998,
+      "p95Ms": 0.1888
+    },
+    {
+      "pass": "ray plan",
+      "frames": 120,
+      "meanMs": 0.5176466666666665,
+      "medianMs": 0.517376,
+      "p95Ms": 0.519168
+    },
+    {
+      "pass": "reflection rays",
+      "frames": 120,
+      "meanMs": 0.5121906666666668,
+      "medianMs": 0.512112,
+      "p95Ms": 0.520544
+    },
+    {
+      "pass": "screen trace resolve",
+      "frames": 120,
+      "meanMs": 0.11986133333333317,
+      "medianMs": 0.119808,
+      "p95Ms": 0.1208
+    },
+    {
+      "pass": "reflection share",
+      "frames": 120,
+      "meanMs": 0.013276266666666673,
+      "medianMs": 0.01328,
+      "p95Ms": 0.013568
+    },
+    {
+      "pass": "accumulate indirect specular",
+      "frames": 120,
+      "meanMs": 0.7388728000000003,
+      "medianMs": 0.7387360000000001,
+      "p95Ms": 0.740192
+    },
+    {
+      "pass": "composite",
+      "frames": 120,
+      "meanMs": 0.3247216,
+      "medianMs": 0.324592,
+      "p95Ms": 0.326016
+    },
+    {
+      "pass": "scatter rows",
+      "frames": 120,
+      "meanMs": 0.027376799999999993,
+      "medianMs": 0.02736,
+      "p95Ms": 0.027552
+    },
+    {
+      "pass": "scatter columns",
+      "frames": 120,
+      "meanMs": 0.018279733333333357,
+      "medianMs": 0.018272,
+      "p95Ms": 0.018368
+    },
+    {
+      "pass": "haze",
+      "frames": 120,
+      "meanMs": 0.0001205333333333331,
+      "medianMs": 0.000128,
+      "p95Ms": 0.000128
+    },
+    {
+      "pass": "transparent",
+      "frames": 120,
+      "meanMs": 0.15181519999999998,
+      "medianMs": 0.150848,
+      "p95Ms": 0.158624
+    },
+    {
+      "pass": "exposure",
+      "frames": 120,
+      "meanMs": 0.07588026666666664,
+      "medianMs": 0.075856,
+      "p95Ms": 0.076896
+    },
+    {
+      "pass": "FSR 3.1",
+      "frames": 120,
+      "meanMs": 1.1846042666666665,
+      "medianMs": 1.184336,
+      "p95Ms": 1.18848
+    },
+    {
+      "pass": "bloom",
+      "frames": 120,
+      "meanMs": 0.3028498666666667,
+      "medianMs": 0.302736,
+      "p95Ms": 0.303616
+    },
+    {
+      "pass": "tone map",
+      "frames": 120,
+      "meanMs": 0.13182000000000008,
+      "medianMs": 0.131808,
+      "p95Ms": 0.132416
+    },
+    {
+      "pass": "exposure adapt",
+      "frames": 120,
+      "meanMs": 0.008187199999999997,
+      "medianMs": 0.00816,
+      "p95Ms": 0.008352
+    },
+    {
+      "pass": "outlines",
+      "frames": 120,
+      "meanMs": 0.0001221333333333331,
+      "medianMs": 0.000128,
+      "p95Ms": 0.000128
+    },
+    {
+      "pass": "capture",
+      "frames": 120,
+      "meanMs": 2.9292922666666663,
+      "medianMs": 2.928112,
+      "p95Ms": 2.94224
+    }
+  ],
+  "stampsLatchLate": false,
+  "runs": [
+    {
+      "first": "deformation",
+      "last": "outlines",
+      "timing": {
+        "frames": 120,
+        "meanMs": 8.50393146666667,
+        "medianMs": 8.465487999999999,
+        "p95Ms": 8.777631999999997
+      }
+    }
+  ],
+  "warning": null
+}

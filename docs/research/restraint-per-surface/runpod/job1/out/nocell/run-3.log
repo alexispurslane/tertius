@@ -1,0 +1,36 @@
+timed-start
+timed-end
+../out/nocell/run-3/gpu-timings.json
+GPU deformation: mean 0.000 ms, median 0.000 ms, p95 0.000 ms over 120 frames
+GPU shadow maps: mean 0.108 ms, median 0.108 ms, p95 0.111 ms over 120 frames
+GPU local shadows: mean 0.152 ms, median 0.161 ms, p95 0.176 ms over 120 frames
+GPU environment faces: mean 0.105 ms, median 0.089 ms, p95 0.163 ms over 120 frames
+GPU environment prefilter: mean 0.062 ms, median 0.062 ms, p95 0.064 ms over 120 frames
+GPU G-buffer: mean 0.300 ms, median 0.299 ms, p95 0.304 ms over 120 frames
+GPU back faces: mean 0.056 ms, median 0.055 ms, p95 0.056 ms over 120 frames
+GPU surface test: mean 0.137 ms, median 0.137 ms, p95 0.137 ms over 120 frames
+GPU depth pyramid: mean 0.237 ms, median 0.237 ms, p95 0.238 ms over 120 frames
+GPU key and fill: mean 0.118 ms, median 0.118 ms, p95 0.121 ms over 120 frames
+GPU direct light: mean 1.563 ms, median 1.530 ms, p95 1.836 ms over 120 frames
+GPU directional light volume: mean 1.351 ms, median 1.350 ms, p95 1.361 ms over 120 frames
+GPU light pyramid: mean 0.188 ms, median 0.188 ms, p95 0.189 ms over 120 frames
+GPU ray plan: mean 0.518 ms, median 0.517 ms, p95 0.519 ms over 120 frames
+GPU reflection rays: mean 0.512 ms, median 0.512 ms, p95 0.521 ms over 120 frames
+GPU screen trace resolve: mean 0.120 ms, median 0.120 ms, p95 0.121 ms over 120 frames
+GPU reflection share: mean 0.013 ms, median 0.013 ms, p95 0.014 ms over 120 frames
+GPU accumulate indirect specular: mean 0.739 ms, median 0.739 ms, p95 0.740 ms over 120 frames
+GPU composite: mean 0.325 ms, median 0.325 ms, p95 0.326 ms over 120 frames
+GPU scatter rows: mean 0.027 ms, median 0.027 ms, p95 0.028 ms over 120 frames
+GPU scatter columns: mean 0.018 ms, median 0.018 ms, p95 0.018 ms over 120 frames
+GPU haze: mean 0.000 ms, median 0.000 ms, p95 0.000 ms over 120 frames
+GPU transparent: mean 0.152 ms, median 0.151 ms, p95 0.159 ms over 120 frames
+GPU exposure: mean 0.076 ms, median 0.076 ms, p95 0.077 ms over 120 frames
+GPU FSR 3.1: mean 1.185 ms, median 1.184 ms, p95 1.188 ms over 120 frames
+GPU bloom: mean 0.303 ms, median 0.303 ms, p95 0.304 ms over 120 frames
+GPU tone map: mean 0.132 ms, median 0.132 ms, p95 0.132 ms over 120 frames
+GPU exposure adapt: mean 0.008 ms, median 0.008 ms, p95 0.008 ms over 120 frames
+GPU outlines: mean 0.000 ms, median 0.000 ms, p95 0.000 ms over 120 frames
+GPU capture: mean 2.929 ms, median 2.928 ms, p95 2.942 ms over 120 frames
+GPU frame span: mean 11.433 ms, median 11.395 ms, p95 11.702 ms over 120 frames
+GPU run deformation..outlines: mean 8.504 ms, median 8.465 ms, p95 8.778 ms over 120 frames
+../out/nocell/run-3/exposure.json
