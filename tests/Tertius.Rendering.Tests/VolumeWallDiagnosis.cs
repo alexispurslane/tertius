@@ -1,5 +1,4 @@
 using System.Numerics;
-using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
@@ -76,10 +75,7 @@ public sealed class VolumeWallDiagnosis
         return new(v.X * (1 - 2 * (octant & 1)), v.Y * (1 - 2 * ((octant >> 1) & 1)), v.Z * (1 - 2 * (octant >> 2)));
     }
 
-    private static int MajorAxis(Int3 s)
-    {
-        return LargestAxis(Math.Abs(s.X), Math.Abs(s.Y), Math.Abs(s.Z));
-    }
+    private static int MajorAxis(Int3 s) => LargestAxis(Math.Abs(s.X), Math.Abs(s.Y), Math.Abs(s.Z));
 
     private static float SweepTap(Int3 step, int i, out Int3 offset)
     {
@@ -171,13 +167,13 @@ public sealed class VolumeWallDiagnosis
             sb = Vector3.Dot(b - plate.Point, plate.Normal);
         if (sa >= 0 == sb >= 0)
             return 0;
-        Vector3 hit = Vector3.Lerp(a, b, sa / (sa - sb));
-        Vector3 magnitude = Vector3.Abs(plate.Area);
+        var hit = Vector3.Lerp(a, b, sa / (sa - sb));
+        var magnitude = Vector3.Abs(plate.Area);
         int axis = LargestAxis(magnitude.X, magnitude.Y, magnitude.Z);
         int u = (axis + 1) % 3,
             v = (axis + 2) % 3;
         Vector2 center = new(Get(plate.Point, u), Get(plate.Point, v));
-        Vector2 reach = Vector2.Clamp(Vector2.Min(center, Vector2.One - center), Vector2.Zero, new(0.5f));
+        var reach = Vector2.Clamp(Vector2.Min(center, Vector2.One - center), Vector2.Zero, new(0.5f));
         Vector2 h = new(Get(hit, u), Get(hit, v));
         if (Math.Abs(h.X - center.X) > reach.X || Math.Abs(h.Y - center.Y) > reach.Y)
             return 0;
@@ -191,7 +187,15 @@ public sealed class VolumeWallDiagnosis
         return sa / (sa - sb);
     }
 
-    private readonly record struct PlateHit(Int3 Cell, int Side, Plate Plate, float Share, bool Toward, bool Shows, float Red);
+    private readonly record struct PlateHit(
+        Int3 Cell,
+        int Side,
+        Plate Plate,
+        float Share,
+        bool Toward,
+        bool Shows,
+        float Red
+    );
 
     private static (Vector3 Shown, float Passing, List<PlateHit> Hits) LinkTo(
         Volume volume,
@@ -247,7 +251,9 @@ public sealed class VolumeWallDiagnosis
                 float shownAt = HitParameter(plate, from - q.AsVector, b);
                 float visible = crossings.Where(h => h.At > shownAt).Aggregate(1f, (v, h) => v * (1 - h.Share));
                 float red = shows ? visible * volume.OutgoingLight(k).X : 0;
-                hits.Add(new(Cell: q, Side: side, Plate: plate, Share: share, Toward: isToward, Shows: shows, Red: red));
+                hits.Add(
+                    new(Cell: q, Side: side, Plate: plate, Share: share, Toward: isToward, Shows: shows, Red: red)
+                );
                 if (!isToward)
                 {
                     away += share;
@@ -277,7 +283,10 @@ public sealed class VolumeWallDiagnosis
     [InlineData(0.5f, 1.6f, 1)]
     public void WhereTheClosedBoxsLightLeavesIt(float cell, float floorGap, int coarser)
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("TERTIUS_WALL_DIAGNOSIS") is not null, "no diagnosis asked");
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("TERTIUS_WALL_DIAGNOSIS") is not null,
+            "no diagnosis asked"
+        );
         int level = (int)Math.Round(Math.Log2(cell / 0.25f)) + coarser;
         VolumeWallTests.ClosedBoxOnAFloor(
             cell: cell,
@@ -291,8 +300,23 @@ public sealed class VolumeWallDiagnosis
                         Path.Combine(folder, "closed-box-floor-red.txt"),
                         renderer.ReadHdr().Where((_, i) => i % 4 == 0).Select(v => v.ToString("G6"))
                     );
-                Diagnose(volume: new Volume(renderer.ReadVolumeWords()), level: level, eye: eye, lo: lo, hi: hi, cell: cell);
-                Lobes(filtered: renderer.ReadVolumeFiltered(), volume: new Volume(renderer.ReadVolumeWords()), level: level, eye: eye, lo: lo, hi: hi, cell: cell);
+                Diagnose(
+                    volume: new Volume(renderer.ReadVolumeWords()),
+                    level: level,
+                    eye: eye,
+                    lo: lo,
+                    hi: hi,
+                    cell: cell
+                );
+                Lobes(
+                    filtered: renderer.ReadVolumeFiltered(),
+                    volume: new Volume(renderer.ReadVolumeWords()),
+                    level: level,
+                    eye: eye,
+                    lo: lo,
+                    hi: hi,
+                    cell: cell
+                );
             }
         );
     }
@@ -303,7 +327,10 @@ public sealed class VolumeWallDiagnosis
     [InlineData(0.5f, 1.6f, 2f, 2f)]
     public void TheFloorsRedByTheEyesPlace(float cell, float floorGap, float eyeX, float eyeY)
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("TERTIUS_WALL_DIAGNOSIS") is not null, "no diagnosis asked");
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("TERTIUS_WALL_DIAGNOSIS") is not null,
+            "no diagnosis asked"
+        );
         (double largest, double mean) = VolumeWallTests.ClosedBoxOnAFloor(
             cell: cell,
             floorGap: floorGap,
@@ -380,10 +407,10 @@ public sealed class VolumeWallDiagnosis
             {
                 float red = filtered[first + 4 * j];
                 bool reader = volume.PlateOf(volume.Bucket(level, c, j), out Plate plate);
-                Vector3 at = eye + new Vector3(grid.X, grid.Y, grid.Z) + (c.AsVector + plate.Point + plate.Normal / 64) * grid.W;
+                Vector3 at =
+                    eye + new Vector3(grid.X, grid.Y, grid.Z) + (c.AsVector + plate.Point + plate.Normal / 64) * grid.W;
                 bool readsInside =
-                    reader
-                    && at.X > lo.X && at.Y > lo.Y && at.Z > lo.Z && at.X < hi.X && at.Y < hi.Y && at.Z < hi.Z;
+                    reader && at.X > lo.X && at.Y > lo.Y && at.Z > lo.Z && at.X < hi.X && at.Y < hi.Y && at.Z < hi.Z;
                 if (!readsInside)
                     largestOutsideRead = Math.Max(largestOutsideRead, red);
                 if (red > 1e-4f)
@@ -397,9 +424,11 @@ public sealed class VolumeWallDiagnosis
         }
         if (!report)
             return largestOutsideRead;
-        Report($"grid {level}: the largest red lobe of an outside cell that reads outside the box (no reader, or a reader whose place is outside): {largestOutsideRead:G4}");
+        Report(
+            $"grid {level}: the largest red lobe of an outside cell that reads outside the box (no reader, or a reader whose place is outside): {largestOutsideRead:G4}"
+        );
         Report($"grid {level}: {rows.Count} lobes of outside cells hold red over 1e-4. The largest 16:");
-        foreach (var row in rows.OrderByDescending(r => r.Red).Take(16))
+        foreach ((float Red, string Line) row in rows.OrderByDescending(r => r.Red).Take(16))
             Report(row.Line);
         return largestOutsideRead;
     }
@@ -408,7 +437,8 @@ public sealed class VolumeWallDiagnosis
     {
         Vector4 grid = volume.Grid(level);
         float t = 0.16f * cell;
-        Vector3 World(Int3 c) => eye + new Vector3(grid.X, grid.Y, grid.Z) + (c.AsVector + new Vector3(Reference)) * grid.W;
+        Vector3 World(Int3 c) =>
+            eye + new Vector3(grid.X, grid.Y, grid.Z) + (c.AsVector + new Vector3(Reference)) * grid.W;
         Place PlaceOf(Int3 c)
         {
             Vector3 p = World(c);
@@ -433,7 +463,9 @@ public sealed class VolumeWallDiagnosis
             for (int d = 0; d < Directions; d++)
                 inside = Math.Max(inside, volume.Outgoing(level, c, d).X);
         }
-        Report($"grid {level}: corner {new Vector3(grid.X, grid.Y, grid.Z)} m from the camera, width {grid.W}; box {lo}..{hi}");
+        Report(
+            $"grid {level}: corner {new Vector3(grid.X, grid.Y, grid.Z)} m from the camera, width {grid.W}; box {lo}..{hi}"
+        );
         Report($"largest red outgoing of a cell inside the box: {inside:G4}");
 
         var rows = new List<(double Created, string Line, List<string> Detail)>();
@@ -466,7 +498,7 @@ public sealed class VolumeWallDiagnosis
                     if (fraction == 0)
                         continue;
                     Int3 up = c + offset;
-                    var link = LinkTo(
+                    (Vector3 Shown, float Passing, List<PlateHit> Hits) link = LinkTo(
                         volume: volume,
                         level: level,
                         c: c,
@@ -520,7 +552,9 @@ public sealed class VolumeWallDiagnosis
             $"over every outside cell and direction: red {outsideRed:G4}; created by pass from inside {passedIn:G4}, by pass from a wall cell {passedWall:G4}, shown {shownSum:G4}; largest CPU mismatch {mismatch:G3} of the inside's largest"
         );
         Report($"{rows.Count} cell-directions create red over 1e-4 of the inside's largest. The largest 12:");
-        foreach (var row in rows.OrderByDescending(r => r.Created).Take(12))
+        foreach (
+            (double Created, string Line, List<string> Detail) row in rows.OrderByDescending(r => r.Created).Take(12)
+        )
         {
             Report(row.Line);
             foreach (string line in row.Detail)

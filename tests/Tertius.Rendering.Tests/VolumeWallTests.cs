@@ -177,7 +177,13 @@ public sealed class VolumeWallTests
         try
         {
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: min, max: max);
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(
+                renderer: renderer,
+                scene: scene,
+                cell: cell,
+                min: min,
+                max: max
+            );
             renderer.Render(scene, 1f);
 
             double lit = FacingSquareIrradiance(side: 2 * cell, h: hi.Z - inner - emitterZ);
@@ -305,12 +311,18 @@ public sealed class VolumeWallTests
             inspect: (renderer, eye, lo, hi) =>
             {
                 for (int l = level; l <= Math.Min(level + 1, 2); l++)
-                    shares.Add(VolumeWallDiagnosis.LargestReadOutside(renderer: renderer, level: l, eye: eye, lo: lo, hi: hi));
+                    shares.Add(
+                        VolumeWallDiagnosis.LargestReadOutside(renderer: renderer, level: l, eye: eye, lo: lo, hi: hi)
+                    );
             }
         );
 
-        Report($"closed box, cell faces that read outside it, cell {cell}: largest red / inside's largest = {string.Join(", ", shares.Select(v => v.ToString("G4")))}");
-        shares.Should().AllSatisfy(v => v.Should().BeLessThan(1e-3, "no link carries the emitter's light out of the box"));
+        Report(
+            $"closed box, cell faces that read outside it, cell {cell}: largest red / inside's largest = {string.Join(", ", shares.Select(v => v.ToString("G4")))}"
+        );
+        shares
+            .Should()
+            .AllSatisfy(v => v.Should().BeLessThan(1e-3, "no link carries the emitter's light out of the box"));
     }
 
     [Theory]
@@ -325,12 +337,18 @@ public sealed class VolumeWallTests
         // The pictures' test: the box of AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut above a floor, seen from
         // outside. The bound is the same view without the light volume, which shows no red at all, plus 1e-3.
         (double largest, double mean) = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap, lightVolume: true);
-        (double largestWithout, double meanWithout) = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap, lightVolume: false);
+        (double largestWithout, double meanWithout) = ClosedBoxOnAFloor(
+            cell: cell,
+            floorGap: floorGap,
+            lightVolume: false
+        );
 
         Report(
             $"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4} (without the volume {largestWithout:G4}), mean {mean:G4} (without {meanWithout:G4})"
         );
-        largest.Should().BeLessThan(largestWithout + 1e-3, "no light of the emitter inside the box reaches anything outside it");
+        largest
+            .Should()
+            .BeLessThan(largestWithout + 1e-3, "no light of the emitter inside the box reaches anything outside it");
     }
 
     [Theory]
