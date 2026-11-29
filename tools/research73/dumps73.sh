@@ -14,6 +14,8 @@ out=$work/out
 tools=$work/hook/tools/research73
 bash "$tools/job.sh" "$1"
 rm -f "$out/frame-1256.npz" "$out/p01256.json" "$out/f1256.jpg"
+# job.sh sets the content root for its own runs only; the deck's dump needs it too.
+export TERTIUS_CONTENT_ROOT=$work/content
 bash "$tools/dump73-deck.sh" "$work/hook" "$work/deck" || { tail -30 "$work/deck.log" >&2; exit 8; }
 python3 -I "$tools/reduce.py" "$work/deck/v-1" "$out/deck-0400.npz"
 cp "$work/deck/run/p00400.json" "$out/"
