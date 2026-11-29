@@ -1,0 +1,412 @@
+[
+ {
+  "id": "G01",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 228,
+  "original": "lessThanEqual(abs(extent - border), vec4(MomentStep))",
+  "replacement": "lessThanEqual(abs(extent - border), vec4(-1.0))",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "No snap of an estimated edge onto the cell border"
+ },
+ {
+  "id": "G02",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 266,
+  "original": "const float EdgeTolerance = 1.0 / 4096.0;",
+  "replacement": "const float EdgeTolerance = 0.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "No tolerance at a plate's edge"
+ },
+ {
+  "id": "G03",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 261,
+  "original": "return dot(point, plane.normal) >= plane.offset;",
+  "replacement": "return dot(point, plane.normal) > plane.offset;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A point on a plate's plane counts as behind it"
+ },
+ {
+  "id": "G04",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 283,
+  "original": "    return plate.cover;\n}",
+  "replacement": "    return 1.0;\n}",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A plate stops the whole path, whatever it covers"
+ },
+ {
+  "id": "G05",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 337,
+  "original": "    return 1.0 - min(1.0, max(toward, away));\n}",
+  "replacement": "    return 1.0 - min(1.0, toward);\n}",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "passShare ignores the plates that face away from the end"
+ },
+ {
+  "id": "G06",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 337,
+  "original": "    return 1.0 - min(1.0, max(toward, away));\n}",
+  "replacement": "    return 1.0 - min(1.0, toward + away);\n}",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "passShare sums both facings"
+ },
+ {
+  "id": "G07",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 394,
+  "original": "                    crossing[plate.axis] = 0.5;\n",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "Rule (c): the crossing must lie inside the plate's own cell"
+ },
+ {
+  "id": "G08",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 395,
+  "original": "if (!toAt || inFront(plane, a) || any(",
+  "replacement": "if (!toAt || any(",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A plate sends also when the path starts in front of it"
+ },
+ {
+  "id": "G09",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 398,
+  "original": "float share = min(1.0, abs(plate.area[plate.axis])) *",
+  "replacement": "float share = 1.0 *",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A plate sends without its area share"
+ },
+ {
+  "id": "G10",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 399,
+  "original": "passShare(level, c, place, at, min(q, ivec3(0)), max(q, ivec3(0)), k);",
+  "replacement": "1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A plate sends what its place does not see"
+ },
+ {
+  "id": "G11",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 397,
+  "original": "vec3 place = plate.point + plate.normal / 64.0 + vec3(q);",
+  "replacement": "vec3 place = plate.point + vec3(q);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A sender's place lies on its plane"
+ },
+ {
+  "id": "G12",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 425,
+  "original": "        link.sent[i] *= sending / kept;",
+  "replacement": "        link.sent[i] /= max(1.0, kept);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The dropped plates' share is lost"
+ },
+ {
+  "id": "G13",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 426,
+  "original": "    link.passing = max(0.0, min(1.0 - min(1.0, max(toward, away)), 1.0 - sending));",
+  "replacement": "    link.passing = 1.0 - min(1.0, max(toward, away));",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The sent light takes no share of the passing light"
+ },
+ {
+  "id": "G14",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 406,
+  "original": "for (; j > 0 && link.sent[j - 1] < share; --j)",
+  "replacement": "for (; j > 0 && link.sent[j - 1] > share; --j)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The store keeps the smallest senders"
+ },
+ {
+  "id": "G15",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 473,
+  "original": "        if (dot(vec3(volume.surfaces[k].areaNormal.xyz), step) <= 0.0)\n            continue;\n",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A sender shows its light also against its facing"
+ },
+ {
+  "id": "G16",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 478,
+  "original": "    float scale = 1.0 / max(1.0, showing);",
+  "replacement": "    float scale = 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The shown shares are not scaled down to 1"
+ },
+ {
+  "id": "G17",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 479,
+  "original": "    dark = max(0.0, 1.0 - link.passing - showing * scale);",
+  "replacement": "    dark = 0.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A link has no dark share"
+ },
+ {
+  "id": "P01",
+  "file": "src/Tertius.Rendering/Shaders/volume_plates.comp",
+  "line": 15,
+  "original": "return inFront(planeOf(q), p.point) == inFront(planeOf(p), q.point);",
+  "replacement": "return inFront(planeOf(q), p.point) != inFront(planeOf(p), q.point);",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "meetBySides inverted"
+ },
+ {
+  "id": "P02",
+  "file": "src/Tertius.Rendering/Shaders/volume_plates.comp",
+  "line": 54,
+  "original": "if (distance > CapturePitch)",
+  "replacement": "if (distance > 2.0 * CapturePitch)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "An edge moves to a plane two samples away"
+ },
+ {
+  "id": "P03",
+  "file": "src/Tertius.Rendering/Shaders/volume_plates.comp",
+  "line": 39,
+  "original": "        if (extent[edge] == 0.0 || extent[edge] == 1.0)\n            continue;\n",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "An edge on the cell border moves too"
+ },
+ {
+  "id": "P04",
+  "file": "src/Tertius.Rendering/Shaders/volume_plates.comp",
+  "line": 80,
+  "original": "rectangle - covered <= CapturePitch * max(size.x, size.y) ? 1.0 : ",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A moved plate keeps its measured cover"
+ },
+ {
+  "id": "P05",
+  "file": "src/Tertius.Rendering/Shaders/volume_plates.comp",
+  "line": 46,
+  "original": "            if (q.axis != w)\n                continue;\n",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A plate of any axis can end an edge"
+ },
+ {
+  "id": "L01",
+  "file": "src/Tertius.Rendering/Shaders/volume_link.comp",
+  "line": 72,
+  "original": "if ((occupied & cellsBetween(offset)) != 0u)",
+  "replacement": "if ((occupied & 1u << 13) != 0u)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "A link reads plates only when its own cell holds surface"
+ },
+ {
+  "id": "F01",
+  "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+  "line": 42,
+  "original": "total += fraction * (1.0 - dark);",
+  "replacement": "total += fraction;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The reader keeps the dark share in its weights"
+ },
+ {
+  "id": "F02",
+  "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+  "line": 29,
+  "original": "vec3 at = own.point + own.normal / 64.0;",
+  "replacement": "vec3 at = CellReference;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The reader reads at the cell's reference point"
+ },
+ {
+  "id": "F03",
+  "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+  "line": 41,
+  "original": "light += fraction * (link.a * outgoingAt(",
+  "replacement": "light += fraction * (outgoingAt(",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The reader's links pass everything"
+ },
+ {
+  "id": "F04",
+  "file": "src/Tertius.Rendering/Shaders/volume_filter.comp",
+  "line": 40,
+  "original": "linkTo(level, c, at, offset, direction, pass.finalPass, k, dark)",
+  "replacement": "linkTo(level, c, at, offset, direction, pass.finalPass, -1, dark)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The reader's own plate takes part in its links"
+ },
+ {
+  "id": "O01",
+  "file": "src/Tertius.Rendering/Shaders/volume_source.comp",
+  "line": 52,
+  "original": "        passing[i] = link.a;",
+  "replacement": "        passing[i] = 1.0;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The sweep's taps pass everything"
+ },
+ {
+  "id": "O02",
+  "file": "src/Tertius.Rendering/Shaders/volume_source.comp",
+  "line": 51,
+  "original": "        shown += fraction * link.rgb;",
+  "replacement": "        shown += link.rgb;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The shown light ignores the taps' weights"
+ },
+ {
+  "id": "O03",
+  "file": "src/Tertius.Rendering/Shaders/volume_sweep.comp",
+  "line": 59,
+  "original": "            incoming = outgoing;\n",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The field's incoming half keeps the light before the cell's own"
+ },
+ {
+  "id": "R01",
+  "file": "src/Tertius.Rendering/Shaders/volume_restrict.comp",
+  "line": 38,
+  "original": "+ 256.0 * offset * float(sampleBucket.areaNormal.w)",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "The parent's moment ignores the child's offset"
+ },
+ {
+  "id": "R02",
+  "file": "src/Tertius.Rendering/Shaders/volume_restrict.comp",
+  "line": 45,
+  "original": "    if (added.w > 0)\n        atomicOr(",
+  "replacement": "    if (false)\n        atomicOr(",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "A coarse cell that only inherits surface is not marked occupied"
+ },
+ {
+  "id": "R03",
+  "file": "src/Tertius.Rendering/Shaders/volume_surface.frag",
+  "line": 63,
+  "original": "int(round(area * place[i] * 256.0))",
+  "replacement": "int(round(area * 128.0))",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "Every plate's mean point at its cell's center"
+ },
+ {
+  "id": "R04",
+  "file": "src/Tertius.Rendering/Shaders/volume_surface.frag",
+  "line": 57,
+  "original": "    atomicOr(volume.occupied[cell >> 5], 1u << (cell & 31));\n",
+  "replacement": "",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "VolumeWallTests"
+  ],
+  "note": "The capture marks no cell occupied"
+ }
+]

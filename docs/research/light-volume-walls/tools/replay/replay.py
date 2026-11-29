@@ -12,6 +12,10 @@ Rules:
         axis (its column); the shares of one link are capped at 1.
   foot  the footprint rule of 2026-11-28: a plate sends by the share of a one-cell square around the path's crossing of
         its plane that its rectangle covers, times its cover; every plate of the link's cells takes part.
+  q0    the trial of 2026-11-29 for #59: as col, but a plate's share on a link is its area projected on the link's path
+        (the tap vector -offset), max(0, A . p), in place of |A[axis]|.
+  q     as q0, and for each direction and end cell (the sweep and the reader), each plate's positive shares over the four
+        taps are scaled so that their tap-weighted sum equals main's share max(0, A . step / max|step|).
   new   the line orchestrator's rule of 2026-11-28: a plate sends to a link's end when the path crosses its plane inside
         its cell from behind to front and its own place sees the end; by its area share; the pass share is the smaller of
         the rectangle's pass share and 1 minus the sent share.
@@ -59,6 +63,16 @@ def taps(st):
 
 STEPS = [step_of(d) for d in range(DIRS)]
 TAPS = [taps(s) for s in STEPS]
+
+
+def expected_scale(an, d):
+    """Rule qe: the plate's sent shares along direction d (rule (e)'s |A[axis]| per crossing) times main's share over
+    their mean over places in the cell. That mean is sum_i f_i max(0, A . p_i), per tap i of weight f_i and
+    path p_i = -offset_i: a tap's lattice lines cross the plane inside the plate's column |n . p_i| / |n[axis]| times per
+    place, each by |A[axis]|. It depends only on the area vector an and d."""
+    st = STEPS[d].astype(float); main = max(0.0, float(an @ (st / np.max(np.abs(st)))))
+    mean = sum(f * max(0.0, float(an @ -off)) for f, off in TAPS[d] if f)
+    return main / mean if mean > 0 else 0.0
 
 
 class Plate:
@@ -155,6 +169,8 @@ TESTS = [0]
 CHANNEL = [0]
 FOUND = []
 MANY = []
+# Per bucket, over the links computed so far (rules new and col): [crossings in its column from behind, of those its place sees the end, links that keep it]
+PLATES = {}
 
 
 def stopped(P, a, b):
@@ -211,14 +227,20 @@ class Rules:
                         place = P.p + P.n / 64 + q
                         sees = self.pass_share(l, c, place, at, np.minimum(q, 0), np.maximum(q, 0), P.k)
                         if sees > 0: senders.append((ou * ov * P.cover * sees, P.k))
-                if self.rule in ("new", "col") and P.front(b) and not P.front(a):
+                if self.rule in ("new", "col", "q0", "q", "qe") and P.front(b) and not P.front(a):
                     sa = float(a @ P.n) - P.offset; sb = float(b @ P.n) - P.offset; tt = sa / (sa - sb)
                     hit = a + tt * (b - a); inside = (hit >= 0) & (hit <= 1)
-                    if self.rule == "col": inside[P.axis] = True
+                    if self.rule != "new": inside[P.axis] = True
                     if inside.all():
                         place = P.p + P.n / 64 + q
                         sees = self.pass_share(l, c, place, at, np.minimum(q, 0), np.maximum(q, 0), P.k)
-                        if sees > 0: senders.append((min(1, abs(P.area[P.axis])) * sees, P.k))
+                        PLATES.setdefault(P.k, [0, 0, 0])[0] += 1
+                        if self.rule in ("q0", "q"):
+                            path = -np.round(frm - REF)
+                            area = min(1.0, max(0.0, float(P.area @ path)))
+                        else:
+                            area = min(1, abs(P.area[P.axis]))
+                        if sees > 0 and area > 0: senders.append((area * sees, P.k)); PLATES[P.k][1] += 1
         rect = 1 - min(1, max(toward, away))
         if self.rule == "stop":
             return rect, []
@@ -228,13 +250,18 @@ class Rules:
             if total > 1: senders = [(s / total, k) for s, k in senders]
             senders.sort(key=lambda x: -x[0])
             return max(0.0, min(rect, 1 - min(1.0, total))), senders[:3]
-        if self.rule in ("new", "col"):
+        if self.rule in ("new", "col", "q0", "q", "qe"):
             FOUND.append(len(senders))
             sent = sum(s for s, _ in senders)
-            if self.rule == "col" and sent > 1: senders = [(x / sent, k) for x, k in senders]; sent = 1.0
+            if self.rule != "new" and sent > 1: senders = [(x / sent, k) for x, k in senders]; sent = 1.0
             senders.sort(key=lambda x: -x[0])
-            if len(senders) > 3: MANY.append((l, tuple(c), tuple(at), senders, rect))
-            return max(0.0, min(rect, 1 - sent)), senders[:3]
+            if len(senders) > 3: MANY.append((l, tuple(c), tuple(at), senders, rect, tuple(frm)))
+            kept = senders[:3]
+            if self.rule != "new" and kept:
+                # The store of 2026-11-29: the kept plates take the dropped plates' share in proportion.
+                k3 = sum(x for x, _ in kept); kept = [(x * sent / k3, k) for x, k in kept]
+            for _, k in kept: PLATES.setdefault(k, [0, 0, 0])[2] += 1
+            return max(0.0, min(rect, 1 - sent)), kept
         hits.sort(key=lambda h: -h[0]); through = group = 1.0; shows = []
         for i, (t, s, to, P) in enumerate(hits):
             if i > 0 and t != hits[i - 1][0]: through = group
@@ -243,10 +270,26 @@ class Rules:
         shows.sort(key=lambda x: -x[0])
         return rect, shows[:3]
 
-    def link_light(self, lk, d):
+    def q_scales(self, d, tap_links):
+        """Rule q: for each plate, main's share along direction d over its tap-weighted share in the links of the four taps
+        [(weight, link)]."""
+        st = STEPS[d].astype(float); weighted = {}
+        for f, (passing, shows) in tap_links:
+            for s, k in shows:
+                if self.v.area_normal(k)[:3].astype(float) @ st <= 0: continue
+                weighted[k] = weighted.get(k, 0.0) + f * s
+        scales = {}
+        for k, wsum in weighted.items():
+            main = max(0.0, float(self.v.area_normal(k)[:3].astype(float) / 4096 @ (st / np.max(np.abs(st)))))
+            scales[k] = main / wsum if wsum > 0 else 0.0
+        return scales
+
+    def link_light(self, lk, d, scales=None):
         passing, shows = lk; st = STEPS[d].astype(float); showing = 0.0; shown = 0.0
         for s, k in shows:
             if self.v.area_normal(k)[:3].astype(float) @ st <= 0: continue
+            if scales is not None: s *= scales.get(k, 0.0)
+            if self.rule == "qe": s *= expected_scale(self.v.area_normal(k)[:3].astype(float), d)
             showing += s; shown += s * self.v.light(k)
         sc = 1 / max(1, showing)
         return shown * sc, passing, max(0.0, 1 - passing - showing * sc)
@@ -311,9 +354,10 @@ class Rules:
                     continue
                 if self.rule == "stop":
                     shown += self.main_transfer(l, c, d)[0]
-                for f, off in TAPS[d]:
-                    if f == 0: continue
-                    sh, passing, _ = self.link_light(self.neighbor(l, c, off), d)
+                tl = [(f, off, self.neighbor(l, c, off)) for f, off in TAPS[d] if f != 0]
+                scales = self.q_scales(d, [(f, lk) for f, _, lk in tl]) if self.rule == "q" else None
+                for f, off, lk in tl:
+                    sh, passing, _ = self.link_light(lk, d, scales)
                     shown += f * sh; inc += f * passing * self.outgoing_at(l, c + off, c, d)
                 self.inc[l][d][i] = inc + shown; self.out[l][d][i] = inc + shown
 
@@ -335,10 +379,11 @@ class Rules:
                 light = lt / tt if tt else 0.0
             else:
                 P = own[0]; at = P.p + P.n / 64; lt = tt = 0.0
-                for f, off in TAPS[d]:
-                    if off[side // 2] == 0 or f == 0: continue
-                    lk = self.link(l, c, off + REF, at, np.minimum(off, 0), np.maximum(off, 0), P.k)
-                    sh, passing, dark = self.link_light(lk, d)
+                tl = [(f, off, self.link(l, c, off + REF, at, np.minimum(off, 0), np.maximum(off, 0), P.k))
+                      for f, off in TAPS[d] if off[side // 2] != 0 and f != 0]
+                scales = self.q_scales(d, [(f, lk) for f, _, lk in tl]) if self.rule == "q" else None
+                for f, off, lk in tl:
+                    sh, passing, dark = self.link_light(lk, d, scales)
                     lt += f * (passing * self.outgoing_at(l, c + off, c, d) + sh); tt += f * (1 - dark)
                 light = lt / tt if tt > 0 else 0.0
             diffuse += cos * light; total += cos

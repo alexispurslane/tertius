@@ -1,6 +1,7 @@
 """Applies (or with --revert, removes) the research hooks of #47's cockpit take, never committed:
 - TERTIUS_DEBUG_VOLUME_FRAME=n and TERTIUS_DEBUG_VOLUME_DUMP=<prefix>: at the n-th filmed frame, the host writes the
   volume's words (<prefix>-words.bin), a meta line for replay.py (<prefix>-meta.txt), the distance and normal targets.
+  TERTIUS_DEBUG_VOLUME_EVERY_CAPTURE=<prefix>: the same after every capture n, as <prefix>-n.
 - NOSE_N1 in volume_surface.frag (#20's N1): when defined, the shuttle art's nose lamps send glow from their front sides
   only. Build with it by running this script with --n1."""
 import sys
@@ -12,6 +13,8 @@ edits = [
 """                    readings.Add(renderer.LastFrameStats);
                     if (System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_FRAME") == readings.Exposures.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)) // RESEARCH
                         renderer.DebugDumpVolume(System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_DUMP") ?? "volume"); // RESEARCH
+                    if (System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_EVERY_CAPTURE") is { Length: > 0 } everyPrefix) // RESEARCH
+                        renderer.DebugDumpVolume(everyPrefix + "-" + readings.Exposures.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)); // RESEARCH
 """),
 ("src/Tertius.Rendering/VulkanRenderer.cs",
 """    /// <summary>Every word of the volume's buffer. A test hook: it waits for the device to be idle.</summary>

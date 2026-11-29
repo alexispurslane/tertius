@@ -1,0 +1,47 @@
+--- a/src/Tertius.Host/Scripting/ScriptRunner.cs
++++ b/src/Tertius.Host/Scripting/ScriptRunner.cs
+@@ -54,6 +54,7 @@
+                         ? entity
+                         : throw new ScriptException(
+                             $"{where}: at tick {world.TickNumber}, the entity '{scene.IdOf(entity)}' is not alive.");
++                    PlaceResearchCamera(world: world, entity: entity, id: scene.IdOf(entity));
+                     break;
+                 case ReadyOutlines(bool show):
+                     world.ShowFrameOutlines = show;
+@@ -134,6 +135,36 @@
+ 
+     private sealed record ReadyCamera(Entity Entity, string Where);
+ 
++    // RESEARCH of #47, never committed (docs/research/light-volume-walls/tools/camera-hook.patch). The environment variable
++    // TERTIUS_RESEARCH_CAMERAS holds entries "id=ex,ey,ez,tx,ty,tz" separated by ";": a camera step to the entity with that
++    // scene id puts it at the eye (ex, ey, ez) looking at (tx, ty, tz), in its own frame. Unset, nothing changes.
++    private delegate ref DPose WritablePose(World world, Entity entity);
++
++    private static void PlaceResearchCamera(World world, Entity entity, string id)
++    {
++        string? cameras = Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_CAMERAS");
++        if (string.IsNullOrEmpty(cameras))
++            return;
++        foreach (string entry in cameras.Split(';'))
++        {
++            string[] parts = entry.Split('=');
++            if (parts.Length != 2 || parts[0] != id)
++                continue;
++            double[] v = Array.ConvertAll(parts[1].Split(','), x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture));
++            var eye = new Double3(v[0], v[1], v[2]);
++            Double3 look = new Double3(v[3], v[4], v[5]) - eye;
++            double yaw = Math.Atan2(-look.X, -look.Z);
++            double pitch = Math.Atan2(look.Y, Math.Sqrt(look.X * look.X + look.Z * look.Z));
++            if (typeof(World).GetMethod("WritableTransform", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) is not { } method)
++                throw new InvalidOperationException("World.WritableTransform is gone.");
++            WritablePose writable = method.CreateDelegate<WritablePose>();
++            writable(world, entity) = new DPose(
++                eye,
++                DQuaternion.FromAxisAngle(Double3.UnitY, yaw) * DQuaternion.FromAxisAngle(Double3.UnitX, pitch)
++            );
++        }
++    }
++
+     private sealed record ReadyDump(string Name);
+ 
+     private sealed record ReadyCapture(string Name, string Where);
