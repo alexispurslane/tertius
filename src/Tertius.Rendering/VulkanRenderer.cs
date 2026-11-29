@@ -102,7 +102,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     private readonly CompositePass compositePass;
 
     /// <summary>The contact occlusion pass under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>, else null.</summary>
-    private ContactOcclusionPass? contactOcclusion;
+    private readonly ContactOcclusionPass? contactOcclusion;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -186,7 +186,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             Batcher = CreateBatcher(options);
             frames = CreateFrames(options.FramesInFlight);
 
-            (impostorAtlas, Impostors, localShadows, screenTrace, upscalePass, compositePass) = RegisterPasses(
+            (impostorAtlas, Impostors, localShadows, screenTrace, contactOcclusion, upscalePass, compositePass) = RegisterPasses(
                 shaders,
                 options
             );
@@ -2413,6 +2413,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ImpostorManager? Manager,
         LocalShadowPass? LocalShadows,
         ScreenTraceImages? ScreenTrace,
+        ContactOcclusionPass? ContactOcclusion,
         UpscalePass? Upscale,
         CompositePass Composite
     ) RegisterPasses(ShaderLibrary shaders, RendererOptions options)
@@ -2424,7 +2425,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         LightVolumePass? lightVolume = CreateLightVolumePass(shaders);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace, lightVolume);
-        contactOcclusion = AddContactOcclusionPass(shaders, options);
+        ContactOcclusionPass? contact = AddContactOcclusionPass(shaders);
         // After the tracer, whose light-change mask FSR reads.
         UpscalePass? upscale = AddUpscalePass(shaders, options.FramesInFlight, trace);
         CompositePass composite = AddPassesAfterGeometry(
@@ -2432,11 +2433,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
             options: options,
             tracer: trace,
             volume: lightVolume,
-            contact: contactOcclusion
+            contact: contact
         );
         AddScatterPasses(shaders);
         Own(Graph);
-        return (atlas, manager, shadows, trace, upscale, composite);
+        return (atlas, manager, shadows, trace, contact, upscale, composite);
     }
 
     private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders)
@@ -2543,13 +2544,15 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The contact occlusion pass under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>, in the
-    /// depth pyramid's stage after the pyramid, whose finest level it reads. Null otherwise: without the screen tracer there
-    /// is no depth pyramid, and the open share is 1. The graph owns the pass.
+    /// The contact occlusion pass when the shading constants turn it on (<see cref="ShaderConstants.ContactOcclusionOn"/>:
+    /// under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>), in the depth pyramid's stage
+    /// after the pyramid, whose finest level it reads. Null otherwise: without the screen tracer there is no depth pyramid,
+    /// and the open share is 1. The composite reads the same constant, so the pass exists exactly when the composite
+    /// multiplies by its share. The graph owns the pass.
     /// </summary>
-    private ContactOcclusionPass? AddContactOcclusionPass(ShaderLibrary shaders, RendererOptions options)
+    private ContactOcclusionPass? AddContactOcclusionPass(ShaderLibrary shaders)
     {
-        if (options.ScreenTrace is not ScreenTrace || !options.ContactOcclusion)
+        if (!ShadingConstants.ContactOcclusionOn)
             return null;
         var pass = new ContactOcclusionPass(
             device: device,

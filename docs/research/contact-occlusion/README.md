@@ -9,7 +9,7 @@ This folder records the hardening of the contact occlusion pass of issue #70. Th
 The changed lines: 223 of 226 covered (98.7 %), branches 47 of 68 (69.1 %). The three uncovered lines:
 
 - `ContactOcclusionPass.cs:71`, the refusal of a device on which RG16F cannot be a storage image. `VulkanDevice` requires `shaderStorageImageExtendedFormats`, which makes the spec require RG16F storage, so no device that a test can make reaches it.
-- `ContactOcclusionPass.cs:199`, the false return of `BindsByParity`. Only a broken invariant reaches it, and a failed contract is a bug.
+- `ContactOcclusionPass.cs:199`, the false return of `BindsByParity`. Only a broken invariant reaches it, and a failed contract is a bug. The review of pull request #71 then removed `BindsByParity`: it compared a record with the descriptor writes beside it, so it could not catch a wrong write (mutant C06 left it green).
 - `CompositePass.cs:113`, the disposal of the empty share when the composite's creation fails, an allocation failure that no test can cause.
 
 The partial branches are the false sides of the contracts' conditions, the null sides of `contactOcclusion?.` in `ResizeTargets`, `ReadOpenShare` and `AssertContactOcclusionInvariants` with the pass off (a test hook and a resize without the pass, which `WithTheScreenTracerOffTheImageIsUnchanged` draws but does not resize), and the null sides of `?? throw` on the screen tracer's pyramid, which the renderer always makes with the pass.

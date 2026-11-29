@@ -323,8 +323,9 @@ public sealed class ContactOcclusionRenderTests
     [InlineData(2)]
     public void ATiltedFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight(int slices)
     {
-        // A floor turned by 2° about an axis off the world's axes: its normal is no axis, so its 16-bit normals round,
-        // and the plane of each pixel cuts its neighbors' rays a little above or below their own surface.
+        // A floor turned by 2° about an axis off the world's axes, so that its normal is no axis and its 16-bit normals
+        // round. The tangent cut keeps it open, as it keeps the level floor; no test yet needs the plane tolerance
+        // (issue #81).
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 0.2f, 0.7f)), 2 * MathF.PI / 180);
         Quaternion camera = Gpu.PitchDown(5 * MathF.PI / 180);
         float[] main = RenderGrazingFloor(contactOcclusion: false, camera: camera, tilt: tilt);
@@ -348,7 +349,7 @@ public sealed class ContactOcclusionRenderTests
             .Should()
             .BeGreaterThan(
                 0.99f,
-                "a blocker within the plane's tolerance counts as the plane, so the floor blocks none of its light"
+                "each neighbor's slab is cut by its own tangent plane, so a flat floor blocks none of its own light"
             );
     }
 
@@ -357,10 +358,10 @@ public sealed class ContactOcclusionRenderTests
     {
         // Rolled by 35° each way, the line from the foot to the box runs at 55° and at 125° on the screen. The slices
         // spread over half a turn, so they cover both lines alike.
-        static float FootLight(float roll)
+        static float FootLight(float roll, bool contactOcclusion)
         {
             Quaternion camera = ContactCamera * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
-            VulkanRenderer renderer = Renderer(contactOcclusion: true);
+            VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion);
             try
             {
                 MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -377,10 +378,17 @@ public sealed class ContactOcclusionRenderTests
             }
         }
 
-        float left = FootLight(35 * MathF.PI / 180);
-        float right = FootLight(-35 * MathF.PI / 180);
+        const float Roll = 35 * MathF.PI / 180;
+        float left = FootLight(Roll, contactOcclusion: true);
+        float right = FootLight(-Roll, contactOcclusion: true);
+        float leftMain = FootLight(Roll, contactOcclusion: false);
+        float rightMain = FootLight(-Roll, contactOcclusion: false);
 
-        VolumeTestReport.Write($"foot of the box with the view rolled 35° each way: {left:G4} and {right:G4}");
+        VolumeTestReport.Write(
+            $"foot of the box with the view rolled 35° each way: {left:G4} and {right:G4}, without the share {leftMain:G4} and {rightMain:G4}"
+        );
+        left.Should().BeLessThan(0.85f * leftMain, "the box's face blocks much of the light at its foot");
+        right.Should().BeLessThan(0.85f * rightMain, "the box's face blocks much of the light at its foot");
         left.Should()
             .BeApproximately(
                 right,
