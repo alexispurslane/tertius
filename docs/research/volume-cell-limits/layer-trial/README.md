@@ -54,6 +54,7 @@ Timing:
 Pictures:
 
 - `pictures/`: the five pairs, main left and the layer rule right, with each take's `take.txt` and the wash pictures' `run-layer.txt`.
+- `cost/`: the shipped head's cost against main. It holds the Linux workbench A/B (the reference: the volume pass is 0.015 ms faster) and the Mac trace of the deck (information only). Its README gives the numbers.
 
 ## The three measurements
 

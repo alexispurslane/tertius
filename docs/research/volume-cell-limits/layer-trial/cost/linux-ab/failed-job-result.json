@@ -1,0 +1,18 @@
+{
+  "id": "43a08a7e-e752-4c40-ab4c-e37b4bac5ed2-u2",
+  "status": "failed",
+  "runpodStatus": "FAILED",
+  "executionTime": 114045,
+  "delayTime": 5588,
+  "error": "command 1 failed with exit code 1",
+  "files": [],
+  "log": "$ bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 5 main layer && mv out plain\nbuilding main\n    0 Error(s)\n\nTime Elapsed 00:00:58.07\nbuilding layer\n    0 Error(s)\n\nTime Elapsed 00:00:46.85\nwarming up with main\nThe Blue Danube art does not load: /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/orbital-station/orbital_station_2-2k.model/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/lunar-shuttle/lunarshuttle.model/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/cargo-pod/cargo.model/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/props/industrial_storage_cart.gltf/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/props/industrial_caged_sconce.gltf/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/props/metal_toolbox.gltf/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/props/modified_thermos.gltf/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/props/metal_stool_01.gltf/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/props/modular_street_seating.gltf/model.glb is missing; /tmp/tertius-job-nutchqgu/main/content/tertius.demo/bin/assets/blue-danube/crew/human_male.blend/model.glb is missing. Run `bash tools/blue-danube-assets/setup.sh` once from the repository's root, or pass --gray-box to run the gray-box scene.\n",
+  "skipped": {},
+  "steps": [
+    {
+      "command": "bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 5 main layer && mv out plain",
+      "exitCode": 1,
+      "seconds": 106.56650244700722
+    }
+  ]
+}
