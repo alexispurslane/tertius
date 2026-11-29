@@ -1,0 +1,27 @@
+closed box on a floor 1.6 cells under it, cell 0.5: largest 0.1347 (without the volume 0.001085), mean 0.01217 (without 6.712E-07)
+closed box on a floor 1.6 cells under it, cell 1: largest 0.02702 (without the volume 0.001085), mean 0.00241 (without 6.712E-07)
+closed box on a floor 0.5 cells under it, cell 0.5: largest 0.2737 (without the volume 0.001085), mean 0.01111 (without 5.414E-07)
+closed box on a floor 1.6 cells under it, cell 0.25: largest 0.1347 (without the volume 0.001085), mean 0.0122 (without 6.712E-07)
+closed box on a floor 0.5 cells under it, cell 1: largest 0.2702 (without the volume 0.001085), mean 0.006182 (without 5.414E-07)
+closed box on a floor 0.5 cells under it, cell 0.25: largest 0.2737 (without the volume 0.001085), mean 0.01112 (without 5.414E-07)
+closed box, walls inside cells, cell 1: outside / inside = 9.683E-06
+closed box, walls inside cells, cell 0.5: outside / inside = 9.683E-06
+closed box, walls inside cells, cell 0.25: outside / inside = 9.683E-06
+wash in a corner of two walls, cell 0.25: measured / arithmetic = 0.329
+wash in a corner of two walls, cell 1: measured / arithmetic = 0.3277
+wash in a corner of two walls, cell 0.5: measured / arithmetic = 0.328
+wash along a wall, cell 0.25: measured / arithmetic = 0.3751
+wash along a wall, cell 1: measured / arithmetic = 0.3745
+wash along a wall, cell 0.5: measured / arithmetic = 0.374
+wash at a wall's end, cell 0.5: measured / arithmetic = 0.4671
+wash at a wall's end, cell 0.25: measured / arithmetic = 0.429
+wash at a wall's end, cell 1: measured / arithmetic = 0.4688
+wash along a slanted wall, cell 1: measured / arithmetic = 0.3989
+wash along a slanted wall, cell 0.25: measured / arithmetic = 0.3951
+wash along a slanted wall, cell 0.5: measured / arithmetic = 0.3983
+closed box, walls on cell borders, cell 0.5: outside / inside = 3.725E-08
+closed box, walls on cell borders, cell 1: outside / inside = 3.725E-08
+closed box, walls on cell borders, cell 0.25: outside / inside = 3.725E-08
+light behind a wall's end, cell 0.5: behind / front = 0.04834
+light behind a wall's end, cell 1: behind / front = 0.04865
+light behind a wall's end, cell 0.25: behind / front = 0.04344

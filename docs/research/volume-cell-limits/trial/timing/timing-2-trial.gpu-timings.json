@@ -1,0 +1,330 @@
+{
+  "device": "Apple M1 Max",
+  "width": 1920,
+  "height": 1080,
+  "frame": {
+    "frames": 120,
+    "meanMs": 23.55302259166665,
+    "medianMs": 23.48175,
+    "p95Ms": 24.330458
+  },
+  "passes": [
+    {
+      "pass": "deformation",
+      "frames": 120,
+      "meanMs": 0.08093332500000001,
+      "medianMs": 0.0824585,
+      "p95Ms": 0.11125
+    },
+    {
+      "pass": "shadow maps",
+      "frames": 120,
+      "meanMs": 0.8352583249999997,
+      "medianMs": 0.824146,
+      "p95Ms": 0.895
+    },
+    {
+      "pass": "local shadows",
+      "frames": 120,
+      "meanMs": 1.806735016666667,
+      "medianMs": 1.8518955,
+      "p95Ms": 1.904833
+    },
+    {
+      "pass": "environment faces",
+      "frames": 120,
+      "meanMs": 0.6925114916666664,
+      "medianMs": 0.743542,
+      "p95Ms": 0.878875
+    },
+    {
+      "pass": "environment prefilter",
+      "frames": 120,
+      "meanMs": 0.2840135583333333,
+      "medianMs": 0.27908299999999997,
+      "p95Ms": 0.308208
+    },
+    {
+      "pass": "G-buffer",
+      "frames": 120,
+      "meanMs": 0.9091756833333329,
+      "medianMs": 0.9079999999999999,
+      "p95Ms": 0.950167
+    },
+    {
+      "pass": "back faces",
+      "frames": 120,
+      "meanMs": 0.30211734166666665,
+      "medianMs": 0.3491875,
+      "p95Ms": 0.493875
+    },
+    {
+      "pass": "surface test",
+      "frames": 120,
+      "meanMs": 0.42964238333333343,
+      "medianMs": 0.5198750000000001,
+      "p95Ms": 0.570458
+    },
+    {
+      "pass": "depth pyramid",
+      "frames": 120,
+      "meanMs": 0.2654247083333333,
+      "medianMs": 0.035979,
+      "p95Ms": 0.56825
+    },
+    {
+      "pass": "key and fill",
+      "frames": 120,
+      "meanMs": 0.23035754166666667,
+      "medianMs": 0.2312085,
+      "p95Ms": 0.276708
+    },
+    {
+      "pass": "direct light",
+      "frames": 120,
+      "meanMs": 5.127991416666664,
+      "medianMs": 5.0528335,
+      "p95Ms": 5.598125
+    },
+    {
+      "pass": "directional light volume: capture",
+      "frames": 120,
+      "meanMs": 1.653413433333334,
+      "medianMs": 1.6482085,
+      "p95Ms": 1.689583
+    },
+    {
+      "pass": "directional light volume: shading",
+      "frames": 120,
+      "meanMs": 0.13371741666666667,
+      "medianMs": 0.132479,
+      "p95Ms": 0.14775
+    },
+    {
+      "pass": "directional light volume: outgoing light",
+      "frames": 120,
+      "meanMs": 0.04041219166666667,
+      "medianMs": 0.039979,
+      "p95Ms": 0.046625
+    },
+    {
+      "pass": "directional light volume: transfer to the coarser grids",
+      "frames": 120,
+      "meanMs": 0.23245482499999998,
+      "medianMs": 0.2320625,
+      "p95Ms": 0.238417
+    },
+    {
+      "pass": "directional light volume: bounce 1 source",
+      "frames": 120,
+      "meanMs": 0.1640934583333334,
+      "medianMs": 0.1640415,
+      "p95Ms": 0.170542
+    },
+    {
+      "pass": "directional light volume: bounce 1 sweep of the 1 m grid",
+      "frames": 120,
+      "meanMs": 0.17555584999999996,
+      "medianMs": 0.1745415,
+      "p95Ms": 0.182166
+    },
+    {
+      "pass": "directional light volume: bounce 1 sweep of the 0.5 m grid",
+      "frames": 120,
+      "meanMs": 0.1748038000000001,
+      "medianMs": 0.174,
+      "p95Ms": 0.182542
+    },
+    {
+      "pass": "directional light volume: bounce 1 sweep of the 0.25 m grid",
+      "frames": 120,
+      "meanMs": 0.163327775,
+      "medianMs": 0.16318749999999999,
+      "p95Ms": 0.174125
+    },
+    {
+      "pass": "directional light volume: bounce 1 filter",
+      "frames": 120,
+      "meanMs": 0.24569615833333333,
+      "medianMs": 0.2448125,
+      "p95Ms": 0.253834
+    },
+    {
+      "pass": "directional light volume: bounce 2 source",
+      "frames": 120,
+      "meanMs": 0.15654383333333335,
+      "medianMs": 0.156375,
+      "p95Ms": 0.162875
+    },
+    {
+      "pass": "directional light volume: bounce 2 sweep of the 1 m grid",
+      "frames": 120,
+      "meanMs": 0.17022985000000007,
+      "medianMs": 0.16949999999999998,
+      "p95Ms": 0.1795
+    },
+    {
+      "pass": "directional light volume: bounce 2 sweep of the 0.5 m grid",
+      "frames": 120,
+      "meanMs": 0.16915239166666665,
+      "medianMs": 0.1692705,
+      "p95Ms": 0.176708
+    },
+    {
+      "pass": "directional light volume: bounce 2 sweep of the 0.25 m grid",
+      "frames": 120,
+      "meanMs": 0.18887115833333334,
+      "medianMs": 0.18793749999999998,
+      "p95Ms": 0.196666
+    },
+    {
+      "pass": "directional light volume: bounce 2 filter",
+      "frames": 120,
+      "meanMs": 0.21123023333333327,
+      "medianMs": 0.21122950000000001,
+      "p95Ms": 0.22025
+    },
+    {
+      "pass": "directional light volume",
+      "frames": 120,
+      "meanMs": 0.015449341666666666,
+      "medianMs": 0.015229,
+      "p95Ms": 0.0195
+    },
+    {
+      "pass": "light pyramid",
+      "frames": 120,
+      "meanMs": 0.9131173500000004,
+      "medianMs": 1.2332915,
+      "p95Ms": 1.253167
+    },
+    {
+      "pass": "ray plan",
+      "frames": 120,
+      "meanMs": 0.5768878083333334,
+      "medianMs": 0.45635400000000004,
+      "p95Ms": 1.219666
+    },
+    {
+      "pass": "reflection rays",
+      "frames": 120,
+      "meanMs": 0.5283260583333333,
+      "medianMs": 0.6379790000000001,
+      "p95Ms": 0.702416
+    },
+    {
+      "pass": "screen trace resolve",
+      "frames": 120,
+      "meanMs": 0.23337119999999986,
+      "medianMs": 0.23220849999999998,
+      "p95Ms": 0.243625
+    },
+    {
+      "pass": "reflection share",
+      "frames": 120,
+      "meanMs": 0.04148505833333333,
+      "medianMs": 0.0413125,
+      "p95Ms": 0.046084
+    },
+    {
+      "pass": "accumulate indirect specular",
+      "frames": 120,
+      "meanMs": 1.2387541166666665,
+      "medianMs": 1.237896,
+      "p95Ms": 1.255458
+    },
+    {
+      "pass": "composite",
+      "frames": 120,
+      "meanMs": 0.8782111416666668,
+      "medianMs": 0.872396,
+      "p95Ms": 0.913417
+    },
+    {
+      "pass": "scatter rows",
+      "frames": 120,
+      "meanMs": 0.06298613333333332,
+      "medianMs": 0.0666665,
+      "p95Ms": 0.07925
+    },
+    {
+      "pass": "scatter columns",
+      "frames": 120,
+      "meanMs": 0.05776425833333334,
+      "medianMs": 0.0547915,
+      "p95Ms": 0.096208
+    },
+    {
+      "pass": "haze",
+      "frames": 120,
+      "meanMs": 0.03674999999999999,
+      "medianMs": 0.025937,
+      "p95Ms": 0.047875
+    },
+    {
+      "pass": "transparent",
+      "frames": 120,
+      "meanMs": 1.02396975,
+      "medianMs": 0.9835834999999999,
+      "p95Ms": 1.348625
+    },
+    {
+      "pass": "exposure",
+      "frames": 120,
+      "meanMs": 0.05879793333333331,
+      "medianMs": 0.0587085,
+      "p95Ms": 0.064375
+    },
+    {
+      "pass": "FSR 3.1",
+      "frames": 120,
+      "meanMs": 2.1232469000000007,
+      "medianMs": 2.1240625,
+      "p95Ms": 2.158958
+    },
+    {
+      "pass": "bloom",
+      "frames": 120,
+      "meanMs": 0.5238037666666668,
+      "medianMs": 0.5258955000000001,
+      "p95Ms": 0.539541
+    },
+    {
+      "pass": "tone map",
+      "frames": 120,
+      "meanMs": 0.29092846666666683,
+      "medianMs": 0.2899585,
+      "p95Ms": 0.299875
+    },
+    {
+      "pass": "exposure adapt",
+      "frames": 120,
+      "meanMs": 0.07910278333333334,
+      "medianMs": 0.0791665,
+      "p95Ms": 0.087125
+    },
+    {
+      "pass": "outlines",
+      "frames": 120,
+      "meanMs": 0.013972258333333338,
+      "medianMs": 0.011791,
+      "p95Ms": 0.02275
+    },
+    {
+      "pass": "capture",
+      "frames": 120,
+      "meanMs": 0.012435100000000003,
+      "medianMs": 0.0110415,
+      "p95Ms": 0.020833
+    }
+  ],
+  "stampsLatchLate": true,
+  "runs": [],
+  "warning": "On MoltenVK a pass's GPU time can hold part of the next pass's work: only the span and the sums of neighbouring passes hold. Individual pass times are omitted; raw per-pass JSON values are not valid alone. Read each pass's own time from a trace (tools/README.md, \"GPU trace\").",
+  "gpuClock": {
+    "meanMhz": 1292.2649204267536,
+    "p10Mhz": 1290.5,
+    "p90Mhz": 1296.0,
+    "samples": 29
+  }
+}
