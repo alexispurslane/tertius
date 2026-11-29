@@ -379,4 +379,67 @@ public sealed class VolumeSurfaceReadTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    [Fact]
+    public void AFlatGlowingWallThatFillsTheViewTakesBackOnlyAPinnedShareOfItsOwnGlow()
+    {
+        // A pin of the fault #48: a black wall of reflectance 0 and roughness 1, 4 m ahead, glows 1/16 and fills the view.
+        // A flat glowing wall cannot light itself, so the right share is 0. The broad reflection weighs the lobes by the
+        // square of the reflected view direction, and at the view's corners that takes in the side lobes of the cells in
+        // front of the wall. Those lobes rightly hold the wall's glow, which arrives along the wall (#47 gives them L / 2,
+        // as arithmetic does), but half of each one lies behind the receiver's own surface. Measured: at most 3.05e-4 of
+        // the glow, at the top-left corner. Main before #47 gave about 5e-6, an estimate from the replay's lobes
+        // (docs/research/light-volume-walls/tools/replay/flat2.py), because its sweep left the wall's own layer of cells
+        // with a quarter of that light. When #48 clips the lobes to the receiver's half, the bound becomes 0 plus rounding.
+        const float glow = 1 / 16f;
+        var renderer = VulkanRenderer.CreateHeadless(
+            new RendererOptions
+            {
+                Validation = true,
+                Width = 640,
+                Height = 360,
+                Impostors = false,
+                Exposure = new FixedExposure(0),
+                Bloom = new NoBloom(),
+                Upscaling = new NoUpscaling(),
+                EnvironmentMap = new NoEnvironmentMap(),
+                ScreenTrace = default,
+                LocalShadows = default,
+                LightPairs = default,
+                Subsurface = default,
+                OutputDither = false,
+                LightVolume = true,
+            }
+        );
+        try
+        {
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 0);
+            scene.Ambient.Intensity = 0;
+            MaterialId black = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0, y: 0, z: 0, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(glow))
+            );
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Plane(20f)),
+                    material: black,
+                    position: new(0, 0, -4),
+                    scale: Vector3.One,
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2),
+                    radius: 29f,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+            float largest = Enumerable.Range(0, hdr.Length / 4).Max(i => hdr[4 * i + 1]);
+            float share = largest / glow - 1;
+
+            VolumeTestReport.Write($"flat glowing wall: largest share of its own glow taken back {share:G4}");
+            share.Should().BeLessThan(3.5e-4f, "the bound is the measured one, until #48");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }

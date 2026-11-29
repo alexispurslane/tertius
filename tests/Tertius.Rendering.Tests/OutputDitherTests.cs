@@ -33,9 +33,9 @@ public sealed class OutputDitherTests
 
     /// <summary>
     /// A renderer of <paramref name="target"/>. With the dither on, it keeps the renderer's default, so that these tests
-    /// also pin that the default dithers.
+    /// also pin that the default dithers. <paramref name="lightVolume"/> false turns the light volume off.
     /// </summary>
-    private static VulkanRenderer Renderer(Target target, bool dither = true)
+    private static VulkanRenderer Renderer(Target target, bool dither = true, bool lightVolume = true)
     {
         var options = new RendererOptions
         {
@@ -54,6 +54,8 @@ public sealed class OutputDitherTests
         };
         if (!dither)
             options.OutputDither = false;
+        if (!lightVolume)
+            options.LightVolume = false;
         return target == Target.Srgb
             ? VulkanRenderer.CreateHeadless(options)
             : VulkanRenderer.CreateOffscreen(
@@ -310,12 +312,15 @@ public sealed class OutputDitherTests
 
     // A test that reads exact codes turns the dither off: a flat value then shows one code at every pixel, the target's
     // conversion of the unrounded value. The sRGB target of this Mac converts 38.571 codes to 38, not to the nearest 39.
+    // It also turns the light volume off, so that the value is flat: a flat glowing wall cannot light itself, but the
+    // volume's broad reflection gives the view's corners up to 3e-4 of the wall's glow (#48, pinned in
+    // VolumeSurfaceReadTests), and that moves some pixels across the code edge at 38.571.
     [Theory]
     [InlineData(Target.Srgb)]
     [InlineData(Target.Unorm)]
     public void WithoutTheDitherAFlatValueShowsOneCodeEverywhere(Target target)
     {
-        VulkanRenderer renderer = Renderer(target, dither: false);
+        VulkanRenderer renderer = Renderer(target, dither: false, lightVolume: false);
         Capture image = FlatView(renderer, radiance: 1 / 16f);
         Gpu.DisposeAndAssertClean(renderer);
 
