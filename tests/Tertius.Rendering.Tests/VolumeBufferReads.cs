@@ -164,7 +164,7 @@ internal static class VolumeBufferReads
         (int X, int Y, int Z) offset
     )
     {
-        int slot = (offset.X + 1) + 3 * (offset.Y + 1) + 9 * (offset.Z + 1);
+        int slot = offset.X + 1 + 3 * (offset.Y + 1) + 9 * (offset.Z + 1);
         int index = (FirstCellOf(level) + CellIndex(level: level, x: cell.X, y: cell.Y, z: cell.Z)) * 27 + slot;
         int at = (int)(LightVolumePass.LinksOffset / 4) + 4 * index;
         uint head = words[at];
