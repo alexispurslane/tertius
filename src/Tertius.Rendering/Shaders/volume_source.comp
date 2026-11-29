@@ -4,7 +4,6 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
-const bool WallFacesStayInClear = false;
 layout(push_constant) uniform Source
 {
     uint bounceNumber;
@@ -54,8 +53,8 @@ void main()
     float front = frontOn.x + frontOn.y + frontOn.z;
     // The layer rule: the sweep keeps only the taps from a wall's own layer, which move away from the wall's face on
     // their side and cannot meet it. So the wall's own cell faces, both signs of its axis, leave the clear share, and
-    // the cell's other faces count as before. WallFacesStayInClear = true keeps main's clear share (a trial switch).
-    vec3 counted = WallFacesStayInClear ? vec3(1) : vec3(1) - vec3(walls);
+    // the cell's other faces count as before. A source inside the layer on the wall's other side breaks this (#68).
+    vec3 counted = vec3(1) - vec3(walls);
     float clear = 1.0 - min(1.0, max(dot(frontOn, counted), dot(backOn, counted)));
 
     vec4 transfer = vec4(source / max(1.0, front), clear);

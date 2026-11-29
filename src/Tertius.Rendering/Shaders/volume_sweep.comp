@@ -43,7 +43,7 @@ void main()
             int index = fieldIndex(level, direction, cellIndex(level, c));
             uvec4 transferBits = volume.field[index];
             vec4 transfer = transferOf(transferBits);
-            // The layer rule (#47, trial): a cell that a wall spans on an axis takes only the taps from its own layer
+            // The layer rule (#47): a cell that a wall spans on an axis takes only the taps from its own layer
             // on that axis. The dropped share is the light that met the wall, so the kept weights stay as they are.
             // Every tap lies one cell back on the major axis, so a wall across it drops them all. The taps from the
             // parent grid at the grid's edge follow the same rule.

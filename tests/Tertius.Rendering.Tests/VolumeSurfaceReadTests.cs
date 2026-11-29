@@ -498,7 +498,9 @@ public sealed class VolumeSurfaceReadTests
             );
 
             // The sweep's blend gave 0.886 of the arithmetic: 6/9 of its grazing taps passed through the receiver's own
-            // slab, which blocks part of them. A cell face with surface takes only the taps across the face: 0.913.
+            // slab, which blocks part of them. A cell face with surface takes only the taps across the face: 0.913, the
+            // value of main before the layer rule of #47 (4163e5a3b). Under the rule, the emitter spans its cells, and its
+            // own faces take no share of the light along its layer: 0.993. Right: 1.
             ratio.Should().BeInRange(0.90, 1.05, "the receiver's own slab does not shade its face");
         }
         finally

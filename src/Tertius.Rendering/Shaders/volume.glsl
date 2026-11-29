@@ -86,7 +86,7 @@ bool tapCrossesAxis(ivec3 offset, int axis)
 {
     return offset[axis] != 0;
 }
-// THE LAYER RULE (#47, trial): the source pass marks each axis on which a surface spans the cell (WallAcross) in the
+// The layer rule (#47): the source pass marks each axis on which a surface spans the cell (WallAcross) in the
 // sign bit of the transfer's rgb, which holds a sum of light and so is never negative. The sweep reads the marks with
 // wallAxes and the transfer with transferOf.
 const float WallAcross = 0.9;

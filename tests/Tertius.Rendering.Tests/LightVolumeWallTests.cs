@@ -4,7 +4,8 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// A wall that spans its cells in the directional light volume (issue #47). Each scene is given in cells of width c, and
+/// A wall that spans its cells in the directional light volume (issues #47 and #68). Each scene is given in cells of
+/// width c, and
 /// the camera is at the origin, so every grid's cell borders lie at whole multiples of c. A scene has no lamp, no ambient
 /// light and no environment, and its only light is a red emitter. A black wall slab of 0.16 c lies inside the cell layer
 /// 0 ≤ x ≤ c and reaches 40 c along y and z both ways, past the outer grid. The emitter lies at x ≥ 1.1 c, outside the
@@ -48,6 +49,18 @@ public sealed class LightVolumeWallTests
         EmitterTurn: Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2),
         EmitterSize: new(1.9f, 2)
     );
+
+    // Inside the wall's layer: the receiver of Along, and a narrow emitter that faces −z from behind the camera, as in
+    // Along, but on the wall's far side inside the wall's own layer of cells, 0.30 c < x < c. A line from it to the
+    // receiver crosses the wall, so the right value is 0. The layer rule passes the light along the layer (#68).
+    private static Layout InsideTheLayer(float place) =>
+        new(
+            ReceiverMin: Along.ReceiverMin,
+            ReceiverMax: Along.ReceiverMax,
+            EmitterCenter: new(place, 0, 6),
+            EmitterTurn: Along.EmitterTurn,
+            EmitterSize: new(0.3f, 2)
+        );
 
     /// <summary>The red light that the left half of the view shows, summed over its pixels. Only the receiver lies there.</summary>
     private static double ReceiverLight(Layout layout, float cell, bool wall)
@@ -102,17 +115,15 @@ public sealed class LightVolumeWallTests
         }
     }
 
-    // Main lets light through a wall that spans its cells along the tilted directions: a cell with a wall across it
-    // passes 2/3 of the light along (1, 3, 1) through an x wall. The cases that fail on main are skipped until #47.
-    private const string ThroughTheWall =
-        "#47: main lets light through a wall across its cells along the tilted directions. A repair must bring the "
-        + "share of the open light that passes the wall under 1e-3. Measured on main at 4163e5a3b: ";
-
+    // Main at 4163e5a3b let light through a wall across its cells along the tilted directions: a cell with a wall across
+    // it passed 2/3 of the light along (1, 3, 1) through an x wall. Measured there: 0.433 of the open light along the
+    // wall at both cell sizes, and 1.03e-3 across it at 0.25 m. The layer rule (#47) drops the taps that cross a wall's
+    // layer, so no line through the wall carries light.
     [Theory]
-    [InlineData("across", 0.25f, Skip = ThroughTheWall + "1.03e-3 across the wall at 0.25 m.")]
+    [InlineData("across", 0.25f)]
     [InlineData("across", 0.5f)]
-    [InlineData("along", 0.25f, Skip = ThroughTheWall + "0.433 along the wall at 0.25 m.")]
-    [InlineData("along", 0.5f, Skip = ThroughTheWall + "0.433 along the wall at 0.5 m.")]
+    [InlineData("along", 0.25f)]
+    [InlineData("along", 0.5f)]
     public void LightDoesNotTravelThroughAWallThatSpansItsCells(string direction, float cell)
     {
         Layout layout = direction == "across" ? Across : Along;
@@ -124,5 +135,28 @@ public sealed class LightVolumeWallTests
         );
         open.Should().BeGreaterThan(0.5, "without the wall the emitter lights the receiver");
         (walled / open).Should().BeLessThan(1e-3, "every line from the emitter to the receiver crosses the wall");
+    }
+
+    [Theory]
+    [InlineData(0.25f, 0.5f)]
+    [InlineData(0.25f, 0.8f)]
+    [InlineData(0.5f, 0.5f)]
+    [InlineData(0.5f, 0.8f)]
+    public void ASourceInsideAWallsLayerOnItsFarSideLeaksNoMoreThanTodaysPin(float cell, float place)
+    {
+        Layout layout = InsideTheLayer(place);
+        double open = ReceiverLight(layout: layout, cell: cell, wall: false);
+        double walled = ReceiverLight(layout: layout, cell: cell, wall: true);
+
+        VolumeTestReport.Write(
+            $"source inside the wall's layer at x {place} c, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}, share {walled / open:G4}"
+        );
+        open.Should().BeGreaterThan(0.1, "without the wall the emitter lights the receiver");
+        // KNOWN LIMIT, #68: the right value is 0 (under 1e-3), because every line from the emitter to the receiver
+        // crosses the wall. The layer rule keeps a wall cell's taps along its layer and passes that light undimmed, so
+        // a source inside the layer on the wall's far side reaches the other side in full: measured 1.000 at both cell
+        // sizes and places. Main before the rule (4163e5a3b) dimmed it by a third in each wall cell: 0.512. The bound
+        // pins the rule's leak; #68's repair lowers it to 1e-3.
+        (walled / open).Should().BeLessThan(1.01, "the bound pins today's leak of #68, not a right value");
     }
 }
