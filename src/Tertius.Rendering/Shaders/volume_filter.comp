@@ -30,7 +30,7 @@ vec4 incidentAcrossFace(int level, ivec3 c, int direction, int faceAxis)
     {
         ivec3 offset;
         float fraction = sweepTap(step, i, offset);
-        if (fraction == 0.0 || offset[faceAxis] == 0)
+        if (fraction == 0.0 || !tapCrossesAxis(offset, faceAxis))
             continue;
         light += fraction * outgoingAt(level, c + offset, direction);
         total += fraction;

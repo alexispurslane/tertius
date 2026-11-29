@@ -40,17 +40,24 @@ void main()
             c[axis] = step[axis] > 0 ? slice : side - 1 - slice;
             c[u] = xy.x;
             c[v] = xy.y;
+            int index = fieldIndex(level, direction, cellIndex(level, c));
+            uvec4 transferBits = volume.field[index];
+            vec4 transfer = transferOf(transferBits);
+            // The layer rule (#47): a cell that a wall spans on an axis takes only the taps from its own layer
+            // on that axis. The dropped share is the light that met the wall, so the kept weights stay as they are.
+            // Every tap lies one cell back on the major axis, so a wall across it drops them all. The taps from the
+            // parent grid at the grid's edge follow the same rule.
+            uvec3 walls = wallAxes(transferBits);
             vec4 incoming = vec4(0);
             for (int i = 0; i < 4; ++i)
             {
                 ivec3 offset;
                 float fraction = sweepTap(step, i, offset);
-                if (fraction == 0.0)
+                if (fraction == 0.0 || (walls.x != 0u && tapCrossesAxis(offset, 0)) ||
+                    (walls.y != 0u && tapCrossesAxis(offset, 1)) || (walls.z != 0u && tapCrossesAxis(offset, 2)))
                     continue;
                 incoming += fraction * upstream(c + offset, u, v, slice, level, direction);
             }
-            int index = fieldIndex(level, direction, cellIndex(level, c));
-            vec4 transfer = uintBitsToFloat(volume.field[index]);
             vec4 outgoing = min(incoming * transfer.a + vec4(transfer.rgb, 0), vec4(65504));
             plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;
             volume.field[index] =

@@ -1,0 +1,27 @@
+Main only (captures/issue47/main-tree, 4163e5a3b): the change of each region's mean red (8-bit sRGB) from the frame before,
+at the frames where a grid of the light volume snaps. From deck-means.npz and cockpit-means.npz. Every snap below is on z.
+
+Deck, fixed shuttle 5fa69fb0be66, exposure 2.8312. Columns: left hull wall low, dark right wall, lit right wall,
+far ceiling over the door, floor in front, floor at the left wall's foot, floor at the right wall's foot.
+1 m   frame 5:   -1.07 -0.94 -0.04 -0.05 -0.17 -0.26 -0.07
+1 m   frame 65:  -1.56 -1.42 +0.09 +0.32 -0.60 -1.03 -1.75
+1 m   frame 125: -3.62 -6.02 -0.80 +0.38 -1.32 -2.76 -5.86
+2 m   frame 95:  +0.00 +0.49 +0.34 +0.41 -0.16 +0.11 +0.03
+0.5 m frame 20:  -0.46 +0.28 -0.44 -0.40 -0.03 +0.15 +0.09
+0.5 m frame 50:  +0.41 +0.44 -0.18 +0.13 +0.07 +0.33 +0.07
+0.5 m frame 80:  -0.14 +0.25 +0.14 +0.38 -0.03 +0.15 +0.10
+0.5 m frame 110: +0.67 +0.13 +0.34 +0.31 -0.02 +0.35 +0.21
+0.5 m frame 140: +0.47 -0.70 -0.02 +0.17 -0.07 -0.01 +0.03
+0.5 m frame 170: -0.05 +0.04 +0.38 +0.15 -0.04 +0.05 -0.00
+0.25 m, largest at any snap: +1.15 (162) +0.77 (42) +0.89 (177) +0.38 (87) -0.41 (87) -0.34 (12) +0.25 (57)
+Frame 31 (no snap of any grid on any axis): -0.35 +0.23 -0.93 -0.82 +0.00 +0.04 +0.14.
+  Whole frame, frames 29 to 32: -0.17, +0.22, -0.31, -0.17; upper half: -0.30, +0.44, -0.50, -0.29.
+
+Old shuttle 796463e0bfdf, the walk toward the cockpit, exposure 2.4775. Columns: the still's rectangles dark canopy,
+overhead panel, left wall, cabin floor, console beside the display, right wall (in the moving view they cover the
+corridor's ceiling, walls and floor).
+0.5 m frame 97:  -15.15 -20.69  +1.14 -23.03 -40.15 -50.00
+0.5 m frame 107:  -2.79  -7.31  -3.32  -1.89  +1.54  -4.04
+0.5 m frame 117: -14.29  -6.68 -15.86  -5.76  +0.89 -14.45
+0.5 m frame 127: +80.45 +64.44 +16.90 +11.81  -0.79 +11.65
+1 m   frame 132:  +3.13  -4.08  +3.50  +7.38 +10.15  +3.90

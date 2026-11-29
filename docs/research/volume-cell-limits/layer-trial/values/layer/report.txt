@@ -1,0 +1,52 @@
+tilted card (lamp), receiver 0 degrees off its normal, cell 0.5: measured / arithmetic = 1.013 (arithmetic 0.1302 HDR)
+tilted card (lamp), receiver 0 degrees off its normal, cell 0.25: measured / arithmetic = 0.9934 (arithmetic 0.1302 HDR)
+tilted card (30 degrees), receiver 0 degrees off its normal, cell 0.25: measured / arithmetic = 0.8246 (arithmetic 0.1293 HDR)
+tilted card (30 degrees), receiver 0 degrees off its normal, cell 1: measured / arithmetic = 0.7997 (arithmetic 0.1293 HDR)
+tilted card (30 degrees), receiver 0 degrees off its normal, cell 0.5: measured / arithmetic = 0.7997 (arithmetic 0.1293 HDR)
+tilted card (lamp), receiver 0 degrees off its normal, cell 1: measured / arithmetic = 1.013 (arithmetic 0.1302 HDR)
+tilted card (60 degrees), receiver 78 degrees off its normal, cell 0.25: measured / arithmetic = 1.009 (arithmetic 0.03324 HDR)
+tilted card (60 degrees), receiver 78 degrees off its normal, cell 1: measured / arithmetic = 0.9604 (arithmetic 0.03324 HDR)
+tilted card (60 degrees), receiver 78 degrees off its normal, cell 0.5: measured / arithmetic = 0.9604 (arithmetic 0.03324 HDR)
+tilted card (30 degrees) turned away, cell 0.5: receiver behind its plane / the lit case's arithmetic = 0
+tilted card (lamp) turned away, cell 1: receiver behind its plane / the lit case's arithmetic = 0
+tilted card (30 degrees) turned away, cell 1: receiver behind its plane / the lit case's arithmetic = 0
+tilted card (lamp) turned away, cell 0.25: receiver behind its plane / the lit case's arithmetic = 0
+tilted card (30 degrees) turned away, cell 0.25: receiver behind its plane / the lit case's arithmetic = 0
+tilted card (lamp) turned away, cell 0.5: receiver behind its plane / the lit case's arithmetic = 0
+closed box on a floor 1.6 cells under it, cell 0.5: largest 0.1423 (without the volume 0.001085), mean 0.0134 (without 6.712E-07)
+closed box on a floor 1.6 cells under it, cell 1: largest 0.03507 (without the volume 0.001085), mean 0.003193 (without 6.712E-07)
+closed box on a floor 0.5 cells under it, cell 0.5: largest 0.3167 (without the volume 0.001085), mean 0.01299 (without 5.414E-07)
+closed box on a floor 1.6 cells under it, cell 0.25: largest 0.1423 (without the volume 0.001085), mean 0.01344 (without 6.712E-07)
+closed box on a floor 0.5 cells under it, cell 1: largest 0.3056 (without the volume 0.001085), mean 0.007681 (without 5.414E-07)
+closed box on a floor 0.5 cells under it, cell 0.25: largest 0.3167 (without the volume 0.001085), mean 0.013 (without 5.414E-07)
+closed box, walls inside cells, cell 1: outside / inside = 1.435E-05
+closed box, walls inside cells, cell 0.5: outside / inside = 1.435E-05
+closed box, walls inside cells, cell 0.25: outside / inside = 1.435E-05
+wash in a corner of two walls, cell 0.25: measured / arithmetic = 0.3789
+wash in a corner of two walls, cell 1: measured / arithmetic = 0.3751
+wash in a corner of two walls, cell 0.5: measured / arithmetic = 0.3746
+wash along a wall, cell 0.25: measured / arithmetic = 0.518
+wash along a wall, cell 1: measured / arithmetic = 0.514
+wash along a wall, cell 0.5: measured / arithmetic = 0.5112
+wash at a wall's end, cell 0.5: measured / arithmetic = 0.5549
+wash at a wall's end, cell 0.25: measured / arithmetic = 0.5208
+wash at a wall's end, cell 1: measured / arithmetic = 0.558
+wash along a slanted wall, cell 1: measured / arithmetic = 0.4301
+wash along a slanted wall, cell 0.25: measured / arithmetic = 0.4283
+wash along a slanted wall, cell 0.5: measured / arithmetic = 0.4294
+closed box, walls on cell borders, cell 0.5: outside / inside = 1.047E-09
+closed box, walls on cell borders, cell 1: outside / inside = 1.047E-09
+closed box, walls on cell borders, cell 0.25: outside / inside = 1.047E-09
+light behind a wall's end, cell 0.5: behind / front = 0.06285
+light behind a wall's end, cell 1: behind / front = 0.06335
+light behind a wall's end, cell 0.25: behind / front = 0.05886
+reflector across the fine grid's face / outside, read at x 0.05 m: 1.083
+reflector across the fine grid's face / outside, read at x 0.125 m: 1.084
+reflector across the fine grid's face / outside, read at x 0.2 m: 1.045
+red slab shared / alone, read at x 0.05 m: 0.8644
+red slab shared / alone, read at x 0.125 m: 0.8628
+red slab shared / alone, read at x 0.2 m: 0.8942
+across the wall, cell 0.25: receiver's light without the wall 350.5, with it 0.005654
+across the wall, cell 0.5: receiver's light without the wall 322.4, with it 0.005654
+along the wall, cell 0.25: receiver's light without the wall 20.65, with it 0.00598
+along the wall, cell 0.5: receiver's light without the wall 20.65, with it 0.00598

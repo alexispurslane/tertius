@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  layer: median 8.429, runs 8.428, 8.429, 8.433, 8.422, 8.432, spread 0.011
+  main: median 8.443, runs 8.444, 8.444, 8.443, 8.443, 8.442, spread 0.002
+
+layer against main: -0.015 ms (-0.2%), every run differs.
+  directional light volume: 1.333 -> 1.318 ms (-0.015)
+  FSR 3.1: 1.182 -> 1.183 ms (+0.001)
+  environment faces: 0.088 -> 0.088 ms (+0.000)
+  reflection rays: 0.511 -> 0.512 ms (+0.000)
+  G-buffer: 0.299 -> 0.299 ms (-0.000)
+  bloom: 0.302 -> 0.302 ms (+0.000)
+  accumulate indirect specular: 0.739 -> 0.739 ms (-0.000)
+  environment prefilter: 0.062 -> 0.062 ms (-0.000)

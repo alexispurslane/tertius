@@ -1,0 +1,410 @@
+uptime-start:  06:21:39  up  17:42,  2 users,  load average: 3.04, 2.99, 2.73
+waited: 0s
+Running tests from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.AWallLitByASmallEmitterLightsAReceiverThatSeesOnlyTheWallAsTheArithmeticSays (1s 531ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between -2.0 and -1.0 because the second bounce keeps the sweep's own slope too, but found 0.9425249438090294.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.AWallLitByASmallEmitterLightsAReceiverThatSeesOnlyTheWallAsTheArithmeticSays() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:366
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(cell: 1) (802ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected count to be greater than 1000000000, but found 676 (difference of -999999324).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.UnlitFaceRed(Single[] hdr, Func`2 inside) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:182
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:192
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(cell: 0.5) (788ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected count to be greater than 1000000000, but found 676 (difference of -999999324).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.UnlitFaceRed(Single[] hdr, Func`2 inside) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:182
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:192
+    at InvokeStub_VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(cell: 0.25) (785ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected count to be greater than 1000000000, but found 676 (difference of -999999324).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.UnlitFaceRed(Single[] hdr, Func`2 inside) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:182
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:192
+    at InvokeStub_VolumeSurfaceReadTests.TheMiddleOfAThinWallsUnlitFaceGetsNoLightFromItsLitFace(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays (794ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between -2.0 and -1.0 because the receiver's own slab does not shade its face, but found 0.8429687049541758.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.ALargeEmitterNearAReceiverLightsItAsTheArithmeticSays() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:303
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(cell: 1) (818ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected count to be greater than 1000000000, but found 208 (difference of -999999792).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.UnlitFaceRed(Single[] hdr, Func`2 inside) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:182
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:207
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(cell: 0.25) (850ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected count to be greater than 1000000000, but found 208 (difference of -999999792).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.UnlitFaceRed(Single[] hdr, Func`2 inside) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:182
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:207
+    at InvokeStub_VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(cell: 0.5) (821ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected count to be greater than 1000000000, but found 208 (difference of -999999792).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.UnlitFaceRed(Single[] hdr, Func`2 inside) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:182
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:207
+    at InvokeStub_VolumeSurfaceReadTests.NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(cell: 0.25) (792ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between -2.0 and -1.0 because the light that crosses the receiver's face keeps the sweep's own slope, but found 1.094612671774685.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:252
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(cell: 0.5) (790ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between -2.0 and -1.0 because the light that crosses the receiver's face keeps the sweep's own slope, but found 1.094612671774685.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:252
+    at InvokeStub_VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(cell: 1) (791ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between -2.0 and -1.0 because the light that crosses the receiver's face keeps the sweep's own slope, but found 1.0946125957537964.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSurfaceReadTests.cs:252
+    at InvokeStub_VolumeSurfaceReadTests.ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.VolumeSourceRadianceTests.AWhiteMetalReturnsTheBroadRadianceArrivingAtItsSurface (870ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected arriving to be greater than 1E+09F because the offscreen emitter supplies broad reflected light, but found 4.6722918F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeSourceRadianceTests.AWhiteMetalReturnsTheBroadRadianceArrivingAtItsSurface() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeSourceRadianceTests.cs:42
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AnOffscreenEmitterLightsTheReceiverAndOpaqueSheetsReduceItByProjectedArea (785ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected open to be greater than 1E+09F because default lighting includes the offscreen emitter, but found 0.9610534F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AnOffscreenEmitterLightsTheReceiverAndOpaqueSheetsReduceItByProjectedArea() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:76
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 6.69999981) (831ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected lights.Min() to be greater than 1E+09F because the emitter lights the wall through the outer grid, but found 2.7350616F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:300
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 7.30000019) (827ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected lights.Min() to be greater than 1E+09F because the emitter lights the wall through the outer grid, but found 0.6464446F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:300
+    at InvokeStub_LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(distance: 7) (813ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected lights.Min() to be greater than 1E+09F because the emitter lights the wall through the outer grid, but found 1.6817938F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:300
+    at InvokeStub_LightVolumeRenderTests.AWallInTheOuterFadeChangesNoMoreWhenTheCameraStepsAcrossAWholeCellThanWithinOne(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.OppositeFacesOfTheOuterFadeReceiveTheSameLightFromMirroredScenes (795ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected lights[0] to be greater than 1E+09F because the finite emitter lights the wall through the outer grid, but found 0.28573337F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.OppositeFacesOfTheOuterFadeReceiveTheSameLightFromMirroredScenes() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:520
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame (846ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because the emitter lights the wall through the outer grid, but found 1.8877294F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AWallInTheOuterFadeGetsTheSameLightWhicheverWayTheCameraCame() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:389
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.WallsInTheOuterGridsShellCloseTheSkyFromAReceiverNearTheCamera (796ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because an open receiver takes the sky's light, but found 10.13532F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.WallsInTheOuterGridsShellCloseTheSkyFromAReceiverNearTheCamera() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:436
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AGlossySurfaceOccludesOffscreenEnvironmentMissesBehindAnOpaqueWall (888ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because an open room reflects the offscreen environment on a miss, but found 1.576228F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AGlossySurfaceOccludesOffscreenEnvironmentMissesBehindAnOpaqueWall() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:213
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AnOffscreenSunlitRedSurfaceAppearsInBroadReflections(roughness: 0.100000001, broad: False) (749ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected hdr[center] to be less than -1F, but found 0F (difference of 1).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AnOffscreenSunlitRedSurfaceAppearsInBroadReflections(Single roughness, Boolean broad) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:52
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AnOffscreenSunlitRedSurfaceAppearsInBroadReflections(roughness: 1, broad: True) (739ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected hdr[center] to be greater than 1E+09F, but found 0.24869172F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AnOffscreenSunlitRedSurfaceAppearsInBroadReflections(Single roughness, Boolean broad) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:50
+    at InvokeStub_LightVolumeRenderTests.AnOffscreenSunlitRedSurfaceAppearsInBroadReflections(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.ANeutralOffscreenReflectorAddsFarLessIndirectLightThanAColoredOneOfTheSamePeakAlbedo (1s 572ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a saturated red reflector keeps its full indirect bounce, but found 1.9713804F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.ANeutralOffscreenReflectorAddsFarLessIndirectLightThanAColoredOneOfTheSamePeakAlbedo() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:168
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AGlossyHitSurfaceWithoutSpecularHistoryOccludesEnvironmentReflectionsOnAResetFrame (889ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because an open room reflects the bright environment via the glossy wall, but found 5.440289F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AGlossyHitSurfaceWithoutSpecularHistoryOccludesEnvironmentReflectionsOnAResetFrame() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:259
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.ASunlitReflectorInTheOuterGridsShellLightsAReceiverNearTheCamera (1s 590ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit reflector inside the old outer cube lights the receiver, but found 2.8224928F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.ASunlitReflectorInTheOuterGridsShellLightsAReceiverNearTheCamera() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:455
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(distance: 4.25) (790ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected RenderCenterRed(renderer, scene) to be greater than 1E+09F because the middle grid ends at 4 m, so the outer grid must capture the emitter once, but found 2.7531672F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:487
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(distance: 4.75) (789ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected RenderCenterRed(renderer, scene) to be greater than 1E+09F because the middle grid ends at 4 m, so the outer grid must capture the emitter once, but found 2.7531672F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:487
+    at InvokeStub_LightVolumeRenderTests.AnEmitterJustOutsideTheMiddleGridLightsAReceiverThroughTheOuterGrid(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.ASourceOutsideTheFineGridStillLightsTheReceiverThroughTheCoarseGrid (792ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected RenderCenterRed(renderer, scene) to be between -2F and -1F because a source outside the fine grid subtends a smaller solid angle, but found 0.010597718F.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.ASourceOutsideTheFineGridStillLightsTheReceiverThroughTheCoarseGrid() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:155
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(distance: 6.80000019) (813ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected lights.Min() to be greater than 1E+09F because the emitter lights the wall through the outer grid, but found 2.5324848F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:331
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(distance: 7.19999981) (813ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected lights.Min() to be greater than 1E+09F because the emitter lights the wall through the outer grid, but found 1.1388689F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(Single distance) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs:331
+    at InvokeStub_LightVolumeRenderTests.AWallAtAFixedDistanceInTheOuterFadeGetsTheSameLightWhereverTheGridSnaps(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.AnInheritedEmitterLightsACoarseReceiverWithTheRadianceThatItsSizeAndDistanceGive (794ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be between -2F and -1F because emission keeps its physical scale through the raster, the shading and the transfer to the 0.5 m grid, but found 0.15691157F.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.AnInheritedEmitterLightsACoarseReceiverWithTheRadianceThatItsSizeAndDistanceGive() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:188
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.AReflectorLitOnlyByBouncedLightStillTintsACoarseReceiver (1s 578ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because the second bounce carries the red strips' color, but found 0.029581904F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.AReflectorLitOnlyByBouncedLightStillTintsACoarseReceiver() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:210
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.AnInheritedEmitterLightsACoarseReceiverWithoutDirectLights (787ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because the emitter lies inside the fine grid and the receiver samples the coarse grid, but found 0.15691157F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.AnInheritedEmitterLightsACoarseReceiverWithoutDirectLights() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:174
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.AShadowedNeighbourInTheSameCoarseTileDoesNotDarkenASunlitReflectorForACoarseReceiver (1s 591ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red panel lights the receiver beyond the fine grid, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.AShadowedNeighbourInTheSameCoarseTileDoesNotDarkenASunlitReflectorForACoarseReceiver() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:123
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.ANeutralNeighbourInTheSameCoarseCellKeepsAColoredReflectorsTintOnACoarseReceiver (1s 689ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because sunlit red strips light the receiver beyond the fine grid, but found 0.089838296F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.ANeutralNeighbourInTheSameCoarseCellKeepsAColoredReflectorsTintOnACoarseReceiver() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:105
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.AnOpaqueSheetInsideTheFineGridStillBlocksAReflectorFromACoarseReceiver (1s 579ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F, but found 0.089838296F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.AnOpaqueSheetInsideTheFineGridStillBlocksAReflectorFromACoarseReceiver() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:161
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeInheritanceTests.AReflectorThatCrossesTheFineGridsFaceAsTheCameraMovesKeepsItsLightOnACoarseReceiver (1s 572ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F, but found 0.004878104F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeInheritanceTests.AReflectorThatCrossesTheFineGridsFaceAsTheCameraMovesKeepsItsLightOnACoarseReceiver() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeInheritanceTests.cs:147
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.GlowEntersTheVolumeInFull (1s 584ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because the glow lights the receiver, but found 0.15691157F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.GlowEntersTheVolumeInFull() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:285
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.GrayPaintLitOnlyByAnOrangeGlowKeepsItsSecondBounceInFull (3s 149ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a red reflector sends the glow's red on in the second bounce, but found 0.03264427F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.GrayPaintLitOnlyByAnOrangeGlowKeepsItsSecondBounceInFull() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:355
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.AWhiteLampBesideAnOrangeLampDoesNotRemoveTheOrangeWash (787ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red reflector lights the receiver, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.OneUnit() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:147
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.AWhiteLampBesideAnOrangeLampDoesNotRemoveTheOrangeWash() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:240
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.AFaintTintGivesADimWashOfItsOwnHue (792ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red reflector lights the receiver, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.OneUnit() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:147
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.AFaintTintGivesADimWashOfItsOwnHue() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:172
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.AFaintlyTintedLampOnGrayPaintGivesADimWashOfItsOwnHue (790ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red reflector lights the receiver, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.OneUnit() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:147
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.AFaintlyTintedLampOnGrayPaintGivesADimWashOfItsOwnHue() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:192
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.AColoredSurfaceKeepsItsWashWhenItsCellMergesIntoACoarseCellWithAGraySurface (1s 572ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because the sunlit red slab lights the receiver, but found 0.0025322647F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.AColoredSurfaceKeepsItsWashWhenItsCellMergesIntoACoarseCellWithAGraySurface() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:268
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.ASaturatedLampOnGrayPaintKeepsItsWashInFull (786ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red reflector lights the receiver, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.OneUnit() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:147
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.ASaturatedLampOnGrayPaintKeepsItsWashInFull() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:223
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.GrayPaintLitOnlyByAWhiteGlowKeepsTwoPercentOfItsSecondBounce (3s 146ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a red reflector sends the glow's red on in the second bounce, but found 0.03264427F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.GrayPaintLitOnlyByAWhiteGlowKeepsTwoPercentOfItsSecondBounce() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:336
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.ASurfaceWhoseEntityHoldsALightSendsNoGlow (1s 574ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a glow that no light carries lights the receiver, but found 0.15691157F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.ASurfaceWhoseEntityHoldsALightSendsNoGlow() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:304
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.ASaturatedPaintUnderAWhiteLampKeepsItsColoredWashInFullAndTwoPercentOfItsGray (785ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red reflector lights the receiver, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.OneUnit() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:147
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.ASaturatedPaintUnderAWhiteLampKeepsItsColoredWashInFullAndTwoPercentOfItsGray() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:211
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Tertius.Rendering.Tests.LightVolumeRestraintTests.GrayPaintUnderAWhiteLampKeepsTwoPercentOfItsBounce (785ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected value to be greater than 1E+09F because a sunlit red reflector lights the receiver, but found 0.054999575F (difference of -1E+09).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeGreaterThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.OneUnit() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:147
+    at Tertius.Rendering.Tests.LightVolumeRestraintTests.GrayPaintUnderAWhiteLampKeepsTwoPercentOfItsBounce() in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeRestraintTests.cs:155
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+/Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64) failed with 48 error(s) [+4/x48/?0] (57s 437ms)
+Exit code: 2
+
+Test run summary: Failed!
+  total: 52
+  failed: 48
+  succeeded: 4
+  skipped: 0
+  duration: 57s 709ms
+Test run completed with non-success exit code: 2 (see: https://aka.ms/testingplatform/exitcodes)
+uptime-end:  06:22:38  up  17:43,  2 users,  load average: 2.08, 2.72, 2.65

@@ -1,0 +1,230 @@
+uptime-start:  06:13:21  up  17:33,  2 users,  load average: 3.42, 3.12, 2.72
+waited: 0s
+Running tests from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.5, floorGap: 1.60000002, measuredBound: 0.13) (1s 484ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected largest to be less than 0.13 because until #52, a floor pixel blends the box's inner face by this much at most, but found 0.1408343142211664 (difference of 0.010834314221166402).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap, Double measuredBound) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:372
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    closed box on a floor 1.6 cells under it, cell 0.5: largest 0.1408 (without the volume 0.001085), mean 0.01371 (without 6.712E-07)
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 1, floorGap: 1.60000002, measuredBound: 0.025000000000000001) (1s 495ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected largest to be less than 0.025 because until #52, a floor pixel blends the box's inner face by this much at most, but found 0.03467953363413461 (difference of 0.00967953363413461).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap, Double measuredBound) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:372
+    at InvokeStub_VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    closed box on a floor 1.6 cells under it, cell 1: largest 0.03468 (without the volume 0.001085), mean 0.00358 (without 6.712E-07)
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.25, floorGap: 1.60000002, measuredBound: 0.13) (1s 437ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected largest to be less than 0.13 because until #52, a floor pixel blends the box's inner face by this much at most, but found 0.1408343142211664 (difference of 0.010834314221166402).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Single cell, Single floorGap, Double measuredBound) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:372
+    at InvokeStub_VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    closed box on a floor 1.6 cells under it, cell 0.25: largest 0.1408 (without the volume 0.001085), mean 0.01374 (without 6.712E-07)
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.25) (803ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.85 and 1.15 because the bound is the measured one, but found 0.3896053015436406.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:567
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    wash in a corner of two walls, cell 0.25: measured / arithmetic = 0.3896
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 1) (799ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.85 and 1.15 because the bound is the measured one, but found 0.3868568293776089.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:567
+    at InvokeStub_VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash in a corner of two walls, cell 1: measured / arithmetic = 0.3869
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.5) (797ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.85 and 1.15 because the bound is the measured one, but found 0.3866417440039893.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:567
+    at InvokeStub_VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash in a corner of two walls, cell 0.5: measured / arithmetic = 0.3866
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.25) (806ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.85 and 1.15 because the wall's own cells do not stop the light that left it, but found 0.45789326410428394.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:493
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    wash along a wall, cell 0.25: measured / arithmetic = 0.4579
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 1) (810ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.85 and 1.15 because the wall's own cells do not stop the light that left it, but found 0.4556434437306807.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:493
+    at InvokeStub_VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash along a wall, cell 1: measured / arithmetic = 0.4556
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.5) (807ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.85 and 1.15 because the wall's own cells do not stop the light that left it, but found 0.4541251331660881.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:493
+    at InvokeStub_VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash along a wall, cell 0.5: measured / arithmetic = 0.4541
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.5) (801ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.7 and 1.1 because the bound is the measured one, but found 0.5190808219508074.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:589
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    wash at a wall's end, cell 0.5: measured / arithmetic = 0.5191
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.25) (795ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.7 and 1.1 because the bound is the measured one, but found 0.4830890799058855.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:589
+    at InvokeStub_VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash at a wall's end, cell 0.25: measured / arithmetic = 0.4831
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 1) (799ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.7 and 1.1 because the bound is the measured one, but found 0.5215679086886186.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:589
+    at InvokeStub_VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash at a wall's end, cell 1: measured / arithmetic = 0.5216
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 1) (812ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.7 and 1.2 because the bound is the measured one, but found 0.4274336734587469.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:536
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    wash along a slanted wall, cell 1: measured / arithmetic = 0.4274
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.25) (805ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.7 and 1.2 because the bound is the measured one, but found 0.42238513555638507.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:536
+    at InvokeStub_VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash along a slanted wall, cell 0.25: measured / arithmetic = 0.4224
+    
+  Error output
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.5) (803ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (measured / exact) to be between 0.7 and 1.2 because the bound is the measured one, but found 0.42673559503342984.
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeInRange(T minimumValue, T maximumValue, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/VolumeWallWashesOnMain.cs:536
+    at InvokeStub_VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    wash along a slanted wall, cell 0.5: measured / arithmetic = 0.4267
+    
+  Error output
+failed Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(direction: "across", cell: 0.25) (1s 577ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (walled / open) to be less than 0.001 because every line from the emitter to the receiver crosses the wall, but found 0.0010280216593512635 (difference of 2.802165935126351E-05).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(String direction, Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeWallTests.cs:116
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Standard output
+    across the wall, cell 0.25: receiver's light without the wall 350.9, with it 0.3608
+    
+  Error output
+failed Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(direction: "along", cell: 0.25) (1s 574ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (walled / open) to be less than 0.001 because every line from the emitter to the receiver crosses the wall, but found 0.4334011562880702 (difference of 0.4324011562880702).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(String direction, Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeWallTests.cs:116
+    at InvokeStub_LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    along the wall, cell 0.25: receiver's light without the wall 20.65, with it 8.95
+    
+  Error output
+failed Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(direction: "along", cell: 0.5) (1s 580ms)
+  from /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64)
+  Expected (walled / open) to be less than 0.001 because every line from the emitter to the receiver crosses the wall, but found 0.4334011562880702 (difference of 0.4324011562880702).
+    at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+    at AwesomeAssertions.Numeric.NumericAssertionsBase`3.BeLessThan(T expected, String because, Object[] becauseArgs)
+    at Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(String direction, Single cell) in /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/LightVolumeWallTests.cs:116
+    at InvokeStub_LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(Object, Span`1)
+    at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Standard output
+    along the wall, cell 0.5: receiver's light without the wall 20.65, with it 8.95
+    
+  Error output
+/Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2/tests/Tertius.Rendering.Tests/bin/Release/net11.0/Tertius.Rendering.Tests.dll (net11.0|arm64) failed with 18 error(s) [+71/x18/?0] (1m 39s 132ms)
+Exit code: 2
+
+Test run summary: Failed!
+  total: 89
+  failed: 18
+  succeeded: 71
+  skipped: 0
+  duration: 1m 39s 610ms
+Test run completed with non-success exit code: 2 (see: https://aka.ms/testingplatform/exitcodes)
+uptime-end:  06:15:01  up  17:35,  2 users,  load average: 1.91, 2.71, 2.60

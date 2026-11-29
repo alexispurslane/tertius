@@ -1,0 +1,22 @@
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.5, floorGap: 1.60000002, measuredBound: 0.13) (1s 484ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 1, floorGap: 1.60000002, measuredBound: 0.025000000000000001) (1s 495ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AClosedBoxLightsNoFloorAndNoOuterFaceAroundIt(cell: 0.25, floorGap: 1.60000002, measuredBound: 0.13) (1s 437ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.25) (803ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 1) (799ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.TwoWallsThatMeetInsideOneCellNeitherCreateNorLoseLightBeyondTheirBound(cell: 0.5) (797ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.25) (806ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 1) (810ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongAWallKeepsTheLightThatArithmeticGives(cell: 0.5) (807ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.5) (801ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 0.25) (795ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWallThatEndsInsideACellLosesNoLightNearItsEndBeyondItsBound(cell: 1) (799ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 1) (812ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.25) (805ms)
+failed Tertius.Rendering.Tests.VolumeWallWashesOnMain.AWashAlongASlantedWallNeitherCreatesNorLosesLightBeyondItsBound(cell: 0.5) (803ms)
+failed Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(direction: "across", cell: 0.25) (1s 577ms)
+failed Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(direction: "along", cell: 0.25) (1s 574ms)
+failed Tertius.Rendering.Tests.LightVolumeWallTests.LightDoesNotTravelThroughAWallThatSpansItsCells(direction: "along", cell: 0.5) (1s 580ms)
+  total: 89
+  failed: 18
+  succeeded: 71
+  skipped: 0
