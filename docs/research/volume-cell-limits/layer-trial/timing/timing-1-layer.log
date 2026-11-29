@@ -1,0 +1,12 @@
+uptime:  08:12:26  up  19:32,  2 users,  load average: 8.21, 7.46, 5.84
+GPU processes: 0
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+commit: 97997790c
+content root: /Users/alexispurslane/Development/tertius/content
+shuttle sha256: 5fa69fb0be66
+volume shaders: layer (0eff58a9e73c)
+On MoltenVK a pass's GPU time can hold part of the next pass's work: only the span and the sums of neighbouring passes hold. Individual pass times are omitted; raw per-pass JSON values are not valid alone. Read each pass's own time from a trace (tools/README.md, "GPU trace").
+GPU frame span: mean 23.552 ms, median 23.506 ms, p95 24.281 ms over 120 frames
+GPU clock over the timed span: 1291.3 MHz (p10 1290.3, p90 1292.7 MHz, 30 samples)
+exit 0
+frame 23.55 ms (median 23.51); volume 3.91; six sweeps 1.06; two sources 0.330

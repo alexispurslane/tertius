@@ -1,0 +1,4 @@
+main (linux-ab/steps/main/run-1/gpu-timings.json): commit  tree None; sum of passes without capture 7.108 ms; volume 0.000; shading 0.0425; source+sweeps 0.949
+layer (linux-ab/steps/layer/run-1/gpu-timings.json): commit  tree None; sum of passes without capture 7.111 ms; volume 0.000; shading 0.0425; source+sweeps 0.935
+main plain runs: sum of pass medians without capture [8.438, 8.437, 8.437, 8.438, 8.44] volume [1.333, 1.333, 1.332, 1.332, 1.333] commit 
+layer plain runs: sum of pass medians without capture [8.422, 8.423, 8.424, 8.425, 8.427] volume [1.317, 1.318, 1.318, 1.317, 1.318] commit 

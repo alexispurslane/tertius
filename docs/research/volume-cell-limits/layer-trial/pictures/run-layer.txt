@@ -1,0 +1,4 @@
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+commit: 97997790c
+volume shaders: layer (0eff58a9e73c)
+ 08:23:15  up  19:43,  2 users,  load average: 4.99, 4.85, 5.02

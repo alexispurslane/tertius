@@ -1,0 +1,5 @@
+ 08:11:43  up  19:32,  2 users,  load average: 8.17, 7.25, 5.68
+1 main: frame 23.55 ms (median 23.50); volume 3.88; six sweeps 1.04; two sources 0.320
+1 layer: frame 23.55 ms (median 23.51); volume 3.91; six sweeps 1.06; two sources 0.330
+2 main: frame 23.59 ms (median 23.55); volume 3.89; six sweeps 1.04; two sources 0.322
+2 layer: frame 23.59 ms (median 23.56); volume 3.93; six sweeps 1.06; two sources 0.331

@@ -1,0 +1,4 @@
+tree: /Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+commit: 4163e5a3bb42bfd4dd8ef633f9727a2c439c9c91
+shader: main (2536901bae0b)
+ 06:13:16  up  17:33,  2 users,  load average: 2.26, 2.89, 2.64

@@ -1,0 +1,7 @@
+rule: main
+check: the forward read of the initial weights 0.00104
+floor in front, 0.5 m grid, 4226 pixels; main's read from above (directions moving down along y): 0.00104 (red)
+   46.2% level 1 cell (8, 9, 12) side 5: place [ 0.67  1.82 -9.96] n [ 0.16 -0.59 -0.79] light 1.475; sent by a stored link False; path to the floor passes 0.54
+   23.3% level 1 cell (8, 9, 11) side 5: place [  0.61   1.93 -10.05] n [ 0.15 -0.59 -0.79] light 1.261; sent by a stored link True; path to the floor passes 0.54
+   12.1% level 1 cell (8, 10, 11) side 5: place [  0.57   2.1  -10.19] n [ 0.19 -0.57 -0.8 ] light 1.107; sent by a stored link False; path to the floor passes 0.29
+of main's read from above: lit plates that no stored link sends, path open (#59) 59%; path crosses a surface (pass <= 0.5) 16%; sent by a stored link, path open 26%
