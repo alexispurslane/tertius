@@ -1,0 +1,42 @@
+--- src/Tertius.Rendering/Shaders/volume.glsl	2026-11-29 05:44:53
++++ captures/issue47/bisect/x/volume.x2.glsl	2026-11-29 05:32:34
+@@ -299,6 +299,17 @@
+     return radiance;
+ }
+ 
++#ifdef LINK_SKIPS_EMPTY_CELLS
++// EXPERIMENT X2 of #47: whether cell `n` of `level` holds surface (its occupied bit); a cell outside the grid holds none.
++bool holdsSurface(int level, ivec3 n)
++{
++    if (!withinGrid(level, n))
++        return false;
++    int cell = firstCellOf(level) + cellIndex(level, n);
++    return (volume.occupied[cell >> 5] & 1u << (cell & 31)) != 0u;
++}
++#endif
++
+ // The plate tests that this invocation made, which its pass adds to the debug counters.
+ uint plateTests = 0u;
+ 
+@@ -319,6 +330,10 @@
+             for (int z = low.z; z <= high.z; ++z)
+             {
+                 ivec3 q = ivec3(x, y, z);
++#ifdef LINK_SKIPS_EMPTY_CELLS
++                if (!holdsSurface(level, c + q))
++                    continue;
++#endif
+                 for (int side = 0; side < 6; ++side)
+                 {
+                     Plate plate;
+@@ -373,6 +388,10 @@
+             for (int z = low.z; z <= high.z; ++z)
+             {
+                 ivec3 q = ivec3(x, y, z);
++#ifdef LINK_SKIPS_EMPTY_CELLS
++                if (!holdsSurface(level, c + q))
++                    continue;
++#endif
+                 for (int side = 0; side < 6; ++side)
+                 {
+                     Plate plate;

@@ -17,6 +17,34 @@ Terms used below:
 - **Reader**: a cell face with surface. Under the switch, it reads its incident light at its own plate's mean point,
   1/64 cell in front of the plate.
 
+## Part 3: the decision to park the walls (2026-11-29)
+
+The parent decided NO-GO for the walls as built, on three inputs. The branch is parked, and #47 goes on with the fallback
+(candidate C of docs/research/volume-cell-limits/README.md). Every take below ran on main's own build
+(captures/issue47/main-tree, 4163e5a3b) or on an export of the branch's head 3b4b2e8e3 with its own git, with the fixed
+shuttle (sha256 5fa69fb0be66) of the shared content root, unless a line says "old shuttle" (796463e0bfdf). Each take's
+folder held a take.txt with the tree, the commit, the content root, the shuttle's hash and the exposure
+(`tools/take.sh`).
+
+1. **The gain on the user's content** (`tools/gain/`, `tools/gain_regions.py`, `runs/part3-gain-*.txt`). A scouting take
+   of all 12 shots of demo-exit found no visible change in the station's rooms (at most 1 to 3 levels). The timing deck
+   darkens by 9 levels over the frame, its floor in front by 30 of 72; the station doorway darkens by 2. No region gets
+   brighter, so the washes and corners that the tests measure (0.95 against main's 0.45, 0.88 against 0.39) do not show.
+   With the fixed shuttle, the cockpit at 1:41 changes by 2 levels or less except the overhead panel (−17), the right
+   wall (−7) and the canopy (−6) (`runs/part3-cockpit-fixed-pair.txt`; old shuttle: `runs/part3-cockpit-old-shuttle-pair.txt`).
+2. **What the removed light was** (`tools/replay/regions3.py`, `regions3_probe.py`, `deck_floor_split.py`,
+   `deck_floor_senders.py`; `runs/part3-cockpit-*.txt`, `runs/part3-deck-*.txt`). In the cockpit's three regions, main
+   carries light through the cabin floor, the hull skin, a canopy strut or a panel: false light. On the deck's floor in
+   front, 4% of main's volume light comes through the door and the branch keeps it. An adjoint of main's sweep splits the
+   light from above by its sending plate: 82% comes from three lit undersides of the cabin's front ceiling frame. Two of
+   them are sent by no stored link (#59's class). Weighted by the pass share of each plate's straight line to the floor,
+   about 40% of the floor's lost light is real (lost by #59's rule), 43% is false, and 17% is not resolved.
+3. **The cost** (`tools/link-price/`, `runs/part3-exp-*.log`; deck at 1920 × 1080, tree 7fdbf7b57). The link pass costs
+   about 3.25 ms on the Mac (frame span 132.05 ms against 128.80 ms with the pass emptied); the plate pass 0.03 ms.
+   Without atomics: no faster. One invocation per link slot (X1): 2.62 ms. X1 plus a skip of empty cells in a link's box
+   (X2): 2.90 ms. The deck's frame holds 1,037,562 plate tests in the link pass, 99,677 of 364,624 link slots with surface
+   and 2,431 occupied cells. The bar (the volume at most 1.0 ms over main's 3.93 ms) leaves about 0.57 ms for all link work.
+
 ## Part 2: the final model
 
 Part 2 merged main (#22, #42, #49 and main's shuttle) and made these changes:
@@ -440,3 +468,8 @@ side of it. That choice does not depend on the reference point.
   research switch that is applied for the take and then reverted. `tools/glbcell.py`: the model's triangles in one cell.
   `tools/left_wall_path.py`: draws `evidence/left-wall-path.png` from the trace.
 - The full PNGs are in `captures/issue47/` of the worktree, which git ignores.
+- Part 3: `tools/take.sh` (one take of a built export under the GPU lock, with its take.txt), `tools/gain/` (the
+  scouting script of the 12 shots, the doorway script and the pair runner), `tools/gain_regions.py` (the gain pairs'
+  regions and pictures), `tools/link-price/` (the link pass's timing experiments as diffs against 7fdbf7b57, and their
+  runners), and the replay scripts `regions3.py`, `regions3_probe.py`, `deck_floor_split.py` and `deck_floor_senders.py`.
+  Their dumps are `captures/issue47/cockpit/dump-head/f60` and `captures/issue47/gain/deck-dump/f60`.

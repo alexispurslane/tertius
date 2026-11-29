@@ -1,0 +1,11 @@
+--- src/Tertius.Rendering/Passes/LightVolumePass.cs	2026-11-29 05:44:53
++++ captures/issue47/bisect/x/LightVolumePass.x1.cs	2026-11-29 05:32:34
+@@ -283,7 +283,7 @@
+         context.TimeStep("transfer to the coarser grids");
+         Dispatch(context: context, pipeline: plates, index: 0, x: WorkGroups(CellCount), y: 1);
+         context.TimeStep("plate extents");
+-        Dispatch(context: context, pipeline: link, index: 0, x: WorkGroups(CellCount), y: 1);
++        Dispatch(context: context, pipeline: link, index: 0, x: WorkGroups(CellCount * 27), y: 1); // EXPERIMENT X1
+         context.TimeStep("links");
+         if (CheckLinks)
+         {

@@ -1,0 +1,499 @@
+{
+ "scene": "demo-exit",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "cabin-camera"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "person"
+   },
+   "event": "LeaveShip",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 261
+  },
+  {
+   "do": "film",
+   "name": "unbelt-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 260
+  },
+  {
+   "do": "film",
+   "name": "unbelt-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 260
+  },
+  {
+   "do": "film",
+   "name": "unbelt-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 261
+  },
+  {
+   "do": "camera",
+   "entity": "sill-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 38
+  },
+  {
+   "do": "film",
+   "name": "sill-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 38
+  },
+  {
+   "do": "film",
+   "name": "sill-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 37
+  },
+  {
+   "do": "film",
+   "name": "sill-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 38
+  },
+  {
+   "do": "camera",
+   "entity": "docked-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 56
+  },
+  {
+   "do": "film",
+   "name": "parked-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 56
+  },
+  {
+   "do": "film",
+   "name": "parked-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 55
+  },
+  {
+   "do": "film",
+   "name": "parked-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 56
+  },
+  {
+   "do": "camera",
+   "entity": "work-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 121
+  },
+  {
+   "do": "film",
+   "name": "work-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 121
+  },
+  {
+   "do": "film",
+   "name": "work-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 121
+  },
+  {
+   "do": "film",
+   "name": "work-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 121
+  },
+  {
+   "do": "camera",
+   "entity": "deck-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 253
+  },
+  {
+   "do": "film",
+   "name": "deck-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 252
+  },
+  {
+   "do": "film",
+   "name": "deck-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 252
+  },
+  {
+   "do": "film",
+   "name": "deck-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 252
+  },
+  {
+   "do": "camera",
+   "entity": "shaft-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 182
+  },
+  {
+   "do": "film",
+   "name": "shaft-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 182
+  },
+  {
+   "do": "film",
+   "name": "shaft-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 182
+  },
+  {
+   "do": "film",
+   "name": "shaft-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 182
+  },
+  {
+   "do": "camera",
+   "entity": "ride-side-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 1704
+  },
+  {
+   "do": "camera",
+   "entity": "ride-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 4312
+  },
+  {
+   "do": "camera",
+   "entity": "wheel-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 259
+  },
+  {
+   "do": "film",
+   "name": "foot-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 259
+  },
+  {
+   "do": "film",
+   "name": "foot-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 259
+  },
+  {
+   "do": "film",
+   "name": "foot-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 259
+  },
+  {
+   "do": "camera",
+   "entity": "wheel-terminal-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 45
+  },
+  {
+   "do": "film",
+   "name": "wheel-terminal-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 44
+  },
+  {
+   "do": "film",
+   "name": "wheel-terminal-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 44
+  },
+  {
+   "do": "film",
+   "name": "wheel-terminal-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 44
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "film",
+   "name": "floor-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 29
+  },
+  {
+   "do": "film",
+   "name": "floor-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 29
+  },
+  {
+   "do": "film",
+   "name": "floor-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 29
+  },
+  {
+   "do": "camera",
+   "entity": "stack-camera"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "person"
+   },
+   "event": "PlayWithBoxes",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 299
+  },
+  {
+   "do": "film",
+   "name": "stack-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 298
+  },
+  {
+   "do": "film",
+   "name": "stack-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 298
+  },
+  {
+   "do": "film",
+   "name": "stack-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 299
+  },
+  {
+   "do": "camera",
+   "entity": "spinward-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 107
+  },
+  {
+   "do": "film",
+   "name": "spinward-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 106
+  },
+  {
+   "do": "film",
+   "name": "spinward-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 106
+  },
+  {
+   "do": "film",
+   "name": "spinward-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 106
+  },
+  {
+   "do": "camera",
+   "entity": "antispinward-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 75
+  },
+  {
+   "do": "film",
+   "name": "antispinward-q1",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 75
+  },
+  {
+   "do": "film",
+   "name": "antispinward-q2",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 74
+  },
+  {
+   "do": "film",
+   "name": "antispinward-q3",
+   "frames": 1,
+   "every": 1
+  },
+  {
+   "do": "run",
+   "ticks": 75
+  }
+ ]
+}

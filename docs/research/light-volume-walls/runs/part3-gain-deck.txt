@@ -1,0 +1,9 @@
+deck: main captures/issue47/gain/deck-main (120 frames), branch captures/issue47/gain/deck-head (120 frames)
+| Region | main | branch - main |
+|---|---|---|
+| left hull wall, low | (46.3, 47.0, 41.2) | (-7.6, -7.7, -6.2) |
+| dark right wall | (19.1, 19.3, 14.1) | (-10.1, -10.2, -7.8) |
+| lit right wall | (75.0, 73.8, 58.0) | (-13.8, -13.9, -11.2) |
+| far ceiling over the door | (130.1, 129.9, 121.9) | (-1.6, -1.6, -1.4) |
+| floor in front | (71.9, 73.9, 68.4) | (-30.2, -31.3, -30.1) |
+| whole frame | (102.5, 104.3, 99.1) | (-9.3, -9.6, -8.6) |

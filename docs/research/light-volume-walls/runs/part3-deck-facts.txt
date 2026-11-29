@@ -1,0 +1,30 @@
+level 1 cell (8, 9, 12) side 5: place [ 0.67  1.82 -9.95] n [ 0.16 -0.59 -0.79] cover 0.26 light 1.475; GPU: sees its reference False, sent by a stored link False
+   its place to the reference of the cell at (0, -1, 0): pass share 0.68; stopped by ['cell (8, 8, 12) side 3 stops 0.32']
+   its place to the reference of the cell at (1, -1, 0): pass share 0.54; stopped by ['cell (8, 9, 12) side 2 stops 0.46']
+   its place to the reference of the cell at (0, -1, 1): pass share 0.63; stopped by ['cell (8, 8, 12) side 3 stops 0.32', 'cell (8, 9, 12) side 4 stops 0.04']
+   its place to the reference of the cell at (1, -1, 1): pass share 0.54; stopped by ['cell (8, 9, 12) side 2 stops 0.46', 'cell (8, 9, 12) side 4 stops 0.04']
+level 1 cell (8, 10, 11) side 5: place [  0.57   2.1  -10.18] n [ 0.19 -0.57 -0.8 ] cover 1.00 light 1.107; GPU: sees its reference False, sent by a stored link False
+   its place to the reference of the cell at (0, -1, 0): pass share 1.00; stopped by nothing
+   its place to the reference of the cell at (1, -1, 0): pass share 0.00; stopped by ['cell (8, 10, 11) side 0 stops 1.00', 'cell (8, 10, 11) side 1 stops 1.00']
+   its place to the reference of the cell at (0, -1, 1): pass share 0.00; stopped by ['cell (8, 9, 12) side 2 stops 0.46', 'cell (8, 10, 11) side 4 stops 1.00']
+   its place to the reference of the cell at (1, -1, 1): pass share 0.00; stopped by ['cell (8, 9, 11) side 4 stops 0.17', 'cell (8, 9, 12) side 4 stops 0.04', 'cell (8, 10, 11) side 0 stops 1.00', 'cell (8, 10, 11) side 1 stops 1.00']
+level 2 cell (8, 9, 11) side 5: place [ 0.67  1.82 -9.95] n [ 0.16 -0.59 -0.79] cover 0.11 light 1.472; GPU: sees its reference False, sent by a stored link True
+   its place to the reference of the cell at (0, -1, 0): pass share 0.00; stopped by ['cell (8, 9, 11) side 1 stops 1.00']
+   its place to the reference of the cell at (1, -1, 0): pass share 1.00; stopped by nothing
+   its place to the reference of the cell at (0, -1, 1): pass share 0.00; stopped by ['cell (8, 9, 11) side 1 stops 1.00', 'cell (8, 9, 11) side 4 stops 0.05']
+   its place to the reference of the cell at (1, -1, 1): pass share 0.00; stopped by ['cell (8, 9, 11) side 3 stops 1.00', 'cell (8, 9, 11) side 4 stops 0.05']
+level 2 cell (7, 9, 11) side 5: place [-0.67  1.82 -9.95] n [-0.16 -0.59 -0.79] cover 0.11 light 1.472; GPU: sees its reference False, sent by a stored link True
+   its place to the reference of the cell at (0, -1, 0): pass share 0.00; stopped by ['cell (7, 9, 11) side 0 stops 1.00']
+   its place to the reference of the cell at (1, -1, 0): pass share 0.00; stopped by ['cell (7, 9, 11) side 0 stops 1.00']
+   its place to the reference of the cell at (0, -1, 1): pass share 0.00; stopped by ['cell (7, 9, 11) side 0 stops 1.00', 'cell (7, 9, 11) side 4 stops 0.05']
+   its place to the reference of the cell at (1, -1, 1): pass share 0.00; stopped by ['cell (7, 9, 11) side 0 stops 1.00', 'cell (7, 9, 11) side 4 stops 0.05']
+level 2 cell (7, 10, 10) side 5: place [ -0.39   2.1  -10.36] n [-0.11 -0.4  -0.91] cover 1.00 light 0.384; GPU: sees its reference False, sent by a stored link True
+   its place to the reference of the cell at (0, -1, 0): pass share 0.00; stopped by ['cell (7, 9, 10) side 2 stops 0.49', 'cell (7, 9, 10) side 3 stops 0.61', 'cell (7, 9, 10) side 5 stops 1.00']
+   its place to the reference of the cell at (1, -1, 0): pass share 0.00; stopped by ['cell (7, 9, 10) side 3 stops 0.61', 'cell (7, 9, 10) side 5 stops 1.00', 'cell (8, 9, 10) side 2 stops 0.49']
+   its place to the reference of the cell at (0, -1, 1): pass share 0.89; stopped by ['cell (7, 9, 11) side 5 stops 0.11']
+   its place to the reference of the cell at (1, -1, 1): pass share 1.00; stopped by nothing
+level 2 cell (8, 10, 10) side 5: place [  0.39   2.1  -10.36] n [ 0.11 -0.4  -0.91] cover 1.00 light 0.384; GPU: sees its reference False, sent by a stored link True
+   its place to the reference of the cell at (0, -1, 0): pass share 0.00; stopped by ['cell (8, 9, 10) side 2 stops 0.49', 'cell (8, 9, 10) side 3 stops 0.61', 'cell (8, 9, 10) side 5 stops 1.00']
+   its place to the reference of the cell at (1, -1, 0): pass share 0.00; stopped by ['cell (8, 9, 10) side 0 stops 0.33', 'cell (8, 9, 10) side 1 stops 0.27', 'cell (8, 9, 10) side 2 stops 0.49', 'cell (8, 9, 10) side 3 stops 0.61', 'cell (8, 10, 10) side 0 stops 1.00']
+   its place to the reference of the cell at (0, -1, 1): pass share 0.89; stopped by ['cell (8, 9, 11) side 5 stops 0.11']
+   its place to the reference of the cell at (1, -1, 1): pass share 0.00; stopped by ['cell (8, 9, 10) side 0 stops 0.33', 'cell (8, 9, 10) side 1 stops 0.27', 'cell (8, 10, 10) side 0 stops 1.00', 'cell (9, 9, 11) side 2 stops 1.00']

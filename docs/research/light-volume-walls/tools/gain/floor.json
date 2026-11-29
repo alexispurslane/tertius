@@ -1,0 +1,108 @@
+{
+  "scene": "demo-exit",
+  "window": {
+    "width": 1280,
+    "height": 720
+  },
+  "steps": [
+    {
+      "do": "camera",
+      "entity": "cabin-camera"
+    },
+    {
+      "do": "post",
+      "to": {
+        "kind": "entity",
+        "id": "person"
+      },
+      "event": "LeaveShip",
+      "payload": null
+    },
+    {
+      "do": "run",
+      "ticks": 1045
+    },
+    {
+      "do": "camera",
+      "entity": "sill-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 154
+    },
+    {
+      "do": "camera",
+      "entity": "docked-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 226
+    },
+    {
+      "do": "camera",
+      "entity": "work-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 487
+    },
+    {
+      "do": "camera",
+      "entity": "deck-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 1012
+    },
+    {
+      "do": "camera",
+      "entity": "shaft-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 731
+    },
+    {
+      "do": "camera",
+      "entity": "ride-side-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 1704
+    },
+    {
+      "do": "camera",
+      "entity": "ride-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 4312
+    },
+    {
+      "do": "camera",
+      "entity": "wheel-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 1039
+    },
+    {
+      "do": "camera",
+      "entity": "wheel-terminal-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 180
+    },
+    {
+      "do": "camera",
+      "entity": "follow-camera"
+    },
+    {
+      "do": "film",
+      "name": "floor",
+      "frames": 120,
+      "every": 1
+    }
+  ]
+}

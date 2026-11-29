@@ -1,0 +1,5 @@
+reference captures/issue47/cockpit/main-own: 120 frames
+| Film | dark canopy | overhead panel | left wall | cabin floor | console beside the display | right wall | whole frame |
+|---|---|---|---|---|---|---|---|
+| captures/issue47/cockpit/main-own itself | (32.4, 29.5, 19.8) | (87.5, 80.7, 59.9) | (97.3, 91.2, 81.2) | (231.7, 230.5, 224.5) | (162.5, 165.8, 160.4) | (227.2, 225.7, 216.9) | (131.0, 127.4, 116.1) |
+| captures/issue47/cockpit/old-head (120 frames) | (-24.1, -22.4, -14.8) | (-41.5, -41.7, -33.3) | (-8.2, -8.3, -6.8) | (-23.3, -24.6, -24.9) | (-4.2, -3.7, -3.0) | (-30.2, -31.6, -33.6) | (-16.8, -16.8, -14.6) |

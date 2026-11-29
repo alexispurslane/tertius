@@ -1,0 +1,15 @@
+--- src/Tertius.Rendering/Shaders/volume_link.comp	2026-11-29 05:44:53
++++ captures/issue47/bisect/volume_link.comp.expB	2026-11-29 04:56:49
+@@ -72,11 +72,5 @@
+         if ((occupied & cellsBetween(offset)) != 0u)
+             link = neighborLink(level, c, offset);
+         volume.links[cell * 27 + slot] = packLink(link);
+-        if (link.found > LinkShows)
+-            atomicAdd(volume.plateCounts[1].w, 1u);
+-        for (int i = 0; i < link.senders; ++i)
+-            atomicOr(volume.plateFacts[link.bucket[i] / 6], 1u << (SendsOnALinkBit + link.bucket[i] % 6));
+-    }
+-    if (plateTests != 0u)
+-        atomicAdd(volume.stats.y, plateTests);
++    } // EXPERIMENT B of #47: no atomics after the links
+ }

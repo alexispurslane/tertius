@@ -1,0 +1,5 @@
+reference captures/issue47/cockpit/fixed-main-5.94955: 120 frames
+| Film | dark canopy | overhead panel | left wall | cabin floor | console beside the display | right wall | whole frame |
+|---|---|---|---|---|---|---|---|
+| captures/issue47/cockpit/fixed-main-5.94955 itself | (12.2, 9.9, 5.5) | (60.7, 53.8, 37.8) | (82.9, 76.8, 69.2) | (201.2, 198.4, 192.5) | (150.3, 154.7, 150.8) | (148.6, 143.9, 134.4) | (99.7, 96.0, 88.1) |
+| captures/issue47/cockpit/fixed-head (120 frames) | (-6.1, -4.7, -1.7) | (-17.5, -17.4, -13.2) | (-0.8, -0.8, -0.6) | (-1.6, -1.8, -1.6) | (-0.7, -0.7, -0.5) | (-7.1, -7.3, -5.9) | (-1.0, -1.0, -0.6) |

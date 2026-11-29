@@ -1,0 +1,5 @@
+/Users/alexispurslane/.t3/worktrees/tertius/t3-b67add1f-0dc50d255c9044c2
+7fdbf7b57
+On MoltenVK a pass's GPU time can hold part of the next pass's work: only the span and the sums of neighbouring passes hold. Individual pass times are omitted; raw per-pass JSON values are not valid alone. Read each pass's own time from a trace (tools/README.md, "GPU trace").
+GPU frame span: mean 128.804 ms, median 128.811 ms, p95 130.591 ms over 120 frames
+GPU clock over the timed span: 1295.4 MHz (p10 1294.5, p90 1296.0 MHz, 146 samples)

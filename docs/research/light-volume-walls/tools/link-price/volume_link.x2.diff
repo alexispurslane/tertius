@@ -1,0 +1,56 @@
+--- src/Tertius.Rendering/Shaders/volume_link.comp	2026-11-29 05:44:53
++++ captures/issue47/bisect/x/volume_link.x2.comp	2026-11-29 05:32:34
+@@ -2,6 +2,7 @@
+ #extension GL_GOOGLE_include_directive : require
+ #define VOLUME_SET 0
+ #define VOLUME_ACCESS
++#define LINK_SKIPS_EMPTY_CELLS // EXPERIMENT X2 of #47
+ #include "volume.glsl"
+ layout(local_size_x = 64) in;
+ 
+@@ -43,27 +44,29 @@
+ // that a stored link sends, that a link sends it. The frame clears the facts before this pass.
+ void main()
+ {
+-    int cell = int(gl_GlobalInvocationID.x);
+-    // The last work group runs past the last cell.
+-    if (cell >= CellCount)
++    // EXPERIMENT X1 of #47: one invocation per link slot (cell x 27), not per cell. Slot 13 writes the cell's own facts.
++    int id = int(gl_GlobalInvocationID.x);
++    if (id >= CellCount * 27)
+         return;
++    int cell = id / 27, slot = id % 27;
+     int level = levelOfCell(cell);
+     ivec3 c = coordinates(level, cell - firstCellOf(level));
+     uint occupied = neighborhood(level, c);
+-    if ((occupied & 1u << 13) != 0u)
+-        for (int side = 0; side < 6; ++side)
+-        {
+-            Plate plate;
+-            if (!plateOf(level, c, side, plate) || !inFront(planeOf(plate), CellReference))
+-                continue;
+-            vec3 place = plate.point + plate.normal / 64.0;
+-            if (passShare(level, c, place, CellReference, ivec3(0), ivec3(0), cell * 6 + side) == 1.0)
+-                atomicOr(volume.plateFacts[cell], 1u << (SeesItsReferenceBit + side));
+-        }
+-    for (int slot = 0; slot < 27; ++slot)
++    if (slot == 13)
+     {
+-        if (slot == 13)
+-            continue;
++        if ((occupied & 1u << 13) != 0u)
++            for (int side = 0; side < 6; ++side)
++            {
++                Plate plate;
++                if (!plateOf(level, c, side, plate) || !inFront(planeOf(plate), CellReference))
++                    continue;
++                vec3 place = plate.point + plate.normal / 64.0;
++                if (passShare(level, c, place, CellReference, ivec3(0), ivec3(0), cell * 6 + side) == 1.0)
++                    atomicOr(volume.plateFacts[cell], 1u << (SeesItsReferenceBit + side));
++            }
++    }
++    else
++    {
+         ivec3 offset = ivec3(slot % 3, slot / 3 % 3, slot / 9) - 1;
+         Link link;
+         link.passing = 1.0;
