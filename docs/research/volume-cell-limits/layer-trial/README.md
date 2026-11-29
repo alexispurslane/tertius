@@ -70,7 +70,7 @@ Every take below ran with the dynamic render scale as the demo runs it. Every ex
 | Deck still, constant on | worktree `t3-b67add1f-0dc50d255c9044c2` | db26020de with `WallFacesStayInClear = true` | 5fa69fb0be66 | −0.04481906 |
 | Old cockpit still, constant on | worktree `t3-b67add1f-0dc50d255c9044c2` | db26020de with `WallFacesStayInClear = true` | 796463e0bfdf | 6.0043726 |
 
-The old-shuttle video is not in the record because of its size: `captures/issue47/layer/video/cockpit-main-vs-layer.mp4` in the worktree, 180 frames, 6,421,999 bytes. Its frames are in `captures/issue47/layer/video/cockpit-pairs/`.
+The old-shuttle video is in the record as a smaller encoding of the same 180 frames (`measurements/video/cockpit-main-vs-layer.mp4`, H.264 at CRF 26, 2,177,430 bytes). The first encoding, at CRF 18 and 6,421,999 bytes, is `captures/issue47/layer/video/cockpit-main-vs-layer.mp4` in the worktree, with its frames in `captures/issue47/layer/video/cockpit-pairs/`.
 
 Video files (`measurements/video/`):
 
@@ -87,6 +87,7 @@ Video files (`measurements/video/`):
 - `deck-means.npz`, `cockpit-means.npz`: each region's mean red per frame, for main and the layer rule.
 - `main-snap-steps.txt`: main's change of each region at each snap frame, for the issue on main's snap steps.
 - `deck-main-vs-layer.mp4`: the deck video, main left and the layer rule right, 180 frames at 20 fps, 4,749,733 bytes.
+- `cockpit-main-vs-layer.mp4`: the old shuttle's walk toward the cockpit, main left and the layer rule right, 180 frames at 20 fps, 2,177,430 bytes.
 - `cockpit-frames-116-117.jpg`: frames 116 (top) and 117 (bottom) of the old-shuttle walk. At frame 117, a snap of the 0.5 m grid, the layer rule's surplus light on the corridor ceiling goes away.
 
 Constant files (`measurements/constant/`):
@@ -103,3 +104,18 @@ Replay files (`measurements/replay/`), CPU only:
 - `replay.py`: the replay module that `deck_feet_split.py` imports.
 - `left-main.txt`, `left-layer.txt`, `right-main.txt`, `right-layer.txt`: the four runs.
 - `feet-split.txt`: the split of the two bands' change.
+
+## Main's steps at the grid snaps, the first measurement of #67
+
+Taken on 2026-11-29 between two steps of #47's hardening, for the bug #67. It is the old shuttle's corridor walk, the same script and frame plan, on main's own build (`captures/issue47/main-tree`, an export of 4163e5a3b; `git diff --stat 4163e5a3b origin/main -- src content` printed nothing) with the fixed shuttle (sha256 5fa69fb0be66) from the shared content root. Main's settled exposure at tick 1186 was 2.477539, the old shuttle's value, so the walk holds 2.4775. The files are in `main-snaps-67/`.
+
+- `run.sh`: the probe with auto exposure, then the walk at the held exposure, each under the GPU lock.
+- `probe.take.txt`, `walk.take.txt`, `probe-exposure.json`, `exposure.txt`: the takes' records and the exposure that the walk held.
+- `frames67.py`: the snaps from the walk's dumps, each region's mean red per frame, the tables, the captioned frames and the pair at the largest step.
+- `walk-frames.txt`: the tables. The largest change at the snaps of each grid, the old shuttle's snap frames, and the frames without a snap.
+- `walk-means.npz`: each region's mean red per frame.
+- `main-fixed-shuttle-walk.mp4`: the walk, main alone, 180 frames at 20 fps, 1,838,167 bytes. The caption names the grids that snap on each frame.
+- `largest-step-126-127.jpg`: frames 126 and 127, where a snap of the 0.5 m grid brings a yellow wash onto the right wall and the ceiling (+80.45 levels on the dark-canopy region).
+- `run-rule.sh`, `walk-rule.take.txt`: the same walk under the layer rule, this worktree's Release demo at the pushed head 4893138c1, the fixed shuttle, exposure 2.4775.
+- `compare-rule.py`, `rule-compare.txt`, `walk-rule-means.npz`: the rule against main, per region, at the snap frames, over all frame pairs, and the means at frames 96 to 118. The rule's own step at frame 117 is the same on the fixed shuttle as on the old one: −5.90 levels on the overhead-panel region.
+- `fixed-shuttle-main-vs-layer.mp4`: main left and the rule right, 180 frames at 20 fps, 2,169,730 bytes. `rule-frames-116-117.jpg`: frames 116 (top) and 117 of it.
