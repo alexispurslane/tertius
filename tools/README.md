@@ -865,6 +865,10 @@ So a difference between two builds' estimates below about 8 % says nothing about
 nix develop --command bash tools/demo-timing.sh captures/gpu-branch scripts/demo-exit.json --size 1920x1080
 ```
 
+The tool builds and times the tree at the git top level of the working directory. Its first line names that tree, for example `Tree: /path/to/checkout at commit 4163e5a3b..., with uncommitted changes`. The record holds the same facts as `treePath`, `commit` and `uncommittedChanges`. Give these with every timing that you report.
+
+To time another commit, such as `main` beside a branch, make a tree that git owns: a worktree, or an export with a repository of its own (`git init`, `git add -A`, `git commit`). An export without its own repository, in an ignored folder of a checkout, has the checkout as its git top level. There `tools/demo-timing.sh`, `tools/gpu-trace.sh` and `tools/test-all.sh` stop with exit code 2 and a message, and build nothing (#62). Before the check, the timing built and timed the enclosing checkout and named no tree. `tools/tree.sh` holds the check: a `Tertius.slnx` in the working directory or in a folder between it and the git top level marks such an export. `gpu-trace.sh` and `test-all.sh` print the tree's line too.
+
 A GPU run is an inclusive range of consecutive recorded passes. Add repeatable `--gpu-run "FIRST..LAST"` options to request their sums:
 
 ```bash

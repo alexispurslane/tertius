@@ -40,7 +40,10 @@ shift $((OPTIND - 1))
 passthrough=("$@")
 IFS=, read -r -a configurations <<< "$configurations"
 IFS=, read -r -a modules <<< "$modules"
-root=$(git rev-parse --show-toplevel)
+# The tree is the git top level of the working directory (tools/tree.sh).
+source "$(dirname "${BASH_SOURCE[0]}")/tree.sh"
+root=$(tree_root) || exit 2
+tree_line "$root"
 for module in ${modules[@]+"${modules[@]}"}; do
   if [[ ! -d "$root/tests/Tertius.$module.Tests" ]]; then
     echo "No test project tests/Tertius.$module.Tests. $usage" >&2

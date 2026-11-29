@@ -69,8 +69,11 @@ script=${1:?usage: tools/gpu-trace.sh [options] <script.json> [demo options]}
 shift
 demo_options=("$@")
 script=$(realpath "$script")
-root=$(git rev-parse --show-toplevel)
+# The tree is the git top level of the working directory (tools/tree.sh).
+source "$(dirname "${BASH_SOURCE[0]}")/tree.sh"
+root=$(tree_root) || exit 2
 cd "$root"
+tree_line "$root"
 out=$(realpath -m "${out:-captures/gpu-trace/$(basename "$script" .json)-$start}")
 if [[ -e "$out/run.trace" ]]; then
   echo "$out/run.trace exists. Remove the folder or pass another --out." >&2
