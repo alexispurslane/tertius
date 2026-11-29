@@ -72,7 +72,8 @@ internal static class Gpu
         bool passTimestamps = true,
         LightPairSetting lightPairs = default,
         bool outputDither = true,
-        bool lightVolume = false
+        bool lightVolume = false,
+        bool stepTimestamps = false
     ) =>
         VulkanRenderer.CreateHeadless(
             new()
@@ -95,6 +96,7 @@ internal static class Gpu
                 ScreenTrace = screenTrace,
                 WarmUpFrames = warmUpFrames,
                 PassTimestamps = passTimestamps,
+                StepTimestamps = stepTimestamps,
                 LightPairs = lightPairs,
                 OutputDither = outputDither,
                 LightVolume = lightVolume,

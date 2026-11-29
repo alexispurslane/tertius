@@ -1,0 +1,61 @@
+{
+  "id": "7f6e974d-3084-48b5-bf38-2a1a4b543df2-u2",
+  "status": "ok",
+  "runpodStatus": "COMPLETED",
+  "executionTime": 352351,
+  "delayTime": 5914,
+  "error": null,
+  "files": [
+    "out/clocks.csv",
+    "out/head/run-1.log",
+    "out/head/run-1/gpu-timings.json",
+    "out/head/run-2.log",
+    "out/head/run-2/gpu-timings.json",
+    "out/head/run-3.log",
+    "out/head/run-3/gpu-timings.json",
+    "out/head/run-4.log",
+    "out/head/run-4/gpu-timings.json",
+    "out/head/run-5.log",
+    "out/head/run-5/gpu-timings.json",
+    "out/main/run-1.log",
+    "out/main/run-1/gpu-timings.json",
+    "out/main/run-2.log",
+    "out/main/run-2/gpu-timings.json",
+    "out/main/run-3.log",
+    "out/main/run-3/gpu-timings.json",
+    "out/main/run-4.log",
+    "out/main/run-4/gpu-timings.json",
+    "out/main/run-5.log",
+    "out/main/run-5/gpu-timings.json",
+    "out/nocell/run-1.log",
+    "out/nocell/run-1/gpu-timings.json",
+    "out/nocell/run-2.log",
+    "out/nocell/run-2/gpu-timings.json",
+    "out/nocell/run-3.log",
+    "out/nocell/run-3/gpu-timings.json",
+    "out/nocell/run-4.log",
+    "out/nocell/run-4/gpu-timings.json",
+    "out/nocell/run-5.log",
+    "out/nocell/run-5/gpu-timings.json",
+    "out/steps/run-1.log",
+    "out/steps/run-1/gpu-timings.json",
+    "out/steps/run-2.log",
+    "out/steps/run-2/gpu-timings.json",
+    "out/steps/run-3.log",
+    "out/steps/run-3/gpu-timings.json"
+  ],
+  "log": "$ DEMO_ARGS=\"--size 1920x1080 --video none --gray-box --gpu-run deformation..outlines\" bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 5 main head nocell\nbuilding main\n    0 Error(s)\n\nTime Elapsed 00:01:03.93\nbuilding head\n    0 Error(s)\n\nTime Elapsed 00:00:48.03\nbuilding nocell\n    0 Error(s)\n\nTime Elapsed 00:00:45.55\nwarming up with main\nmain run 1: GPU frame span: mean 11.209 ms, median 11.171 ms, p95 11.479 ms over 120 frames\nhead run 1: GPU frame span: mean 12.095 ms, median 12.095 ms, p95 12.413 ms over 120 frames\nnocell run 1: GPU frame span: mean 11.419 ms, median 11.393 ms, p95 11.704 ms over 120 frames\nnocell run 2: GPU frame span: mean 11.386 ms, median 11.362 ms, p95 11.680 ms over 120 frames\nhead run 2: GPU frame span: mean 11.402 ms, median 11.371 ms, p95 11.668 ms over 120 frames\nmain run 2: GPU frame span: mean 11.217 ms, median 11.185 ms, p95 11.498 ms over 120 frames\nmain run 3: GPU frame span: mean 11.235 ms, median 11.202 ms, p95 11.502 ms over 120 frames\nhead run 3: GPU frame span: mean 11.394 ms, median 11.349 ms, p95 11.671 ms over 120 frames\nnocell run 3: GPU frame span: mean 11.433 ms, median 11.395 ms, p95 11.702 ms over 120 frames\nnocell run 4: GPU frame span: mean 11.400 ms, median 11.363 ms, p95 11.699 ms over 120 frames\nhead run 4: GPU frame span: mean 11.426 ms, median 11.386 ms, p95 11.700 ms over 120 frames\nmain run 4: GPU frame span: mean 11.209 ms, median 11.169 ms, p95 11.481 ms over 120 frames\nmain run 5: GPU frame span: mean 11.242 ms, median 11.207 ms, p95 11.512 ms over 120 frames\nhead run 5: GPU frame span: mean 11.388 ms, median 11.347 ms, p95 11.667 ms over 120 frames\nnocell run 5: GPU frame span: mean 11.436 ms, median 11.396 ms, p95 11.714 ms over 120 frames\n$ mkdir -p out/steps && for n in 1 2 3; do (cd head && src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo --script scripts/temporal-upscale-timing.json --headless --out ../out/steps/run-$n --size 1920x1080 --video none --gray-box --gpu-run deformation..outlines --step-timestamps on) > out/steps/run-$n.log 2>&1 || true; done\n",
+  "skipped": {},
+  "steps": [
+    {
+      "command": "DEMO_ARGS=\"--size 1920x1080 --video none --gray-box --gpu-run deformation..outlines\" bash main/tools/runpod/ab_run.sh scripts/temporal-upscale-timing.json 5 main head nocell",
+      "exitCode": 0,
+      "seconds": 323.504762070952
+    },
+    {
+      "command": "mkdir -p out/steps && for n in 1 2 3; do (cd head && src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo --script scripts/temporal-upscale-timing.json --headless --out ../out/steps/run-$n --size 1920x1080 --video none --gray-box --gpu-run deformation..outlines --step-timestamps on) > out/steps/run-$n.log 2>&1 || true; done",
+      "exitCode": 0,
+      "seconds": 16.704748068004847
+    }
+  ]
+}

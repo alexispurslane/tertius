@@ -455,5 +455,146 @@ class TheShuttleCabinOverlay(unittest.TestCase):
         self.assertTrue(data["source"]["changes"], "procedural edits are documented in source.changes")
 
 
+def _read_glb(path):
+    """The JSON document of a .glb and a function that reads an accessor as a list of tuples."""
+    import struct
+    data = path.read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20:20 + length])
+    binary = 20 + length + 8
+    formats = {5126: "f", 5125: "I", 5123: "H", 5121: "B"}
+    widths = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+    def accessor(index):
+        a = doc["accessors"][index]
+        view = doc["bufferViews"][a["bufferView"]]
+        fmt = "<" + formats[a["componentType"]] * widths[a["type"]]
+        size = struct.calcsize(fmt)
+        stride = view.get("byteStride", 0) or size
+        start = binary + view.get("byteOffset", 0) + a.get("byteOffset", 0)
+        return [struct.unpack_from(fmt, data, start + k * stride) for k in range(a["count"])]
+
+    return doc, accessor
+
+
+class TheShuttleGlowFaces(unittest.TestCase):
+    """A glow face of the shuttle emits from its painted side only, and its back is an opaque face that does not glow
+    (shuttle_cabin.py, _back_glow_faces). The reader gives a double-sided material reversed copies of its triangles
+    (GlbReader.WithBackFaces), so a double-sided glow material would glow into the closed inside of the hull (#20, #47).
+    The faces that this guards: the eight lamp patches on the nose (glow0 to glow3), the two small glow0 patches under
+    the cockpit ceiling, and the cabin's three screens (Cabin_Display). A face's opaque back is either a reversed copy
+    of the face in an opaque single-sided material, as the glow bake's faces (`*.glowN`) get, or an opaque face at most
+    BACK_DEPTH behind it, as the screens have in the instrument panel 2 to 3 cm behind them."""
+
+    # The farthest that an opaque face behind a glow face counts as its back: 5 cm, in the model's units (1.6 m each).
+    BACK_DEPTH = 0.05 / 1.6
+
+    MODEL = TOOLS.parent / "content/tertius.demo/bin/assets/blue-danube/lunar-shuttle/lunarshuttle.model/model.glb"
+
+    def setUp(self):
+        if not self.MODEL.exists():
+            self.skipTest("needs the cooked Lunar Shuttle (tools/blue-danube-assets/setup.sh --only lunar-shuttle)")
+        self.doc, accessor = _read_glb(self.MODEL)
+        self.glow, self.backs, self.opaque = [], {}, []
+        for mesh in self.doc["meshes"]:
+            for part in mesh["primitives"]:
+                material = self.doc["materials"][part["material"]]
+                strength = material.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get(
+                    "emissiveStrength", 1.0)
+                emits = max(material.get("emissiveFactor", [0, 0, 0])) * strength > 0
+                positions = accessor(part["attributes"]["POSITION"])
+                indices = [i[0] for i in accessor(part["indices"])]
+                for k in range(0, len(indices), 3):
+                    corners = tuple(tuple(round(c, 4) for c in positions[i]) for i in indices[k:k + 3])
+                    if emits:
+                        self.glow.append((material, corners))
+                    else:
+                        self.backs.setdefault(self._turn(corners), []).append(material)
+                        if material.get("alphaMode", "OPAQUE") == "OPAQUE":
+                            self.opaque.append(corners)
+
+    def _opaque_face_behind(self, corners):
+        """Whether the ray from the triangle's centre straight back, against its winding's normal, meets an opaque face
+        within BACK_DEPTH (the Moller-Trumbore test)."""
+
+        def sub(u, v):
+            return [u[i] - v[i] for i in range(3)]
+
+        def cross(u, v):
+            return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+
+        def dot(u, v):
+            return sum(u[i] * v[i] for i in range(3))
+
+        normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]))
+        length = dot(normal, normal) ** 0.5
+        if length == 0:
+            return False
+        back = [-c / length for c in normal]
+        centre = [sum(c[i] for c in corners) / 3 for i in range(3)]
+        for a, b, c in self.opaque:
+            e1, e2 = sub(b, a), sub(c, a)
+            p = cross(back, e2)
+            det = dot(e1, p)
+            if abs(det) < 1e-12:
+                continue
+            s = sub(centre, a)
+            u = dot(s, p) / det
+            q = cross(s, e1)
+            v = dot(back, q) / det
+            t = dot(e2, q) / det
+            if u >= 0 and v >= 0 and u + v <= 1 and 1e-6 < t <= self.BACK_DEPTH:
+                return True
+        return False
+
+    @staticmethod
+    def _turn(corners):
+        """The triangle's corners from its smallest corner on, so two listings of one winding compare equal."""
+        first = corners.index(min(corners))
+        return corners[first:] + corners[:first]
+
+    @staticmethod
+    def _patches(triangles):
+        """The patches of glow triangles (triangles of one material joined by a shared corner), each with its material and centre
+        in the shuttle frame (art x 1.6 + (0, 0, 1), DemoScenes.Shuttle)."""
+        parent = {}
+
+        def root(x):
+            while parent.setdefault(x, x) != x:
+                x = parent[x]
+            return x
+
+        for material, corners in triangles:
+            for c in corners[1:]:
+                parent[root((material["name"], c))] = root((material["name"], corners[0]))
+        groups = {}
+        for material, corners in triangles:
+            groups.setdefault(root((material["name"], corners[0])), []).append((material["name"], corners))
+        lines = []
+        for members in groups.values():
+            points = [c for _, corners in members for c in corners]
+            centre = [sum(p[i] for p in points) / len(points) * 1.6 + (1.0 if i == 2 else 0.0) for i in range(3)]
+            names = ", ".join(sorted({name.rsplit(".", 1)[-1] for name, _ in members}))
+            lines.append(f"  ({centre[0]:+.2f}, {centre[1]:+.2f}, {centre[2]:+.2f}) m: {names}, {len(members)} triangles")
+        return f"{len(groups)} patches\n" + "\n".join(sorted(lines))
+
+    def test_no_glow_material_is_double_sided(self):
+        double = [(m, c) for m, c in self.glow if m.get("doubleSided", False)]
+        if double:
+            self.fail("these glow faces also glow from their back, into the hull: " + self._patches(double))
+
+    def test_every_glow_triangle_has_an_opaque_back_that_does_not_glow(self):
+        bare = []
+        for material, corners in self.glow:
+            backs = self.backs.get(self._turn(corners[::-1]), [])
+            reversed_copy = any(
+                b.get("alphaMode", "OPAQUE") == "OPAQUE" and not b.get("doubleSided", False) for b in backs)
+            if not reversed_copy and not self._opaque_face_behind(corners):
+                bare.append((material, corners))
+        self.assertTrue(any(".glow" in m["name"] for m, _ in self.glow), "the shuttle has glow faces of the glow bake")
+        if bare:
+            self.fail("these glow faces have no opaque back: " + self._patches(bare))
+
+
 if __name__ == "__main__":
     unittest.main()

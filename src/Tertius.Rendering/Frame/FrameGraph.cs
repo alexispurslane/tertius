@@ -18,7 +18,10 @@ internal sealed class FrameContext
     /// <summary>The local shadow atlas, or null with <see cref="NoLocalShadows"/>. Passes that shade with the near lights sample it.</summary>
     public required ShadowAtlas? ShadowAtlas { get; init; }
 
-    /// <summary>The timestamps around the passes. Only <see cref="FrameGraph.Record"/> writes them.</summary>
+    /// <summary>
+    /// The timestamps around the passes. <see cref="FrameGraph.Record"/> writes those around each pass, and a pass marks
+    /// its own steps with <see cref="TimeStep"/>.
+    /// </summary>
     public required GpuTimer Timer { get; init; }
 
     /// <summary>The exposure buffer, which the passes that write the HDR image or the emissive target read.</summary>
@@ -43,6 +46,12 @@ internal sealed class FrameContext
     public CommandBuffer CommandBuffer { get; set; }
     public Vk Vk => Device.Vk;
     public Extent2D Extent => History.RenderSize;
+
+    /// <summary>
+    /// Marks the end of <paramref name="step"/> of the pass being recorded: with step timestamps, the GPU timer stamps
+    /// there (RendererOptions.StepTimestamps), and otherwise nothing happens.
+    /// </summary>
+    public void TimeStep(string step) => Timer.AfterStep(CommandBuffer, Frame.Index, step);
 
     /// <summary>Binds sets 0 to 2 of <see cref="DescriptorLayouts.SceneLayout"/> for this frame.</summary>
     public void BindSceneSets() => BindSceneSets(PipelineBindPoint.Graphics, Layouts.SceneLayout);
@@ -429,6 +438,7 @@ internal sealed class FrameGraph : IDisposable
             if (Skipped.Contains(pass.Name))
                 continue;
             context.Device.BeginLabel(context.CommandBuffer, pass.Name);
+            context.Timer.Recording(pass.Name, stage);
             pass.Record(context);
             context.Device.EndLabel(context.CommandBuffer);
             RenderScaleController.CostGroup group = RenderScaleController.CostGroupOf(stage);

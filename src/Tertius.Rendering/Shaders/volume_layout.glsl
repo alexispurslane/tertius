@@ -10,10 +10,10 @@ const int Levels = 3;
 const int Reach = 16;
 const int MaxSide = 18;
 const int Directions = 32;
-// 2 × 16³ + 18³ cells and 2 × 4³ + 6³ lighting groups.
+// 2 × 16³ + 18³ cells.
 const int CellCount = 14024;
+// The lighting groups of all levels: 4 x 4 x 4 in each inner grid and 6 x 6 x 6 in the outer grid.
 const int TileCount = 344;
-const int MaxLevelTiles = 216;
 
 // The cells beyond the reach on each face of a level's grid.
 int guardOf(int level)
@@ -46,6 +46,11 @@ int cellIndex(int level, ivec3 c)
     int side = sideOf(level);
     return c.x + side * (c.y + side * c.z);
 }
+// The surface bucket of a cell face: each cell holds six, one for each signed axis.
+int bucketIndex(int level, ivec3 c, int side)
+{
+    return (firstCellOf(level) + cellIndex(level, c)) * 6 + side;
+}
 ivec3 coordinates(int level, int i)
 {
     int side = sideOf(level);
@@ -77,16 +82,23 @@ int tilesOf(int level)
     int n = tilesPerAxisOf(level);
     return n * n * n;
 }
-// Every level before the outer one holds 4³ groups.
+// The index of a level's first lighting group among all levels' groups.
 int firstTileOf(int level)
 {
     return level * 64;
 }
+// The index, among all levels' groups, of the lighting group that holds the cell `c` of a level.
 int tileIndex(int level, ivec3 c)
 {
     int n = tilesPerAxisOf(level);
     ivec3 t = (c + tileShiftOf(level)) / 4;
     return firstTileOf(level) + t.x + n * (t.y + n * t.z);
+}
+// The index of the light of the lighting group `tile`, among all levels' groups, on the side `side`: the shading pass
+// writes it (volume_shade.frag) and the outgoing pass reads it (volume_outgoing.comp).
+int groupIndex(int tile, int side)
+{
+    return tile * 6 + side;
 }
 // The lowest cell of a level's group `tile`, which can lie outside the grid for a group of the guard shell.
 ivec3 tileOrigin(int level, int tile)

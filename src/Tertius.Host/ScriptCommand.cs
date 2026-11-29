@@ -41,6 +41,9 @@ namespace Tertius.Host;
 /// (<see cref="RendererOptions.CapturesInFlight"/>).</item>
 /// <item><c>--pass-timestamps on|off</c> keeps a GPU timestamp after every pass, the headless default, or stamps only the
 /// render scale's cost groups, as the window does, so that a timed run measures the window's frame span.</item>
+/// <item><c>--step-timestamps on|off</c> also stamps after each step inside a pass that marks its steps, such as the
+/// light volume's capture and sweeps (<see cref="RendererOptions.StepTimestamps"/>), or keeps one stamp per pass, the
+/// default.</item>
 /// <item><c>--exposure STOPS</c> gives the headless renderer a <see cref="FixedExposure"/> of that many stops, from −64 to
 /// 64, so that two timed runs whose images differ light their pixels alike (ticket t2-bne2). Without it the exposure
 /// follows the view.</item>
@@ -103,7 +106,7 @@ public static partial class ScriptCommand
     public const string ExposureFile = "exposure.json";
 
     private const string Usage =
-        "Usage: --script <file> --headless --out <folder> [--video none|<file.mkv> [--fps <rate>]] [--size <width>x<height>] [--gpu-run FIRST..LAST]... [--tone-curve aces|hable] [--screen-trace on|off] [--bloom on|off] [--upscaling off|fsr3] [--render-scale <scale>] [--local-shadows off|on] [--local-shadow-tiles <count>] [--cascaded-lights <count>] [--environment-map on|off] [--subsurface on|off] [--in-flight 1|2] [--pass-timestamps on|off] [--exposure <stops>] [--key-lights off|<count>]  |  --script <file> --out <folder> [--speed <factor>] [--size <width>x<height>]  |  --scene <name> [--speed <factor>] [--record <file>]";
+        "Usage: --script <file> --headless --out <folder> [--video none|<file.mkv> [--fps <rate>]] [--size <width>x<height>] [--gpu-run FIRST..LAST]... [--tone-curve aces|hable] [--screen-trace on|off] [--bloom on|off] [--upscaling off|fsr3] [--render-scale <scale>] [--local-shadows off|on] [--local-shadow-tiles <count>] [--cascaded-lights <count>] [--environment-map on|off] [--subsurface on|off] [--in-flight 1|2] [--pass-timestamps on|off] [--step-timestamps on|off] [--exposure <stops>] [--key-lights off|<count>]  |  --script <file> --out <folder> [--speed <factor>] [--size <width>x<height>]  |  --scene <name> [--speed <factor>] [--record <file>]";
 
     // The value of --video that draws the captures and drops them (Discard), for a run that only times its frames.
     private const string NoVideo = "none";
@@ -137,6 +140,7 @@ public static partial class ScriptCommand
         ("--subsurface", (_, value) => OnOffProblem("--subsurface", value)),
         ("--in-flight", (_, count) => InFlightProblem(count)),
         ("--pass-timestamps", (_, value) => OnOffProblem("--pass-timestamps", value)),
+        ("--step-timestamps", (_, value) => OnOffProblem("--step-timestamps", value)),
         ("--exposure", (_, stops) => ExposureProblem(stops)),
         ("--key-lights", (_, count) => KeyLightsProblem(count)),
     ];
@@ -945,6 +949,7 @@ public static partial class ScriptCommand
             EnvironmentMapOff = given.Value("--environment-map") == "off",
             SubsurfaceOff = given.Value("--subsurface") == "off",
             PassTimestampsOff = given.Value("--pass-timestamps") == "off",
+            StepTimestampsOn = given.Value("--step-timestamps") == "on",
             FramesInFlight = given.Value("--in-flight") is { } count
                 ? int.Parse(count, CultureInfo.InvariantCulture)
                 : null,
