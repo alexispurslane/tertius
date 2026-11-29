@@ -73,7 +73,8 @@ internal static class Gpu
         LightPairSetting lightPairs = default,
         bool outputDither = true,
         bool lightVolume = false,
-        bool stepTimestamps = false
+        bool stepTimestamps = false,
+        bool contactOcclusion = false
     ) =>
         VulkanRenderer.CreateHeadless(
             new()
@@ -100,6 +101,7 @@ internal static class Gpu
                 LightPairs = lightPairs,
                 OutputDither = outputDither,
                 LightVolume = lightVolume,
+                ContactOcclusion = contactOcclusion,
             }
         );
 
@@ -257,6 +259,7 @@ internal static class Gpu
                 EnvironmentMap = new NoEnvironmentMap(),
                 ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
                 LightVolume = true,
+                ContactOcclusion = false,
             }
         );
 
