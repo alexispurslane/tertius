@@ -2326,7 +2326,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// keeps those constants at their defaults. It reads a shadow tile as the shading pipelines do.
     /// </summary>
     internal ShaderConstants FaceConstants =>
-        new(EnvironmentMap: false) { TileCornerMeans = ShadingConstants.TileCornerMeans };
+        new(EnvironmentMap: false)
+        {
+            TileCornerMeans = ShadingConstants.TileCornerMeans,
+            // RESEARCH #74, never for merge: the faces' research switches (variants F and G, TERTIUS_FACE_DEBUG).
+            FarDiffuseMode = ShadingConstants.FarDiffuseMode,
+            FaceDebug = ShadingConstants.FaceDebug,
+        };
 
     /// <summary>
     /// The cascades' shadow map and, under <see cref="LocalShadowAtlas"/>, the local shadow atlas with its bounds, which the
