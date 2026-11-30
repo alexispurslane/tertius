@@ -51,12 +51,14 @@ void main()
     vec3 glow = min(glowSent(m.emissive, draw.words.z), vec3(32256));
     float area = length(crossArea) / (g.w * g.w) * 4096.0;
     int k = bucketIndex(finest, c, side);
+    uvec3 place = surfacePlaceWords(area, (world - g.xyz) / g.w - vec3(c));
     atomicAdd(volume.surfaces[k].areaNormal.w, int(round(area)));
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
         atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
+        atomicAdd(volume.surfacePlace[k][i], place[i]);
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
 }

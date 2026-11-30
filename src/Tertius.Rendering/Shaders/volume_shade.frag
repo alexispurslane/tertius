@@ -10,36 +10,29 @@
 #define VOLUME_JUDGES_LAMPS
 #include "lighting.glsl"
 
-// The light of the lighting group of `level` whose lowest cell is `origin`, on the side `side`.
-GroupLight groupLightAt(int level, int side, ivec3 origin)
+// How far the place where a face's light is evaluated stands off its surface along the surface's normal, in meters. The
+// stand-off keeps the shadow lookups clear of the surface itself, which is a matter of the shadow map's filtered
+// footprint, a length in the world, so it is one length in every grid and does not grow with the cell. #73's replay
+// of the three-word place gave the wrong first-bounce light per grid (0.25, 0.5 and 1 m) at 5 cm: 0.8%, 1.5% and
+// 14.3% in the corridor at tick 1257, and 18.7%, 2.4% and 12.3% on the deck at tick 399. A tenth of a cell in every
+// grid gave 0.8%, 1.5% and 13.9%, and 23.3%, 2.4% and 16.6%.
+const float SurfaceStandOff = 0.05;
+
+// The light of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at the surface's
+// area-weighted place in its cell, a stand-off along the surface's normal.
+FaceLight faceLightAt(int k)
 {
-    GroupLight none = GroupLight(vec4(0), vec4(0));
+    FaceLight none = FaceLight(vec4(0), vec4(0));
     if (frame.counts.x == 0u)
         return none;
-    vec3 normal = vec3(0), position = vec3(0);
-    float sum = 0;
-    for (int i = 0; i < 64; ++i)
-    {
-        ivec3 c = origin + ivec3(i % 4, (i / 4) % 4, i / 16);
-        // A group of the outer grid's guard shell holds only the cells within the grid.
-        if (!withinGrid(level, c))
-            continue;
-        int k = bucketIndex(level, c, side);
-        if (all(equal(volume.surfaces[k].color, uvec4(0))))
-            continue;
-        ivec4 an = volume.surfaces[k].areaNormal;
-        float w = float(an.w);
-        normal += vec3(an.xyz);
-        position += w * (vec3(c) + 0.5);
-        sum += w;
-    }
-    if (sum <= 0.0)
-        return none;
-
+    int cell = k / 6, side = k % 6;
+    int level = levelOfCell(cell);
     vec4 g = volume.grids[level];
+    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surfacePlace(k);
+
     ShadingInput s;
-    s.position = g.xyz + (position / sum) * g.w;
-    s.normal = normalizedOr(normal, axisNormal(side));
+    s.normal = normalizedOr(vec3(volume.surfaces[k].areaNormal.xyz), axisNormal(side));
+    s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
     s.geometricNormal = s.normal;
     s.metallic = 0;
     s.baseColor = vec3(1);
@@ -47,19 +40,17 @@ GroupLight groupLightAt(int level, int side, ivec3 origin)
     s.reflectance = 0;
     s.strand = vec3(0);
     s.model = ShadingStandard;
-    s.position += 0.5 * g.w * s.normal;
     atomicAdd(volume.stats.x, 1u);
     DirectTerms light = directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u));
-    return GroupLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
+    return FaceLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
 }
 
+// One pixel per cell face. Before the restriction, a face's paint and place are those of the surface captured in its
+// own cell, so a face without paint there reflects no direct light and needs none.
 void main()
 {
-    int side = int(gl_FragCoord.x) % 6;
-    int tile = int(gl_FragCoord.x) / 6;
-    int level = int(gl_FragCoord.y);
-    if (gl_HelperInvocation || level >= Levels || tile >= tilesOf(level))
+    int k = int(gl_FragCoord.y) * FaceColumns + int(gl_FragCoord.x);
+    if (gl_HelperInvocation || k >= CellCount * 6 || !reflectsDirectLight(k))
         return;
-    GroupLight light = groupLightAt(level, side, tileOrigin(level, tile));
-    volume.groupLight[groupIndex(firstTileOf(level) + tile, side)] = light;
+    volume.faceLight[k] = faceLightAt(k);
 }

@@ -5,9 +5,8 @@
 #include "volume_layout.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
-bool cellKeepsItsStorageAndGroup(int level, int local)
+bool cellKeepsItsStorage(int level, int local)
 {
-    int side = sideOf(level);
     ivec3 c = coordinates(level, local);
     if (!withinGrid(level, c) || cellIndex(level, c) != local || levelOfCell(firstCellOf(level) + local) != level)
         return false;
@@ -19,21 +18,7 @@ bool cellKeepsItsStorageAndGroup(int level, int local)
         if (index / cellsOf(level) != direction || index % cellsOf(level) != local)
             return false;
     }
-    int groups = 0, covering = -1;
-    for (int tile = 0; tile < tilesOf(level); ++tile)
-    {
-        ivec3 low = tileOrigin(level, tile);
-        if (any(lessThan(c, low)) || any(greaterThanEqual(c, low + 4)))
-            continue;
-        // The group covering this cell must lie on the four-cell lattice about the grid's center.
-        // GLSL leaves % undefined for a negative operand, and low - side / 2 is negative on the outer grid's low side.
-        if (any(notEqual((low - side / 2 + 4 * side) % 4, ivec3(0))))
-            return false;
-        ++groups;
-        covering = tile;
-    }
-    // The outgoing pass finds a cell's group light by tileIndex, so it must name the one group that covers the cell.
-    return groups == 1 && tileIndex(level, c) == firstTileOf(level) + covering;
+    return true;
 }
 
 bool openSkyReachesCell(int level, int local)
@@ -61,7 +46,7 @@ void main()
     for (int level = 0; level < Levels; ++level)
         if (local < cellsOf(level))
         {
-            result[level] = cellKeepsItsStorageAndGroup(level, local) ? 1.0 : 0.0;
+            result[level] = cellKeepsItsStorage(level, local) ? 1.0 : 0.0;
             if (!openSkyReachesCell(level, local))
                 result.a = 0.0;
         }
