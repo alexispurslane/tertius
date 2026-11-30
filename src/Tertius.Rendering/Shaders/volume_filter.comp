@@ -61,7 +61,10 @@ void main()
         if (any(notEqual(areaNormal, vec3(0))))
             n = normalize(areaNormal);
     }
-    vec4 diffuse = vec4(0), specular = vec4(0);
+    // The diffuse sum holds light alone: no reader takes a diffuse transmission, because the volume owns the diffuse
+    // light inside its grids (volume_receive.glsl, applyLightVolume, #74). The broad specular sum keeps it in alpha.
+    vec3 diffuse = vec3(0);
+    vec4 specular = vec4(0);
     vec2 total = vec2(0);
     for (int d = 0; d < Directions; ++d)
     {
@@ -74,15 +77,15 @@ void main()
         float glossy = weight * cosine * cosine * cosine;
         vec4 light =
             surface ? incidentAcrossFace(level, c, d, side / 2) : incomingOf(volume.field[fieldIndex(level, d, local)]);
-        diffuse += weight * light;
+        diffuse += weight * light.rgb;
         specular += glossy * light;
         total += vec2(weight, glossy);
     }
     if (pass.finalPass == 0u)
-        volume.bounce[k] = diffuse / total.x;
+        volume.bounce[k] = vec4(diffuse / total.x, 0.0);
     else
     {
-        volume.filtered[cell * 12 + side] = diffuse / total.x;
+        volume.filtered[cell * 12 + side] = vec4(diffuse / total.x, 0.0);
         volume.filtered[cell * 12 + 6 + side] = specular / total.y;
     }
 }

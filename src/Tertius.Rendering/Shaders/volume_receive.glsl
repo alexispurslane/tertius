@@ -14,13 +14,16 @@ vec4 volumeLobes(int first, vec3 n)
            weights.y * volume.filtered[first + 2 + int(n.y < 0.0)] +
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
 }
-void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec4 diffuse, out vec4 glossy)
+// The level's diffuse radiance toward normal `n` (rgb only: the diffuse lobes' transmission in alpha is unread, because
+// the volume owns the diffuse light inside its grids, applyLightVolume), and its broad specular radiance and
+// environment transmission toward `reflection`.
+void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec3 diffuse, out vec4 glossy)
 {
     int last = sideOf(level) - 1;
     vec3 local = clamp(p - 0.5, 0.0, float(last));
     ivec3 base = ivec3(floor(local));
     vec3 f = fract(local);
-    diffuse = vec4(0);
+    diffuse = vec3(0);
     glossy = vec4(0);
     for (int i = 0; i < 8; ++i)
     {
@@ -28,7 +31,7 @@ void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec
         vec3 w = mix(1.0 - f, f, vec3(corner));
         float weight = w.x * w.y * w.z;
         int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
-        diffuse += weight * volumeLobes(first, n);
+        diffuse += weight * volumeLobes(first, n).rgb;
         if (specular)
             glossy += weight * volumeLobes(first + 6, reflection);
     }
@@ -62,11 +65,15 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction)
     }
     return clamp(transmission, 0.0, 1.0);
 }
-// Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light.
+// Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light (#74). Inside the
+// grids the volume owns the diffuse reflected light: the environment map's diffuse light `diffuse` counts only for the
+// part of the pixel that no grid gives, `remaining`, and each level's diffuse radiance for its read weight, so the two
+// shares add to one at every pixel. The specular light keeps the map's term times the volume's transmission `g.a`.
 void applyLightVolume(
     ShadingInput s, vec3 view, MaterialFactors factors, bool replaceGlossy, inout vec3 diffuse, inout vec3 specular)
 {
-    vec4 d = vec4(0, 0, 0, 1), g = d;
+    vec3 d = vec3(0);
+    vec4 g = vec4(0, 0, 0, 1);
     vec3 reflected = normalize(reflect(-view, s.normal));
     float share = glossyShare(s.roughness);
     bool needsSpecular = share < 1.0 || !replaceGlossy;
@@ -78,13 +85,14 @@ void applyLightVolume(
         float weight = remaining * readShare(level, grid, p);
         if (weight == 0.0)
             continue;
-        vec4 ld, lg;
+        vec3 ld;
+        vec4 lg;
         volumeAt(level, p + 0.45 * s.geometricNormal, s.normal, reflected, needsSpecular, ld, lg);
-        d += weight * (ld - vec4(0, 0, 0, 1));
+        d += weight * ld;
         g += weight * (lg - vec4(0, 0, 0, 1));
         remaining -= weight;
     }
-    diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    diffuse = remaining * diffuse + factors.diffuse * max(d, vec3(0));
     if (needsSpecular)
     {
         float open = clamp(g.a, 0.0, 1.0);

@@ -52,8 +52,10 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     // Per cell face, at bucketIndex: the shading pass writes the faces with paint, and the outgoing pass reads them.
     FaceLight faceLight[CellCount * 6];
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
-    vec4 bounce[CellCount * 6];
-    vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
+    vec4 bounce[CellCount * 6]; // rgb the diffuse light that a cell face's surface receives; w 0, unread
+    // Per cell, 12 lobes: 6 directional diffuse integrals (rgb, w 0 and unread, #74) and 6 broad specular integrals (rgb,
+    // and the environment transmission in w).
+    vec4 filtered[CellCount * 12];
 }
 volume;
 ivec3 directionStep(int d)
