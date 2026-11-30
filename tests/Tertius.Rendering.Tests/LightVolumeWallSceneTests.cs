@@ -337,8 +337,7 @@ public sealed class LightVolumeWallSceneTests
         // the floor still blends the lobe of the box's inner face, in the cells that hold the box's bottom wall: #52's
         // fault. The 1 m cells read the floor 1.6 cells under the box another way, so that gap has its own bound.
         // Measured from (4, 3, −1) cells: 0.2952, 0.2966 and 0.2966 for the gap of 0.5 cells; 0.09205, 0.09226 and
-        // 0.07990 for 1.6. With #75's first share, the same for every user: 0.3097, 0.3097 and 0.2952; 0.1731, 0.1731
-        // and 0.07993. Right: the same view without the light volume, which shows no red, only the floor's own shading.
+        // 0.07990 for 1.6. Right: the same view without the light volume, which shows no red, only the floor's own shading.
         // The layer rule passes the light of the box's floor along the floor's layer undimmed (#68). #52 and #68 lower
         // the pin. Until #75 the camera stood at (5, 4, 1) cells, where the box's far corner lies 7.4 cells away, past
         // where a pixel's share is 1 since #75. From there the rule gave 0.30 to 0.325 for the gap of 0.5 cells and
@@ -360,9 +359,8 @@ public sealed class LightVolumeWallSceneTests
         double leak = ClosedBoxLeak(cell: cell, min: InsideCellsMin, max: InsideCellsMax);
 
         Report($"closed box, walls inside cells, cell {cell}: outside / inside = {leak:G4}");
-        // Measured: 1.459e-5 at 0.25 and 0.5 m, and 1.435e-5 at 1 m. With #75's first share, the same for every user:
-        // 1.282e-5 at 0.25 and 0.5 m. Before #75: 1.41e-5 to 1.46e-5 at every cell size. Main before the rule: 1.47e-5
-        // at every cell size. Right: 0, and anything under 1e-3 passes for it.
+        // Measured: 1.459e-5 at 0.25 and 0.5 m, and 1.435e-5 at 1 m. Before #75: 1.41e-5 to 1.46e-5 at every cell size.
+        // Main before the rule: 1.47e-5 at every cell size. Right: 0, and anything under 1e-3 passes for it.
         leak.Should().BeInRange(low, high, "the bound pins today's value, which is far under 1e-3");
     }
 
@@ -506,10 +504,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.4283, 0.4289 and 0.4291 at 0.25, 0.5 and 1 m. Before #75: 0.4283, 0.4294 and 0.4301. #75's first
-        // share, the same for every user, moved the hand-overs of the capture and the transport into this scene and gave
-        // 0.4268 and 0.4270 at 0.5 and 1 m; each user's own read span moves them back to the grids' outermost cells.
-        // Main before the rule, with the hand-overs before #75: 0.4224, 0.4267 and 0.4274. Right: 1.
+        // Measured: 0.4283, 0.4289 and 0.4291 at 0.25, 0.5 and 1 m. Before #75: 0.4283, 0.4294 and 0.4301. Main before
+        // the rule, with the hand-overs before #75: 0.4224, 0.4267 and 0.4274. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins today's value, not a right value");
@@ -563,9 +559,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.5208, 0.5509 and 0.5540 at 0.25, 0.5 and 1 m. Before #75: 0.5208, 0.5549 and 0.558. #75's first
-        // share, the same for every user: 0.5389 at 0.5 and 1 m. Main before the rule, with the hand-overs before #75:
-        // 0.4831, 0.5191 and 0.5216. Right: 1.
+        // Measured: 0.5208, 0.5509 and 0.5540 at 0.25, 0.5 and 1 m. Before #75: 0.5208, 0.5549 and 0.558. Main before
+        // the rule, with the hand-overs before #75: 0.4831, 0.5191 and 0.5216. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins today's value, not a right value");

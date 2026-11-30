@@ -4,8 +4,10 @@ namespace Tertius.Rendering;
 
 /// <summary>
 /// How far the camera's place at which each grid of the light volume snaps moves, in fractions of the grid's cell,
-/// finest grid first: a debug switch of #75 (LightVolumePass.GridOrigin). A grid then keeps its old placement that much
-/// longer. Two placements of a grid are both legal while the camera stands at a snap, so a walk with the switch against
+/// finest grid first: a debug switch of #75 (LightVolumePass.GridOrigin). The snap moves toward the camera frame's
+/// negative axes, so a camera that walks toward -x, -y or -z keeps a grid's old placement that much longer, and one that
+/// walks the other way takes the new placement that much sooner. Two placements of a grid are both legal while the
+/// camera stands at a snap, so a walk with the switch against
 /// a walk without it shows what the grid's placement alone changes in the picture. The grid that stands off its usual
 /// place lacks the outermost layer's last part of the share's ramp on one side, so the walks also differ by that tail:
 /// it grows with how far past the snap the camera stands.
@@ -36,7 +38,7 @@ internal static class DebugVolumeSnap
                     style: NumberStyles.Float,
                     provider: CultureInfo.InvariantCulture,
                     result: out float move
-                ) || move is < 0 or >= 1
+                ) || move is not (>= 0 and < 1)
             )
                 throw Refused(value);
             moves[grid] = move;

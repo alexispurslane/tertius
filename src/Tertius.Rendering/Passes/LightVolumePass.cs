@@ -135,6 +135,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The cells per axis that a level stores.
     private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
 
+    // How far from the camera, in the level's cells along the camera frame's axes, every fragment lies in a cell whose
+    // share is 1 (cellShare in volume.glsl): a cell's share is 1 up to (side / 2 - 1) cells at its center, and a fragment
+    // lies at most half a cell from its cell's center.
+    private static float FullCellShareReach(int level) => SideOf(level) * 0.5f - 1.5f;
+
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
     /// <summary>
@@ -285,6 +290,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             };
             (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
+            float fromCamera = MathF.Max(
+                MathF.Abs(p.Position.X),
+                MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
+            );
             for (int level = 0; level < Levels; level++)
             {
                 Vector4 grid = grids[level];
@@ -311,14 +320,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     vertexOffset: mesh.VertexOffset,
                     firstInstance: 0
                 );
-                // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag),
-                // taken at the center of this level's cell that holds the fragment (cellShare). The share is 1 up to
-                // (side / 2 - 1) cells from the camera, so it is 1 for every fragment within (side / 2 - 1.5) cells.
-                float fromCamera = MathF.Max(
-                    MathF.Abs(p.Position.X),
-                    MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
-                );
-                if (fromCamera + p.Radius < (SideOf(level) * 0.5f - 1.5f) * grid.W)
+                // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag).
+                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W)
                     break;
             }
         }

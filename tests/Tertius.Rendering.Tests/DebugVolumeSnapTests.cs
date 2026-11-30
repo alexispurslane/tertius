@@ -2,8 +2,8 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75, <see cref="DebugVolumeSnap"/>): it moves the camera's place at which
-/// each grid of the light volume snaps by a fraction of a cell, so a grid keeps its old placement that much longer. Two
-/// placements of a grid are both legal while the camera stands at a snap, so a walk with the switch against a walk without
+/// each grid of the light volume snaps by a fraction of a cell toward the camera frame's negative axes, so a camera that
+/// walks toward -z keeps a grid's old placement that much longer. Two placements of a grid are both legal while the camera stands at a snap, so a walk with the switch against a walk without
 /// it shows what the grid's placement alone changes in the picture.
 /// </summary>
 [Collection(ProcessEnvironmentCollection.Name)]
@@ -34,6 +34,7 @@ public sealed class DebugVolumeSnapTests
     [InlineData("0;0;0;0.1")]
     [InlineData("-0.05")]
     [InlineData("1")]
+    [InlineData("NaN")]
     public void AValueThatIsNotAFractionOfACellPerGridIsRefused(string value)
     {
         Action select = () => WithSwitch(value, DebugVolumeSnap.Selected);

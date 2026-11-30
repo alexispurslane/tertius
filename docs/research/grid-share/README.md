@@ -12,7 +12,7 @@ Terms:
 
 | Name | Branch and commit | Cells per axis | The rule |
 |---|---|---|---|
-| main | main 4ed3fea43 (`../main-4ed`) | 16, 16, 18 | Before #75: the sweep hands over at the pixel's place. |
+| main | main 4ed3fea43 (`../main-4ed`) | 16, 16, 18 | Before #75: the sweep takes the coarser grid's light only for places outside the grid, and a pixel's share falls over the last cell of each grid's reach. |
 | h16 | issue-75-grid-share 04c6f0628 | 16, 16, 18 | #75's first design: one share of the camera, read span 1.5 for every user. |
 | e18 | research/issue-75-e18 1a576edbe | 16, 16, 18 | The span variant: each user's own read span. It is the rule that #75 builds. |
 | e18r | research/issue-75-e18r 802c2fe57 | 16, 16, 18 | e18 with the sweep's cost repair, not kept. |
@@ -67,6 +67,18 @@ With 18 cells in the outer grid no closed room opens nearer than 7.9 m. A wall i
 | Opaque sheet, blocked / open | 0.098 | 0.461 | 0.098 | 0.461 |
 
 With 16-cell fine grids, the sheet's receiver at 3 m lies in the 0.5 m grid's read ramp, and the 1 m grid's coarse cells let the light past the sheet's edges. That leak belongs to #77. The test holds the sheet below half of the open light and names #77.
+
+## The pinned scenes of LightVolumeWallSceneTests
+
+The first design (h16) moved the hand-overs of the capture and the transport into the fine grids' scenes. The built rule moves them back to the grids' outermost cells, so the pins return to about their values before #75. The tests keep the built rule's values and main's. The first design's values, per cell size of 0.25, 0.5 and 1 m:
+
+| Test | h16 | Built rule |
+|---|---|---|
+| Closed box on a floor, gap 0.5 cells | 0.3097, 0.3097, 0.2952 | 0.2952, 0.2966, 0.2966 |
+| Closed box on a floor, gap 1.6 cells | 0.1731, 0.1731, 0.07993 | 0.09205, 0.09226, 0.07990 |
+| Closed box, walls inside cells | 1.282e-5, 1.282e-5, 1.435e-5 | 1.459e-5, 1.459e-5, 1.435e-5 |
+| Wash along a slanted wall | 0.4283, 0.4268, 0.4270 | 0.4283, 0.4289, 0.4291 |
+| Wash at a wall's end | 0.5208, 0.5389, 0.5389 | 0.5208, 0.5509, 0.5540 |
 
 ## Continuity at a snap
 

@@ -5,6 +5,7 @@
 #define TERTIUS_VOLUME_LAYOUT_GLSL
 
 const int Levels = 3;
+const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
@@ -16,7 +17,7 @@ const int FaceColumns = 4096;
 // The cells per axis that a level stores.
 int sideOf(int level)
 {
-    return level == Levels - 1 ? 18 : 16;
+    return level == Levels - 1 ? MaxSide : FineSide;
 }
 int cellsOf(int level)
 {
