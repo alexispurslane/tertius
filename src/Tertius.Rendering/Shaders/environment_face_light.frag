@@ -6,6 +6,27 @@
 #include "lighting.glsl"
 #include "sky.glsl"
 #include "face_surface.glsl"
+#include "volume_layout.glsl"
+
+// RESEARCH #74, never for merge: variant F (TERTIUS_FAR_DIFFUSE=F, farDiffuseMode 7). A face's glow is scaled by one minus
+// the outer grid's cell share (volume.glsl's shareAt with read span 0) at the texel's place, so the maps leave out the
+// emission of surfaces within the volume's reach (0 up to 8 m from the eye by the largest distance along the camera
+// frame's axes, full again from 9 m). The share depends on the place relative to the eye alone, not on the grid's snap
+// (#75), so the mask needs only the eye at the origin and the camera frame's axes (frame.mapAxes of the near map; the
+// served maps are frame.shadowParams.w). A face keeps the mask of the draw that drew it. It masks the glow in every map
+// and in the specular chain alike: judge diffuse regions only.
+layout(constant_id = 15) const int farDiffuseMode = 0;
+float researchOuterCellShare(vec3 position)
+{
+    uint maps = uint(frame.shadowParams.w);
+    vec4 q = frame.mapAxes[maps - 1u];
+    // World axes to the camera frame's axes: the conjugate rotation.
+    vec3 u = -q.xyz;
+    vec3 local = position + 2.0 * cross(u, cross(u, position) + q.w * position);
+    const float outerWidth = 1.0;  // LightVolumePass: 0.25 m times 2 to the level 2
+    vec3 cells = abs(local) / outerWidth;
+    return clamp(0.5 * float(sideOf(Levels - 1)) - max(cells.x, max(cells.y, cells.z)), 0.0, 1.0);
+}
 
 // The light pass of an environment face (EnvironmentFacePass.cs): one fullscreen triangle over the face, after its
 // surfaces wrote the surface record (face_surface.glsl). It writes every texel of the face once.
@@ -49,6 +70,8 @@ void main()
     // (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, decision 13).
     // A face's eye is the camera's, at the origin. A surface there has no direction toward it (towardEye in draw.glsl).
     vec3 V = normalizedOr(vec3(0.0) - s.position, -frame.cameraForward.xyz);
+    if (farDiffuseMode == 7)
+        glow *= 1.0 - researchOuterCellShare(s.position);
     vec3 radiance = directRadiance(s, glow, V, ShadowMapsHolding, face.map);
     // The face sees the surface through the same haze as the main view, from the same eye (https://github.com/alexispurslane/tertius/wiki/atmosphere,
     // "The haze"). Both parts are at most MaxRadiance, and so is their convex sum.

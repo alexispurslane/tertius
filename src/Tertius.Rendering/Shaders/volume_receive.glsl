@@ -9,7 +9,8 @@
 // RESEARCH #74, never for merge (TERTIUS_FAR_DIFFUSE): 0 off; 1 (A) an object of the near map takes the diffuse light of
 // the map one frame farther out, times the volume's transmission; 2 (B) the same where a grid covers the pixel, and the
 // near map's diffuse light for the part that no grid covers; 3 (T) the readout of d.a; 4 (C); 5 (D); 6 (E) main's
-// formula with a floor of 0.06 under the diffuse transmission.
+// formula with a floor of 0.06 under the diffuse transmission; 7 (F) main's formula here, the maps' glow masked in
+// environment_face_light.frag.
 layout(constant_id = 15) const int farDiffuseMode = 0;
 // RESEARCH #74, never for merge: TERTIUS_VOLUME_LEVEL, the one level that a pixel reads at full weight (-1: the shares
 // as on main), and TERTIUS_READ_STANDOFF, the read's place off the surface in cells (0.45 on main).
@@ -121,7 +122,7 @@ void applyLightVolume(
         // Variant C (TERTIUS_FAR_DIFFUSE=C): inside the grids the map gives no diffuse light. Only the part of the pixel
         // that no grid gives (remaining) keeps the map's diffuse light, on every pixel, and the volume adds its own.
         diffuse = remaining * diffuse + factors.diffuse * max(d.rgb, vec3(0));
-    else if (farDiffuseMode != 0 && environmentMapOn && maps > 1u && s.map == maps - 1u)
+    else if ((farDiffuseMode == 1 || farDiffuseMode == 2) && environmentMapOn && maps > 1u && s.map == maps - 1u)
     {
         vec3 far = factors.diffuse * environmentDiffuse(s.map - 1u, s.normal);
         if (farDiffuseMode == 1)

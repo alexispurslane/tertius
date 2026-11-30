@@ -628,11 +628,43 @@ public sealed unsafe class VulkanRenderer : IRenderer
         // A draw that continues the last frame is 1 draw, and a headless still adds its warm-up draws before the shown draw
         // (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The still rule"). Only the shown draw takes the capture.
         int draws = history.DrawsOf(step);
+        bool dumps = pendingCapture != null && DumpMapIndex >= 0;
         for (int draw = 0; draw < draws; draw++)
             if (!DrawFrame(snapshot: snapshot, alpha: alpha, step: step, draw: draw, takeCapture: draw == draws - 1))
                 return;
         clock = next;
+        if (dumps)
+            DumpMap(DumpMapIndex);
     }
+
+    // RESEARCH #74, never for merge: TERTIUS_DUMP_MAP = i saves map i at each capture into TERTIUS_DUMP_DIR.
+    private static readonly int DumpMapIndex = int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_DUMP_MAP"), out int m)
+        ? m
+        : -1;
+    private static readonly string DumpDir = Environment.GetEnvironmentVariable("TERTIUS_DUMP_DIR") ?? ".";
+    private int dumpedCaptures;
+
+    /// <summary>
+    /// RESEARCH #74, never for merge: saves map <paramref name="map"/>'s irradiance cube at level 0, its radiance at level 0
+    /// and at level 2 (each 6 faces of RGBA halves, in that order) into map-NNNN.bin, and the faces that the last draw chose
+    /// for every map into map-NNNN.txt.
+    /// </summary>
+    private void DumpMap(int map)
+    {
+        var halves = new List<Half>();
+        foreach ((EnvironmentImage image, int level) in new[] { (EnvironmentImage.Irradiance, 0), (EnvironmentImage.Radiance, 0), (EnvironmentImage.Radiance, 2) })
+            for (int face = 0; face < CubeFaces.Count; face++)
+                halves.AddRange(ReadEnvironmentFace(map: map, face: (CubeFace)face, level: level, image: image));
+        byte[] bytes = new byte[halves.Count * 2];
+        for (int i = 0; i < halves.Count; i++)
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 2), halves[i]);
+        string name = Path.Combine(DumpDir, $"map-{dumpedCaptures++:D4}");
+        File.WriteAllBytes(name + ".bin", bytes);
+        EnvironmentMap environment =
+            environmentMap ?? throw new InvalidOperationException("The environment map is off.");
+        File.WriteAllText(name + ".txt", string.Join(" ", environment.LastFaces.ToArray().Select(f => ((int)f).ToString())) + "\n");
+    }
+
 
     /// <summary>
     /// Draws draw <paramref name="draw"/> of <paramref name="snapshot"/> after a clock step of <paramref name="step"/> s:
@@ -2257,6 +2289,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 "C" => 4,
                 "D" => 5,
                 "E" => 6,
+                "F" => 7,
                 _ => 0,
             },
             GrayShare = float.TryParse(

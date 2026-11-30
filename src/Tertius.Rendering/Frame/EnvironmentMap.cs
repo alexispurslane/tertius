@@ -89,6 +89,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly IrradianceReading?[] readings = new IrradianceReading?[EnvironmentChain.MaxMaps];
     private readonly long[] drawnFor = new long[EnvironmentChain.MaxMaps];
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
+
+    /// <summary>RESEARCH #74, never for merge: the faces of each map that the last <see cref="FacesFor"/> chose.</summary>
+    internal ReadOnlySpan<FaceMask> LastFaces => facesOfMaps;
     private readonly uint[] blendDrawsOfMaps = new uint[EnvironmentChain.MaxMaps];
     private int drawnForLength;
     private MapImages images;
