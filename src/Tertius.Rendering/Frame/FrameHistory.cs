@@ -232,7 +232,7 @@ internal sealed class FrameHistory
             ExposureStep: exposureStep,
             FsrFrameMilliseconds: still ? 1000f / 60 : step * 1000,
             // A map is captured at the eye, so the maps must hear of the eye's jump from the same source as the histories.
-            RefreshesEveryFace: (still && draw == 0) || CutsFrom(snapshot),
+            RefreshesEveryFace: (still && draw == 0) || CutsFrom(snapshot) || Environment.GetEnvironmentVariable("TERTIUS_FORCE_REFRESH") == "1",
             DrawnFrames: DrawnFrames,
             RenderSize: renderSize,
             OutputSize: outputSize,
