@@ -259,6 +259,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // RESEARCH hook of #90, never for merge: TERTIUS_DEBUG_VOLUME_SHIFT, "x,y,z" whole cells per grid, finest first,
     // separated by ';'. It moves each grid's placement by whole cells against the camera.
+    private static readonly string? ResearchCaptureLog = Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_LOG") is
+    { Length: > 0 } captureLog
+        ? captureLog
+        : null;
+    private static readonly bool ResearchNoStop = Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_NO_STOP") == "1";
+    private static int researchFrame;
+
+    // RESEARCH of #93: TERTIUS_DEBUG_CAPTURE_SKIP_MESHES, mesh indices separated by ',', which the capture leaves out.
+    private static readonly int[] ResearchSkipMeshes =
+    [
+        .. (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_SKIP_MESHES") ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(v => int.Parse(v, CultureInfo.InvariantCulture)),
+    ];
+
     private static readonly Vector3[] ResearchShift =
     [
         .. (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_SHIFT") ?? "")
@@ -306,10 +321,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
         // (volume_surface.vert), so the inner levels sample their cells as before at the lower corner.
         BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
         GeometryPass.BindGeometry(context);
+        // RESEARCH of #93, never for merge: the capture's log (TERTIUS_DEBUG_CAPTURE_LOG) and the switch that turns the
+        // capture's stop for coarser grids off (TERTIUS_DEBUG_CAPTURE_NO_STOP=1).
+        var research = ResearchCaptureLog is null ? null : new System.Text.StringBuilder();
+        research?.Append(CultureInfo.InvariantCulture, $"capture frame {researchFrame++}\n");
+        int index = -1;
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
+            index++;
             if ((p.Flags & RenderFlags.Visible) == 0 || p.Alpha is GlassAlpha || !Intersects(p.Position, p.Radius))
                 continue;
+            if (Array.IndexOf(ResearchSkipMeshes, p.Mesh) >= 0)
+                continue;
+            int drawn = 0,
+                stopped = -1;
             var draw = new Draw
             {
                 Material = p.Material,
@@ -348,11 +373,22 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     vertexOffset: mesh.VertexOffset,
                     firstInstance: 0
                 );
+                drawn |= 1 << level;
                 // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag).
                 if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W)
-                    break;
+                {
+                    stopped = level;
+                    if (!ResearchNoStop)
+                        break;
+                }
             }
+            research?.Append(
+                CultureInfo.InvariantCulture,
+                $"instance {index} mesh {p.Mesh} material {p.Material} at {p.Position.X:F3} {p.Position.Y:F3} {p.Position.Z:F3} radius {p.Radius:F3} from {fromCamera:F3} drawn {drawn} stop {stopped}\n"
+            );
         }
+        if (research is not null && ResearchCaptureLog is { } captureFile)
+            File.AppendAllText(captureFile, research.ToString());
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
