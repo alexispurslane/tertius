@@ -395,7 +395,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             }
             research?.Append(
                 CultureInfo.InvariantCulture,
-                $"instance {index} mesh {p.Mesh} material {p.Material} at {p.Position.X:F3} {p.Position.Y:F3} {p.Position.Z:F3} radius {p.Radius:F3} from {fromCamera:F3} drawn {drawn} stop {stopped}\n"
+                $"instance {index} mesh {p.Mesh} material {p.Material} at {p.Position.X:F3} {p.Position.Y:F3} {p.Position.Z:F3} radius {p.Radius:F3} from {fromCamera:F3} drawn {drawn} stop {stopped} rest {(p.AtRest ? 1 : 0)}\n"
             );
         }
         if (research is not null && ResearchCaptureLog is { } captureFile)
