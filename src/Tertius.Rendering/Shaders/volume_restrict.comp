@@ -32,7 +32,7 @@ void main()
         ivec3 c = first + ivec3(i & 1, (i >> 1) & 1, i >> 2);
         if (!withinGrid(level - 1, c))
             continue;
-        float weight = 0.25 * levelWeight(level - 1, finer, vec3(c) + 0.5);
+        float weight = 0.25 * cellShare(level - 1, finer, vec3(c) + 0.5);
         if (weight == 0.0)
             continue;
         SurfaceBucket sampleBucket = volume.surfaces[bucketIndex(level - 1, c, side)];

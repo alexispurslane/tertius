@@ -42,7 +42,7 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction)
     {
         vec4 grid = volume.grids[level];
         vec3 p = (position - grid.xyz) / grid.w;
-        float weight = remaining * levelWeight(level, grid, p);
+        float weight = remaining * readShare(level, grid, p);
         if (weight == 0.0)
             continue;
         int last = sideOf(level) - 1;
@@ -75,7 +75,7 @@ void applyLightVolume(
     {
         vec4 grid = volume.grids[level];
         vec3 p = (s.position - grid.xyz) / grid.w;
-        float weight = remaining * levelWeight(level, grid, p);
+        float weight = remaining * readShare(level, grid, p);
         if (weight == 0.0)
             continue;
         vec4 ld, lg;

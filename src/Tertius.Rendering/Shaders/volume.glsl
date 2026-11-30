@@ -152,18 +152,30 @@ vec4 incomingOf(uvec4 pair)
 }
 
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
-// rest. It is 1 near the camera and falls to 0 over the last cell of the level's reach (reachOf), by the place's
-// largest distance from the camera along the camera frame's axes: so for the cells w of a level, it is 1 up to
-// (reachOf / 2 - 1.5) w and 0 from (reachOf / 2 - 0.5) w. It depends on the camera's place alone and not on where the
-// grid snapped, so a snap changes no share. Every hand-over between two levels uses it: the read
-// (volume_receive.glsl), the transport (volume_sweep.comp, which the filter reads) and the capture's transfer to the
-// coarser level (volume_surface.frag, volume_restrict.comp). The camera stands within half a cell of the grid's middle,
-// so a place where the share is not 0 lies at least 1.5 cells inside the stored cells' faces. `p` is the place in the
-// level's cells, and the camera stands at -grid.xyz / grid.w.
-float levelWeight(int level, vec4 grid, vec3 p)
+// rest. Let H be half the cells per axis that the level stores (sideOf). The camera stands within half a cell of the
+// grid's middle, so the centers of the outermost stored cells lie between H - 1 and H cells from the camera, by the
+// largest distance along the camera frame's axes, and a cell enters and leaves the grid at H. The share is 1 near the
+// camera and falls to 0 over the last cell that its user can reach: it is 1 up to H - margin - 1 cells and 0 from
+// H - margin cells. It depends on the camera's place alone and not on where the grid snapped, so a snap changes no
+// share. Two users take it, each with its margin:
+// - cellShare (margin 0): the transport (volume_sweep.comp, which the filter reads) and the capture's transfer to the
+//   coarser level (volume_surface.frag, volume_restrict.comp) take it at one cell's center. A cell's share is 0 where
+//   the cell enters the grid, so it falls over the outermost layer of cells.
+// - readShare (margin 1.5): the read (volume_receive.glsl) interpolates between cell centers from a place up to 0.45
+//   cells off its surface, so its share is 0 from 1.5 cells inside the stored cells' faces.
+// `p` is the place in the level's cells, and the camera stands at -grid.xyz / grid.w.
+float shareAt(int level, vec4 grid, vec3 p, float margin)
 {
     vec3 offset = abs(p + grid.xyz / grid.w);
-    return clamp(0.5 * float(reachOf(level)) - 0.5 - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
+    return clamp(0.5 * float(sideOf(level)) - margin - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
+}
+float cellShare(int level, vec4 grid, vec3 p)
+{
+    return shareAt(level, grid, p, 0.0);
+}
+float readShare(int level, vec4 grid, vec3 p)
+{
+    return shareAt(level, grid, p, 1.5);
 }
 
 vec4 parentOutgoing(ivec3 c, int level, int direction)

@@ -1,8 +1,6 @@
 // The shape of the directional light volume's grids (LightVolumePass holds the C# copy of these numbers). Three nested
-// grids, finest first, in the axes of the camera's reference frame. Each grid stores sideOf cells per axis. Its reach is
-// one cell less on each face, and its share falls to 0 over the reach's last cell, centered on the camera
-// (volume.glsl, levelWeight). The camera stands within half a cell of the grid's middle, so the cell beyond the reach
-// on each face keeps every place where the share is not 0 within the stored cells.
+// grids, finest first, in the axes of the camera's reference frame. Each grid stores sideOf cells per axis, and its
+// share falls to 0 toward its faces, centered on the camera (volume.glsl, shareAt).
 #ifndef TERTIUS_VOLUME_LAYOUT_GLSL
 #define TERTIUS_VOLUME_LAYOUT_GLSL
 
@@ -19,11 +17,6 @@ const int FaceColumns = 4096;
 int sideOf(int level)
 {
     return level == Levels - 1 ? 18 : 16;
-}
-// The cells per axis of a level's reach, the cube around the camera where its share is not 0.
-int reachOf(int level)
-{
-    return sideOf(level) - 2;
 }
 int cellsOf(int level)
 {

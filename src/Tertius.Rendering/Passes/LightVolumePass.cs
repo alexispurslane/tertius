@@ -8,8 +8,8 @@ namespace Tertius.Rendering;
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
-    // levels and 18 for the outer one. A level's reach is one cell less on each face, and its share falls to 0 over the
-    // reach's last cell, centered on the camera (volume.glsl, levelWeight).
+    // levels and 18 for the outer one. A level's share falls to 0 toward its faces, centered on the camera (volume.glsl,
+    // shareAt).
     private const int Levels = 3;
     private const int FineSide = 16;
     private const int OuterSide = 18;
@@ -133,7 +133,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
 
     // The cells per axis of a level's reach, the cube around the camera where its share is not 0.
-    private static int ReachOf(int level) => SideOf(level) - 2;
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
@@ -291,13 +290,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     firstInstance: 0
                 );
                 // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag),
-                // taken at the center of this level's cell that holds the fragment. The share is 1 up to
-                // (reach / 2 - 1.5) cells from the camera, so it is 1 for every fragment within (reach / 2 - 2) cells.
+                // taken at the center of this level's cell that holds the fragment (cellShare). The share is 1 up to
+                // (side / 2 - 1) cells from the camera, so it is 1 for every fragment within (side / 2 - 1.5) cells.
                 float fromCamera = MathF.Max(
                     MathF.Abs(p.Position.X),
                     MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
                 );
-                if (fromCamera + p.Radius < (ReachOf(level) * 0.5f - 2) * grid.W)
+                if (fromCamera + p.Radius < (SideOf(level) * 0.5f - 1.5f) * grid.W)
                     break;
             }
         }
