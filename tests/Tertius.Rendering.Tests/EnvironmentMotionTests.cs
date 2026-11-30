@@ -107,7 +107,11 @@ public sealed class EnvironmentMotionTests
                 .BeGreaterThan(0.005f, "the cabin wall starts to brighten on the draw that updates its capture");
             first
                 .Should()
-                .BeApproximately(settled / 2, 0.001f, "the capture's first draw goes half way over the turn of 2 draws");
+                .BeApproximately(
+                    settled / 2,
+                    0.001f,
+                    "the capture's first draw goes half way over the turn of 2 draws"
+                );
         }
         finally
         {

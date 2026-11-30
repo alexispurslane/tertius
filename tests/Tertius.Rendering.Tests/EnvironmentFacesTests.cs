@@ -1,5 +1,3 @@
-using System.Numerics;
-
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
@@ -73,12 +71,12 @@ public sealed class EnvironmentFacesTests
     public void TheNearMapGetsThreeOfEveryFourDraws()
     {
         foreach (long start in new long[] { 0, 1, 2, 3, 1_000_003 })
-        for (long first = start; first < start + 4 * 24; first++)
-        {
-            int near = Enumerable.Range(0, 4).Count(draw => MapDrawn(first + draw, maps: 4) == 3);
+            for (long first = start; first < start + 4 * 24; first++)
+            {
+                int near = Enumerable.Range(0, 4).Count(draw => MapDrawn(first + draw, maps: 4) == 3);
 
-            near.Should().Be(3, $"the four draws from {first}");
-        }
+                near.Should().Be(3, $"the four draws from {first}");
+            }
     }
 
     [Fact]
@@ -124,7 +122,10 @@ public sealed class EnvironmentFacesTests
     [Fact]
     public void AtOneFacePerFrameTheNearMapsTurnIsEightDrawsAndTheFarMapsTurnIsTwentyFourDrawsPerFarMap()
     {
-        int[] turns = [.. Enumerable.Range(0, 4).Select(map => EnvironmentFaces.TurnDraws(maps: 4, facesPerFrame: 1, map: map))];
+        int[] turns =
+        [
+            .. Enumerable.Range(0, 4).Select(map => EnvironmentFaces.TurnDraws(maps: 4, facesPerFrame: 1, map: map)),
+        ];
 
         turns.Should().Equal(72, 72, 72, 8);
     }
@@ -144,7 +145,10 @@ public sealed class EnvironmentFacesTests
         {
             FaceMask before = Enumerable
                 .Range(0, facesPerFrame)
-                .Aggregate(FaceMask.None, (mask, k) => mask | Faces((int)((frame * facesPerFrame + k) % CubeFaces.Count)));
+                .Aggregate(
+                    FaceMask.None,
+                    (mask, k) => mask | Faces((int)((frame * facesPerFrame + k) % CubeFaces.Count))
+                );
             var faces = new FaceMask[1];
             uint[] blendDraws = [0];
 
@@ -170,8 +174,14 @@ public sealed class EnvironmentFacesTests
         long[] frames = [.. Enumerable.Range(0, 200).Select(frame => (long)frame)];
         long[] shuffled = [.. frames.OrderBy(frame => frame * 7919 % 200)];
 
-        Dictionary<long, FaceMask[]> inOrder = frames.ToDictionary(frame => frame, frame => Choose(frame, chain, chain).Faces);
-        Dictionary<long, FaceMask[]> outOfOrder = shuffled.ToDictionary(frame => frame, frame => Choose(frame, chain, chain).Faces);
+        Dictionary<long, FaceMask[]> inOrder = frames.ToDictionary(
+            frame => frame,
+            frame => Choose(frame, chain, chain).Faces
+        );
+        Dictionary<long, FaceMask[]> outOfOrder = shuffled.ToDictionary(
+            frame => frame,
+            frame => Choose(frame, chain, chain).Faces
+        );
 
         outOfOrder.Should().BeEquivalentTo(inOrder);
     }
@@ -285,7 +295,10 @@ public sealed class EnvironmentFacesTests
     [Fact]
     public void AcrossAChangeOfTheMapCountAFaceCanBeOlderThanItsNewTurnButNoOlderThanBothItsTurnsLessTwo()
     {
-        int[] oldest = [.. Enumerable.Range(0, 3).Select(map => OldestFaceAcrossAChange(before: 3, after: 4, map: map))];
+        int[] oldest =
+        [
+            .. Enumerable.Range(0, 3).Select(map => OldestFaceAcrossAChange(before: 3, after: 4, map: map)),
+        ];
 
         for (int map = 0; map < 3; map++)
             oldest[map]
@@ -311,7 +324,10 @@ public sealed class EnvironmentFacesTests
     [InlineData(42, 5)]
     public void EachMapGetsAllSixFacesInOneTurnOfItsOwnScheduleFromAnyFrame(int maps, int facesPerFrame)
     {
-        int[] turns = [.. Enumerable.Range(0, maps).Select(map => EnvironmentFaces.TurnDraws(maps, facesPerFrame, map))];
+        int[] turns =
+        [
+            .. Enumerable.Range(0, maps).Select(map => EnvironmentFaces.TurnDraws(maps, facesPerFrame, map)),
+        ];
         int frames = 3 * turns.Max() + 8;
         FaceMask[][] drawn = [.. Enumerable.Range(0, frames).Select(frame => InTurn(frame, facesPerFrame, maps))];
 
@@ -325,7 +341,9 @@ public sealed class EnvironmentFacesTests
                 for (int frame = start; frame < start + turn - 1; frame++)
                     inTurn |= drawn[frame][map];
                 fewerMisses |= inTurn != FaceMask.All;
-                (inTurn | drawn[start + turn - 1][map]).Should().Be(FaceMask.All, $"map {map}'s turn from frame {start}");
+                (inTurn | drawn[start + turn - 1][map])
+                    .Should()
+                    .Be(FaceMask.All, $"map {map}'s turn from frame {start}");
             }
 
             fewerMisses.Should().BeTrue($"one draw fewer than map {map}'s turn misses a face from some frame");
