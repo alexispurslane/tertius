@@ -298,8 +298,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
         get
         {
             const uint places = HeaderBytes + SurfaceBytes;
+            // The lasting group's light, then the movers' light right after it (#93's two groups).
             const uint faceLight = places + PlaceBytes;
-            const uint transport = faceLight + 32 * CellCount * 6;
+            const uint transport = faceLight + 64 * CellCount * 6;
             const uint bounce = transport + 16 * CellCount * Directions;
             const uint filtered = bounce + 16 * CellCount * 6;
             return $"0 {HeaderBytes} {places} {faceLight} {transport} {bounce} {filtered} {BufferBytes}";
