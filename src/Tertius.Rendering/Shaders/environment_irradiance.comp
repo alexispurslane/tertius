@@ -3,14 +3,17 @@
 #include "cube_faces.glsl"
 #include "environment_irradiance_parts.glsl"
 
-// Convolve each freshly captured face into all diffuse directions. The combine pass adds the faces and normalizes.
+// Convolve each freshly captured face into all diffuse directions. The combine pass adds the faces and normalizes. The
+// source is the eye-independent light cube, not the radiance map: the map's diffuse light answers what light arrives at a
+// surface from all around, and a highlight is light toward one eye (environment_face_light.frag). Its alpha is the
+// open-sky share, as the radiance map's is.
 const uint Invocations = 64u;
 const uint Lanes = 8u;             // IrradianceCube.Lanes
 const uint SourceFaceSize = 32u;    // IrradianceCube.SourceFaceSize
 
 layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) uniform textureCubeArray radianceMap;
 layout(set = 0, binding = 1) uniform sampler environmentSampler;
+layout(set = 0, binding = 3) uniform textureCubeArray eyeIndependentLight;
 
 // EnvironmentIrradiancePushConstants in GpuTypes.cs.
 layout(push_constant, std430) uniform IrradiancePush
@@ -46,7 +49,7 @@ void main()
 
     // The source: the level of SourceFaceSize texels, or level 0 of a smaller map. Both are powers of two, so the level
     // is the difference of their logarithms, and each face holds a multiple of 64 texels.
-    uint mapSize = uint(textureSize(samplerCubeArray(radianceMap, environmentSampler), 0).x);
+    uint mapSize = uint(textureSize(samplerCubeArray(eyeIndependentLight, environmentSampler), 0).x);
     uint sourceSize = min(mapSize, SourceFaceSize);
     float sourceLevel = float(findMSB(mapSize) - findMSB(sourceSize));
     uint faceTexels = sourceSize * sourceSize;
@@ -62,7 +65,7 @@ void main()
         // The exact ray through a texel center at an integer level reads that texel alone. The layer coordinate float(m)
         // is an integer, which Vulkan rounds to itself.
         sourceLight[index] = textureLod(
-            samplerCubeArray(radianceMap, environmentSampler), vec4(ray, float(prefilter.map)), sourceLevel);
+            samplerCubeArray(eyeIndependentLight, environmentSampler), vec4(ray, float(prefilter.map)), sourceLevel);
         memoryBarrierShared();
         barrier();
         for (uint i = lane; i < Invocations; i += Lanes)

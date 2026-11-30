@@ -221,7 +221,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>
     /// The binding of the post set that holds the blue-noise mask for the output's dither (tonemap.glsl, blueNoiseMask). The
     /// frame set's binding of the mask is for the compute stage only, because the fragment stages of the scene layouts
-    /// already see 17 sampled images.
+    /// already see 16 sampled images, the spec's least.
     /// </summary>
     public const uint PostMaskBinding = 3;
 
@@ -238,7 +238,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public const uint PyramidLevelSets = Pyramids * (DepthPyramid.MaxLevels + 1);
 
     /// <summary>
-    /// The levels sets of the largest map: one per dispatch of the downsample of its radiance map and of its distance cube,
+    /// The levels sets of the largest map: one per dispatch of the downsample of its radiance map and of its eye-independent light cube,
     /// one per dispatch of its specular map, and one for its irradiance cube.
     /// </summary>
     private static readonly uint EnvironmentLevelsSets = (uint)(
@@ -404,8 +404,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSetLayout ExposureSet { get; }
 
     /// <summary>
-    /// Set 0 of <see cref="EnvironmentPrefilterLayout"/>: the radiance map and its sampler (https://github.com/alexispurslane/tertius/wiki/environment-map,
-    /// "Images and buffers").
+    /// Set 0 of <see cref="EnvironmentPrefilterLayout"/>: the radiance map and its sampler, the diffuse contributions and
+    /// the eye-independent light cubes (https://github.com/alexispurslane/tertius/wiki/environment-map, "Images and buffers").
     /// </summary>
     public DescriptorSetLayout EnvironmentPrefilterSet { get; }
 
@@ -1065,22 +1065,22 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
             // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
             new(DescriptorType.Sampler, 3 * frames + 4 + glowSourceSets),
-            // 21 for the G-buffer, post and atlas sets, seven per frame set for the three tables, the blue-noise mask, the
-            // specular map, the irradiance cube and the distance cube, one per glow source set, two for the meter set, one
-            // per pyramid level set, one for each pyramid's tail set, one for the prefilter set, one for the shadow bounds
-            // set, two for each surface test set, two for each signal set, four for each screen tracer set, one for the
-            // face surface set and four for the key fill tiles set.
+            // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
+            // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
+            // set, one for each pyramid's tail set, two for the prefilter set (the radiance map and the eye-independent
+            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, four for
+            // each screen tracer set, one for the face surface set and four for the key fill tiles set.
             new(
                 DescriptorType.SampledImage,
                 21
                     + 1
                     + 4
-                    + 7 * frames
+                    + 6 * frames
                     + glowSourceSets
                     + 2
                     + PyramidLevelSets
                     + Pyramids
-                    + 1
+                    + 2
                     + 1
                     + 2 * SurfaceTestSets
                     + ContactOcclusionSets
@@ -1179,7 +1179,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     }
 
     /// <summary>
-    /// The layouts of the prefilter set (radiance map, sampler and diffuse contributions) and the levels set.
+    /// The layouts of the prefilter set (the radiance map, its sampler, the diffuse contributions and the eye-independent
+    /// light cubes) and the levels set.
     /// </summary>
     private (DescriptorSetLayout Prefilter, DescriptorSetLayout Levels) CreateEnvironmentSetLayouts(
         Sampler environmentSampler
@@ -1190,6 +1191,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: 0, stages: ShaderStageFlags.ComputeBit),
             ImmutableSampler(binding: 1, stages: ShaderStageFlags.ComputeBit, sampler: &environmentSampler),
             StorageBuffer(binding: 2, stages: ShaderStageFlags.ComputeBit),
+            // The eye-independent light cubes, which the irradiance pass convolves.
+            Image(binding: 3, stages: ShaderStageFlags.ComputeBit),
         ];
         Span<DescriptorSetLayoutBinding> levels =
         [
@@ -1441,9 +1444,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The layout of set 0, whose binding 10 holds <paramref name="linearClamp"/> and binding 13
-    /// <paramref name="environment"/> as their immutable samplers. Bindings 12, 14 and 16 are partially bound: they stay
-    /// empty with the map off, as the bindless array's unused slots do (https://github.com/alexispurslane/tertius/wiki/environment-map, decision 29, and
-    /// https://github.com/alexispurslane/tertius/wiki/environment-map-distances, decision 29). Binding 15, the tile views, is partially bound too: it stays
+    /// <paramref name="environment"/> as their immutable samplers. Bindings 12 and 14 are partially bound: they stay
+    /// empty with the map off, as the bindless array's unused slots do (https://github.com/alexispurslane/tertius/wiki/environment-map, decision 29). Binding 15, the tile views, is partially bound too: it stays
     /// empty without the local shadow atlas. So is binding 18, the kept positions, which stays empty without the
     /// deformation.
     /// </summary>
@@ -1488,8 +1490,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // The lit puffs sample the tiles in the vertex stage. The reflections' compute shaders declare the views but
             // never use them.
             StorageBuffer(binding: ShadowAtlas.TileViewsBinding, stages: graphics),
-            // The distance cubes, which the shading passes search in the fragment and compute stages.
-            Image(binding: 16, stages: shading),
             // The motion rows, which the G-buffer's vertex stage and the billboards' fragment stage read.
             StorageBuffer(binding: MotionsBinding, stages: graphics),
             // The last drawn frame's kept positions, which the G-buffer's vertex stage reads.
@@ -1500,9 +1500,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // dispatch), so the fragment stages do not count it against maxPerStageDescriptorSampledImages.
             Image(binding: BlueNoiseBinding, stages: ShaderStageFlags.ComputeBit),
         ];
+        // The numbers skip 16, so a binding's place in the list is not its number, and the flags follow the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[frame.Length];
-        foreach (uint binding in (ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, 16, KeptPositionsBinding])
-            flags[(int)binding] = DescriptorBindingFlags.PartiallyBoundBit;
+        for (int i = 0; i < frame.Length; i++)
+            if (((ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, KeptPositionsBinding]).Contains(frame[i].Binding))
+                flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: frame, name: "frame set", bindingFlags: flags);
     }
 

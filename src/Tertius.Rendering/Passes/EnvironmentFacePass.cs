@@ -5,8 +5,7 @@ namespace Tertius.Rendering;
 /// <summary>
 /// Draws the faces of the environment maps that this frame draws (stage <see cref="FrameGraph.Stage.EnvironmentFaces"/>,
 /// https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture"), map by map, into level 0 of each face's layer of the radiance maps and of
-/// the distance cubes (https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "How the capture writes it"). The prefilter pass derives
-/// the mips.
+/// the eye-independent light cubes. The prefilter pass derives the mips.
 /// </summary>
 /// <remarks>
 /// <para>A face lights each texel once. Its surfaces light nothing: they write the face's surface record
@@ -17,9 +16,11 @@ namespace Tertius.Rendering;
 /// small triangle, which cost the deck 0.11 ms more of its mean frame (ticket t2-zcr4).</para>
 /// <para>A surface adds its emission only when its entity holds no light: the glow of a lamp is its light's face, and the
 /// lamp's power reaches the room once, through its light (https://github.com/alexispurslane/tertius/wiki/environment-map, "How a face is lit").</para>
-/// <para>The light pass writes a texel's radiance and its inverse distance from the eye together, as two color
-/// attachments. So each texel of the distance cube describes the surface that the radiance map's texel shows: the sky's
-/// 0, or the surface of the record.</para>
+/// <para>The light pass computes a texel's light once and writes two results, as two color attachments: the full light
+/// to the radiance map, and its eye-independent light, the diffuse reflection and the glow without the highlight, to the
+/// eye-independent light cube. So both describe the surface that the texel shows, or the sky. The irradiance sums the
+/// eye-independent light, because a highlight is light toward one eye, and the reflections read the full light
+/// (https://github.com/alexispurslane/tertius/wiki/environment-map, "The irradiance").</para>
 /// <para>A face looks along its map's axes (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, decision 9), and keeps the lights of
 /// its map and the maps outside it (decision 13).</para>
 /// <para>A face is a mirror image of a right-handed camera, so the surface pipelines' front faces are clockwise. Each range

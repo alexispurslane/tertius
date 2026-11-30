@@ -713,9 +713,9 @@ public sealed class EnvironmentMapsPerFrameTests
     }
 
     /// <summary>
-    /// Every level of every face of map <paramref name="map"/>'s distance cube, in layer and level order.
+    /// Every level of every face of map <paramref name="map"/>'s eye-independent light cube, in layer and level order.
     /// </summary>
-    private static Half[] DistanceLevels(VulkanRenderer renderer, int map)
+    private static Half[] EyeIndependentLevels(VulkanRenderer renderer, int map)
     {
         var all = new List<Half>();
         int levels = PrefilterLevels.RadianceLevels(EnvironmentScenes.FaceSize);
@@ -726,42 +726,50 @@ public sealed class EnvironmentMapsPerFrameTests
                     map: map,
                     face: (CubeFace)layer,
                     level: level,
-                    image: EnvironmentImage.Distance
+                    image: EnvironmentImage.EyeIndependentLight
                 )
             );
         return [.. all];
     }
 
     /// <summary>
-    /// A map with no drawn face keeps every level of its distance cube, as it keeps its radiance (decision 12): its
-    /// levels are a pure function of its own faces' level 0 (https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "The level
-    /// chain").
+    /// A map with no drawn face keeps every level of its eye-independent light cube, as it keeps its radiance (decision
+    /// 12): its levels are a pure function of its own faces' level 0.
     /// </summary>
     [Fact]
-    public void AMapWithNoDrawnFaceKeepsItsDistanceCubeBitForBit()
+    public void AMapWithNoDrawnFaceKeepsItsEyeIndependentLightCubeBitForBit()
     {
         VulkanRenderer renderer = Renderer();
         try
         {
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            MaterialId dome = EnvironmentScenes.Emissive(renderer, new(1, 0, 0));
             EnvironmentScenes.Still(
                 renderer,
-                DomeSceneAt(plane: plane, dome: dome, distance: 20, chain: [2, 1, 0]),
+                DomeSceneAt(
+                    plane: plane,
+                    dome: EnvironmentScenes.Emissive(renderer, new(1, 0, 0)),
+                    distance: 20,
+                    chain: [2, 1, 0]
+                ),
                 time: 0
             );
-            Half[] rootBefore = DistanceLevels(renderer, map: 0);
-            Half[] cameraBefore = DistanceLevels(renderer, map: 2);
+            Half[] rootBefore = EyeIndependentLevels(renderer, map: 0);
+            Half[] cameraBefore = EyeIndependentLevels(renderer, map: 2);
 
-            // Frame 1 draws face −X of map 0 alone, in a dome half as far.
+            // Frame 1 draws face −X of map 0 alone, in a dome of another glow.
             EnvironmentScenes.Still(
                 renderer,
-                DomeSceneAt(plane: plane, dome: dome, distance: 10, chain: [2, 1, 0]),
+                DomeSceneAt(
+                    plane: plane,
+                    dome: EnvironmentScenes.Emissive(renderer, new(0, 1, 0)),
+                    distance: 20,
+                    chain: [2, 1, 0]
+                ),
                 time: Step
             );
 
-            DistanceLevels(renderer, map: 0).Should().NotEqual(rootBefore, "map 0's new face sees the nearer dome");
-            DistanceLevels(renderer, map: 2).Should().Equal(cameraBefore, "no face of map 2 was drawn");
+            EyeIndependentLevels(renderer, map: 0).Should().NotEqual(rootBefore, "map 0's new face sees the green dome");
+            EyeIndependentLevels(renderer, map: 2).Should().Equal(cameraBefore, "no face of map 2 was drawn");
         }
         finally
         {

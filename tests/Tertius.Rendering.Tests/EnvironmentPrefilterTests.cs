@@ -72,9 +72,8 @@ public sealed class EnvironmentPrefilterTests
         Gpu.Headless(width: 160, height: 90, environmentMap: SceneEnvironmentMap.Default with { FaceSize = faceSize });
 
     /// <summary>
-    /// Every level of map <paramref name="map"/>'s cube in <paramref name="image"/>, the radiance map or the distance cube,
-    /// then each face in layer order, rows from the top: RGBA for the radiance map, one inverse distance for the distance
-    /// cube.
+    /// Every level of map <paramref name="map"/>'s cube in <paramref name="image"/>, the radiance map or the eye-independent
+    /// light cube, then each face in layer order, rows from the top, RGBA.
     /// </summary>
     private static Half[][][] DrawnLevels(
         VulkanRenderer renderer,
@@ -115,25 +114,6 @@ public sealed class EnvironmentPrefilterTests
         }
 
         return light / (float)solidAngle;
-    }
-
-    /// <summary>
-    /// The mean of the four children of texel (x, y) of a face of <paramref name="size"/> in the distance cube, by their
-    /// solid angles: the rule of <see cref="ChildrenMean"/>, for one channel.
-    /// </summary>
-    private static double DistanceChildrenMean(Half[] children, int size, int x, int y)
-    {
-        double sum = 0;
-        double solidAngle = 0;
-        for (int dy = 0; dy < 2; dy++)
-        for (int dx = 0; dx < 2; dx++)
-        {
-            double childAngle = CubeFaces.TexelSolidAngle(2 * x + dx, 2 * y + dy, 2 * size);
-            sum += (float)children[(2 * y + dy) * 2 * size + 2 * x + dx] * childAngle;
-            solidAngle += childAngle;
-        }
-
-        return sum / solidAngle;
     }
 
     /// <summary>
@@ -267,15 +247,14 @@ public sealed class EnvironmentPrefilterTests
     }
 
     /// <summary>
-    /// Every texel of every level of the distance cube is the mean of its four children's inverse distances, by their exact
-    /// solid angles: the rule of the radiance map's mips (https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "The level chain"). Each
-    /// of three maps holds the scene in its own axes, so each makes its levels from its own faces. At 32 texels the chain
-    /// takes two dispatches and at 128 three.
+    /// Every texel of every level of the eye-independent light cube is the mean of its four children, by their exact solid
+    /// angles: the rule of the radiance map's mips. Each of three maps holds the scene in its own axes, so each makes its
+    /// levels from its own faces. At 32 texels the chain takes two dispatches and at 128 three.
     /// </summary>
     [Theory]
     [InlineData(Size)]
     [InlineData(128)]
-    public void EachLevelOfTheDistanceCubeIsTheSolidAngleMeanOfItsChildren(int faceSize)
+    public void EachLevelOfTheEyeIndependentLightCubeIsTheSolidAngleMeanOfItsChildren(int faceSize)
     {
         VulkanRenderer renderer = Renderer(faceSize);
         try
@@ -283,16 +262,16 @@ public sealed class EnvironmentPrefilterTests
             renderer.Render(ColorfulInThreeFrames(renderer), 1f);
 
             float[] worstOfMap = new float[3];
-            float[] nearest = new float[worstOfMap.Length];
+            float[] brightest = new float[worstOfMap.Length];
             for (int map = 0; map < worstOfMap.Length; map++)
             {
                 Half[][][] levels = DrawnLevels(
                     renderer: renderer,
                     faceSize: faceSize,
-                    image: EnvironmentImage.Distance,
+                    image: EnvironmentImage.EyeIndependentLight,
                     map: map
                 );
-                nearest[map] = levels[0].SelectMany(face => face).Max(distance => (float)distance);
+                brightest[map] = levels[0].SelectMany(face => face).Max(value => (float)value);
                 for (int level = 1; level < levels.Length; level++)
                 {
                     int size = faceSize >> level;
@@ -300,112 +279,24 @@ public sealed class EnvironmentPrefilterTests
                     for (int y = 0; y < size; y++)
                     for (int x = 0; x < size; x++)
                     {
-                        double expected = DistanceChildrenMean(
-                            children: levels[level - 1][layer],
-                            size: size,
-                            x: x,
-                            y: y
-                        );
-                        double read = (float)levels[level][layer][y * size + x];
+                        Vector4 expected = ChildrenMean(children: levels[level - 1][layer], size: size, x: x, y: y);
+                        Vector4 read = EnvironmentScenes.Texel(face: levels[level][layer], size: size, x: x, y: y);
                         worstOfMap[map] = MathF.Max(
                             worstOfMap[map],
-                            (float)(Math.Abs(read - expected) / (1 + expected))
+                            (read - expected).Length() / (1 + expected.Length())
                         );
                     }
                 }
             }
 
-            nearest.Should().OnlyContain(w => w > 50f, "each map's faces hold the squares about 10 m away");
-            // Within 0.1 % of a texel's inverse distance: the halves of the stored levels.
+            brightest.Should().OnlyContain(light => light > 0.1f, "each map's faces hold the lit squares");
+            // Within 0.1 % of a texel's light: the halves of the stored levels, as the radiance maps' mips.
             worstOfMap.Should().OnlyContain(worst => worst < 1e-3f, "each texel is its children's mean");
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
-    }
-
-    /// <summary>
-    /// A texel of level 1 whose two upper children see a wall 4 m away and whose two lower children see the sky holds the
-    /// mean of their inverse distances, half the wall's, because the sky's is 0 (https://github.com/alexispurslane/tertius/wiki/environment-map-distances,
-    /// "The level chain", design A). The wall's lower edge lies on the line between rows 14 and 15 of face +X.
-    /// </summary>
-    [Fact]
-    public void ATexelHalfWallAndHalfSkyHoldsHalfTheWallsInverseDistance()
-    {
-        VulkanRenderer renderer = EnvironmentScenes.Renderer();
-        try
-        {
-            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            RenderSnapshot snapshot = EnvironmentScenes.Dark();
-            // Row r of face +X looks up by 1 − (2r + 1) / 32 of the distance ahead, so the line between rows 14 and 15
-            // lies 1 / 16 of 4 m up: the wall spans y = 0.25 m to 12.25 m and z = −6 m to 6 m on the plane x = 4 m.
-            const float halfSize = 6;
-            snapshot.Instances.Add(
-                EnvironmentScenes.Facing(
-                    plane: plane,
-                    material: EnvironmentScenes.Matte(renderer),
-                    center: new(4, 0.25f + halfSize, 0),
-                    normal: -Vector3.UnitX,
-                    halfSize: halfSize,
-                    chainDepth: TestChains.CamerasFrame
-                )
-            );
-
-            renderer.Render(snapshot, 1f);
-
-            Half[] level1 = EnvironmentScenes.Distances(renderer, CubeFace.PositiveX, level: 1);
-            const int row = 7;
-            float worst = 0;
-            double worstShare = 0;
-            for (int x = 0; x < Size / 2; x++)
-            {
-                (double expected, double wallMean) = HalfWallTexel(x: x, row: row);
-                float read = (float)level1[row * Size / 2 + x];
-                worst = MathF.Max(worst, (float)(Math.Abs(read - expected) / expected));
-                worstShare = Math.Max(worstShare, Math.Abs(read / wallMean - 0.5));
-            }
-
-            // Two roundings to a half float, the face's and the level's, each within one unit in the last place, 2⁻¹⁰ of
-            // the value at most: Vulkan lets a device round toward zero.
-            worst
-                .Should()
-                .BeLessThan(2e-3f, "each texel is the solid-angle mean of two wall children and two of sky");
-            worstShare.Should().BeLessThan(0.01, "the wall's half of the texel holds about half its solid angle");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    /// <summary>
-    /// Texel (<paramref name="x"/>, <paramref name="row"/>) of level 1 of face +X under a wall on the plane x = 4 m whose
-    /// lower edge lies between the rows of its children: the solid-angle mean of its children, the upper two on the wall
-    /// and the lower two on the sky, and the solid-angle mean of the two wall children alone.
-    /// </summary>
-    private static (double Expected, double WallMean) HalfWallTexel(int x, int row)
-    {
-        double wall = 0;
-        double wallAngle = 0;
-        double solidAngle = 0;
-        for (int dy = 0; dy < 2; dy++)
-        for (int dx = 0; dx < 2; dx++)
-        {
-            (int childX, int childY) = (2 * x + dx, 2 * row + dy);
-            double childAngle = CubeFaces.TexelSolidAngle(childX, childY, Size);
-            Vector3 direction = CubeFaces.Direction(CubeFace.PositiveX, (childX + 0.5f) / Size, (childY + 0.5f) / Size);
-            // The upper child sees the wall, 4 m / direction.X away, and the lower one the sky, whose w is 0.
-            if (dy == 0)
-            {
-                wall += 1000.0 * direction.X / 4 * childAngle;
-                wallAngle += childAngle;
-            }
-
-            solidAngle += childAngle;
-        }
-
-        return (wall / solidAngle, wall / wallAngle);
     }
 
     [Fact]
@@ -674,15 +565,16 @@ public sealed class EnvironmentPrefilterTests
     }
 
     /// <summary>
-    /// Level 0 of map <paramref name="map"/>'s irradiance cube is the C# copy's convolution of the map's source level, in
-    /// every texel and all four channels, within the rounding of half floats, about 2^-11 of a value.
+    /// Level 0 of map <paramref name="map"/>'s irradiance cube is the C# copy's convolution of the source level of the map's
+    /// eye-independent light, in every texel and all four channels, within the rounding of half floats, about 2^-11 of a
+    /// value. The source reads alpha 1, so the cube's alpha is 1.
     /// </summary>
     private static void CubeShouldBeTheConvolution(VulkanRenderer renderer, int faceSize, int map, string situation)
     {
         Half[] source = AllFaces(
             renderer: renderer,
             level: IrradianceCube.SourceLevel(faceSize),
-            image: EnvironmentImage.Radiance,
+            image: EnvironmentImage.EyeIndependentLight,
             map: map
         );
         Half[] cube = AllFaces(renderer: renderer, level: 0, image: EnvironmentImage.Irradiance, map: map);
@@ -708,6 +600,68 @@ public sealed class EnvironmentPrefilterTests
                     map,
                     situation
                 );
+        }
+    }
+
+    /// <summary>
+    /// The eye-independent light cubes are RGBA16F, as the radiance maps are. Under six glowing squares, which send no
+    /// highlight, both cubes hold the same light, so the irradiance from the eye-independent light lies within 1 % of the
+    /// convolution of the radiance map at every face size. B10G11R11, the first choice, failed this: the development
+    /// Mac's stores round toward zero, which Vulkan allows, and its 6 and 5 bits of mantissa lost about 0.5 % of red and
+    /// green and 1 % of blue at each store of a mip level. The irradiance read level 2 at a face size of 128 and level 5 at
+    /// 1024, so it came out 1.0, 0.9 and 2.1 % too dark in red, green and blue at 128, and 2.1, 2.0 and 4.0 % at 1024.
+    /// </summary>
+    [Theory]
+    [InlineData(128)]
+    [InlineData(1024)]
+    public void UnderGlowsAloneTheIrradianceLiesWithinOnePercentOfTheRadianceMapsConvolution(int faceSize)
+    {
+        VulkanRenderer renderer = Renderer(faceSize);
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            for (int layer = 0; layer < CubeFaces.Count; layer++)
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Square(
+                        plane: plane,
+                        material: EnvironmentScenes.Emissive(renderer, 2 * EnvironmentScenes.ColorOf(layer)),
+                        center: CubeFaces.Basis((CubeFace)layer).Forward * 10 + new Vector3(1, 2, 0.5f),
+                        halfSize: 3,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+            renderer.Render(snapshot, 1f);
+
+            Half[] radiance = AllFaces(
+                renderer: renderer,
+                level: IrradianceCube.SourceLevel(faceSize),
+                image: EnvironmentImage.Radiance
+            );
+            Half[] cube = AllFaces(renderer: renderer, level: 0, image: EnvironmentImage.Irradiance);
+            float worst = 0;
+            Vector3 readSum = Vector3.Zero;
+            Vector3 expectedSum = Vector3.Zero;
+            for (int texel = 0; texel < cube.Length / 4; texel++)
+            {
+                Vector4 exact = IrradianceCube.Convolve(
+                    radiance,
+                    IrradianceCube.SourceFaceSize,
+                    CubeTexelDirection(texel)
+                );
+                var expected = new Vector3(exact.X, exact.Y, exact.Z);
+                var read = new Vector3((float)cube[4 * texel], (float)cube[4 * texel + 1], (float)cube[4 * texel + 2]);
+                worst = MathF.Max(worst, Vector3.Distance(read, expected) / expected.Length());
+                readSum += read;
+                expectedSum += expected;
+            }
+
+            Vector3 bias = readSum / expectedSum - Vector3.One;
+            worst.Should().BeLessThan(0.01f, "both cubes hold the glows' light in halves; bias {0}", bias);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
         }
     }
 
@@ -1140,7 +1094,7 @@ public sealed class EnvironmentPrefilterTests
     }
 
     /// <summary>
-    /// For M drawn maps, the three radiance and distance mip runs need 3M barriers, including entry to storage.
+    /// For M drawn maps, the three radiance and eye-independent light mip runs need 3M barriers, including entry to storage.
     /// The specular and contribution dispatches need M. Combining irradiance and making its mips take two barriers
     /// for all maps together, and the readback takes two. The first combine barrier also makes specular levels read-only.
     /// </summary>
