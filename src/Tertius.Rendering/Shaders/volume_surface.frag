@@ -32,7 +32,7 @@ void main()
     int finest = int(draw.words.x);
     bool atRest = (draw.words.w & DrawAtRest) != 0u;
     // The place by which the capture picks the fragment's cells and its place in its cell, just behind its surface.
-    vec3 held = world - CaptureInset * n;
+    vec3 held = world; // RESEARCH of #93: no cell-border inset, as on main
     // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
     // next finer level, taken at the center of the finer cell that holds the fragment, and the restriction
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each fragment's
@@ -57,7 +57,10 @@ void main()
     GpuMaterial m = materials[draw.words.y];
     // A fragment that only places the lasting surface needs the base color's texture only for a material's cutoff.
     vec4 base = m.baseColor;
-    if (owns || m.alphaCutoff > 0.0)
+    // DESIGN 1 (#93): a mover's fragment adds cover (area and normal) and glow, and no paint, so only paint needs the
+    // base color; a mover reads it only for its alpha cutoff.
+    bool paints = owns && atRest;
+    if (paints || m.alphaCutoff > 0.0)
         base *= textureGrad(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, uvDx, uvDy);
     if (base.a < m.alphaCutoff)
         return;
@@ -77,11 +80,6 @@ void main()
     }
     if (!owns)
         return;
-    float metal =
-        m.metallic *
-        textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, uvDx, uvDy).b;
-    vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
-    vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, draw.words.z), vec3(32256));
     float area = kept * plainArea;
     uvec3 place = surfacePlaceWords(area, local);
@@ -89,9 +87,17 @@ void main()
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
-        atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
         atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
     }
+    if (!paints)
+        return;
+    float metal =
+        m.metallic *
+        textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, uvDx, uvDy).b;
+    vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
+    vec4 paint = capturedPaint(diffuse);
+    for (int i = 0; i < 3; ++i)
+        atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
 }

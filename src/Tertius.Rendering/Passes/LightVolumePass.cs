@@ -274,6 +274,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static int researchFrame;
 
     // RESEARCH of #93: TERTIUS_DEBUG_CAPTURE_SKIP_MESHES, mesh indices separated by ',', which the capture leaves out.
+    // RESEARCH of #93: TERTIUS_DEBUG_CAPTURE_SKIP_MOVERS=1 leaves every instance that is not at rest out of the capture
+    // (design 2).
+    private static readonly bool ResearchSkipMovers =
+        Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_SKIP_MOVERS") == "1";
     private static readonly int[] ResearchSkipMeshes =
     [
         .. (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_SKIP_MESHES") ?? "")
@@ -338,7 +342,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             index++;
             if ((p.Flags & RenderFlags.Visible) == 0 || p.Alpha is GlassAlpha || !Intersects(p.Position, p.Radius))
                 continue;
-            if (Array.IndexOf(ResearchSkipMeshes, p.Mesh) >= 0)
+            if (Array.IndexOf(ResearchSkipMeshes, p.Mesh) >= 0 || (ResearchSkipMovers && !p.AtRest))
                 continue;
             int drawn = 0,
                 stopped = -1;
@@ -394,7 +398,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             }
             research?.Append(
                 CultureInfo.InvariantCulture,
-                $"instance {index} mesh {p.Mesh} material {p.Material} at {p.Position.X:F3} {p.Position.Y:F3} {p.Position.Z:F3} radius {p.Radius:F3} from {fromCamera:F3} drawn {drawn} stop {stopped}\n"
+                $"instance {index} mesh {p.Mesh} material {p.Material} at {p.Position.X:F3} {p.Position.Y:F3} {p.Position.Z:F3} radius {p.Radius:F3} from {fromCamera:F3} drawn {drawn} stop {stopped} rest {(p.AtRest ? 1 : 0)}\n"
             );
         }
         if (research is not null && ResearchCaptureLog is { } captureFile)
