@@ -2256,6 +2256,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 "T" => 3,
                 "C" => 4,
                 "D" => 5,
+                "E" => 6,
                 _ => 0,
             },
             GrayShare = float.TryParse(

@@ -8,7 +8,8 @@
 #include "volume.glsl"
 // RESEARCH #74, never for merge (TERTIUS_FAR_DIFFUSE): 0 off; 1 (A) an object of the near map takes the diffuse light of
 // the map one frame farther out, times the volume's transmission; 2 (B) the same where a grid covers the pixel, and the
-// near map's diffuse light for the part that no grid covers.
+// near map's diffuse light for the part that no grid covers; 3 (T) the readout of d.a; 4 (C); 5 (D); 6 (E) main's
+// formula with a floor of 0.06 under the diffuse transmission.
 layout(constant_id = 15) const int farDiffuseMode = 0;
 // The positive and negative axial lobes are weighted continuously on the unit sphere.
 vec4 volumeLobes(int first, vec3 n)
@@ -100,6 +101,15 @@ void applyLightVolume(
         // no grid gives (remaining) has no volume light, so it keeps the irradiance of every texel, here the masked one,
         // the only one that the maps hold under D.
         diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    else if (farDiffuseMode == 6)
+    {
+        // Variant E (TERTIUS_FAR_DIFFUSE=E), RESEARCH ONLY, never for merge: main's formula with a floor under the
+        // diffuse transmission, open = (d.a - t) / (1 - t) clamped to [0, 1] with t = 0.06. The floor stands in for a
+        // repaired transport that gives a closed room an openness of 0; it is not the repair and does not ship.
+        const float floorT = 0.06;
+        float open = clamp((d.a - floorT) / (1.0 - floorT), 0.0, 1.0);
+        diffuse = open * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    }
     else if (farDiffuseMode == 4)
         // Variant C (TERTIUS_FAR_DIFFUSE=C): inside the grids the map gives no diffuse light. Only the part of the pixel
         // that no grid gives (remaining) keeps the map's diffuse light, on every pixel, and the volume adds its own.
