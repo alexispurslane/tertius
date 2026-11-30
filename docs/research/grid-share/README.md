@@ -30,7 +30,7 @@ The project orchestrator chose e18: 16, 16 and 18 cells, the buffer of main (19,
 
 Columns, left to right: main 4ed3fea43 (`captures/issue73/main-4ed`), e18 1a576edbe (`stop75/e18`), s18 242e82bcb (`stop75/s18`) and e20 7aa51fac9 (`stop75/e20`). Rows: the corridor, the cockpit, the deck (`demo-exit`, tick 399) and the orbit hallway. Each tree is its own Release build, with the fixed shuttle (model sha256 `5fa69fb0be66`), frozen and settled (frame 59 of each still script in `tools/`). Each scene holds main's exposure, in stops: corridor 3.062, cockpit 2.954, deck -0.041 and hallway 4.292 (`tools/exposures.txt`). e18r's corridor and deck stills are byte-identical to e18's.
 
-Each tree against main, in levels of 255 (8-bit sRGB, the mean of the three channels): the signed mean of the frame, the mean of its absolute difference, and the region of a 3 × 3 grid with the largest absolute signed mean (`data/stilltable75.md`, by `tools/stilltable75.py`):
+Each tree against main, in levels of 255 of the Rec. 709 luminance of the 8-bit sRGB captures: the signed mean of the frame, the mean of its absolute difference, and the region of a 3 × 3 grid with the largest absolute signed mean (`data/stilltable75.md`, by `tools/stilltable75.py`):
 
 | Scene | h16 (first design) | e18 (built) | s18 | e20 |
 |---|---|---|---|---|
