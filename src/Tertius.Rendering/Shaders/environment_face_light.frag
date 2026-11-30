@@ -16,6 +16,13 @@
 // served maps are frame.shadowParams.w). A face keeps the mask of the draw that drew it. It masks the glow in every map
 // and in the specular chain alike: judge diffuse regions only.
 layout(constant_id = 15) const int farDiffuseMode = 0;
+// RESEARCH #74, never for merge: variant G (TERTIUS_FAR_DIFFUSE=G, farDiffuseMode 8) lights a face without the highlight
+// term of directLight: the diffuse part and the glow alone, the light that does not depend on the eye. It takes the
+// highlight out of the specular chain too: judge diffuse regions only.
+// TERTIUS_FACE_DEBUG (constant 21) writes one part or one field of the record instead of the light, without the haze:
+// 1 the diffuse part, 2 the highlight part, 3 the glow, 4 rgb the base color and a the roughness r0, 5 xyz the place from
+// the eye in m (world axes) and a the metallic share, 6 xyz the shading normal and a the reflectance.
+layout(constant_id = 21) const int faceDebug = 0;
 float researchOuterCellShare(vec3 position)
 {
     uint maps = uint(frame.shadowParams.w);
@@ -72,7 +79,25 @@ void main()
     vec3 V = normalizedOr(vec3(0.0) - s.position, -frame.cameraForward.xyz);
     if (farDiffuseMode == 7)
         glow *= 1.0 - researchOuterCellShare(s.position);
-    vec3 radiance = directRadiance(s, glow, V, ShadowMapsHolding, face.map);
+    if (faceDebug != 0)
+    {
+        DirectTerms parts = directLight(s, lobesOf(s, V), V, ShadowMapsHolding, face.map);
+        outInverseDistance = 1000.0 / max(length(s.position), NearPlane);
+        switch (faceDebug)
+        {
+        case 1: outColor = vec4(parts.diffuse, 0.0); return;
+        case 2: outColor = vec4(parts.specular, 0.0); return;
+        case 3: outColor = vec4(glow, 0.0); return;
+        case 4: outColor = vec4(s.baseColor, s.roughness); return;
+        case 5: outColor = vec4(s.position, s.metallic); return;
+        default: outColor = vec4(s.normal, s.reflectance); return;
+        }
+    }
+    vec3 radiance;
+    if (farDiffuseMode == 8)
+        radiance = min(directLight(s, lobesOf(s, V), V, ShadowMapsHolding, face.map).diffuse + glow, vec3(MaxRadiance));
+    else
+        radiance = directRadiance(s, glow, V, ShadowMapsHolding, face.map);
     // The face sees the surface through the same haze as the main view, from the same eye (https://github.com/alexispurslane/tertius/wiki/atmosphere,
     // "The haze"). Both parts are at most MaxRadiance, and so is their convex sum.
     outColor = vec4(throughAir(radiance, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);

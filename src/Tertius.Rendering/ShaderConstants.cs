@@ -53,7 +53,13 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     public const uint VolumeLevelOnlyId = 17,
         ReadStandOffId = 18,
         WallAcrossId = 19,
-        FarDiffuseFloorId = 20;
+        FarDiffuseFloorId = 20,
+        FaceDebugId = 21;
+
+    /// <summary>RESEARCH #74, never for merge: what an environment face's light pass writes instead of its light
+    /// (TERTIUS_FACE_DEBUG): 0 the light, 1 the diffuse part, 2 the highlight part, 3 the glow, 4 the base color and the
+    /// roughness, 5 the place from the eye and the metallic share, 6 the shading normal and the reflectance.</summary>
+    public int FaceDebug { get; init; }
 
     /// <summary>RESEARCH #74, never for merge: variant E's floor under d.a (TERTIUS_FAR_DIFFUSE_FLOOR, 0.06 by default).</summary>
     public float FarDiffuseFloor { get; init; } = 0.06f;
@@ -194,6 +200,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ReadStandOffId, BitConverter.SingleToUInt32Bits(values.ReadStandOff)),
             (WallAcrossId, BitConverter.SingleToUInt32Bits(values.WallAcross)),
             (FarDiffuseFloorId, BitConverter.SingleToUInt32Bits(values.FarDiffuseFloor)),
+            (FaceDebugId, (uint)values.FaceDebug),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -225,7 +232,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 20;
+    public const int Count = 21;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

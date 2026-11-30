@@ -2290,6 +2290,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 "D" => 5,
                 "E" => 6,
                 "F" => 7,
+                "G" => 8,
                 _ => 0,
             },
             GrayShare = float.TryParse(
@@ -2306,6 +2307,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ReadStandOff = ResearchFloat(name: "TERTIUS_READ_STANDOFF", fallback: 0.45f),
             WallAcross = ResearchFloat(name: "TERTIUS_WALL_ACROSS", fallback: 0.9f),
             FarDiffuseFloor = ResearchFloat(name: "TERTIUS_FAR_DIFFUSE_FLOOR", fallback: 0.06f),
+            FaceDebug = int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_FACE_DEBUG"), out int faceDebug) ? faceDebug : 0,
         };
 
     /// <summary>RESEARCH #74, never for merge: a float from the environment variable <paramref name="name"/>, or <paramref name="fallback"/>.</summary>
