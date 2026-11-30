@@ -282,9 +282,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             const uint places = HeaderBytes + SurfaceBytes;
             const uint faceLight = places + PlaceBytes;
-            const uint bounce = field + 16 * CellCount * Directions;
+            const uint transport = faceLight + 32 * CellCount * 6;
+            const uint bounce = transport + 16 * CellCount * Directions;
             const uint filtered = bounce + 16 * CellCount * 6;
-            return $"0 {HeaderBytes} {places} {faceLight} {field} {bounce} {filtered} {BufferBytes}";
+            return $"0 {HeaderBytes} {places} {faceLight} {transport} {bounce} {filtered} {BufferBytes}";
         }
     }
 
