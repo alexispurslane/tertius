@@ -69,8 +69,12 @@ namespace Tertius.Rendering;
 /// kind, the light pyramid's finest level and sums as sampled images, and the reflection share and the block guide as
 /// storage images (<see cref="ScreenTraceImages"/>). One per parity of the drawn frames, rewritten on resize.</description></item>
 /// <item><term>light</term><description>set 3 of <see cref="CompositeLayout"/>: the direct light's two images and the two
-/// indirect signals' slow histories, plus the existing specular sample for the opt-in reflection footprint, as storage images for the fragment stage (<see cref="CompositePass"/>). One,
-/// rewritten on resize.</description></item>
+/// indirect signals' slow histories, plus the existing specular sample for the opt-in reflection footprint, as storage images for the fragment stage (<see cref="CompositePass"/>),
+/// and the open share at binding 6 (<see cref="ContactOcclusionPass"/>). One, rewritten on resize.</description></item>
+/// <item><term>contact occlusion</term><description>set 3 of <see cref="ContactOcclusionLayout"/>: the depth pyramid's
+/// finest level as a sampled image, and the surface test image, the motion target, the last and this frame's open share
+/// histories and the composite's open share as storage images (<see cref="ContactOcclusionPass"/>). Two, one per parity of
+/// the drawn frames, rewritten on resize.</description></item>
 /// <item><term>face surface</term><description>set 3 of <see cref="FaceLightLayout"/>: the surface record of an
 /// environment face, one array image, as a sampled image for the fragment stage (<see cref="FaceSurface"/>). One, written
 /// once.</description></item>
@@ -89,6 +93,18 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The screen tracer sets: one per parity of the drawn frames (<see cref="ScreenTraceImages"/>).</summary>
     private const uint ScreenTraceSets = 2;
+
+    /// <summary>The contact occlusion sets: one per parity of the drawn frames (<see cref="ContactOcclusionPass"/>).</summary>
+    private const uint ContactOcclusionSets = 2;
+
+    /// <summary>
+    /// The storage images of a contact occlusion set: the surface test image, the motion target, the last and this frame's
+    /// histories and the composite's open share. Binding 0, the depth pyramid's finest level, is sampled.
+    /// </summary>
+    private const uint ContactOcclusionStorageImages = 5;
+
+    /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after the volume's buffer.</summary>
+    public const uint LightSetOpenShareBinding = LightSetImages + 1;
 
     /// <summary>The sampled images of a screen tracer set: the depth pyramid's finest level and its bounds.</summary>
     private const uint ScreenTraceSampledImages = 2;
@@ -302,6 +318,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
+        ContactOcclusionSet = CreateContactOcclusionSetLayout();
         (VolumeSet, VolumeDrawLayout, VolumeSweepLayout) = CreateVolumeLayouts(lightVolume);
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
@@ -326,6 +343,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         FsrInputLayout = ComputeLayout<Extent2D>(sets: [FrameSet, MeterSet], name: "FSR input layout");
 
         (SurfaceTestLayout, AccumulateLayout, ScreenTraceLayout) = CreateTemporalLayouts();
+        // The push constant is the draw's index since the last reset.
+        ContactOcclusionLayout = ComputeLayout<uint>(
+            sets: [FrameSet, TextureSet, GBufferSet, ContactOcclusionSet],
+            name: "contact occlusion layout"
+        );
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
     }
@@ -539,6 +561,16 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public PipelineLayout SurfaceTestLayout { get; }
 
     /// <summary>
+    /// Set 3 of <see cref="ContactOcclusionLayout"/>: the depth pyramid's finest level (binding 0, sampled), and as storage
+    /// images the surface test image (1), the motion target (2), the last frame's open share history (3), this frame's (4)
+    /// and the composite's open share (5) (Shaders/contact_occlusion.comp).
+    /// </summary>
+    public DescriptorSetLayout ContactOcclusionSet { get; }
+
+    /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/>, the contact occlusion set and the draw index as a push constant.</summary>
+    public PipelineLayout ContactOcclusionLayout { get; }
+
+    /// <summary>
     /// One part of a signal's images for its accumulation, all storage images for the compute stage: 0 the sample, 1 the
     /// slow history, 2 the last frame's fast history, 3 this frame's, 4 the scratch, 5 the surface test image and 6 the
     /// motion target (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "Images").
@@ -620,6 +652,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocateKeyFillTilesSet() => Allocate(pool, KeyFillTilesSet, null);
 
     public DescriptorSet AllocateSurfaceTestSet() => Allocate(pool, SurfaceTestSet, null);
+
+    public DescriptorSet AllocateContactOcclusionSet() => Allocate(pool, ContactOcclusionSet, null);
 
     public DescriptorSet AllocateSignalSet() => Allocate(pool, SignalSet, null);
 
@@ -1053,6 +1087,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 1
                     + 1
                     + 2 * SurfaceTestSets
+                    + ContactOcclusionSets
                     + SignalSetSampledImages * SignalSets
                     + (ScreenTraceSampledImages + ScreenTraceLightImages) * ScreenTraceSets
                     // RESEARCH (#74): the diffuse capture's prefilter set.
@@ -1071,8 +1106,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 3
                     + 1
                     + 4 * SurfaceTestSets
+                    + ContactOcclusionStorageImages * ContactOcclusionSets
                     + SignalSetImages * SignalSets
                     + LightSetImages
+                    + 1
                     + (
                         ScreenTraceStorageImages
                         + ScreenTraceAgeImages
@@ -1100,6 +1137,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 + PyramidLevelSets
                 + EnvironmentLevelsSets
                 + SurfaceTestSets
+                + ContactOcclusionSets
                 + SignalSets
                 + ScreenTraceSets,
             flags: 0,
@@ -1280,6 +1318,21 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         return CreateLayout(bindings: surface, name: "surface test set");
     }
 
+    /// <summary>The layout of the contact occlusion set (<see cref="ContactOcclusionSet"/>).</summary>
+    private DescriptorSetLayout CreateContactOcclusionSetLayout()
+    {
+        Span<DescriptorSetLayoutBinding> bindings =
+        [
+            Image(binding: 0, stages: ShaderStageFlags.ComputeBit),
+            StorageImage(binding: 1),
+            StorageImage(binding: 2),
+            StorageImage(binding: 3),
+            StorageImage(binding: 4),
+            StorageImage(binding: 5),
+        ];
+        return CreateLayout(bindings: bindings, name: "contact occlusion set");
+    }
+
     /// <summary>The layout of the screen tracer set (<see cref="ScreenTraceSet"/>).</summary>
     private DescriptorSetLayout CreateScreenTraceSetLayout()
     {
@@ -1335,9 +1388,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     ? Image(binding: binding, stages: ShaderStageFlags.ComputeBit)
                     : StorageImage(binding);
         Span<DescriptorSetLayoutBinding> light =
-            stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + (VolumeSet.Handle == 0 ? 0 : 1)];
+            stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 1 + (VolumeSet.Handle == 0 ? 0 : 1)];
         for (uint binding = 0; binding < LightSetImages; binding++)
             light[(int)binding] = StorageImage(binding: binding, stages: ShaderStageFlags.FragmentBit);
+        light[(int)LightSetImages] = StorageImage(
+            binding: LightSetOpenShareBinding,
+            stages: ShaderStageFlags.FragmentBit
+        );
         if (VolumeSet.Handle != 0)
             light[^1] = StorageBuffer(LightSetImages, ShaderStageFlags.FragmentBit);
         return (CreateLayout(bindings: signal, name: "signal set"), CreateLayout(bindings: light, name: "light set"));

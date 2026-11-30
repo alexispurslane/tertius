@@ -1,0 +1,196 @@
+#version 460
+// The open share of each pixel (issue #70, ARCHITECTURE.md, "Contact occlusion"): the share of the diffuse indirect light
+// that reaches the pixel's surface point after geometry within Radius blocks its part, each direction above the surface
+// weighted by its cosine to the surface's geometric normal. One invocation per pixel walks a few slices of the depth
+// pyramid's finest level, keeps the steepest horizon on each side of each slice from the slabs that the line from the
+// point passes through within Radius, and integrates the cosine over the arc between the horizons in closed form
+// (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"). It divides by the same
+// integral without any blocker, so a pixel with no blocker gets exactly 1. Then it blends the share into its history,
+// reprojected through the surface test's taps, and writes the result for the composite.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "frame.glsl"
+#include "gbuffer_inputs.glsl"
+#include "octahedral.glsl"
+#include "screen.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
+#include "blue_noise.glsl"
+
+layout(set = 3, binding = 0) uniform texture2D pyramidFinest;                  // RG32F: each pixel's slab, (front w, back w)
+layout(set = 3, binding = 1, r16ui) uniform readonly uimage2D surfaceTest;     // the pass bits (signals.glsl)
+layout(set = 3, binding = 2, rgba16f) uniform readonly image2D motionTarget;   // the G-buffer's motion target
+layout(set = 3, binding = 3, rg16f) uniform readonly image2D lastHistory;      // the last frame's: share, length
+layout(set = 3, binding = 4, rg16f) uniform writeonly image2D history;         // this frame's
+layout(set = 3, binding = 5, rg16f) uniform writeonly image2D openShare;       // the composite's: share, length
+
+#include "signals.glsl"
+
+// ContactOcclusionPushConstants.
+layout(push_constant, std430) uniform ContactOcclusionPush
+{
+    uint drawIndex;  // the draw's index since the last reset: the blue-noise frame of the slices and steps
+} pass;
+
+const float Pi = 3.14159265358979;
+const float HalfPi = 1.57079632679490;
+
+// The world distance around the surface point inside which geometry blocks light, in m: one finest cell of the light
+// volume, which already blocks the light at larger distances.
+const float Radius = 0.25;
+// The share of Radius over which a blocker's weight falls to 0 at its edge, so that a blocker that moves across the
+// edge fades instead of popping.
+const float FalloffShare = 0.2;
+// The slices of each pixel in each draw, spread evenly over half a turn from the blue noise's angle
+// (RendererOptions.ContactOcclusionSlices).
+layout(constant_id = 14) const int contactOcclusionSlices = 2;
+// The steps on each side of a slice, at the squares of evenly spaced fractions of the radius on the screen.
+const int Steps = 4;
+// The height above a point's tangent plane up to which a blocker counts as that plane, as a share of the point's view
+// depth. It is meant for the rounding of 16-bit normals, which can put a neighbor's cut a little above the plane, but no
+// test needs it yet: the tangent cut alone keeps the test floors open (issue #81).
+const float PlaneTolerance = 0.002;
+// The history's longest length, in draws.
+const float Cap = 8.0;
+
+// The share of the cosine-weighted directions of one slice between its horizons h0 and h1, in rad from the view
+// vector, for the slice's projected normal at the angle n with length `projectedLength` (the paper's equation 10, times the
+// projected normal's length).
+float sliceShare(float h0, float h1, float n, float projectedLength)
+{
+    float cosN = cos(n), sinN = sin(n);
+    return projectedLength * 0.25 * (2.0 * cosN + 2.0 * (h0 + h1) * sinN - cos(2.0 * h0 - n) - cos(2.0 * h1 - n));
+}
+
+// The cosine, to the view vector, of the steepest direction from the surface point to a slab that the slice's line
+// meets at `position` on the screen, in pixels, within Radius of the point, or `low` where it meets none. The slab is
+// that of the pixel under `position`: its surface's plane, through its center point along its geometric normal, cut by
+// the view ray through `position`, and the part of that ray behind it as deep as the pixel's own slab. So the slab lies
+// on the slice's plane, and a flat surface's slab lies on its own tangent. A line from the point passes through the slab
+// within Radius there. Of that part, the end near the eye is the steepest from the point, against the view vector.
+// `normal` is the point's geometric normal, and `tolerance` its plane's tolerance, in m.
+float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec3 toEye, float low)
+{
+    ivec2 texel = ivec2(floor(position));
+    if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(frame.viewport.xy))))
+        return low;
+    vec2 slab = texelFetch(pyramidFinest, texel, 0).rg;
+    if (slab.x <= 0.0)
+        return low;
+    float centerZ = 1.0 / slab.x;
+    vec3 surfaceNormal = octDecode(texelFetch(gbufferNormal, texel, 0).ba);
+    vec3 centerRay = viewRayThrough(vec2(texel) + 0.5);
+    vec3 ray = viewRayThrough(position);
+    // The plane's view depth on this ray. A depth on the ray off the plane would float above or sink below the surface,
+    // so where the plane lies nearly along the ray, or behind the eye, the slab keeps the pixel's center ray and depth:
+    // on the surface, a little off the slice's plane.
+    float along = dot(surfaceNormal, ray);
+    float frontZ = dot(surfaceNormal, centerRay) * centerZ / along;
+    if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))
+    {
+        ray = centerRay;
+        frontZ = centerZ;
+    }
+    float backZ = slab.y > 0.0 ? frontZ + (1.0 / slab.y - centerZ) : 1e30;
+    // The view depths z along the ray, whose forward part is 1, where the ray lies within Radius of the point:
+    // a z² − 2 b z + c ≤ 0.
+    float a = dot(ray, ray), b = dot(ray, point), c = dot(point, point) - Radius * Radius;
+    float disc = b * b - a * c;
+    if (disc <= 0.0)
+        return low;
+    float root = sqrt(disc);
+    float nearZ = max(frontZ, (b - root) / a);
+    float farZ = min(backZ, (b + root) / a);
+    if (nearZ > farZ)
+        return low;
+    // A blocker within `tolerance` of the point's tangent plane is that plane, seen through the depths' rounding. The rest
+    // sink by the tolerance, so that a blocker's weight grows from 0 as it rises.
+    vec3 toBlocker = ray * nearZ - point;
+    float height = dot(toBlocker, normal);
+    if (height <= tolerance)
+        return low;
+    toBlocker -= tolerance * normal;
+    float blockerDistance = length(toBlocker);
+    if (blockerDistance <= 1e-6)
+        return low;
+    float weight = clamp((Radius - blockerDistance) / (FalloffShare * Radius), 0.0, 1.0);
+    return mix(low, dot(toBlocker, toEye) / blockerDistance, weight);
+}
+
+// The open share of a pixel that shows a surface at `point`, camera-relative in world axes, with the geometric normal
+// `normal`, from contactOcclusionSlices slices that start at the blue noise's angle `turn` and steps that start at `offset`, both from
+// 0 to 1.
+float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset)
+{
+    vec3 toEye = normalize(-point);
+    vec3 right = normalize(frame.cameraRight.xyz), up = normalize(frame.cameraUp.xyz);
+    float viewDepth = dot(point, frame.cameraForward.xyz);
+    // The radius on the screen, in render pixels: the pixels per unit of tangent are half the height over tan(half fov).
+    float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);
+    float tolerance = PlaneTolerance * viewDepth;
+    float open = 0.0, unblocked = 0.0;
+    for (int slice = 0; slice < contactOcclusionSlices; slice++)
+    {
+        float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;
+        // The slice's direction on the screen, in pixels with y down, and in the world.
+        vec2 screenStep = vec2(cos(phi), sin(phi));
+        vec3 direction = screenStep.x * right - screenStep.y * up;
+        vec3 ortho = normalize(direction - dot(direction, toEye) * toEye);
+        vec3 axis = cross(ortho, toEye);
+        vec3 projected = normal - axis * dot(normal, axis);
+        float projectedLength = length(projected);
+        if (projectedLength <= 1e-4)
+            continue;
+        float cosN = clamp(dot(projected, toEye) / projectedLength, -1.0, 1.0);
+        float n = (dot(ortho, projected) < 0.0 ? -1.0 : 1.0) * acos(cosN);
+        // The horizons start at the surface's tangent: side 1 along +screenStep, side 0 along −screenStep.
+        float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);
+        float cos1 = low1, cos0 = low0;
+        for (int i = 0; i < Steps; i++)
+        {
+            float t = (float(i) + offset) / float(Steps);
+            vec2 along = screenStep * max(1.0, t * t * radiusPixels);
+            cos1 = max(cos1, horizonCosine(center + along, point, normal, tolerance, toEye, low1));
+            cos0 = max(cos0, horizonCosine(center - along, point, normal, tolerance, toEye, low0));
+        }
+        float h0 = -acos(clamp(cos0, -1.0, 1.0)), h1 = acos(clamp(cos1, -1.0, 1.0));
+        h0 = n + clamp(h0 - n, -HalfPi, HalfPi);
+        h1 = n + clamp(h1 - n, -HalfPi, HalfPi);
+        open += sliceShare(h0, h1, n, projectedLength);
+        unblocked += sliceShare(n - HalfPi, n + HalfPi, n, projectedLength);
+    }
+    return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
+}
+
+// The last frame's share and length at a reprojection, or 0 and 0 without history.
+HISTORY_READER(lastShareAt, lastHistory)
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy))))
+        return;
+    vec2 center = vec2(pixel) + 0.5;
+    float eyeDistance = texelFetch(gbufferDistance, pixel, 0).r;
+    if (eyeDistance <= 0.0)
+    {
+        imageStore(history, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        imageStore(openShare, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    vec3 ray = viewRayThrough(center);
+    vec3 point = ray * (eyeDistance / length(ray));
+    vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+    vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
+    float fresh = openShareAt(center, point, normal, noise.y, noise.x);
+
+    vec4 motion = imageLoad(motionTarget, pixel);
+    Reprojection r = reprojectionOf(readPlace(center, motion), surfacePassBits(imageLoad(surfaceTest, pixel).r));
+    vec2 last = lastShareAt(r).rg;
+    float frames = min(last.y + 1.0, Cap);
+    float share = mix(last.x, fresh, 1.0 / frames);
+    imageStore(history, pixel, vec4(share, frames, 0.0, 0.0));
+    imageStore(openShare, pixel, vec4(share, frames, 0.0, 0.0));
+}

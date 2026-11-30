@@ -9,6 +9,10 @@ namespace Tertius.Rendering;
 /// The indirect estimates come from the environment's closed forms and the tracer's specular history. Sky and impostor
 /// pixels retain their scene radiance. Under skin scatter it also writes the skin's scene diffuse radiance and mask.
 /// </summary>
+/// <remarks>
+/// Invariant, checked by <see cref="AssertInvariants"/>: the light set binds the contact occlusion pass's current open
+/// share, or the empty share without that pass.
+/// </remarks>
 internal sealed unsafe class CompositePass : RenderPass
 {
     private readonly VulkanDevice device;
@@ -20,9 +24,15 @@ internal sealed unsafe class CompositePass : RenderPass
     private readonly Pipeline pipeline;
     private readonly GpuImage emptyHistory;
     private readonly GpuImage emptyGuide;
+    private readonly ContactOcclusionPass? contact;
+    private readonly GpuImage emptyShare;
+
+    /// <summary>The open share that the light set binds, as <see cref="Resize"/> wrote it.</summary>
+    private GpuImage? boundShare;
 
     /// <param name="scatter">True under <see cref="SeparableSubsurface"/>, whose targets hold the diffuse image.</param>
     /// <param name="tracer">The screen tracer, whose signals' slow histories the composite reads, or null under <see cref="NoScreenTrace"/>.</param>
+    /// <param name="contact">The contact occlusion pass, whose open share the composite reads, or null without it.</param>
     public CompositePass(
         VulkanDevice device,
         DeviceAllocator allocator,
@@ -32,7 +42,8 @@ internal sealed unsafe class CompositePass : RenderPass
         bool scatter,
         ScreenTraceImages? tracer,
         RenderTargets targets,
-        LightVolumePass? volume = null
+        LightVolumePass? volume = null,
+        ContactOcclusionPass? contact = null
     )
     {
         this.device = device;
@@ -40,6 +51,7 @@ internal sealed unsafe class CompositePass : RenderPass
         this.scatter = scatter;
         sharing = constants.ReflectionSharingPrototype;
         this.tracer = tracer;
+        this.contact = contact;
         LightSet = layouts.AllocateLightSet();
         emptyHistory = GpuImage.Create(
             device: device,
@@ -60,6 +72,15 @@ internal sealed unsafe class CompositePass : RenderPass
                 usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
                 mipLevels: 1,
                 name: "unused reflection distance guide"
+            );
+            emptyShare = GpuImage.Create(
+                device: device,
+                allocator: allocator,
+                format: ContactOcclusionPass.ShareFormat,
+                extent: new(1, 1),
+                usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
+                mipLevels: 1,
+                name: "unused open share"
             );
             Resize(targets);
             string fragmentShader = scatter ? "composite_scatter.frag" : "composite.frag";
@@ -89,6 +110,7 @@ internal sealed unsafe class CompositePass : RenderPass
         }
         catch
         {
+            emptyShare?.Dispose();
             emptyGuide?.Dispose();
             emptyHistory.Dispose();
             throw;
@@ -112,13 +134,26 @@ internal sealed unsafe class CompositePass : RenderPass
         ];
         for (int binding = 0; binding < light.Length; binding++)
             layouts.WriteStorageImage(set: LightSet, binding: (uint)binding, image: light[binding]);
+        boundShare = contact?.OpenShare ?? emptyShare;
+        layouts.WriteStorageImage(
+            set: LightSet,
+            binding: DescriptorLayouts.LightSetOpenShareBinding,
+            image: boundShare
+        );
+        Contract.Ensures(BindsOpenShare());
     }
+
+    /// <summary>Checks the invariant in the class remarks.</summary>
+    internal void AssertInvariants() => Contract.Invariant(BindsOpenShare());
+
+    private bool BindsOpenShare() => boundShare == (contact?.OpenShare ?? emptyShare);
 
     /// <summary>Defines the zero history bound by disabled indirect paths, independently of mutable scene targets.</summary>
     public override void Prepare(FrameContext context)
     {
         PrepareEmpty(context, emptyHistory);
         PrepareEmpty(context, emptyGuide);
+        PrepareEmpty(context, emptyShare);
     }
 
     private static void PrepareEmpty(FrameContext context, GpuImage image)
@@ -149,6 +184,7 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Record(FrameContext context)
     {
+        Contract.Requires(BindsOpenShare());
         Prepare(context);
         RenderTargets targets = context.Targets;
         BarrierBatch barriers = context.Barriers;
@@ -166,6 +202,10 @@ internal sealed unsafe class CompositePass : RenderPass
                 barriers.Image(tracer.Specular.ReflectionGuide(0), ImageUse.StorageFragment);
             }
         }
+
+        // After the contact occlusion pass's write.
+        if (contact is not null)
+            barriers.Image(contact.OpenShare, ImageUse.StorageFragment);
 
         barriers.Image(targets.Hdr, ImageUse.ColorAttachment, discard: true);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
@@ -199,6 +239,7 @@ internal sealed unsafe class CompositePass : RenderPass
     public override void Dispose()
     {
         device.Vk.DestroyPipeline(device.Device, pipeline, null);
+        emptyShare.Dispose();
         emptyGuide.Dispose();
         emptyHistory.Dispose();
     }
