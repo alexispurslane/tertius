@@ -38,11 +38,7 @@ public sealed class EnvironmentWalkTests
     /// <summary>The radiance of the corridor's open end, which is the only source of light in the scene.</summary>
     private const float OpeningRadiance = 40f;
 
-    [Fact(
-        Skip = "#74: the near map's diffuse light trails the walking eye by about one turn of the faces. On main c0b1d63bf "
-            + "the walking frame shows 56.43 levels on the left wall against 73.71 for a still at the same place, the "
-            + "settled light of draw 50.3 of 72."
-    )]
+    [Fact]
     public void AWalkingFrameShowsTheWallLightOfAStillAtTheSamePlace()
     {
         VulkanRenderer renderer = Gpu.Headless(
