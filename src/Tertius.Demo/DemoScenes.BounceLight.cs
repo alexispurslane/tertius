@@ -17,6 +17,8 @@ public static partial class DemoScenes
             new("bounce-raised-box", BounceRaisedBox),
             new("bounce-moving-reflector", (world, resources) => MovingPanels(world, resources, emissive: false)),
             new("bounce-moving-emission", (world, resources) => MovingPanels(world, resources, emissive: true)),
+            // RESEARCH of #93, never for merge: take 1 of the stop of Q, a lit class change.
+            new("bounce-lit-mover", BounceLitMover),
         ];
 
     /// <summary>
@@ -102,6 +104,84 @@ public static partial class DemoScenes
         Star(world: world, scene: scene, frame: room, center: Double3.Zero, direction: new(0.85, 0.5, 0.15));
         world.Ambient = new() { Intensity = 0 };
         AddCamera(world: world, scene: scene, frame: room, pose: new(Double3.Zero, DQuaternion.Identity));
+        return scene;
+    }
+
+    /// <summary>
+    /// RESEARCH of #93, never for merge: a lit class change. The red wall's room with its floor's top at 1.48 m below the
+    /// eye (off the lattice planes), a white beam 2 m above the floor that shades a band across it, and a yellow
+    /// kinematic <c>box</c> 0.6 by 0.2 by 0.6 m on the floor, 3.2 m ahead, which a script slides 3 m to the right with
+    /// <see cref="OpenDoor"/> and back with <see cref="CloseDoor"/>, 1.5 s each way, through the beam's shadow. The box's
+    /// top lies in the same finest cells as the floor's top, so their faces hold paint of both groups while it moves.
+    /// </summary>
+    private static SceneInstance BounceLitMover(World world, IRenderResources resources)
+    {
+        var scene = new SceneInstance();
+        FrameHandle room = world.CreateRootFrame(new(FrameBounds.Sphere(1e4f)));
+        scene.Add("room", room.Entity);
+        BounceSlab(
+            world: world,
+            resources: resources,
+            scene: scene,
+            frame: room,
+            name: "floor",
+            center: new(0, -1.98, 0),
+            size: new(20, 1, 20),
+            color: new(x: 1, y: 1, z: 1, w: 1)
+        );
+        BounceSlab(
+            world: world,
+            resources: resources,
+            scene: scene,
+            frame: room,
+            name: "back-wall",
+            center: new(0, 3.5, -5.5),
+            size: new(20, 20, 1),
+            color: new(x: 0.9f, y: 0.05f, z: 0.05f, w: 1)
+        );
+        BounceSlab(
+            world: world,
+            resources: resources,
+            scene: scene,
+            frame: room,
+            name: "beam",
+            center: new(0, 0.52, -3),
+            size: new(0.3f, 0.1f, 6),
+            color: new(x: 1, y: 1, z: 1, w: 1)
+        );
+        var half = new Vector3(0.3f, 0.1f, 0.3f);
+        scene.Add(
+            "box",
+            world.Spawn(
+                new()
+                {
+                    Frame = room,
+                    Pose = new(new(-1.8, -1.38, -3.2), DQuaternion.Identity),
+                    Body = new(Shape: new BoxShapeDesc(half), Motion: BodyMotion.Kinematic),
+                    Render = new RenderData
+                    {
+                        Mesh = resources.CreateMesh(Primitives.Box(half)),
+                        Material = resources.CreateMaterial(MaterialDesc.Color(new(x: 0.95f, y: 0.75f, z: 0.05f, w: 1), BounceSlabRoughness)),
+                        BoundingRadius = half.Length(),
+                        Flags = RenderFlags.Visible | RenderFlags.CastsShadow,
+                    },
+                    Components = [new Door(new(3, 0, 0), openSeconds: 1.5f)],
+                }
+            )
+        );
+        Star(world: world, scene: scene, frame: room, center: Double3.Zero, direction: new(0.4, 0.8, 0.45));
+        world.Ambient = new()
+        {
+            SkyColor = new(136.1f),
+            GroundColor = new(136.1f),
+            Intensity = 1,
+        };
+        AddCamera(
+            world: world,
+            scene: scene,
+            frame: room,
+            pose: new(Double3.Zero, DQuaternion.FromAxisAngle(Double3.UnitX, -Math.PI / 6))
+        );
         return scene;
     }
 
