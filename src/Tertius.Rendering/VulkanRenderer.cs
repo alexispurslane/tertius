@@ -627,10 +627,39 @@ public sealed unsafe class VulkanRenderer : IRenderer
         // A draw that continues the last frame is 1 draw, and a headless still adds its warm-up draws before the shown draw
         // (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The still rule"). Only the shown draw takes the capture.
         int draws = history.DrawsOf(step);
+        bool dumps = pendingCapture != null && NearCaptureResearch.DumpMap >= 0;
         for (int draw = 0; draw < draws; draw++)
             if (!DrawFrame(snapshot: snapshot, alpha: alpha, step: step, draw: draw, takeCapture: draw == draws - 1))
                 return;
         clock = next;
+        if (dumps)
+            DumpMap(NearCaptureResearch.DumpMap);
+    }
+
+    // RESEARCH #74: the count of captures whose map this renderer saved.
+    private int dumpedCaptures;
+
+    /// <summary>
+    /// RESEARCH #74: saves level 0 of map <paramref name="map"/>'s irradiance cube (6 faces of 16 x 16 RGBA halves) and
+    /// level 2 of its radiance map (6 faces of 32 x 32 RGBA halves, at W = 128) into TERTIUS_DUMP_DIR/map-NNNN.bin.
+    /// </summary>
+    private void DumpMap(int map)
+    {
+        var halves = new List<Half>();
+        foreach (EnvironmentImage image in new[] { EnvironmentImage.Irradiance, EnvironmentImage.Radiance })
+            for (int face = 0; face < CubeFaces.Count; face++)
+                halves.AddRange(
+                    ReadEnvironmentFace(
+                        map: map,
+                        face: (CubeFace)face,
+                        level: image == EnvironmentImage.Irradiance ? 0 : 2,
+                        image: image
+                    )
+                );
+        byte[] bytes = new byte[halves.Count * 2];
+        for (int i = 0; i < halves.Count; i++)
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 2), halves[i]);
+        File.WriteAllBytes(Path.Combine(NearCaptureResearch.DumpDir, $"map-{dumpedCaptures++:D4}.bin"), bytes);
     }
 
     /// <summary>

@@ -36,6 +36,12 @@ internal static class NearCaptureResearch
     /// <summary>TERTIUS_REFRESH_MAP = i: map i alone refreshes every face on every draw (a diagnostic of which map lags).</summary>
     public static readonly int RefreshMap = Read("TERTIUS_REFRESH_MAP", -1);
 
+    /// <summary>TERTIUS_DUMP_MAP = i: each capture saves map i's irradiance and radiance into TERTIUS_DUMP_DIR.</summary>
+    public static readonly int DumpMap = Read("TERTIUS_DUMP_MAP", -1);
+
+    /// <summary>TERTIUS_DUMP_DIR: the folder of the saved maps.</summary>
+    public static readonly string DumpDir = Environment.GetEnvironmentVariable("TERTIUS_DUMP_DIR") ?? ".";
+
     private static readonly List<double> batchMilliseconds = [];
 
     static NearCaptureResearch() =>
