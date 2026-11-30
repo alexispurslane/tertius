@@ -9,6 +9,9 @@
 #            walk, so the HDR difference at fixed wall points holds only the environment map's terms and the volume's.
 #   snap2    the base walk with the 1 m grid's snap moved by 0.2 of a cell (TERTIUS_DEBUG_VOLUME_SNAP "0;0;0.2"):
 #            the grid snaps along z 0.2 m (4 frames) later, so a step of its snap moves with it.
+#   lagdump, lagoffdump  the walk with the environment map's usual lag (TERTIUS_DEBUG_EVERY_FACE=0), volume on and
+#            off, with the targets dumped at shown frames 130 to 140 (picture frames 129 to 139) into <out>/dumps-lag
+#            and <out>/dumps-lagoff. Against the settled dumps (every face redrawn), only the map's terms differ.
 #   nobloom  the base walk with the bloom off (--bloom off): against `base`, it shows whether the canopy's change at
 #            frame 101 is the glare of the lamp that leaves the view.
 # EXPOSURE (stops) replaces the held exposure, and the walk's folder then ends in -<EXPOSURE>: without the map the
@@ -47,6 +50,14 @@ for w in "${walks[@]}"; do
             walk offdump "" TERTIUS_LIGHT_VOLUME=0 TERTIUS_DEBUG_VOLUME_FRAMES=85-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-off/volume"
             ;;
         snap2) walk snap2 "" TERTIUS_DEBUG_VOLUME_SNAP="0;0;0.2" ;;
+        lagdump)
+            mkdir -p "$out/dumps-lag"
+            walk lagdump "" TERTIUS_DEBUG_EVERY_FACE=0 TERTIUS_DEBUG_VOLUME_FRAMES=130-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-lag/volume"
+            ;;
+        lagoffdump)
+            mkdir -p "$out/dumps-lagoff"
+            walk lagoffdump "" TERTIUS_LIGHT_VOLUME=0 TERTIUS_DEBUG_EVERY_FACE=0 TERTIUS_DEBUG_VOLUME_FRAMES=130-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-lagoff/volume"
+            ;;
         nobloom) walk nobloom "--bloom off" TERTIUS_DEBUG_NONE=0 ;;
         *) echo "unknown walk $w" >&2; exit 2 ;;
     esac
