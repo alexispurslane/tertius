@@ -94,6 +94,12 @@ void applyLightVolume(
         // The trial's readout (TERTIUS_FAR_DIFFUSE=T): the volume's diffuse environment transmission d.a as gray, one
         // scene unit at d.a = 1. composite_pass.glsl shows it alone.
         diffuse = vec3(clamp(d.a, 0.0, 1.0));
+    else if (farDiffuseMode == 5)
+        // Variant D (TERTIUS_FAR_DIFFUSE=D): the maps' irradiance counts only the texels beyond the volume's reach
+        // (environment_irradiance.comp). The part of the pixel that a grid gives takes d.a times that light; the part that
+        // no grid gives (remaining) has no volume light, so it keeps the irradiance of every texel, here the masked one,
+        // the only one that the maps hold under D.
+        diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     else if (farDiffuseMode == 4)
         // Variant C (TERTIUS_FAR_DIFFUSE=C): inside the grids the map gives no diffuse light. Only the part of the pixel
         // that no grid gives (remaining) keeps the map's diffuse light, on every pixel, and the volume adds its own.

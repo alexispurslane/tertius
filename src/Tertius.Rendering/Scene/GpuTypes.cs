@@ -1032,6 +1032,9 @@ internal struct EnvironmentIrradiancePushConstants
 
     /// <summary>Draws from capture to the last draw of the blend, inclusive.</summary>
     public uint BlendFrames;
+
+    // RESEARCH #74, variant D: 1 when the irradiance counts only the texels beyond the light volume's reach.
+    public uint ReachMask;
 }
 
 /// <summary>

@@ -311,6 +311,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
             Faces = (uint)faces,
             Draw = unchecked((uint)context.Number),
             BlendFrames = map.IrradianceBlendFrames(index),
+            ReachMask = Environment.GetEnvironmentVariable("TERTIUS_FAR_DIFFUSE") == "D" ? 1u : 0u,
         };
         Push(
             vk: vk,

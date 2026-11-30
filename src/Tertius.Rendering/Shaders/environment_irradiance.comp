@@ -11,6 +11,13 @@ const uint SourceFaceSize = 32u;    // IrradianceCube.SourceFaceSize
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0) uniform textureCubeArray radianceMap;
 layout(set = 0, binding = 1) uniform sampler environmentSampler;
+// RESEARCH #74, variant D: the maps' distance cubes, one channel of inverse distance in m^-1.
+layout(set = 0, binding = 3) uniform textureCubeArray distanceMap;
+// RESEARCH #74, variant D: the light volume's reach, in m along the largest axis of a direction (the Chebyshev distance
+// from the eye, which sits at the grids' middle). The outer grid has OuterSide = 18 cells of OuterWidth = 1 m, and its
+// read share (readShare in volume.glsl) is 1 up to 18 / 2 - 2.5 = 6.5 cells from the middle and 0 from 7.5. So a texel
+// counts by 1 - that share: 0 within 6.5 m, 1 beyond 7.5 m.
+const float ReachFullShare = 6.5;
 
 // EnvironmentIrradiancePushConstants in GpuTypes.cs.
 layout(push_constant, std430) uniform IrradiancePush
@@ -19,6 +26,7 @@ layout(push_constant, std430) uniform IrradiancePush
     uint faces;
     uint draw;
     uint blendFrames;
+    uint reachMask;
 } prefilter;
 
 // One round of the source: xyz the unit direction ω of a texel's center, w its solid angle, and its light.
@@ -63,6 +71,16 @@ void main()
         // is an integer, which Vulkan rounds to itself.
         sourceLight[index] = textureLod(
             samplerCubeArray(radianceMap, environmentSampler), vec4(ray, float(prefilter.map)), sourceLevel);
+        if (prefilter.reachMask != 0u)
+        {
+            // The texel's surface lies at distance d along the unit ray; its Chebyshev distance is d times the ray's
+            // largest component. A texel with no surface (sky) has an inverse distance of 0 and counts in full.
+            vec3 unit = normalize(ray);
+            float inverse = textureLod(
+                samplerCubeArray(distanceMap, environmentSampler), vec4(ray, float(prefilter.map)), sourceLevel).r;
+            float chebyshev = max(abs(unit.x), max(abs(unit.y), abs(unit.z))) / max(inverse, 1e-6);
+            sourceLight[index] *= clamp(chebyshev - ReachFullShare, 0.0, 1.0);
+        }
         memoryBarrierShared();
         barrier();
         for (uint i = lane; i < Invocations; i += Lanes)

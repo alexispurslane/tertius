@@ -481,6 +481,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private void WriteImageSets()
     {
         layouts.WriteImage(set: PrefilterSet, binding: 0, arrayElement: 0, image: Radiance);
+        layouts.WriteImage(set: PrefilterSet, binding: 3, arrayElement: 0, image: Distance);
         layouts.WriteBuffer(
             set: PrefilterSet,
             binding: 2,

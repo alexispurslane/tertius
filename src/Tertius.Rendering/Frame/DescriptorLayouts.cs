@@ -1072,7 +1072,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // face surface set and four for the key fill tiles set.
             new(
                 DescriptorType.SampledImage,
-                21
+                22
                     + 1
                     + 4
                     + 7 * frames
@@ -1190,6 +1190,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: 0, stages: ShaderStageFlags.ComputeBit),
             ImmutableSampler(binding: 1, stages: ShaderStageFlags.ComputeBit, sampler: &environmentSampler),
             StorageBuffer(binding: 2, stages: ShaderStageFlags.ComputeBit),
+            // RESEARCH #74, variant D: the distance cubes, which the irradiance's mask reads.
+            Image(binding: 3, stages: ShaderStageFlags.ComputeBit),
         ];
         Span<DescriptorSetLayoutBinding> levels =
         [
