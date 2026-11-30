@@ -186,10 +186,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             Batcher = CreateBatcher(options);
             frames = CreateFrames(options.FramesInFlight);
 
-            (impostorAtlas, Impostors, localShadows, screenTrace, contactOcclusion, upscalePass, compositePass) = RegisterPasses(
-                shaders,
-                options
-            );
+            (impostorAtlas, Impostors, localShadows, screenTrace, contactOcclusion, upscalePass, compositePass) =
+                RegisterPasses(shaders, options);
             timer = Own(
                 new GpuTimer(
                     device: device,
