@@ -155,23 +155,46 @@ void researchFaces(int level, int side, ivec3 origin, GroupLight group)
         // One call of the light loop for every place, so that the compiler inlines it once. Variants 1 to 4: the cell's
         // center with the surface's place along the face's axis only (one word), at stand-offs of 0, 0.05, 0.1 and 0.2
         // cell. Variants 5, 6, 7 and 9: the surface's full place (three words) at the same stand-offs. Then the fragment
-        // samples, whose area-weighted mean is variant 8 (the yardstick). Variants 10 and 11 are unused.
-        vec4 total = vec4(0), gray = vec4(0);
-        float weight = 0;
+        // samples, whose area-weighted mean is variant 8 (the yardstick). Then (#78) the four quadrants of the face, each
+        // at the area-weighted place of its own samples 5 cm off the surface, whose area-weighted mean is variant 10 (2 x 2
+        // estimates per face), and variant 11, the place that ships: the surface's full place 5 cm off it.
+        vec4 total = vec4(0), gray = vec4(0), quadTotal = vec4(0), quadGray = vec4(0);
+        float weight = 0, quadWeight = 0;
         int samples = min(place.w, ResearchSamples);
         vec3 axisPlace = center;
         axisPlace[side / 2] = surface[side / 2];
         const float standOff[4] = float[4](0.0, 0.05, 0.1, 0.2);
-        for (int i = 1; i < 9 + samples; ++i)
+        int u = (side / 2 + 1) % 3, w2 = (side / 2 + 2) % 3;
+        vec3 quadPlace[4] = vec3[4](vec3(0), vec3(0), vec3(0), vec3(0));
+        float quadArea[4] = float[4](0.0, 0.0, 0.0, 0.0);
+        for (int j = 0; j < samples; ++j)
         {
-            // The variant that this place fills, or -1 for a fragment sample.
-            int v = i < 8 ? i : i == 8 ? 9 : -1;
+            vec4 fragmentSample = volume.researchSamples[k * ResearchSamples + j];
+            vec3 l = (fragmentSample.xyz - g.xyz) / g.w - vec3(c);
+            int q = int(l[u] >= 0.5) + 2 * int(l[w2] >= 0.5);
+            quadPlace[q] += fragmentSample.w * fragmentSample.xyz;
+            quadArea[q] += fragmentSample.w;
+        }
+        for (int i = 1; i < 9 + samples + 5; ++i)
+        {
+            // The variant that this place fills, -1 for a fragment sample, -2 for a quadrant.
+            int quad = i - 9 - samples;
+            int v = i < 8 ? i : i == 8 ? 9 : quad < 0 ? -1 : quad < 4 ? -2 : 11;
+            if (v == -2 && quadArea[quad] <= 0.0)
+                continue;
             vec3 at = surface, normal = n;
             float w = 0;
             if (v >= 1 && v <= 4)
                 at = axisPlace + standOff[v - 1] * g.w * n;
-            else if (v >= 5)
+            else if (v >= 5 && v <= 9)
                 at = surface + standOff[v == 9 ? 3 : v - 5] * g.w * n;
+            else if (v == 11)
+                at = surface + 0.05 * n;
+            else if (v == -2)
+            {
+                at = quadPlace[quad] / quadArea[quad] + 0.05 * n;
+                w = quadArea[quad];
+            }
             else
             {
                 vec4 fragmentSample = volume.researchSamples[k * ResearchSamples + i - 9];
@@ -181,16 +204,21 @@ void researchFaces(int level, int side, ivec3 origin, GroupLight group)
             GroupLight light = researchLightAt(at, normal);
             if (v >= 0)
                 volume.researchLight[base + v] = light;
-            else
+            else if (v == -1)
             {
                 total += w * light.total;
                 gray += w * light.grayKept;
                 weight += w;
             }
+            else
+            {
+                quadTotal += w * light.total;
+                quadGray += w * light.grayKept;
+                quadWeight += w;
+            }
         }
         volume.researchLight[base + 8] = weight > 0.0 ? GroupLight(total / weight, gray / weight) : none;
-        volume.researchLight[base + 10] = none;
-        volume.researchLight[base + 11] = none;
+        volume.researchLight[base + 10] = quadWeight > 0.0 ? GroupLight(quadTotal / quadWeight, quadGray / quadWeight) : none;
     }
 }
 

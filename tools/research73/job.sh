@@ -17,11 +17,12 @@ mkdir -p "$out"
 stamp() { echo "STAMP $1 $(date +%s)" | tee -a "$out/stamps.txt"; }
 stamp start
 nvidia-smi --query-gpu=name,driver_version --format=csv > "$out/hardware.txt" 2>&1 || true
-runpodctl="$(nix build --no-link --print-out-paths \
+# DUMP73_RECEIVED=1 (the Mac check only): the archive already lies in x/, so nothing is received.
+[ -n "${DUMP73_RECEIVED:-}" ] || runpodctl="$(nix build --no-link --print-out-paths \
     'github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9#runpodctl' 2> "$out/runpodctl.log")/bin/runpodctl"
 stamp runpodctl
 mkdir -p "$work/x"
-(cd "$work/x" && timeout 300 "$runpodctl" receive "$1") > "$out/receive.log" 2>&1 || {
+[ -n "${DUMP73_RECEIVED:-}" ] || (cd "$work/x" && timeout 300 "$runpodctl" receive "$1") > "$out/receive.log" 2>&1 || {
     tail -20 "$out/receive.log" >&2
     exit 3
 }
