@@ -176,19 +176,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     public override void Record(FrameContext context)
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
-        Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
-        for (int level = 0; level < Levels; level++)
-        {
-            float width = 0.25f * (1 << level);
-            int side = SideOf(level);
-            float move = snapMoves[level];
-            grids[level] = new(
-                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move),
-                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move),
-                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move),
-                w: width
-            );
-        }
+        PlaceGrids(context, grids);
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
@@ -241,6 +229,24 @@ internal sealed unsafe class LightVolumePass : RenderPass
             }
             Dispatch(context: context, pipeline: filter, index: bounce, x: WorkGroups(CellCount), y: 6);
             context.TimeStep(steps[^1]);
+        }
+    }
+
+    // The grids of this frame, finest first: each one's low corner in camera-relative meters and its cell width in w.
+    private void PlaceGrids(FrameContext context, Span<Vector4> grids)
+    {
+        Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
+        for (int level = 0; level < Levels; level++)
+        {
+            float width = 0.25f * (1 << level);
+            int side = SideOf(level);
+            float move = snapMoves[level];
+            grids[level] = new(
+                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move),
+                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move),
+                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move),
+                w: width
+            );
         }
     }
 
