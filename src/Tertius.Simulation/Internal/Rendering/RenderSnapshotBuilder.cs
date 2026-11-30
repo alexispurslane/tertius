@@ -562,7 +562,7 @@ internal sealed partial class RenderSnapshotBuilder
                     scale: render.Scale,
                     boundingRadius: render.BoundingRadius,
                     hemisphere: HemisphereOf(dense, place, current.Position),
-                    chainDepth: (ushort)chainDepth[dense],
+                    chainDepth: DepthOf(entity, dense),
                     flags: render.Flags,
                     entityIndex: entity.Index,
                     part: 0,
@@ -583,7 +583,7 @@ internal sealed partial class RenderSnapshotBuilder
                 current: current,
                 previous: previous,
                 origin: origin,
-                chainDepth: (ushort)chainDepth[dense]
+                chainDepth: DepthOf(entity, dense)
             );
         }
     }
@@ -751,6 +751,31 @@ internal sealed partial class RenderSnapshotBuilder
         // The rotation of the carrier is unit length, because TryGetRenderPoses gives the pose of a frame or the result of
         // ComposeUnitParent.
         DPose.ComposeUnitParent(carrier, Poses.Safe(offset).ToDPose());
+
+    /// <summary>RESEARCH #74: the attachment chains, which <see cref="DepthOf"/> reads under <see cref="OwnerDepthResearch.On"/>.</summary>
+    internal Attachments? ResearchAttachments;
+
+    /// <summary>
+    /// The chain depth of <paramref name="entity"/>, whose own frame has the dense index <paramref name="dense"/>. RESEARCH
+    /// #74: under <see cref="OwnerDepthResearch.On"/>, an attached entity whose chain root owns a frame takes that frame's
+    /// depth, as the owner does, and the change is logged.
+    /// </summary>
+    private ushort DepthOf(Entity entity, int dense)
+    {
+        var depth = (ushort)chainDepth[dense];
+        if (!OwnerDepthResearch.On || ResearchAttachments is not { } attachments)
+            return depth;
+        Entity root = attachments.RootOf(entity);
+        if (root.IsNull)
+            return depth;
+        FrameHandle owned = entities.OwnedFrame(root);
+        if (owned.IsNull || !FrameSeen(owned))
+            return depth;
+        var ownerDepth = (ushort)chainDepth[denseOfFrame[owned.Index]];
+        if (ownerDepth != depth)
+            OwnerDepthResearch.Changes[(entity, depth, ownerDepth)] = 0;
+        return ownerDepth;
+    }
 
     /// <summary>
     /// The entity's pose relative to the camera frame now and at the previous build. A frame owner uses its frame's

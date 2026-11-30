@@ -46,6 +46,7 @@ public static class Program
         {
             ["--generate", ..] => Generate(args, output, error),
             ["--readouts", ..] => Readouts(args: args, scenes: DemoScenes.All, output: output, error: error),
+            ["--owner-depth", string script, string list] => OwnerDepthList.Write(script, list, output),
             ["--edit", ..] => EditCommand.Run(args: args, cuts: BlueDanubeEdit.Cuts, output: output, error: error),
             _ => RunScene(args: args, output: output, error: error, content: ContentFolders.Find()),
         };

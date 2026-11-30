@@ -97,7 +97,7 @@ public sealed partial class World : IDisposable
         router = new(Entities, topics, workers);
         Attachments = new(Entities);
         Spatial = new(Entities, Frames, workers);
-        renderBuilder = new(Entities, Frames, workers);
+        renderBuilder = new(Entities, Frames, workers) { ResearchAttachments = Attachments };
         queryRunner = new(
             world: this,
             physics: physics,
