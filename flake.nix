@@ -122,10 +122,9 @@
 
             # The repository's git hooks (.githooks/): cleanup, duplicates and build on commit, docs on push.
             # On Linux, the hook also finds the host's NVIDIA Vulkan driver (tools/README.md, "Vulkan drivers").
+            # The script gives only this worktree a hooks path, and only when it has none of its own (#105).
             shellHook = ''
-              if git rev-parse --git-dir > /dev/null 2>&1; then
-                git config core.hooksPath .githooks
-              fi
+              ${pkgs.bash}/bin/bash ${./tools/dev-shell-hooks.sh} || echo "dev shell: tools/dev-shell-hooks.sh failed, so the git hooks path is unchanged" >&2
             ''
             + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
               source ${./native/host-nvidia-vulkan.sh}
