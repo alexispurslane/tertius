@@ -2249,6 +2249,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
             LightVolumeOn = options.LightVolume,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
+            FarDiffuseMode = Environment.GetEnvironmentVariable("TERTIUS_FAR_DIFFUSE") switch
+            {
+                "A" => 1,
+                "B" => 2,
+                _ => 0,
+            },
         };
 
     /// <summary>

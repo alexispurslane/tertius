@@ -30,6 +30,16 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of contactOcclusionSlices in contact_occlusion.comp.</summary>
     public const uint ContactOcclusionSlicesId = 14;
 
+    /// <summary>RESEARCH #74, never for merge: the constant_id of farDiffuseMode in volume_receive.glsl.</summary>
+    public const uint FarDiffuseModeId = 15;
+
+    /// <summary>
+    /// RESEARCH #74, never for merge: TERTIUS_FAR_DIFFUSE. 0: off. 1 (A): an object of the near map takes its diffuse
+    /// light from the map one frame farther out, times the volume's transmission. 2 (B): the same where a grid covers the
+    /// pixel, and the near map's diffuse light for the part that no grid covers.
+    /// </summary>
+    public int FarDiffuseMode { get; init; }
+
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -151,6 +161,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (LightVolumeOnId, VkBool(values.LightVolumeOn)),
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
+            (FarDiffuseModeId, (uint)values.FarDiffuseMode),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -182,7 +193,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 14;
+    public const int Count = 15;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

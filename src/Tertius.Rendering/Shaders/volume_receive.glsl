@@ -6,6 +6,10 @@
 #endif
 #define VOLUME_ACCESS readonly
 #include "volume.glsl"
+// RESEARCH #74, never for merge (TERTIUS_FAR_DIFFUSE): 0 off; 1 (A) an object of the near map takes the diffuse light of
+// the map one frame farther out, times the volume's transmission; 2 (B) the same where a grid covers the pixel, and the
+// near map's diffuse light for the part that no grid covers.
+layout(constant_id = 15) const int farDiffuseMode = 0;
 // The positive and negative axial lobes are weighted continuously on the unit sphere.
 vec4 volumeLobes(int first, vec3 n)
 {
@@ -84,7 +88,19 @@ void applyLightVolume(
         g += weight * (lg - vec4(0, 0, 0, 1));
         remaining -= weight;
     }
-    diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    // RESEARCH #74: frame.shadowParams.w holds the served maps, so the near map is map maps - 1.
+    uint maps = uint(frame.shadowParams.w);
+    if (farDiffuseMode != 0 && environmentMapOn && maps > 1u && s.map == maps - 1u)
+    {
+        vec3 far = factors.diffuse * environmentDiffuse(s.map - 1u, s.normal);
+        if (farDiffuseMode == 1)
+            diffuse = clamp(d.a, 0.0, 1.0) * far;
+        else
+            diffuse = clamp(d.a - remaining, 0.0, 1.0) * far + remaining * diffuse;
+        diffuse += factors.diffuse * max(d.rgb, vec3(0));
+    }
+    else
+        diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     if (needsSpecular)
     {
         float open = clamp(g.a, 0.0, 1.0);
