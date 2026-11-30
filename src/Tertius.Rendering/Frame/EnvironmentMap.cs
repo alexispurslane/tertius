@@ -33,6 +33,23 @@ internal static class NearCaptureResearch
     /// <summary>TERTIUS_FORCE_REFRESH = 1: every draw refreshes every face of every map, the #73 lead's control with no lag.</summary>
     public static readonly bool ForceRefresh = Read("TERTIUS_FORCE_REFRESH", 0) == 1;
 
+    private static readonly List<double> batchMilliseconds = [];
+
+    static NearCaptureResearch() =>
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            if (batchMilliseconds.Count == 0)
+                return;
+            double[] sorted = [.. batchMilliseconds];
+            Array.Sort(sorted);
+            Console.WriteLine(
+                $"CPU batch: median {sorted[sorted.Length / 2]:F3} ms, mean {sorted.Average():F3} ms over {sorted.Length} draws"
+            );
+        };
+
+    /// <summary>Records the CPU time of one draw's batching, which the process prints at its exit.</summary>
+    public static void RecordBatch(TimeSpan elapsed) => batchMilliseconds.Add(elapsed.TotalMilliseconds);
+
     private static int Read(string name, int fallback) =>
         int.TryParse(Environment.GetEnvironmentVariable(name), out int value) ? value : fallback;
 }

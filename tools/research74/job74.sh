@@ -18,6 +18,7 @@
 #   full2   the same at 2 faces per draw
 #   k3      the diffuse capture, K = 3, S = 32
 #   k2      the diffuse capture, K = 2, S = 32
+#   k0      research/issue-74-k with every switch off: main's CPU batch time, which main's tree does not print
 set -euo pipefail
 work=$PWD
 out=$work/out
@@ -25,15 +26,17 @@ mkdir -p "$out"
 code=$1 deck_rounds=$2 corridor_rounds=$3 length=$4
 shift 4
 variants=("$@")
-[ ${#variants[@]} -gt 0 ] || variants=(main k6 k6s64 full6 full3 full2 k3 k2)
+[ ${#variants[@]} -gt 0 ] || variants=(main k6 k6s64 full6 full3 full2 k0 k3 k2)
 tools=$work/k/tools/research74
 suffix=timing
 [ "$length" = short ] && suffix=short
 stamp() { echo "STAMP $1 $(date +%s)" | tee -a "$out/stamps.txt"; }
 tree_of() { [ "$1" = main ] && echo main || echo k; }
+# DECK_ONLY: the variants that time the deck alone.
+deck_only=" k0 "
 switches_of() {
     case $1 in
-        main) echo "" ;;
+        main | k0) echo "" ;;
         k6) echo "TERTIUS_NEAR_DIFFUSE_K=6" ;;
         k6s64) echo "TERTIUS_NEAR_DIFFUSE_K=6 TERTIUS_NEAR_DIFFUSE_S=64" ;;
         full6) echo "TERTIUS_NEAR_FULL_K=6" ;;
@@ -99,6 +102,7 @@ for scene in deck corridor; do
             for ((i = ${#variants[@]} - 1; i >= 0; i--)); do order+=("${variants[i]}"); done
         fi
         for v in "${order[@]}"; do
+            [ "$scene" = corridor ] && [[ "$deck_only" == *" $v "* ]] && continue
             mkdir -p "$out/$v"
             run "$v" "$scene" "$out/$v/$scene-$round" || { tail -20 "$out/$v/$scene-$round.log" >&2; exit 7; }
             stamp "$v-$scene-$round"

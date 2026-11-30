@@ -839,6 +839,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         if (keptPositions is { } kept)
             frame.UpdateKeptPositions(kept: kept, parity: pending.Parity);
 
+        long batchStart = Stopwatch.GetTimestamp();
         Batcher.Prepare(
             snapshot: snapshot,
             alpha: alpha,
@@ -851,6 +852,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             frame: pending,
             scene: LastScene
         );
+        NearCaptureResearch.RecordBatch(Stopwatch.GetElapsedTime(batchStart));
         ApplyRenderProjection(pending);
         SetContext(frame: frame, history: pending, snapshot: snapshot, alpha: alpha, image: image, capture: capture);
         Graph.Prepare(context);
