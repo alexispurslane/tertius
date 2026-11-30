@@ -33,6 +33,9 @@ internal static class NearCaptureResearch
     /// <summary>TERTIUS_FORCE_REFRESH = 1: every draw refreshes every face of every map, the #73 lead's control with no lag.</summary>
     public static readonly bool ForceRefresh = Read("TERTIUS_FORCE_REFRESH", 0) == 1;
 
+    /// <summary>TERTIUS_REFRESH_MAP = i: map i alone refreshes every face on every draw (a diagnostic of which map lags).</summary>
+    public static readonly int RefreshMap = Read("TERTIUS_REFRESH_MAP", -1);
+
     private static readonly List<double> batchMilliseconds = [];
 
     static NearCaptureResearch() =>
@@ -308,6 +311,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 map: map,
                 everyFace: everyFace
             );
+            refreshes |= map == NearCaptureResearch.RefreshMap;
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
