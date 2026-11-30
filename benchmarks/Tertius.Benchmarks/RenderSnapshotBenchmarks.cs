@@ -29,6 +29,9 @@ namespace Tertius.Benchmarks;
 /// every memory of a pose shifts. The builds call the world's builder with a view of the next tick, because builds of
 /// one tick count as one build (#107): a second build of the same tick reads the memory of the tick before and does not
 /// interpolate from the build before.
+/// <see cref="BuildAgain"/> times the other path: a build of the tick that the build before was of, with no tick between,
+/// as in a scripted take that publishes a second snapshot of a tick. On a builder from before #107, the two methods time
+/// the same path, because that builder interpolates from the build before whatever its tick.
 /// The cleanup prints the frames, the outlines and the bytes of the outlines in one snapshot.
 /// <para>
 /// <see cref="PlacePuffs"/> times the placement of the puffs alone (ter-4zt6, task 4), per puff: 4,096 puffs, the default
@@ -106,16 +109,22 @@ public class RenderSnapshotBenchmarks
         world.Dispose();
     }
 
-    /// <summary>One build of the tick after the build before.</summary>
+    /// <summary>One build of the tick after the build before: the path of every tick's sync point.</summary>
     [Benchmark]
-    public void Build()
-    {
-        tick++;
+    public void Build() => BuildTick(++tick);
+
+    /// <summary>
+    /// One build of the tick that the build before was of: the path of a second snapshot of a tick, as in scripted takes.
+    /// </summary>
+    [Benchmark]
+    public void BuildAgain() => BuildTick(tick);
+
+    private void BuildTick(long of) =>
         builder.Build(
             snapshot,
             new(
-                Tick: tick,
-                Time: world.TimeAt(tick),
+                Tick: of,
+                Time: world.TimeAt(of),
                 Camera: world.Camera,
                 VerticalFov: world.VerticalFov,
                 Ambient: world.Ambient,
@@ -123,7 +132,6 @@ public class RenderSnapshotBenchmarks
             ),
             puffs: default
         );
-    }
 
     [GlobalSetup(Target = nameof(PlacePuffs))]
     public void SetupPuffs()
