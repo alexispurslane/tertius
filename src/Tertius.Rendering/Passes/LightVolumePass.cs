@@ -11,8 +11,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // levels and 18 for the outer one. A level's reach is one cell less on each face, and its share falls to 0 over the
     // reach's last cell, centered on the camera (volume.glsl, levelWeight).
     private const int Levels = 3;
-    private const int FineSide = 16;
-    private const int OuterSide = 18;
+    private const int FineSide = 18;
+    private const int OuterSide = 20;
     private const int OuterWidth = 1;
     private const int Directions = 32;
     private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
