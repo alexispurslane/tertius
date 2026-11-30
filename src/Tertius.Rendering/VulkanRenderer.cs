@@ -2259,10 +2259,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 _ => 0,
             },
             GrayShare = float.TryParse(
-                Environment.GetEnvironmentVariable("TERTIUS_GRAY_SHARE"),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out float grayShare
+                s: Environment.GetEnvironmentVariable("TERTIUS_GRAY_SHARE"),
+                style: System.Globalization.NumberStyles.Float,
+                provider: System.Globalization.CultureInfo.InvariantCulture,
+                result: out float grayShare
             )
                 ? grayShare
                 : 0.02f,
