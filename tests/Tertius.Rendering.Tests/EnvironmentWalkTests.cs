@@ -15,7 +15,10 @@ public sealed class EnvironmentWalkTests
     private const int Width = 160;
     private const int Height = 90;
 
-    /// <summary>The draws of the walk: more than two turns of the faces of four maps, so the lag reaches its steady size.</summary>
+    /// <summary>
+    /// The draws of the walk: 9 turns of the near map, 8 draws each, so the lag reaches its steady size. Before the near
+    /// map's share, a turn of every map was 24 draws, and the walk was three of them.
+    /// </summary>
     private const int WalkDraws = 72;
 
     /// <summary>The walk's step along −Z per draw, in m: 1.5 m/s at 60 draws per second.</summary>
@@ -31,7 +34,10 @@ public sealed class EnvironmentWalkTests
     /// </summary>
     private const int AllowedLagDraws = 10;
 
-    /// <summary>The first draw of the walk whose settled light the test measures: two turns of the faces of four maps.</summary>
+    /// <summary>
+    /// The first draw of the walk whose settled light the test measures: 6 turns of the near map, well past the 10 draws
+    /// of <see cref="AllowedLagDraws"/>.
+    /// </summary>
     private const int SettledFrom = 48;
 
     /// <summary>The rounding of an 8-bit mean over a uniform wall, which can move a value by up to a level.</summary>
@@ -137,8 +143,9 @@ public sealed class EnvironmentWalkTests
 
     /// <summary>
     /// A corridor 2 m wide and 2 m high along −Z, from z = 2 m to its open end at z = −6 m, in the camera's frame, under a
-    /// chain of four frames as in the shuttle, so a turn of the faces is 24 draws. The walls are matte and reflect no
-    /// specular light, so the map's diffuse light is all that lights them. The open end is a square that glows.
+    /// chain of four frames as in the shuttle, so the near map's turn is 8 draws and the far maps' turn 72. The walls are
+    /// matte and reflect no specular light, so the map's diffuse light is all that lights them. The open end is a square
+    /// that glows.
     /// </summary>
     private sealed class Corridor(VulkanRenderer renderer)
     {
