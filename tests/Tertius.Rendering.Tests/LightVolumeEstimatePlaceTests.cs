@@ -22,7 +22,10 @@ public sealed class LightVolumeEstimatePlaceTests
     // along -Z, and the light to the panels passes below the receiver.
     private static readonly Vector3 BelowAndAhead = Vector3.Normalize(new(0, -1, -0.5f));
 
-    private readonly record struct Panel(Vector3 Center, Vector3 Size, Vector4 Color);
+    private readonly record struct Panel(Vector3 Center, Vector3 Size, Vector4 Color)
+    {
+        public Quaternion? Rotation { get; init; }
+    }
 
     /// <summary>The red panel: its face toward the receiver at z -2.48 m, x 0.05 to 0.2 m, y -0.95 to -0.55 m.</summary>
     private static readonly Panel RedPanel = new(
@@ -71,8 +74,11 @@ public sealed class LightVolumeEstimatePlaceTests
             }
         );
 
-    /// <summary>The receiver's red minus its green at its center pixel, with the receiver and <paramref name="panels"/>.</summary>
-    private static float ReceiverRedWash(IEnumerable<Panel> panels)
+    /// <summary>
+    /// The receiver's red minus its green at its center pixel, with the receiver at <paramref name="receiverZ"/> and
+    /// <paramref name="panels"/>.
+    /// </summary>
+    private static float ReceiverRedWash(IEnumerable<Panel> panels, float receiverZ = -3)
     {
         VulkanRenderer renderer = CreateRenderer();
         try
@@ -90,7 +96,7 @@ public sealed class LightVolumeEstimatePlaceTests
                     chainDepth: TestChains.Root
                 )
             );
-            Panel receiver = new(new(0, 0, -3), new(3, 3, 0.08f), Vector4.One);
+            Panel receiver = new(new(0, 0, receiverZ), new(3, 3, 0.08f), Vector4.One);
             uint entity = 1;
             foreach (Panel panel in panels.Prepend(receiver))
             {
@@ -101,6 +107,7 @@ public sealed class LightVolumeEstimatePlaceTests
                         material: material,
                         position: panel.Center,
                         scale: panel.Size,
+                        rotation: panel.Rotation,
                         chainDepth: TestChains.CamerasFrame,
                         flags: RenderFlags.CastsShadow,
                         radius: 0.5f * panel.Size.Length(),
@@ -148,5 +155,93 @@ public sealed class LightVolumeEstimatePlaceTests
         (beside / lit)
             .Should()
             .BeGreaterThan(0.4f, "beside the gray panel, the red panel takes the light of the two panels' mean place");
+    }
+
+    /// <summary>
+    /// A black plate below the cell like <see cref="Plate"/>, but only at x -0.1 to 0.14 m. The light has no x component,
+    /// so the plate's edge at x 0.14 m lies between the red panel's own place, at x 0.125 m, and the cell's center across
+    /// the face, at x 0.25 m. On the Mac (#73), a plate's shadow reached about 4.5 cm past its edge, here to x 0.185 m:
+    /// the panel's place lies 6 cm inside the shadow, and the cell's center 6.5 cm outside it.
+    /// </summary>
+    private static readonly Panel PlateLeftOfTheCellsCenter = new(
+        new(0.02f, -1.05f, -2.752f),
+        new(0.24f, 0.02f, 0.396f),
+        new(x: 0, y: 0, z: 0, w: 1)
+    );
+
+    /// <summary>
+    /// The face's place holds all three axes, not only the one along its normal (#73's three words): the red panel alone
+    /// in its cell, with a shadow edge that runs across the face between the panel and the cell's center, takes the light
+    /// of its own place in the shadow. A place along the normal alone, with the cell's center across the face, as the
+    /// one-word place of c54fa78d4 had, would stand outside the shadow and send most of the lit wash.
+    /// </summary>
+    [Fact]
+    public void AFaceTakesItsLightAtItsSurfacesPlaceAcrossTheFaceNotAtTheCellsCenter()
+    {
+        float lit = ReceiverRedWash([RedPanel]);
+        lit.Should().BeGreaterThan(1e-3f, "a sunlit red panel washes the receiver red");
+
+        float shadowedAcross = ReceiverRedWash([RedPanel, PlateLeftOfTheCellsCenter]);
+
+        (shadowedAcross / lit)
+            .Should()
+            .BeLessThan(0.2f, "the red panel's place across the face lies in the shadow of the plate left of the cell's center");
+    }
+
+    /// <summary>
+    /// The stand-off is one length, 5 cm, in every grid (#73), so in the 1 m grid it is not a tenth of the cell. The red
+    /// panel stands 2.5 m further away than in the tests above, alone in the 1 m cell at x 0 to 1 m, y -1 to 0 m and z
+    /// -5 to -4 m, with the receiver at z -5.5 m. The light to its place crosses the plates' height, y -1.05 m, 0.15 m
+    /// further along -Z: at z -5.18 m from a place 5 cm off the panel, at -5.13 m from a place on the panel, and at
+    /// -5.23 m from a place a tenth of the cell (10 cm) off it. On the Mac (#73), a black plate's shadow reached about
+    /// 4.5 cm past its edge at that height: a plate beyond z -5.22 m shadowed the 5 cm place and one beyond -5.23 m did
+    /// not; a plate nearer than -5.13 m shadowed it and one nearer than -5.12 m did not.
+    /// </summary>
+    [Fact]
+    public void TheEstimateStandsFiveCentimetresOffItsSurfaceAlsoInTheMetreGrid()
+    {
+        const float receiverZ = -5.5f;
+        Panel red = RedPanel with { Center = RedPanel.Center + new Vector3(0, 0, -2.5f) };
+        Panel PlateAlongZ(float from, float to) =>
+            new(new(0.25f, -1.05f, (from + to) / 2), new(0.7f, 0.02f, to - from), new(x: 0, y: 0, z: 0, w: 1));
+
+        float lit = ReceiverRedWash([red], receiverZ);
+        lit.Should().BeGreaterThan(1e-4f, "a sunlit red panel in the 1 m grid washes the receiver red");
+
+        float beyondTheTenth = ReceiverRedWash([red, PlateAlongZ(-5.6f, -5.25f)], receiverZ);
+        float beforeTheSurface = ReceiverRedWash([red, PlateAlongZ(-5.105f, -4.9f)], receiverZ);
+        float overThePlace = ReceiverRedWash([red, PlateAlongZ(-5.6f, -5.2f)], receiverZ);
+
+        (overThePlace / lit).Should().BeLessThan(0.2f, "a plate whose shadow covers the 5 cm place darkens the wash");
+        (beyondTheTenth / lit)
+            .Should()
+            .BeGreaterThan(0.8f, "the place stands 5 cm off, short of the plate that shadows a place a tenth of a cell off");
+        (beforeTheSurface / lit)
+            .Should()
+            .BeGreaterThan(0.8f, "the place stands 5 cm off, beyond the plate that shadows a place on the surface");
+    }
+
+    /// <summary>
+    /// A face takes its light on the summed normal of its captured surface, not on its cell face's axis (#73): the
+    /// shading's diffuse cosine reads that normal. A red panel 0.2 m tall, alone in its cell, faces the receiver
+    /// upright and then tilted 30° toward the star, about x. Upright, its normal (0, 0, -1) meets the light at a cosine
+    /// of 0.447. Tilted, its normal (0, -0.5, -0.866) meets it at 0.834, while its cell face's axis stays -Z. On the Mac
+    /// (#73), the tilted panel's wash was 0.93 of the upright one's with the summed normal, and 0.50 when the shading took
+    /// the cell face's axis, so the bound lies between the two.
+    /// </summary>
+    [Fact]
+    public void ATiltedFaceTakesItsLightOnItsSurfacesNormalNotOnItsCellFacesAxis()
+    {
+        Panel upright = new(new(0.125f, -0.75f, -2.4f), new(0.15f, 0.2f, 0.005f), new(x: 1, y: 0, z: 0, w: 1));
+        Panel tilted = upright with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 6) };
+
+        float flat = ReceiverRedWash([upright]);
+        float turned = ReceiverRedWash([tilted]);
+        VolumeTestReport.Write($"tilted face / upright face: {turned / flat:G4}");
+
+        flat.Should().BeGreaterThan(1e-4f, "a sunlit red panel washes the receiver red");
+        (turned / flat)
+            .Should()
+            .BeGreaterThan(0.75f, "the tilted panel takes its light on its own normal, which faces the star more than its axis");
     }
 }
