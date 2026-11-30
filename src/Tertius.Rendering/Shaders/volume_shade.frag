@@ -8,6 +8,7 @@
 // directLight also returns what gray paint keeps of each lamp alone, in DirectTerms.grayKept (volume.glsl, the
 // restraint).
 #define VOLUME_JUDGES_LAMPS
+#define VOLUME_RESEARCH_LAMPS
 #include "lighting.glsl"
 
 // How far the place where a face's light is evaluated stands off its surface along the surface's normal, in meters. The
@@ -43,8 +44,60 @@ FaceLight faceLightAt(int k)
     s.strand = vec3(0);
     s.model = ShadingStandard;
     atomicAdd(volume.stats.x, 1u);
+    for (int j = 0; j < 3; ++j)
+        researchLamps[j] = vec4(-1.0, 0.0, 0.0, 0.0);
+    DirectTerms light = directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u));
+    for (int j = 0; j < 3; ++j)
+        volume.researchLight[k].lastingLamps[j] = researchLamps[j];
+    return FaceLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
+}
+
+// RESEARCH of #93 (hook 2), never for merge: the light at one more place of the face `k`, from a place sum (xyz area
+// times place in SurfacePlaceScale steps, w the area) and a normal sum; the lamps land in researchLamps.
+FaceLight researchSample(int k, uvec4 placeSums, ivec4 normalSums)
+{
+    for (int j = 0; j < 3; ++j)
+        researchLamps[j] = vec4(-1.0, 0.0, 0.0, 0.0);
+    if (placeSums.w == 0u)
+        return FaceLight(vec4(-1.0), vec4(-1.0));
+    int cell = k / 6, side = k % 6;
+    int level = levelOfCell(cell);
+    vec4 g = volume.grids[level];
+    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + vec3(placeSums.xyz) / (SurfacePlaceScale * float(placeSums.w));
+    ShadingInput s;
+    s.normal = normalizedOr(vec3(normalSums.xyz), axisNormal(side));
+    s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
+    s.geometricNormal = s.normal;
+    s.metallic = 0;
+    s.baseColor = vec3(1);
+    s.roughness = 1;
+    s.reflectance = 0;
+    s.strand = vec3(0);
+    s.model = ShadingStandard;
     DirectTerms light = directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u));
     return FaceLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
+}
+void researchFace(int k)
+{
+    SurfacePlaces places = volume.surfacePlaces[k];
+    FaceLight f = researchSample(k, places.moverPlain, places.moverNormal);
+    volume.researchLight[k].moverTotal = f.total;
+    volume.researchLight[k].moverGray = f.grayKept;
+    for (int j = 0; j < 3; ++j)
+        volume.researchLight[k].moverLamps[j] = researchLamps[j];
+    f = researchSample(k, places.paintPlace, places.paintNormal);
+    volume.researchLight[k].paintTotal = f.total;
+    volume.researchLight[k].paintGray = f.grayKept;
+    for (int j = 0; j < 3; ++j)
+        volume.researchLight[k].paintLamps[j] = researchLamps[j];
+    for (int q = 0; q < 4; ++q)
+    {
+        f = researchSample(k, places.quad[q], places.quadNormal[q]);
+        volume.researchLight[k].quadTotal[q] = f.total;
+        volume.researchLight[k].quadGray[q] = f.grayKept;
+        for (int j = 0; j < 3; ++j)
+            volume.researchLight[k].quadLamps[q * 3 + j] = researchLamps[j];
+    }
 }
 
 // One pixel per cell face. Before the restriction, a face's paint and owned place are those of the surface captured in
@@ -55,4 +108,5 @@ void main()
     if (gl_HelperInvocation || k >= CellCount * 6 || !reflectsDirectLight(k))
         return;
     volume.faceLight[k] = faceLightAt(k);
+    researchFace(k);
 }

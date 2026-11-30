@@ -30,14 +30,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // The surfaces' places and the plain sums of the lasting surface, three uvec4 per cell face (LightGrid.surfacePlaces),
     // right after the records.
-    private const uint PlaceBytes = CellCount * 6 * 48;
+    private const uint PlaceBytes = CellCount * 6 * (48 + 13 * 16); // RESEARCH of #93 (hook 2): 13 more vectors
 
     /// <summary>
     /// The size of the volume's buffer in bytes: 21,989,696 (20.97 MiB). Each cell face keeps two vectors of its direct
     /// light, and each cell its surfaces and transport.
     /// </summary>
     internal const uint BufferBytes =
-        HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+        HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12))
+        + CellCount * 6 * 33 * 16; // RESEARCH of #93 (hook 2): ResearchLight, after the filtered lobes
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
@@ -302,6 +303,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             const uint transport = faceLight + 32 * CellCount * 6;
             const uint bounce = transport + 16 * CellCount * Directions;
             const uint filtered = bounce + 16 * CellCount * 6;
+            // RESEARCH of #93 (hook 2): the ResearchLight array starts at filtered + 16 * CellCount * 12.
             return $"0 {HeaderBytes} {places} {faceLight} {transport} {bounce} {filtered} {BufferBytes}";
         }
     }

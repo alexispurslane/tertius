@@ -58,6 +58,33 @@ struct SurfacePlaces
     uvec4 plain;
     // xyz the same fragments' sums of area times their outward normal; w is unused.
     ivec4 plainNormal;
+    // RESEARCH of #93 (hook 2), never for merge: per face, at plain area, the movers' place and normal sums (w area), the
+    // movers' paint at the owned weight, the paint-weighted place and normal of all fragments (weight: plain area times
+    // the paint's luminance, colored rgb plus gray, over ReflectanceScale; w the weight), and each quadrant's place and
+    // normal (quadrant: local u >= 0.5 plus 2 times local v >= 0.5, u and v the two axes after the face's axis).
+    uvec4 moverPlain;
+    ivec4 moverNormal;
+    uvec4 moverColor;
+    uvec4 paintPlace;
+    ivec4 paintNormal;
+    uvec4 quad[4];
+    ivec4 quadNormal[4];
+};
+// RESEARCH of #93 (hook 2): the light of extra samples of a shaded face. Each `lamps` entry is (light index, the lamp's
+// diffuse red without its shadow, the shadow test's visibility, 0), the three lamps with the largest unshadowed red.
+// `total` and `gray` are the sample's FaceLight.total and grayKept.
+struct ResearchLight
+{
+    vec4 lastingLamps[3];
+    vec4 moverTotal;
+    vec4 moverGray;
+    vec4 moverLamps[3];
+    vec4 paintTotal;
+    vec4 paintGray;
+    vec4 paintLamps[3];
+    vec4 quadTotal[4];
+    vec4 quadGray[4];
+    vec4 quadLamps[12];
 };
 // The direct light of one cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and gray paint
 // keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
@@ -84,6 +111,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
     vec4 bounce[CellCount * 6];
     vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
+    ResearchLight researchLight[CellCount * 6]; // RESEARCH of #93 (hook 2)
 }
 volume;
 ivec3 directionStep(int d)

@@ -46,8 +46,7 @@ void main()
         kept = 1.0 - cellShare(finest - 1, finer, floor((held - finer.xyz) / finer.w) + 0.5);
     }
     bool owns = kept > 0.0;
-    if (!owns && !atRest)
-        return;
+    // RESEARCH of #93 (hook 2): every fragment reaches the research sums; the check below moves after them.
     // A level with fewer than MaxSide cells covers only part of the raster (volume_surface.vert): leave before the
     // material's reads.
     vec4 g = draw.grid;
@@ -57,13 +56,44 @@ void main()
     GpuMaterial m = materials[draw.words.y];
     // A fragment that only places the lasting surface needs the base color's texture only for a material's cutoff.
     vec4 base = m.baseColor;
-    if (owns || m.alphaCutoff > 0.0)
+    if (true) // RESEARCH of #93 (hook 2): the paint weights need every fragment's color
         base *= textureGrad(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, uvDx, uvDy);
     if (base.a < m.alphaCutoff)
         return;
     float plainArea = length(crossArea) / (g.w * g.w) * 4096.0;
     vec3 local = (held - g.xyz) / g.w - vec3(c);
     int k = bucketIndex(finest, c, side);
+    // RESEARCH of #93 (hook 2), never for merge: the extra sums (volume.glsl, SurfacePlaces).
+    {
+        uvec3 words = surfacePlaceWords(plainArea, local);
+        int u = (int(axis) + 1) % 3, v = (int(axis) + 2) % 3;
+        int q = int(local[u] >= 0.5) + 2 * int(local[v] >= 0.5);
+        atomicAdd(volume.surfacePlaces[k].quad[q].w, uint(round(plainArea)));
+        if (!atRest)
+            atomicAdd(volume.surfacePlaces[k].moverPlain.w, uint(round(plainArea)));
+        float researchMetal =
+            m.metallic *
+            textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, uvDx, uvDy).b;
+        vec4 researchPaint = capturedPaint(clamp(base.rgb * (1.0 - researchMetal), 0.0, 1.0));
+        float weight =
+            plainArea * (dot(researchPaint.rgb, vec3(0.2126, 0.7152, 0.0722)) + researchPaint.w) / ReflectanceScale;
+        uvec3 paintWords = surfacePlaceWords(weight, local);
+        atomicAdd(volume.surfacePlaces[k].paintPlace.w, uint(round(weight)));
+        for (int i = 0; i < 3; ++i)
+        {
+            atomicAdd(volume.surfacePlaces[k].quad[q][i], words[i]);
+            atomicAdd(volume.surfacePlaces[k].quadNormal[q][i], int(round(plainArea * n[i])));
+            atomicAdd(volume.surfacePlaces[k].paintPlace[i], paintWords[i]);
+            atomicAdd(volume.surfacePlaces[k].paintNormal[i], int(round(weight * n[i])));
+            if (!atRest)
+            {
+                atomicAdd(volume.surfacePlaces[k].moverPlain[i], words[i]);
+                atomicAdd(volume.surfacePlaces[k].moverNormal[i], int(round(plainArea * n[i])));
+            }
+        }
+    }
+    if (!owns && !atRest)
+        return;
     // The plain sums: the coarser levels' fragments at rest, and the finest level's movers (volume.glsl, lastingSums).
     if (atRest == (finest > 0))
     {
@@ -94,4 +124,7 @@ void main()
         atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
+    if (!atRest) // RESEARCH of #93 (hook 2): the movers' paint at the owned weight
+        for (int i = 0; i < 4; ++i)
+            atomicAdd(volume.surfacePlaces[k].moverColor[i], uint(round(area * paint[i])));
 }

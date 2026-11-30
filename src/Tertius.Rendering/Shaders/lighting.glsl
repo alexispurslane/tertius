@@ -769,6 +769,21 @@ DirectTerms pathLight(uint index, bool fiber, uint shape, ShadingInput s, Surfac
 // modelLight's loop over the lights of the list of one shape, `shape`, added to `sum`. `fiber` as in respond, `tinted`
 // and `shape` as in lightIrradiance. modelLight is the one caller, and it passes constants. A light's response is
 // evaluated only where its shadows let some of it through.
+#ifdef VOLUME_RESEARCH_LAMPS
+// RESEARCH of #93 (hook 2): the three lamps with the largest unshadowed diffuse red of the last directLight call.
+vec4 researchLamps[3];
+void researchRecord(uint i, float unshadowed, float visibility)
+{
+    vec4 e = vec4(float(i), unshadowed, visibility, 0.0);
+    for (int j = 0; j < 3; ++j)
+        if (e.y > researchLamps[j].y)
+        {
+            vec4 t = researchLamps[j];
+            researchLamps[j] = e;
+            e = t;
+        }
+}
+#endif
 void shapeLight(bool fiber, bool tinted, uint shape, ShadingInput s, SurfaceLobes lobes, vec3 V, uint shadowMaps,
     uint view, inout DirectTerms sum)
 {
@@ -783,6 +798,9 @@ void shapeLight(bool fiber, bool tinted, uint shape, ShadingInput s, SurfaceLobe
         if (!lightPath(i, fiber, tinted, shape, s, p))
             continue;
         float visibility = pathVisibility(i, p, s.position, shadowMaps);
+#ifdef VOLUME_RESEARCH_LAMPS
+        researchRecord(i, pathLight(i, fiber, shape, s, lobes, V, p).diffuse.r, visibility);
+#endif
         if (visibility > 0.0)
         {
             DirectTerms terms = pathLight(i, fiber, shape, s, lobes, V, p);
