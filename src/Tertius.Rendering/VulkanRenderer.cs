@@ -1390,7 +1390,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
         Double3 anchor = ShadowCascades.Anchor(snapshot.OriginInFrame, scene.Camera.Offset);
         // The anchor is the frame's origin relative to the camera, so a grid's low corner minus the anchor is its place
         // in the frame.
-        researchCamera = string.Create(inv, $"tick {snapshot.Tick} anchor {anchor.X:R} {anchor.Y:R} {anchor.Z:R}");
+        researchCamera = string.Create(
+            inv,
+            $"tick {snapshot.Tick} anchor {anchor.X:R} {anchor.Y:R} {anchor.Z:R} rotation {scene.Camera.Rotation.X:R} {scene.Camera.Rotation.Y:R} {scene.Camera.Rotation.Z:R} {scene.Camera.Rotation.W:R} fov {scene.Camera.VerticalFov:R}"
+        );
         if (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_FRAME_LOG") is not { Length: > 0 } file)
             return;
         var text = new System.Text.StringBuilder();
