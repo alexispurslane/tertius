@@ -26,6 +26,8 @@ void main()
     vec3 n = normalize(crossArea) * (gl_FrontFacing ? -1.0 : 1.0) * (draw.words.w != 0u ? -1.0 : 1.0);
     int side = int(axis) * 2 + int(n[axis] < 0.0);
     int finest = int(draw.words.x);
+    // The place by which the capture picks the fragment's cells and its place in its cell, just in front of its surface.
+    vec3 held = world + CaptureInset * n;
     // The capture's hand-over (the share, volume.glsl): a coarser level captures a surface at the weight 1 - share of
     // the next finer level, taken at the center of the finer cell that holds the fragment, and the restriction
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each fragment's
@@ -35,14 +37,14 @@ void main()
     if (finest > 0)
     {
         vec4 finer = volume.grids[finest - 1];
-        kept = 1.0 - cellShare(finest - 1, finer, floor((world - finer.xyz) / finer.w) + 0.5);
+        kept = 1.0 - cellShare(finest - 1, finer, floor((held - finer.xyz) / finer.w) + 0.5);
         if (kept == 0.0)
             return;
     }
     // A level with fewer than MaxSide cells covers only part of the raster (volume_surface.vert): leave before the
     // material's reads.
     vec4 g = draw.grid;
-    ivec3 c = ivec3(floor((world - g.xyz) / g.w));
+    ivec3 c = ivec3(floor((held - g.xyz) / g.w));
     if (!withinGrid(finest, c))
         return;
     GpuMaterial m = materials[draw.words.y];
@@ -58,7 +60,7 @@ void main()
     vec3 glow = min(glowSent(m.emissive, draw.words.z), vec3(32256));
     float area = kept * length(crossArea) / (g.w * g.w) * 4096.0;
     int k = bucketIndex(finest, c, side);
-    uvec3 place = surfacePlaceWords(area, (world - g.xyz) / g.w - vec3(c));
+    uvec3 place = surfacePlaceWords(area, (held - g.xyz) / g.w - vec3(c));
     atomicAdd(volume.surfaces[k].areaNormal.w, int(round(area)));
     for (int i = 0; i < 3; ++i)
     {

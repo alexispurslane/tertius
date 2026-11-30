@@ -10,6 +10,17 @@ const float ReflectanceScale = 64.0;
 // The steps per cell of a surface's place in its cell (LightGrid.surfacePlace). One fragment adds at least about 256
 // area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/65536 cell.
 const float SurfacePlaceScale = 256.0;
+// THE CELL OF A FRAGMENT (#101): how far in front of its surface, along the surface's outward normal, in meters, the
+// capture (volume_surface.frag) takes the place by which it picks a fragment's cells and its place in its cell. Content
+// is authored on round coordinates, and every grid's lattice passes through the origin of the camera's frame, so a floor
+// or a wall often lies exactly on a cell border. There a fragment's camera-relative place rounded to either side by
+// where the camera stood, and its whole surface moved between two cells from frame to frame, in every grid. In front of
+// its surface, the fragment lies in every frame in the cell that the surface's own receivers read: a receiver reads the
+// cell 0.45 cell in front of its pixel along its normal (volume_receive.glsl). 1 mm is far above the rounding of a
+// camera-relative place within the outer grid, about 1e-6 m at its 9 m, and moves a place in its cell by at most 1/250
+// of the finest cell. A place behind the surface was the wrong side: the floor's paint left the cell that its pixels
+// read (#93's first repair).
+const float CaptureInset = 0.001;
 struct SurfaceBucket
 {
     ivec4 areaNormal; // xyz oriented area vector, w area
