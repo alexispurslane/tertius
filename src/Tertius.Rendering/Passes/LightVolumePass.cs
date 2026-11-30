@@ -27,11 +27,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
-    // The surfaces' places, one uvec4 per cell face (LightGrid.surfacePlace), right after the records.
-    private const uint PlaceBytes = CellCount * 6 * 16;
+    // The surfaces' places and the plain sums of the lasting surface, three uvec4 per cell face (LightGrid.surfacePlaces),
+    // right after the records.
+    private const uint PlaceBytes = CellCount * 6 * 48;
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 19,297,088 (18.40 MiB). Each cell face keeps two vectors of its direct
+    /// The size of the volume's buffer in bytes: 21,989,696 (20.97 MiB). Each cell face keeps two vectors of its direct
     /// light, and each cell its surfaces and transport.
     /// </summary>
     internal const uint BufferBytes =
@@ -59,8 +60,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         public uint Level,
             Material,
             HoldsLight,
-            Mirrored;
+            Flags;
     }
+
+    // The bits of Draw.Flags, as volume_surface.frag reads them (DrawMirrored and DrawAtRest).
+    private const uint MirroredFlag = 1;
+    private const uint AtRestFlag = 2;
 
     public LightVolumePass(
         VulkanDevice device,
@@ -286,7 +291,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             {
                 Material = p.Material,
                 HoldsLight = p.HoldsLight ? 1u : 0u,
-                Mirrored = p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? 1u : 0u,
+                Flags = (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0) | (p.AtRest ? AtRestFlag : 0),
             };
             (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
@@ -320,8 +325,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     vertexOffset: mesh.VertexOffset,
                     firstInstance: 0
                 );
-                // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag).
-                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W)
+                // A coarser level owns a surface only where this level's share is below 1 (volume_surface.frag). It also
+                // places the lasting surface of every cell where it owns any surface, so it takes an instance at rest one
+                // of its cells further in.
+                float placed = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
+                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - placed)
                     break;
             }
         }

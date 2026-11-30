@@ -1,8 +1,8 @@
 #version 460
 // Test tool: one pixel per cell face of the light volume, at bucketIndex k, row after row of the probe's image. The pixel
-// holds the face's captured area (areaNormal.w) in x and the place of its captured surface in its cell (surfacePlace) in
-// yzw. The probe runs after the restriction, which adds the finer grid's area to the coarser grids, so only the finest
-// grid's values are the capture's own.
+// holds the face's owned area (areaNormal.w) in x and the owned surface's place in its cell (SurfacePlaces.owned over
+// the owned area) in yzw. The probe runs after the restriction, which adds the finer grid's area to the coarser grids,
+// so only the finest grid's values are the capture's own.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -14,5 +14,7 @@ void main()
     int k = pixel.x + int(frame.viewport.x) * pixel.y;
     if (k >= CellCount * 6)
         return;
-    imageStore(specularSample, pixel, vec4(float(volume.surfaces[k].areaNormal.w), surfacePlace(k)));
+    float area = float(volume.surfaces[k].areaNormal.w);
+    vec3 place = vec3(volume.surfacePlaces[k].owned.xyz) / (SurfacePlaceScale * max(area, 1.0));
+    imageStore(specularSample, pixel, vec4(area, place));
 }
