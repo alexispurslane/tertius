@@ -11,6 +11,12 @@
 // near map's diffuse light for the part that no grid covers; 3 (T) the readout of d.a; 4 (C); 5 (D); 6 (E) main's
 // formula with a floor of 0.06 under the diffuse transmission.
 layout(constant_id = 15) const int farDiffuseMode = 0;
+// RESEARCH #74, never for merge: TERTIUS_VOLUME_LEVEL, the one level that a pixel reads at full weight (-1: the shares
+// as on main), and TERTIUS_READ_STANDOFF, the read's place off the surface in cells (0.45 on main).
+layout(constant_id = 17) const int volumeLevelOnly = -1;
+layout(constant_id = 18) const float readStandOff = 0.45;
+// RESEARCH #74, never for merge: TERTIUS_FAR_DIFFUSE_FLOOR, variant E's floor t under d.a (0.06 by default).
+layout(constant_id = 20) const float farDiffuseFloor = 0.06;
 // The positive and negative axial lobes are weighted continuously on the unit sphere.
 vec4 volumeLobes(int first, vec3 n)
 {
@@ -80,11 +86,11 @@ void applyLightVolume(
     {
         vec4 grid = volume.grids[level];
         vec3 p = (s.position - grid.xyz) / grid.w;
-        float weight = remaining * readShare(level, grid, p);
+        float weight = volumeLevelOnly >= 0 ? float(level == volumeLevelOnly) : remaining * readShare(level, grid, p);
         if (weight == 0.0)
             continue;
         vec4 ld, lg;
-        volumeAt(level, p + 0.45 * s.geometricNormal, s.normal, reflected, needsSpecular, ld, lg);
+        volumeAt(level, p + readStandOff * s.geometricNormal, s.normal, reflected, needsSpecular, ld, lg);
         d += weight * (ld - vec4(0, 0, 0, 1));
         g += weight * (lg - vec4(0, 0, 0, 1));
         remaining -= weight;
@@ -104,9 +110,10 @@ void applyLightVolume(
     else if (farDiffuseMode == 6)
     {
         // Variant E (TERTIUS_FAR_DIFFUSE=E), RESEARCH ONLY, never for merge: main's formula with a floor under the
-        // diffuse transmission, open = (d.a - t) / (1 - t) clamped to [0, 1] with t = 0.06. The floor stands in for a
-        // repaired transport that gives a closed room an openness of 0; it is not the repair and does not ship.
-        const float floorT = 0.06;
+        // diffuse transmission, open = (d.a - t) / (1 - t) clamped to [0, 1] with t = TERTIUS_FAR_DIFFUSE_FLOOR (0.06 by
+        // default). The floor stands in for a repaired transport that gives a closed room an openness of 0; it is not
+        // the repair and does not ship.
+        const float floorT = farDiffuseFloor;
         float open = clamp((d.a - floorT) / (1.0 - floorT), 0.0, 1.0);
         diffuse = open * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     }

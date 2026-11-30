@@ -2267,7 +2267,24 @@ public sealed unsafe class VulkanRenderer : IRenderer
             )
                 ? grayShare
                 : 0.02f,
+            VolumeLevelOnly = int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_LEVEL"), out int levelOnly)
+                ? levelOnly
+                : -1,
+            ReadStandOff = ResearchFloat(name: "TERTIUS_READ_STANDOFF", fallback: 0.45f),
+            WallAcross = ResearchFloat(name: "TERTIUS_WALL_ACROSS", fallback: 0.9f),
+            FarDiffuseFloor = ResearchFloat(name: "TERTIUS_FAR_DIFFUSE_FLOOR", fallback: 0.06f),
         };
+
+    /// <summary>RESEARCH #74, never for merge: a float from the environment variable <paramref name="name"/>, or <paramref name="fallback"/>.</summary>
+    private static float ResearchFloat(string name, float fallback) =>
+        float.TryParse(
+            s: Environment.GetEnvironmentVariable(name),
+            style: System.Globalization.NumberStyles.Float,
+            provider: System.Globalization.CultureInfo.InvariantCulture,
+            result: out float value
+        )
+            ? value
+            : fallback;
 
     /// <summary>
     /// The constants of the environment faces' pipelines. A face reads no ambient light and no signal of the screen, so it

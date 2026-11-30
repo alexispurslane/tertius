@@ -49,6 +49,24 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// </summary>
     public float GrayShare { get; init; } = 0.02f;
 
+    /// <summary>RESEARCH #74, never for merge: the constant_ids of TERTIUS_VOLUME_LEVEL, TERTIUS_READ_STANDOFF, TERTIUS_WALL_ACROSS.</summary>
+    public const uint VolumeLevelOnlyId = 17,
+        ReadStandOffId = 18,
+        WallAcrossId = 19,
+        FarDiffuseFloorId = 20;
+
+    /// <summary>RESEARCH #74, never for merge: variant E's floor under d.a (TERTIUS_FAR_DIFFUSE_FLOOR, 0.06 by default).</summary>
+    public float FarDiffuseFloor { get; init; } = 0.06f;
+
+    /// <summary>RESEARCH #74, never for merge: the one level that a pixel reads at full weight, or -1 for main's shares.</summary>
+    public int VolumeLevelOnly { get; init; } = -1;
+
+    /// <summary>RESEARCH #74, never for merge: the volume read's place off the surface, in cells (0.45 on main).</summary>
+    public float ReadStandOff { get; init; } = 0.45f;
+
+    /// <summary>RESEARCH #74, never for merge: the layer rule's threshold (0.9 on main; above 1 the rule is off).</summary>
+    public float WallAcross { get; init; } = 0.9f;
+
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -172,6 +190,10 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
             (FarDiffuseModeId, (uint)values.FarDiffuseMode),
             (GrayShareId, BitConverter.SingleToUInt32Bits(values.GrayShare)),
+            (VolumeLevelOnlyId, unchecked((uint)values.VolumeLevelOnly)),
+            (ReadStandOffId, BitConverter.SingleToUInt32Bits(values.ReadStandOff)),
+            (WallAcrossId, BitConverter.SingleToUInt32Bits(values.WallAcross)),
+            (FarDiffuseFloorId, BitConverter.SingleToUInt32Bits(values.FarDiffuseFloor)),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -203,7 +225,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 16;
+    public const int Count = 20;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

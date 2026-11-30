@@ -102,7 +102,9 @@ bool tapCrossesAxis(ivec3 offset, int axis)
 // The layer rule (#47): the source pass marks each axis on which a surface spans the cell (WallAcross) in the
 // sign bit of the transfer's rgb, which holds a sum of light and so is never negative. The source pass writes the
 // transfer and its marks with packTransfer, and the sweep reads them with wallAxes and transferOf.
-const float WallAcross = 0.9;
+// RESEARCH #74: a specialization constant, TERTIUS_WALL_ACROSS (ShaderConstants.WallAcross), 0.9 on main; above 1
+// no cell is a wall cell, so the layer rule is off.
+layout(constant_id = 19) const float WallAcross = 0.9;
 uvec3 wallAxes(uvec4 transferBits)
 {
     return transferBits.xyz >> 31;
