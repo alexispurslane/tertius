@@ -8,8 +8,8 @@ namespace Tertius.Rendering;
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
-    // levels and 18 for the outer one. A level's reach is one cell less on each face, and its share falls to 0 over the
-    // reach's last cell, centered on the camera (volume.glsl, levelWeight).
+    // levels and 18 for the outer one. A level's share falls to 0 over its outermost layer of cells, centered on the
+    // camera (volume.glsl, shareAt).
     private const int Levels = 3;
     private const int FineSide = 16;
     private const int OuterSide = 18;
@@ -36,6 +36,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// </summary>
     internal const uint BufferBytes =
         HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+    // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
+    private readonly float[] snapMoves = DebugVolumeSnap.Selected();
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
@@ -132,9 +134,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The cells per axis that a level stores.
     private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
 
-    // The cells per axis of a level's reach, the cube around the camera where its share is not 0.
-    private static int ReachOf(int level) => SideOf(level) - 2;
-
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
     /// <summary>
@@ -164,6 +163,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
             ),
     ];
 
+    /// <summary>
+    /// The low corner of a grid along one axis, in camera-relative meters: the grid's cells lie on the lattice of
+    /// <paramref name="width"/> through the camera frame's origin at <paramref name="anchor"/>, and its middle is the
+    /// lattice point nearest the camera, so the grid snaps by one cell when the camera crosses the middle between two
+    /// lattice points. <paramref name="snap"/> moves that crossing by its fraction of a cell (DebugVolumeSnap), and 0
+    /// keeps it.
+    /// </summary>
+    internal static float GridOrigin(double anchor, float width, int side, double snap) =>
+        (float)(Math.IEEERemainder(anchor - snap * width, width) + snap * width) - side / 2 * width;
+
     public override void Record(FrameContext context)
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
@@ -172,8 +181,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             float width = 0.25f * (1 << level);
             int side = SideOf(level);
-            float Origin(double x) => (float)Math.IEEERemainder(x, width) - side / 2 * width;
-            grids[level] = new(x: Origin(anchor.X), y: Origin(anchor.Y), z: Origin(anchor.Z), w: width);
+            float move = snapMoves[level];
+            grids[level] = new(
+                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move),
+                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move),
+                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move),
+                w: width
+            );
         }
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
@@ -291,13 +305,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     firstInstance: 0
                 );
                 // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag),
-                // taken at the center of this level's cell that holds the fragment. The share is 1 up to
-                // (reach / 2 - 1.5) cells from the camera, so it is 1 for every fragment within (reach / 2 - 2) cells.
+                // taken at the center of this level's cell that holds the fragment (cellShare). The share is 1 up to
+                // (side / 2 - 1) cells from the camera, so it is 1 for every fragment within (side / 2 - 1.5) cells.
                 float fromCamera = MathF.Max(
                     MathF.Abs(p.Position.X),
                     MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
                 );
-                if (fromCamera + p.Radius < (ReachOf(level) * 0.5f - 2) * grid.W)
+                if (fromCamera + p.Radius < (SideOf(level) * 0.5f - 1.5f) * grid.W)
                     break;
             }
         }

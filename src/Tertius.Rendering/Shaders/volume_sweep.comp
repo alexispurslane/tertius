@@ -62,8 +62,9 @@ void main()
             // The hand-over to the coarser level (the share, volume.glsl): the light that leaves the cell is its own
             // swept light at the weight of the share and the coarser level's light there at the rest. A cell where the
             // share is 0 passes on the coarser level's light, as a place outside the grid does (upstream), so the light
-            // inside the reach does not depend on where the grid's faces lie.
-            float share = levelWeight(level, volume.grids[level], vec3(c) + 0.5);
+            // inside the grid does not depend on where the grid's faces lie. The share is below 1 only in the outermost
+            // layer of stored cells (cellShare), so only those cells read the coarser level's light.
+            float share = cellShare(level, volume.grids[level], vec3(c) + 0.5);
             if (share < 1.0)
                 outgoing = mix(parentOutgoing(c, level, direction), outgoing, share);
             plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;

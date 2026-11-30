@@ -35,7 +35,7 @@ void main()
     if (finest > 0)
     {
         vec4 finer = volume.grids[finest - 1];
-        kept = 1.0 - levelWeight(finest - 1, finer, floor((world - finer.xyz) / finer.w) + 0.5);
+        kept = 1.0 - cellShare(finest - 1, finer, floor((world - finer.xyz) / finer.w) + 0.5);
         if (kept == 0.0)
             return;
     }

@@ -433,35 +433,42 @@ public sealed class LightVolumeRenderTests
     /// the border moved by one cell along z at the snap.
     /// </remarks>
     [Theory]
-    [InlineData(0.5f, 2.3f)]
-    [InlineData(0.5f, 3.2f)]
-    [InlineData(0.25f, 1.6f)]
-    public void AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt(float cell, float ahead)
+    [InlineData(0.5f, 2.3f, 5.5f, 0f)]
+    [InlineData(0.5f, 3.2f, 5.5f, 0f)]
+    [InlineData(0.25f, 1.6f, 5.5f, 0f)]
+    [InlineData(0.25f, 1.6f, 5.5f, 1.72f)]
+    [InlineData(0.5f, 2.3f, 5.5f, 3.45f)]
+    [InlineData(1f, 2.3f, 8.0f, 0f)]
+    public void AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt(
+        float cell,
+        float ahead,
+        float emitter,
+        float baffle
+    )
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
             float snapAt = -cell / 2;
-            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer, endWall: snapAt - ahead);
+            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(
+                renderer: renderer,
+                endWall: snapAt - ahead,
+                emitter: emitter,
+                baffle: baffle
+            );
             float[] lights =
             [
                 .. Enumerable
                     .Range(0, 10)
                     .Select(i => CenterRedFrom(renderer, scene, new(0, 0, snapAt + 0.09f - 0.02f * i))),
             ];
-            float[] changes = [.. lights.Zip(lights.Skip(1), (before, after) => after - before)];
-            const int snap = 4;
-            float[] beside = [.. changes.Where((_, i) => i != snap)];
-            float mean = beside.Average();
-            float spread = beside.Max(change => MathF.Abs(change - mean));
             string record = string.Join(", ", lights.Select(light => light.ToString("G4")));
 
             lights.Min().Should().BeGreaterThan(1e-3f, "the emitter lights the end wall along the corridor");
-            MathF
-                .Abs(changes[snap] - mean)
+            SnapStep(lights)
                 .Should()
                 .BeLessThanOrEqualTo(
-                    spread + 0.002f * lights[snap],
+                    LargestStepBesideTheSnap(lights) + 0.002f * lights[SnapChange],
                     $"the grid's snap changes nothing in the picture (the wall's red at each step: {record})"
                 );
         }
@@ -471,16 +478,96 @@ public sealed class LightVolumeRenderTests
         }
     }
 
+    /// <summary>
+    /// A closed cube of black walls in the outer grid's last cell, from 8 to 9 m, under a bright sky (#75): the walls'
+    /// cells pass the sky by one less their share. The camera walks along -z in ten settled steps of 2 cm across the
+    /// 1 m grid's snap, and the share of every wall cell follows the camera's place alone, so the receiver's light at
+    /// the snap's step changes no more than at the steps beside it.
+    /// </summary>
+    [Fact]
+    public void TheSkyThroughWallsInTheOuterGridsLastCellChangesNoMoreAtASnapThanBetweenTheStepsBesideIt()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Ambient = new AmbientLight
+            {
+                SkyColor = new(10),
+                GroundColor = new(10),
+                Intensity = 1,
+            };
+            scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2.5f), new(4, 4, 0.08f), 1)));
+            uint entity = 2;
+            foreach (int axis in new[] { 0, 1, 2 })
+            foreach (float side in new[] { -8.4f, 8.4f })
+            {
+                Vector3 place = Vector3.Zero,
+                    scale = new(16.8f);
+                place[axis] = side;
+                scale[axis] = 0.08f;
+                scene.Instances.Add(BoxPanel(box, black, new(place, scale, entity++)));
+            }
+            float[] lights =
+            [
+                .. Enumerable.Range(0, 10).Select(i => CenterRedFrom(renderer, scene, new(0, 0, -0.41f - 0.02f * i))),
+            ];
+            string record = string.Join(", ", lights.Select(light => light.ToString("G4")));
+
+            lights.Max().Should().BeGreaterThan(1, "the walls' cells pass part of the sky");
+            SnapStep(lights)
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LargestStepBesideTheSnap(lights) + 0.002f * lights[SnapChange],
+                    $"the grid's snap changes nothing in the picture (the receiver's red at each step: {record})"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // The index of the change, between two steps of a walk of ten, at which the grid snaps.
+    private const int SnapChange = 4;
+
+    // The STEP at change i of a walk's lights: how far the change departs from the mean of the two changes beside it. A
+    // step in the light at change i shows here in full and at changes i - 1 and i + 1 at half its size. A kink, where
+    // the light's slope changes (as where a surface enters a read's ramp, or a cell's share starts to fall, which at a
+    // snap happens at the snap), shows at the two changes beside it at equal size. So the snap's step must not exceed
+    // the largest step at the other changes: a kink at the snap passes, and a step at the snap fails once it exceeds
+    // twice the slack.
+    private static float StepAt(float[] lights, int i) =>
+        MathF.Abs(ChangeAt(lights, i) - (ChangeAt(lights, i - 1) + ChangeAt(lights, i + 1)) / 2);
+
+    // The change of a walk's light from step i to step i + 1.
+    private static float ChangeAt(float[] lights, int i) => lights[i + 1] - lights[i];
+
+    private static float SnapStep(float[] lights) => StepAt(lights, SnapChange);
+
+    // The largest step at the changes away from the snap's, where each has a change on both sides.
+    private static float LargestStepBesideTheSnap(float[] lights) =>
+        Enumerable.Range(1, lights.Length - 3).Where(i => i != SnapChange).Max(i => StepAt(lights, i));
+
     // A dark corridor 1.5 m wide and 2.2 m high along z, from a gray end wall whose face lies at z = `endWall` to the red
-    // emitter at z = +5.5 m, which faces -z and fills the corridor's cross-section. Gray walls, floor and ceiling.
-    private static RenderSnapshot CorridorClosedByAnEmitterBehindTheCamera(VulkanRenderer renderer, float endWall)
+    // emitter at z = `emitter`, which faces -z and fills the corridor's cross-section. Gray walls, floor and ceiling.
+    // With `baffle` above 0, a gray wall at z = `baffle` closes the corridor from x = -0.75 m to 0.25 m at full height:
+    // it spans the fine grids' cells there (WallAcross), and the light reaches the end wall through the gap beside it.
+    private static RenderSnapshot CorridorClosedByAnEmitterBehindTheCamera(
+        VulkanRenderer renderer,
+        float endWall,
+        float emitter,
+        float baffle
+    )
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), 1));
         MaterialId red = renderer.CreateMaterial(
             new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
         );
-        const float emitter = 5.5f;
         float back = endWall - 0.08f,
             middle = (back + emitter) / 2,
             length = emitter - back;
@@ -491,6 +578,8 @@ public sealed class LightVolumeRenderTests
         scene.Instances.Add(BoxPanel(box, gray, new(new(0.79f, 0, middle), new(0.08f, 2.3f, length), 4)));
         scene.Instances.Add(BoxPanel(box, gray, new(new(0, -1.14f, middle), new(1.5f, 0.08f, length), 5)));
         scene.Instances.Add(BoxPanel(box, gray, new(new(0, 1.14f, middle), new(1.5f, 0.08f, length), 6)));
+        if (baffle > 0)
+            scene.Instances.Add(BoxPanel(box, gray, new(new(-0.25f, 0, baffle), new(1.0f, 2.3f, 0.08f), 7)));
         return scene;
     }
 
@@ -621,21 +710,40 @@ public sealed class LightVolumeRenderTests
     }
 
     /// <summary>
-    /// Six black walls close a cube of 17 m around the camera, which stands at the center of its 1 m cell. So each wall
-    /// lies in the outer grid's shell, the cells from 8 to 9 m from the camera, and the walls meet in the shell's edges
-    /// and corners. Bright sky light reaches the receiver only where the shell lets it through. The corner cell with
-    /// the highest index lies in the last, partial work group of each pass over all cells.
+    /// Six black walls close a cube around the camera, which stands at the center of its 1 m cell, and bright sky light
+    /// reaches the receiver ahead only where the walls let it through. A wall closes the sky where the outer grid carries
+    /// its own light in full: in the cells whose share is 1, up to 8 m from the camera with 18 stored cells (#75). The
+    /// walls meet in edges and corners, and the corner cell with the highest index lies in the last, partial work group
+    /// of each pass over all cells.
     /// </summary>
-    /// <remarks>
-    /// #75 changes this: the outer grid's share is 0 from 7.5 m, and there its transport passes the environment's light,
-    /// so the walls at 8.5 m no longer hold the sky out. Main passes. The scene stays until the project orchestrator
-    /// chooses the outer grid's stored count (#75), and then the test locks the distance at which a wall closes the sky.
-    /// </remarks>
-    [Fact(
-        Skip = "#75: the share ends the outer grid's transport at 7.5 m; with 18 stored cells the closed receiver keeps "
-            + "10.14 of the sky's light, as open"
-    )]
-    public void WallsInTheOuterGridsShellCloseTheSkyFromAReceiverNearTheCamera()
+    [Theory]
+    [InlineData(6.0f)]
+    [InlineData(7.0f)]
+    [InlineData(7.9f)]
+    public void ACubeOfWallsWithinTheOuterGridsFullShareClosesTheSkyFromAReceiverNearTheCamera(float distance)
+    {
+        (float open, float closed) = SkyThroughACubeOfWalls(distance);
+
+        open.Should().BeGreaterThan(0.1f, "an open receiver takes the sky's light");
+        closed.Should().BeLessThan(open * 0.01f, "the walls, edges and corners hold the sky out");
+    }
+
+    /// <summary>
+    /// The walls of the same cube stand in the outer grid's last cell, from 8 to 9 m, where the cell's share falls from 1
+    /// to 0 (#75). The camera stands at the center of its cell, so the walls' cells have the share 0.5: they carry their
+    /// own light at half weight and the environment's at the rest, and the receiver takes about half of the open sky.
+    /// </summary>
+    [Fact]
+    public void ACubeOfWallsInTheOuterGridsLastCellPassesTheSkyByOneLessTheirShare()
+    {
+        (float open, float closed) = SkyThroughACubeOfWalls(8.5f);
+
+        (closed / open).Should().BeInRange(0.4f, 0.6f, "the walls' cells hold the share 0.5");
+    }
+
+    // The receiver's red with no walls, and with a cube of six black walls at `distance` from the camera, under a sky
+    // of radiance 10.
+    private static (float Open, float Closed) SkyThroughACubeOfWalls(float distance)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -655,19 +763,16 @@ public sealed class LightVolumeRenderTests
 
             uint entity = 2;
             foreach (int axis in new[] { 0, 1, 2 })
-            foreach (float side in new[] { -8.5f, 8.5f })
+            foreach (float side in new[] { -distance, distance })
             {
                 Vector3 place = Vector3.Zero,
-                    scale = new(17);
+                    scale = new(2 * distance);
                 place[axis] = side;
                 scale[axis] = 0.08f;
                 scene.Instances.Add(BoxPanel(box, black, new(place, scale, entity++)));
             }
             scene.CameraCuts++;
-            float closed = RenderCenterRed(renderer, scene);
-
-            open.Should().BeGreaterThan(0.1f, "an open receiver takes the sky's light");
-            closed.Should().BeLessThan(open * 0.1f, "the shell's walls, edges and corners hold the sky out");
+            return (open, RenderCenterRed(renderer, scene));
         }
         finally
         {
@@ -676,24 +781,18 @@ public sealed class LightVolumeRenderTests
     }
 
     /// <summary>
-    /// A wide red reflector, lit by the sun on its side that faces the receiver, stands in the outer grid's shell behind
-    /// the camera, in the cells from 8 to 9 m. Those cells form groups of one cell's depth that share one evaluation of
-    /// the lights.
+    /// A wide red reflector, lit by the sun on its side that faces the receiver, stands behind the camera. In the cells
+    /// from 7 to 8 m the outer grid carries its light in full. In the outer grid's last cell, from 8 to 9 m, the cell's
+    /// share is 0.5 (#75): the reflector sends about half its light, which the share takes, and no more.
     /// </summary>
-    /// <remarks>
-    /// #75 changes this: the outer grid's share is 0 from 7.5 m, so neither reflector sends light. Main passes. The scene
-    /// stays until the project orchestrator chooses the outer grid's stored count (#75).
-    /// </remarks>
-    [Fact(
-        Skip = "#75: the share ends the outer grid's transport at 7.5 m; with 18 stored cells both reflectors send 0"
-    )]
-    public void ASunlitReflectorInTheOuterGridsShellLightsAReceiverNearTheCamera()
+    [Fact]
+    public void ASunlitReflectorInTheOuterGridsLastCellSendsTheShareOfItsLight()
     {
-        float shell = MeasureWideReflectorRed(8.5f);
+        float last = MeasureWideReflectorRed(8.5f);
         float inside = MeasureWideReflectorRed(7.5f);
 
-        inside.Should().BeGreaterThan(1e-4f, "a sunlit reflector inside the old outer cube lights the receiver");
-        shell.Should().BeGreaterThan(inside * 0.5f, "the shell's groups evaluate the sun like any other group");
+        inside.Should().BeGreaterThan(1e-4f, "a sunlit reflector where the outer grid's share is 1 lights the receiver");
+        (last / inside).Should().BeInRange(0.35f, 0.65f, "the last cell's share is 0.5");
     }
 
     [Fact]
