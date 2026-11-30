@@ -11,7 +11,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // levels and 18 for the outer one. A level's share falls to 0 toward its faces, centered on the camera (volume.glsl,
     // shareAt).
     private const int Levels = 3;
-    private const int FineSide = 16;
+    private const int FineSide = 18;
     private const int OuterSide = 18;
     private const int OuterWidth = 1;
     private const int Directions = 32;

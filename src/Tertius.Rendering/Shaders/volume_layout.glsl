@@ -8,7 +8,7 @@ const int Levels = 3;
 const int MaxSide = 18;
 const int Directions = 32;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
-const int CellCount = 14024;
+const int CellCount = 17496;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
 const int FaceColumns = 4096;
@@ -16,7 +16,7 @@ const int FaceColumns = 4096;
 // The cells per axis that a level stores.
 int sideOf(int level)
 {
-    return level == Levels - 1 ? 18 : 16;
+    return level == Levels - 1 ? 18 : 18;
 }
 int cellsOf(int level)
 {
