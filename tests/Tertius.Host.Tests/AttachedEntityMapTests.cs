@@ -23,13 +23,13 @@ public sealed class AttachedEntityMapTests
     [Fact]
     public void EveryEntityAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
     {
-        ContentFolders? content = ContentFolders.Find();
+        var content = ContentFolders.Find();
         Assert.SkipWhen(
             content is null || BlueDanubeArt.All.Any(reference => !File.Exists(content.CookedModel(reference))),
             $"The Blue Danube art is not converted: run `{BlueDanubeArt.SetupCommand}`."
         );
         var wrong = new List<string>();
-        var insideCabin = 0;
+        int insideCabin = 0;
         foreach (Scene scene in DemoScenes.For(content))
         {
             using var world = new World(
@@ -52,7 +52,9 @@ public sealed class AttachedEntityMapTests
                         continue;
                     int expected = ExpectedDepth(world.Frames, snapshot, owned);
                     if (depth != expected)
-                        wrong.Add($"{scene.Name}, view {view}: {instance.IdOf(entity)} has depth {depth}, its root's frame {expected}");
+                        wrong.Add(
+                            $"{scene.Name}, view {view}: {instance.IdOf(entity)} has depth {depth}, its root's frame {expected}"
+                        );
                     else if (scene.Name == "demo-surface" && expected == 0)
                         insideCabin++;
                 }
@@ -60,7 +62,9 @@ public sealed class AttachedEntityMapTests
         }
 
         wrong.Should().BeEmpty();
-        insideCabin.Should().BePositive("the shuttle's art is attached to the hull, which owns the cabin of the cabin camera");
+        insideCabin
+            .Should()
+            .BePositive("the shuttle's art is attached to the hull, which owns the cabin of the cabin camera");
     }
 
     /// <summary>
