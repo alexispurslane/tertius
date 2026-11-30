@@ -163,6 +163,33 @@ Job d42cbc90 (`linux/job-d42cbc90`, 399 s, $0.075), main 4ed3fea43 against e18r:
 
 By step, e18r against main: the sweeps of the 1 m, 0.5 m and 0.25 m grids +0.014, +0.033 and +0.029 per bounce, the same as e18's. The repair moved nothing, so #75 keeps e18's sweep, where the share alone decides the hand-over. The project accepted +0.171 ms for continuous hand-overs. Issue #92 holds the cost of the hand-over in the sweeps.
 
+## After the merge of main 22fc1729c
+
+The pull request's stills were taken again after the merge of main 22fc1729c (#86's environment map for attached entities), because the shuttle's walls look different on the new base. Main 22fc1729c is on the left, from its own export (`captures/issue73/main-22f`), and the branch at c4cd36768 (`captures/issue73/stop75/head75`) is on the right. Each tree has its own Release build, and both use the fixed shuttle. Each still is frozen and settled, at main's settled exposure: corridor 2.969, cockpit 2.710, deck −0.073 and hallway 4.292 stops (`tools/take13.sh`, `tools/sheet13.py`).
+
+![Settled stills after the merge, main 22fc1729c left, the branch right](pictures/stills-main22f-left-head-right.jpg)
+
+| Scene | Frame, signed | Frame, absolute | Region with the largest signed mean |
+|---|---|---|---|
+| corridor | +1.89 | 2.14 | top left +4.34 |
+| cockpit | +1.22 | 1.82 | bottom left +3.95 |
+| deck | +1.62 | 1.76 | bottom left +3.65 |
+| hallway | +0.02 | 0.04 | bottom left +0.06 |
+
+The same take made the corridor walk of both trees for the user's video, main left and the branch right, at the walk's held exposure of 2.2587 stops.
+
+## Hardening
+
+Coverage of the changed C# lines against main 22fc1729c, from 137 tests in Debug (the light-volume classes, `DebugVolumeSnapTests` and `OutputDitherTests`): 61 of 61 lines and 18 of 18 branches. The shaders have no line coverage, and the mutants cover them.
+
+The listed mutants (`data/mutants75.json`, `tools/mutate.py`): 22, of which 19 are killed. Three answers:
+
+- C02, the capture's stop half a cell nearer (H − 2 cells): equivalent. The coarser grid then draws meshes whose every fragment lies in a finer cell of share 1, and `volume_surface.frag` returns before any write where the kept weight is 0.
+- C01, the capture's stop half a cell farther out (H − 1 cells): judgment call. A lost coarser capture needs a mesh whose bounding sphere lies within H − 1 cells and fragments in a cell whose share is below 1. That is a slab of at most a quarter cell at a share of at least 0.5, at most 6% of one cell's material, from a mesh of one or two raster samples. A test would pin the raster's sampling more than the bound. `FullCellShareReach` names the bound and the reason it follows `cellShare`.
+- S11, a pixel's transmission read with span 0: judgment call. It changes only the screen tracer's misses. The read shares `readShare` with the light read, which `TheOuterFadeEndsSevenAndAHalfCellsFromTheCameraWhereverTheGridSnaps` pins (S10 and S02 are killed). A test of its own needs a screen-traced mirror whose ray leaves the screen inside the outer grid's fade.
+
+C03, C05 and C06 survived the first run. `AMovedSnapLeavesAPlacementAwayFromTheSnapAsItWas`, `EachGridTakesTheMoveOfItsOwnValue` and `AValueForEachOfTheThreeGridsMovesEachGridsSnap` now kill them.
+
 ## Tools
 
 - `tools/take7.sh`, `tools/take11.sh`, `tools/take12.sh`: the Mac takes (tests, stills, walks, the snap moves and the Mac A/B), inside the dev shell and under the GPU lock.
