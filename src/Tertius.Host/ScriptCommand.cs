@@ -544,6 +544,22 @@ public static partial class ScriptCommand
                 handedOver: () =>
                 {
                     readings.Add(renderer.LastFrameStats);
+                    // RESEARCH of #90, never for merge: TERTIUS_DEBUG_VOLUME_FRAMES = "a-b" dumps the volume after the
+                    // shown frames a to b (counted from 1) to TERTIUS_DEBUG_VOLUME_DUMP-<frame>.
+                    if (System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_FRAMES") is { Length: > 0 } span)
+                    {
+                        string[] ends = span.Split('-');
+                        int shown = readings.Exposures.Count;
+                        if (
+                            shown >= int.Parse(ends[0], System.Globalization.CultureInfo.InvariantCulture)
+                            && shown <= int.Parse(ends[^1], System.Globalization.CultureInfo.InvariantCulture)
+                        )
+                            renderer.DebugDumpVolume(
+                                (System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_DUMP") ?? "volume")
+                                    + "-"
+                                    + shown.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            );
+                    }
                     // The timed span starts after the first shown frame, which holds the creation of the pipelines and
                     // the warm-up draws of a still at the GPU's low clock.
                     if (readings.Exposures.Count == 1)
