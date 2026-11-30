@@ -295,7 +295,9 @@ public sealed class RenderSnapshotChainTests
             }
         );
 
-    [Fact(Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns.")]
+    [Fact(
+        Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns."
+    )]
     public void AnEntityAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
     {
         using var test = new TestWorld();
@@ -311,7 +313,9 @@ public sealed class RenderSnapshotChainTests
             .Be(0, "the hull's art, seen from its cabin, is in the cabin, as the hull is");
     }
 
-    [Fact(Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns.")]
+    [Fact(
+        Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns."
+    )]
     public void ALightAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
     {
         using var test = new TestWorld();
@@ -334,10 +338,15 @@ public sealed class RenderSnapshotChainTests
 
         test.Run(1);
 
-        test.World.Latest().Lights.Select(DepthOf).Should().Equal([(ushort)0], "a lamp on the hull lights the cabin's map");
+        test.World.Latest()
+            .Lights.Select(DepthOf)
+            .Should()
+            .Equal([(ushort)0], "a lamp on the hull lights the cabin's map");
     }
 
-    [Fact(Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns.")]
+    [Fact(
+        Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns."
+    )]
     public void AnEntityAttachedToAnAttachedEntityTakesTheDepthOfTheFrameThatTheChainsRootOwns()
     {
         using var test = new TestWorld();
@@ -385,7 +394,10 @@ public sealed class RenderSnapshotChainTests
 
         test.Run(1);
 
-        test.World.Latest().InstanceOf(crate).ChainDepth.Should().Be(1, "the cart owns no frame, so the crate stays in earth-surface");
+        test.World.Latest()
+            .InstanceOf(crate)
+            .ChainDepth.Should()
+            .Be(1, "the cart owns no frame, so the crate stays in earth-surface");
     }
 
     [Fact]
@@ -480,10 +492,7 @@ public sealed class RenderSnapshotChainTests
         test.Run(1);
 
         // The lights keep the slot order: the apron's lamp, the searchlight, then the bar.
-        test.World.Latest()
-            .Lights.Select(DepthOf)
-            .Should()
-            .Equal(1, 2, 3);
+        test.World.Latest().Lights.Select(DepthOf).Should().Equal(1, 2, 3);
     }
 
     [Fact]
