@@ -80,23 +80,33 @@ FaceLight researchSample(int k, uvec4 placeSums, ivec4 normalSums)
 void researchFace(int k)
 {
     SurfacePlaces places = volume.surfacePlaces[k];
-    FaceLight f = researchSample(k, places.moverPlain, places.moverNormal);
-    volume.researchLight[k].moverTotal = f.total;
-    volume.researchLight[k].moverGray = f.grayKept;
-    for (int j = 0; j < 3; ++j)
-        volume.researchLight[k].moverLamps[j] = researchLamps[j];
-    f = researchSample(k, places.paintPlace, places.paintNormal);
-    volume.researchLight[k].paintTotal = f.total;
-    volume.researchLight[k].paintGray = f.grayKept;
-    for (int j = 0; j < 3; ++j)
-        volume.researchLight[k].paintLamps[j] = researchLamps[j];
-    for (int q = 0; q < 4; ++q)
+    // One call site of researchSample, so that the shader inlines directLight once more only.
+    for (int t = 0; t < 6; ++t)
     {
-        f = researchSample(k, places.quad[q], places.quadNormal[q]);
-        volume.researchLight[k].quadTotal[q] = f.total;
-        volume.researchLight[k].quadGray[q] = f.grayKept;
-        for (int j = 0; j < 3; ++j)
-            volume.researchLight[k].quadLamps[q * 3 + j] = researchLamps[j];
+        uvec4 placeSums = t == 0 ? places.moverPlain : t == 1 ? places.paintPlace : places.quad[max(t - 2, 0)];
+        ivec4 normalSums = t == 0 ? places.moverNormal : t == 1 ? places.paintNormal : places.quadNormal[max(t - 2, 0)];
+        FaceLight f = researchSample(k, placeSums, normalSums);
+        if (t == 0)
+        {
+            volume.researchLight[k].moverTotal = f.total;
+            volume.researchLight[k].moverGray = f.grayKept;
+            for (int j = 0; j < 3; ++j)
+                volume.researchLight[k].moverLamps[j] = researchLamps[j];
+        }
+        else if (t == 1)
+        {
+            volume.researchLight[k].paintTotal = f.total;
+            volume.researchLight[k].paintGray = f.grayKept;
+            for (int j = 0; j < 3; ++j)
+                volume.researchLight[k].paintLamps[j] = researchLamps[j];
+        }
+        else
+        {
+            volume.researchLight[k].quadTotal[t - 2] = f.total;
+            volume.researchLight[k].quadGray[t - 2] = f.grayKept;
+            for (int j = 0; j < 3; ++j)
+                volume.researchLight[k].quadLamps[(t - 2) * 3 + j] = researchLamps[j];
+        }
     }
 }
 
