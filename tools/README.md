@@ -1650,7 +1650,11 @@ The scene `art-preview` (`scripts/art-preview.json`) places every model under pl
 
 ## Git hooks
 
-The folder `.githooks/` holds three git hooks. At its start, the dev shell sets `core.hooksPath` to that folder. Thus the hooks run after you enter the dev shell once. Outside the dev shell, the pre-commit and pre-push hooks run themselves again inside it. The post-commit hook needs only git, so it never enters the dev shell. To skip the pre-commit or the pre-push hook once, add `--no-verify` to `git commit` or `git push`.
+The folder `.githooks/` holds three git hooks. At its start, the dev shell runs `tools/dev-shell-hooks.sh`, which sets `core.hooksPath` to that folder for the worktree that holds the current directory. Thus the hooks run after you enter the dev shell once.
+
+A worktree owns its hooks path. The repository has `extensions.worktreeConfig` on, so each worktree has its own configuration file beside the file that all worktrees share. The script writes only the worktree's own file, and only when that file holds no hooks path. The start of a dev shell in one worktree therefore changes no other worktree, and a build checkout keeps its hooks whatever the shared file holds.
+
+A research or export worktree turns its hooks off with `git config --worktree core.hooksPath /dev/null`, and that value stays until the worktree sets `.githooks` again in the same way. Never write `core.hooksPath` without `--worktree`: a plain `git config core.hooksPath` writes the shared file, which changes every worktree that has no value of its own. `tools/test_dev_shell_hooks.py` holds the tests. Outside the dev shell, the pre-commit and pre-push hooks run themselves again inside it. The post-commit hook needs only git, so it never enters the dev shell. To skip the pre-commit or the pre-push hook once, add `--no-verify` to `git commit` or `git push`.
 
 ### Before a commit
 
