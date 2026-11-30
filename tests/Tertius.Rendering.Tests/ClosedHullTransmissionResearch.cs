@@ -74,12 +74,18 @@ public sealed class ClosedHullTransmissionResearch
             // The left wall, x from 0 to a quarter of the width; the right wall, the last quarter; both over the middle half
             // of the height, where the perspective of a 2.4 m wide room shows only those walls.
             var lines = new List<string>();
-            foreach ((string name, int x0, int x1) in new[] { ("left wall", 0, Width / 5), ("right wall", Width * 4 / 5, Width) })
+            foreach (
+                (string name, int x0, int x1) in new[]
+                {
+                    ("left wall", 0, Width / 5),
+                    ("right wall", Width * 4 / 5, Width),
+                }
+            )
             {
                 var values = new List<float>();
                 for (int y = Height * 3 / 8; y < Height * 5 / 8; y++)
-                    for (int x = x0; x < x1; x++)
-                        values.Add(TransmissionOf(frame.Rgba[4 * (y * Width + x)]));
+                for (int x = x0; x < x1; x++)
+                    values.Add(TransmissionOf(frame.Rgba[4 * (y * Width + x)]));
                 values.Sort();
                 lines.Add(
                     $"{(openEnd ? "open end" : "closed")}, {name}: d.a mean {values.Average():F4}, "
@@ -89,17 +95,13 @@ public sealed class ClosedHullTransmissionResearch
 
             foreach (string line in lines)
                 TestContext.Current.TestOutputHelper!.WriteLine(line);
-            File.AppendAllLines(
-                Path.Combine(Path.GetTempPath(), "tertius-closed-hull-da.txt"),
-                lines
-            );
+            File.AppendAllLines(Path.Combine(Path.GetTempPath(), "tertius-closed-hull-da.txt"), lines);
         }
         finally
         {
             Environment.SetEnvironmentVariable("TERTIUS_FAR_DIFFUSE", null);
             Gpu.DisposeAndAssertClean(renderer);
         }
-
     }
 
     /// <summary>d.a from an 8-bit code of the readout: the inverse of the sRGB curve, then of the ACES fitted curve on gray.</summary>
@@ -107,7 +109,8 @@ public sealed class ClosedHullTransmissionResearch
     {
         double c = code / 255.0;
         double y = c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
-        double lo = 0, hi = 4;
+        double lo = 0,
+            hi = 4;
         for (int i = 0; i < 60; i++)
         {
             double v = (lo + hi) / 2;
