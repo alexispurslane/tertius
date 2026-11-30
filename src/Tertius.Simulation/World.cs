@@ -513,8 +513,18 @@ public sealed partial class World : IDisposable
     // ---- Helpers --------------------------------------------------------------------------------------------------
 
     /// <summary>Builds the render snapshot of the current front state and of the puff table into the write buffer and publishes it.</summary>
+    // RESEARCH of #93 (#107): the tick and the camera of the last snapshot build, so a scripted capture can draw the tick's
+    // own snapshot instead of a second build of the same state, which makes every previous pose the current one.
+    private long researchBuiltTick = -1;
+    private Entity researchBuiltCamera;
+
+    /// <summary>RESEARCH of #93 (#107): whether the last published snapshot shows the current tick and camera.</summary>
+    public bool ResearchSnapshotIsCurrent => researchBuiltTick == TickNumber && researchBuiltCamera == Camera;
+
     private void BuildRenderSnapshot()
     {
+        researchBuiltTick = TickNumber;
+        researchBuiltCamera = Camera;
         RenderSnapshot snapshot = RenderSnapshots.WriteBuffer;
         renderBuilder.Build(
             snapshot,

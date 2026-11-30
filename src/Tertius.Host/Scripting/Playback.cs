@@ -93,7 +93,10 @@ public sealed class HeadlessPlayback : IPlayback, IDisposable
             Discard => DroppedCapture.Sink,
             null => throw new InvalidOperationException("The headless playback has no capture target."),
         };
-        world.PublishRenderSnapshot();
+        // RESEARCH of #93 (#107): with TERTIUS_DEBUG_CAPTURE_REUSE=1, draw the tick's own snapshot when it shows the current
+        // tick and camera, so its previous poses are the tick before's.
+        if (System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_REUSE") != "1" || !world.ResearchSnapshotIsCurrent)
+            world.PublishRenderSnapshot();
         // A snapshot was published just now, so the latest one is that one.
         RenderSnapshot snapshot = world.RenderSnapshots.AcquireLatest() ?? world.RenderSnapshots.ReadBuffer;
         renderer.CaptureNextFrame(handedOver is { } after ? new HandOverSink(sink, after) : sink);
