@@ -1,0 +1,153 @@
+{
+ "stopped": null,
+ "rows": [
+  {
+   "id": "P01",
+   "file": "src/Tertius.Rendering/Shaders/composite_pass.glsl",
+   "line": 105,
+   "change": "composite does not multiply",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 2)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 1)"
+   ],
+   "seconds": 99.49111012498906,
+   "original": "indirectDiffuse *= imageLoad(openShare, pixel).r;",
+   "replacement": "indirectDiffuse *= 1.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C04",
+   "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+   "line": 1135,
+   "change": "composite resized first",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize"
+   ],
+   "seconds": 96.64042137500655,
+   "original": "contactOcclusion?.Resize(targets, surfaceHistory);\n        compositePass.Resize(targets);",
+   "replacement": "compositePass.Resize(targets);\n        contactOcclusion?.Resize(targets, surfaceHistory);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C05",
+   "file": "src/Tertius.Rendering/VulkanRenderer.cs",
+   "line": 2236,
+   "change": "composite multiplies with the pass off",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 2)"
+   ],
+   "seconds": 43.021438458003104,
+   "original": "ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,",
+   "replacement": "ContactOcclusionOn = options.ScreenTrace is ScreenTrace,",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C06",
+   "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+   "line": 167,
+   "change": "a set reads its own history",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 52.514063791997614,
+   "original": "layouts.WriteStorageImage(set: set, binding: 3, image: histories[1 - parity]);",
+   "replacement": "layouts.WriteStorageImage(set: set, binding: 3, image: histories[parity]);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C07",
+   "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+   "line": 170,
+   "change": "bound record of the wrong parity",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.EmittedLightIsUnchangedAtTheFootOfABox",
+    "ContactOcclusionRenderTests.AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize",
+    "ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne"
+   ],
+   "seconds": 36.60071116698964,
+   "original": "bound[parity] = (histories[1 - parity], histories[parity], OpenShare);",
+   "replacement": "bound[parity] = (histories[parity], histories[1 - parity], OpenShare);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C08",
+   "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+   "line": 124,
+   "change": "last column of groups dropped",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 52.67205795799964,
+   "original": "groupCountX: (extent.Width + GroupSize - 1) / GroupSize,",
+   "replacement": "groupCountX: extent.Width / GroupSize,",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C09",
+   "file": "src/Tertius.Rendering/Passes/ContactOcclusionPass.cs",
+   "line": 157,
+   "change": "one image for both histories",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize"
+   ],
+   "seconds": 41.36629858300148,
+   "original": "histories[1] = CreateImage(extent, \"open share history 1\");",
+   "replacement": "histories[1] = histories[0];",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "C10",
+   "file": "src/Tertius.Rendering/Passes/CompositePass.cs",
+   "line": 137,
+   "change": "composite binds the empty share",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.EmittedLightIsUnchangedAtTheFootOfABox",
+    "ContactOcclusionRenderTests.AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize",
+    "ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne"
+   ],
+   "seconds": 27.660524708000594,
+   "original": "boundShare = contact?.OpenShare ?? emptyShare;",
+   "replacement": "boundShare = emptyShare;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "H01",
+   "file": "src/Tertius.Host/ScriptCommand.Options.cs",
+   "line": 125,
+   "change": "--contact-occlusion off ignored",
+   "result": "killed",
+   "killed_by": [
+    "ScriptCommandCaptureTests.TheContactOcclusionOptionTurnsTheHeadlessRenderersContactOcclusionOffAndOnKeepsIt(contactOcclusion: [\"--contact-occlusion\", \"off\"], on: False)"
+   ],
+   "seconds": 31.00061570799153,
+   "original": "if (ContactOcclusionOff)\n                options.ContactOcclusion = false;",
+   "replacement": "",
+   "classes": [
+    "ScriptCommandCaptureTests"
+   ]
+  }
+ ]
+}

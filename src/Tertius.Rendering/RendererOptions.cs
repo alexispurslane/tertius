@@ -101,6 +101,25 @@ public sealed class RendererOptions
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
+    /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
+    /// that geometry within 0.25 m lets through. Without the screen tracer it does nothing. On by default.
+    /// </summary>
+    public bool ContactOcclusion { get; set; } = true;
+
+    /// <summary>
+    /// The slices that the contact occlusion pass walks for each pixel in each draw, 1 to
+    /// <see cref="MaxContactOcclusionSlices"/>. The pass turns them by the blue noise in every draw, and its history of 8
+    /// draws averages them. The default is <see cref="DefaultContactOcclusionSlices"/>.
+    /// </summary>
+    public int ContactOcclusionSlices { get; set; } = DefaultContactOcclusionSlices;
+
+    /// <summary>The slices per draw unless the options give another count.</summary>
+    public const int DefaultContactOcclusionSlices = 2;
+
+    /// <summary>The most slices per draw.</summary>
+    public const int MaxContactOcclusionSlices = 4;
+
+    /// <summary>
     /// The warm-up draws of a headless still under <see cref="ScreenTrace"/>, 0 to <see cref="MaxWarmUpFrames"/>: the
     /// draws of the still's snapshot before the shown one, in which the tracer's signals converge
     /// (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 10, "The still rule"). The default is 32.

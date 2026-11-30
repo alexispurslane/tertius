@@ -660,6 +660,36 @@ public sealed class ScriptCommandCaptureTests : IDisposable
 
     [Theory]
     [InlineData(new string[0], true)]
+    [InlineData(new[] { "--contact-occlusion", "on" }, true)]
+    [InlineData(new[] { "--contact-occlusion", "off" }, false)]
+    public void TheContactOcclusionOptionTurnsTheHeadlessRenderersContactOcclusionOffAndOnKeepsIt(
+        string[] contactOcclusion,
+        bool on
+    )
+    {
+        string script = ScriptFile(
+            """{ "scene": "lit-box", "window": { "width": 160, "height": 90 }, "steps": [ { "do": "capture", "name": "front" } ] }"""
+        );
+        var settings = new List<bool>();
+
+        int code = ScriptCommand.Run(
+            args: ["--script", script, "--headless", "--out", Out, .. contactOcclusion],
+            scenes: [LitBoxScene],
+            output: output,
+            error: error,
+            createRenderer: options =>
+            {
+                settings.Add(options.ContactOcclusion);
+                return VulkanRenderer.CreateHeadless(options);
+            }
+        );
+
+        code.Should().Be(ScriptCommand.Ok, error.ToString());
+        settings.Should().ContainSingle().Which.Should().Be(on);
+    }
+
+    [Theory]
+    [InlineData(new string[0], true)]
     [InlineData(new[] { "--pass-timestamps", "on" }, true)]
     [InlineData(new[] { "--pass-timestamps", "off" }, false)]
     public void ThePassTimestampsOptionTurnsTheHeadlessRenderersPassStampsOffAndOnKeepsThem(

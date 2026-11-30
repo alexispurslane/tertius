@@ -26,6 +26,13 @@ layout(set = 3, binding = 2, SPECULAR_HISTORY_FORMAT) uniform readonly image2D i
 
 #include "reflection_sharing_prototype.glsl"
 
+// True under the screen tracer and RendererOptions.ContactOcclusion (ShaderConstants.ContactOcclusionOn): the composite
+// multiplies the pixel's diffuse indirect light, the environment's part and the volume's part, by its open share.
+layout(constant_id = 13) const bool contactOcclusionOn = false;
+// The open share of each pixel (contact_occlusion.comp): r the share, from 0 to 1. Without the switch, a 1 × 1 image
+// that the composite does not read.
+layout(set = 3, binding = 6, rg16f) uniform readonly image2D openShare;
+
 layout(location = 0) in vec3 inRay;
 layout(location = 0) out vec4 outColor;
 #ifdef SCATTER_OUTPUT
@@ -94,6 +101,8 @@ void main()
 #ifdef LIGHT_VOLUME
     applyLightVolume(s, V, factors, screenTraceOn, indirectDiffuse, indirectSpecular);
 #endif
+    if (contactOcclusionOn)
+        indirectDiffuse *= imageLoad(openShare, pixel).r;
     float share = glossyShare(s.roughness);
     if (screenTraceOn && share > 0.0)
     {
