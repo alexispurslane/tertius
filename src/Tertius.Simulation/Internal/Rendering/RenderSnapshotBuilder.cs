@@ -93,6 +93,7 @@ internal sealed partial class RenderSnapshotBuilder
     // Frame data by frame index.
     private int[] denseOfFrame = new int[16];
     private uint[] genOfFrame = new uint[16];
+
     // The build that placed each frame last, by frame index: a frame is placed by this build when it holds builds.
     private long[] frameSeen = new long[16];
 

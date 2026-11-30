@@ -401,12 +401,7 @@ public sealed class RenderSnapshotTickMemoryTests
         FrameHandle gone = h.AddVisibleFrame(At(100));
         Entity camera = h.AddCamera();
         Puff[] rows = [new() { Place = new(1, 0, 0) }, new() { Place = new(2, 0, 0) }];
-        var puffs = new PuffView(
-            rows: rows,
-            ranges: [new(gone, 0, 1), new(h.Root, 1, 1)],
-            looks: [default],
-            step: 0.1
-        );
+        var puffs = new PuffView(rows: rows, ranges: [new(gone, 0, 1), new(h.Root, 1, 1)], looks: [default], step: 0.1);
         h.Build(1, camera, puffs);
         h.Frames.Destroy(gone);
         h.Frames.Update();
@@ -415,7 +410,6 @@ public sealed class RenderSnapshotTickMemoryTests
 
         snapshot.Puffs.Select(p => p.Position.X).Should().Equal(2);
     }
-
 
     private static DPose At(double x) => new(new(x, 0, 0), DQuaternion.Identity);
 
