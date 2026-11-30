@@ -124,7 +124,7 @@
             # On Linux, the hook also finds the host's NVIDIA Vulkan driver (tools/README.md, "Vulkan drivers").
             # The script gives only this worktree a hooks path, and only when it has none of its own (#105).
             shellHook = ''
-              bash ${./tools/dev-shell-hooks.sh} || echo "dev shell: tools/dev-shell-hooks.sh failed, so the git hooks path is unchanged" >&2
+              ${pkgs.bash}/bin/bash ${./tools/dev-shell-hooks.sh} || echo "dev shell: tools/dev-shell-hooks.sh failed, so the git hooks path is unchanged" >&2
             ''
             + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
               source ${./native/host-nvidia-vulkan.sh}

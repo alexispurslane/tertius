@@ -17,8 +17,12 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("dev-shell-hooks.sh")
 SCRATCH = "/private/tmp" if os.path.isdir("/private/tmp") else None
+# A hook or a wrapper that runs these tests sets these. They would point git, and the script under test, at the
+# repository of this checkout or would give git a hooks path of their own.
+GIT_OUTSIDE = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_CONFIG_PARAMETERS",
+               "GIT_CONFIG_COUNT")
 ENV = {
-    **os.environ,
+    **{key: value for key, value in os.environ.items() if key not in GIT_OUTSIDE},
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_SYSTEM": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -31,9 +35,20 @@ def git(where, *args, check=True):
     return subprocess.run(["git", "-C", str(where), *args], env=ENV, check=check, capture_output=True, text=True)
 
 
-def start_dev_shell(where):
+def start_dev_shell(where, env=ENV):
     """What the dev shell does at its start with the current directory `where`."""
-    return subprocess.run(["bash", str(SCRIPT)], cwd=where, env=ENV, capture_output=True, text=True)
+    return subprocess.run(["bash", str(SCRIPT)], cwd=where, env=env, capture_output=True, text=True)
+
+
+def common_folder(where):
+    """The git folder that every worktree of the repository shares."""
+    return Path(git(where, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+
+
+def own_hooks_of(where):
+    """The hooks path in the configuration file of the worktree `where` alone, or None."""
+    found = git(where, "config", "--worktree", "--get", HOOKS, check=False)
+    return found.stdout.strip() if found.returncode == 0 else None
 
 
 def hooks_of(where):
@@ -44,8 +59,7 @@ def hooks_of(where):
 
 def shared_hooks_of(where):
     """The hooks path in the configuration file that every worktree of the repository reads, or None."""
-    common = Path(git(where, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
-    found = git(where, "config", "--file", str(common / "config"), "--get", HOOKS, check=False)
+    found = git(where, "config", "--file", str(common_folder(where) / "config"), "--get", HOOKS, check=False)
     return found.stdout.strip() if found.returncode == 0 else None
 
 
@@ -98,13 +112,15 @@ class WorktreesWithTheirOwnConfiguration(Repository):
         self.research = self.worktree("research")
         self.build = self.worktree("build")
 
-    def test_a_dev_shell_in_one_worktree_leaves_another_worktrees_hooks_off(self):
-        git(self.research, "config", "--worktree", HOOKS, OFF)
+    def test_a_dev_shell_in_one_worktree_changes_nothing_that_another_worktree_reads(self):
+        git(self.main, "config", HOOKS, OFF)
+        self.assertIsNone(own_hooks_of(self.research))
 
         start_dev_shell(self.build)
 
+        self.assertEqual(shared_hooks_of(self.research), OFF)
+        self.assertIsNone(own_hooks_of(self.research))
         self.assertEqual(hooks_of(self.research), OFF)
-        self.assertEqual(hooks_of(self.build), ".githooks")
 
     def test_a_worktree_that_turned_its_hooks_off_keeps_them_off_in_its_own_dev_shell(self):
         git(self.research, "config", "--worktree", HOOKS, OFF)
@@ -136,6 +152,18 @@ class WorktreesWithTheirOwnConfiguration(Repository):
 
         self.assertEqual(hooks_of(self.main), ".githooks")
 
+    def test_a_dev_shell_that_cannot_write_its_worktrees_value_fails_and_leaves_the_shared_value_alone(self):
+        git(self.main, "config", "--unset", HOOKS)
+        lock = common_folder(self.build) / "worktrees" / "build" / "config.worktree.lock"
+        lock.touch()
+
+        shell = start_dev_shell(self.build)
+
+        self.assertNotEqual(shell.returncode, 0)
+        self.assertNotEqual(shell.stderr, "")
+        self.assertIsNone(shared_hooks_of(self.build))
+        self.assertIsNone(hooks_of(self.research))
+
     def test_a_dev_shell_in_a_subfolder_sets_its_worktree(self):
         below = self.build / "src" / "deep"
         below.mkdir(parents=True)
@@ -166,12 +194,20 @@ class WorktreesThatShareOneConfiguration(Repository):
 
         self.assertEqual(hooks_of(self.main), OFF)
 
+    def test_a_hooks_path_of_the_users_own_configuration_does_not_stand_in_for_the_repositorys(self):
+        users = self.folder / "users-gitconfig"
+        users.write_text("[core]\n\thooksPath = /users/own/hooks\n")
+
+        start_dev_shell(self.other, env={**ENV, "GIT_CONFIG_GLOBAL": str(users)})
+
+        self.assertEqual(shared_hooks_of(self.main), ".githooks")
+
 
 class TheDevShell(unittest.TestCase):
     def test_sets_the_hooks_path_only_through_the_script(self):
         flake = Path(__file__).parent.with_name("flake.nix").read_text()
 
-        self.assertIn("bash ${./tools/dev-shell-hooks.sh}", flake)
+        self.assertIn("/bin/bash ${./tools/dev-shell-hooks.sh}", flake)
         self.assertNotIn("git config", flake)
 
 
