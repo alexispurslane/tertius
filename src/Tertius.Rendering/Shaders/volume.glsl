@@ -39,7 +39,10 @@ struct SurfaceBucket
 // cell of an instance at rest, at its plain area, also where the finer grid owns the fragment whole, so neither the
 // hand-over nor the camera's place moves it. The movers' group keeps its own owned sums (SurfacePlaces.movers,
 // moversNormal, moversPaint): its place is where its owned paint lies, and its paint is part of the face's paint, so
-// the lasting group's paint is the face's less the movers'.
+// the lasting group's paint is the face's less the movers'. The movers' place counts each fragment at its capture
+// weight, not at its plain area, so the sample lies where the paint that this grid sends lies: a place by plain area
+// put the sample of a mover in the hand-over's band at paint that the finer grid sends, where the light can differ
+// (#93's design P, its fault at frame 137 of the corridor walk).
 //
 // Per cell face, at bucketIndex: the capture (volume_surface.frag) writes these words, and the shading and outgoing
 // passes read them. They lie apart from SurfaceBucket because the passes that stream the records (the restriction, the

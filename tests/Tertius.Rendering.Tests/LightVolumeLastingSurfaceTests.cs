@@ -24,6 +24,7 @@ public sealed class LightVolumeLastingSurfaceTests
     private const int OneMeterGrid = 2;
     private const int PlusX = 0;
     private const string SentProbe = "volume_sent_probe.comp";
+    private const string MoversProbe = "volume_movers_probe.comp";
 
     /// <summary>The paint words' steps per unit of area times reflectance (volume.glsl).</summary>
     private const float ReflectanceScale = 64;
@@ -264,20 +265,73 @@ public sealed class LightVolumeLastingSurfaceTests
         (face.X / (face.Y * face.W / ReflectanceScale) - 1).Should().BeApproximately(0, 1e-4f);
     }
 
+    /// <summary>
+    /// The class chooses the sample and never removes paint, also when a whole group changes class in one build, as when
+    /// the camera's home frame changes to a frame that moves against the old one. The wall and the box move, then both
+    /// come to rest. The face's paint stays the same, and in a cell that no hand-over crosses both groups' places are
+    /// the owned place, so the face sends the same light from either group.
+    /// </summary>
+    [Fact]
+    public void AWholeGroupThatChangesClassInOneBuildKeepsTheFacesPaintAndItsLight()
+    {
+        Vector4[] faces = Run(
+            builds:
+            [
+                new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.27f),
+                new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f),
+            ],
+            star: true,
+            probe: SentProbe,
+            blocksMoveFirst: true
+        );
+
+        string all = string.Join(", ", faces);
+        faces[0].Z.Should().Be(faces[0].Y, "everything moves, so all the face's paint is the movers': {0}", all);
+        faces[1].Z.Should().Be(0, "everything is at rest: {0}", all);
+        faces[1].Y.Should().Be(faces[0].Y, "the face's paint does not change: {0}", all);
+        faces[0].X.Should().BeGreaterThan(0, "the face is lit: {0}", all);
+        (faces[1].X / faces[0].X - 1).Should().BeApproximately(0, 1e-3f, "both groups lie at one place: {0}", all);
+    }
+
+    /// <summary>
+    /// The movers' place is where the movers' owned paint lies: each fragment counts at its capture weight, the 1 m
+    /// grid's 1 - share of the hand-over, not at its plain area. A moving panel spans the 1 m cell in depth, and the
+    /// hand-over's band covers its near part, so the 1 m grid owns less of the near part than of the far part, and the
+    /// movers' place lies beyond the panel's middle in depth. (A place by plain area would lie at the middle, where the
+    /// 1 m grid's own paint is not, and would move as the camera moves the band.)
+    /// </summary>
+    [Fact]
+    public void TheMoversPlaceIsWhereTheGridsOwnedPaintOfThemLies()
+    {
+        Vector4 face = Run(
+            builds: [new(new(0, 0, -0.7f), BoxY: -0.5f, BoxYBefore: -0.52f)],
+            mover: y => new Block(new(0.25f, y, -4.5f), new(0.1f, 1.0f, 1.0f)),
+            face: (OneMeterGrid, new(0.5f, -0.5f, -4.5f)),
+            probe: MoversProbe
+        )[0];
+
+        face.W.Should().BeGreaterThan(0, "the panel moves");
+        face.Z.Should().BeLessThan(0.45f, "the far half (low z in the cell) holds more of the 1 m grid's paint: {0}", face);
+    }
+
     private static float Distance(Vector3 a, Vector3 b) => Vector3.Distance(a, b);
 
     private static Vector3[] Place(IEnumerable<Vector4> faces) => [.. faces.Select(v => new Vector3(v.X, v.Y, v.Z))];
 
     /// <summary>
     /// The values of <paramref name="probe"/> for the face under test after each build: <see cref="Wall"/> and, where a
-    /// build places it, the box, or the given <paramref name="blocks"/>, all white and casting shadows.
+    /// build places it, the box, or the given <paramref name="blocks"/>, all white and casting shadows. A given
+    /// <paramref name="mover"/> takes the box's place, at the build's height. With <paramref name="blocksMoveFirst"/>,
+    /// the fixed blocks moved 2 cm up since the build before the first one, so they are movers in that build only.
     /// </summary>
     private static Vector4[] Run(
         Build[] builds,
         Block[]? blocks = null,
         (int Level, Vector3 Point)? face = null,
         bool star = false,
-        string probe = "volume_shading_probe.comp"
+        string probe = "volume_shading_probe.comp",
+        Func<float, Block>? mover = null,
+        bool blocksMoveFirst = false
     )
     {
         (int level, Vector3 point) = face ?? (HalfMeterGrid, CellPoint);
@@ -309,13 +363,22 @@ public sealed class LightVolumeLastingSurfaceTests
                 scene.Instances.Add(Of(block, next++));
             int fixedCount = scene.Instances.Count;
             var values = new List<Vector4>();
-            foreach (Build build in builds)
+            Func<float, Block> moverAt = mover ?? Box;
+            for (int b = 0; b < builds.Length; b++)
             {
+                Build build = builds[b];
                 scene.Instances.RemoveRange(fixedCount, scene.Instances.Count - fixedCount);
+                for (int i = 0; i < fixedCount; i++)
+                {
+                    RenderInstance block = scene.Instances[i];
+                    bool moved = blocksMoveFirst && b == 0;
+                    block.PreviousPosition = block.Position - (moved ? new Vector3(0, 0.02f, 0) : Vector3.Zero);
+                    scene.Instances[i] = block;
+                }
                 if (build.BoxY is { } y)
                 {
-                    RenderInstance moving = Of(Box(y), entity: next);
-                    moving.PreviousPosition = Box(build.BoxYBefore ?? y).Center;
+                    RenderInstance moving = Of(moverAt(y), entity: next);
+                    moving.PreviousPosition = moverAt(build.BoxYBefore ?? y).Center;
                     scene.Instances.Add(moving);
                 }
                 scene.Camera.PreviousPosition = scene.Camera.Position;
