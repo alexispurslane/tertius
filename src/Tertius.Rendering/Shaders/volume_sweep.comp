@@ -59,6 +59,13 @@ void main()
                 incoming += fraction * upstream(c + offset, u, v, slice, level, direction);
             }
             vec4 outgoing = min(incoming * transfer.a + vec4(transfer.rgb, 0), vec4(65504));
+            // The hand-over to the coarser level (the share, volume.glsl): the light that leaves the cell is its own
+            // swept light at the weight of the share and the coarser level's light there at the rest. A cell where the
+            // share is 0 passes on the coarser level's light, as a place outside the grid does (upstream), so the light
+            // inside the reach does not depend on where the grid's faces lie.
+            float share = levelWeight(level, volume.grids[level], vec3(c) + 0.5);
+            if (share < 1.0)
+                outgoing = mix(parentOutgoing(c, level, direction), outgoing, share);
             plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;
             volume.field[index] =
                 uvec4(packHalf2x16(vec2(incoming.r, outgoing.r)), packHalf2x16(vec2(incoming.g, outgoing.g)),

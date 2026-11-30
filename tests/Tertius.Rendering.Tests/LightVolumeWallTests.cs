@@ -39,13 +39,15 @@ public sealed class LightVolumeWallTests
     );
 
     // Along the wall: the receiver's face at z = −4.32 c faces +z (the camera), and the emitter faces −z from behind the
-    // camera, about three cells along z for each cell along x from the receiver. The emitter starts at x = 1.1 c, outside
-    // the wall's cell layer. Most of the light that reaches the receiver travels in the directions (−1, ±1, −3): tilted
-    // toward the wall's plane, and crossing it.
+    // camera at z = 4.9 c, about three cells along z for each cell along x from the receiver. The emitter starts at
+    // x = 1.1 c, outside the wall's cell layer. Most of the light that reaches the receiver travels in the directions
+    // (−1, ±1, −3): tilted toward the wall's plane, and crossing it. The emitter lies where the grid's share is 1 (#75):
+    // at z = 6 c, where it lay before, the share is 0, and the coarser grid gives its light, in whose cells the emitter
+    // lies inside the wall's layer and leaks along it (#68).
     private static readonly Layout Along = new(
         ReceiverMin: new(-2.4f, -1, -4.48f),
         ReceiverMax: new(-1.2f, 1, -4.32f),
-        EmitterCenter: new(2.05f, 0, 6),
+        EmitterCenter: new(2.05f, 0, 4.9f),
         EmitterTurn: Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2),
         EmitterSize: new(1.9f, 2)
     );
@@ -57,7 +59,7 @@ public sealed class LightVolumeWallTests
         new(
             ReceiverMin: Along.ReceiverMin,
             ReceiverMax: Along.ReceiverMax,
-            EmitterCenter: new(place, 0, 6),
+            EmitterCenter: new(place, 0, Along.EmitterCenter.Z),
             EmitterTurn: Along.EmitterTurn,
             EmitterSize: new(0.3f, 2)
         );

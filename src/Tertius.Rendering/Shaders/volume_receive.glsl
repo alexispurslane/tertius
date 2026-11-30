@@ -14,23 +14,6 @@ vec4 volumeLobes(int first, vec3 n)
            weights.y * volume.filtered[first + 2 + int(n.y < 0.0)] +
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
 }
-// The share of a receiver's light that a level gives before the coarser levels give the rest. The level's reach is a
-// cube of Reach cells per axis. The share falls from 1 to 0 over the cell that ends half a cell inside the reach's face,
-// by the receiver's largest distance along the camera frame's axes from the reach's center. That center follows the
-// camera as far as the guard lets it. An inner grid has no guard, so its reach is the grid and moves with it in whole
-// cells. The outer grid's guard of one cell is wider than the camera's distance from the grid's center, at most half a
-// cell, so its reach is centered on the camera and moves continuously, and its fade ends 7.5 cells from the camera. A
-// receiver there reads cells up to 0.45 cells farther out, by its normal offset: within the stored cell centers, which
-// reach at least 8 cells from the camera along each axis. `p` is the receiver's place in the grid's cells, and the
-// camera stands at -grid.xyz / grid.w.
-float levelWeight(int level, vec4 grid, vec3 p)
-{
-    float side = float(sideOf(level));
-    vec3 gridCenter = vec3(0.5 * side);
-    vec3 center = clamp(-grid.xyz / grid.w, gridCenter - float(guardOf(level)), gridCenter + float(guardOf(level)));
-    vec3 offset = abs(p - center);
-    return clamp(0.5 * float(Reach) - 0.5 - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
-}
 void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec4 diffuse, out vec4 glossy)
 {
     int last = sideOf(level) - 1;

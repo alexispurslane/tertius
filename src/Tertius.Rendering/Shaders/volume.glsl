@@ -151,6 +151,21 @@ vec4 incomingOf(uvec4 pair)
     return vec4(unpackHalf2x16(pair.x).x, unpackHalf2x16(pair.y).x, unpackHalf2x16(pair.z).x, unpackHalf2x16(pair.w).x);
 }
 
+// THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
+// rest. It is 1 near the camera and falls to 0 over the last cell of the level's reach (reachOf), by the place's
+// largest distance from the camera along the camera frame's axes: so for the cells w of a level, it is 1 up to
+// (reachOf / 2 - 1.5) w and 0 from (reachOf / 2 - 0.5) w. It depends on the camera's place alone and not on where the
+// grid snapped, so a snap changes no share. Every hand-over between two levels uses it: the read
+// (volume_receive.glsl), the transport (volume_sweep.comp, which the filter reads) and the capture's transfer to the
+// coarser level (volume_surface.frag, volume_restrict.comp). The camera stands within half a cell of the grid's middle,
+// so a place where the share is not 0 lies at least 1.5 cells inside the stored cells' faces. `p` is the place in the
+// level's cells, and the camera stands at -grid.xyz / grid.w.
+float levelWeight(int level, vec4 grid, vec3 p)
+{
+    vec3 offset = abs(p + grid.xyz / grid.w);
+    return clamp(0.5 * float(reachOf(level)) - 0.5 - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
+}
+
 vec4 parentOutgoing(ivec3 c, int level, int direction)
 {
     if (level + 1 == Levels)

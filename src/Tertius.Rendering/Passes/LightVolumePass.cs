@@ -7,14 +7,15 @@ namespace Tertius.Rendering;
 /// <summary>Rasterizes surface coverage into camera-centered shells, shades occupied patches and sweeps light through the grids.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
-    // The grids' shape, as volume_layout.glsl has it: each level's receivers use a reach of 16 cells per axis, and the
-    // outer level also stores a guard of one cell on each face, 18 cells per axis.
+    // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
+    // levels and 18 for the outer one. A level's reach is one cell less on each face, and its share falls to 0 over the
+    // reach's last cell, centered on the camera (volume.glsl, levelWeight).
     private const int Levels = 3;
-    private const int Reach = 16;
-    private const int OuterSide = Reach + 2;
+    private const int FineSide = 16;
+    private const int OuterSide = 18;
     private const int OuterWidth = 1;
     private const int Directions = 32;
-    private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
+    private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
     // 4,096 pixels: Vulkan guarantees that width (maxFramebufferWidth and maxViewportDimensions[0]) on every device.
@@ -129,7 +130,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         <= (OuterSide + 1) * 0.5f * OuterWidth + radius;
 
     // The cells per axis that a level stores.
-    private static int SideOf(int level) => level == Levels - 1 ? OuterSide : Reach;
+    private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
+
+    // The cells per axis of a level's reach, the cube around the camera where its share is not 0.
+    private static int ReachOf(int level) => SideOf(level) - 2;
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
@@ -286,7 +290,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     vertexOffset: mesh.VertexOffset,
                     firstInstance: 0
                 );
-                if (distance + p.Radius < half)
+                // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag),
+                // taken at the center of this level's cell that holds the fragment. The share is 1 up to
+                // (reach / 2 - 1.5) cells from the camera, so it is 1 for every fragment within (reach / 2 - 2) cells.
+                float fromCamera = MathF.Max(
+                    MathF.Abs(p.Position.X),
+                    MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
+                );
+                if (fromCamera + p.Radius < (ReachOf(level) * 0.5f - 2) * grid.W)
                     break;
             }
         }
