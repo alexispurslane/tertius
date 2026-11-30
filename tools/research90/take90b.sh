@@ -12,6 +12,11 @@
 #   lagdump, lagoffdump  the walk with the environment map's usual lag (TERTIUS_DEBUG_EVERY_FACE=0), volume on and
 #            off, with the targets dumped at shown frames 130 to 140 (picture frames 129 to 139) into <out>/dumps-lag
 #            and <out>/dumps-lagoff. Against the settled dumps (every face redrawn), only the map's terms differ.
+#   caplog   the base walk with the capture's log (TERTIUS_DEBUG_CAPTURE_LOG, #93): per frame, each instance's camera
+#            distance, radius, the grids it is drawn into and the grid after which the capture's stop ends it.
+#   nostop   the same with the capture's stop for coarser grids turned off (TERTIUS_DEBUG_CAPTURE_NO_STOP=1, #93).
+#   noperson the base walk with the walking person (meshes 178, 179 and 180) left out of the volume's capture
+#            (TERTIUS_DEBUG_CAPTURE_SKIP_MESHES, #93), dumped at shown frames 130 to 140 into <out>/dumps-noperson.
 #   nobloom  the base walk with the bloom off (--bloom off): against `base`, it shows whether the canopy's change at
 #            frame 101 is the glare of the lamp that leaves the view.
 # EXPOSURE (stops) replaces the held exposure, and the walk's folder then ends in -<EXPOSURE>: without the map the
@@ -57,6 +62,12 @@ for w in "${walks[@]}"; do
         lagoffdump)
             mkdir -p "$out/dumps-lagoff"
             walk lagoffdump "" TERTIUS_LIGHT_VOLUME=0 TERTIUS_DEBUG_EVERY_FACE=0 TERTIUS_DEBUG_VOLUME_FRAMES=130-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-lagoff/volume"
+            ;;
+        caplog) rm -f "$out/capture.log"; walk caplog "" TERTIUS_DEBUG_CAPTURE_LOG="$out/capture.log" ;;
+        nostop) rm -f "$out/capture-nostop.log"; walk nostop "" TERTIUS_DEBUG_CAPTURE_NO_STOP=1 TERTIUS_DEBUG_CAPTURE_LOG="$out/capture-nostop.log" ;;
+        noperson)
+            mkdir -p "$out/dumps-noperson"
+            walk noperson "" TERTIUS_DEBUG_CAPTURE_SKIP_MESHES=178,179,180 TERTIUS_DEBUG_VOLUME_FRAMES=130-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-noperson/volume"
             ;;
         nobloom) walk nobloom "--bloom off" TERTIUS_DEBUG_NONE=0 ;;
         *) echo "unknown walk $w" >&2; exit 2 ;;
