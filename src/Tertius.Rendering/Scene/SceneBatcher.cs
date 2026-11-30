@@ -484,6 +484,12 @@ internal sealed class SceneBatcher(
             ref readonly RenderInstance instance = ref instances[index];
             // Every instance moves the cursors, those that no view draws too.
             int mesh = frameMeshes.MeshOf(index, instance);
+            // RESEARCH of #93: the snapshot's current and previous pose of the first instances, beside the at-rest rule.
+            if (System.Environment.GetEnvironmentVariable("TERTIUS_DEBUG_REST_LOG") is { } restLog)
+                System.IO.File.AppendAllText(
+                    restLog,
+                    $"tick {snapshot.Tick} instance {index} mesh {instance.Mesh} position {instance.Position} previous {instance.PreviousPosition} rotation {instance.Rotation} previous {instance.PreviousRotation} rest {AtRest(instance)} cuts {snapshot.CameraCuts} camera {snapshot.Camera.Rotation} previous {snapshot.Camera.PreviousRotation}\n"
+                );
             PlacementKey? key = join.Identify(instance);
             if (
                 Place(instance: instance, mesh: mesh, alpha: alpha, meshes: meshes, eye: camera.Offset)
