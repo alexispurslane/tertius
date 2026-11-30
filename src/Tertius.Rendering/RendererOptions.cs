@@ -101,7 +101,7 @@ public sealed class RendererOptions
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
-    /// The prototype of issue #70: under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
+    /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
     /// that geometry within 0.25 m lets through. Without the screen tracer it does nothing. On by default.
     /// </summary>
     public bool ContactOcclusion { get; set; } = true;
