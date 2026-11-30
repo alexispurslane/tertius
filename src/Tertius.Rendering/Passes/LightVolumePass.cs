@@ -247,12 +247,42 @@ internal sealed unsafe class LightVolumePass : RenderPass
             float width = 0.25f * (1 << level);
             int side = SideOf(level);
             float move = snapMoves[level];
+            Vector3 shift = level < ResearchShift.Length ? ResearchShift[level] * width : Vector3.Zero;
             grids[level] = new(
-                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move),
-                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move),
-                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move),
+                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move) + shift.X,
+                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move) + shift.Y,
+                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move) + shift.Z,
                 w: width
             );
+        }
+    }
+
+    // RESEARCH hook of #90, never for merge: TERTIUS_DEBUG_VOLUME_SHIFT, "x,y,z" whole cells per grid, finest first,
+    // separated by ';'. It moves each grid's placement by whole cells against the camera.
+    private static readonly Vector3[] ResearchShift =
+    [
+        .. (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_SHIFT") ?? "")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(grid =>
+                grid.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()
+            )
+            .Select(v => new Vector3(v[0], v[1], v[2])),
+    ];
+
+    /// <summary>
+    /// RESEARCH of #90: the byte offsets of the buffer's arrays, in order: the grids, the surfaces' records, their
+    /// places, the faces' light, the field, the bounce light, the filtered lobes and the buffer's end.
+    /// </summary>
+    internal static string DumpOffsets
+    {
+        get
+        {
+            const uint places = HeaderBytes + SurfaceBytes;
+            const uint faceLight = places + PlaceBytes;
+            const uint field = faceLight + 32 * CellCount * 6;
+            const uint bounce = field + 16 * CellCount * Directions;
+            const uint filtered = bounce + 16 * CellCount * 6;
+            return $"0 {HeaderBytes} {places} {faceLight} {field} {bounce} {filtered} {BufferBytes}";
         }
     }
 
