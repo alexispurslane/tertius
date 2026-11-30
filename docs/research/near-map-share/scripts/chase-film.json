@@ -1,0 +1,1122 @@
+{
+ "scene": "demo-surface",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "overview"
+  },
+  {
+   "do": "run",
+   "ticks": 90
+  },
+  {
+   "do": "camera",
+   "entity": "sky-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 82
+  },
+  {
+   "do": "camera",
+   "entity": "terminal-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 229
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 412
+  },
+  {
+   "do": "camera",
+   "entity": "apron-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 113
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 385
+  },
+  {
+   "do": "camera",
+   "entity": "seat-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 45
+  },
+  {
+   "do": "camera",
+   "entity": "cockpit-outside-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 45
+  },
+  {
+   "do": "camera",
+   "entity": "pen-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "camera",
+   "entity": "pad-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "camera",
+   "entity": "pad-camera"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "shuttle"
+   },
+   "event": "Ignition",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 117
+  },
+  {
+   "do": "camera",
+   "entity": "ramp-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 130
+  },
+  {
+   "do": "camera",
+   "entity": "ramp-top-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 127
+  },
+  {
+   "do": "camera",
+   "entity": "climb-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 2504
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 600
+  },
+  {
+   "do": "camera",
+   "entity": "pen-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 240
+  },
+  {
+   "do": "camera",
+   "entity": "chase-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 4000
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000000"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000001"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000002"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000003"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000004"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000005"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000006"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000007"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000008"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000009"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000010"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000011"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000012"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000013"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000014"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000015"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000016"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000017"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000018"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000019"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000020"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000021"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000022"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000023"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000024"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000025"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000026"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000027"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000028"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000029"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000030"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000031"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000032"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000033"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000034"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000035"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000036"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000037"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000038"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000039"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000040"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000041"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000042"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000043"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000044"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000045"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000046"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000047"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000048"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000049"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000050"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000051"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000052"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000053"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000054"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000055"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000056"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000057"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000058"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000059"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000060"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000061"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000062"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000063"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000064"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000065"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000066"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000067"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000068"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000069"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000070"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000071"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000072"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000073"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000074"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000075"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000076"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000077"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000078"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000079"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000080"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000081"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000082"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000083"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000084"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000085"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000086"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000087"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000088"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000089"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000090"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000091"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000092"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000093"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000094"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000095"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000096"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000097"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000098"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000099"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000100"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000101"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000102"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000103"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000104"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000105"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000106"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000107"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000108"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000109"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000110"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000111"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000112"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000113"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000114"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000115"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000116"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000117"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000118"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "chase-000119"
+  }
+ ]
+}
