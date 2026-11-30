@@ -416,6 +416,89 @@ public sealed class LightVolumeRenderTests
         }
     }
 
+    /// <summary>
+    /// The case of the corridor walk (#75): light that travels along a corridor enters the 0.5 m grid at its z face from
+    /// the 1 m grid, and the two grids hold different light for the same place. A red emitter closes the corridor 5.5 m
+    /// behind the camera, outside the 0.5 m grid, and lights a gray end wall 2.3 m ahead, which the 0.5 m grid alone
+    /// gives to the screen. The camera walks along -z from z = -0.16 m to -0.34 m in settled steps of 2 cm. Only the
+    /// 0.5 m grid snaps on the way, by one cell along z between -0.24 m and -0.26 m. The end wall's red at that step must
+    /// change by no more than at the steps beside it, with a slack of 0.2% of the wall's red for the rounding of the
+    /// volume's sums.
+    /// </summary>
+    /// <remarks>
+    /// Main at 4ed3fea43 failed this test: the wall's red was 0.01307 at each step before the snap and 0.009834 at each
+    /// step after it. The 0.5 m grid's sweep takes the light at its border from the 1 m grid's cell there, and the
+    /// border moved by one cell along z at the snap.
+    /// </remarks>
+    [Fact(
+        Skip = "#75: red on main 4ed3fea43 (Mac, 2026-11-29): the end wall's red falls from 0.01307 to 0.009834 at the "
+            + "snap and does not change at the other eight steps"
+    )]
+    public void AnEndWallLitAlongACorridorChangesNoMoreAtASnapOfTheHalfMetreGridThanBetweenTheStepsBesideIt()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer);
+            float[] lights =
+            [
+                .. Enumerable.Range(0, 10).Select(i => CenterRedFrom(renderer, scene, new(0, 0, -0.16f - 0.02f * i))),
+            ];
+            float[] changes = [.. lights.Zip(lights.Skip(1), (before, after) => after - before)];
+            const int snap = 4;
+            float[] beside = [.. changes.Where((_, i) => i != snap)];
+            float mean = beside.Average();
+            float spread = beside.Max(change => MathF.Abs(change - mean));
+            string record = string.Join(", ", lights.Select(light => light.ToString("G4")));
+
+            lights.Min().Should().BeGreaterThan(1e-3f, "the emitter lights the end wall along the corridor");
+            MathF
+                .Abs(changes[snap] - mean)
+                .Should()
+                .BeLessThanOrEqualTo(
+                    spread + 0.002f * lights[snap],
+                    $"the 0.5 m grid's snap changes nothing in the picture (the wall's red at each step: {record})"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // A dark corridor 1.5 m wide and 2.2 m high along z, from the gray end wall at z = -2.6 m to the red emitter at
+    // z = +5.5 m, which faces -z and fills the corridor's cross-section. Gray walls, floor and ceiling.
+    private static RenderSnapshot CorridorClosedByAnEmitterBehindTheCamera(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), 1));
+        MaterialId red = renderer.CreateMaterial(
+            new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        scene.Instances.Add(BoxPanel(box, gray, new(new(0, 0, -2.6f), new(1.6f, 2.3f, 0.08f), 1)));
+        scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, 5.5f), new(1.6f, 2.3f, 0.08f), 2)));
+        scene.Instances.Add(BoxPanel(box, gray, new(new(-0.79f, 0, 1.45f), new(0.08f, 2.3f, 8.1f), 3)));
+        scene.Instances.Add(BoxPanel(box, gray, new(new(0.79f, 0, 1.45f), new(0.08f, 2.3f, 8.1f), 4)));
+        scene.Instances.Add(BoxPanel(box, gray, new(new(0, -1.14f, 1.45f), new(1.5f, 0.08f, 8.1f), 5)));
+        scene.Instances.Add(BoxPanel(box, gray, new(new(0, 1.14f, 1.45f), new(1.5f, 0.08f, 8.1f), 6)));
+        return scene;
+    }
+
+    // Renders three frames from `eye` after a cut and gives the mean red of the 8 × 8 pixels at the frame's center.
+    private static float CenterRedFrom(VulkanRenderer renderer, RenderSnapshot scene, Vector3 eye)
+    {
+        RenderCenterRedFrom(renderer, scene, eye);
+        RenderCenterRed(renderer, scene);
+        RenderCenterRed(renderer, scene);
+        float[] hdr = renderer.ReadHdr();
+        float sum = 0;
+        for (int row = 28; row < 36; row++)
+        for (int col = 28; col < 36; col++)
+            sum += hdr[4 * (row * 64 + col)];
+        return sum / 64;
+    }
+
     // The floor's top lies 1.1 m below the camera and spans z = -2.1 m to -3.9 m ahead. Gray floor lies at x = -2.3 m to
     // -1.7 m and -1.3 m to 0.3 m, the red strip between them. The roof's shadow covers x < -1 m. The sun leans toward
     // -z, so the wall's face gets no direct light.
