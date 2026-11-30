@@ -12,8 +12,9 @@ const int MaxSide = 18;
 const int Directions = 32;
 // 2 × 16³ + 18³ cells.
 const int CellCount = 14024;
-// The lighting groups of all levels: 4 x 4 x 4 in each inner grid and 6 x 6 x 6 in the outer grid.
-const int TileCount = 344;
+// The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
+// (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
+const int FaceColumns = 4096;
 
 // The cells beyond the reach on each face of a level's grid.
 int guardOf(int level)
@@ -64,47 +65,6 @@ bool withinGrid(int level, ivec3 c)
 int fieldIndex(int level, int direction, int cell)
 {
     return Directions * firstCellOf(level) + direction * cellsOf(level) + cell;
-}
-
-// The lights are evaluated once per lighting group and surface side (volume_shade.frag). A group is a block of up to
-// 4 × 4 × 4 cells whose faces lie at whole multiples of 4 cells from the grid's center. So the 16 central cells of the
-// outer grid keep the groups that a 16-cell grid has, and its guard shell forms groups one cell deep.
-int tilesPerAxisOf(int level)
-{
-    return 2 * ((sideOf(level) / 2 + 3) / 4);
-}
-int tileShiftOf(int level)
-{
-    return 2 * tilesPerAxisOf(level) - sideOf(level) / 2;
-}
-int tilesOf(int level)
-{
-    int n = tilesPerAxisOf(level);
-    return n * n * n;
-}
-// The index of a level's first lighting group among all levels' groups.
-int firstTileOf(int level)
-{
-    return level * 64;
-}
-// The index, among all levels' groups, of the lighting group that holds the cell `c` of a level.
-int tileIndex(int level, ivec3 c)
-{
-    int n = tilesPerAxisOf(level);
-    ivec3 t = (c + tileShiftOf(level)) / 4;
-    return firstTileOf(level) + t.x + n * (t.y + n * t.z);
-}
-// The index of the light of the lighting group `tile`, among all levels' groups, on the side `side`: the shading pass
-// writes it (volume_shade.frag) and the outgoing pass reads it (volume_outgoing.comp).
-int groupIndex(int tile, int side)
-{
-    return tile * 6 + side;
-}
-// The lowest cell of a level's group `tile`, which can lie outside the grid for a group of the guard shell.
-ivec3 tileOrigin(int level, int tile)
-{
-    int n = tilesPerAxisOf(level);
-    return 4 * ivec3(tile % n, (tile / n) % n, tile / (n * n)) - tileShiftOf(level);
 }
 
 #endif

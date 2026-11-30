@@ -6,8 +6,8 @@
 layout(local_size_x = 64) in;
 
 // Writes each cell face's outgoing light, one invocation per cell face that holds surface: its emission plus the light
-// that its paint sums reflect of its lighting group's direct light (the restraint, volume.glsl). The words that held
-// the face's emission as integers hold area times outgoing radiance as float bits after this pass.
+// that its paint sums reflect of its own direct light (the restraint, volume.glsl). The words that held the face's
+// emission as integers hold area times outgoing radiance as float bits after this pass.
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x), side = int(gl_WorkGroupID.y);
@@ -17,10 +17,11 @@ void main()
     int k = cell * 6 + side;
     if (volume.surfaces[k].areaNormal.w <= 0)
         return;
-    int level = levelOfCell(cell);
-    int tile = tileIndex(level, coordinates(level, cell - firstCellOf(level)));
-    GroupLight light = volume.groupLight[groupIndex(tile, side)];
-    vec3 emission = vec3(volume.surfaces[k].source.rgb) * EmissionScale;
-    vec3 reflected = reflectedLight(volume.surfaces[k].color, light.total.rgb, light.grayKept.rgb);
-    volume.surfaces[k].source.rgb = floatBitsToUint(emission + reflected);
+    vec3 outgoing = vec3(volume.surfaces[k].source.rgb) * EmissionScale;
+    if (reflectsDirectLight(k))
+    {
+        FaceLight light = volume.faceLight[k];
+        outgoing += reflectedLight(volume.surfaces[k].color, light.total.rgb, light.grayKept.rgb);
+    }
+    volume.surfaces[k].source.rgb = floatBitsToUint(outgoing);
 }
