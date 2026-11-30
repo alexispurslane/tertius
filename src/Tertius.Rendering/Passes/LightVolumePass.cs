@@ -36,6 +36,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// </summary>
     internal const uint BufferBytes =
         HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
     private readonly VulkanDevice device;

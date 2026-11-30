@@ -791,7 +791,9 @@ public sealed class LightVolumeRenderTests
         float last = MeasureWideReflectorRed(8.5f);
         float inside = MeasureWideReflectorRed(7.5f);
 
-        inside.Should().BeGreaterThan(1e-4f, "a sunlit reflector where the outer grid's share is 1 lights the receiver");
+        inside
+            .Should()
+            .BeGreaterThan(1e-4f, "a sunlit reflector where the outer grid's share is 1 lights the receiver");
         (last / inside).Should().BeInRange(0.35f, 0.65f, "the last cell's share is 0.5");
     }
 

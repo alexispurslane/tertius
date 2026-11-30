@@ -36,8 +36,7 @@ internal static class DebugVolumeSnap
                     style: NumberStyles.Float,
                     provider: CultureInfo.InvariantCulture,
                     result: out float move
-                )
-                || move is < 0 or >= 1
+                ) || move is < 0 or >= 1
             )
                 throw Refused(value);
             moves[grid] = move;
