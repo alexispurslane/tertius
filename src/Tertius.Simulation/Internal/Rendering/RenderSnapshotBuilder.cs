@@ -66,6 +66,7 @@ internal sealed partial class RenderSnapshotBuilder
 
     private readonly EntityTable entities;
     private readonly FrameTree frames;
+    private readonly Attachments attachments;
     private readonly ParallelOptions? workers;
     private readonly Action<int> renderChunk;
 
@@ -134,11 +135,18 @@ internal sealed partial class RenderSnapshotBuilder
 
     /// <param name="entities">The entity table whose front rows the builds read.</param>
     /// <param name="frames">The frame tree whose poses the builds compose.</param>
+    /// <param name="attachments">The attachment chains, whose roots decide the chain depth of an attached entity.</param>
     /// <param name="workers">The workers on which a large build runs, or null to run every build on the calling thread.</param>
-    public RenderSnapshotBuilder(EntityTable entities, FrameTree frames, ParallelOptions? workers = null)
+    public RenderSnapshotBuilder(
+        EntityTable entities,
+        FrameTree frames,
+        Attachments attachments,
+        ParallelOptions? workers = null
+    )
     {
         this.entities = entities;
         this.frames = frames;
+        this.attachments = attachments;
         this.workers = workers;
         renderChunk = BuildChunk;
         lastEntityPose = entities.AddColumn<PoseMemory>();
@@ -562,7 +570,7 @@ internal sealed partial class RenderSnapshotBuilder
                     scale: render.Scale,
                     boundingRadius: render.BoundingRadius,
                     hemisphere: HemisphereOf(dense, place, current.Position),
-                    chainDepth: (ushort)chainDepth[dense],
+                    chainDepth: ChainDepthOf(entity, dense),
                     flags: render.Flags,
                     entityIndex: entity.Index,
                     part: 0,
@@ -583,7 +591,7 @@ internal sealed partial class RenderSnapshotBuilder
                 current: current,
                 previous: previous,
                 origin: origin,
-                chainDepth: (ushort)chainDepth[dense]
+                chainDepth: ChainDepthOf(entity, dense)
             );
         }
     }
@@ -751,6 +759,22 @@ internal sealed partial class RenderSnapshotBuilder
         // The rotation of the carrier is unit length, because TryGetRenderPoses gives the pose of a frame or the result of
         // ComposeUnitParent.
         DPose.ComposeUnitParent(carrier, Poses.Safe(offset).ToDPose());
+
+    /// <summary>
+    /// The chain depth of <paramref name="entity"/>, whose own frame has the dense index <paramref name="dense"/>
+    /// (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, "The snapshot: the chain and the chain
+    /// depths"). An attached entity is part of its chain's root for the chain: when the root owns a frame, the entity
+    /// takes that frame's depth, as the root does. So the art attached to a ship's hull takes the cabin's map from inside.
+    /// Any other entity takes the depth of its own frame.
+    /// </summary>
+    private ushort ChainDepthOf(Entity entity, int dense)
+    {
+        Entity root = attachments.RootOf(entity);
+        FrameHandle owned = root.IsNull ? FrameHandle.Null : entities.OwnedFrame(root);
+        if (!owned.IsNull && FrameSeen(owned))
+            dense = denseOfFrame[owned.Index];
+        return (ushort)chainDepth[dense];
+    }
 
     /// <summary>
     /// The entity's pose relative to the camera frame now and at the previous build. A frame owner uses its frame's

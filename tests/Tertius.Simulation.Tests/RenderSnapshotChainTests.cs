@@ -295,9 +295,7 @@ public sealed class RenderSnapshotChainTests
             }
         );
 
-    [Fact(
-        Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns."
-    )]
+    [Fact]
     public void AnEntityAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
     {
         using var test = new TestWorld();
@@ -313,9 +311,7 @@ public sealed class RenderSnapshotChainTests
             .Be(0, "the hull's art, seen from its cabin, is in the cabin, as the hull is");
     }
 
-    [Fact(
-        Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns."
-    )]
+    [Fact]
     public void ALightAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
     {
         using var test = new TestWorld();
@@ -344,9 +340,7 @@ public sealed class RenderSnapshotChainTests
             .Equal([(ushort)0], "a lamp on the hull lights the cabin's map");
     }
 
-    [Fact(
-        Skip = "#86: on main 366e3e4c6 an attached entity takes its own frame's depth, 1 here, not the depth 0 of the frame that its root owns."
-    )]
+    [Fact]
     public void AnEntityAttachedToAnAttachedEntityTakesTheDepthOfTheFrameThatTheChainsRootOwns()
     {
         using var test = new TestWorld();
