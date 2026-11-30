@@ -3,7 +3,7 @@
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #include "volume.glsl"
-layout(local_size_x = 9, local_size_y = 9) in;
+layout(local_size_x = 10, local_size_y = 10) in;
 layout(push_constant) uniform Sweep
 {
     uint level;
@@ -33,7 +33,7 @@ void main()
         // these steps. Each invocation skips its cells past the slice's side but still reaches the barrier below.
         for (int j = 0; j < 4; ++j)
         {
-            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 2, j / 2);
+            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 10 * ivec2(j % 2, j / 2);
             if (any(greaterThanEqual(xy, ivec2(side))))
                 continue;
             ivec3 c;
