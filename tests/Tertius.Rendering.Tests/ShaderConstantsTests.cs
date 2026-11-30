@@ -24,6 +24,7 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.ScreenTraceOnId] = False,
             [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.5f)),
             [ShaderConstants.ReflectionSharingPrototypeId] = False,
+            [ShaderConstants.ContactOcclusionOnId] = False,
         },
         ["screen_trace_block_rays.comp"] = new()
         {
@@ -44,6 +45,10 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.TileCornerMeansId] = False,
         },
         ["skin_scatter_rows.comp"] = new() { [ShaderConstants.ScatterTapsPerSideId] = new(Type: "int", Default: 1) },
+        ["contact_occlusion.comp"] = new()
+        {
+            [ShaderConstants.ContactOcclusionSlicesId] = new(Type: "int", Default: 2),
+        },
         ["direct.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,

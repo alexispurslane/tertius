@@ -1,0 +1,11 @@
+1/19 S21: killed ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne, ContactOcclusionRenderTests.AFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight(slices: 1), ContactOcclusionRenderTests.AFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight(slices: 2)
+2/19 S22: survived 
+3/19 S23: survived 
+4/19 S24: killed ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne, ContactOcclusionRenderTests.AnOpenFloorPointReceivesTheSameDiffuseIndirectLight(light: Ambient), ContactOcclusionRenderTests.AnOpenFloorPointReceivesTheSameDiffuseIndirectLight(light: VolumeEmitter)
+5/19 S25: survived 
+6/19 S26: survived 
+7/19 S27: survived 
+8/19 P01: build-failed 
+9/19 C01: killed ContactOcclusionRenderTests.ASliceCountOutsideOneToFourIsRefusedWhenTheRendererIsMade(slices: 0)
+10/19 C02: killed ContactOcclusionRenderTests.ASliceCountOutsideOneToFourIsRefusedWhenTheRendererIsMade(slices: 5)
+11/19 C03: survived 
