@@ -23,7 +23,9 @@ public sealed class VolumeSourceRadianceTests
                 ReflectionTesting.Block(
                     box: box,
                     material: renderer.CreateMaterial(ReflectionTesting.Mirror(roughness: 1)),
-                    center: new(0, 0, -1.5f),
+                    // The probe reads the 0.25 m grid alone, so the metal lies where that grid's share is 1: up to
+                    // 1.375 m from the camera (#75).
+                    center: new(0, 0, -1.2f),
                     size: new(3, 3, 0.08f)
                 )
             );

@@ -1,0 +1,285 @@
+[
+ {
+  "id": "S01",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 171,
+  "original": "- readSpan -",
+  "replacement": "- 0.5 * readSpan -",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "every read span halved"
+ },
+ {
+  "id": "S02",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 179,
+  "original": "shareAt(level, grid, p, 1.5)",
+  "replacement": "shareAt(level, grid, p, 1.0)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "pixel read span 1.5 -> 1"
+ },
+ {
+  "id": "S03",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 179,
+  "original": "shareAt(level, grid, p, 1.5)",
+  "replacement": "shareAt(level, grid, p, 2.0)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "pixel read span 1.5 -> 2"
+ },
+ {
+  "id": "S04",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 175,
+  "original": "shareAt(level, grid, p, 0.0)",
+  "replacement": "shareAt(level, grid, p, 0.5)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "cell read span 0 -> 0.5"
+ },
+ {
+  "id": "S05",
+  "file": "src/Tertius.Rendering/Shaders/volume.glsl",
+  "line": 175,
+  "original": "shareAt(level, grid, p, 0.0)",
+  "replacement": "shareAt(level, grid, p, 1.5)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "cell read span 0 -> 1.5 (the first design)"
+ },
+ {
+  "id": "S06",
+  "file": "src/Tertius.Rendering/Shaders/volume_sweep.comp",
+  "line": 68,
+  "original": "if (share < 1.0)",
+  "replacement": "if (share < 0.0)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "no hand-over in the sweep"
+ },
+ {
+  "id": "S07",
+  "file": "src/Tertius.Rendering/Shaders/volume_sweep.comp",
+  "line": 67,
+  "original": "vec3(c) + 0.5)",
+  "replacement": "vec3(c))",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "sweep share at the cell's low corner"
+ },
+ {
+  "id": "S08",
+  "file": "src/Tertius.Rendering/Shaders/volume_surface.frag",
+  "line": 38,
+  "original": "kept = 1.0 - cellShare(",
+  "replacement": "kept = 1.0 - readShare(",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests",
+   "LightVolumeWallSceneTests"
+  ],
+  "note": "capture hand-over with the pixel's span"
+ },
+ {
+  "id": "S09",
+  "file": "src/Tertius.Rendering/Shaders/volume_restrict.comp",
+  "line": 35,
+  "original": "0.25 * cellShare(",
+  "replacement": "0.25 * readShare(",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests",
+   "LightVolumeWallSceneTests"
+  ],
+  "note": "restriction with the pixel's span"
+ },
+ {
+  "id": "S10",
+  "file": "src/Tertius.Rendering/Shaders/volume_receive.glsl",
+  "line": 78,
+  "original": "readShare(level, grid, p)",
+  "replacement": "cellShare(level, grid, p)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "pixel's light read with span 0"
+ },
+ {
+  "id": "S11",
+  "file": "src/Tertius.Rendering/Shaders/volume_receive.glsl",
+  "line": 45,
+  "original": "readShare(level, grid, p)",
+  "replacement": "cellShare(level, grid, p)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "pixel's transmission read with span 0"
+ },
+ {
+  "id": "C01",
+  "file": "src/Tertius.Rendering/Passes/LightVolumePass.cs",
+  "line": 141,
+  "original": "0.5f - 1.5f;",
+  "replacement": "0.5f - 1f;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests",
+   "LightVolumeWallSceneTests"
+  ],
+  "note": "rasterize break half a cell farther out"
+ },
+ {
+  "id": "C02",
+  "file": "src/Tertius.Rendering/Passes/LightVolumePass.cs",
+  "line": 141,
+  "original": "0.5f - 1.5f;",
+  "replacement": "0.5f - 2f;",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests",
+   "LightVolumeWallSceneTests"
+  ],
+  "note": "rasterize break half a cell nearer"
+ },
+ {
+  "id": "C03",
+  "file": "src/Tertius.Rendering/Passes/LightVolumePass.cs",
+  "line": 180,
+  "original": " + snap * width) - side",
+  "replacement": ") - side",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "GridOrigin drops the move back"
+ },
+ {
+  "id": "C04",
+  "file": "src/Tertius.Rendering/Passes/LightVolumePass.cs",
+  "line": 180,
+  "original": "anchor - snap * width,",
+  "replacement": "anchor,",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "GridOrigin ignores the move"
+ },
+ {
+  "id": "C05",
+  "file": "src/Tertius.Rendering/Passes/LightVolumePass.cs",
+  "line": 249,
+  "original": "snapMoves[level]",
+  "replacement": "snapMoves[0]",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests",
+   "LightVolumeRenderTests"
+  ],
+  "note": "every grid takes the finest grid's move"
+ },
+ {
+  "id": "C06",
+  "file": "src/Tertius.Rendering/DebugVolumeSnap.cs",
+  "line": 31,
+  "original": "parts.Length > Grids",
+  "replacement": "parts.Length >= Grids",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "three values refused"
+ },
+ {
+  "id": "C07",
+  "file": "src/Tertius.Rendering/DebugVolumeSnap.cs",
+  "line": 41,
+  "original": "move is not (>= 0 and < 1)",
+  "replacement": "move is not (>= 0 and <= 1)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "a whole cell accepted"
+ },
+ {
+  "id": "C08",
+  "file": "src/Tertius.Rendering/DebugVolumeSnap.cs",
+  "line": 41,
+  "original": "move is not (>= 0 and < 1)",
+  "replacement": "move is not (> 0 and < 1)",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "zero refused"
+ },
+ {
+  "id": "C09",
+  "file": "src/Tertius.Rendering/DebugVolumeSnap.cs",
+  "line": 38,
+  "original": "NumberStyles.Float",
+  "replacement": "NumberStyles.Integer",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "fractions refused"
+ },
+ {
+  "id": "C10",
+  "file": "src/Tertius.Rendering/DebugVolumeSnap.cs",
+  "line": 28,
+  "original": "string.IsNullOrEmpty(value)",
+  "replacement": "value is null",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "DebugVolumeSnapTests"
+  ],
+  "note": "empty value parsed"
+ },
+ {
+  "id": "S12",
+  "file": "src/Tertius.Rendering/Shaders/volume_layout.glsl",
+  "line": 20,
+  "original": "MaxSide : FineSide",
+  "replacement": "MaxSide : MaxSide",
+  "project": "tests/Tertius.Rendering.Tests",
+  "class": [
+   "LightVolumeRenderTests",
+   "LightVolumeInheritanceTests"
+  ],
+  "note": "fine grids store 18 cells"
+ }
+]

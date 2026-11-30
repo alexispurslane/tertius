@@ -272,8 +272,9 @@ public sealed class LightVolumeWallSceneTests
 
     /// <summary>
     /// The closed box of <see cref="AddClosedBox"/> with its walls inside cells, above a white floor
-    /// <paramref name="floorGap"/> cells under it, seen from outside: the camera stands at (5, 4, 1) cells and looks at the
-    /// box's middle, so that the box lies in the grid of <paramref name="cell"/>. Returns the largest irradiance that the
+    /// <paramref name="floorGap"/> cells under it, seen from outside: the camera stands at (4, 3, −1) cells and looks at the
+    /// box's middle, so that the box lies where the share of the grid of <paramref name="cell"/> is 1 (#75), at most 5.5
+    /// cells from the camera along each axis. Returns the largest irradiance that the
     /// view's pixels show (π times their red HDR value), as a share of the emitter's irradiance at the middle of the near
     /// wall's inner face. Every pixel shows an outer face of the box or the floor.
     /// </summary>
@@ -298,7 +299,7 @@ public sealed class LightVolumeWallSceneTests
                     new(40 * cell, lo.Y - floorGap * cell, 40 * cell)
                 )
             );
-            Vector3 eye = new Vector3(5, 4, 1) * cell;
+            Vector3 eye = new Vector3(4, 3, -1) * cell;
             scene.Camera.Position = eye;
             scene.Camera.PreviousPosition = eye;
             scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
@@ -319,12 +320,12 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.5f, 0.30, 0.325)]
-    [InlineData(0.5f, 0.5f, 0.30, 0.325)]
-    [InlineData(1f, 0.5f, 0.300, 0.312)]
-    [InlineData(0.25f, 1.6f, 0.1415, 0.145)]
-    [InlineData(0.5f, 1.6f, 0.1415, 0.145)]
-    [InlineData(1f, 1.6f, 0.0348, 0.0354)]
+    [InlineData(0.25f, 0.5f, 0.29, 0.30)]
+    [InlineData(0.5f, 0.5f, 0.29, 0.30)]
+    [InlineData(1f, 0.5f, 0.29, 0.30)]
+    [InlineData(0.25f, 1.6f, 0.0905, 0.0935)]
+    [InlineData(0.5f, 1.6f, 0.0905, 0.0935)]
+    [InlineData(1f, 1.6f, 0.0787, 0.0811)]
     public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
         float cell,
         float floorGap,
@@ -335,9 +336,13 @@ public sealed class LightVolumeWallSceneTests
         // The volume keeps the emitter's light inside the box (the two tests of closed boxes below). A screen pixel of
         // the floor still blends the lobe of the box's inner face, in the cells that hold the box's bottom wall: #52's
         // fault. The 1 m cells read the floor 1.6 cells under the box another way, so that gap has its own bound.
-        // Main before the rule: 0.335, 0.335 and 0.321 for the gap of 0.5 cells; 0.141, 0.141 and 0.0347 for 1.6. Right:
-        // the same view without the light volume, which shows 0.00109 (no red; the floor's own shading). The layer rule
-        // passes the light of the box's floor along the floor's layer undimmed (#68). #52 and #68 lower the pin.
+        // Measured from (4, 3, −1) cells: 0.2952, 0.2966 and 0.2966 for the gap of 0.5 cells; 0.09205, 0.09226 and
+        // 0.07990 for 1.6. Right: the same view without the light volume, which shows no red, only the floor's own shading.
+        // The layer rule passes the light of the box's floor along the floor's layer undimmed (#68). #52 and #68 lower
+        // the pin. Until #75 the camera stood at (5, 4, 1) cells, where the box's far corner lies 7.4 cells away, past
+        // where a pixel's share is 1 since #75. From there the rule gave 0.30 to 0.325 for the gap of 0.5 cells and
+        // 0.0348 to 0.145 for 1.6; main before the rule gave 0.335, 0.335 and 0.321, and 0.141, 0.141 and 0.0347; and
+        // the view without the light volume showed 0.00109.
         double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap);
 
         Report($"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4}");
@@ -345,17 +350,18 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(float cell)
+    [InlineData(0.25f, 1.43e-5, 1.49e-5)]
+    [InlineData(0.5f, 1.43e-5, 1.49e-5)]
+    [InlineData(1f, 1.41e-5, 1.46e-5)]
+    public void AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(float cell, double low, double high)
     {
         // Every wall lies inside a cell, and every edge and corner of the box is a cell with two or three walls.
         double leak = ClosedBoxLeak(cell: cell, min: InsideCellsMin, max: InsideCellsMax);
 
         Report($"closed box, walls inside cells, cell {cell}: outside / inside = {leak:G4}");
+        // Measured: 1.459e-5 at 0.25 and 0.5 m, and 1.435e-5 at 1 m. Before #75: 1.41e-5 to 1.46e-5 at every cell size.
         // Main before the rule: 1.47e-5 at every cell size. Right: 0, and anything under 1e-3 passes for it.
-        leak.Should().BeInRange(1.41e-5, 1.46e-5, "the bound pins today's value, which is far under 1e-3");
+        leak.Should().BeInRange(low, high, "the bound pins today's value, which is far under 1e-3");
     }
 
     [Theory]
@@ -498,8 +504,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.4283, 0.4294 and 0.4301 at 0.25, 0.5 and 1 m. Main before the rule: 0.4224, 0.4267 and 0.4274.
-        // Right: 1.
+        // Measured: 0.4283, 0.4289 and 0.4291 at 0.25, 0.5 and 1 m. Before #75: 0.4283, 0.4294 and 0.4301. Main before
+        // the rule, with the hand-overs before #75: 0.4224, 0.4267 and 0.4274. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins today's value, not a right value");
@@ -553,8 +559,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.5208, 0.5549 and 0.558 at 0.25, 0.5 and 1 m. Main before the rule: 0.4831, 0.5191 and 0.5216.
-        // Right: 1.
+        // Measured: 0.5208, 0.5509 and 0.5540 at 0.25, 0.5 and 1 m. Before #75: 0.5208, 0.5549 and 0.558. Main before
+        // the rule, with the hand-overs before #75: 0.4831, 0.5191 and 0.5216. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins today's value, not a right value");
@@ -562,8 +568,8 @@ public sealed class LightVolumeWallSceneTests
 
     [Theory]
     [InlineData(0.25f, 0.0575, 0.0605)]
-    [InlineData(0.5f, 0.0615, 0.0645)]
-    [InlineData(1f, 0.062, 0.065)]
+    [InlineData(0.5f, 0.0605, 0.0635)]
+    [InlineData(1f, 0.0605, 0.0635)]
     public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell, double low, double high)
     {
         // Behind the wall's plane and past its end, the one-sided emitter gives no light. The share is against the
@@ -579,8 +585,8 @@ public sealed class LightVolumeWallSceneTests
         double front = wall.Irradiance(new(1.1f * cell, 0.6f * cell), -4.32f * cell);
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
-        // Measured: 0.05886, 0.06285 and 0.06335 at 0.25, 0.5 and 1 m. Main before the rule: 0.05247, 0.05685 and
-        // 0.05727. Right: 0.
+        // Measured: 0.05886, 0.06153 and 0.06153 at 0.25, 0.5 and 1 m. Before the share of #75: 0.05886, 0.06285 and
+        // 0.06335. Main before the rule, with the hand-overs before #75: 0.05247, 0.05685 and 0.05727. Right: 0.
         (behind / front)
             .Should()
             .BeInRange(low, high, "the bound pins today's value, not a right value");
@@ -589,10 +595,10 @@ public sealed class LightVolumeWallSceneTests
     [Fact]
     public void AWashBesideAWallStepsByTodaysPinnedShareWhenTheFineGridsEdgeMovesOverIt()
     {
-        // The 0.25 m grid holds 16 cells, so with the camera at z = 0 it ends 2 m ahead, and with the camera 0.5 m back,
-        // one cell of the 0.5 m grid, it ends 1.5 m ahead. The 0.5 m grid's cell borders stay where they were. The
-        // receiver's face lies 1.75 m ahead of the first place, so its read points move from the 0.25 m grid to the
-        // 0.5 m grid. The emitter wall at x = 0.45 m faces −x and spans its cells. The read region, 0.05 m to 0.25 m in
+        // The 0.25 m grid's share is 1 up to 1.375 m from the camera and 0 from 1.625 m (#75). The receiver's face lies
+        // 1.25 m ahead of the camera at z = -0.5 m and 1.75 m ahead of the camera at z = 0, one cell of the 0.5 m grid
+        // back, so its read moves from the 0.25 m grid to the 0.5 m grid. Both grids' cell borders stay where they
+        // were. The emitter wall at x = 0.45 m faces −x and spans its cells. The read region, 0.05 m to 0.25 m in
         // x, lies in the wall's layer of cells at 0.5 m (0 to 0.5 m) and outside it at 0.25 m (0.25 to 0.5 m), so the
         // move changes which layer the read lies in. The step is mostly the hand-over from the 0.25 m grid to the 0.5 m
         // grid, which main has too; this scene does not reproduce the 5.9-level step of the corridor walk (#68), and
@@ -609,16 +615,17 @@ public sealed class LightVolumeWallSceneTests
                 inside: p => p.X > 0.05f && p.X < 0.25f && MathF.Abs(p.Y) < 0.5f,
                 (wall, FacingMinusX)
             );
-        (double fine, double exact) = At(cameraZ: 0);
-        (double coarse, _) = At(cameraZ: 0.5f);
+        (double fine, double exact) = At(cameraZ: -0.5f);
+        (double coarse, _) = At(cameraZ: 0);
         double change = (coarse - fine) / fine;
 
         Report(
             $"wash beside a wall as the fine grid's edge moves over it: 0.25 m grid {fine / exact:G4}, 0.5 m grid {coarse / exact:G4} of the arithmetic, change {change:G4}"
         );
-        // Measured: 0.627 of the arithmetic in the 0.25 m grid and 0.381 in the 0.5 m grid, a change of −0.393. Main
-        // before the rule: 0.556 and 0.342, a change of −0.386, the hand-over step that main has too. Right: 0. The
-        // bound pins the rule's change on both sides and excludes main's.
-        change.Should().BeInRange(-0.398, -0.389, "the bound pins today's change, not a right value");
+        // Measured: 0.887 of the arithmetic in the 0.25 m grid and 0.374 in the 0.5 m grid, a change of −0.578. Right: 0.
+        // Until #75 the receiver lay 1.75 m from the camera at z = 0 and 2.25 m at z = 0.5 m, and the rule gave 0.627
+        // and 0.381, a change of −0.393; main before the rule gave 0.556 and 0.342, a change of −0.386. The bound pins
+        // the rule's change on both sides.
+        change.Should().BeInRange(-0.583, -0.573, "the bound pins today's change, not a right value");
     }
 }

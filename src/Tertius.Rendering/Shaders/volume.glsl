@@ -151,6 +151,34 @@ vec4 incomingOf(uvec4 pair)
     return vec4(unpackHalf2x16(pair.x).x, unpackHalf2x16(pair.y).x, unpackHalf2x16(pair.z).x, unpackHalf2x16(pair.w).x);
 }
 
+// THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
+// rest. Let H be half the cells per axis that the level stores (sideOf). The camera stands within half a cell of the
+// grid's middle, so the centers of the outermost stored cells lie between H - 1 and H cells from the camera, by the
+// largest distance along the camera frame's axes, and a cell enters and leaves the grid at H. A user that reads the
+// level at a place reaches `readSpan` cells beyond it toward the faces, so its share is 0 from H - readSpan cells, where
+// its read would leave the stored cells, and falls from 1 over the cell before that: it is 1 up to H - readSpan - 1. The
+// share depends on the camera's place alone and not on where the grid snapped, so a snap changes no share. The users and
+// their read spans (ARCHITECTURE.md, "Directional light volume"):
+// - cellShare, read span 0: the transport (volume_sweep.comp) and the capture's transfer to the coarser level
+//   (volume_surface.frag, volume_restrict.comp) take one cell at its center.
+// - readShare, read span 1.5: a screen pixel (volume_receive.glsl) interpolates between cell centers, half a cell each
+//   way, from a place up to 0.45 cells off its surface.
+// The cells between H - 1.5 and H hold their own light and feed the inner cells, and no pixel reads them. `p` is the
+// place in the level's cells, and the camera stands at -grid.xyz / grid.w.
+float shareAt(int level, vec4 grid, vec3 p, float readSpan)
+{
+    vec3 offset = abs(p + grid.xyz / grid.w);
+    return clamp(0.5 * float(sideOf(level)) - readSpan - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
+}
+float cellShare(int level, vec4 grid, vec3 p)
+{
+    return shareAt(level, grid, p, 0.0);
+}
+float readShare(int level, vec4 grid, vec3 p)
+{
+    return shareAt(level, grid, p, 1.5);
+}
+
 vec4 parentOutgoing(ivec3 c, int level, int direction)
 {
     if (level + 1 == Levels)

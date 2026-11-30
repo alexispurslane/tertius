@@ -6,6 +6,7 @@ using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 using Vector2 = System.Numerics.Vector2;
+using Vector4 = System.Numerics.Vector4;
 
 namespace Tertius.Rendering;
 
@@ -1363,6 +1364,21 @@ public sealed unsafe class VulkanRenderer : IRenderer
             offset: LightVolumePass.CounterOffset,
             bytes: sizeof(uint)
         )[0];
+
+    /// <summary>
+    /// The light volume's grids as the last frame placed them, finest first: each one's low corner in camera-relative
+    /// meters in xyz and its cell width in w. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector4[] ReadVolumeGrids() =>
+        MemoryMarshal
+            .Cast<uint, Vector4>(
+                ReadBufferWords(
+                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+                    offset: 0,
+                    bytes: LightVolumePass.CounterOffset
+                )
+            )
+            .ToArray();
 
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 

@@ -1,0 +1,35 @@
+| round | main mode, sum, volume | e18r mode, sum, volume |
+|---|---|---|---|
+| 1 | fast, 15.719, 2.186 | slow, 16.919, 2.324 |
+| 2 | fast, 15.742, 2.192 | fast, 15.947, 2.361 |
+| 3 | fast, 15.745, 2.192 | fast, 15.976, 2.367 |
+| 4 | fast, 15.748, 2.191 | fast, 15.940, 2.366 |
+| 5 | fast, 15.742, 2.193 | fast, 15.958, 2.366 |
+| 6 | slow, 16.792, 2.152 | fast, 15.976, 2.367 |
+
+main: slow 1 of 6; plain medians: frame 15.651, sum 15.744, volume 2.192
+   fast (5): sum 15.742, volume 2.192
+   slow (1): sum 16.792, volume 2.152
+e18r: slow 1 of 6; plain medians: frame 15.872, sum 15.967, volume 2.366
+   fast (5): sum 15.958, volume 2.366
+   slow (1): sum 16.919, volume 2.324
+
+e18r - main, same-mode rounds [2, 3, 4, 5]: sum [0.205, 0.23, 0.192, 0.216] median +0.211; volume [0.169, 0.175, 0.174, 0.173] median +0.174
+
+| step | main | e18r | head - main |
+|---|---|---|---|---|
+| capture | 0.897 | 0.898 | +0.001 |
+| shading | 0.139 | 0.141 | +0.003 |
+| outgoing light | 0.012 | 0.012 | +0.000 |
+| transfer to the coarser grids | 0.012 | 0.014 | +0.002 |
+| bounce 1 source | 0.199 | 0.201 | +0.002 |
+| bounce 1 sweep of the 1 m grid | 0.078 | 0.093 | +0.014 |
+| bounce 1 sweep of the 0.5 m grid | 0.091 | 0.124 | +0.033 |
+| bounce 1 sweep of the 0.25 m grid | 0.092 | 0.121 | +0.029 |
+| bounce 1 filter | 0.101 | 0.104 | +0.003 |
+| bounce 2 source | 0.204 | 0.205 | +0.002 |
+| bounce 2 sweep of the 1 m grid | 0.078 | 0.093 | +0.014 |
+| bounce 2 sweep of the 0.5 m grid | 0.091 | 0.124 | +0.033 |
+| bounce 2 sweep of the 0.25 m grid | 0.092 | 0.121 | +0.029 |
+| bounce 2 filter | 0.106 | 0.115 | +0.009 |
+| (rest) | 0.000 | 0.000 | +0.000 |
