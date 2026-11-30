@@ -1,0 +1,4 @@
+corridor 3.062443
+cockpit 2.9536438
+deck -0.040542603
+hallway 4.2923393

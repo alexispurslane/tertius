@@ -1,0 +1,41 @@
+{
+  "id": "00182e29-aaa2-4c4b-a29a-b379e71a777d-u1",
+  "status": "ok",
+  "runpodStatus": "COMPLETED",
+  "executionTime": 507402,
+  "delayTime": 7595,
+  "error": null,
+  "files": [
+    "out/clocks.csv",
+    "out/e18/run-1/gpu-timings.json",
+    "out/e18/run-2/gpu-timings.json",
+    "out/e18/run-3/gpu-timings.json",
+    "out/e18/run-4/gpu-timings.json",
+    "out/e18/run-5/gpu-timings.json",
+    "out/e18/run-6/gpu-timings.json",
+    "out/hardware.txt",
+    "out/main/run-1/gpu-timings.json",
+    "out/main/run-2/gpu-timings.json",
+    "out/main/run-3/gpu-timings.json",
+    "out/main/run-4/gpu-timings.json",
+    "out/main/run-5/gpu-timings.json",
+    "out/main/run-6/gpu-timings.json",
+    "out/s18/run-1/gpu-timings.json",
+    "out/s18/run-2/gpu-timings.json",
+    "out/s18/run-3/gpu-timings.json",
+    "out/s18/run-4/gpu-timings.json",
+    "out/s18/run-5/gpu-timings.json",
+    "out/s18/run-6/gpu-timings.json",
+    "out/shuttle.txt",
+    "out/stamps.txt"
+  ],
+  "log": "$ bash hook/tools/research73/ab73b.sh <code> 6 none main e18 s18\nSTAMP start 1796024879\nSTAMP received 1796024919\nshuttle sha256: 5fa69fb0be669664d2f0986700c027d176c7bde524ae643df9d3c2a7122331d5\nSTAMP built 1796025009\nSTAMP warm 1796025071\nSTAMP main-1 1796025087\nSTAMP e18-1 1796025106\nSTAMP s18-1 1796025125\nSTAMP s18-2 1796025141\nSTAMP e18-2 1796025158\nSTAMP main-2 1796025174\nSTAMP main-3 1796025190\nSTAMP e18-3 1796025206\nSTAMP s18-3 1796025222\nSTAMP s18-4 1796025238\nSTAMP e18-4 1796025254\nSTAMP main-4 1796025269\nSTAMP main-5 1796025286\nSTAMP e18-5 1796025303\nSTAMP s18-5 1796025320\nSTAMP s18-6 1796025337\nSTAMP e18-6 1796025354\nSTAMP main-6 1796025371\nSTAMP end 1796025371\n",
+  "skipped": {},
+  "steps": [
+    {
+      "command": "bash hook/tools/research73/ab73b.sh <code> 6 none main e18 s18",
+      "exitCode": 0,
+      "seconds": 493.01170058501884
+    }
+  ]
+}
