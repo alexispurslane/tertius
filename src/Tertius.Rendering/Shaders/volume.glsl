@@ -2,7 +2,8 @@
 // Each signed dominant-normal bucket sums geometry in units of 1/4096 of one cell face.
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
-const float NeutralSourceShare = 0.02;
+// RESEARCH #74: a specialization constant, TERTIUS_GRAY_SHARE (ShaderConstants.GrayShare), 0.02 on main.
+layout(constant_id = 16) const float NeutralSourceShare = 0.02;
 // The color words of a cell face sum, in integers, products as small as area x weight x colored part, and one fragment
 // adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
 // about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.

@@ -118,6 +118,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 Name = name,
                 Shader = name + ".comp",
                 Layout = layouts.VolumeSweepLayout,
+                Constants = constants,
             }.Create(device, shaders);
     }
 

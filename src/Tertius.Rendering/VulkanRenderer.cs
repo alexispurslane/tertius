@@ -2258,6 +2258,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 "D" => 5,
                 _ => 0,
             },
+            GrayShare = float.TryParse(
+                Environment.GetEnvironmentVariable("TERTIUS_GRAY_SHARE"),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out float grayShare
+            )
+                ? grayShare
+                : 0.02f,
         };
 
     /// <summary>

@@ -40,6 +40,15 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// </summary>
     public int FarDiffuseMode { get; init; }
 
+    /// <summary>RESEARCH #74, never for merge: the constant_id of NeutralSourceShare in volume.glsl.</summary>
+    public const uint GrayShareId = 16;
+
+    /// <summary>
+    /// RESEARCH #74, never for merge: TERTIUS_GRAY_SHARE, the volume's share of a gray source's bounce (#42's restraint),
+    /// 0.02 on main.
+    /// </summary>
+    public float GrayShare { get; init; } = 0.02f;
+
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -162,6 +171,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
             (FarDiffuseModeId, (uint)values.FarDiffuseMode),
+            (GrayShareId, BitConverter.SingleToUInt32Bits(values.GrayShare)),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -193,7 +203,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 15;
+    public const int Count = 16;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;
