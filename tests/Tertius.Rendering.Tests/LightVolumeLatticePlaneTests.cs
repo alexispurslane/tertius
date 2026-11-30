@@ -61,14 +61,20 @@ public sealed class LightVolumeLatticePlaneTests
                 scene.Time += 1.0 / 60;
                 renderer.Render(scene, 1f);
                 var faces = new VolumeFaces(probe.Read(), renderer.ReadVolumeGrids(), camera);
-                rows.Add((Below: faces.UpwardArea(level: 0, y: -1.125f), Above: faces.UpwardArea(level: 0, y: -0.875f)));
+                rows.Add(
+                    (Below: faces.UpwardArea(level: 0, y: -1.125f), Above: faces.UpwardArea(level: 0, y: -0.875f))
+                );
             }
 
-            rows.Should().AllSatisfy(row => (row.Below + row.Above).Should().BeGreaterThan(0, "the floor lies in the grid"));
+            rows.Should()
+                .AllSatisfy(row => (row.Below + row.Above).Should().BeGreaterThan(0, "the floor lies in the grid"));
             rows.Select(row => row.Above == 0)
                 .Distinct()
                 .Should()
-                .ContainSingle("the floor's area goes to the same row of cells in every build: {0}", string.Join(", ", rows));
+                .ContainSingle(
+                    "the floor's area goes to the same row of cells in every build: {0}",
+                    string.Join(", ", rows)
+                );
             rows.Should()
                 .AllSatisfy(row => MathF.Min(row.Below, row.Above).Should().Be(0, "the whole floor goes to one row"));
         }

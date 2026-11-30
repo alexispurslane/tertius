@@ -47,7 +47,8 @@ public sealed class LightVolumeLastingSurfaceTests
 
         Vector3[] places = Place(
             Run(
-                builds: [
+                builds:
+                [
                     new(Vector3.Zero, BoxY: -0.40f, BoxYBefore: -0.42f),
                     new(Vector3.Zero, BoxY: -0.35f, BoxYBefore: -0.40f),
                     new(Vector3.Zero, BoxY: -0.30f, BoxYBefore: -0.35f),
@@ -59,9 +60,15 @@ public sealed class LightVolumeLastingSurfaceTests
             )
         );
 
-        places[..4].Should().AllSatisfy(p => Distance(p, wallOnly).Should().BeLessThan(1e-6f, "a moving box adds no place"));
-        Distance(places[4], wallOnly).Should().BeGreaterThan(0.01f, "the box at rest adds its place one build after it rests");
-        places[5..].Should().AllSatisfy(p => Distance(p, places[4]).Should().BeLessThan(1e-6f, "and the place moves once"));
+        places[..4]
+            .Should()
+            .AllSatisfy(p => Distance(p, wallOnly).Should().BeLessThan(1e-6f, "a moving box adds no place"));
+        Distance(places[4], wallOnly)
+            .Should()
+            .BeGreaterThan(0.01f, "the box at rest adds its place one build after it rests");
+        places[5..]
+            .Should()
+            .AllSatisfy(p => Distance(p, places[4]).Should().BeLessThan(1e-6f, "and the place moves once"));
     }
 
     [Fact]
@@ -71,7 +78,8 @@ public sealed class LightVolumeLastingSurfaceTests
 
         Vector3[] places = Place(
             Run(
-                builds: [
+                builds:
+                [
                     new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f),
                     new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f),
                     new(Vector3.Zero, BoxY: -0.30f, BoxYBefore: -0.25f),
@@ -83,7 +91,9 @@ public sealed class LightVolumeLastingSurfaceTests
 
         Distance(places[0], wallOnly).Should().BeGreaterThan(0.01f, "the box at rest gives the face its place");
         Distance(places[1], places[0]).Should().BeLessThan(1e-6f);
-        places[2..].Should().AllSatisfy(p => Distance(p, wallOnly).Should().BeLessThan(1e-6f, "a moving box adds no place"));
+        places[2..]
+            .Should()
+            .AllSatisfy(p => Distance(p, wallOnly).Should().BeLessThan(1e-6f, "a moving box adds no place"));
     }
 
     /// <summary>
@@ -98,19 +108,23 @@ public sealed class LightVolumeLastingSurfaceTests
 
         Vector3[] places = Place(
             Run(
-                builds: Enumerable
-                    .Range(0, 8)
-                    .Select(step => new Build(
-                        Camera: new(0.003f * step, 0.01f * MathF.Sin(0.7f * step), -0.04f * step),
-                        BoxY: -0.40f + 0.03f * step,
-                        BoxYBefore: -0.43f + 0.03f * step
-                    ))
-                    .ToArray()
+                builds:
+                [
+                    .. Enumerable
+                        .Range(0, 8)
+                        .Select(step => new Build(
+                            Camera: new(0.003f * step, 0.01f * MathF.Sin(0.7f * step), -0.04f * step),
+                            BoxY: -0.40f + 0.03f * step,
+                            BoxYBefore: -0.43f + 0.03f * step
+                        )),
+                ]
             )
         );
 
         // The raster's own rounding moves a place by about 1e-5 of a cell as the camera moves (#93's research).
-        places.Should().AllSatisfy(p => Distance(p, wallOnly).Should().BeLessThan(1e-3f, "the wall's place, not the box's"));
+        places
+            .Should()
+            .AllSatisfy(p => Distance(p, wallOnly).Should().BeLessThan(1e-3f, "the wall's place, not the box's"));
     }
 
     /// <summary>
@@ -126,17 +140,21 @@ public sealed class LightVolumeLastingSurfaceTests
     {
         var panel = new Block(new(0.25f, -0.5f, -4.5f), new(0.1f, 1.0f, 1.0f));
         var shade = new Block(new(1.0f, -0.5f, -5.06f), new(1.0f, 2.0f, 0.88f));
-        float[] lights = Run(
-                builds: Enumerable
-                    .Range(0, 5)
-                    .Select(step => new Build(Camera: new(0.002f * step, 0.003f * step, -0.3f - 0.1f * step)))
-                    .ToArray(),
-                blocks: [panel, shade],
-                face: (OneMeterGrid, new(0.5f, -0.5f, -4.5f)),
-                star: true
-            )
-            .Select(v => v.W)
-            .ToArray();
+        float[] lights =
+        [
+            .. Run(
+                    builds:
+                    [
+                        .. Enumerable
+                            .Range(0, 5)
+                            .Select(step => new Build(Camera: new(0.002f * step, 0.003f * step, -0.3f - 0.1f * step))),
+                    ],
+                    blocks: [panel, shade],
+                    face: (OneMeterGrid, new(0.5f, -0.5f, -4.5f)),
+                    star: true
+                )
+                .Select(v => v.W),
+        ];
 
         string all = string.Join(", ", lights);
         lights.Should().AllSatisfy(light => light.Should().BeGreaterThan(0, "the panel's middle is lit: {0}", all));
@@ -147,7 +165,7 @@ public sealed class LightVolumeLastingSurfaceTests
 
     private static float Distance(Vector3 a, Vector3 b) => Vector3.Distance(a, b);
 
-    private static Vector3[] Place(IEnumerable<Vector4> faces) => faces.Select(v => new Vector3(v.X, v.Y, v.Z)).ToArray();
+    private static Vector3[] Place(IEnumerable<Vector4> faces) => [.. faces.Select(v => new Vector3(v.X, v.Y, v.Z))];
 
     /// <summary>
     /// The probe's values of the face under test after each build: <see cref="Wall"/> and, where a build places it, the
@@ -202,7 +220,9 @@ public sealed class LightVolumeLastingSurfaceTests
                 scene.Camera.Position = build.Camera;
                 scene.Time += 1.0 / 60;
                 renderer.Render(scene, 1f);
-                values.Add(new VolumeFaces(probe.Read(), renderer.ReadVolumeGrids(), build.Camera).At(level, point, PlusX));
+                values.Add(
+                    new VolumeFaces(probe.Read(), renderer.ReadVolumeGrids(), build.Camera).At(level, point, PlusX)
+                );
             }
             return [.. values];
         }
