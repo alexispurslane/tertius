@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
@@ -259,11 +260,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // RESEARCH hook of #90, never for merge: TERTIUS_DEBUG_VOLUME_SHIFT, "x,y,z" whole cells per grid, finest first,
     // separated by ';'. It moves each grid's placement by whole cells against the camera.
-    private static readonly string? ResearchCaptureLog = Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_LOG") is
-    { Length: > 0 } captureLog
+    private static readonly string? ResearchCaptureLog = Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_LOG")
+        is { Length: > 0 } captureLog
         ? captureLog
         : null;
-    private static readonly bool ResearchNoStop = Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_NO_STOP") == "1";
+    private static readonly bool ResearchNoStop =
+        Environment.GetEnvironmentVariable("TERTIUS_DEBUG_CAPTURE_NO_STOP") == "1";
     private static int researchFrame;
 
     // RESEARCH of #93: TERTIUS_DEBUG_CAPTURE_SKIP_MESHES, mesh indices separated by ',', which the capture leaves out.
@@ -323,7 +325,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         GeometryPass.BindGeometry(context);
         // RESEARCH of #93, never for merge: the capture's log (TERTIUS_DEBUG_CAPTURE_LOG) and the switch that turns the
         // capture's stop for coarser grids off (TERTIUS_DEBUG_CAPTURE_NO_STOP=1).
-        var research = ResearchCaptureLog is null ? null : new System.Text.StringBuilder();
+        StringBuilder? research = ResearchCaptureLog is null ? null : new StringBuilder();
         research?.Append(CultureInfo.InvariantCulture, $"capture frame {researchFrame++}\n");
         int index = -1;
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
