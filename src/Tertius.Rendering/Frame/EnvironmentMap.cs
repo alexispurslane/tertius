@@ -36,6 +36,28 @@ internal static class NearCaptureResearch
     /// <summary>TERTIUS_REFRESH_MAP = i: map i alone refreshes every face on every draw (a diagnostic of which map lags).</summary>
     public static readonly int RefreshMap = Read("TERTIUS_REFRESH_MAP", -1);
 
+    /// <summary>TERTIUS_NEAR_SHARE = a/b: the near map draws one face on a of every b draws (see EnvironmentMap.ShareDraws).</summary>
+    public static readonly int ShareA = ReadShare(0);
+
+    /// <summary>The b of TERTIUS_NEAR_SHARE, 0 when the switch is off.</summary>
+    public static readonly int ShareB = ReadShare(1);
+
+    /// <summary>TERTIUS_FAR_EVERY = d: the far maps draw one slot on every d-th draw instead of the near map's other draws.</summary>
+    public static readonly int FarEvery = Read("TERTIUS_FAR_EVERY", 0);
+
+    private static int ReadShare(int part)
+    {
+        if (
+            Environment.GetEnvironmentVariable("TERTIUS_NEAR_SHARE")?.Split('/') is not [string a, string b]
+            || !int.TryParse(a, out int ia)
+            || !int.TryParse(b, out int ib)
+            || ia <= 0
+            || ib < ia
+        )
+            return 0;
+        return part == 0 ? ia : ib;
+    }
+
     /// <summary>TERTIUS_DUMP_MAP = i: each capture saves map i's irradiance and radiance into TERTIUS_DUMP_DIR.</summary>
     public static readonly int DumpMap = Read("TERTIUS_DUMP_MAP", -1);
 
@@ -339,7 +361,52 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             else
                 faces[near] |= nearFaces;
         }
+        if (NearCaptureResearch.ShareB > 0)
+            ShareDraws(frame: frame, served: served, everyFace: everyFace, faces: faces);
         return facesOfMaps.AsMemory(0, served.Length);
+    }
+
+    /// <summary>
+    /// RESEARCH (#74): the near map's share of the draws. The near map draws one face on the draws whose number mod b is
+    /// below a (TERTIUS_NEAR_SHARE = a/b), its faces in turn, so its turn is 6b/a draws. The far maps draw one slot of their
+    /// shared turn on the other draws, so their turn is 6(M − 1)b/(b − a) draws; with TERTIUS_FAR_EVERY = d they draw one
+    /// slot on every d-th draw instead, whether the near map draws or not. Each map eases over its own turn, and a map that
+    /// refreshes keeps every face and a blend of one draw.
+    /// </summary>
+    private void ShareDraws(long frame, ReadOnlySpan<long> served, bool everyFace, Span<FaceMask> faces)
+    {
+        int maps = served.Length,
+            near = maps - 1;
+        long a = NearCaptureResearch.ShareA,
+            b = NearCaptureResearch.ShareB,
+            d = NearCaptureResearch.FarEvery;
+        bool nearDraws = frame % b < a;
+        long nearCount = frame / b * a + Math.Min(frame % b, a);
+        bool farDraws = d > 0 ? frame % d == 0 : !nearDraws;
+        long farCount = d > 0 ? frame / d : frame / b * (b - a) + Math.Max(0, frame % b - a);
+        uint nearTurn = (uint)((CubeFaces.Count * b + a - 1) / a);
+        long farSlots = (long)CubeFaces.Count * near;
+        uint farTurn = d > 0 ? (uint)(farSlots * d) : (uint)((farSlots * b + (b - a) - 1) / Math.Max(1, b - a));
+        Span<bool> refreshes = stackalloc bool[maps];
+        for (int map = 0; map < maps; map++)
+        {
+            refreshes[map] =
+                EnvironmentFaces.RefreshesAll(drawnFor: DrawnFor, served: served, map: map, everyFace: everyFace)
+                || map == NearCaptureResearch.RefreshMap;
+            faces[map] = refreshes[map] ? FaceMask.All : FaceMask.None;
+            if (refreshes[map])
+                blendDrawsOfMaps[map] = 1;
+            else
+                blendDrawsOfMaps[map] = map == near ? nearTurn : farTurn;
+        }
+        if (nearDraws && !refreshes[near])
+            faces[near] |= CubeFaces.Of((CubeFace)(nearCount % CubeFaces.Count));
+        if (farDraws && farSlots > 0)
+        {
+            int slot = (int)(farCount % farSlots);
+            if (!refreshes[slot / CubeFaces.Count])
+                faces[slot / CubeFaces.Count] |= CubeFaces.Of((CubeFace)(slot % CubeFaces.Count));
+        }
     }
 
     /// <summary>
