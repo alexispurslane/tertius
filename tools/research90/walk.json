@@ -1,0 +1,2225 @@
+{
+ "scene": "demo-surface",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "overview"
+  },
+  {
+   "do": "run",
+   "ticks": 90
+  },
+  {
+   "do": "camera",
+   "entity": "sky-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 82
+  },
+  {
+   "do": "camera",
+   "entity": "terminal-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 229
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 412
+  },
+  {
+   "do": "camera",
+   "entity": "apron-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 113
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 145
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000000"
+  },
+  {
+   "do": "dump",
+   "name": "p01132"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000001"
+  },
+  {
+   "do": "dump",
+   "name": "p01133"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000002"
+  },
+  {
+   "do": "dump",
+   "name": "p01134"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000003"
+  },
+  {
+   "do": "dump",
+   "name": "p01135"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000004"
+  },
+  {
+   "do": "dump",
+   "name": "p01136"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000005"
+  },
+  {
+   "do": "dump",
+   "name": "p01137"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000006"
+  },
+  {
+   "do": "dump",
+   "name": "p01138"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000007"
+  },
+  {
+   "do": "dump",
+   "name": "p01139"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000008"
+  },
+  {
+   "do": "dump",
+   "name": "p01140"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000009"
+  },
+  {
+   "do": "dump",
+   "name": "p01141"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000010"
+  },
+  {
+   "do": "dump",
+   "name": "p01142"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000011"
+  },
+  {
+   "do": "dump",
+   "name": "p01143"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000012"
+  },
+  {
+   "do": "dump",
+   "name": "p01144"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000013"
+  },
+  {
+   "do": "dump",
+   "name": "p01145"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000014"
+  },
+  {
+   "do": "dump",
+   "name": "p01146"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000015"
+  },
+  {
+   "do": "dump",
+   "name": "p01147"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000016"
+  },
+  {
+   "do": "dump",
+   "name": "p01148"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000017"
+  },
+  {
+   "do": "dump",
+   "name": "p01149"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000018"
+  },
+  {
+   "do": "dump",
+   "name": "p01150"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000019"
+  },
+  {
+   "do": "dump",
+   "name": "p01151"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000020"
+  },
+  {
+   "do": "dump",
+   "name": "p01152"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000021"
+  },
+  {
+   "do": "dump",
+   "name": "p01153"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000022"
+  },
+  {
+   "do": "dump",
+   "name": "p01154"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000023"
+  },
+  {
+   "do": "dump",
+   "name": "p01155"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000024"
+  },
+  {
+   "do": "dump",
+   "name": "p01156"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000025"
+  },
+  {
+   "do": "dump",
+   "name": "p01157"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000026"
+  },
+  {
+   "do": "dump",
+   "name": "p01158"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000027"
+  },
+  {
+   "do": "dump",
+   "name": "p01159"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000028"
+  },
+  {
+   "do": "dump",
+   "name": "p01160"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000029"
+  },
+  {
+   "do": "dump",
+   "name": "p01161"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000030"
+  },
+  {
+   "do": "dump",
+   "name": "p01162"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000031"
+  },
+  {
+   "do": "dump",
+   "name": "p01163"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000032"
+  },
+  {
+   "do": "dump",
+   "name": "p01164"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000033"
+  },
+  {
+   "do": "dump",
+   "name": "p01165"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000034"
+  },
+  {
+   "do": "dump",
+   "name": "p01166"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000035"
+  },
+  {
+   "do": "dump",
+   "name": "p01167"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000036"
+  },
+  {
+   "do": "dump",
+   "name": "p01168"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000037"
+  },
+  {
+   "do": "dump",
+   "name": "p01169"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000038"
+  },
+  {
+   "do": "dump",
+   "name": "p01170"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000039"
+  },
+  {
+   "do": "dump",
+   "name": "p01171"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000040"
+  },
+  {
+   "do": "dump",
+   "name": "p01172"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000041"
+  },
+  {
+   "do": "dump",
+   "name": "p01173"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000042"
+  },
+  {
+   "do": "dump",
+   "name": "p01174"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000043"
+  },
+  {
+   "do": "dump",
+   "name": "p01175"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000044"
+  },
+  {
+   "do": "dump",
+   "name": "p01176"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000045"
+  },
+  {
+   "do": "dump",
+   "name": "p01177"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000046"
+  },
+  {
+   "do": "dump",
+   "name": "p01178"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000047"
+  },
+  {
+   "do": "dump",
+   "name": "p01179"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000048"
+  },
+  {
+   "do": "dump",
+   "name": "p01180"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000049"
+  },
+  {
+   "do": "dump",
+   "name": "p01181"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000050"
+  },
+  {
+   "do": "dump",
+   "name": "p01182"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000051"
+  },
+  {
+   "do": "dump",
+   "name": "p01183"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000052"
+  },
+  {
+   "do": "dump",
+   "name": "p01184"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000053"
+  },
+  {
+   "do": "dump",
+   "name": "p01185"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000054"
+  },
+  {
+   "do": "dump",
+   "name": "p01186"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000055"
+  },
+  {
+   "do": "dump",
+   "name": "p01187"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000056"
+  },
+  {
+   "do": "dump",
+   "name": "p01188"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000057"
+  },
+  {
+   "do": "dump",
+   "name": "p01189"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000058"
+  },
+  {
+   "do": "dump",
+   "name": "p01190"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000059"
+  },
+  {
+   "do": "dump",
+   "name": "p01191"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000060"
+  },
+  {
+   "do": "dump",
+   "name": "p01192"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000061"
+  },
+  {
+   "do": "dump",
+   "name": "p01193"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000062"
+  },
+  {
+   "do": "dump",
+   "name": "p01194"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000063"
+  },
+  {
+   "do": "dump",
+   "name": "p01195"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000064"
+  },
+  {
+   "do": "dump",
+   "name": "p01196"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000065"
+  },
+  {
+   "do": "dump",
+   "name": "p01197"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000066"
+  },
+  {
+   "do": "dump",
+   "name": "p01198"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000067"
+  },
+  {
+   "do": "dump",
+   "name": "p01199"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000068"
+  },
+  {
+   "do": "dump",
+   "name": "p01200"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000069"
+  },
+  {
+   "do": "dump",
+   "name": "p01201"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000070"
+  },
+  {
+   "do": "dump",
+   "name": "p01202"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000071"
+  },
+  {
+   "do": "dump",
+   "name": "p01203"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000072"
+  },
+  {
+   "do": "dump",
+   "name": "p01204"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000073"
+  },
+  {
+   "do": "dump",
+   "name": "p01205"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000074"
+  },
+  {
+   "do": "dump",
+   "name": "p01206"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000075"
+  },
+  {
+   "do": "dump",
+   "name": "p01207"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000076"
+  },
+  {
+   "do": "dump",
+   "name": "p01208"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000077"
+  },
+  {
+   "do": "dump",
+   "name": "p01209"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000078"
+  },
+  {
+   "do": "dump",
+   "name": "p01210"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000079"
+  },
+  {
+   "do": "dump",
+   "name": "p01211"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000080"
+  },
+  {
+   "do": "dump",
+   "name": "p01212"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000081"
+  },
+  {
+   "do": "dump",
+   "name": "p01213"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000082"
+  },
+  {
+   "do": "dump",
+   "name": "p01214"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000083"
+  },
+  {
+   "do": "dump",
+   "name": "p01215"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000084"
+  },
+  {
+   "do": "dump",
+   "name": "p01216"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000085"
+  },
+  {
+   "do": "dump",
+   "name": "p01217"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000086"
+  },
+  {
+   "do": "dump",
+   "name": "p01218"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000087"
+  },
+  {
+   "do": "dump",
+   "name": "p01219"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000088"
+  },
+  {
+   "do": "dump",
+   "name": "p01220"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000089"
+  },
+  {
+   "do": "dump",
+   "name": "p01221"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000090"
+  },
+  {
+   "do": "dump",
+   "name": "p01222"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000091"
+  },
+  {
+   "do": "dump",
+   "name": "p01223"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000092"
+  },
+  {
+   "do": "dump",
+   "name": "p01224"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000093"
+  },
+  {
+   "do": "dump",
+   "name": "p01225"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000094"
+  },
+  {
+   "do": "dump",
+   "name": "p01226"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000095"
+  },
+  {
+   "do": "dump",
+   "name": "p01227"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000096"
+  },
+  {
+   "do": "dump",
+   "name": "p01228"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000097"
+  },
+  {
+   "do": "dump",
+   "name": "p01229"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000098"
+  },
+  {
+   "do": "dump",
+   "name": "p01230"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000099"
+  },
+  {
+   "do": "dump",
+   "name": "p01231"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000100"
+  },
+  {
+   "do": "dump",
+   "name": "p01232"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000101"
+  },
+  {
+   "do": "dump",
+   "name": "p01233"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000102"
+  },
+  {
+   "do": "dump",
+   "name": "p01234"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000103"
+  },
+  {
+   "do": "dump",
+   "name": "p01235"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000104"
+  },
+  {
+   "do": "dump",
+   "name": "p01236"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000105"
+  },
+  {
+   "do": "dump",
+   "name": "p01237"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000106"
+  },
+  {
+   "do": "dump",
+   "name": "p01238"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000107"
+  },
+  {
+   "do": "dump",
+   "name": "p01239"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000108"
+  },
+  {
+   "do": "dump",
+   "name": "p01240"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000109"
+  },
+  {
+   "do": "dump",
+   "name": "p01241"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000110"
+  },
+  {
+   "do": "dump",
+   "name": "p01242"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000111"
+  },
+  {
+   "do": "dump",
+   "name": "p01243"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000112"
+  },
+  {
+   "do": "dump",
+   "name": "p01244"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000113"
+  },
+  {
+   "do": "dump",
+   "name": "p01245"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000114"
+  },
+  {
+   "do": "dump",
+   "name": "p01246"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000115"
+  },
+  {
+   "do": "dump",
+   "name": "p01247"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000116"
+  },
+  {
+   "do": "dump",
+   "name": "p01248"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000117"
+  },
+  {
+   "do": "dump",
+   "name": "p01249"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000118"
+  },
+  {
+   "do": "dump",
+   "name": "p01250"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000119"
+  },
+  {
+   "do": "dump",
+   "name": "p01251"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000120"
+  },
+  {
+   "do": "dump",
+   "name": "p01252"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000121"
+  },
+  {
+   "do": "dump",
+   "name": "p01253"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000122"
+  },
+  {
+   "do": "dump",
+   "name": "p01254"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000123"
+  },
+  {
+   "do": "dump",
+   "name": "p01255"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000124"
+  },
+  {
+   "do": "dump",
+   "name": "p01256"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000125"
+  },
+  {
+   "do": "dump",
+   "name": "p01257"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000126"
+  },
+  {
+   "do": "dump",
+   "name": "p01258"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000127"
+  },
+  {
+   "do": "dump",
+   "name": "p01259"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000128"
+  },
+  {
+   "do": "dump",
+   "name": "p01260"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000129"
+  },
+  {
+   "do": "dump",
+   "name": "p01261"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000130"
+  },
+  {
+   "do": "dump",
+   "name": "p01262"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000131"
+  },
+  {
+   "do": "dump",
+   "name": "p01263"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000132"
+  },
+  {
+   "do": "dump",
+   "name": "p01264"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000133"
+  },
+  {
+   "do": "dump",
+   "name": "p01265"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000134"
+  },
+  {
+   "do": "dump",
+   "name": "p01266"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000135"
+  },
+  {
+   "do": "dump",
+   "name": "p01267"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000136"
+  },
+  {
+   "do": "dump",
+   "name": "p01268"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000137"
+  },
+  {
+   "do": "dump",
+   "name": "p01269"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000138"
+  },
+  {
+   "do": "dump",
+   "name": "p01270"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000139"
+  },
+  {
+   "do": "dump",
+   "name": "p01271"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000140"
+  },
+  {
+   "do": "dump",
+   "name": "p01272"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000141"
+  },
+  {
+   "do": "dump",
+   "name": "p01273"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000142"
+  },
+  {
+   "do": "dump",
+   "name": "p01274"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000143"
+  },
+  {
+   "do": "dump",
+   "name": "p01275"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000144"
+  },
+  {
+   "do": "dump",
+   "name": "p01276"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000145"
+  },
+  {
+   "do": "dump",
+   "name": "p01277"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000146"
+  },
+  {
+   "do": "dump",
+   "name": "p01278"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000147"
+  },
+  {
+   "do": "dump",
+   "name": "p01279"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000148"
+  },
+  {
+   "do": "dump",
+   "name": "p01280"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000149"
+  },
+  {
+   "do": "dump",
+   "name": "p01281"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000150"
+  },
+  {
+   "do": "dump",
+   "name": "p01282"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000151"
+  },
+  {
+   "do": "dump",
+   "name": "p01283"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000152"
+  },
+  {
+   "do": "dump",
+   "name": "p01284"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000153"
+  },
+  {
+   "do": "dump",
+   "name": "p01285"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000154"
+  },
+  {
+   "do": "dump",
+   "name": "p01286"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000155"
+  },
+  {
+   "do": "dump",
+   "name": "p01287"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000156"
+  },
+  {
+   "do": "dump",
+   "name": "p01288"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000157"
+  },
+  {
+   "do": "dump",
+   "name": "p01289"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000158"
+  },
+  {
+   "do": "dump",
+   "name": "p01290"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000159"
+  },
+  {
+   "do": "dump",
+   "name": "p01291"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000160"
+  },
+  {
+   "do": "dump",
+   "name": "p01292"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000161"
+  },
+  {
+   "do": "dump",
+   "name": "p01293"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000162"
+  },
+  {
+   "do": "dump",
+   "name": "p01294"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000163"
+  },
+  {
+   "do": "dump",
+   "name": "p01295"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000164"
+  },
+  {
+   "do": "dump",
+   "name": "p01296"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000165"
+  },
+  {
+   "do": "dump",
+   "name": "p01297"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000166"
+  },
+  {
+   "do": "dump",
+   "name": "p01298"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000167"
+  },
+  {
+   "do": "dump",
+   "name": "p01299"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000168"
+  },
+  {
+   "do": "dump",
+   "name": "p01300"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000169"
+  },
+  {
+   "do": "dump",
+   "name": "p01301"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000170"
+  },
+  {
+   "do": "dump",
+   "name": "p01302"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000171"
+  },
+  {
+   "do": "dump",
+   "name": "p01303"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000172"
+  },
+  {
+   "do": "dump",
+   "name": "p01304"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000173"
+  },
+  {
+   "do": "dump",
+   "name": "p01305"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000174"
+  },
+  {
+   "do": "dump",
+   "name": "p01306"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000175"
+  },
+  {
+   "do": "dump",
+   "name": "p01307"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000176"
+  },
+  {
+   "do": "dump",
+   "name": "p01308"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000177"
+  },
+  {
+   "do": "dump",
+   "name": "p01309"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000178"
+  },
+  {
+   "do": "dump",
+   "name": "p01310"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "cockpit-000179"
+  },
+  {
+   "do": "dump",
+   "name": "p01311"
+  }
+ ]
+}

@@ -684,6 +684,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 FinishSlot(frame);
         }
 
+        ResearchFrameLog(snapshot, LastScene);
         LastFrameStats = StatsOf(
             scene: LastScene,
             impostors: Impostors,
@@ -1357,6 +1358,64 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ScreenTraceImages.LightChangeMask
                 ?? throw new InvalidOperationException("The original specular history keeps no light age.")
         );
+
+    /// <summary>
+    /// RESEARCH of #90, never for merge: writes every word of the volume's buffer (<c>-words.bin</c>), the buffer's
+    /// offsets (<c>-meta.txt</c>, LightVolumePass.DumpOffsets) and the distance, normal and HDR targets. It waits for the
+    /// device to be idle.
+    /// </summary>
+    public void DebugDumpVolume(string prefix)
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        System.IO.File.WriteAllBytes(prefix + "-words.bin", MemoryMarshal.AsBytes(ReadBufferWords(buffer).AsSpan()).ToArray());
+        System.IO.File.WriteAllText(prefix + "-meta.txt", LightVolumePass.DumpOffsets + "\n" + researchCamera);
+        System.IO.File.WriteAllBytes(prefix + "-distance.bin", MemoryMarshal.AsBytes(ReadDistance().AsSpan()).ToArray());
+        System.IO.File.WriteAllBytes(prefix + "-normals.bin", MemoryMarshal.AsBytes(ReadNormals().AsSpan()).ToArray());
+        System.IO.File.WriteAllBytes(prefix + "-hdr.bin", MemoryMarshal.AsBytes(ReadHdr().AsSpan()).ToArray());
+    }
+
+    private string researchCamera = "";
+
+    /// <summary>
+    /// RESEARCH of #90, never for merge: with TERTIUS_DEBUG_FRAME_LOG set to a file, appends one block per drawn frame:
+    /// the camera, the cascades' texel indices against the anchor, and each light with its tier and shadow slot.
+    /// </summary>
+    private void ResearchFrameLog(RenderSnapshot snapshot, PreparedScene scene)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        Double3 anchor = ShadowCascades.Anchor(snapshot.OriginInFrame, scene.Camera.Offset);
+        // The anchor is the frame's origin relative to the camera, so a grid's low corner minus the anchor is its place
+        // in the frame.
+        researchCamera = string.Create(inv, $"tick {snapshot.Tick} anchor {anchor.X:R} {anchor.Y:R} {anchor.Z:R}");
+        if (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_FRAME_LOG") is not { Length: > 0 } file)
+            return;
+        var text = new System.Text.StringBuilder();
+        text.Append(inv, $"frame tick {snapshot.Tick} camera {snapshot.Camera.Position.X:R} {snapshot.Camera.Position.Y:R} {snapshot.Camera.Position.Z:R} anchor {anchor.X:R} {anchor.Y:R} {anchor.Z:R} lights {scene.LightCount} sets {scene.CascadeSetCount} tiles {scene.ShadowTileCount}\n");
+        for (int set = 0; set < scene.CascadeSetCount; set++)
+        {
+            LightBasis basis = scene.CascadeBases[set];
+            double ax = anchor.X * basis.X.X + anchor.Y * basis.X.Y + anchor.Z * basis.X.Z;
+            double ay = anchor.X * basis.Y.X + anchor.Y * basis.Y.Y + anchor.Z * basis.Y.Z;
+            for (int i = 0; i < ShadowCascades.Count; i++)
+            {
+                ShadowCascade c = scene.CascadeSets[set][i];
+                text.Append(inv, $"cascade {set} {i} texel {c.TexelSize:R} index {(c.Center.X - ax) / c.TexelSize:F3} {(c.Center.Y - ay) / c.TexelSize:F3} depth {c.Center.Z:R}\n");
+            }
+        }
+        for (int i = 0; i < scene.LightCount; i++)
+        {
+            ref readonly PreparedLight light = ref scene.Lights[i];
+            string shadow = light.Shadow switch
+            {
+                AtlasTiles t => $"tiles {t.First} {t.Count}",
+                CascadeSet c => $"set {c.Set}",
+                FarShadowsOnly => "far",
+                null => "none",
+            };
+            text.Append(inv, $"light {i} entity {light.Entity} at {light.Position.X:F3} {light.Position.Y:F3} {light.Position.Z:F3} reach {light.Reach:F3} tier {light.Tier} rank {light.RankDistance:F3} shadow {shadow}\n");
+        }
+        System.IO.File.AppendAllText(file, text.ToString());
+    }
 
     internal uint ReadVolumeLightEvaluations() =>
         ReadBufferWords(
