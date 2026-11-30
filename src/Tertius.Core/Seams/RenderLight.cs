@@ -13,7 +13,7 @@ namespace Tertius;
 /// </param>
 /// <param name="EntityGeneration">The generation of the entity in <paramref name="EntityIndex"/>. Live generations start at 1.</param>
 /// <param name="Position">The place of the light, relative to the render origin, in the axes of the camera's frame, in meters.</param>
-/// <param name="PreviousPosition">The place at the previous snapshot, relative to the same origin, as an instance's.</param>
+/// <param name="PreviousPosition">The place at the tick before, relative to the same origin, as an instance's.</param>
 /// <param name="Color">Linear RGB that scales the power per channel.</param>
 /// <param name="Power">The radiant power that leaves the light, in W.</param>
 /// <param name="Radius">The radius of the emitting sphere, in m.</param>
@@ -45,12 +45,12 @@ public readonly record struct PointRenderLight(
 /// <param name="EntityIndex">As for <see cref="PointRenderLight"/>: the slot names the light within one snapshot.</param>
 /// <param name="EntityGeneration">As for <see cref="PointRenderLight"/>.</param>
 /// <param name="Position">The place of the light, relative to the render origin, in the axes of the camera's frame, in meters.</param>
-/// <param name="PreviousPosition">The place at the previous snapshot, relative to the same origin, as an instance's.</param>
+/// <param name="PreviousPosition">The place at the tick before, relative to the same origin, as an instance's.</param>
 /// <param name="Direction">
 /// The axis of the cone, in the axes of the camera's frame. It need not be normalized. The renderer shines straight down
 /// (-Y) when it is zero.
 /// </param>
-/// <param name="PreviousDirection">The axis at the previous snapshot.</param>
+/// <param name="PreviousDirection">The axis at the tick before.</param>
 /// <param name="Color">Linear RGB that scales the power per channel.</param>
 /// <param name="Power">The radiant power that leaves the light through its outer cone, in W.</param>
 /// <param name="Radius">The radius of the emitting sphere, in m.</param>
@@ -86,12 +86,12 @@ public readonly record struct SpotRenderLight(
 /// <param name="EntityIndex">As for <see cref="PointRenderLight"/>: the slot names the light within one snapshot.</param>
 /// <param name="EntityGeneration">As for <see cref="PointRenderLight"/>.</param>
 /// <param name="Position">The middle of the segment, relative to the render origin, in the axes of the camera's frame, in meters.</param>
-/// <param name="PreviousPosition">The middle at the previous snapshot, relative to the same origin, as an instance's.</param>
+/// <param name="PreviousPosition">The middle at the tick before, relative to the same origin, as an instance's.</param>
 /// <param name="Axis">
 /// The direction of the segment, in the axes of the camera's frame. It need not be normalized. The renderer takes +Y
 /// when it is zero.
 /// </param>
-/// <param name="PreviousAxis">The direction at the previous snapshot.</param>
+/// <param name="PreviousAxis">The direction at the tick before.</param>
 /// <param name="Color">Linear RGB that scales the power per channel.</param>
 /// <param name="Power">The radiant power that leaves the light, in W.</param>
 /// <param name="Radius">The radius of the capsule, in m.</param>
@@ -126,9 +126,9 @@ public readonly record struct TubeRenderLight(
 /// <param name="EntityIndex">As for <see cref="PointRenderLight"/>: the slot names the light within one snapshot.</param>
 /// <param name="EntityGeneration">As for <see cref="PointRenderLight"/>.</param>
 /// <param name="Position">The rectangle's center, relative to the render origin, in the axes of the camera's frame, in meters.</param>
-/// <param name="PreviousPosition">The center at the previous snapshot, relative to the same origin, as an instance's.</param>
+/// <param name="PreviousPosition">The center at the tick before, relative to the same origin, as an instance's.</param>
 /// <param name="Rotation">Takes local X to the width, Y to the height and +Z to the front, in the camera frame's axes.</param>
-/// <param name="PreviousRotation">The rotation at the previous snapshot.</param>
+/// <param name="PreviousRotation">The rotation at the tick before.</param>
 /// <param name="Color">Linear RGB that scales the power per channel.</param>
 /// <param name="Power">The radiant power that leaves the front face, in W.</param>
 /// <param name="Width">The side along the rotated local X, in m.</param>

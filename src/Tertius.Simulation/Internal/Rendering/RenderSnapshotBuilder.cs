@@ -24,28 +24,38 @@ internal readonly record struct RenderView(
 /// camera position at this tick.
 /// </summary>
 /// <remarks>
-/// The builder remembers the frame and entity poses of the previous build, so that each instance also carries its
-/// previous transform relative to the same origin. It interpolates only between consecutive builds of the same camera
-/// in the same frame. Runs at the sync point, or on the ticking thread outside a tick. A build of at least
-/// <see cref="ParallelThreshold"/> slots runs on the workers, one chunk of the entity table for each work item, and the
-/// chunks join in slot order.
+/// Builds of one tick count as one build (#107). An instance's previous pose is its pose at the build of the tick
+/// before, and a second build of the same tick, such as the build of a scripted capture, gives the same previous poses,
+/// whatever changed outside a tick. The builder owns every memory of a pose: of the entities, the frames, the camera, the
+/// scales and the rig poses. It interpolates only when the same camera is in the same frame as at the tick before. Runs
+/// at the sync point, or on the ticking thread outside a tick. A build of at least <see cref="ParallelThreshold"/> slots
+/// runs on the workers, one chunk of the entity table for each work item, and the chunks join in slot order.
+/// <para>
+/// A generation is one value of the count of ticks that had a build: it advances at a build whose tick differs from the
+/// tick of the build before. Each memory holds two generations of its item, the latest and the older one, and shifts by
+/// the rule of <see cref="TickStamps"/>. On a second build of a tick, the latest value takes the current value. So a
+/// pose that changed outside a tick is the previous pose at the next tick, which is the pose that was drawn last. The
+/// count of builds advances at every build: it marks the frames that this build placed, and bounds the count of camera
+/// cuts. A cut compares the camera with the camera of the build before, because the renderer resets its history between
+/// two drawn pictures.
+/// </para>
 /// <para>
 /// <see cref="BuildPuffs"/> (RenderSnapshotBuilder.Puffs.cs) places the puffs of the puff table after a build, through
 /// the frame poses of that build. A puff keeps no memory here: its previous place is its place one chord back.
 /// </para>
 /// <para>
-/// <see cref="BuildRigPoses"/> adds the rig poses of the posed instances after the join. The placed copy of each rig pose
-/// in the entity table is the builder's memory of it, as the column of poses is of the transforms.
+/// <see cref="BuildRigPoses"/> adds the rig poses of the posed instances after the join. The two placed copies of each
+/// rig pose in the entity table are the builder's memory of it, as the column of poses is of the transforms.
 /// </para>
 /// <para>
 /// Invariants, checked by <see cref="AssertInvariants"/>:
 /// <list type="bullet">
-/// <item>An entity's remembered pose comes from a build that has happened, and names the frame it was relative
-/// to.</item>
+/// <item>Each remembered item holds two generations: its older stamp is below its latest stamp, or both are 0, and no
+/// stamp is above the generation.</item>
+/// <item>An entity's remembered pose names the frame it was relative to.</item>
 /// <item>The memory is a column of the entity table, so a released entity's memory is cleared, and a new entity in a
 /// reused slot never interpolates from the old one.</item>
-/// <item>An entity's remembered scale comes from a build that has happened.</item>
-/// <item>The count of camera cuts is at most the count of builds.</item>
+/// <item>The generation and the count of camera cuts are each at most the count of builds.</item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -83,32 +93,27 @@ internal sealed partial class RenderSnapshotBuilder
     // Frame data by frame index.
     private int[] denseOfFrame = new int[16];
     private uint[] genOfFrame = new uint[16];
+    // The build that placed each frame last, by frame index: a frame is placed by this build when it holds builds.
     private long[] frameSeen = new long[16];
-    private DPose[] lastFrameLocal = new DPose[16];
-    private FrameHandle[] lastFrameHandle = new FrameHandle[16];
-    private FrameHandle[] lastFrameParent = new FrameHandle[16];
-    private long[] lastFrameStamp = new long[16];
 
-    private readonly EntityTable.Column<PoseMemory> lastEntityPose;
-    private readonly EntityTable.Column<ScaleMemory> lastEntityScale;
+    // The local pose of each frame at the two latest built ticks, by frame index.
+    private TwoTicks<FrameMemory>[] frameMemory = new TwoTicks<FrameMemory>[16];
 
-    private long buildStamp;
-    private Entity lastCamera;
+    private readonly EntityTable.Column<TwoTicks<PoseMemory>> entityPoses;
+    private readonly EntityTable.Column<TwoTicks<Vector3>> entityScales;
 
-    private FrameHandle lastCameraFrame;
+    // The count of builds, which advances at every build.
+    private long builds;
 
-    // The camera's physics home at the last build, and its eye pose in that home.
-    private FrameHandle lastCameraHome;
+    // The generation: the count of ticks that had a build. It advances at a build whose tick differs from generationTick.
+    private long generation;
+    private long generationTick;
 
-    private DPose lastCameraPose;
+    // The camera at the two latest built ticks.
+    private TwoTicks<CameraMemory> cameraMemory;
 
-    // The camera's eye pose in its semantic frame at the previous build, for when its physics home is gone since.
-    private DPose lastCameraInFrame;
-
-    private long lastCameraStamp;
-
-    // The tick of the last build with a camera.
-    private long lastCameraTick;
+    // The camera of the build before, or none when that build had no camera: a build from another camera is a cut.
+    private Entity lastBuildCamera;
 
     // The camera discontinuities, which every snapshot carries as RenderSnapshot.CameraCuts.
     private long cameraCuts;
@@ -149,8 +154,8 @@ internal sealed partial class RenderSnapshotBuilder
         this.attachments = attachments;
         this.workers = workers;
         renderChunk = BuildChunk;
-        lastEntityPose = entities.AddColumn<PoseMemory>();
-        lastEntityScale = entities.AddColumn<ScaleMemory>();
+        entityPoses = entities.AddColumn<TwoTicks<PoseMemory>>();
+        entityScales = entities.AddColumn<TwoTicks<Vector3>>();
     }
 
     /// <summary>
@@ -180,23 +185,60 @@ internal sealed partial class RenderSnapshotBuilder
         public BoundingBox Region;
     }
 
-    /// <summary>The pose of one entity at the last build that placed it, relative to its physics home then.</summary>
+    /// <summary>
+    /// The value of one remembered item at the two latest built ticks that wrote it. All zeros is an item with no
+    /// remembered value.
+    /// </summary>
+    private struct TwoTicks<T>
+        where T : struct
+    {
+        public TickStamps Stamps;
+        public T Latest;
+        public T Older;
+
+        /// <summary>
+        /// Records <paramref name="now"/> as the value at <paramref name="generation"/>, by the rule of
+        /// <see cref="TickStamps"/>. Returns the item's value at the generation before, or null when it has none.
+        /// </summary>
+        public T? Write(long generation, in T now)
+        {
+            if (Stamps.Write(generation))
+                Older = Latest;
+            Latest = now;
+            return Stamps.HasPrevious(generation) ? Older : null;
+        }
+    }
+
+    /// <summary>The pose of one entity at a build that placed it, relative to its physics home then.</summary>
     private struct PoseMemory
     {
         public DPose Pose;
         public FrameHandle Frame;
-
-        /// <summary>The build that wrote it, or 0 for none.</summary>
-        public long Stamp;
     }
 
-    /// <summary>The render scale of one entity at the last build that drew it.</summary>
-    private struct ScaleMemory
+    /// <summary>
+    /// The local pose of one frame at a build, relative to <see cref="Parent"/>, its parent in the tree as it was stored,
+    /// and the frame's handle, so that a frame in a reused index never reads the old one.
+    /// </summary>
+    private struct FrameMemory
     {
-        public Vector3 Scale;
+        public DPose Local;
+        public FrameHandle Frame;
+        public FrameHandle Parent;
+    }
 
-        /// <summary>The build that wrote it, or 0 for none.</summary>
-        public long Stamp;
+    /// <summary>
+    /// The camera of one build, or <see cref="Entity.Null"/> for a build without one, with its semantic frame, its physics
+    /// home and its eye pose in each, and the build's tick.
+    /// </summary>
+    private struct CameraMemory
+    {
+        public Entity Camera;
+        public FrameHandle Frame;
+        public FrameHandle Home;
+        public DPose InHome;
+        public DPose InFrame;
+        public long Tick;
     }
 
     /// <summary>A posed instance of one chunk: its index among the chunk's instances, and its entity's rig pose.</summary>
@@ -226,36 +268,51 @@ internal sealed partial class RenderSnapshotBuilder
     /// </summary>
     public void Build(RenderSnapshot snapshot, in RenderView view, in PuffView puffs)
     {
-        long stamp = ++buildStamp;
+        builds++;
+        if (generation == 0 || view.Tick != generationTick)
+        {
+            generation++;
+            generationTick = view.Tick;
+        }
+
         ClearToView(snapshot, view);
         snapshot.CameraCuts = cameraCuts;
         renderHasCamera = renderFollowsTick = false;
 
         if (CameraPoseOf(view.Camera) is not (var cameraFrame, var cameraHome, var eyeInFrame, var cameraPose))
         {
-            lastCamera = Entity.Null;
+            cameraMemory.Write(generation, default);
+            lastBuildCamera = Entity.Null;
             return;
         }
 
-        // Interpolate only when the same camera is in the same frame as at the previous build. Everything is placed relative
+        // Interpolate only when the same camera is in the same frame as at the tick before. Everything is placed relative
         // to the camera's physics home, which has the axes of the camera's frame: far from that frame's origin, the home is
         // near the camera, so positions near the camera stay exact.
-        bool continuousCamera = lastCamera == view.Camera && lastCameraStamp == stamp - 1;
-        bool interpolate = continuousCamera && lastCameraFrame == cameraFrame;
-        PrepareFramePoses(cameraHome, stamp, interpolate);
+        CameraMemory? tickBefore = cameraMemory.Write(
+            generation,
+            new()
+            {
+                Camera = view.Camera,
+                Frame = cameraFrame,
+                Home = cameraHome,
+                InHome = cameraPose,
+                InFrame = eyeInFrame,
+                Tick = view.Tick,
+            }
+        );
+        CameraMemory before = tickBefore.GetValueOrDefault();
+        bool interpolate = tickBefore.HasValue && before.Camera == view.Camera && before.Frame == cameraFrame;
+        PrepareFramePoses(cameraHome, interpolate);
         renderInterpolate = interpolate;
-        if (!continuousCamera)
+        if (lastBuildCamera != view.Camera)
             snapshot.CameraCuts = ++cameraCuts;
+        lastBuildCamera = view.Camera;
         renderOrigin = cameraPose.Position;
         renderHasCamera = true;
-        renderFollowsTick = interpolate && view.Tick == lastCameraTick + 1;
+        renderFollowsTick = interpolate && view.Tick == before.Tick + 1;
 
-        DPose previousCamera = PreviousCameraPose(
-            interpolate: interpolate,
-            cameraFrame: cameraFrame,
-            cameraHome: cameraHome,
-            cameraPose: cameraPose
-        );
+        DPose previousCamera = interpolate ? PreviousCameraPose(before, cameraFrame, cameraHome) : cameraPose;
         snapshot.Camera = new()
         {
             Position = Vector3.Zero,
@@ -274,14 +331,6 @@ internal sealed partial class RenderSnapshotBuilder
         if (view.ShowFrameOutlines)
             BuildOutlines(snapshot);
         BuildPuffs(snapshot, puffs);
-
-        lastCamera = view.Camera;
-        lastCameraFrame = cameraFrame;
-        lastCameraHome = cameraHome;
-        lastCameraPose = cameraPose;
-        lastCameraInFrame = eyeInFrame;
-        lastCameraStamp = stamp;
-        lastCameraTick = view.Tick;
     }
 
     /// <summary>
@@ -304,25 +353,19 @@ internal sealed partial class RenderSnapshotBuilder
     }
 
     /// <summary>
-    /// The camera's pose at the previous build, relative to <paramref name="cameraHome"/> as it stood then, or
-    /// <paramref name="cameraPose"/> when the build does not interpolate. Reads the frame poses of this build.
+    /// The pose of the camera of <paramref name="tickBefore"/> at the build of the tick before, relative to
+    /// <paramref name="cameraHome"/> as it stood then, for a build that interpolates from it. Reads the frame poses of this
+    /// build.
     /// </summary>
-    private DPose PreviousCameraPose(
-        bool interpolate,
-        FrameHandle cameraFrame,
-        FrameHandle cameraHome,
-        in DPose cameraPose
-    )
+    private DPose PreviousCameraPose(in CameraMemory tickBefore, FrameHandle cameraFrame, FrameHandle cameraHome)
     {
         // The previous pose from the previous home, which stays exact near the camera. When a numeric update collected
         // that home, the camera's semantic frame, which is the same, places it, rounded only far from that frame's origin.
-        if (!interpolate)
-            return cameraPose;
-        if (lastCameraHome == cameraHome)
-            return lastCameraPose;
-        if (FrameSeen(lastCameraHome))
-            return DPose.ComposeUnitParent(relPrevious[denseOfFrame[lastCameraHome.Index]], lastCameraPose);
-        return DPose.ComposeUnitParent(relPrevious[denseOfFrame[cameraFrame.Index]], lastCameraInFrame);
+        if (tickBefore.Home == cameraHome)
+            return tickBefore.InHome;
+        if (FrameSeen(tickBefore.Home))
+            return DPose.ComposeUnitParent(relPrevious[denseOfFrame[tickBefore.Home.Index]], tickBefore.InHome);
+        return DPose.ComposeUnitParent(relPrevious[denseOfFrame[cameraFrame.Index]], tickBefore.InFrame);
     }
 
     /// <summary>
@@ -392,10 +435,11 @@ internal sealed partial class RenderSnapshotBuilder
 
     /// <summary>
     /// Fills the current and previous pose of every frame relative to <paramref name="reference"/>, the camera's physics
-    /// home, by dense index, and records this build's local poses for the next one. The poses compose along the tree from
-    /// the reference, so frames near it are exact however far they are from the root.
+    /// home, by dense index, and records this build's local poses in the frames' memory. The previous poses use the local
+    /// poses of the build of the tick before. The poses compose along the tree from the reference, so frames near it are
+    /// exact however far they are from the root.
     /// </summary>
-    private void PrepareFramePoses(FrameHandle reference, long stamp, bool interpolate)
+    private void PrepareFramePoses(FrameHandle reference, bool interpolate)
     {
         int n = frames.Count;
         EnsureDenseFrameArrays(n);
@@ -408,7 +452,7 @@ internal sealed partial class RenderSnapshotBuilder
             denseFrames[i] = frame;
             denseOfFrame[frame.Index] = i;
             genOfFrame[frame.Index] = frame.Generation;
-            frameSeen[frame.Index] = stamp;
+            frameSeen[frame.Index] = builds;
         }
 
         ReadOnlySpan<DPose> locals = frames.LocalPosesDense;
@@ -420,22 +464,25 @@ internal sealed partial class RenderSnapshotBuilder
             FrameHandle parent = frames.TreeParent(frame);
             DPose local = locals[i];
             // A frame that is new, or that changed parent, has no usable previous local pose.
-            bool known =
-                lastFrameStamp[frame.Index] == stamp - 1
-                && lastFrameHandle[frame.Index] == frame
-                && lastFrameParent[frame.Index] == parent;
-            localPrevious[i] = known ? lastFrameLocal[frame.Index] : local;
+            FrameMemory? tickBefore = frameMemory[frame.Index]
+                .Write(
+                    generation,
+                    new()
+                    {
+                        Local = local,
+                        Frame = frame,
+                        Parent = parent,
+                    }
+                );
+            FrameMemory before = tickBefore.GetValueOrDefault();
+            bool known = tickBefore.HasValue && before.Frame == frame && before.Parent == parent;
+            localPrevious[i] = known ? before.Local : local;
             anyMoved |= !Poses.BitEquals(localPrevious[i], local);
-
-            lastFrameLocal[frame.Index] = local;
-            lastFrameHandle[frame.Index] = frame;
-            lastFrameParent[frame.Index] = parent;
-            lastFrameStamp[frame.Index] = stamp;
             frameHemisphere[i] = HemisphereOfFrame(frame, relCurrent[i].Rotation);
         }
 
-        // The previous poses use this build's tree with last build's local poses: a frame that moved between the builds
-        // carries its contents along, and equal local poses give bit-identical results.
+        // The previous poses use this build's tree with the local poses of the tick before: a frame that moved since carries
+        // its contents along, and equal local poses give bit-identical results.
         if (interpolate && anyMoved)
             frames.ComputeRelativeTo(reference, localPrevious.AsSpan(0, n), relPrevious.AsSpan(0, n));
         else
@@ -495,9 +542,9 @@ internal sealed partial class RenderSnapshotBuilder
     }
 
     /// <summary>
-    /// Adds the rig pose of every posed instance to <paramref name="snapshot"/>, and places it for the next build
+    /// Adds the rig pose of every posed instance to <paramref name="snapshot"/>, and places it in the rig pose's memory
     /// (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "The rig pose in the snapshot"). The previous rig pose follows the rule of the
-    /// previous transforms: the placed copy of the build before when the build interpolates, and the current one otherwise.
+    /// previous transforms: the placed copy of the tick before when the build interpolates, and the current one otherwise.
     /// </summary>
     /// <remarks>
     /// It runs after the join, because an entry names its instance by its index in the joined list, and on the calling
@@ -510,17 +557,16 @@ internal sealed partial class RenderSnapshotBuilder
             foreach (PosedInstance posed in posedChunks[c])
             {
                 EntityTable.RigPoseBlock rigPose = posed.RigPose;
-                bool placedByTheBuildBefore = renderInterpolate && rigPose.PlacedStamp == buildStamp - 1;
+                bool fromTickBefore = rigPose.Place(generation) && renderInterpolate;
                 ReadOnlySpan<Pose> joints = rigPose.FrontJoints;
                 ReadOnlySpan<float> weights = rigPose.FrontWeights;
                 snapshot.AddRigPose(
                     instance: chunkInstanceStarts[c] + posed.Instance,
                     joints: joints,
-                    previousJoints: placedByTheBuildBefore ? rigPose.PlacedJoints : joints,
+                    previousJoints: fromTickBefore ? rigPose.PreviousJoints : joints,
                     weights: weights,
-                    previousWeights: placedByTheBuildBefore ? rigPose.PlacedWeights : weights
+                    previousWeights: fromTickBefore ? rigPose.PreviousWeights : weights
                 );
-                rigPose.Place(buildStamp);
             }
 
             posedChunks[c].Clear();
@@ -603,16 +649,14 @@ internal sealed partial class RenderSnapshotBuilder
     }
 
     /// <summary>
-    /// The scale of <paramref name="entity"/> at the build before, by the rule of the previous transforms: the remembered
-    /// scale when this build interpolates and the build before drew the entity, and <paramref name="scale"/> otherwise.
-    /// Remembers <paramref name="scale"/> for the next build.
+    /// The scale of <paramref name="entity"/> at the tick before, by the rule of the previous transforms: the remembered
+    /// scale when this build interpolates and the build of the tick before drew the entity, and <paramref name="scale"/>
+    /// otherwise. Remembers <paramref name="scale"/> as the scale of this tick.
     /// </summary>
     private Vector3 PreviousScaleOf(Entity entity, Vector3 scale)
     {
-        ref ScaleMemory last = ref lastEntityScale[entity];
-        Vector3 previous = renderInterpolate && last.Stamp == buildStamp - 1 ? last.Scale : scale;
-        last = new() { Scale = scale, Stamp = buildStamp };
-        return previous;
+        Vector3? tickBefore = entityScales[entity].Write(generation, scale);
+        return renderInterpolate && tickBefore is { } before ? before : scale;
     }
 
     /// <summary>
@@ -772,7 +816,7 @@ internal sealed partial class RenderSnapshotBuilder
     }
 
     /// <summary>
-    /// The entity's pose relative to the camera frame now and at the previous build. A frame owner uses its frame's
+    /// The entity's pose relative to the camera frame now and at the tick before. A frame owner uses its frame's
     /// pose. Any other entity composes its frame's pose with its own; its previous pose uses the frame it was in then,
     /// so a hand-off interpolates smoothly. False for an entity whose frame this build did not place. After a sync point
     /// every live entity is in a live frame, so that only guards against a broken table.
@@ -829,15 +873,9 @@ internal sealed partial class RenderSnapshotBuilder
         // entity to normalize the parent. In a build with contracts, it checks that the parent is unit length.
         current = DPose.ComposeUnitParent(relCurrent[denseOfFrame[home.Index]], inHome);
         previous = current;
-        ref PoseMemory last = ref lastEntityPose[entity];
-        if (renderInterpolate && last.Stamp == buildStamp - 1 && FrameSeen(last.Frame))
-            previous = DPose.ComposeUnitParent(relPrevious[denseOfFrame[last.Frame.Index]], last.Pose);
-        last = new()
-        {
-            Pose = inHome,
-            Frame = home,
-            Stamp = buildStamp,
-        };
+        PoseMemory? tickBefore = entityPoses[entity].Write(generation, new() { Pose = inHome, Frame = home });
+        if (renderInterpolate && tickBefore is { } before && FrameSeen(before.Frame))
+            previous = DPose.ComposeUnitParent(relPrevious[denseOfFrame[before.Frame.Index]], before.Pose);
         return true;
     }
 
@@ -885,7 +923,7 @@ internal sealed partial class RenderSnapshotBuilder
     private bool FrameSeen(FrameHandle frame) =>
         !frame.IsNull
         && (uint)frame.Index < (uint)frameSeen.Length
-        && frameSeen[frame.Index] == buildStamp
+        && frameSeen[frame.Index] == builds
         && genOfFrame[frame.Index] == frame.Generation;
 
     /// <summary>
@@ -1015,19 +1053,31 @@ internal sealed partial class RenderSnapshotBuilder
         Array.Resize(ref denseOfFrame, size);
         Array.Resize(ref genOfFrame, size);
         Array.Resize(ref frameSeen, size);
-        Array.Resize(ref lastFrameLocal, size);
-        Array.Resize(ref lastFrameHandle, size);
-        Array.Resize(ref lastFrameParent, size);
-        Array.Resize(ref lastFrameStamp, size);
+        Array.Resize(ref frameMemory, size);
     }
 
-    /// <summary>Checks the invariants in the class comment. O(capacity): a pass over the whole memory columns.</summary>
+    /// <summary>
+    /// Checks the invariants in the class comment. O(capacity): a pass over the whole memory columns, the frames' memory
+    /// and the rig poses of the live entities.
+    /// </summary>
     internal void AssertInvariants()
     {
-        foreach (ref readonly PoseMemory last in lastEntityPose.AsSpan())
-            Contract.Invariant(last.Stamp >= 0 && last.Stamp <= buildStamp && (last.Stamp == 0 || !last.Frame.IsNull));
-        foreach (ref readonly ScaleMemory last in lastEntityScale.AsSpan())
-            Contract.Invariant(last.Stamp >= 0 && last.Stamp <= buildStamp);
-        Contract.Invariant(cameraCuts >= 0 && cameraCuts <= buildStamp);
+        foreach (ref readonly TwoTicks<PoseMemory> memory in entityPoses.AsSpan())
+        {
+            bool framesNamed =
+                (memory.Stamps.Latest == 0 || !memory.Latest.Frame.IsNull)
+                && (memory.Stamps.Older == 0 || !memory.Older.Frame.IsNull);
+            Contract.Invariant(memory.Stamps.Holds(generation) && framesNamed);
+        }
+
+        foreach (ref readonly TwoTicks<Vector3> memory in entityScales.AsSpan())
+            Contract.Invariant(memory.Stamps.Holds(generation));
+        foreach (ref readonly TwoTicks<FrameMemory> memory in frameMemory.AsSpan())
+            Contract.Invariant(memory.Stamps.Holds(generation));
+        foreach (Entity entity in entities.LiveEntitiesIn(0, entities.SlotCount))
+            if (entities.RigPoseOf(entity) is { } rigPose)
+                Contract.Invariant(rigPose.PlacedStamps.Holds(generation));
+        Contract.Invariant(cameraMemory.Stamps.Holds(generation));
+        Contract.Invariant(generation >= 0 && generation <= builds && cameraCuts >= 0 && cameraCuts <= builds);
     }
 }
