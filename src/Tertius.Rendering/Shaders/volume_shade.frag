@@ -18,8 +18,9 @@
 // grid gave 0.8%, 1.5% and 13.9%, and 23.3%, 2.4% and 16.6%.
 const float SurfaceStandOff = 0.05;
 
-// The light of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at the surface's
-// area-weighted place in its cell, a stand-off along the surface's normal.
+// The light of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at the area-weighted
+// place in its cell of its lasting surface, or of what its grid owns where it has no lasting surface (shadedSurface), a
+// stand-off along that surface's normal.
 FaceLight faceLightAt(int k)
 {
     FaceLight none = FaceLight(vec4(0), vec4(0));
@@ -28,10 +29,11 @@ FaceLight faceLightAt(int k)
     int cell = k / 6, side = k % 6;
     int level = levelOfCell(cell);
     vec4 g = volume.grids[level];
-    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surfacePlace(k);
+    ShadedSurface surface = shadedSurface(k);
+    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surface.place;
 
     ShadingInput s;
-    s.normal = normalizedOr(vec3(volume.surfaces[k].areaNormal.xyz), axisNormal(side));
+    s.normal = normalizedOr(surface.normalSums, axisNormal(side));
     s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
     s.geometricNormal = s.normal;
     s.metallic = 0;
@@ -45,8 +47,8 @@ FaceLight faceLightAt(int k)
     return FaceLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
 }
 
-// One pixel per cell face. Before the restriction, a face's paint and place are those of the surface captured in its
-// own cell, so a face without paint there reflects no direct light and needs none.
+// One pixel per cell face. Before the restriction, a face's paint and owned place are those of the surface captured in
+// its own cell, so a face without paint there reflects no direct light and needs none.
 void main()
 {
     int k = int(gl_FragCoord.y) * FaceColumns + int(gl_FragCoord.x);

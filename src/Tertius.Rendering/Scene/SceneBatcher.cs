@@ -502,6 +502,7 @@ internal sealed class SceneBatcher(
             ) with
             {
                 PlacedIndex = scene.PlacedCount - 1,
+                AtRest = !scene.IsDeformed(mesh) && AtRest(instance),
             };
             if (fitsMaps && DrawsInMaps(placed))
                 EncloseInMap(placed, scene);
@@ -510,6 +511,17 @@ internal sealed class SceneBatcher(
                 scene.AddVisible() = placed with { Depth = Vector3.Dot(placement.Position, camera.Forward) };
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="instance"/>'s pose relative to the render origin equals its pose at the previous build
+    /// exactly (<see cref="PreparedInstance.AtRest"/>). Both poses are the snapshot's own, relative to one origin, so the
+    /// camera's motion never enters the comparison. A previous rotation that is not the current one, as an unset one, makes
+    /// a mover, and a previous scale with no volume counts as the current scale, as <see cref="InterpolatedScale"/> takes it.
+    /// </summary>
+    private static bool AtRest(in RenderInstance instance) =>
+        instance.Position == instance.PreviousPosition
+        && instance.Rotation == instance.PreviousRotation
+        && (instance.Scale == instance.PreviousScale || !HasVolume(instance.PreviousScale));
 
     /// <summary>Encloses the complete scaled mesh sphere in its assigned map only, independent of its culling radius.</summary>
     private static void EncloseInMap(in PreparedInstance instance, PreparedScene scene)

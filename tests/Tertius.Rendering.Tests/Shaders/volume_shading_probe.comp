@@ -1,0 +1,20 @@
+#version 460
+// Test tool: one pixel per cell face of the light volume, at bucketIndex k, row after row of the probe's image. The pixel
+// holds the place in its cell at which the shading pass evaluates the face (shadedSurface) in xyz, and the face's light
+// on a unit white surface (faceLight.total, red) in w. The probe runs after the restriction, which adds the finer grid's
+// sums to a coarser face, so the place is the shading pass's only for a face whose cell no finer cell restricts into: a
+// cell of the finest grid, or one beyond the finer grid's stored cells. The light is the shading pass's for every face
+// that it shaded.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    int k = pixel.x + int(frame.viewport.x) * pixel.y;
+    if (k >= CellCount * 6)
+        return;
+    imageStore(specularSample, pixel, vec4(shadedSurface(k).place, volume.faceLight[k].total.r));
+}

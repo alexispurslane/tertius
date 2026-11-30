@@ -26,7 +26,7 @@ void main()
     vec3 source = vec3(0);
     // Each child face adds its sums at the weight of the child level's share at its cell (the capture's hand-over,
     // volume_surface.frag), and one parent face covers four child faces. The parent's own capture keeps the rest. This
-    // pass runs after the shading and the outgoing light, so it leaves the faces' places (surfacePlace) alone.
+    // pass runs after the shading and the outgoing light, so it leaves the faces' places (SurfacePlaces) alone.
     for (int i = 0; i < 8; ++i)
     {
         ivec3 c = first + ivec3(i & 1, (i >> 1) & 1, i >> 2);
