@@ -236,6 +236,38 @@ public sealed class RenderSnapshotTickMemoryTests
         snapshot.PreviousWeightsOf(entry).ToArray().Should().Equal(RigPoseAt(0).Weights);
     }
 
+    [Fact]
+    public void ARigPoseKeepsThePoseOfTheTickBeforeAcrossTicksThatEachHaveASecondBuild()
+    {
+        // The two placed copies swap their roles at each new tick and keep them at a second build of the tick.
+        using var test = new TestWorld();
+        Entity posed = test.World.Spawn(
+            new()
+            {
+                Frame = test.Root,
+                Render = Visible(),
+                RigPose = RigPoseAt(-1),
+                Components = [RigPoser()],
+            }
+        );
+        test.World.Camera = test.SpawnCamera(test.Root, TestWorld.At(0, 0, 10));
+        test.Run(2);
+        BuildAgain(test);
+        test.Run(1);
+        BuildAgain(test);
+        test.Run(1);
+
+        RenderSnapshot snapshot = BuildAgain(test);
+
+        RenderRigPose entry = snapshot
+            .RigPoses.Should()
+            .ContainSingle(pose => snapshot.Instances[pose.Instance].EntityIndex == posed.Index)
+            .Subject;
+        snapshot.JointsOf(entry).ToArray().Should().Equal(RigPoseAt(3).Joints);
+        snapshot.PreviousJointsOf(entry).ToArray().Should().Equal(RigPoseAt(2).Joints);
+        snapshot.PreviousWeightsOf(entry).ToArray().Should().Equal(RigPoseAt(2).Weights);
+    }
+
     /// <summary>A rig pose of two joints and one weight that differs at every tick <paramref name="tick"/>.</summary>
     private static RigPose RigPoseAt(long tick) =>
         new(

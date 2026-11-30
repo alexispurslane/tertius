@@ -22,9 +22,13 @@ namespace Tertius.Benchmarks;
 /// 10,000 km out, so that each cluster rests in a numeric frame: 1,000 frames and 20,000 bodies, each one visible. On
 /// Jolt.</item>
 /// <item><c>posed</c>: 1,000 visible entities without bodies, each with a rig pose of 53 joints, the joint count of an MPFB
-/// human, and no morphs (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "Part 2"). Every build follows the build before, so each rig pose
-/// takes its previous pose from its placed copy. No physics.</item>
+/// human, and no morphs (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "Part 2"). Every build is of the tick after the build before, so
+/// each rig pose takes its previous pose from its older placed copy. No physics.</item>
 /// </list>
+/// Each timed build is of the tick after the build before, as at the sync point of every tick, so it interpolates and
+/// every memory of a pose shifts. The builds call the world's builder with a view of the next tick, because builds of
+/// one tick count as one build (#107): a second build of the same tick reads the memory of the tick before and does not
+/// interpolate from the build before.
 /// The cleanup prints the frames, the outlines and the bytes of the outlines in one snapshot.
 /// <para>
 /// <see cref="PlacePuffs"/> times the placement of the puffs alone (ter-4zt6, task 4), per puff: 4,096 puffs, the default
@@ -50,7 +54,10 @@ public class RenderSnapshotBenchmarks
 
     private World world = null!;
 
-    private RenderSnapshotBuilder puffBuilder = null!;
+    private RenderSnapshotBuilder builder = null!;
+    private readonly RenderSnapshot snapshot = new();
+    private long tick;
+
     private readonly RenderSnapshot puffSnapshot = new();
     private Puff[] puffRows = [];
     private PuffRange[] puffRanges = [];
@@ -81,6 +88,9 @@ public class RenderSnapshotBenchmarks
         world.ShowFrameOutlines = Outlines;
         world.PublishRenderSnapshot();
         world.RenderSnapshots.AcquireLatest();
+        builder = (RenderSnapshotBuilder)
+            typeof(World).GetField("renderBuilder", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(world)!;
+        tick = world.TickNumber;
     }
 
     [GlobalCleanup]
@@ -96,11 +106,23 @@ public class RenderSnapshotBenchmarks
         world.Dispose();
     }
 
+    /// <summary>One build of the tick after the build before.</summary>
     [Benchmark]
     public void Build()
     {
-        world.PublishRenderSnapshot();
-        world.RenderSnapshots.AcquireLatest();
+        tick++;
+        builder.Build(
+            snapshot,
+            new(
+                Tick: tick,
+                Time: world.TimeAt(tick),
+                Camera: world.Camera,
+                VerticalFov: world.VerticalFov,
+                Ambient: world.Ambient,
+                ShowFrameOutlines: world.ShowFrameOutlines
+            ),
+            puffs: default
+        );
     }
 
     [GlobalSetup(Target = nameof(PlacePuffs))]
@@ -109,8 +131,6 @@ public class RenderSnapshotBenchmarks
         Setup();
         // The tick's build follows the build of the setup, which was of the tick before.
         world.Tick();
-        puffBuilder = (RenderSnapshotBuilder)
-            typeof(World).GetField("renderBuilder", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(world)!;
         FrameTree frames = world.Frames;
         FrameHandle root = frames.AtDense(0),
             last = root;
@@ -143,7 +163,7 @@ public class RenderSnapshotBenchmarks
     /// <summary>The placement of the puffs into a snapshot, per puff.</summary>
     [Benchmark(OperationsPerInvoke = PuffCount)]
     public void PlacePuffs() =>
-        puffBuilder.BuildPuffs(
+        builder.BuildPuffs(
             puffSnapshot,
             new(rows: puffRows, ranges: puffRanges, looks: puffLooks, step: world.DeltaTime)
         );
