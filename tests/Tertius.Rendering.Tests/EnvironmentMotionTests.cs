@@ -80,7 +80,7 @@ public sealed class EnvironmentMotionTests
     }
 
     [Fact]
-    public void CapturingAWholeMapOnItsOrdinaryTurnStillEasesTheLight()
+    public void AFaceCapturedOnTheNearMapsOrdinaryTurnEasesTheLightOverThatTurn()
     {
         VulkanRenderer renderer = CaptureRenderer(facesPerFrame: 6);
         try
@@ -90,16 +90,24 @@ public sealed class EnvironmentMotionTests
             Draw(renderer, snapshot);
             AddRearPanel(renderer, snapshot);
 
-            // The cabin map has a turn on draw 1. On draw 2 the root map draws and the cabin blend reaches its target.
+            // At six slots per draw, the cabin map, the near map, takes 3 of every 4 slots (#74), so its turn is 2 draws.
+            // Draw 1 draws its faces -Z, +X, -X and +Y. Draw 2 draws its face +Z, which holds the rear panel, and the
+            // cabin's light eases toward it over the cabin's turn. A later capture of the same face eases again from the
+            // light that it finds, so the light settles over the draws after that.
+            Draw(renderer, snapshot);
+            DiffuseAtTwoNormals(renderer, map: 1).Oblique.Should().Be(0f, "no draw has captured the rear panel yet");
             Draw(renderer, snapshot);
             float first = DiffuseAtTwoNormals(renderer, map: 1).Oblique;
-            Draw(renderer, snapshot);
+            for (int draw = 0; draw < 8; draw++)
+                Draw(renderer, snapshot);
             float settled = DiffuseAtTwoNormals(renderer, map: 1).Oblique;
 
             first
                 .Should()
                 .BeGreaterThan(0.005f, "the cabin wall starts to brighten on the draw that updates its capture");
-            settled.Should().BeApproximately(2 * first, 0.001f, "its two-draw blend finishes while another map draws");
+            first
+                .Should()
+                .BeApproximately(settled / 2, 0.001f, "the capture's first draw goes half way over the turn of 2 draws");
         }
         finally
         {

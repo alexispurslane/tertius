@@ -236,8 +236,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <summary>
     /// The one choke point of the maps' automatic machinery (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, "Which faces a frame
     /// draws", decision 26): grows the images when the served chain is longer than ever before, then returns the faces that
-    /// drawn frame <paramref name="frame"/> draws of each served map. A map draws every face when it is not kept from
-    /// <see cref="DrawnFor"/> or the draw refreshes every face, and its slots in turn otherwise. The returned masks and
+    /// drawn frame <paramref name="frame"/> draws of each served map, as <see cref="EnvironmentFaces.Choose"/> chooses them: a
+    /// map draws every face when it is not kept from <see cref="DrawnFor"/> or the draw refreshes every face, and its slots
+    /// in turn otherwise, with the near map on 3 of every 4 slots (#74). The returned masks and
     /// <see cref="IrradianceBlendFrames"/> describe the draw that this call prepares, until the next call.
     /// <see cref="Drew"/> stores the chain after submission.
     /// </summary>
@@ -252,28 +253,22 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
         if (served.Length > Capacity)
             Grow(served.Length);
-        Span<FaceMask> faces = facesOfMaps.AsSpan(0, served.Length);
-        EnvironmentFaces.InTurn(frame, Setting.FacesPerFrame, faces);
-        uint turn = (uint)EnvironmentFaces.TurnDraws(maps: served.Length, facesPerFrame: Setting.FacesPerFrame);
-        for (int map = 0; map < faces.Length; map++)
-        {
-            bool refreshes = EnvironmentFaces.RefreshesAll(
-                drawnFor: DrawnFor,
-                served: served,
-                map: map,
-                everyFace: everyFace
-            );
-            if (refreshes)
-                faces[map] = FaceMask.All;
-            blendDrawsOfMaps[map] = refreshes ? 1 : turn;
-        }
+        EnvironmentFaces.Choose(
+            frame: frame,
+            facesPerFrame: Setting.FacesPerFrame,
+            drawnFor: DrawnFor,
+            served: served,
+            everyFace: everyFace,
+            faces: facesOfMaps.AsSpan(0, served.Length),
+            blendDraws: blendDrawsOfMaps.AsSpan(0, served.Length)
+        );
         return facesOfMaps.AsMemory(0, served.Length);
     }
 
     /// <summary>
     /// The draws over which the faces of map <paramref name="map"/> that the last <see cref="FacesFor"/> chose move its
-    /// published diffuse light to their capture, the current draw included. An ordinary capture takes one turn of the
-    /// faces (<see cref="EnvironmentFaces.TurnDraws"/>). A refresh takes one draw.
+    /// published diffuse light to their capture, the current draw included. An ordinary capture takes one turn of the map's
+    /// own schedule (<see cref="EnvironmentFaces.TurnDraws"/>). A refresh takes one draw.
     /// </summary>
     public uint IrradianceBlendFrames(int map) => blendDrawsOfMaps[map];
 

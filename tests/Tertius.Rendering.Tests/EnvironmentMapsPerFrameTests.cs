@@ -471,18 +471,19 @@ public sealed class EnvironmentMapsPerFrameTests
         [.. Enumerable.Range(0, CubeFaces.Count).Select(layer => RoomScenes.Center(renderer, map, (CubeFace)layer))];
 
     /// <summary>
-    /// Draws frames 0, 1 and 2 of a new renderer inside a dome that glows A, B and C in turn: the camera in frame 2 under
-    /// frame 1 under the root, then in frame 1, then in frame 2 again. Continuous handoffs keep the camera's cut count.
-    /// Returns the colors.
+    /// Draws frames 0 to 3 of a new renderer inside a dome that glows A, B, C and D in turn: the camera in frame 2 under
+    /// frame 1 under the root, then in frame 1, then in frame 2 again for two draws. Continuous handoffs keep the camera's
+    /// cut count. Returns the colors.
     /// </summary>
     private static Vector3[] LeaveAndEnterAChild(VulkanRenderer renderer)
     {
-        Vector3[] colors = [new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)];
+        Vector3[] colors = [new(1, 0, 0), new(0, 1, 0), new(0, 0, 1), new(1, 1, 0)];
         MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
         MaterialId[] domes = [.. colors.Select(color => EnvironmentScenes.Emissive(renderer, color))];
         EnvironmentScenes.Still(renderer, DomeScene(plane, domes[0], 2, 1, 0), time: 0);
         EnvironmentScenes.Still(renderer, DomeScene(plane, domes[1], 1, 0), time: Step);
         EnvironmentScenes.Still(renderer, DomeScene(plane, domes[2], 2, 1, 0), time: 2 * Step);
+        EnvironmentScenes.Still(renderer, DomeScene(plane, domes[3], 2, 1, 0), time: 3 * Step);
         return colors;
     }
 
@@ -494,11 +495,11 @@ public sealed class EnvironmentMapsPerFrameTests
         {
             Vector3[] colors = LeaveAndEnterAChild(renderer);
 
-            // At one face per frame, frame n draws slot n mod 6M: frame 1 face −X of map 0, frame 2 face +Y of map 0.
+            // At one face per frame, the near map takes 3 of every 4 draws (#74): frames 1 and 2 draw a face of the near map,
+            // and frame 3, the first far draw, draws face +X of map 0.
             Vector3[] root = Centers(renderer, map: 0);
-            root[(int)CubeFace.PositiveX].Should().Be(colors[0], "the root's map is kept, so frame 0's face stays");
-            root[(int)CubeFace.NegativeX].Should().Be(colors[1], "frame 1 drew this face of the kept map in turn");
-            root[(int)CubeFace.PositiveY].Should().Be(colors[2], "frame 2 drew this face of the kept map in turn");
+            root[(int)CubeFace.PositiveX].Should().Be(colors[3], "frame 3 drew this face of the kept map in turn");
+            root[(int)CubeFace.NegativeX].Should().Be(colors[0], "the root's map is kept, so frame 0's face stays");
             root[(int)CubeFace.NegativeZ].Should().Be(colors[0], "no frame since frame 0 drew this face");
         }
         finally
@@ -518,7 +519,10 @@ public sealed class EnvironmentMapsPerFrameTests
             for (int map = 1; map < 3; map++)
                 Centers(renderer, map)
                     .Should()
-                    .AllBeEquivalentTo(colors[2], $"map {map}'s frame or the frame below it changed in frame 2");
+                    .AllBeEquivalentTo(
+                        colors[2],
+                        $"map {map}'s frame or the frame below it changed in frame 2, and frame 3 drew map 0"
+                    );
         }
         finally
         {
@@ -663,6 +667,17 @@ public sealed class EnvironmentMapsPerFrameTests
         }
     }
 
+    /// <summary>
+    /// Draws frames 1 and 2 of <paramref name="scene"/>, which draw faces of the near map alone: at one face per frame the
+    /// near map takes 3 of every 4 draws (#74). So the next frame, frame 3, is the first far draw, which draws face +X of
+    /// map 0 alone.
+    /// </summary>
+    private static void DrawTheNearMapsDraws(VulkanRenderer renderer, Func<RenderSnapshot> scene)
+    {
+        EnvironmentScenes.Still(renderer, scene(), time: Step);
+        EnvironmentScenes.Still(renderer, scene(), time: 2 * Step);
+    }
+
     /// <summary>Every level of every face of map <paramref name="map"/>'s specular map, in layer and level order.</summary>
     private static Half[] SpecularLevels(VulkanRenderer renderer, int map)
     {
@@ -688,19 +703,17 @@ public sealed class EnvironmentMapsPerFrameTests
         try
         {
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            EnvironmentScenes.Still(
-                renderer,
-                DomeScene(plane, EnvironmentScenes.Emissive(renderer, new(1, 0, 0)), 2, 1, 0),
-                time: 0
-            );
+            MaterialId red = EnvironmentScenes.Emissive(renderer, new(1, 0, 0));
+            EnvironmentScenes.Still(renderer, DomeScene(plane, red, 2, 1, 0), time: 0);
+            DrawTheNearMapsDraws(renderer, () => DomeScene(plane, red, 2, 1, 0));
             Half[] rootBefore = SpecularLevels(renderer, map: 0);
             Half[] cameraBefore = SpecularLevels(renderer, map: 2);
 
-            // Frame 1 draws face −X of map 0 alone, in a dome of another color.
+            // Frame 3, the first far draw, draws face +X of map 0 alone, in a dome of another color.
             EnvironmentScenes.Still(
                 renderer,
                 DomeScene(plane, EnvironmentScenes.Emissive(renderer, new(0, 1, 0)), 2, 1, 0),
-                time: Step
+                time: 3 * Step
             );
 
             SpecularLevels(renderer, map: 0).Should().NotEqual(rootBefore, "map 0's new face changes its levels");
@@ -750,14 +763,15 @@ public sealed class EnvironmentMapsPerFrameTests
                 DomeSceneAt(plane: plane, dome: dome, distance: 20, chain: [2, 1, 0]),
                 time: 0
             );
+            DrawTheNearMapsDraws(renderer, () => DomeSceneAt(plane: plane, dome: dome, distance: 20, chain: [2, 1, 0]));
             Half[] rootBefore = DistanceLevels(renderer, map: 0);
             Half[] cameraBefore = DistanceLevels(renderer, map: 2);
 
-            // Frame 1 draws face −X of map 0 alone, in a dome half as far.
+            // Frame 3, the first far draw, draws face +X of map 0 alone, in a dome half as far.
             EnvironmentScenes.Still(
                 renderer,
                 DomeSceneAt(plane: plane, dome: dome, distance: 10, chain: [2, 1, 0]),
-                time: Step
+                time: 3 * Step
             );
 
             DistanceLevels(renderer, map: 0).Should().NotEqual(rootBefore, "map 0's new face sees the nearer dome");
@@ -797,20 +811,18 @@ public sealed class EnvironmentMapsPerFrameTests
         try
         {
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            EnvironmentScenes.Still(
-                renderer,
-                DomeScene(plane, EnvironmentScenes.Emissive(renderer, new(1, 0, 0)), 2, 1, 0),
-                time: 0
-            );
+            MaterialId red = EnvironmentScenes.Emissive(renderer, new(1, 0, 0));
+            EnvironmentScenes.Still(renderer, DomeScene(plane, red, 2, 1, 0), time: 0);
+            DrawTheNearMapsDraws(renderer, () => DomeScene(plane, red, 2, 1, 0));
             Half[] rootBefore = IrradianceLevels(renderer, map: 0);
             Half[] middleBefore = IrradianceLevels(renderer, map: 1);
             Half[] cameraBefore = IrradianceLevels(renderer, map: 2);
 
-            // Frame 1 draws face −X of map 0 alone, in a dome of another color.
+            // Frame 3, the first far draw, draws face +X of map 0 alone, in a dome of another color.
             EnvironmentScenes.Still(
                 renderer,
                 DomeScene(plane, EnvironmentScenes.Emissive(renderer, new(0, 1, 0)), 2, 1, 0),
-                time: Step
+                time: 3 * Step
             );
 
             IrradianceLevels(renderer, map: 0).Should().NotEqual(rootBefore, "map 0's new face changes its cube");
@@ -844,11 +856,9 @@ public sealed class EnvironmentMapsPerFrameTests
         try
         {
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            EnvironmentScenes.Still(
-                renderer,
-                DomeScene(plane, EnvironmentScenes.Emissive(renderer, new(1, 0, 0)), 2, 1, 0),
-                time: 0
-            );
+            MaterialId red = EnvironmentScenes.Emissive(renderer, new(1, 0, 0));
+            EnvironmentScenes.Still(renderer, DomeScene(plane, red, 2, 1, 0), time: 0);
+            DrawTheNearMapsDraws(renderer, () => DomeScene(plane, red, 2, 1, 0));
             Half[][] before =
             [
                 .. Enumerable
@@ -858,11 +868,11 @@ public sealed class EnvironmentMapsPerFrameTests
                     ),
             ];
 
-            // Frame 1 draws face −X of map 0 alone, in a dome of another color.
+            // Frame 3, the first far draw, draws face +X of map 0 alone, in a dome of another color.
             EnvironmentScenes.Still(
                 renderer,
                 DomeScene(plane, EnvironmentScenes.Emissive(renderer, new(0, 1, 0)), 2, 1, 0),
-                time: Step
+                time: 3 * Step
             );
 
             for (int face = 0; face < CubeFaces.Count; face++)
@@ -873,7 +883,7 @@ public sealed class EnvironmentMapsPerFrameTests
                     face: (CubeFace)face,
                     image: EnvironmentImage.Specular
                 );
-                if ((CubeFace)face == CubeFace.NegativeX)
+                if ((CubeFace)face == CubeFace.PositiveX)
                     after.Should().NotEqual(before[face], "the drawn face's filters take its new light");
                 else
                     after
