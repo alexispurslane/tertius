@@ -768,7 +768,9 @@ public sealed class EnvironmentMapsPerFrameTests
                 time: Step
             );
 
-            EyeIndependentLevels(renderer, map: 0).Should().NotEqual(rootBefore, "map 0's new face sees the green dome");
+            EyeIndependentLevels(renderer, map: 0)
+                .Should()
+                .NotEqual(rootBefore, "map 0's new face sees the green dome");
             EyeIndependentLevels(renderer, map: 2).Should().Equal(cameraBefore, "no face of map 2 was drawn");
         }
         finally

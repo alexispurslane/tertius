@@ -1503,7 +1503,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The numbers skip 16, so a binding's place in the list is not its number, and the flags follow the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[frame.Length];
         for (int i = 0; i < frame.Length; i++)
-            if (((ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, KeptPositionsBinding]).Contains(frame[i].Binding))
+            if (
+                ((ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, KeptPositionsBinding]).Contains(
+                    frame[i].Binding
+                )
+            )
                 flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: frame, name: "frame set", bindingFlags: flags);
     }

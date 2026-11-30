@@ -196,7 +196,11 @@ public sealed class EyeIndependentLightTests
             Vector3
                 .Distance(center, new Vector3(30000))
                 .Should()
-                .BeLessThan(0.01f * 30000 * MathF.Sqrt(3), "the glow is uniform and within the store's range: {0}", center);
+                .BeLessThan(
+                    0.01f * 30000 * MathF.Sqrt(3),
+                    "the glow is uniform and within the store's range: {0}",
+                    center
+                );
         }
         finally
         {
