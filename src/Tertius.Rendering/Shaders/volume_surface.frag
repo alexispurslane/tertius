@@ -26,8 +26,8 @@ void main()
     vec3 n = normalize(crossArea) * (gl_FrontFacing ? -1.0 : 1.0) * (draw.words.w != 0u ? -1.0 : 1.0);
     int side = int(axis) * 2 + int(n[axis] < 0.0);
     int finest = int(draw.words.x);
-    // The place by which the capture picks the fragment's cells and its place in its cell, just behind its surface.
-    vec3 held = world - CaptureInset * n;
+    // The place by which the capture picks the fragment's cells and its place in its cell, just in front of its surface.
+    vec3 held = world + CaptureInset * n;
     // The capture's hand-over (the share, volume.glsl): a coarser level captures a surface at the weight 1 - share of
     // the next finer level, taken at the center of the finer cell that holds the fragment, and the restriction
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each fragment's
