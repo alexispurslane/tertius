@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Silk.NET.Core.Contexts;
 using Silk.NET.Maths;
@@ -1367,11 +1368,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
     public void DebugDumpVolume(string prefix)
     {
         GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        System.IO.File.WriteAllBytes(prefix + "-words.bin", MemoryMarshal.AsBytes(ReadBufferWords(buffer).AsSpan()).ToArray());
-        System.IO.File.WriteAllText(prefix + "-meta.txt", LightVolumePass.DumpOffsets + "\n" + researchCamera);
-        System.IO.File.WriteAllBytes(prefix + "-distance.bin", MemoryMarshal.AsBytes(ReadDistance().AsSpan()).ToArray());
-        System.IO.File.WriteAllBytes(prefix + "-normals.bin", MemoryMarshal.AsBytes(ReadNormals().AsSpan()).ToArray());
-        System.IO.File.WriteAllBytes(prefix + "-hdr.bin", MemoryMarshal.AsBytes(ReadHdr().AsSpan()).ToArray());
+        File.WriteAllBytes(prefix + "-words.bin", MemoryMarshal.AsBytes(ReadBufferWords(buffer).AsSpan()).ToArray());
+        File.WriteAllText(prefix + "-meta.txt", LightVolumePass.DumpOffsets + "\n" + researchCamera);
+        File.WriteAllBytes(prefix + "-distance.bin", MemoryMarshal.AsBytes(ReadDistance().AsSpan()).ToArray());
+        File.WriteAllBytes(prefix + "-normals.bin", MemoryMarshal.AsBytes(ReadNormals().AsSpan()).ToArray());
+        File.WriteAllBytes(prefix + "-hdr.bin", MemoryMarshal.AsBytes(ReadHdr().AsSpan()).ToArray());
     }
 
     private string researchCamera = "";
@@ -1382,7 +1383,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// </summary>
     private void ResearchFrameLog(RenderSnapshot snapshot, PreparedScene scene)
     {
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        CultureInfo inv = CultureInfo.InvariantCulture;
         Double3 anchor = ShadowCascades.Anchor(snapshot.OriginInFrame, scene.Camera.Offset);
         // The anchor is the frame's origin relative to the camera, so a grid's low corner minus the anchor is its place
         // in the frame.
@@ -1390,7 +1391,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
         if (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_FRAME_LOG") is not { Length: > 0 } file)
             return;
         var text = new System.Text.StringBuilder();
-        text.Append(inv, $"frame tick {snapshot.Tick} camera {snapshot.Camera.Position.X:R} {snapshot.Camera.Position.Y:R} {snapshot.Camera.Position.Z:R} anchor {anchor.X:R} {anchor.Y:R} {anchor.Z:R} lights {scene.LightCount} sets {scene.CascadeSetCount} tiles {scene.ShadowTileCount}\n");
+        text.Append(
+            inv,
+            $"frame tick {snapshot.Tick} camera {snapshot.Camera.Position.X:R} {snapshot.Camera.Position.Y:R} {snapshot.Camera.Position.Z:R} anchor {anchor.X:R} {anchor.Y:R} {anchor.Z:R} lights {scene.LightCount} sets {scene.CascadeSetCount} tiles {scene.ShadowTileCount}\n"
+        );
         for (int set = 0; set < scene.CascadeSetCount; set++)
         {
             LightBasis basis = scene.CascadeBases[set];
@@ -1399,7 +1403,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
             for (int i = 0; i < ShadowCascades.Count; i++)
             {
                 ShadowCascade c = scene.CascadeSets[set][i];
-                text.Append(inv, $"cascade {set} {i} texel {c.TexelSize:R} index {(c.Center.X - ax) / c.TexelSize:F3} {(c.Center.Y - ay) / c.TexelSize:F3} depth {c.Center.Z:R}\n");
+                text.Append(
+                    inv,
+                    $"cascade {set} {i} texel {c.TexelSize:R} index {(c.Center.X - ax) / c.TexelSize:F3} {(c.Center.Y - ay) / c.TexelSize:F3} depth {c.Center.Z:R}\n"
+                );
             }
         }
         for (int i = 0; i < scene.LightCount; i++)
@@ -1412,9 +1419,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 FarShadowsOnly => "far",
                 null => "none",
             };
-            text.Append(inv, $"light {i} entity {light.Entity} at {light.Position.X:F3} {light.Position.Y:F3} {light.Position.Z:F3} reach {light.Reach:F3} tier {light.Tier} rank {light.RankDistance:F3} shadow {shadow}\n");
+            text.Append(
+                inv,
+                $"light {i} entity {light.Entity} at {light.Position.X:F3} {light.Position.Y:F3} {light.Position.Z:F3} reach {light.Reach:F3} tier {light.Tier} rank {light.RankDistance:F3} shadow {shadow}\n"
+            );
         }
-        System.IO.File.AppendAllText(file, text.ToString());
+        File.AppendAllText(file, text.ToString());
     }
 
     internal uint ReadVolumeLightEvaluations() =>

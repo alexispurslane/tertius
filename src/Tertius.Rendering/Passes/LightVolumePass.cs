@@ -263,9 +263,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     [
         .. (Environment.GetEnvironmentVariable("TERTIUS_DEBUG_VOLUME_SHIFT") ?? "")
             .Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .Select(grid =>
-                grid.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()
-            )
+            .Select(grid => grid.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray())
             .Select(v => new Vector3(v[0], v[1], v[2])),
     ];
 
@@ -279,7 +277,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             const uint places = HeaderBytes + SurfaceBytes;
             const uint faceLight = places + PlaceBytes;
-            const uint field = faceLight + 32 * CellCount * 6;
             const uint bounce = field + 16 * CellCount * Directions;
             const uint filtered = bounce + 16 * CellCount * 6;
             return $"0 {HeaderBytes} {places} {faceLight} {field} {bounce} {filtered} {BufferBytes}";
