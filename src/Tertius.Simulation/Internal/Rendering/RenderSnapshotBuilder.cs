@@ -345,7 +345,7 @@ internal sealed partial class RenderSnapshotBuilder
             // PrepareFramePoses gives the previous poses, which are the current ones when the build does not interpolate.
             snapshot.Chain.Add(
                 new(
-                    FrameId: FrameIdOf(frame),
+                    FrameId: frame.Id,
                     Rotation: relCurrent[dense].Rotation.ToQuaternion(),
                     PreviousRotation: relPrevious[dense].Rotation.ToQuaternion()
                 )
@@ -362,12 +362,6 @@ internal sealed partial class RenderSnapshotBuilder
             depths[i] = parent.IsNull ? rootDepth : depths[denseOfFrame[parent.Index]];
         }
     }
-
-    /// <summary>
-    /// The id of <paramref name="frame"/> in a snapshot: stable for the life of the frame, and new when a frame reuses the
-    /// index, because the generation changes.
-    /// </summary>
-    private static long FrameIdOf(FrameHandle frame) => ((long)frame.Generation << 32) | (uint)frame.Index;
 
     /// <summary>
     /// The camera's frame and physics home, and its eye pose in each: the entity pose composed with its view offset.
@@ -558,6 +552,7 @@ internal sealed partial class RenderSnapshotBuilder
             )
                 continue;
 
+            ushort depth = ChainDepthOf(entity, dense);
             if (visible)
             {
                 // One render row per entity, so every instance is part 0. The renderer numbers the parts of a model.
@@ -570,7 +565,7 @@ internal sealed partial class RenderSnapshotBuilder
                     scale: render.Scale,
                     boundingRadius: render.BoundingRadius,
                     hemisphere: HemisphereOf(dense, place, current.Position),
-                    chainDepth: ChainDepthOf(entity, dense),
+                    chainDepth: depth,
                     flags: render.Flags,
                     entityIndex: entity.Index,
                     part: 0,
@@ -591,7 +586,7 @@ internal sealed partial class RenderSnapshotBuilder
                 current: current,
                 previous: previous,
                 origin: origin,
-                chainDepth: ChainDepthOf(entity, dense)
+                chainDepth: depth
             );
         }
     }

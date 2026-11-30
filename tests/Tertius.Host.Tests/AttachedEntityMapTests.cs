@@ -75,7 +75,7 @@ public sealed class AttachedEntityMapTests
     {
         for (FrameHandle at = frame; !at.IsNull; at = frames.Parent(at))
         {
-            long id = ((long)at.Generation << 32) | (uint)at.Index;
+            long id = at.Id;
             int index = snapshot.Chain.FindIndex(chainFrame => chainFrame.FrameId == id);
             if (index >= 0)
                 return index;
