@@ -3,7 +3,7 @@ using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
-/// <summary>Every cell keeps its transport storage and a lighting group aligned to the grid's center.</summary>
+/// <summary>Every cell keeps its own transport storage, and the volume reads its surfaces into the right cells.</summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeLayoutTests
 {
@@ -11,7 +11,7 @@ public sealed class LightVolumeLayoutTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
-    public void EveryCellHasItsOwnTransportStorageAndALightingGroupOnTheSameLattice(int level)
+    public void EveryCellHasItsOwnTransportStorage(int level)
     {
         float[] values = Probe();
 
@@ -21,7 +21,7 @@ public sealed class LightVolumeLayoutTests
             .Range(0, level == 2 ? 5832 : 4096)
             .Where(cell => values[4 * cell + level] != 1)
             .Should()
-            .BeEmpty("every cell must address its own storage and a group anchored to the grid's center");
+            .BeEmpty("every cell must address its own storage");
     }
 
     [Fact]

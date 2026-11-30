@@ -64,5 +64,5 @@ internal static class RenderSnapshotSupport
     /// The id that a snapshot gives the frame it is relative to: the generation of the frame in the high 32 bits and its
     /// index in the low 32 bits.
     /// </summary>
-    public static long IdOf(FrameHandle frame) => ((long)frame.Generation << 32) | (uint)frame.Index;
+    public static long IdOf(FrameHandle frame) => frame.Id;
 }
