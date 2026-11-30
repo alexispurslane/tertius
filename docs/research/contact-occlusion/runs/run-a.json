@@ -1,0 +1,307 @@
+{
+ "stopped": null,
+ "rows": [
+  {
+   "id": "S01",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 42,
+   "change": "radius 0.25 to 0.5 m",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 47.55451387500216,
+   "original": "const float Radius = 0.25;",
+   "replacement": "const float Radius = 0.5;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S02",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 45,
+   "change": "falloff over the whole radius",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 2)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 1)"
+   ],
+   "seconds": 48.15695416700328,
+   "original": "const float FalloffShare = 0.2;",
+   "replacement": "const float FalloffShare = 1.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S03",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 50,
+   "change": "1 step per side",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 2)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 1)"
+   ],
+   "seconds": 42.82108620800136,
+   "original": "const int Steps = 4;",
+   "replacement": "const int Steps = 1;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S04",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 53,
+   "change": "no plane tolerance",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 43.020387166994624,
+   "original": "const float PlaneTolerance = 0.002;",
+   "replacement": "const float PlaneTolerance = 0.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S05",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 55,
+   "change": "history of 64 draws",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 42.296323707996635,
+   "original": "const float Cap = 8.0;",
+   "replacement": "const float Cap = 64.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S06",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 55,
+   "change": "no history",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 41.664368374986225,
+   "original": "const float Cap = 8.0;",
+   "replacement": "const float Cap = 1.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S07",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 90,
+   "change": "no fallback to the center ray",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 42.35879970798851,
+   "original": "if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))",
+   "replacement": "if (false)",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S08",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 95,
+   "change": "slabs without a back",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 41.61516600000323,
+   "original": "float backZ = slab.y > 0.0 ? frontZ + (1.0 / slab.y - centerZ) : 1e30;",
+   "replacement": "float backZ = 1e30;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S09",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 103,
+   "change": "slab front ignored",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 2)"
+   ],
+   "seconds": 42.31332662499335,
+   "original": "float nearZ = max(frontZ, (b - root) / a);",
+   "replacement": "float nearZ = (b - root) / a;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S10",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 111,
+   "change": "tolerance not a plane",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 41.7232864999969,
+   "original": "if (height <= tolerance)",
+   "replacement": "if (height <= 0.0)",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S11",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 113,
+   "change": "blockers do not sink",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 43.03879337500257,
+   "original": "toBlocker -= tolerance * normal;",
+   "replacement": "",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S12",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 117,
+   "change": "no falloff at the edge",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 43.386350917004165,
+   "original": "float weight = clamp((Radius - blockerDistance) / (FalloffShare * Radius), 0.0, 1.0);",
+   "replacement": "float weight = 1.0;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S13",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 126,
+   "change": "view vector of the camera, not the point",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 42.45214758400107,
+   "original": "vec3 toEye = normalize(-point);",
+   "replacement": "vec3 toEye = -frame.cameraForward.xyz;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S14",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 130,
+   "change": "half the screen radius",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 1)"
+   ],
+   "seconds": 41.91043908400752,
+   "original": "float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);",
+   "replacement": "float radiusPixels = Radius / viewDepth * 0.25 * frame.viewport.y / length(frame.cameraUp.xyz);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S15",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 135,
+   "change": "slices over a quarter turn",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 41.18891470899689,
+   "original": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;",
+   "replacement": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * HalfPi;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S16",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 135,
+   "change": "slices do not turn",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: VolumeEmitter, slices: 1)",
+    "ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 1)"
+   ],
+   "seconds": 41.76608458299597,
+   "original": "float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;",
+   "replacement": "float phi = float(slice) / float(contactOcclusionSlices) * Pi;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S17",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 148,
+   "change": "low horizons swapped",
+   "result": "killed",
+   "killed_by": [
+    "ContactOcclusionRenderTests.AnOpenFlatWallHasAnOpenShareOfOne",
+    "ContactOcclusionRenderTests.AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway",
+    "ContactOcclusionRenderTests.AnOpenFloorPointReceivesTheSameDiffuseIndirectLight(light: Ambient)"
+   ],
+   "seconds": 42.95524816699617,
+   "original": "float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);",
+   "replacement": "float low1 = cos(n - HalfPi), low0 = cos(n + HalfPi);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S18",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 153,
+   "change": "linear steps",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 42.28412779199425,
+   "original": "vec2 along = screenStep * max(1.0, t * t * radiusPixels);",
+   "replacement": "vec2 along = screenStep * max(1.0, t * radiusPixels);",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S19",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 153,
+   "change": "a step can read the pixel itself",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 41.751920124996104,
+   "original": "vec2 along = screenStep * max(1.0, t * t * radiusPixels);",
+   "replacement": "vec2 along = screenStep * t * t * radiusPixels;",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  },
+  {
+   "id": "S20",
+   "file": "src/Tertius.Rendering/Shaders/contact_occlusion.comp",
+   "line": 158,
+   "change": "horizon 0 not clamped to the hemisphere",
+   "result": "survived",
+   "killed_by": [],
+   "seconds": 42.06597329200304,
+   "original": "h0 = n + clamp(h0 - n, -HalfPi, HalfPi);",
+   "replacement": "",
+   "classes": [
+    "ContactOcclusionRenderTests"
+   ]
+  }
+ ]
+}
