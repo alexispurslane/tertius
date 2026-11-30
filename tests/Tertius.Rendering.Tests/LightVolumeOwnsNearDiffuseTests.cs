@@ -1,5 +1,4 @@
 using System.Numerics;
-using AwesomeAssertions;
 using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
@@ -56,12 +55,40 @@ public sealed class LightVolumeOwnsNearDiffuseTests
                 MaterialId emitter = EnvironmentScenes.Emissive(renderer, new Vector3(farRadiance));
                 RenderSnapshot snapshot = Scene();
                 // The near wall, 2 m ahead in the fine grid, faces the camera and what lies behind it.
-                Add(snapshot: snapshot, plane: plane, material: wall, center: new(0, 0, -2), normal: Vector3.UnitZ, halfSize: 0.4f);
+                Add(
+                    snapshot: snapshot,
+                    plane: plane,
+                    material: wall,
+                    center: new(0, 0, -2),
+                    normal: Vector3.UnitZ,
+                    halfSize: 0.4f
+                );
                 // The far wall, 12 m ahead and beyond the outer grid, fills the rest of the view.
-                Add(snapshot: snapshot, plane: plane, material: wall, center: new(0, 0, -12), normal: Vector3.UnitZ, halfSize: 30f);
-                Add(snapshot: snapshot, plane: plane, material: panel, center: new(0, 0, 1), normal: -Vector3.UnitZ, halfSize: 0.5f);
+                Add(
+                    snapshot: snapshot,
+                    plane: plane,
+                    material: wall,
+                    center: new(0, 0, -12),
+                    normal: Vector3.UnitZ,
+                    halfSize: 30f
+                );
+                Add(
+                    snapshot: snapshot,
+                    plane: plane,
+                    material: panel,
+                    center: new(0, 0, 1),
+                    normal: -Vector3.UnitZ,
+                    halfSize: 0.5f
+                );
                 // The emitter that only the map sees: 30 m behind the camera, beyond every grid.
-                Add(snapshot: snapshot, plane: plane, material: emitter, center: new(0, 0, 30), normal: -Vector3.UnitZ, halfSize: 25f);
+                Add(
+                    snapshot: snapshot,
+                    plane: plane,
+                    material: emitter,
+                    center: new(0, 0, 30),
+                    normal: -Vector3.UnitZ,
+                    halfSize: 25f
+                );
                 for (int draw = 1; draw <= 3; draw++)
                 {
                     snapshot.Time = draw / 60.0;
@@ -101,9 +128,23 @@ public sealed class LightVolumeOwnsNearDiffuseTests
             {
                 MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
                 RenderSnapshot snapshot = Scene();
-                Add(snapshot: snapshot, plane: plane, material: Matte(renderer), center: new(0, 0, -7), normal: Vector3.UnitZ, halfSize: 3f);
+                Add(
+                    snapshot: snapshot,
+                    plane: plane,
+                    material: Matte(renderer),
+                    center: new(0, 0, -7),
+                    normal: Vector3.UnitZ,
+                    halfSize: 3f
+                );
                 MaterialId emitter = EnvironmentScenes.Emissive(renderer, new Vector3(1f));
-                Add(snapshot: snapshot, plane: plane, material: emitter, center: new(0, 0, 30), normal: -Vector3.UnitZ, halfSize: 25f);
+                Add(
+                    snapshot: snapshot,
+                    plane: plane,
+                    material: emitter,
+                    center: new(0, 0, 30),
+                    normal: -Vector3.UnitZ,
+                    halfSize: 25f
+                );
                 for (int draw = 1; draw <= 3; draw++)
                 {
                     snapshot.Time = draw / 60.0;
@@ -163,11 +204,11 @@ public sealed class LightVolumeOwnsNearDiffuseTests
     {
         float sum = 0;
         for (int y = (int)pixel.Y - 2; y <= (int)pixel.Y + 2; y++)
-            for (int x = (int)pixel.X - 2; x <= (int)pixel.X + 2; x++)
-            {
-                int i = (y * Width + x) * 4;
-                sum += 0.2126f * hdr[i] + 0.7152f * hdr[i + 1] + 0.0722f * hdr[i + 2];
-            }
+        for (int x = (int)pixel.X - 2; x <= (int)pixel.X + 2; x++)
+        {
+            int i = (y * Width + x) * 4;
+            sum += 0.2126f * hdr[i] + 0.7152f * hdr[i + 1] + 0.0722f * hdr[i + 2];
+        }
 
         return sum / 25;
     }
