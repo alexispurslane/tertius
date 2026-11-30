@@ -1363,12 +1363,15 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// <summary>
     /// RESEARCH of #90, never for merge: writes every word of the volume's buffer (<c>-words.bin</c>), the buffer's
     /// offsets (<c>-meta.txt</c>, LightVolumePass.DumpOffsets) and the distance, normal and HDR targets. It waits for the
-    /// device to be idle.
+    /// device to be idle. Without the light volume it writes the targets and the meta's camera line alone.
     /// </summary>
     public void DebugDumpVolume(string prefix)
     {
-        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        File.WriteAllBytes(prefix + "-words.bin", MemoryMarshal.AsBytes(ReadBufferWords(buffer).AsSpan()).ToArray());
+        if (Graph.Passes.OfType<LightVolumePass>().SingleOrDefault() is { } pass)
+            File.WriteAllBytes(
+                prefix + "-words.bin",
+                MemoryMarshal.AsBytes(ReadBufferWords(pass.Buffer).AsSpan()).ToArray()
+            );
         File.WriteAllText(prefix + "-meta.txt", LightVolumePass.DumpOffsets + "\n" + researchCamera);
         File.WriteAllBytes(prefix + "-distance.bin", MemoryMarshal.AsBytes(ReadDistance().AsSpan()).ToArray());
         File.WriteAllBytes(prefix + "-normals.bin", MemoryMarshal.AsBytes(ReadNormals().AsSpan()).ToArray());

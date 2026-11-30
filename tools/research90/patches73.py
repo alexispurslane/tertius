@@ -298,7 +298,8 @@ def report(a, frames, found, snaps, maps, span):
                      f"{len(hit)} | {top['surface']} | {top['center']} | {top['area']} | {top['mean']:+.1f} | "
                      f"{top['peak']:.1f} | {', '.join(top['regions']) or '-'} | {snapped} |")
         rows.append(dict(kind=e["kind"], first=e["first"], last=e["last"], weight=e["weight"],
-                         top={k: v for k, v in top.items() if k != "mask"}, snaps=e["snapped"], frames=hit))
+                         top={k: v for k, v in top.items() if k != "mask"}, snaps=e["snapped"], frames=hit,
+                         parts=[{k: v for k, v in q.items() if k != "mask"} for q in e["parts"]]))
     open(os.path.join(a.out, "patches.md"), "w").write("\n".join(lines) + "\n")
     json.dump(rows, open(os.path.join(a.out, "patches.json"), "w"), indent=1)
     if a.mode == "walk" and a.outlines:
