@@ -2253,6 +2253,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             {
                 "A" => 1,
                 "B" => 2,
+                "T" => 3,
                 _ => 0,
             },
         };

@@ -100,6 +100,12 @@ void main()
     vec3 indirectSpecular = factors.specular * indirect.specular;
 #ifdef LIGHT_VOLUME
     applyLightVolume(s, V, factors, screenTraceOn, indirectDiffuse, indirectSpecular);
+    if (farDiffuseMode == 3)
+    {
+        outColor = vec4(indirectDiffuse, 1.0);
+        writeDiffuse(vec4(0.0));
+        return;
+    }
 #endif
     if (contactOcclusionOn)
         indirectDiffuse *= imageLoad(openShare, pixel).r;

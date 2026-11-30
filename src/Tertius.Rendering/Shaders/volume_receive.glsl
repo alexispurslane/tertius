@@ -90,7 +90,11 @@ void applyLightVolume(
     }
     // RESEARCH #74: frame.shadowParams.w holds the served maps, so the near map is map maps - 1.
     uint maps = uint(frame.shadowParams.w);
-    if (farDiffuseMode != 0 && environmentMapOn && maps > 1u && s.map == maps - 1u)
+    if (farDiffuseMode == 3)
+        // The trial's readout (TERTIUS_FAR_DIFFUSE=T): the volume's diffuse environment transmission d.a as gray, one
+        // scene unit at d.a = 1. composite_pass.glsl shows it alone.
+        diffuse = vec3(clamp(d.a, 0.0, 1.0));
+    else if (farDiffuseMode != 0 && environmentMapOn && maps > 1u && s.map == maps - 1u)
     {
         vec3 far = factors.diffuse * environmentDiffuse(s.map - 1u, s.normal);
         if (farDiffuseMode == 1)
