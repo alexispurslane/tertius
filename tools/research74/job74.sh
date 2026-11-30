@@ -14,6 +14,8 @@
 #   k6      the diffuse capture, K = 6, S = 32
 #   k6s64   the diffuse capture, K = 6, S = 64
 #   full6   no diffuse capture; the near map's full capture draws 6 faces per draw
+#   full3   the same at 3 faces per draw
+#   full2   the same at 2 faces per draw
 #   k3      the diffuse capture, K = 3, S = 32
 #   k2      the diffuse capture, K = 2, S = 32
 set -euo pipefail
@@ -23,7 +25,7 @@ mkdir -p "$out"
 code=$1 deck_rounds=$2 corridor_rounds=$3 length=$4
 shift 4
 variants=("$@")
-[ ${#variants[@]} -gt 0 ] || variants=(main k6 k6s64 full6 k3 k2)
+[ ${#variants[@]} -gt 0 ] || variants=(main k6 k6s64 full6 full3 full2 k3 k2)
 tools=$work/k/tools/research74
 suffix=timing
 [ "$length" = short ] && suffix=short
@@ -35,6 +37,8 @@ switches_of() {
         k6) echo "TERTIUS_NEAR_DIFFUSE_K=6" ;;
         k6s64) echo "TERTIUS_NEAR_DIFFUSE_K=6 TERTIUS_NEAR_DIFFUSE_S=64" ;;
         full6) echo "TERTIUS_NEAR_FULL_K=6" ;;
+        full3) echo "TERTIUS_NEAR_FULL_K=3" ;;
+        full2) echo "TERTIUS_NEAR_FULL_K=2" ;;
         k3) echo "TERTIUS_NEAR_DIFFUSE_K=3" ;;
         k2) echo "TERTIUS_NEAR_DIFFUSE_K=2" ;;
         *) echo "unknown variant $1" >&2; exit 2 ;;
