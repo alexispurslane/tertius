@@ -622,10 +622,12 @@ public sealed class LightVolumeWallSceneTests
         Report(
             $"wash beside a wall as the fine grid's edge moves over it: 0.25 m grid {fine / exact:G4}, 0.5 m grid {coarse / exact:G4} of the arithmetic, change {change:G4}"
         );
-        // Measured: 0.887 of the arithmetic in the 0.25 m grid and 0.374 in the 0.5 m grid, a change of −0.578. Right: 0.
-        // Until #75 the receiver lay 1.75 m from the camera at z = 0 and 2.25 m at z = 0.5 m, and the rule gave 0.627
-        // and 0.381, a change of −0.393; main before the rule gave 0.556 and 0.342, a change of −0.386. The bound pins
-        // the rule's change on both sides.
-        change.Should().BeInRange(-0.583, -0.573, "the bound pins today's change, not a right value");
+        // Measured: 0.934 of the arithmetic in the 0.25 m grid and 0.374 in the 0.5 m grid, a change of −0.599. Right: 0.
+        // The receiver's face and the wall's end lie on the lattice plane z = −1.75 m. Since #93 the capture puts a surface
+        // on a cell border in the cell behind it (CaptureInset), which raised the 0.25 m grid's value from 0.887 (a
+        // change of −0.578). Until #75 the receiver lay 1.75 m from the camera at z = 0 and 2.25 m at z = 0.5 m, and the
+        // rule gave 0.627 and 0.381, a change of −0.393; main before the rule gave 0.556 and 0.342, a change of −0.386.
+        // The bound pins the rule's change on both sides.
+        change.Should().BeInRange(-0.604, -0.594, "the bound pins today's change, not a right value");
     }
 }
