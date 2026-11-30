@@ -684,7 +684,9 @@ public sealed class LightVolumeRenderTests
     /// #75 changes this: the outer grid's share is 0 from 7.5 m, so neither reflector sends light. Main passes. The scene
     /// stays until the project orchestrator chooses the outer grid's stored count (#75).
     /// </remarks>
-    [Fact(Skip = "#75: the share ends the outer grid's transport at 7.5 m; with 18 stored cells both reflectors send 0")]
+    [Fact(
+        Skip = "#75: the share ends the outer grid's transport at 7.5 m; with 18 stored cells both reflectors send 0"
+    )]
     public void ASunlitReflectorInTheOuterGridsShellLightsAReceiverNearTheCamera()
     {
         float shell = MeasureWideReflectorRed(8.5f);
