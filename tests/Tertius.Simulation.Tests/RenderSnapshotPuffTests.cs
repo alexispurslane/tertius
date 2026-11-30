@@ -46,7 +46,7 @@ public sealed class RenderSnapshotPuffTests
             entities = new(chunkSize: 64, initialCapacity: 16);
             Frames = new();
             Root = AddFrame(FrameHandle.Null, DPose.Identity);
-            Builder = new(entities, Frames);
+            Builder = new(entities: entities, frames: Frames, attachments: new(entities));
         }
 
         public FrameTree Frames { get; }

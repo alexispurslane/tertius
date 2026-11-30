@@ -166,6 +166,17 @@ public sealed class RenderSnapshotChainTests
             }
         );
 
+    /// <summary>The chain depth of a snapshot's light, whatever its case.</summary>
+    private static ushort DepthOf(RenderLight light) =>
+        light switch
+        {
+            PointRenderLight { ChainDepth: var depth } => depth,
+            SpotRenderLight { ChainDepth: var depth } => depth,
+            TubeRenderLight { ChainDepth: var depth } => depth,
+            RectRenderLight { ChainDepth: var depth } => depth,
+            null => ushort.MaxValue,
+        };
+
     /// <summary>A frame in the root that spins at 1 rad/s about +Y, to stand for earth.</summary>
     private static FrameHandle SpawnSpinningEarth(TestWorld test) =>
         test.World.GetOwnedFrame(
@@ -248,6 +259,139 @@ public sealed class RenderSnapshotChainTests
             .InstanceOf(hull)
             .ChainDepth.Should()
             .Be(0, "the hull, seen from its cabin, is in the cabin");
+    }
+
+    /// <summary>
+    /// A hull in earth-surface that owns a cabin, with the camera in the cabin, as the shuttle of demo-surface. Returns the
+    /// hull and the cabin.
+    /// </summary>
+    private static (Entity Hull, FrameHandle Cabin) SpawnHullWithCameraInside(TestWorld test, CabinChain chain)
+    {
+        Entity hull = SpawnHull(test, chain.Surface, TestWorld.At(-30, 2, 5));
+        FrameHandle cabin = test.World.GetOwnedFrame(hull);
+        test.World.Camera = test.SpawnCamera(cabin, TestWorld.At(0, 1, 0));
+        return (hull, cabin);
+    }
+
+    /// <summary>A hull at <paramref name="pose"/> in <paramref name="frame"/> that owns a frame and draws nothing, as the shuttle's hull with its art.</summary>
+    private static Entity SpawnHull(TestWorld test, FrameHandle frame, DPose pose) =>
+        test.World.Spawn(
+            new()
+            {
+                Frame = frame,
+                Pose = pose,
+                AsFrame = new(FrameBounds.Sphere(50)),
+            }
+        );
+
+    /// <summary>A visible entity attached to <paramref name="parent"/>, as the shuttle's art is attached to its hull.</summary>
+    private static Entity Attach(TestWorld test, Entity parent, RenderData? render = null) =>
+        test.World.Spawn(
+            new()
+            {
+                AttachTo = parent,
+                AttachOffset = new(new(0, 0, 1), Quaternion.Identity),
+                Render = render ?? Visible(),
+            }
+        );
+
+    [Fact]
+    public void AnEntityAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
+    {
+        using var test = new TestWorld();
+        CabinChain chain = SpawnCabinChain(test);
+        (Entity hull, _) = SpawnHullWithCameraInside(test, chain);
+        Entity art = Attach(test, hull);
+
+        test.Run(1);
+
+        test.World.Latest()
+            .InstanceOf(art)
+            .ChainDepth.Should()
+            .Be(0, "the hull's art, seen from its cabin, is in the cabin, as the hull is");
+    }
+
+    [Fact]
+    public void ALightAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns()
+    {
+        using var test = new TestWorld();
+        CabinChain chain = SpawnCabinChain(test);
+        (Entity hull, _) = SpawnHullWithCameraInside(test, chain);
+        Attach(
+            test: test,
+            parent: hull,
+            render: new RenderData
+            {
+                Light = new PointLightData(
+                    Offset: Pose.Identity,
+                    Color: Vector3.One,
+                    Power: 40,
+                    Radius: 0.05f,
+                    CastsShadow: false
+                ),
+            }
+        );
+
+        test.Run(1);
+
+        test.World.Latest()
+            .Lights.Select(DepthOf)
+            .Should()
+            .Equal([(ushort)0], "a lamp on the hull lights the cabin's map");
+    }
+
+    [Fact]
+    public void AnEntityAttachedToAnAttachedEntityTakesTheDepthOfTheFrameThatTheChainsRootOwns()
+    {
+        using var test = new TestWorld();
+        CabinChain chain = SpawnCabinChain(test);
+        (Entity hull, _) = SpawnHullWithCameraInside(test, chain);
+        Entity door = Attach(test, Attach(test, hull));
+
+        test.Run(1);
+
+        test.World.Latest().InstanceOf(door).ChainDepth.Should().Be(0, "the chain's root is the hull");
+    }
+
+    [Fact]
+    public void AnEntityAttachedToTheOwnerOfAFrameOffTheChainTakesTheDepthThatTheOwnerTakes()
+    {
+        using var test = new TestWorld();
+        CabinChain chain = SpawnCabinChain(test);
+        // Another ship beside the shuttle, in earth-surface, which draws itself. Its hold is off the camera's chain.
+        Entity ship = test.World.Spawn(
+            new()
+            {
+                Frame = chain.Surface,
+                Pose = TestWorld.At(-60, 2, 0),
+                AsFrame = new(FrameBounds.Sphere(50)),
+                Render = Visible(),
+            }
+        );
+        Entity art = Attach(test, ship);
+
+        test.Run(1);
+        RenderSnapshot snapshot = test.World.Latest();
+
+        (snapshot.InstanceOf(art).ChainDepth, snapshot.InstanceOf(ship).ChainDepth)
+            .Should()
+            .Be(((ushort)1, (ushort)1), "earth-surface is the hold's nearest frame on the chain");
+    }
+
+    [Fact]
+    public void AnEntityAttachedToARootThatOwnsNoFrameTakesTheDepthOfItsFrame()
+    {
+        using var test = new TestWorld();
+        CabinChain chain = SpawnCabinChain(test);
+        Entity cart = test.Show(chain.Surface, TestWorld.At(100, 0, 0));
+        Entity crate = Attach(test, cart);
+
+        test.Run(1);
+
+        test.World.Latest()
+            .InstanceOf(crate)
+            .ChainDepth.Should()
+            .Be(1, "the cart owns no frame, so the crate stays in earth-surface");
     }
 
     [Fact]
@@ -342,19 +486,7 @@ public sealed class RenderSnapshotChainTests
         test.Run(1);
 
         // The lights keep the slot order: the apron's lamp, the searchlight, then the bar.
-        test.World.Latest()
-            .Lights.Select(light =>
-                light switch
-                {
-                    PointRenderLight { ChainDepth: var depth } => depth,
-                    SpotRenderLight { ChainDepth: var depth } => depth,
-                    TubeRenderLight { ChainDepth: var depth } => depth,
-                    RectRenderLight { ChainDepth: var depth } => depth,
-                    null => ushort.MaxValue,
-                }
-            )
-            .Should()
-            .Equal(1, 2, 3);
+        test.World.Latest().Lights.Select(DepthOf).Should().Equal(1, 2, 3);
     }
 
     [Fact]
