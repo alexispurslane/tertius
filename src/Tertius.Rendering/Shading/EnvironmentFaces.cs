@@ -105,9 +105,10 @@ internal static class EnvironmentFaces
         {
             bool refreshes = RefreshesAll(drawnFor: drawnFor, served: served, map: map, everyFace: everyFace);
             if (refreshes)
+            {
                 faces[map] = FaceMask.All;
-            if (refreshes)
                 blendDraws[map] = 1;
+            }
             else
                 blendDraws[map] = map == near ? nearTurn : farTurn;
         }
