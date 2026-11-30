@@ -41,6 +41,14 @@ void main()
             c[u] = xy.x;
             c[v] = xy.y;
             int index = fieldIndex(level, direction, cellIndex(level, c));
+            // The hand-over to the coarser level (the share, volume.glsl): the light that leaves the cell is its own
+            // swept light at the weight of the share and the coarser level's light there at the rest. A cell where the
+            // share is 0 passes on the coarser level's light, as a place outside the grid does (upstream), so the light
+            // inside the grid does not depend on where the grid's faces lie. The share is below 1 only in the outermost
+            // layer of stored cells (cellShare), so the cell's integer place decides that, and the read of the coarser
+            // level's light starts before the taps' reads.
+            bool outermost = any(equal(c, ivec3(0))) || any(equal(c, ivec3(side - 1)));
+            vec4 parent = outermost ? parentOutgoing(c, level, direction) : vec4(0);
             uvec4 transferBits = volume.field[index];
             vec4 transfer = transferOf(transferBits);
             // The layer rule (#47): a cell that a wall spans on an axis takes only the taps from its own layer
@@ -59,13 +67,8 @@ void main()
                 incoming += fraction * upstream(c + offset, u, v, slice, level, direction);
             }
             vec4 outgoing = min(incoming * transfer.a + vec4(transfer.rgb, 0), vec4(65504));
-            // The hand-over to the coarser level (the share, volume.glsl): the light that leaves the cell is its own
-            // swept light at the weight of the share and the coarser level's light there at the rest. A cell where the
-            // share is 0 passes on the coarser level's light, as a place outside the grid does (upstream), so the light
-            // inside the reach does not depend on where the grid's faces lie.
-            float share = cellShare(level, volume.grids[level], vec3(c) + 0.5);
-            if (share < 1.0)
-                outgoing = mix(parentOutgoing(c, level, direction), outgoing, share);
+            if (outermost)
+                outgoing = mix(parent, outgoing, cellShare(level, volume.grids[level], vec3(c) + 0.5));
             plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;
             volume.field[index] =
                 uvec4(packHalf2x16(vec2(incoming.r, outgoing.r)), packHalf2x16(vec2(incoming.g, outgoing.g)),
