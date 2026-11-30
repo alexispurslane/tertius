@@ -221,7 +221,12 @@ public sealed class RenderSnapshotParallelBuildTests
             for (int i = 0; i < visible; i++)
                 Spawn(root, Visible(), i + 1);
             frames.Update();
-            Builder = new(entities, frames, new() { MaxDegreeOfParallelism = 4, TaskScheduler = Workers });
+            Builder = new(
+                entities: entities,
+                frames: frames,
+                attachments: new(entities),
+                workers: new() { MaxDegreeOfParallelism = 4, TaskScheduler = Workers }
+            );
         }
 
         public CountingScheduler Workers { get; } = new();

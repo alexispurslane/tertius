@@ -162,6 +162,8 @@ public struct RenderInstance
     /// <summary>
     /// The depth of the object's chain frame: the nearest frame of <see cref="RenderSnapshot.Chain"/> at or above the frame
     /// that holds it, 0 for the camera's frame (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame).
+    /// The frame that holds the owner of a frame is the frame that it owns, and so it is for every entity attached to the
+    /// owner, directly or through other attached entities (bug #86).
     /// </summary>
     public ushort ChainDepth;
 

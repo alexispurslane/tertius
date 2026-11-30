@@ -39,6 +39,12 @@ public readonly record struct FrameHandle(Entity Entity, int Index, uint Generat
 
     public bool IsNull => Generation == 0;
 
+    /// <summary>
+    /// The frame's id in a render snapshot, as <see cref="RenderSnapshot.Chain"/> holds it: stable for the life of the
+    /// frame, and new when a frame reuses the row, because the generation changes.
+    /// </summary>
+    public long Id => ((long)Generation << 32) | (uint)Index;
+
     /// <summary>The message topic of this frame. Every entity in the frame subscribes to it.</summary>
     public Topic Topic => Topic.OfFrame(this);
 
