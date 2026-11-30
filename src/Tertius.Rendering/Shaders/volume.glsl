@@ -7,8 +7,8 @@ const float NeutralSourceShare = 0.02;
 // adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
 // about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
 const float ReflectanceScale = 64.0;
-// The steps per cell of a surface's place in its cell (LightGrid.surfacePlace). One fragment adds up to about 256 area
-// units, so a step of 1/256 cell keeps a single fragment's place to about 1/65536 cell.
+// The steps per cell of a surface's place in its cell (LightGrid.surfacePlace). One fragment adds at least about 256
+// area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/65536 cell.
 const float SurfacePlaceScale = 256.0;
 struct SurfaceBucket
 {
@@ -132,6 +132,14 @@ uvec3 surfacePlaceWords(float area, vec3 local)
 vec3 surfacePlace(int k)
 {
     return vec3(volume.surfacePlace[k].xyz) / (SurfacePlaceScale * max(float(volume.surfaces[k].areaNormal.w), 1.0));
+}
+// Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero. The shading
+// pass writes faceLight[k] in a frame exactly for these faces, and the outgoing pass reads it only for them. faceLight
+// is never cleared, so the other faces' words hold an older frame's light or the buffer's first bits, which can be any
+// bits. Both passes run before the restriction adds a finer grid's paint to a parent face, so they see the same sums.
+bool reflectsDirectLight(int k)
+{
+    return any(notEqual(volume.surfaces[k].color, uvec4(0)));
 }
 
 vec4 outgoingOf(uvec4 pair)

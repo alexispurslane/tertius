@@ -16,7 +16,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int Directions = 32;
     private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
 
-    // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl).
+    // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
+    // 4,096 pixels: Vulkan guarantees that width (maxFramebufferWidth and maxViewportDimensions[0]) on every device.
+    // A copy that differs from volume_layout.glsl's leaves faces unshaded, which the render tests catch, as they catch
+    // too few rows.
     private const int FaceColumns = 4096;
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
     internal const uint CounterOffset = Levels * 16;

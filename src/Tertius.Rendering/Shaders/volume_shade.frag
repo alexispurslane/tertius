@@ -50,7 +50,7 @@ FaceLight faceLightAt(int k)
 void main()
 {
     int k = int(gl_FragCoord.y) * FaceColumns + int(gl_FragCoord.x);
-    if (gl_HelperInvocation || k >= CellCount * 6 || all(equal(volume.surfaces[k].color, uvec4(0))))
+    if (gl_HelperInvocation || k >= CellCount * 6 || !reflectsDirectLight(k))
         return;
     volume.faceLight[k] = faceLightAt(k);
 }

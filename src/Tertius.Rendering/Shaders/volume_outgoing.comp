@@ -18,13 +18,10 @@ void main()
     if (volume.surfaces[k].areaNormal.w <= 0)
         return;
     vec3 outgoing = vec3(volume.surfaces[k].source.rgb) * EmissionScale;
-    uvec4 color = volume.surfaces[k].color;
-    // The shading pass wrote this frame's light only for the faces with paint. The others keep an older frame's words,
-    // or the buffer's first contents, which can be any bits.
-    if (any(notEqual(color, uvec4(0))))
+    if (reflectsDirectLight(k))
     {
         FaceLight light = volume.faceLight[k];
-        outgoing += reflectedLight(color, light.total.rgb, light.grayKept.rgb);
+        outgoing += reflectedLight(volume.surfaces[k].color, light.total.rgb, light.grayKept.rgb);
     }
     volume.surfaces[k].source.rgb = floatBitsToUint(outgoing);
 }
