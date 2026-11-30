@@ -20,8 +20,11 @@ coding noise of a video below the thresholds and leaves areas of 1% of the frame
 usage:
   patches73.py walk <video or folder of cockpit-*.png> <left|right|whole> <out dir> [--snaps snaps73.txt]
       [--control <folder of the same walk with the light volume off>]
-  With --control, the measure follows the volume's part of the picture (the frame minus the control's frame) along the
-  control's flow, so that the view's own change, which both renders share, cancels.
+  With --control, the measure follows the frame minus the control's frame along the control's flow, so that the view's
+  own change, which both renders share, cancels. That difference is NOT the volume's light alone: it holds the pass's own
+  light AND the negative of every light that the pass scales. The light volume scales the eye's environment map by its
+  transmission (d.a, about 0.045 on the corridor's walls), so the difference holds about 95% of the map's term, negated
+  (#90, #94). Until #94's control exists, compare picture with picture, or dump the terms.
   patches73.py pairs <dir A> <dir B> <glob> <out dir>
 It writes <out dir>/patches.md (the table), patches.json, a map per frame with patches (maps/) and three crops of the
 most visible patches as before/after pairs (crops/)."""
@@ -355,7 +358,9 @@ if __name__ == "__main__":
     w.add_argument("out")
     w.add_argument("--snaps")
     w.add_argument("--outlines", help="a folder for every frame with its patches' outlines")
-    w.add_argument("--control", help="a folder of the same walk without the light volume: measure the volume's part only")
+    w.add_argument("--control", help="a folder of the same walk without the light volume. The difference holds the volume's own light AND the "
+                   "negative of every light that the volume scales (the eye's environment map at 1 - d.a): not the "
+                   "volume's part alone (#90, #94)")
     p = sub.add_parser("pairs")
     p.add_argument("dir_a")
     p.add_argument("dir_b")
