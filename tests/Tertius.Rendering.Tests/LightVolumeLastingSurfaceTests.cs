@@ -178,7 +178,9 @@ public sealed class LightVolumeLastingSurfaceTests
     public void AFaceWithALitWallAtRestAndABrightMoverInShadowSendsTheWallsLightOnly()
     {
         var shadeOverBox = new Block(new(0.9f, -0.25f, -2.64f), new(0.6f, 0.7f, 0.28f));
-        float wallAlone = Run(builds: [new(Vector3.Zero)], blocks: [Wall, shadeOverBox], star: true, probe: SentProbe)[0].X;
+        float wallAlone = Run(builds: [new(Vector3.Zero)], blocks: [Wall, shadeOverBox], star: true, probe: SentProbe)[
+            0
+        ].X;
 
         Vector4 withMover = Run(
             builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.27f)],
@@ -241,7 +243,9 @@ public sealed class LightVolumeLastingSurfaceTests
         string all = string.Join(", ", faces);
         faces.Should().AllSatisfy(f => f.Y.Should().Be(faces[0].Y, "both groups' paint does not change: {0}", all));
         faces[0].Z.Should().Be(faces[0].Y - wallPaint, "the moving box's paint is the movers' group's: {0}", all);
-        faces[1..].Should().AllSatisfy(f => f.Z.Should().Be(0, "the box at rest has joined the lasting group: {0}", all));
+        faces[1..]
+            .Should()
+            .AllSatisfy(f => f.Z.Should().Be(0, "the box at rest has joined the lasting group: {0}", all));
     }
 
     /// <summary>
@@ -251,7 +255,9 @@ public sealed class LightVolumeLastingSurfaceTests
     [Fact]
     public void AFaceAtRestSendsItsPaintTimesTheLightAtItsLastingPlace()
     {
-        Vector4 face = Run(builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f)], star: true, probe: SentProbe)[0];
+        Vector4 face = Run(builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f)], star: true, probe: SentProbe)[
+            0
+        ];
 
         face.Z.Should().Be(0, "nothing moves");
         face.X.Should().BeGreaterThan(0, "the face is lit");
