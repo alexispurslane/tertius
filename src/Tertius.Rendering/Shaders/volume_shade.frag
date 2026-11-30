@@ -18,10 +18,9 @@
 // grid gave 0.8%, 1.5% and 13.9%, and 23.3%, 2.4% and 16.6%.
 const float SurfaceStandOff = 0.05;
 
-// The light of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at the area-weighted
-// place in its cell of its lasting surface, or of what its grid owns where it has no lasting surface (shadedSurface), a
-// stand-off along that surface's normal.
-FaceLight faceLightAt(int k)
+// The light of one group of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at
+// the area-weighted place in its cell of the group's surface (groupSurface), a stand-off along that surface's normal.
+FaceLight groupLightAt(int k, int group)
 {
     FaceLight none = FaceLight(vec4(0), vec4(0));
     if (frame.counts.x == 0u)
@@ -29,7 +28,7 @@ FaceLight faceLightAt(int k)
     int cell = k / 6, side = k % 6;
     int level = levelOfCell(cell);
     vec4 g = volume.grids[level];
-    ShadedSurface surface = shadedSurface(k);
+    GroupSurface surface = groupSurface(k, group);
     vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surface.place;
 
     ShadingInput s;
@@ -47,12 +46,23 @@ FaceLight faceLightAt(int k)
     return FaceLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
 }
 
-// One pixel per cell face. Before the restriction, a face's paint and owned place are those of the surface captured in
-// its own cell, so a face without paint there reflects no direct light and needs none.
+// One pixel per cell face. Before the restriction, a face's paint and places are those of the surface captured in its
+// own cell, so a face without paint there reflects no direct light and needs none. Each group that holds paint gets
+// its own light (volume.glsl, THE TWO GROUPS OF A FACE); a face with no movers runs one evaluation, as before the
+// groups. The loop keeps one call site of directLight, which the shader inlines.
 void main()
 {
     int k = int(gl_FragCoord.y) * FaceColumns + int(gl_FragCoord.x);
     if (gl_HelperInvocation || k >= CellCount * 6 || !reflectsDirectLight(k))
         return;
-    volume.faceLight[k] = faceLightAt(k);
+    for (int group = LastingGroup; group <= MoversGroup; ++group)
+    {
+        if (!holdsPaint(groupPaint(k, group)))
+            continue;
+        FaceLight light = groupLightAt(k, group);
+        if (group == MoversGroup)
+            volume.moversLight[k] = light;
+        else
+            volume.lastingLight[k] = light;
+    }
 }

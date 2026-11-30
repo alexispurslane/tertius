@@ -8,7 +8,8 @@ namespace Tertius.Rendering.Tests;
 /// surface in the cell, as the lattice sees it, not of what passes through the cell. An instance is at rest when its
 /// mesh is not deformed and its pose relative to the render origin equals its pose at the previous build. Only the
 /// instances at rest give a face its place, at every fragment's plain area, also where a coarser grid hands the
-/// fragment's light over to the finer grid. A face with no surface at rest takes the place of what its grid captured.
+/// fragment's light over to the finer grid. The surfaces that move form the face's second group, with their own place
+/// and light: the face sends each group's paint times that group's light, and the class never removes paint.
 ///
 /// The camera looks along -Z. The faces under test are +x faces of the 0.5 m grid. All but the hand-over's face lie in
 /// the cell at x 0 to 0.5 m, y -0.5 to 0 m and z -3 to -2.5 m, beyond the 0.25 m grid's stored cells, so no finer cell
@@ -22,6 +23,10 @@ public sealed class LightVolumeLastingSurfaceTests
     private const int HalfMeterGrid = 1;
     private const int OneMeterGrid = 2;
     private const int PlusX = 0;
+    private const string SentProbe = "volume_sent_probe.comp";
+
+    /// <summary>The paint words' steps per unit of area times reflectance (volume.glsl).</summary>
+    private const float ReflectanceScale = 64;
 
     /// <summary>A place in the cell under test of the place tests.</summary>
     private static readonly Vector3 CellPoint = new(0.25f, -0.25f, -2.75f);
@@ -163,19 +168,110 @@ public sealed class LightVolumeLastingSurfaceTests
             .BeLessThan(1e-4f, "the face's light does not depend on the camera: {0}", all);
     }
 
+    /// <summary>
+    /// THE TWO GROUPS (#93). A cell face sends, for each of its groups, the group's paint times the lamps' light at the
+    /// group's place: the surfaces at rest, and the surfaces that move. The test star lies along +x. A shade on the star's
+    /// side covers the box's z range (-2.78 m to -2.5 m) and not the wall's (-2.95 m to -2.8 m): the wall is lit and the
+    /// white box, as bright as the wall, moves in shadow. The face sends the wall's light only.
+    /// </summary>
+    [Fact]
+    public void AFaceWithALitWallAtRestAndABrightMoverInShadowSendsTheWallsLightOnly()
+    {
+        var shadeOverBox = new Block(new(0.9f, -0.25f, -2.64f), new(0.6f, 0.7f, 0.28f));
+        float wallAlone = Run(builds: [new(Vector3.Zero)], blocks: [Wall, shadeOverBox], star: true, probe: SentProbe)[0].X;
+
+        Vector4 withMover = Run(
+            builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.27f)],
+            blocks: [Wall, shadeOverBox],
+            star: true,
+            probe: SentProbe
+        )[0];
+
+        wallAlone.Should().BeGreaterThan(0, "the wall is lit");
+        (withMover.X / wallAlone - 1).Should().BeApproximately(0, 0.02f, "the box in shadow sends nothing");
+        withMover.Z.Should().BeGreaterThan(0, "the moving box's paint lies in the face's movers' group");
+    }
+
+    /// <summary>
+    /// The user's requirement (#93): a moving object keeps its bounce light. The shade covers the wall's z range and not
+    /// the box's, so the wall is dark and the moving box is lit. The face sends the box's light, as much as the same box
+    /// sends at rest in a face of its own.
+    /// </summary>
+    [Fact]
+    public void ALitMoverInAFaceWithADarkWallSendsTheMoversBounce()
+    {
+        var shadeOverWall = new Block(new(0.9f, -0.25f, -2.9f), new(0.6f, 0.7f, 0.26f));
+        float boxAlone = Run(
+            builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f)],
+            blocks: [shadeOverWall],
+            star: true,
+            probe: SentProbe
+        )[0].X;
+
+        float withDarkWall = Run(
+            builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.27f)],
+            blocks: [Wall, shadeOverWall],
+            star: true,
+            probe: SentProbe
+        )[0].X;
+
+        boxAlone.Should().BeGreaterThan(0, "the box is lit");
+        (withDarkWall / boxAlone - 1).Should().BeApproximately(0, 0.02f, "the moving box sends its own bounce");
+    }
+
+    /// <summary>
+    /// The class chooses the sample and never removes paint: as the box comes to rest, its paint moves from the movers'
+    /// group to the lasting group, and the face's paint summed over both groups is the same in every build.
+    /// </summary>
+    [Fact]
+    public void ABoxThatComesToRestMovesItsPaintBetweenTheGroupsAndTheFacesPaintStaysTheSame()
+    {
+        float wallPaint = Run(builds: [new(Vector3.Zero)], probe: SentProbe)[0].Y;
+
+        Vector4[] faces = Run(
+            builds:
+            [
+                new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.27f),
+                new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f),
+                new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f),
+            ],
+            probe: SentProbe
+        );
+
+        string all = string.Join(", ", faces);
+        faces.Should().AllSatisfy(f => f.Y.Should().Be(faces[0].Y, "both groups' paint does not change: {0}", all));
+        faces[0].Z.Should().Be(faces[0].Y - wallPaint, "the moving box's paint is the movers' group's: {0}", all);
+        faces[1..].Should().AllSatisfy(f => f.Z.Should().Be(0, "the box at rest has joined the lasting group: {0}", all));
+    }
+
+    /// <summary>
+    /// A scene at rest sends as before the two groups: the face's paint times the light at its lasting surface's place
+    /// (white paint is all gray, so the face sends its gray paint times what gray paint keeps, over ReflectanceScale).
+    /// </summary>
+    [Fact]
+    public void AFaceAtRestSendsItsPaintTimesTheLightAtItsLastingPlace()
+    {
+        Vector4 face = Run(builds: [new(Vector3.Zero, BoxY: -0.25f, BoxYBefore: -0.25f)], star: true, probe: SentProbe)[0];
+
+        face.Z.Should().Be(0, "nothing moves");
+        face.X.Should().BeGreaterThan(0, "the face is lit");
+        (face.X / (face.Y * face.W / ReflectanceScale) - 1).Should().BeApproximately(0, 1e-4f);
+    }
+
     private static float Distance(Vector3 a, Vector3 b) => Vector3.Distance(a, b);
 
     private static Vector3[] Place(IEnumerable<Vector4> faces) => [.. faces.Select(v => new Vector3(v.X, v.Y, v.Z))];
 
     /// <summary>
-    /// The probe's values of the face under test after each build: <see cref="Wall"/> and, where a build places it, the
-    /// box, or the given <paramref name="blocks"/>, all white and casting shadows.
+    /// The values of <paramref name="probe"/> for the face under test after each build: <see cref="Wall"/> and, where a
+    /// build places it, the box, or the given <paramref name="blocks"/>, all white and casting shadows.
     /// </summary>
     private static Vector4[] Run(
         Build[] builds,
         Block[]? blocks = null,
         (int Level, Vector3 Point)? face = null,
-        bool star = false
+        bool star = false,
+        string probe = "volume_shading_probe.comp"
     )
     {
         (int level, Vector3 point) = face ?? (HalfMeterGrid, CellPoint);
@@ -188,7 +284,7 @@ public sealed class LightVolumeLastingSurfaceTests
         );
         try
         {
-            var probe = ScreenTraceProbe.On(renderer, "volume_shading_probe.comp");
+            var probeOf = ScreenTraceProbe.On(renderer, probe);
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             RenderSnapshot scene = star ? Gpu.Snapshot(Vector3.UnitX) : Gpu.DarkSnapshot();
@@ -221,7 +317,7 @@ public sealed class LightVolumeLastingSurfaceTests
                 scene.Time += 1.0 / 60;
                 renderer.Render(scene, 1f);
                 values.Add(
-                    new VolumeFaces(probe.Read(), renderer.ReadVolumeGrids(), build.Camera).At(level, point, PlusX)
+                    new VolumeFaces(probeOf.Read(), renderer.ReadVolumeGrids(), build.Camera).At(level, point, PlusX)
                 );
             }
             return [.. values];

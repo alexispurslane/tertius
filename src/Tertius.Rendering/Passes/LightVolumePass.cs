@@ -27,16 +27,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
-    // The surfaces' places and the plain sums of the lasting surface, three uvec4 per cell face (LightGrid.surfacePlaces),
-    // right after the records.
-    private const uint PlaceBytes = CellCount * 6 * 48;
+    // The surfaces' places, the plain sums of the lasting surface and the movers' sums, six uvec4 per cell face
+    // (LightGrid.surfacePlaces), right after the records.
+    private const uint PlaceBytes = CellCount * 6 * 96;
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 21,989,696 (20.97 MiB). Each cell face keeps two vectors of its direct
-    /// light, and each cell its surfaces and transport.
+    /// The size of the volume's buffer in bytes: 28,721,216 (27.39 MiB). Each cell face keeps two vectors of direct light
+    /// for each of its two groups, and each cell its surfaces and transport.
     /// </summary>
     internal const uint BufferBytes =
-        HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+        HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 4 + CellCount * (Directions + 6 + 12));
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();

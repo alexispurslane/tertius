@@ -36,7 +36,7 @@ void main()
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each fragment's
     // weights add up to 1. The owned sums scale with the weighted area. The plain sums of the lasting surface (volume.glsl,
     // SurfacePlaces) take every fragment at rest at its plain area, so a fragment that the finer level owns whole still
-    // places it; a mover's such fragment adds nothing.
+    // places it; a mover's such fragment adds nothing, to its face's paint nor to its movers' group.
     float kept = 1.0;
     if (finest > 0)
     {
@@ -62,8 +62,8 @@ void main()
     float plainArea = length(crossArea) / (g.w * g.w) * 4096.0;
     vec3 local = (world - g.xyz) / g.w - vec3(c);
     int k = bucketIndex(finest, c, side);
-    // The plain sums: the coarser levels' fragments at rest, and the finest level's movers (volume.glsl, lastingSums).
-    if (atRest == (finest > 0))
+    // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
+    if (atRest && finest > 0)
     {
         uvec3 place = surfacePlaceWords(plainArea, local);
         atomicAdd(volume.surfacePlaces[k].plain.w, uint(round(plainArea)));
@@ -92,4 +92,16 @@ void main()
         atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
+    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
+    // paint is exactly its part of the face's paint and its place is where that paint lies.
+    if (atRest)
+        return;
+    atomicAdd(volume.surfacePlaces[k].movers.w, uint(round(area)));
+    for (int i = 0; i < 3; ++i)
+    {
+        atomicAdd(volume.surfacePlaces[k].movers[i], place[i]);
+        atomicAdd(volume.surfacePlaces[k].moversNormal[i], int(round(area * n[i])));
+    }
+    for (int i = 0; i < 4; ++i)
+        atomicAdd(volume.surfacePlaces[k].moversPaint[i], uint(round(area * paint[i])));
 }

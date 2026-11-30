@@ -23,35 +23,48 @@ struct SurfaceBucket
     // unused.
     uvec4 source;
 };
-// THE LASTING SURFACE (#93). A face's sample point and normal are a property of the lasting surface in the cell, as
-// the lattice sees it, and not of what passes through the cell: a mover reflects light with the lasting surface's light,
-// and its error is bounded by its share of the face's area. So each face keeps two kinds of sum. The owned sums
-// (SurfaceBucket, and SurfacePlaces.owned) say how much of the surface this grid owns: each fragment at its capture
-// weight, the hand-over's 1 - share of the finer grid (volume_surface.frag). The plain sums say where the lasting
-// surface is and which way it faces: every fragment in the cell of an instance at rest (PreparedInstance.AtRest), at its
-// plain area, also where the finer grid owns the fragment whole. Neither the hand-over nor the movers depend on the
-// camera's place, so the sample point does not either. A face with no lasting surface takes the owned sums' place.
+// THE TWO GROUPS OF A FACE (#93). A cell face sends, for each of its groups, the group's paint times the lamps' light at
+// the group's place. A face has two groups: the surfaces at rest in the lattice's frame and the surfaces that move in
+// it. The class (PreparedInstance.AtRest: the mesh is not deformed and the pose equals the previous build's exactly)
+// chooses the sample. It never removes paint, cover or glow: those stay per face, summed over both groups
+// (SurfaceBucket), and glow needs no sample. Each group's place and normal come from that group's own surfaces, so the
+// lit wall's paint and the shaded person's paint in one face each take their own light.
+// Named misbehaviors: (1) a surface that changes class moves its paint to the other sample in one build; (2) inside one
+// group, paint still takes the light of one place (the bright crate in the dark corner of a lit cell); (3) each sample
+// is one point, so a mover that crosses a shadow's edge changes its bounce as fast as the shadow test allows.
 //
-// Per cell face, at bucketIndex: the capture (volume_surface.frag) writes these words and only the shading pass reads
-// them (shadedSurface). They lie apart from SurfaceBucket because the passes that stream the records (the outgoing pass,
-// the restriction, the sources and the filter) do not use them: inside the record, the owned place alone made each
-// record 64 bytes in place of 48, and those passes 0.055 ms slower on the timing deck (#73). The restriction leaves them
-// alone. The per-frame clear zeroes them with the records.
+// The groups' sums. The owned sums (SurfaceBucket, and SurfacePlaces.owned) say how much of the surface this grid owns:
+// each fragment at its capture weight, the hand-over's 1 - share of the finer grid (volume_surface.frag). The lasting
+// group's place is a property of the lasting surface as the lattice sees it: the plain sums of every fragment in the
+// cell of an instance at rest, at its plain area, also where the finer grid owns the fragment whole, so neither the
+// hand-over nor the camera's place moves it. The movers' group keeps its own owned sums (SurfacePlaces.movers,
+// moversNormal, moversPaint): its place is where its owned paint lies, and its paint is part of the face's paint, so
+// the lasting group's paint is the face's less the movers'.
+//
+// Per cell face, at bucketIndex: the capture (volume_surface.frag) writes these words, and the shading and outgoing
+// passes read them. They lie apart from SurfaceBucket because the passes that stream the records (the restriction, the
+// sources and the filter) do not use them: inside the record, the owned place alone made each record 64 bytes in place
+// of 48, and those passes 0.055 ms slower on the timing deck (#73). The restriction leaves them alone, so a face's groups
+// are its own capture's. The per-frame clear zeroes them with the records.
 struct SurfacePlaces
 {
     // xyz the owned sums of area times the fragments' place in the cell along x, y and z, from the cell's low corner, in
     // SurfacePlaceScale steps per cell; w is unused.
     uvec4 owned;
-    // The plain sums of one kind of fragment: xyz area times place, as `owned`, and w the area. In the coarser grids they
-    // are the fragments at rest. In the finest grid every fragment's capture weight is 1, so its owned sums are the plain
-    // sums of all of its fragments, and these hold the movers' plain sums, which the owned sums lose (lastingSums). Only
-    // the movers then pay the plain sums' atomics there.
+    // The lasting surface's plain sums in the coarser grids: xyz area times place, as `owned`, and w the area, of every
+    // fragment at rest. In the finest grid every capture weight is 1, so the lasting surface is the owned sums less the
+    // movers' (lastingSums), and these words stay 0 there.
     uvec4 plain;
     // xyz the same fragments' sums of area times their outward normal; w is unused.
     ivec4 plainNormal;
+    // The movers' group: the owned sums of the fragments that are not at rest. xyz area times place, as `owned`, and w
+    // the area; xyz area times outward normal; and the paint, as SurfaceBucket.color, a part of it.
+    uvec4 movers;
+    ivec4 moversNormal;
+    uvec4 moversPaint;
 };
-// The direct light of one cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and gray paint
-// keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
+// The direct light of one group of a cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and
+// gray paint keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
 struct FaceLight
 {
     vec4 total;
@@ -70,8 +83,10 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     SurfaceBucket surfaces[CellCount * 6];
     // Per cell face, at bucketIndex: the places of its surface (SurfacePlaces, the lasting surface).
     SurfacePlaces surfacePlaces[CellCount * 6];
-    // Per cell face, at bucketIndex: the shading pass writes the faces with paint, and the outgoing pass reads them.
-    FaceLight faceLight[CellCount * 6];
+    // Per cell face, at bucketIndex: the light of each group at its place. The shading pass writes a group's light where
+    // the group holds paint, and the outgoing pass reads it there (groupPaint).
+    FaceLight lastingLight[CellCount * 6];
+    FaceLight moversLight[CellCount * 6];
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
     vec4 bounce[CellCount * 6];
     vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
@@ -149,7 +164,7 @@ uvec3 surfacePlaceWords(float area, vec3 local)
 }
 // The plain sums of the lasting surface of the cell face `k` (bucketIndex): its area in w, and xyz its area times its
 // place, in SurfacePlaces' units. The finest grid's owned sums are plain, so there the lasting surface is the owned sums
-// less the movers' plain sums.
+// less the movers'.
 vec4 lastingSums(int k, out vec3 normalSums)
 {
     SurfacePlaces places = volume.surfacePlaces[k];
@@ -159,31 +174,49 @@ vec4 lastingSums(int k, out vec3 normalSums)
         return vec4(places.plain);
     }
     ivec4 owned = volume.surfaces[k].areaNormal;
-    normalSums = vec3(owned.xyz - places.plainNormal.xyz);
-    return vec4(vec3(places.owned.xyz - places.plain.xyz), float(owned.w - int(places.plain.w)));
+    normalSums = vec3(owned.xyz - places.moversNormal.xyz);
+    return vec4(vec3(places.owned.xyz - places.movers.xyz), float(owned.w - int(places.movers.w)));
 }
-// Where the shading pass evaluates the cell face `k`: the place in its cell, from 0 at the cell's low corner to 1 at its
-// high corner along each axis, and the normal as a sum of area times normal, both of its lasting surface; or, for a face
-// with no lasting surface, of what its grid owns. The owned sums hold only before the restriction adds the finer grid's
-// sums; the lasting surface's hold in every pass.
-struct ShadedSurface
+// The two groups of a face (THE TWO GROUPS OF A FACE, above).
+const int LastingGroup = 0;
+const int MoversGroup = 1;
+// The paint of one group of the cell face `k`, in SurfaceBucket.color's units: the movers' own sums, and the face's
+// paint less those for the lasting group. Both hold only before the restriction adds a finer grid's paint to a parent
+// face; the shading and the outgoing passes run before it.
+uvec4 groupPaint(int k, int group)
+{
+    uvec4 movers = volume.surfacePlaces[k].moversPaint;
+    return group == MoversGroup ? movers : volume.surfaces[k].color - movers;
+}
+bool holdsPaint(uvec4 paint)
+{
+    return any(notEqual(paint, uvec4(0)));
+}
+// Where the shading pass evaluates one group of the cell face `k`: the place in its cell, from 0 at the cell's low
+// corner to 1 at its high corner along each axis, and the normal as a sum of area times normal. A group that holds
+// paint has area, so the place is defined wherever the pass asks for it.
+struct GroupSurface
 {
     vec3 place;
     vec3 normalSums;
 };
-ShadedSurface shadedSurface(int k)
+GroupSurface groupSurface(int k, int group)
 {
     vec3 normalSums;
-    vec4 lasting = lastingSums(k, normalSums);
-    if (lasting.w > 0.0)
-        return ShadedSurface(lasting.xyz / (SurfacePlaceScale * lasting.w), normalSums);
-    float owned = max(float(volume.surfaces[k].areaNormal.w), 1.0);
-    return ShadedSurface(vec3(volume.surfacePlaces[k].owned.xyz) / (SurfacePlaceScale * owned),
-        vec3(volume.surfaces[k].areaNormal.xyz));
+    vec4 sums;
+    if (group == MoversGroup)
+    {
+        SurfacePlaces places = volume.surfacePlaces[k];
+        sums = vec4(places.movers);
+        normalSums = vec3(places.moversNormal.xyz);
+    }
+    else
+        sums = lastingSums(k, normalSums);
+    return GroupSurface(sums.xyz / (SurfacePlaceScale * max(sums.w, 1.0)), normalSums);
 }
 // Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero. The shading
-// pass writes faceLight[k] in a frame exactly for these faces, and the outgoing pass reads it only for them. faceLight
-// is never cleared, so the other faces' words hold an older frame's light or the buffer's first bits, which can be any
+// pass writes a group's light in a frame exactly where the group holds paint, and the outgoing pass reads it only there.
+// The lights are never cleared, so other words hold an older frame's light or the buffer's first bits, which can be any
 // bits. Both passes run before the restriction adds a finer grid's paint to a parent face, so they see the same sums.
 bool reflectsDirectLight(int k)
 {
