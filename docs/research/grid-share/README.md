@@ -113,6 +113,8 @@ The yes-or-no decisions do not flip at a snap. The wall test (`WallAcross`, `vol
 
 ## The steps in the corridor walk (the patch table)
 
+**Correction (2026-11-30): this table does not stand.** Its counts are a control difference: the walk less the same walk with the light volume off. That difference holds the volume's own light and the negative of every light that the volume scales. The volume scales the eye's environment map by its transmission, about 0.045 on the corridor's walls, so the counts hold the settled map's own steps at about 95%, negated (#90, #94). The table also came from another tool than the sentence below names: `captures/issue73/snapstats75.py` over the `patches.json` of `patches73.py walk ... --control`, not `tools/snapframes75.py`. The table stays below as it was recorded.
+
 The corridor walk of #73 (the camera's walk to the cockpit, 180 frames), the volume's part of the frame-to-frame steps: steps per frame, from `tools/snapframes75.py` (`data/snapstats-e18.md`, `data/snapstats-h16.md`).
 
 | Frames | main | h16 | e18 |
@@ -123,6 +125,8 @@ The corridor walk of #73 (the camera's walk to the cockpit, 180 frames), the vol
 | at 0.04 to 0.05 m per frame: any snap / no snap | 1.40 / 1.30 | 1.17 / 1.13 | 1.17 / 1.25 |
 
 At walking speed the snap frames no longer stand out, and they are no worse than main's. The steps that stay at the 0.5 m grid's z snaps (frames 87, 97, 127 and 137, on the walls) do not depend on the grid's place: a whole-cell move changes no region there by more than 0.11 levels.
+
+**Correction (2026-11-30):** the steps at frames 87, 97, 127 and 137 are in the control walk and not in the picture (#90, closed as not planned). The 0.11 levels stand: they compare the walk with a grid moved by one whole cell against the walk, picture with picture.
 
 ## The cost on Linux
 
