@@ -1,39 +1,36 @@
 // The shape of the directional light volume's grids (LightVolumePass holds the C# copy of these numbers). Three nested
-// grids, finest first, in the axes of the camera's reference frame. Each grid's receivers use a reach of 16 cells per
-// axis. The two inner grids store exactly that. The outer grid also stores a guard shell of one cell on each face, so
-// 18 cells per axis: its reach can then follow the camera continuously and still read only stored cells
-// (volume_receive.glsl, levelWeight).
+// grids, finest first, in the axes of the camera's reference frame. Each grid stores sideOf cells per axis, and its
+// share falls to 0 toward its faces, centered on the camera (volume.glsl, shareAt).
 #ifndef TERTIUS_VOLUME_LAYOUT_GLSL
 #define TERTIUS_VOLUME_LAYOUT_GLSL
 
 const int Levels = 3;
-const int Reach = 16;
+const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
-// 2 × 16³ + 18³ cells.
+// 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
 const int FaceColumns = 4096;
 
-// The cells beyond the reach on each face of a level's grid.
-int guardOf(int level)
-{
-    return level == Levels - 1 ? 1 : 0;
-}
+// The cells per axis that a level stores.
 int sideOf(int level)
 {
-    return Reach + 2 * guardOf(level);
+    return level == Levels - 1 ? MaxSide : FineSide;
 }
 int cellsOf(int level)
 {
     int side = sideOf(level);
     return side * side * side;
 }
-// Every level before the outer one holds Reach³ cells.
+// The levels lie one after another, finest first.
 int firstCellOf(int level)
 {
-    return level * Reach * Reach * Reach;
+    int first = 0;
+    for (int finer = 0; finer < level; ++finer)
+        first += cellsOf(finer);
+    return first;
 }
 int levelOfCell(int cell)
 {

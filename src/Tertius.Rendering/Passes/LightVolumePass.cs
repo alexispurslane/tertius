@@ -7,14 +7,15 @@ namespace Tertius.Rendering;
 /// <summary>Rasterizes surface coverage into camera-centered shells, shades occupied patches and sweeps light through the grids.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
-    // The grids' shape, as volume_layout.glsl has it: each level's receivers use a reach of 16 cells per axis, and the
-    // outer level also stores a guard of one cell on each face, 18 cells per axis.
+    // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
+    // levels and 18 for the outer one. A level's share falls to 0 over its outermost layer of cells, centered on the
+    // camera (volume.glsl, shareAt).
     private const int Levels = 3;
-    private const int Reach = 16;
-    private const int OuterSide = Reach + 2;
+    private const int FineSide = 16;
+    private const int OuterSide = 18;
     private const int OuterWidth = 1;
     private const int Directions = 32;
-    private const int CellCount = (Levels - 1) * Reach * Reach * Reach + OuterSide * OuterSide * OuterSide;
+    private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
     // 4,096 pixels: Vulkan guarantees that width (maxFramebufferWidth and maxViewportDimensions[0]) on every device.
@@ -35,6 +36,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// </summary>
     internal const uint BufferBytes =
         HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 2 + CellCount * (Directions + 6 + 12));
+
+    // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
+    private readonly float[] snapMoves = DebugVolumeSnap.Selected();
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
@@ -129,7 +133,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         <= (OuterSide + 1) * 0.5f * OuterWidth + radius;
 
     // The cells per axis that a level stores.
-    private static int SideOf(int level) => level == Levels - 1 ? OuterSide : Reach;
+    private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
+
+    // How far from the camera, in the level's cells along the camera frame's axes, every fragment lies in a cell whose
+    // share is 1 (cellShare in volume.glsl): a cell's share is 1 up to (side / 2 - 1) cells at its center, and a fragment
+    // lies at most half a cell from its cell's center.
+    private static float FullCellShareReach(int level) => SideOf(level) * 0.5f - 1.5f;
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
@@ -160,17 +169,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
             ),
     ];
 
+    /// <summary>
+    /// The low corner of a grid along one axis, in camera-relative meters: the grid's cells lie on the lattice of
+    /// <paramref name="width"/> through the camera frame's origin at <paramref name="anchor"/>, and its middle is the
+    /// lattice point nearest the camera, so the grid snaps by one cell when the camera crosses the middle between two
+    /// lattice points. <paramref name="snap"/> moves that crossing by its fraction of a cell (DebugVolumeSnap), and 0
+    /// keeps it.
+    /// </summary>
+    internal static float GridOrigin(double anchor, float width, int side, double snap) =>
+        (float)(Math.IEEERemainder(anchor - snap * width, width) + snap * width) - side / 2 * width;
+
     public override void Record(FrameContext context)
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
-        Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
-        for (int level = 0; level < Levels; level++)
-        {
-            float width = 0.25f * (1 << level);
-            int side = SideOf(level);
-            float Origin(double x) => (float)Math.IEEERemainder(x, width) - side / 2 * width;
-            grids[level] = new(x: Origin(anchor.X), y: Origin(anchor.Y), z: Origin(anchor.Z), w: width);
-        }
+        PlaceGrids(context, grids);
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
@@ -226,6 +238,24 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
     }
 
+    // The grids of this frame, finest first: each one's low corner in camera-relative meters and its cell width in w.
+    private void PlaceGrids(FrameContext context, Span<Vector4> grids)
+    {
+        Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
+        for (int level = 0; level < Levels; level++)
+        {
+            float width = 0.25f * (1 << level);
+            int side = SideOf(level);
+            float move = snapMoves[level];
+            grids[level] = new(
+                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move),
+                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move),
+                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move),
+                w: width
+            );
+        }
+    }
+
     // Evaluates the lights once per cell face with paint (volume_shade.frag).
     private void ShadeFaces(FrameContext context)
     {
@@ -260,6 +290,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             };
             (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
+            float fromCamera = MathF.Max(
+                MathF.Abs(p.Position.X),
+                MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
+            );
             for (int level = 0; level < Levels; level++)
             {
                 Vector4 grid = grids[level];
@@ -286,7 +320,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     vertexOffset: mesh.VertexOffset,
                     firstInstance: 0
                 );
-                if (distance + p.Radius < half)
+                // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag).
+                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W)
                     break;
             }
         }
