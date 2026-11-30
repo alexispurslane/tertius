@@ -185,7 +185,10 @@ public sealed class LightVolumeEstimatePlaceTests
 
         (shadowedAcross / lit)
             .Should()
-            .BeLessThan(0.2f, "the red panel's place across the face lies in the shadow of the plate left of the cell's center");
+            .BeLessThan(
+                0.2f,
+                "the red panel's place across the face lies in the shadow of the plate left of the cell's center"
+            );
     }
 
     /// <summary>
@@ -202,7 +205,7 @@ public sealed class LightVolumeEstimatePlaceTests
     {
         const float receiverZ = -5.5f;
         Panel red = RedPanel with { Center = RedPanel.Center + new Vector3(0, 0, -2.5f) };
-        Panel PlateAlongZ(float from, float to) =>
+        static Panel PlateAlongZ(float from, float to) =>
             new(new(0.25f, -1.05f, (from + to) / 2), new(0.7f, 0.02f, to - from), new(x: 0, y: 0, z: 0, w: 1));
 
         float lit = ReceiverRedWash([red], receiverZ);
@@ -215,7 +218,10 @@ public sealed class LightVolumeEstimatePlaceTests
         (overThePlace / lit).Should().BeLessThan(0.2f, "a plate whose shadow covers the 5 cm place darkens the wash");
         (beyondTheTenth / lit)
             .Should()
-            .BeGreaterThan(0.8f, "the place stands 5 cm off, short of the plate that shadows a place a tenth of a cell off");
+            .BeGreaterThan(
+                0.8f,
+                "the place stands 5 cm off, short of the plate that shadows a place a tenth of a cell off"
+            );
         (beforeTheSurface / lit)
             .Should()
             .BeGreaterThan(0.8f, "the place stands 5 cm off, beyond the plate that shadows a place on the surface");
@@ -242,6 +248,9 @@ public sealed class LightVolumeEstimatePlaceTests
         flat.Should().BeGreaterThan(1e-4f, "a sunlit red panel washes the receiver red");
         (turned / flat)
             .Should()
-            .BeGreaterThan(0.75f, "the tilted panel takes its light on its own normal, which faces the star more than its axis");
+            .BeGreaterThan(
+                0.75f,
+                "the tilted panel takes its light on its own normal, which faces the star more than its axis"
+            );
     }
 }

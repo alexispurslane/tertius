@@ -209,7 +209,9 @@ public sealed class LightVolumeInheritanceTests
             receiverX: 0.125f,
             readX: [0.125f]
         )[0];
-        VolumeTestReport.Write($"reflector across the fine grid's face, fine half shaded / lit: {fineHalfShaded / lit:G4}");
+        VolumeTestReport.Write(
+            $"reflector across the fine grid's face, fine half shaded / lit: {fineHalfShaded / lit:G4}"
+        );
 
         lit.Should().BeGreaterThan(1e-4f);
         (fineHalfShaded / lit)
