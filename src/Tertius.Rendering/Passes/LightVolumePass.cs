@@ -28,8 +28,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
-    // The surfaces' places, one uvec4 per cell face (LightGrid.surfacePlace), right after the records.
-    private const uint PlaceBytes = CellCount * 6 * 16;
+    // RESEARCH of #93 (form A1): the surfaces' where-sums, two uvec4 per cell face (LightGrid.surfaceWhere), right after
+    // the records.
+    private const uint PlaceBytes = CellCount * 6 * 32;
 
     /// <summary>
     /// The size of the volume's buffer in bytes: 19,297,088 (18.40 MiB). Each cell face keeps two vectors of its direct
@@ -377,7 +378,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 );
                 drawn |= 1 << level;
                 // A coarser level captures a surface only where this level's share is below 1 (volume_surface.frag).
-                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W)
+                // RESEARCH of #93 (form A1): one coarser cell further in, so that every coarser cell with any kept
+                // surface gets all of its surface for its where-sums.
+                if (
+                    level + 1 < Levels
+                    && fromCamera + p.Radius < FullCellShareReach(level) * grid.W - grids[level + 1].W
+                )
                 {
                     stopped = level;
                     if (!ResearchNoStop)

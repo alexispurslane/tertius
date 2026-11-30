@@ -23,6 +23,14 @@ struct SurfaceBucket
     // unused.
     uvec4 source;
 };
+// RESEARCH of #93 (form A1): where the surface of a cell face is, from every fragment in the cell at its plain area.
+// place: xyz the sums of plain area times place in the cell (SurfacePlaceScale steps per cell), w the plain area.
+// normal: xyz the sums of plain area times the oriented normal, w unused.
+struct SurfaceWhere
+{
+    uvec4 place;
+    ivec4 normal;
+};
 // The direct light of one cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and gray paint
 // keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
 struct FaceLight
@@ -48,7 +56,10 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     // filter) do not use the place: inside the record they made each record 64 bytes in place of 48, and those passes
     // 0.055 ms slower on the timing deck (#73). The restriction leaves them alone, so a face's place is that of the
     // surface captured in its own cell. The per-frame clear zeroes them with the records.
-    uvec4 surfacePlace[CellCount * 6];
+    // RESEARCH of #93 (form A1): each face holds two kinds of sums. The SurfaceBucket's sums say how much of the surface
+    // this grid owns (weighted by the capture's hand-over weight `kept`). The where-sums say where the surface is and
+    // which way it faces: every fragment that lies in the cell adds to them at its plain area, also where `kept` is 0.
+    SurfaceWhere surfaceWhere[CellCount * 6];
     // Per cell face, at bucketIndex: the shading pass writes the faces with paint, and the outgoing pass reads them.
     FaceLight faceLight[CellCount * 6];
     uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
@@ -131,7 +142,7 @@ uvec3 surfacePlaceWords(float area, vec3 local)
 // restriction adds the finer grid's area.
 vec3 surfacePlace(int k)
 {
-    return vec3(volume.surfacePlace[k].xyz) / (SurfacePlaceScale * max(float(volume.surfaces[k].areaNormal.w), 1.0));
+    return vec3(volume.surfaceWhere[k].place.xyz) / (SurfacePlaceScale * max(float(volume.surfaceWhere[k].place.w), 1.0));
 }
 // Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero. The shading
 // pass writes faceLight[k] in a frame exactly for these faces, and the outgoing pass reads it only for them. faceLight

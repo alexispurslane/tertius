@@ -17,6 +17,9 @@
 #   nostop   the same with the capture's stop for coarser grids turned off (TERTIUS_DEBUG_CAPTURE_NO_STOP=1, #93).
 #   noperson the base walk with the walking person (meshes 178, 179 and 180) left out of the volume's capture
 #            (TERTIUS_DEBUG_CAPTURE_SKIP_MESHES, #93), dumped at shown frames 130 to 140 into <out>/dumps-noperson.
+#   a1noperson, a1  #93's form A1 (a tree built with it): the walk with the person (meshes 178 to 181) left
+#            out of the capture, and with the person in, dumped at shown frames 126 to 140 (picture frames 125
+#            to 139) into <out>/dumps-a1noperson and <out>/dumps-a1. a1 also writes the capture's log to <out>/capture-a1.log.
 #   nobloom  the base walk with the bloom off (--bloom off): against `base`, it shows whether the canopy's change at
 #            frame 101 is the glare of the lamp that leaves the view.
 # EXPOSURE (stops) replaces the held exposure, and the walk's folder then ends in -<EXPOSURE>: without the map the
@@ -68,6 +71,14 @@ for w in "${walks[@]}"; do
         noperson)
             mkdir -p "$out/dumps-noperson"
             walk noperson "" TERTIUS_DEBUG_CAPTURE_SKIP_MESHES=178,179,180 TERTIUS_DEBUG_VOLUME_FRAMES=130-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-noperson/volume"
+            ;;
+        a1noperson)
+            mkdir -p "$out/dumps-a1noperson"
+            walk a1noperson "" TERTIUS_DEBUG_CAPTURE_SKIP_MESHES=178,179,180,181 TERTIUS_DEBUG_VOLUME_FRAMES=126-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-a1noperson/volume"
+            ;;
+        a1)
+            mkdir -p "$out/dumps-a1"; rm -f "$out/capture-a1.log"
+            walk a1 "" TERTIUS_DEBUG_CAPTURE_LOG="$out/capture-a1.log" TERTIUS_DEBUG_VOLUME_FRAMES=126-140 TERTIUS_DEBUG_VOLUME_DUMP="$out/dumps-a1/volume"
             ;;
         nobloom) walk nobloom "--bloom off" TERTIUS_DEBUG_NONE=0 ;;
         *) echo "unknown walk $w" >&2; exit 2 ;;

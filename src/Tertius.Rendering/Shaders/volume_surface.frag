@@ -36,8 +36,6 @@ void main()
     {
         vec4 finer = volume.grids[finest - 1];
         kept = 1.0 - cellShare(finest - 1, finer, floor((world - finer.xyz) / finer.w) + 0.5);
-        if (kept == 0.0)
-            return;
     }
     // A level with fewer than MaxSide cells covers only part of the raster (volume_surface.vert): leave before the
     // material's reads.
@@ -56,16 +54,26 @@ void main()
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
     vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, draw.words.z), vec3(32256));
-    float area = kept * length(crossArea) / (g.w * g.w) * 4096.0;
+    float plainArea = length(crossArea) / (g.w * g.w) * 4096.0;
     int k = bucketIndex(finest, c, side);
-    uvec3 place = surfacePlaceWords(area, (world - g.xyz) / g.w - vec3(c));
+    // RESEARCH of #93 (form A1): the where-sums take every fragment in the cell at its plain area.
+    uvec3 place = surfacePlaceWords(plainArea, (world - g.xyz) / g.w - vec3(c));
+    atomicAdd(volume.surfaceWhere[k].place.w, uint(round(plainArea)));
+    for (int i = 0; i < 3; ++i)
+    {
+        atomicAdd(volume.surfaceWhere[k].place[i], place[i]);
+        atomicAdd(volume.surfaceWhere[k].normal[i], int(round(plainArea * n[i])));
+    }
+    if (kept == 0.0)
+        return;
+    // The owned sums: how much of the surface this grid owns.
+    float area = kept * plainArea;
     atomicAdd(volume.surfaces[k].areaNormal.w, int(round(area)));
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
         atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
-        atomicAdd(volume.surfacePlace[k][i], place[i]);
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
 }

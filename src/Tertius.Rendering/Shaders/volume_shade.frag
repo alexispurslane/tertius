@@ -31,7 +31,7 @@ FaceLight faceLightAt(int k)
     vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surfacePlace(k);
 
     ShadingInput s;
-    s.normal = normalizedOr(vec3(volume.surfaces[k].areaNormal.xyz), axisNormal(side));
+    s.normal = normalizedOr(vec3(volume.surfaceWhere[k].normal.xyz), axisNormal(side));
     s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
     s.geometricNormal = s.normal;
     s.metallic = 0;
