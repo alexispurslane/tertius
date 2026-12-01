@@ -131,7 +131,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
 
         GraphicsPipelineDesc Graphics(string name, VertexInput vertices) =>
-            new GraphicsPipelineDesc
+            new()
             {
                 Name = name,
                 VertexShader = name + ".vert",

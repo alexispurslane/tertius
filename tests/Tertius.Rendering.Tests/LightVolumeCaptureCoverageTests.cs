@@ -49,7 +49,7 @@ public sealed class LightVolumeCaptureCoverageTests
     [MemberData(nameof(Grids))]
     public void ARodsCapturedAreaDiffersFromItsTrueAreaByAtMostOneSampleRowPerEdgeAtEveryPlace(int level)
     {
-        var walk = RodWalk(level);
+        (float Width, float[] Areas) walk = RodWalk(level);
         float row = SampleRow(walk.Width);
         float bound = row * 2 * (RodLength + RodThickness) + Rounding(walk.Width, RodLength, RodThickness);
         float truth = RodLength * RodThickness;
@@ -70,12 +70,13 @@ public sealed class LightVolumeCaptureCoverageTests
     [MemberData(nameof(Grids))]
     public void ARodThatMovesOneCentimeterChangesItsCapturedAreaByAtMostOneSampleRow(int level)
     {
-        var walk = RodWalk(level);
+        (float Width, float[] Areas) walk = RodWalk(level);
         float bound = SampleRow(walk.Width) * RodLength + Rounding(walk.Width, RodLength, RodThickness);
         float[] changes = [.. walk.Areas.Skip(1).Zip(walk.Areas, (after, before) => after - before)];
 
         string all = string.Join(", ", changes.Select(change => change.ToString("+0.0000;-0.0000")));
-        changes.Should()
+        changes
+            .Should()
             .AllSatisfy(change => MathF.Abs(change).Should().BeLessThanOrEqualTo(bound, "the changes, m²: {0}", all));
     }
 
@@ -94,31 +95,23 @@ public sealed class LightVolumeCaptureCoverageTests
             wide = 0.01f;
         float perimeter = length + wide + MathF.Sqrt(length * length + wide * wide);
         float truth = length * wide / 2;
-        var sweep = Sweep(
+        (float Width, float[] Areas) sweep = Sweep(
             level: level,
             mesh: renderer =>
                 renderer.CreateMesh(
-                    new MeshData(
-                        [
-                            Flat(new(0, 0, 0)),
-                            Flat(new(length, 0, 0)),
-                            Flat(new(length, 0, -wide)),
-                        ],
-                        [0, 1, 2]
-                    )
+                    new MeshData([Flat(new(0, 0, 0)), Flat(new(length, 0, 0)), Flat(new(length, 0, -wide))], [0, 1, 2])
                 ),
             places: width =>
                 Enumerable
                     .Range(0, SliverSteps)
-                    .Select(i =>
-                        new Vector3(RodLeft, RodTop, Ahead(level) - i * width / PixelsPerCell / SliverSteps)
-                    ),
+                    .Select(i => new Vector3(RodLeft, RodTop, Ahead(level) - i * width / PixelsPerCell / SliverSteps)),
             scale: Vector3.One
         );
         float bound = SampleRow(sweep.Width) * perimeter + Rounding(sweep.Width, length, wide);
 
         string all = string.Join(", ", sweep.Areas.Select(area => area.ToString("0.00000")));
-        sweep.Areas.Should()
+        sweep
+            .Areas.Should()
             .AllSatisfy(area =>
                 area.Should().BeApproximately(truth, bound, "the captured areas, m² (true {0}): {1}", truth, all)
             );
@@ -154,9 +147,11 @@ public sealed class LightVolumeCaptureCoverageTests
             places: width =>
                 Enumerable
                     .Range(0, (int)MathF.Round(width / 0.01f))
-                    .Select(i =>
-                        new Vector3(RodLeft + RodLength / 2, RodTop - RodThickness / 2, Ahead(level) - 0.01f * i)
-                    ),
+                    .Select(i => new Vector3(
+                        RodLeft + RodLength / 2,
+                        RodTop - RodThickness / 2,
+                        Ahead(level) - 0.01f * i
+                    )),
             scale: new(RodLength, RodThickness, RodThickness)
         );
 
