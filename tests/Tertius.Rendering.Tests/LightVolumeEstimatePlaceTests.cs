@@ -27,7 +27,12 @@ public sealed class LightVolumeEstimatePlaceTests
         public Quaternion? Rotation { get; init; }
     }
 
-    /// <summary>The red panel: its face toward the receiver at z -2.48 m, x 0.05 to 0.2 m, y -0.95 to -0.55 m.</summary>
+    /// <summary>
+    /// The red panel: its face toward the receiver at z -2.48 m, x 0.05 to 0.2 m, y -0.95 to -0.55 m, 0.06 m². Its wash
+    /// scales with its captured area. The capture's 4 samples per pixel catch 0.047 m² of it in the 0.5 m grid and
+    /// 0.031 m² in the 1 m grid (#104); the one sample per pixel before #104 caught 0.125 m² in both, and the floors of
+    /// the lit wash below lie at about half of the wash of the 4-sample capture.
+    /// </summary>
     private static readonly Panel RedPanel = new(
         new(0.125f, -0.75f, -2.4775f),
         new(0.15f, 0.4f, 0.005f),
@@ -179,7 +184,7 @@ public sealed class LightVolumeEstimatePlaceTests
     public void AFaceTakesItsLightAtItsSurfacesPlaceAcrossTheFaceNotAtTheCellsCenter()
     {
         float lit = ReceiverRedWash([RedPanel]);
-        lit.Should().BeGreaterThan(1e-3f, "a sunlit red panel washes the receiver red");
+        lit.Should().BeGreaterThan(3e-4f, "a sunlit red panel washes the receiver red");
 
         float shadowedAcross = ReceiverRedWash([RedPanel, PlateLeftOfTheCellsCenter]);
 
@@ -209,7 +214,7 @@ public sealed class LightVolumeEstimatePlaceTests
             new(new(0.25f, -1.05f, (from + to) / 2), new(0.7f, 0.02f, to - from), new(x: 0, y: 0, z: 0, w: 1));
 
         float lit = ReceiverRedWash([red], receiverZ);
-        lit.Should().BeGreaterThan(1e-4f, "a sunlit red panel in the 1 m grid washes the receiver red");
+        lit.Should().BeGreaterThan(4e-5f, "a sunlit red panel in the 1 m grid washes the receiver red");
 
         float beyondTheTenth = ReceiverRedWash([red, PlateAlongZ(-5.6f, -5.25f)], receiverZ);
         float beforeTheSurface = ReceiverRedWash([red, PlateAlongZ(-5.105f, -4.9f)], receiverZ);

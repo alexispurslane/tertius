@@ -61,7 +61,9 @@ internal sealed unsafe class GpuImage : IDisposable
     /// <paramref name="arrayView"/> is set, so shaders that declare an array can read a single-layer image too. With
     /// <paramref name="cubeArray"/>, the image is cube-compatible with square layers, six for each cube, and its view is a
     /// cube array, which needs the device feature imageCubeArray. With
-    /// <paramref name="mutableFormat"/>, <see cref="CreateFormatView"/> can view it in another format of its class.
+    /// <paramref name="mutableFormat"/>, <see cref="CreateFormatView"/> can view it in another format of its class. With
+    /// more than one of <paramref name="samples"/>, it holds that many samples per pixel, as an attachment that sets a
+    /// pipeline's samples.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// <paramref name="cubeArray"/> is set for an image whose layers are not square or not a multiple of six.
@@ -77,7 +79,8 @@ internal sealed unsafe class GpuImage : IDisposable
         uint arrayLayers = 1,
         bool arrayView = false,
         bool cubeArray = false,
-        bool mutableFormat = false
+        bool mutableFormat = false,
+        SampleCountFlags samples = SampleCountFlags.Count1Bit
     )
     {
         CheckShape(extent: extent, arrayLayers: arrayLayers, cubeArray: cubeArray);
@@ -92,7 +95,8 @@ internal sealed unsafe class GpuImage : IDisposable
             usage: usage,
             mipLevels: mipLevels,
             arrayLayers: arrayLayers,
-            flags: flags
+            flags: flags,
+            samples: samples
         );
         MemoryAllocation memory = default;
         bool allocated = false;
@@ -189,7 +193,8 @@ internal sealed unsafe class GpuImage : IDisposable
         ImageUsageFlags usage,
         uint mipLevels,
         uint arrayLayers,
-        ImageCreateFlags flags
+        ImageCreateFlags flags,
+        SampleCountFlags samples
     )
     {
         var info = new ImageCreateInfo
@@ -201,7 +206,7 @@ internal sealed unsafe class GpuImage : IDisposable
             Extent = new(extent.Width, extent.Height, 1),
             MipLevels = mipLevels,
             ArrayLayers = arrayLayers,
-            Samples = SampleCountFlags.Count1Bit,
+            Samples = samples,
             Tiling = ImageTiling.Optimal,
             Usage = usage,
             SharingMode = SharingMode.Exclusive,

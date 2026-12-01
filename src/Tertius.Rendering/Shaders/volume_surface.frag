@@ -6,6 +6,8 @@
 layout(location = 0) in vec3 world;
 layout(location = 1) in vec2 uv;
 layout(location = 2) flat in uint axis;
+// The same place as world, taken at the fragment's sample, which the triangle covers.
+layout(location = 3) sample in vec3 inside;
 layout(push_constant) uniform VolumeDraw
 {
     vec4 row0;
@@ -32,7 +34,9 @@ void main()
     int finest = int(draw.words.x);
     bool atRest = (draw.words.w & DrawAtRest) != 0u;
     // The place by which the capture picks the fragment's cells and its place in its cell, just in front of its surface.
-    vec3 capturePlace = world + CaptureInset * n;
+    // The capture runs one fragment per covered sample, and the pixel's center can lie off the triangle: the capture
+    // takes the place at the sample.
+    vec3 capturePlace = inside + CaptureInset * n;
     // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
     // next finer level, taken at the center of the finer cell that holds the fragment, and the restriction
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each fragment's
@@ -61,7 +65,11 @@ void main()
         base *= textureGrad(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, uvDx, uvDy);
     if (base.a < m.alphaCutoff)
         return;
-    float plainArea = length(crossArea) / (g.w * g.w) * 4096.0;
+    // The surface's area under the pixel, shared among the pixel's samples (#104). Each covered sample runs its own
+    // fragment (LightVolumePass's capture shades per sample), so a triangle's fragments add up to its area within one
+    // sample row along its edges, where whole pixels added up to its area within one pixel row. The share does not read
+    // gl_SampleMaskIn: MoltenVK ran one fragment per covered sample and gave each the mask of every covered sample.
+    float plainArea = length(crossArea) / (g.w * g.w) * 4096.0 / float(CaptureSamples);
     vec3 local = (capturePlace - g.xyz) / g.w - vec3(c);
     int k = bucketIndex(finest, c, side);
     // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).

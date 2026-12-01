@@ -13,6 +13,9 @@ const int CellCount = 14024;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
 const int FaceColumns = 4096;
+// The capture's samples per pixel (LightVolumePass.CaptureSamples): the surface capture runs one fragment per covered
+// sample, and each adds this share of the surface's area under its pixel (volume_surface.frag).
+const int CaptureSamples = 4;
 
 // The cells per axis that a level stores.
 int sideOf(int level)

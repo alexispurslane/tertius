@@ -4,11 +4,13 @@
 const float EmissionScale = 4.0;
 const float NeutralSourceShare = 0.02;
 // The color words of a cell face sum, in integers, products as small as area x weight x colored part, and one fragment
-// adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
-// about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
-const float ReflectanceScale = 64.0;
-// The steps per cell of a surface's place in its cell (SurfacePlaces). One fragment adds at least about 256
-// area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/65536 cell.
+// adds up to 64 area units: a pixel holds 256 of a face's 4096, and each of its CaptureSamples samples is a fragment
+// (#104). A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 64, about an eighth of a step
+// per fragment at one step per unit, so its wash would round away. 256 steps per unit keep about 33, as 64 did when a
+// fragment was a whole pixel. A face that one surface covers whole sums 4096 x 256 words of gray paint at most.
+const float ReflectanceScale = 256.0;
+// The steps per cell of a surface's place in its cell (SurfacePlaces). One fragment that covers its sample whole adds 64
+// area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/16384 cell.
 const float SurfacePlaceScale = 256.0;
 // THE CELL OF A FRAGMENT (#101): how far in front of its surface, along the surface's outward normal, in meters, the
 // capture (volume_surface.frag) takes the place by which it picks a fragment's cells and its place in its cell. Content
@@ -29,7 +31,7 @@ struct SurfaceBucket
     uvec4 color;
     // rgb holds one of two things, by pass. After the capture (volume_surface.frag): area times emission, as integers
     // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
-    // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
+    // bits, in every bucket with area. A raster write adds the 64 units of one sample's projected area, so a
     // bucket with nonzero emission words has area, and the restriction and the source pass read only float bits. w is
     // unused.
     uvec4 source;

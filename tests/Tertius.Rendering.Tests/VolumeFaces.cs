@@ -93,6 +93,21 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
         return area;
     }
 
+    /// <summary>
+    /// The probe's first value (the captured area, 4096 per cell face) summed over the faces on <paramref name="side"/>
+    /// of every cell of the level's grid.
+    /// </summary>
+    public float SideArea(int level, int side)
+    {
+        int n = Sides[level];
+        float area = 0;
+        for (int z = 0; z < n; z++)
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+            area += pixels[4 * IndexOf(level, (x, y, z), side)];
+        return area;
+    }
+
     /// <summary>The component of <paramref name="v"/> on <paramref name="axis"/> (0 to 2: x, y, z).</summary>
     public static float OnAxis(Vector3 v, int axis) =>
         axis switch

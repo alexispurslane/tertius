@@ -27,7 +27,7 @@ public sealed class LightVolumeLastingSurfaceTests
     private const string MoversProbe = "volume_movers_probe.comp";
 
     /// <summary>The paint words' steps per unit of area times reflectance (volume.glsl).</summary>
-    private const float ReflectanceScale = 64;
+    private const float ReflectanceScale = 256;
 
     /// <summary>A place in the cell under test of the place tests.</summary>
     private static readonly Vector3 CellPoint = new(0.25f, -0.25f, -2.75f);

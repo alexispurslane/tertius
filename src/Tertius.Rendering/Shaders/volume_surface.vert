@@ -6,6 +6,7 @@ layout(location = 3) in vec2 texCoord;
 layout(location = 0) out vec3 world;
 layout(location = 1) out vec2 uv;
 layout(location = 2) flat out uint axis;
+layout(location = 3) out vec3 inside;
 layout(push_constant) uniform VolumeDraw
 {
     vec4 row0;
@@ -19,6 +20,7 @@ void main()
 {
     vec4 p = vec4(position, 1);
     world = vec3(dot(draw.row0, p), dot(draw.row1, p), dot(draw.row2, p));
+    inside = world;
     uv = texCoord;
     // Every level rasterizes into the same MaxSide × MaxSide cells of 4 × 4 pixels (LightVolumePass.Rasterize). A grid
     // with fewer cells uses the lower corner, and its fragments discard the rest.

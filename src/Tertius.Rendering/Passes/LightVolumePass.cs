@@ -25,6 +25,18 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
+
+    // The capture's samples per pixel (volume_layout.glsl, CaptureSamples): the capture shades each covered sample on its
+    // own, and each adds a quarter of its surface's area under the pixel, so a surface's captured area moves a quarter of
+    // a pixel at a time, not a whole pixel (#104). Every device has 4 samples for a color attachment (Vulkan's required
+    // framebufferColorSampleCounts), so every device captures the same way. A copy that differs from
+    // volume_layout.glsl's scales every captured area, which the capture's coverage tests catch.
+    private const SampleCountFlags CaptureSamples = SampleCountFlags.Count4Bit;
+
+    // The capture's raster: OuterSide × OuterSide cells of 4 × 4 pixels (volume_surface.vert), and its attachment's
+    // format, the smallest color format.
+    private static readonly Extent2D CaptureRaster = new(OuterSide * 4, OuterSide * 4);
+    private const Format CaptureSamplesFormat = Format.R8Unorm;
     private const uint SurfaceBytes = CellCount * 6 * 48;
 
     // The surfaces' places, the plain sums of the lasting surface and the movers' sums, six uvec4 per cell face
@@ -43,6 +55,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
+
+    // The capture's attachment, which nothing writes or reads: it gives the capture its samples per pixel. A pass with
+    // no attachments may take them from the pipeline in Vulkan, but MoltenVK rasterized it at 1 sample (#104).
+    private readonly GpuImage captureSamples;
     private readonly Pipeline geometry;
     private readonly Pipeline shading;
     private readonly Pipeline outgoing;
@@ -89,10 +105,19 @@ internal sealed unsafe class LightVolumePass : RenderPass
         );
         try
         {
+            captureSamples = CreateCaptureSamples(device, allocator);
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
-            geometry = Graphics("volume_surface", VertexInput.PositionAndTexCoord);
-            shading = Graphics("volume_shade", VertexInput.None);
+            geometry = (
+                Graphics("volume_surface", VertexInput.PositionAndTexCoord) with
+                {
+                    ColorFormats = [CaptureSamplesFormat],
+                    Blend = BlendMode.Masked,
+                    Samples = CaptureSamples,
+                    PerSampleShading = true,
+                }
+            ).Create(device, shaders);
+            shading = Graphics("volume_shade", VertexInput.None).Create(device, shaders);
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             source = Compute("volume_source");
@@ -105,7 +130,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             throw;
         }
 
-        Pipeline Graphics(string name, VertexInput vertices) =>
+        GraphicsPipelineDesc Graphics(string name, VertexInput vertices) =>
             new GraphicsPipelineDesc
             {
                 Name = name,
@@ -116,7 +141,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 VertexInput = vertices,
                 CullMode = CullModeFlags.None,
                 Constants = constants,
-            }.Create(device, shaders);
+            };
         Pipeline Compute(string name) =>
             new ComputePipelineDesc
             {
@@ -125,6 +150,19 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 Layout = layouts.VolumeSweepLayout,
             }.Create(device, shaders);
     }
+
+    // The capture's attachment of CaptureSamples samples per pixel.
+    private static GpuImage CreateCaptureSamples(VulkanDevice device, DeviceAllocator allocator) =>
+        GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            extent: CaptureRaster,
+            format: CaptureSamplesFormat,
+            usage: ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransientAttachmentBit,
+            mipLevels: 1,
+            name: "light volume capture samples",
+            samples: CaptureSamples
+        );
 
     public override string Name => "directional light volume";
     public GpuBuffer Buffer { get; }
@@ -266,7 +304,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         context.Barriers.Image(context.Shadows.Image, ImageUse.SampledFragment);
         context.ShadowAtlas?.DeclareSampled(context.Barriers, ImageUse.SampledFragment);
-        BeginRaster(context, shading, new(FaceColumns, FaceRows));
+        BeginRaster(context: context, pipeline: shading, size: new(FaceColumns, FaceRows));
         context.Vk.CmdDraw(
             commandBuffer: context.CommandBuffer,
             vertexCount: 3,
@@ -281,7 +319,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         // 4 × 4 pixels per cell. Every level projects its cells into the same OuterSide × OuterSide cells
         // (volume_surface.vert), so the inner levels sample their cells as before at the lower corner.
-        BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
+        BeginRaster(context: context, pipeline: geometry, size: CaptureRaster, samples: captureSamples);
         GeometryPass.BindGeometry(context);
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
@@ -336,14 +374,27 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
-    private void BeginRaster(FrameContext context, Pipeline pipeline, Extent2D size)
+    // Begins a raster of the size that writes the volume's buffer, with the samples' attachment if one is given.
+    private void BeginRaster(FrameContext context, Pipeline pipeline, Extent2D size, GpuImage? samples = null)
     {
+        if (samples is not null)
+            context.Barriers.Image(samples, ImageUse.ColorAttachment, discard: true);
         Use(context, BufferUse.FragmentWrite);
+        var attachment = new RenderingAttachmentInfo
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = samples?.View ?? default,
+            ImageLayout = ImageLayout.ColorAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.DontCare,
+            StoreOp = AttachmentStoreOp.DontCare,
+        };
         var info = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
             RenderArea = new Rect2D(default, size),
             LayerCount = 1,
+            ColorAttachmentCount = samples is null ? 0u : 1u,
+            PColorAttachments = &attachment,
         };
         context.Vk.CmdBeginRendering(context.CommandBuffer, &info);
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Graphics, pipeline);
@@ -399,6 +450,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, outgoing, null);
         device.Vk.DestroyPipeline(device.Device, shading, null);
         device.Vk.DestroyPipeline(device.Device, geometry, null);
+        // Null only when the constructor failed before it made the attachment.
+        captureSamples?.Dispose();
         Buffer.Dispose();
     }
 }

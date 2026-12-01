@@ -21,6 +21,7 @@ public sealed class DeviceFeatureTests
         ShaderStorageImageExtendedFormats = true,
         ShaderStorageImageWriteWithoutFormat = true,
         ImageCubeArray = true,
+        SampleRateShading = true,
     };
 
     private static readonly PhysicalDeviceVulkan12Features Vulkan12 = new()
@@ -107,6 +108,19 @@ public sealed class DeviceFeatureTests
         };
 
         VulkanDevice.MissingFeature(withoutIt, Vulkan12, Vulkan13).Should().Be("shaderStorageImageWriteWithoutFormat");
+    }
+
+    [Fact]
+    public void ADeviceWithoutSampleRateShadingIsRefusedByItsName()
+    {
+        // The light volume's capture shades each covered sample on its own, so each adds a quarter of its pixel's area
+        // (#104).
+        PhysicalDeviceFeatures withoutIt = Core with
+        {
+            SampleRateShading = false,
+        };
+
+        VulkanDevice.MissingFeature(withoutIt, Vulkan12, Vulkan13).Should().Be("sampleRateShading");
     }
 
     [Fact]

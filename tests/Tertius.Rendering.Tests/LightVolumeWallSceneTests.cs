@@ -323,9 +323,9 @@ public sealed class LightVolumeWallSceneTests
     [InlineData(0.25f, 0.5f, 0.29, 0.30)]
     [InlineData(0.5f, 0.5f, 0.29, 0.30)]
     [InlineData(1f, 0.5f, 0.29, 0.30)]
-    [InlineData(0.25f, 1.6f, 0.0905, 0.0935)]
-    [InlineData(0.5f, 1.6f, 0.0905, 0.0935)]
-    [InlineData(1f, 1.6f, 0.0787, 0.0811)]
+    [InlineData(0.25f, 1.6f, 0.0928, 0.0958)]
+    [InlineData(0.5f, 1.6f, 0.0928, 0.0958)]
+    [InlineData(1f, 1.6f, 0.0574, 0.0598)]
     public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
         float cell,
         float floorGap,
@@ -336,8 +336,9 @@ public sealed class LightVolumeWallSceneTests
         // The volume keeps the emitter's light inside the box (the two tests of closed boxes below). A screen pixel of
         // the floor still blends the lobe of the box's inner face, in the cells that hold the box's bottom wall: #52's
         // fault. The 1 m cells read the floor 1.6 cells under the box another way, so that gap has its own bound.
-        // Measured from (4, 3, −1) cells: 0.2952, 0.2966 and 0.2966 for the gap of 0.5 cells; 0.09205, 0.09226 and
-        // 0.07990 for 1.6. Right: the same view without the light volume, which shows no red, only the floor's own shading.
+        // Measured from (4, 3, −1) cells with the capture's 4 samples per pixel (#104): 0.2951 at every cell size for the
+        // gap of 0.5 cells; 0.09425, 0.09425 and 0.05857 for 1.6. With one sample per pixel: 0.2952, 0.2966 and 0.2966;
+        // 0.09205, 0.09226 and 0.07990. Right: the same view without the light volume, which shows no red, only the floor's own shading.
         // The layer rule passes the light of the box's floor along the floor's layer undimmed (#68). #52 and #68 lower
         // the pin. Until #75 the camera stood at (5, 4, 1) cells, where the box's far corner lies 7.4 cells away, past
         // where a pixel's share is 1 since #75. From there the rule gave 0.30 to 0.325 for the gap of 0.5 cells and
@@ -350,32 +351,35 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 1.43e-5, 1.49e-5)]
-    [InlineData(0.5f, 1.43e-5, 1.49e-5)]
-    [InlineData(1f, 1.41e-5, 1.46e-5)]
+    [InlineData(0.25f, 1.40e-5, 1.46e-5)]
+    [InlineData(0.5f, 1.40e-5, 1.46e-5)]
+    [InlineData(1f, 1.39e-5, 1.44e-5)]
     public void AClosedBoxWhoseWallsLieInsideCellsSendsNoLightOut(float cell, double low, double high)
     {
         // Every wall lies inside a cell, and every edge and corner of the box is a cell with two or three walls.
         double leak = ClosedBoxLeak(cell: cell, min: InsideCellsMin, max: InsideCellsMax);
 
         Report($"closed box, walls inside cells, cell {cell}: outside / inside = {leak:G4}");
-        // Measured: 1.459e-5 at 0.25 and 0.5 m, and 1.435e-5 at 1 m. Before #75: 1.41e-5 to 1.46e-5 at every cell size.
+        // Measured: 1.425e-5 at 0.25 and 0.5 m, and 1.412e-5 at 1 m. With one sample per pixel before #104: 1.459e-5 and
+        // 1.435e-5. Before #75: 1.41e-5 to 1.46e-5 at every cell size.
         // Main before the rule: 1.47e-5 at every cell size. Right: 0, and anything under 1e-3 passes for it.
         leak.Should().BeInRange(low, high, "the bound pins today's value, which is far under 1e-3");
     }
 
     [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void AClosedBoxWhoseWallsLieOnCellBordersSendsNoLightOut(float cell)
+    [InlineData(0.25f, 2.45e-9, 2.75e-9)]
+    [InlineData(0.5f, 2.45e-9, 2.75e-9)]
+    [InlineData(1f, 1.2e-9, 1.4e-9)]
+    public void AClosedBoxWhoseWallsLieOnCellBordersSendsNoLightOut(float cell, double low, double high)
     {
         // Each wall's middle lies on a cell border, so its two faces lie in two cells.
         double leak = ClosedBoxLeak(cell: cell, min: OnBordersMin, max: OnBordersMax);
 
         Report($"closed box, walls on cell borders, cell {cell}: outside / inside = {leak:G4}");
-        // Main before the rule: 3.96e-8 at every cell size. Right: 0, and anything under 1e-3 passes for it.
-        leak.Should().BeInRange(0.95e-9, 1.15e-9, "the bound pins today's value, which is far under 1e-3");
+        // Measured: 2.6e-9 at 0.25 and 0.5 m, and 1.308e-9 at 1 m. With one sample per pixel before #104: 1.103e-9,
+        // 1.103e-9 and 1.047e-9. Main before the rule: 3.96e-8 at every cell size. Right: 0, and anything under 1e-3
+        // passes for it.
+        leak.Should().BeInRange(low, high, "the bound pins today's value, which is far under 1e-3");
     }
 
     /// <summary>A red emitter wall, its corner, its two edges and its front normal (m).</summary>
@@ -477,9 +481,9 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.426, 0.431)]
-    [InlineData(0.5f, 0.428, 0.431)]
-    [InlineData(1f, 0.4285, 0.4315)]
+    [InlineData(0.25f, 0.4245, 0.4275)]
+    [InlineData(0.5f, 0.4249, 0.4279)]
+    [InlineData(1f, 0.4249, 0.4279)]
     public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
@@ -504,7 +508,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.4283, 0.4289 and 0.4291 at 0.25, 0.5 and 1 m. Before #75: 0.4283, 0.4294 and 0.4301. Main before
+        // Measured: 0.4260, 0.4264 and 0.4264 at 0.25, 0.5 and 1 m. With one sample per pixel before #104: 0.4283, 0.4289
+        // and 0.4291. Before #75: 0.4283, 0.4294 and 0.4301. Main before
         // the rule, with the hand-overs before #75: 0.4224, 0.4267 and 0.4274. Right: 1.
         (measured / exact)
             .Should()
@@ -544,7 +549,7 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.51, 0.53)]
+    [InlineData(0.25f, 0.548, 0.568)]
     [InlineData(0.5f, 0.545, 0.565)]
     [InlineData(1f, 0.548, 0.568)]
     public void AWashAtAWallsEndShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
@@ -559,7 +564,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured: 0.5208, 0.5509 and 0.5540 at 0.25, 0.5 and 1 m. Before #75: 0.5208, 0.5549 and 0.558. Main before
+        // Measured: 0.5585, 0.5491 and 0.5492 at 0.25, 0.5 and 1 m. With one sample per pixel before #104: 0.5208, 0.5509
+        // and 0.5540. Before #75: 0.5208, 0.5549 and 0.558. Main before
         // the rule, with the hand-overs before #75: 0.4831, 0.5191 and 0.5216. Right: 1.
         (measured / exact)
             .Should()
@@ -567,7 +573,7 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.0575, 0.0605)]
+    [InlineData(0.25f, 0.0620, 0.0650)]
     [InlineData(0.5f, 0.0605, 0.0635)]
     [InlineData(1f, 0.0605, 0.0635)]
     public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell, double low, double high)
@@ -585,7 +591,8 @@ public sealed class LightVolumeWallSceneTests
         double front = wall.Irradiance(new(1.1f * cell, 0.6f * cell), -4.32f * cell);
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
-        // Measured: 0.05886, 0.06153 and 0.06153 at 0.25, 0.5 and 1 m. Before the share of #75: 0.05886, 0.06285 and
+        // Measured: 0.06342, 0.06221 and 0.06223 at 0.25, 0.5 and 1 m. With one sample per pixel before #104: 0.05886,
+        // 0.06153 and 0.06153. Before the share of #75: 0.05886, 0.06285 and
         // 0.06335. Main before the rule, with the hand-overs before #75: 0.05247, 0.05685 and 0.05727. Right: 0.
         (behind / front)
             .Should()

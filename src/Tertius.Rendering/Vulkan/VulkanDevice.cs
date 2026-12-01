@@ -430,6 +430,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
             return "shaderStorageImageWriteWithoutFormat";
         if (!f.ImageCubeArray)
             return "imageCubeArray";
+        if (!f.SampleRateShading)
+            return "sampleRateShading";
         return null;
     }
 
@@ -508,6 +510,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
             // The environment maps of the chain's frames are cube arrays (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame,
             // decision 18).
             ImageCubeArray = true,
+            // The light volume's capture shades each covered sample of its 4 per pixel on its own (#104).
+            SampleRateShading = true,
         };
 
     private static Device CreateLogicalDevice(

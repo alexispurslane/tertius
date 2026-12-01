@@ -40,6 +40,12 @@ internal enum BlendMode
     /// alpha stays as it is. The device feature dualSrcBlend allows it on one color attachment only.
     /// </summary>
     Transmittance,
+
+    /// <summary>
+    /// The output changes nothing: its write mask is empty. The attachment only gives the pipeline its samples per pixel
+    /// (<see cref="LightVolumePass"/>'s capture).
+    /// </summary>
+    Masked,
 }
 
 /// <summary>
@@ -95,6 +101,19 @@ internal sealed record GraphicsPipelineDesc
     /// added to its depth. 0 disables depth bias.
     /// </summary>
     public float DepthBiasSlope { get; init; }
+
+    /// <summary>
+    /// The rasterizer's samples per pixel, which must equal the samples of the pipeline's attachments. Vulkan lets a
+    /// pass without attachments take more than 1, but MoltenVK rasterized such a pass at 1 sample (#104), so a pipeline
+    /// with more samples draws into an attachment that has them.
+    /// </summary>
+    public SampleCountFlags Samples { get; init; } = SampleCountFlags.Count1Bit;
+
+    /// <summary>
+    /// Whether the fragment shader runs once for each covered sample (sampleShadingEnable with minSampleShading 1), not
+    /// once for each covered pixel. It needs the device feature sampleRateShading.
+    /// </summary>
+    public bool PerSampleShading { get; init; }
 
     /// <summary>
     /// Throws if the pipeline blends into an integer format, which Vulkan cannot blend. The refusal also keeps true
@@ -163,6 +182,7 @@ internal sealed record GraphicsPipelineDesc
                 ColorWriteMask = allChannels,
             },
             BlendMode.None => new() { BlendEnable = false, ColorWriteMask = allChannels },
+            BlendMode.Masked => new() { BlendEnable = false, ColorWriteMask = 0 },
         };
     }
 
@@ -196,7 +216,9 @@ internal sealed record GraphicsPipelineDesc
         var multisample = new PipelineMultisampleStateCreateInfo
         {
             SType = StructureType.PipelineMultisampleStateCreateInfo,
-            RasterizationSamples = SampleCountFlags.Count1Bit,
+            RasterizationSamples = Samples,
+            SampleShadingEnable = PerSampleShading,
+            MinSampleShading = PerSampleShading ? 1 : 0,
         };
         PipelineDepthStencilStateCreateInfo depthStencil = DepthStencilState();
 
