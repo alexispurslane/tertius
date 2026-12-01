@@ -14,9 +14,12 @@ SPACE = re.compile(r"\s*")
 def new_findings(findings, existing):
     """Findings that are not already inline comments at the same changed line.
 
-    An outdated comment, one that a later push moved off the diff, has "line": null, so its "original_line" counts.
+    A comment counts at the line where it was posted ("original_line") and at its line in the head ("line"). A later
+    push can move "line", or set it to null when the comment leaves the diff.
     """
-    seen = {(comment["path"], comment["line"] or comment["original_line"], comment["body"]) for comment in existing}
+    seen = {
+        (comment["path"], line, comment["body"]) for comment in existing for line in (comment["line"], comment["original_line"])
+    }
     return [finding for finding in findings if (finding["path"], finding["line"], finding["body"]) not in seen]
 
 

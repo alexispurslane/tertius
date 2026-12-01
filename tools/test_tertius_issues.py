@@ -150,6 +150,15 @@ class ReviewCommentTests(unittest.TestCase):
 
         self.assertEqual(review_comments.new_findings([finding], existing), [])
 
+    def test_a_finding_whose_comment_a_push_moved_is_not_posted_again(self):
+        # The finding was posted at line 521. A later push moved its comment to line 527.
+        existing = review_comments.paged_items(recorded("pr98-paginated.txt"))
+        moved = existing[2]
+        self.assertEqual((moved["line"], moved["original_line"]), (527, 521))
+        finding = {"path": moved["path"], "line": 521, "body": moved["body"]}
+
+        self.assertEqual(review_comments.new_findings([finding], existing), [])
+
     def test_a_finding_whose_comment_is_outdated_is_not_posted_again(self):
         # A later push made this comment outdated: GitHub gives it "line": null and keeps "original_line".
         existing = review_comments.paged_items(recorded("pr98-paginated.txt"))
