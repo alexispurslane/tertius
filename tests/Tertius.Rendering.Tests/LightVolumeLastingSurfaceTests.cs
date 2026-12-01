@@ -20,6 +20,7 @@ public sealed class LightVolumeLastingSurfaceTests
 {
     private const int Width = 512;
     private const int Height = 168;
+    private const int FinestGrid = 0;
     private const int HalfMeterGrid = 1;
     private const int OneMeterGrid = 2;
     private const int PlusX = 0;
@@ -41,7 +42,8 @@ public sealed class LightVolumeLastingSurfaceTests
     /// </summary>
     private static Block Box(float y) => new(new(0.3f, y, -2.65f), new(0.2f));
 
-    private readonly record struct Block(Vector3 Center, Vector3 Size);
+    /// <summary>A white box: its center, its size, and its turn about +y in radians.</summary>
+    private readonly record struct Block(Vector3 Center, Vector3 Size, float TurnAboutY = 0);
 
     /// <summary>One build: the camera's place in its frame, and the box's place now and at the previous build, if any.</summary>
     private readonly record struct Build(Vector3 Camera, float? BoxY = null, float? BoxYBefore = null);
@@ -136,10 +138,11 @@ public sealed class LightVolumeLastingSurfaceTests
     /// <summary>
     /// THE CAMERA-FREE LIGHT (#93). A white panel at rest fills the +x face of the 1 m cell at x 0 to 1 m, y -1 to 0 m and
     /// z -5 to -4 m, at x 0.3 m. The test star lies along +x, and a block on the star's side shades the panel beyond
-    /// z -4.62 m. The camera steps from z -0.3 m to -0.7 m, crossing the 1 m grid's snap at -0.5 m: the 0.5 m grid's
-    /// share at the panel's near half (z -4.5 to -4 m) rises from 0.1 to 0.9, so the 1 m grid's capture weight there
-    /// falls from 0.9 to 0.1, while the far half keeps weight 1. A face placed by those weights would move from about
-    /// z -4.51 m, lit, to -4.71 m, in the shade. The face's light must not change.
+    /// z -4.62 m. The camera steps from z -0.3 m to -1.0 m, crossing the 1 m grid's snap at -0.5 m: the 0.5 m grid's
+    /// share at the panel's near half (z -4.5 to -4 m) rises from 0.1 to 1, so the 1 m grid's capture weight there
+    /// falls from 0.9 to 0, while the far half's falls from 1 to 0.5. From z -0.8 m on, the finer grid owns the near
+    /// half whole, and its fragments still place the lasting surface. A face placed by those weights would move from
+    /// about z -4.51 m, lit, to -4.75 m, in the shade. The face's light must not change.
     /// </summary>
     [Fact]
     public void AFacesLightDoesNotChangeAsTheFinerGridsHandOverMovesAcrossItsCell()
@@ -152,7 +155,7 @@ public sealed class LightVolumeLastingSurfaceTests
                     builds:
                     [
                         .. Enumerable
-                            .Range(0, 5)
+                            .Range(0, 8)
                             .Select(step => new Build(Camera: new(0.002f * step, 0.003f * step, -0.3f - 0.1f * step))),
                     ],
                     blocks: [panel, shade],
@@ -298,7 +301,10 @@ public sealed class LightVolumeLastingSurfaceTests
     /// grid's 1 - share of the hand-over, not at its plain area. A moving panel spans the 1 m cell in depth, and the
     /// hand-over's band covers its near part, so the 1 m grid owns less of the near part than of the far part, and the
     /// movers' place lies beyond the panel's middle in depth. (A place by plain area would lie at the middle, where the
-    /// 1 m grid's own paint is not, and would move as the camera moves the band.)
+    /// 1 m grid's own paint is not, and would move as the camera moves the band.) With the camera at z -0.7 m the 1 m
+    /// grid keeps 0.1 of the near half and all of the far half, so the owned place lies at z (0.1 * 0.75 + 0.25) / 1.1
+    /// = 0.295 of the cell against the plain area's 0.5. At z -0.3 m it keeps 0.9 and 1, and the two places, 0.487 and
+    /// 0.5, are too close for the test to tell apart.
     /// </summary>
     [Fact]
     public void TheMoversPlaceIsWhereTheGridsOwnedPaintOfThemLies()
@@ -312,6 +318,122 @@ public sealed class LightVolumeLastingSurfaceTests
 
         face.W.Should().BeGreaterThan(0, "the panel moves");
         face.Z.Should().BeLessThan(0.45f, "the far half (low z in the cell) holds more of the 1 m grid's paint: {0}", face);
+    }
+
+    /// <summary>
+    /// THE MOVERS' PAINT IN THE HAND-OVER'S BAND (#93). Each fragment of a mover adds its paint to the movers' group at
+    /// the same capture weight as to the face's paint, so the movers' paint is a part of the face's paint, and the
+    /// lasting group's paint, the face's less the movers', is never negative. The panel's near half lies in the band of
+    /// the 0.5 m grid, where the 1 m grid keeps half of each fragment. The star lights the whole panel evenly, so the
+    /// face's light does not depend on where either group's sample lies: the panel sends the same light as a mover as
+    /// at rest.
+    /// </summary>
+    [Fact]
+    public void APanelInTheHandOversBandSendsTheSameLightMovingAsAtRest()
+    {
+        Vector4 Sent(float yBefore) =>
+            Run(
+                builds: [new(new(0, 0, -0.5f), BoxY: -0.5f, BoxYBefore: yBefore)],
+                blocks: [],
+                mover: y => new Block(new(0.25f, y, -4.5f), new(0.1f, 1.0f, 1.0f)),
+                face: (OneMeterGrid, new(0.5f, -0.5f, -4.5f)),
+                star: true,
+                probe: SentProbe
+            )[0];
+        Vector4 moving = Sent(yBefore: -0.52f);
+        Vector4 resting = Sent(yBefore: -0.5f);
+
+        moving.Z.Should().BeGreaterThan(0, "the panel moves");
+        resting.Z.Should().Be(0, "the panel rests");
+        resting.X.Should().BeGreaterThan(0, "the star lights the panel");
+        moving
+            .X.Should()
+            .BeApproximately(resting.X, 1e-3f * resting.X, "a class decides only where the sample lies: {0} {1}", moving, resting);
+    }
+
+    /// <summary>
+    /// THE FINEST GRID'S LASTING SURFACE (#93). In the finest grid every fragment has the capture weight 1, so the
+    /// lasting group is the face's owned sums less the movers': its place, its normal and its paint. A white wall at
+    /// rest fills part of the +x face of the 0.25 m cell at x 0 to 0.25 m, y -0.25 to 0 m and z -1 to -0.75 m. A box
+    /// turned 40 degrees about +y moves in the same face, so its normal leans toward -z. The test star lies along +x and
+    /// shades nothing. The face's lasting group has the wall's own place and the wall's own light: the mover moves
+    /// neither the place nor, through its leaning normal, the light.
+    /// </summary>
+    [Fact]
+    public void TheFinestGridsLastingGroupIsTheWallAloneWhenATurnedMoverSharesItsFace()
+    {
+        var wall = new Block(new(0.025f, -0.125f, -0.935f), new(0.05f, 0.23f, 0.11f));
+        (int Level, Vector3 Point) face = (FinestGrid, new(0.125f, -0.125f, -0.875f));
+        Block Turned(float y) => new(new(0.17f, y, -0.79f), new(0.12f), TurnAboutY: 40 * MathF.PI / 180);
+        Vector4 Shared(string probe) =>
+            Run(
+                builds: [new(Vector3.Zero, BoxY: -0.125f, BoxYBefore: -0.145f)],
+                blocks: [wall],
+                mover: Turned,
+                face: face,
+                star: true,
+                probe: probe
+            )[0];
+        Vector4 alone = Run(builds: [new(Vector3.Zero)], blocks: [wall], face: face, star: true)[0];
+        Vector4 shared = Shared("volume_shading_probe.comp");
+        Vector4 movers = Shared(MoversProbe);
+
+        movers.W.Should().BeGreaterThan(0, "the turned box's paint lies in the face's movers' group");
+        alone.W.Should().BeGreaterThan(0, "the star lights the wall");
+        // The wall's face lies at x 0.05 m, y -0.24 to -0.01 m and z -0.99 to -0.88 m: 0.2, 0.5 and about 0.25 of the cell.
+        Distance(new(alone.X, alone.Y, alone.Z), new(0.2f, 0.5f, 0.25f))
+            .Should()
+            .BeLessThan(0.05f, "the lasting place is where the wall lies: {0}", alone);
+        Distance(new(shared.X, shared.Y, shared.Z), new(alone.X, alone.Y, alone.Z))
+            .Should()
+            .BeLessThan(1e-3f, "the lasting place is the wall's: {0} {1}", shared, alone);
+        shared.W.Should().BeApproximately(alone.W, 1e-3f * alone.W, "the lasting light is the wall's: {0} {1}", shared, alone);
+    }
+
+    /// <summary>
+    /// THE GROUP'S NORMAL (#93). The shading pass lights each group at its own surfaces' normal. A white panel at rest,
+    /// turned 40 degrees about +y, fills the +x face of the 0.5 m cell under test; the test star lies along +x and
+    /// shades nothing. The face's light is cos 40 degrees of the same panel's unturned light.
+    /// </summary>
+    [Fact]
+    public void ATurnedPanelTakesTheLightOfItsOwnNormal()
+    {
+        float Light(float turn) =>
+            Run(
+                builds: [new(Vector3.Zero)],
+                blocks: [new Block(new(0.2f, -0.25f, -2.75f), new(0.05f, 0.4f, 0.3f), TurnAboutY: turn)],
+                star: true
+            )[0].W;
+        float flat = Light(0);
+        float turned = Light(40 * MathF.PI / 180);
+
+        flat.Should().BeGreaterThan(0, "the star lights the panel");
+        (turned / flat).Should().BeApproximately(MathF.Cos(40 * MathF.PI / 180), 0.02f, "{0} {1}", turned, flat);
+    }
+
+    /// <summary>
+    /// A GROUP WHOSE AREA ROUNDS TO 0 (#93). The 0.5 m grid's share at a finer cell is 8 less the cell center's distance
+    /// from the camera in its cells, so with the camera at z -0.7495 m the share at the panel's cells (centers at z
+    /// -4.25 m, 7.001 cells away) is 0.999, and the 1 m grid keeps 0.001 of each fragment. A fragment of a mover then
+    /// adds an area that rounds to 0 to the movers' group and paint that does not. A wall at rest in the far half, where
+    /// the share is 0, gives the face area, so the outgoing pass sends both groups' light. The movers' place stays in
+    /// the cell, so no light of the face is undefined.
+    /// </summary>
+    [Fact]
+    public void AMoverWhoseAreaRoundsTo0KeepsItsPlaceInTheCell()
+    {
+        Vector4 face = Run(
+            builds: [new(new(0, 0, -0.7495f), BoxY: -0.5f, BoxYBefore: -0.52f)],
+            blocks: [new Block(new(0.25f, -0.5f, -4.75f), new(0.1f, 1.0f, 0.5f))],
+            mover: y => new Block(new(0.25f, y, -4.25f), new(0.1f, 1.0f, 0.5f)),
+            face: (OneMeterGrid, new(0.5f, -0.5f, -4.5f)),
+            probe: MoversProbe
+        )[0];
+
+        face.W.Should().BeGreaterThan(0, "the panel's paint lies in the movers' group");
+        new[] { face.X, face.Y, face.Z }
+            .Should()
+            .AllSatisfy(v => v.Should().BeInRange(0, 1, "the place lies in the cell: {0}", face));
     }
 
     private static float Distance(Vector3 a, Vector3 b) => Vector3.Distance(a, b);
@@ -355,6 +477,7 @@ public sealed class LightVolumeLastingSurfaceTests
                     position: block.Center,
                     scale: block.Size,
                     chainDepth: TestChains.CamerasFrame,
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, block.TurnAboutY),
                     flags: RenderFlags.CastsShadow,
                     entity: entity
                 );

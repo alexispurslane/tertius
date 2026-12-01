@@ -65,8 +65,9 @@ void main()
     // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
     if (atRest && finest > 0)
     {
-        uvec3 place = surfacePlaceWords(plainArea, local);
-        atomicAdd(volume.surfacePlaces[k].plain.w, uint(round(plainArea)));
+        float plainWord = round(plainArea);
+        uvec3 place = surfacePlaceWords(plainWord, local);
+        atomicAdd(volume.surfacePlaces[k].plain.w, uint(plainWord));
         for (int i = 0; i < 3; ++i)
         {
             atomicAdd(volume.surfacePlaces[k].plain[i], place[i]);
@@ -82,21 +83,31 @@ void main()
     vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, draw.words.z), vec3(32256));
     float area = kept * plainArea;
-    uvec3 place = surfacePlaceWords(area, local);
-    atomicAdd(volume.surfaces[k].areaNormal.w, int(round(area)));
+    // Each place sum weighs a fragment by the area word that its area sum adds, so a group's place, the place sums over
+    // the area sum, is a mean of places in the cell. A fragment of the hand-over's band with a capture weight under
+    // about 1/500 adds an area word of 0 and paint that is not 0; weighed by its unrounded area, it put its group's
+    // place outside the cell (#93's hardening).
+    float areaWord = round(area);
+    uvec3 place = surfacePlaceWords(areaWord, local);
+    atomicAdd(volume.surfaces[k].areaNormal.w, int(areaWord));
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
         atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
-        atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
+    }
+    // Only the finest grid's lasting surface reads the owned place sums (volume.glsl, lastingSums).
+    if (finest == 0)
+    {
+        for (int i = 0; i < 3; ++i)
+            atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
     }
     atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
     // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
     // paint is exactly its part of the face's paint and its place is where that paint lies.
     if (atRest)
         return;
-    atomicAdd(volume.surfacePlaces[k].movers.w, uint(round(area)));
+    atomicAdd(volume.surfacePlaces[k].movers.w, uint(areaWord));
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfacePlaces[k].movers[i], place[i]);

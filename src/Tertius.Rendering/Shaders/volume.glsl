@@ -52,7 +52,8 @@ struct SurfaceBucket
 struct SurfacePlaces
 {
     // xyz the owned sums of area times the fragments' place in the cell along x, y and z, from the cell's low corner, in
-    // SurfacePlaceScale steps per cell; w is unused.
+    // SurfacePlaceScale steps per cell; w is unused. Only the finest grid writes and reads them (lastingSums): the
+    // coarser grids' lasting surface takes its place from `plain`.
     uvec4 owned;
     // The lasting surface's plain sums in the coarser grids: xyz area times place, as `owned`, and w the area, of every
     // fragment at rest. In the finest grid every capture weight is 1, so the lasting surface is the owned sums less the
