@@ -4,8 +4,8 @@
     nix develop --command python3 -I tools/runpod/test_image_inputs.py
 
 The image (tools/runpod/Dockerfile) evaluates the flake in a folder that holds only the files that the Dockerfile copies
-there. So each repository file that flake.nix names by a relative path (`./native/joltc.nix`, `${./native/x.sh}`) must
-also be:
+there. So each repository file that flake.nix or a native/**/*.nix file names by a relative path (`./native/joltc.nix`,
+`${./native/x.sh}`, `../tools/x.patch`), read from the folder of the file that names it, must also be:
 
 1. copied by the Dockerfile into the flake's folder at the same relative place, or the image build fails;
 2. a trigger path of .github/workflows/gpu-image.yml, or a change of it on main builds no new image;
@@ -14,6 +14,7 @@ also be:
 """
 
 import importlib.util
+import posixpath
 import re
 import unittest
 from pathlib import Path
@@ -25,14 +26,23 @@ spec.loader.exec_module(handler)
 
 # The folder of the image that holds the flake (tools/runpod/Dockerfile, "The dev shell").
 FLAKE_FOLDER = "/opt/tertius-flake"
-# A relative path literal of the Nix language: ./ and a name, not part of a longer path, a URL or ../.
-NIX_RELATIVE_PATH = re.compile(r"(?<![\w./~-])\./(\w[\w./+-]*)")
+# A relative path literal of the Nix language: ./ or ../ and a name, also a name that starts with a dot (./.githooks,
+# ./.), and not part of a longer path or a URL.
+NIX_RELATIVE_PATH = re.compile(r"(?<![\w./~-])(\.\.?/[\w.+-][\w./+-]*)")
 
 
-def paths_of_flake(text):
-    """The repository paths that the flake's text names by a relative path, without those in comment lines."""
+def paths_of_nix(text, folder):
+    """The repository paths that the Nix text of a file in `folder` names by a relative path, without comment lines."""
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-    return sorted(set(NIX_RELATIVE_PATH.findall(code)))
+    return sorted({posixpath.normpath(posixpath.join(folder, path)) for path in NIX_RELATIVE_PATH.findall(code)})
+
+
+def files_of(path):
+    """The repository files that `path` stands for: the file itself, or every file below a folder."""
+    folder = ROOT / path
+    if not folder.is_dir():
+        return [path]
+    return sorted(file.relative_to(ROOT).as_posix() for file in folder.rglob("*") if file.is_file())
 
 
 def copies_into_flake_folder(dockerfile):
@@ -89,42 +99,58 @@ def is_under(path, folders):
 
 class TheFlakeOfTheGpuImage(unittest.TestCase):
     def setUp(self):
-        self.flake_paths = paths_of_flake((ROOT / "flake.nix").read_text())
+        named = {path for nix in [ROOT / "flake.nix", *(ROOT / "native").rglob("*.nix")]
+                 for path in paths_of_nix(nix.read_text(), nix.parent.relative_to(ROOT).as_posix())}
+        self.flake_paths = sorted({file for path in named for file in files_of(path)})
         self.assertIn("native/host-nvidia-vulkan.sh", self.flake_paths)
+        self.assertIn("native/moltenvk-execution-dependencies.patch", self.flake_paths)
 
     def test_names_only_files_that_the_image_copies_into_its_flake_folder(self):
         copies = copies_into_flake_folder((ROOT / "tools" / "runpod" / "Dockerfile").read_text())
 
         missing = [path for path in self.flake_paths if not is_copied_in_place(path, copies)]
 
-        self.assertEqual(missing, [], "flake.nix names files that tools/runpod/Dockerfile does not copy")
+        self.assertEqual(missing, [], "the flake names files that tools/runpod/Dockerfile does not copy")
 
     def test_names_only_files_whose_change_builds_a_new_image(self):
         triggers = trigger_paths((ROOT / ".github" / "workflows" / "gpu-image.yml").read_text())
 
         missing = [path for path in self.flake_paths if not is_triggered_by(path, triggers)]
 
-        self.assertEqual(missing, [], "flake.nix names files outside the trigger paths of gpu-image.yml")
+        self.assertEqual(missing, [], "the flake names files outside the trigger paths of gpu-image.yml")
 
     def test_names_only_files_that_the_worker_compares_as_its_dev_shell(self):
         missing = [path for path in self.flake_paths if not is_under(path, handler.SHELL_PATHS)]
 
-        self.assertEqual(missing, [], "flake.nix names files outside handler.SHELL_PATHS")
+        self.assertEqual(missing, [], "the flake names files outside handler.SHELL_PATHS")
 
 
 class TheGuardsReading(unittest.TestCase):
     """The guard's parsers on small texts, so that a parser that finds nothing cannot pass the guard."""
 
-    def test_finds_interpolated_and_bare_paths_and_skips_comments_urls_and_parents(self):
+    def test_finds_interpolated_bare_dot_led_and_parent_paths_and_skips_comments_and_urls(self):
         text = "\n".join([
             "x = pkgs.callPackage ./native/joltc.nix { };",
             "  source ${./native/host.sh}",
+            "  source ${./.githooks/pre-commit}",
             "  # see ./tools/old.sh",
             '  url = "https://example.invalid/a./b";',
             "  up = ../outside.nix;",
         ])
 
-        self.assertEqual(paths_of_flake(text), ["native/host.sh", "native/joltc.nix"])
+        self.assertEqual(paths_of_nix(text, "."), ["../outside.nix", ".githooks/pre-commit", "native/host.sh",
+                                                   "native/joltc.nix"])
+
+    def test_a_folder_stands_for_every_file_below_it(self):
+        self.assertIn("native/stbn.c", files_of("native"))
+        self.assertNotIn("native", files_of("native"))
+        self.assertEqual(files_of("flake.nix"), ["flake.nix"])
+
+    def test_reads_a_path_from_the_folder_of_its_file(self):
+        text = "patches = [ ./a.patch ../tools/x.patch ];\nroot = ./.;"
+
+        self.assertEqual(paths_of_nix(text, "native"), ["native", "native/a.patch", "tools/x.patch"])
+        self.assertEqual(paths_of_nix("src = ./.;", "."), ["."])
 
     def test_reads_the_copies_into_the_flake_folder_with_their_places(self):
         dockerfile = "\n".join([
