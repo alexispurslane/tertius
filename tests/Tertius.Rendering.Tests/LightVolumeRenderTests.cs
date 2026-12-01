@@ -456,21 +456,74 @@ public sealed class LightVolumeRenderTests
                 emitter: emitter,
                 baffle: baffle
             );
-            float[] lights =
-            [
-                .. Enumerable
-                    .Range(0, 10)
-                    .Select(i => CenterRedFrom(renderer, scene, new(0, 0, snapAt + 0.09f - 0.02f * i))),
-            ];
-            string record = string.Join(", ", lights.Select(light => light.ToString("G4")));
+            float[] lights = WalkAcrossTheSnap(renderer, scene, snapAt);
 
             lights.Min().Should().BeGreaterThan(1e-3f, "the emitter lights the end wall along the corridor");
-            SnapStep(lights)
-                .Should()
-                .BeLessThanOrEqualTo(
-                    LargestStepBesideTheSnap(lights) + 0.002f * lights[SnapChange],
-                    $"the grid's snap changes nothing in the picture (the wall's red at each step: {record})"
-                );
+            ShouldChangeNoMoreAtTheSnapThanBesideIt(lights, receiver: "wall");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The case of #67: a lamp or the sun lights a surface inside a closed room, and the light that the surface reflects
+    /// lights a wall that the camera sees. A spot lamp, or the test star straight overhead through an opening of the
+    /// ceiling (<paramref name="sunlit"/>), lights red paint on the floor in front of the room's gray end wall
+    /// (ClosedRoomWithARedFloorLitFromAbove), and the end wall gets no direct light, only what the room reflects. The
+    /// camera walks along -z in ten settled steps of 2 cm across a snap plane of the grid of <paramref name="cell"/> m
+    /// (THE SNAP WALK), and the end wall's red at the snap must change by no more than at the steps beside it (THE SNAP
+    /// RULE).
+    ///
+    /// A grid of width w snaps when the camera crosses the middle between two of its lattice points, z = (k + ½) w
+    /// (LightVolumePass.GridOrigin), so each row walks across z = -w / 2, and no other grid's snap plane lies on its walk.
+    /// The 0.25 m row walks from -0.035 to -0.215 m, between the 0.5 m grid's plane at -0.25 m and the 1 m grid's at
+    /// ±0.5 m. The 0.5 m row walks from -0.16 to -0.34 m, between the 0.25 m grid's planes at -0.125 and -0.375 m. The 1 m
+    /// row walks from -0.41 to -0.59 m, between the 0.25 m grid's planes at -0.375 and -0.625 m and the 0.5 m grid's at
+    /// -0.25 and -0.75 m. The camera stays at x = y = 0, a lattice point of every grid, half a cell from any snap plane
+    /// along x and y.
+    ///
+    /// The end wall lies <paramref name="ahead"/> m ahead of the snap plane, and the paint covers the 0.7 m before it. At
+    /// 1.3 m the 0.25 m grid holds the paint and gives the wall to the screen. At 2.7 m the paint starts 2 m ahead of the
+    /// snap plane, on the border plane of the 0.25 m grid's stored cells (2 m from the grid's middle, which stays at
+    /// z = -0.25 m on this walk), where that grid's share is 0, so the 0.5 m grid holds it and gives the wall. At 4.7 m
+    /// it starts 4 m ahead, on the border plane of the 0.5 m grid's stored cells (4 m from its middle at z = -0.5 m), so
+    /// the 1 m grid does both. So in each row, the faces of the snapping grid itself hold the lit paint.
+    /// </summary>
+    /// <remarks>
+    /// Main at 78aee9aaf passes every row. Its step at the snap and its bound were, in the wall's HDR red: for the lamp,
+    /// 3.7e-9 and 9.1e-4, 3.8e-5 and 7.1e-4, 5.1e-7 and 8.5e-5 (0.25, 0.5 and 1 m); for the sun, 2.7e-5 and 7.6e-4,
+    /// 2.2e-5 and 3.3e-4, 1.1e-6 and 3.9e-5. With a mutation that takes each face's estimate along z at the middle of its
+    /// pair of cells, counted from the grid's low corner, the pairs regroup at every snap, as the lighting groups of #67
+    /// did with blocks of 4 cells. Every row then failed: the lamp's rows stepped at the snap by 0.00673, 0.02497 and
+    /// 0.02298 against bounds of 0.00348, 0.01258 and 0.01152 (0.25, 0.5 and 1 m), and the sun's rows by 0.05251,
+    /// 0.03916 and 0.007501 against 0.02625, 0.01968 and 0.003761.
+    /// </remarks>
+    [Theory]
+    [InlineData(0.25f, 1.3f, false)]
+    [InlineData(0.5f, 2.7f, false)]
+    [InlineData(1f, 4.7f, false)]
+    [InlineData(0.25f, 1.3f, true)]
+    [InlineData(0.5f, 2.7f, true)]
+    [InlineData(1f, 4.7f, true)]
+    public void AnEndWallLitByARedFloorInAClosedRoomChangesNoMoreAtASnapThanBetweenTheStepsBesideIt(
+        float cell,
+        float ahead,
+        bool sunlit
+    )
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            float snapAt = -cell / 2;
+            RenderSnapshot scene = ClosedRoomWithARedFloorLitFromAbove(renderer, endWall: snapAt - ahead, sunlit);
+            float[] lights = WalkAcrossTheSnap(renderer, scene, snapAt);
+
+            // The rule comes first: a wall that goes dark on one side of the snap has stepped at the snap, and the rule's
+            // message gives the light at each step. A wall that is dark at every step passes the rule and fails below.
+            ShouldChangeNoMoreAtTheSnapThanBesideIt(lights, receiver: "wall");
+            lights.Min().Should().BeGreaterThan(1e-3f, "the room's reflected light reaches the end wall at every step");
         }
         finally
         {
@@ -511,19 +564,10 @@ public sealed class LightVolumeRenderTests
                 scale[axis] = 0.08f;
                 scene.Instances.Add(BoxPanel(box, black, new(place, scale, entity++)));
             }
-            float[] lights =
-            [
-                .. Enumerable.Range(0, 10).Select(i => CenterRedFrom(renderer, scene, new(0, 0, -0.41f - 0.02f * i))),
-            ];
-            string record = string.Join(", ", lights.Select(light => light.ToString("G4")));
+            float[] lights = WalkAcrossTheSnap(renderer, scene, snapAt: -0.5f);
 
             lights.Max().Should().BeGreaterThan(1, "the walls' cells pass part of the sky");
-            SnapStep(lights)
-                .Should()
-                .BeLessThanOrEqualTo(
-                    LargestStepBesideTheSnap(lights) + 0.002f * lights[SnapChange],
-                    $"the grid's snap changes nothing in the picture (the receiver's red at each step: {record})"
-                );
+            ShouldChangeNoMoreAtTheSnapThanBesideIt(lights, receiver: "receiver");
         }
         finally
         {
@@ -533,6 +577,35 @@ public sealed class LightVolumeRenderTests
 
     // The index of the change, between two steps of a walk of ten, at which the grid snaps.
     private const int SnapChange = 4;
+
+    // THE SNAP WALK: the camera walks along -z at x = y = 0 in ten steps of 2 cm, from z = `snapAt` + 0.09 m to `snapAt`
+    // - 0.09 m, and settles at each step (CenterRedFrom). A walk whose `snapAt` lies on a grid's snap plane crosses it at
+    // change SnapChange, between the fifth and the sixth step. Gives the red of the 8 × 8 pixels at the frame's center at
+    // each step.
+    private static float[] WalkAcrossTheSnap(VulkanRenderer renderer, RenderSnapshot scene, float snapAt) =>
+        [.. Enumerable.Range(0, 10).Select(i => CenterRedFrom(renderer, scene, new(0, 0, snapAt + 0.09f - 0.02f * i)))];
+
+    // THE SNAP RULE: the light of a snap walk steps at the snap's change by no more than the largest step at the changes
+    // beside it (StepAt), plus 0.2% of the light there for the rounding of the volume's sums. The test's output and the
+    // volume report (VolumeTestReport) get both steps, the bound and the light at each step; `receiver` names the
+    // surface that the walk reads in the assertion's message.
+    private static void ShouldChangeNoMoreAtTheSnapThanBesideIt(float[] lights, string receiver)
+    {
+        float snap = SnapStep(lights),
+            beside = LargestStepBesideTheSnap(lights),
+            bound = beside + 0.002f * lights[SnapChange];
+        string record = string.Join(", ", lights.Select(light => light.ToString("G4")));
+        VolumeTestReport.Write(
+            FormattableString.Invariant(
+                $"snap walk: step at the snap {snap:G4}, largest beside {beside:G4}, bound {bound:G4}; {record}"
+            )
+        );
+        snap.Should()
+            .BeLessThanOrEqualTo(
+                bound,
+                $"the grid's snap changes nothing in the picture (the {receiver}'s red at each step: {record})"
+            );
+    }
 
     // The STEP at change i of a walk's lights: how far the change departs from the mean of the two changes beside it. A
     // step in the light at change i shows here in full and at changes i - 1 and i + 1 at half its size. A kink, where
@@ -580,6 +653,79 @@ public sealed class LightVolumeRenderTests
         scene.Instances.Add(BoxPanel(box, gray, new(new(0, 1.14f, middle), new(1.5f, 0.08f, length), 6)));
         if (baffle > 0)
             scene.Instances.Add(BoxPanel(box, gray, new(new(-0.25f, 0, baffle), new(1.0f, 2.3f, 0.08f), 7)));
+        return scene;
+    }
+
+    // A closed room around the camera, 1.5 m wide and 2.2 m high along z, from a gray back wall whose face lies at z =
+    // 1 m to a gray end wall whose face lies at z = `endWall`, with a gray floor and ceiling. The panels overlap at the
+    // room's edges and every panel casts shadows, so light from outside enters the room only through the ceiling's
+    // opening. Red paint covers the floor's last 0.7 m before the end wall, from x = -0.4 m to 0.4 m. Above the paint,
+    // the ceiling has an opening from x = -0.4 m to 0.4 m and from 0.17 m to 0.7 m in front of the end wall. With
+    // `sunlit`, the test star stands straight overhead and lights the paint through the opening alone. Without it, a
+    // lid closes the opening, and a spot lamp 0.68 m above the paint, over the opening's middle, points down: its cone
+    // reaches the paint up to 0.79 m from the lamp's foot, so it lights the place of every cell face that holds the
+    // paint, also in the 1 m grid, where a face takes its light at the mean place of its surface in the cell
+    // (ARCHITECTURE.md, "Directional light volume"). The cone reaches the end wall only below y = -0.77 m, and the sun
+    // none of it. The 8 × 8 pixels that a snap walk reads see the wall within 0.35 m of the camera's height, so they
+    // get only light that the room reflects.
+    private static RenderSnapshot ClosedRoomWithARedFloorLitFromAbove(
+        VulkanRenderer renderer,
+        float endWall,
+        bool sunlit
+    )
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), 1));
+        MaterialId red = renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitX + Vector4.UnitW, 1));
+        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY, starIrradiance: 20);
+        scene.Ambient = default;
+        uint entity = 1;
+        void AddShadowCaster(MaterialId material, Vector3 center, Vector3 size) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: material,
+                    position: center,
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    flags: RenderFlags.CastsShadow,
+                    entity: entity++
+                )
+            );
+        const float back = 1.08f;
+        float far = endWall - 0.08f,
+            middle = (back + far) / 2,
+            length = back - far,
+            opening = endWall + 0.435f;
+        AddShadowCaster(gray, new(0, -1.14f, middle), new(1.66f, 0.08f, length));
+        AddShadowCaster(gray, new(-0.79f, 0, middle), new(0.08f, 2.36f, length));
+        AddShadowCaster(gray, new(0.79f, 0, middle), new(0.08f, 2.36f, length));
+        AddShadowCaster(gray, new(0, 0, back - 0.04f), new(1.66f, 2.36f, 0.08f));
+        AddShadowCaster(gray, new(0, 0, endWall - 0.04f), new(1.66f, 2.36f, 0.08f));
+        AddShadowCaster(red, new(0, -1.09f, endWall + 0.35f), new(0.8f, 0.02f, 0.7f));
+        AddShadowCaster(gray, new(0, 1.14f, (back + endWall + 0.7f) / 2), new(1.66f, 0.08f, back - endWall - 0.7f));
+        AddShadowCaster(gray, new(0, 1.14f, (far + endWall + 0.17f) / 2), new(1.66f, 0.08f, 0.25f));
+        AddShadowCaster(gray, new(-0.615f, 1.14f, opening), new(0.43f, 0.08f, 0.53f));
+        AddShadowCaster(gray, new(0.615f, 1.14f, opening), new(0.43f, 0.08f, 0.53f));
+        if (!sunlit)
+        {
+            AddShadowCaster(gray, new(0, 1.14f, opening), new(0.8f, 0.08f, 0.53f));
+            scene.Lights.Clear();
+            scene.Lights.Add(
+                Gpu.Spot(
+                    position: new(0, -0.4f, opening),
+                    direction: -Vector3.UnitY,
+                    color: Vector3.One,
+                    intensity: 10,
+                    innerConeAngle: 0.7f,
+                    outerConeAngle: 0.86f,
+                    chainDepth: TestChains.CamerasFrame
+                ) with
+                {
+                    CastsShadow = true,
+                }
+            );
+        }
         return scene;
     }
 
