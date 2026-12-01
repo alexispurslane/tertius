@@ -24,5 +24,12 @@ void main()
     // with fewer cells uses the lower corner, and its fragments discard the rest.
     vec3 local = (world - draw.grid.xyz) / (float(MaxSide) * draw.grid.w);
     axis = uint(gl_InstanceIndex);
-    gl_Position = vec4(2.0 * vec2(local[(axis + 1u) % 3u], local[(axis + 2u) % 3u]) - 1.0, local[axis], 1);
+    // The depth range only culls fragments far outside the raster; it never decides which grid holds a fragment. The
+    // fragment shader alone decides, by the cell of the place 1 mm in front of the surface (volume_surface.frag,
+    // withinGrid of capturePlace). So the cull keeps every fragment that the fragment shader can accept: the range runs
+    // half a cell past the raster's two border planes on the axis, a bound far above CaptureInset (1 mm) plus the
+    // rounding of the camera-relative place, so that a surface on a border plane never leaves the range by how its
+    // place rounds (#109's review).
+    float depth = (local[axis] * float(MaxSide) + 0.5) / float(MaxSide + 1);
+    gl_Position = vec4(2.0 * vec2(local[(axis + 1u) % 3u], local[(axis + 2u) % 3u]) - 1.0, depth, 1);
 }
