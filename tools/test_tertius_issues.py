@@ -134,11 +134,19 @@ class ReviewCommentTests(unittest.TestCase):
         # Pull request #108 has no inline comment. gh printed "[]".
         self.assertEqual(review_comments.paged_items(recorded("pr108-paginated.txt")), [])
         self.assertEqual(review_comments.paged_items(""), [])
+        self.assertEqual(review_comments.paged_items("\n"), [])
+
+    def test_the_reader_skips_space_before_the_first_page(self):
+        page = recorded("pr110-per-page-5-page-1.txt")
+
+        self.assertEqual(review_comments.paged_items("\n" + page), json.loads(page))
 
     def test_a_finding_that_is_already_a_comment_is_not_posted_again(self):
+        # A later push moved this comment from line 521 to line 527. A finding on the head's diff names line 527.
         existing = review_comments.paged_items(recorded("pr98-paginated.txt"))
-        current = next(comment for comment in existing if comment["line"] == 313)
-        finding = {"path": current["path"], "line": 313, "body": current["body"]}
+        current = existing[2]
+        self.assertEqual((current["line"], current["original_line"]), (527, 521))
+        finding = {"path": current["path"], "line": 527, "body": current["body"]}
 
         self.assertEqual(review_comments.new_findings([finding], existing), [])
 
