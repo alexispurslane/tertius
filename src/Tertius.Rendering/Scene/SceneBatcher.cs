@@ -309,8 +309,8 @@ internal sealed class SceneBatcher(
     }
 
     /// <summary>
-    /// An instance's scale at the previous build as the motion seam takes it: a previous scale without a volume, such as
-    /// the zero of an unset field, counts as the current scale.
+    /// An instance's scale at the build of the tick before as the motion seam takes it: a previous scale without a
+    /// volume, such as the zero of an unset field, counts as the current scale.
     /// </summary>
     private static Vector3 PreviousScale(in RenderInstance instance) =>
         HasVolume(instance.PreviousScale) ? instance.PreviousScale : instance.Scale;

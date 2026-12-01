@@ -138,7 +138,7 @@ public sealed class BatcherDeformTests
     /// <summary>
     /// THE REST CLASS (#93): the class chooses which group of a light-volume face an instance's paint joins. A
     /// deformed mesh can change its shape inside an unchanged pose, so it is a mover, also where its pose and its rig's
-    /// pose equal the previous build's. A rigid instance with the same pose is at rest.
+    /// pose equal those of the tick before. A rigid instance with the same pose is at rest.
     /// </summary>
     [Fact]
     public void APosedInstanceIsAMoverAndARigidOneWithTheSamePoseIsAtRest()
@@ -153,7 +153,7 @@ public sealed class BatcherDeformTests
         placed.Single(p => p.Mesh >= StaticMeshCount).AtRest.Should().BeFalse("a deformed copy can change its shape");
     }
 
-    /// <summary>THE REST CLASS (#93): a rigid instance that only turned since the previous build is a mover.</summary>
+    /// <summary>THE REST CLASS (#93): a rigid instance that only turned since the tick before is a mover.</summary>
     [Fact]
     public void ARigidInstanceThatOnlyTurnedIsAMover()
     {
@@ -165,7 +165,7 @@ public sealed class BatcherDeformTests
         Prepare(snapshot, Roomy).PlacedSpan[0].AtRest.Should().BeFalse();
     }
 
-    /// <summary>THE REST CLASS (#93): a rigid instance that only changed its scale since the previous build is a mover.</summary>
+    /// <summary>THE REST CLASS (#93): a rigid instance that only changed its scale since the tick before is a mover.</summary>
     [Fact]
     public void ARigidInstanceThatOnlyChangedItsScaleIsAMover()
     {

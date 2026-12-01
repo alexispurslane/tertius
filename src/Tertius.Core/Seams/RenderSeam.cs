@@ -134,7 +134,9 @@ public enum RenderFlags : uint
 
 /// <summary>
 /// One object to draw. Positions are relative to the render origin, in the axes of the camera's frame.
-/// The previous transform uses the same origin, so the render thread can interpolate. A zeroed instance is not
+/// The previous transform is the transform at the build of the tick before: builds of one tick count as one build, so
+/// a second build of the same tick gives the same previous transforms, whatever changed outside a tick. It uses the same
+/// origin, so the render thread can interpolate. A zeroed instance is not
 /// drawable (zero scale and zero rotations), so build instances with <see cref="Create"/>.
 /// Below 200 px of projected height, the renderer may draw the object from a baked capture (an impostor). An
 /// impostor keeps its lights, ambient light and far shadows, but receives no shadow-map shadows.
@@ -185,7 +187,7 @@ public struct RenderInstance
     public Quaternion PreviousRotation;
 
     /// <summary>
-    /// <see cref="Scale"/> at the previous build, by the rule of the previous transforms. A scale with no volume, such as
+    /// <see cref="Scale"/> at the tick before, by the rule of the previous transforms. A scale with no volume, such as
     /// the zero of an unset field, counts as <see cref="Scale"/>.
     /// </summary>
     public Vector3 PreviousScale;
@@ -240,7 +242,7 @@ public struct RenderInstance
 /// </summary>
 /// <param name="FrameId">The frame's generation in the high 32 bits and its index in the low 32 bits.</param>
 /// <param name="Rotation">The frame's axes in the axes of the camera's frame: it turns a direction in the frame's axes into world axes.</param>
-/// <param name="PreviousRotation"><paramref name="Rotation"/> at the previous build, or the same rotation when the build does not interpolate.</param>
+/// <param name="PreviousRotation"><paramref name="Rotation"/> at the tick before, or the same rotation when the build does not interpolate.</param>
 public readonly record struct RenderChainFrame(long FrameId, Quaternion Rotation, Quaternion PreviousRotation);
 
 /// <summary>
@@ -252,7 +254,7 @@ public readonly record struct RenderChainFrame(long FrameId, Quaternion Rotation
 /// The origin of the medium's frame, the planet's center, relative to the render origin, in the axes of the camera's frame,
 /// in m, as an instance's position.
 /// </param>
-/// <param name="PreviousCenter">The center at the previous build, relative to the same origin, as an instance's previous position.</param>
+/// <param name="PreviousCenter">The center at the tick before, relative to the same origin, as an instance's previous position.</param>
 /// <param name="Medium">The planet's air and its look.</param>
 /// <param name="Sun">
 /// The index in <see cref="RenderSnapshot.Lights"/> of the planet's sun: the point light that gives the planet's center the
@@ -322,7 +324,7 @@ public sealed class RenderSnapshot
     /// </summary>
     public Quaternion RootRotation => Chain.Count > 0 ? Chain[^1].Rotation : Quaternion.Identity;
 
-    /// <summary><see cref="RootRotation"/> at the previous build, by the rule of <see cref="RenderChainFrame.PreviousRotation"/>.</summary>
+    /// <summary><see cref="RootRotation"/> at the tick before, by the rule of <see cref="RenderChainFrame.PreviousRotation"/>.</summary>
     public Quaternion PreviousRootRotation => Chain.Count > 0 ? Chain[^1].PreviousRotation : Quaternion.Identity;
 
     public readonly List<RenderInstance> Instances = [];
@@ -339,8 +341,8 @@ public sealed class RenderSnapshot
     public readonly List<PuffLook> PuffLooks = [];
 
     /// <summary>
-    /// The age, in s, that every puff gained since the previous build: the step when this build interpolates and the
-    /// previous build was of the tick before, and 0 otherwise. A puff's age at the previous build is its
+    /// The age, in s, that every puff gained since the tick before: the step when this build interpolates and the tick
+    /// before had a build, and 0 otherwise. A puff's age at the tick before is its
     /// <see cref="RenderPuff.Age"/> less this step.
     /// </summary>
     public float PuffAgeStep;
@@ -380,9 +382,9 @@ public sealed class RenderSnapshot
     /// <summary>Appends the rig pose of the posed instance <paramref name="instance"/>, after every entry of <see cref="RigPoses"/>.</summary>
     /// <param name="instance">The index in <see cref="Instances"/> of the posed instance, above the last entry's.</param>
     /// <param name="joints">The current joint poses.</param>
-    /// <param name="previousJoints">The joint poses at the previous build, as many as <paramref name="joints"/>.</param>
+    /// <param name="previousJoints">The joint poses at the tick before, as many as <paramref name="joints"/>.</param>
     /// <param name="weights">The current morph weights.</param>
-    /// <param name="previousWeights">The morph weights at the previous build, as many as <paramref name="weights"/>.</param>
+    /// <param name="previousWeights">The morph weights at the tick before, as many as <paramref name="weights"/>.</param>
     /// <exception cref="ArgumentException">
     /// An instance that is not above the last entry's or not in <see cref="Instances"/>, or a span whose length differs
     /// from its partner's.
@@ -434,7 +436,7 @@ public sealed class RenderSnapshot
     public ReadOnlySpan<Pose> JointsOf(in RenderRigPose pose) =>
         CollectionsMarshal.AsSpan(JointPoses).Slice(pose.JointStart, pose.JointCount);
 
-    /// <summary>The joint poses at the previous build of an entry of <see cref="RigPoses"/>.</summary>
+    /// <summary>The joint poses at the tick before of an entry of <see cref="RigPoses"/>.</summary>
     public ReadOnlySpan<Pose> PreviousJointsOf(in RenderRigPose pose) =>
         CollectionsMarshal.AsSpan(JointPoses).Slice(pose.JointStart + pose.JointCount, pose.JointCount);
 
@@ -442,7 +444,7 @@ public sealed class RenderSnapshot
     public ReadOnlySpan<float> WeightsOf(in RenderRigPose pose) =>
         CollectionsMarshal.AsSpan(MorphWeights).Slice(pose.WeightStart, pose.WeightCount);
 
-    /// <summary>The morph weights at the previous build of an entry of <see cref="RigPoses"/>.</summary>
+    /// <summary>The morph weights at the tick before of an entry of <see cref="RigPoses"/>.</summary>
     public ReadOnlySpan<float> PreviousWeightsOf(in RenderRigPose pose) =>
         CollectionsMarshal.AsSpan(MorphWeights).Slice(pose.WeightStart + pose.WeightCount, pose.WeightCount);
 }
