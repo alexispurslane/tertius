@@ -444,6 +444,26 @@ public sealed class RenderSnapshotTickMemoryTests
     }
 
     [Fact]
+    public void AFrameAtTheIndexOfAGoneFrameHasNoPreviousPose()
+    {
+        // The memory of a frame index belongs to the frame that wrote it. A new frame that takes a gone frame's index,
+        // under the same parent, does not take the gone frame's pose as its previous pose.
+        var h = new Harness();
+        FrameHandle gone = h.AddVisibleFrame(At(1));
+        Entity camera = h.AddCamera();
+        h.Build(1, camera);
+        h.Frames.Destroy(gone);
+        h.Frames.Update();
+        FrameHandle reused = h.AddVisibleFrame(At(5));
+        reused.Index.Should().Be(gone.Index, "the test needs the new frame at the gone frame's index");
+
+        RenderSnapshot snapshot = h.Build(2, camera);
+
+        RenderInstance instance = snapshot.Instances.Should().ContainSingle(i => i.Position.X == 5).Subject;
+        instance.PreviousPosition.X.Should().Be(5, "the new frame was not drawn at the tick before");
+    }
+
+    [Fact]
     public void ATickWhoseLastBuildHadNoCameraGivesTheNextTickNoPreviousPose()
     {
         // On a second build of a tick, the camera's memory also takes the current value. When the last build of a tick drew
