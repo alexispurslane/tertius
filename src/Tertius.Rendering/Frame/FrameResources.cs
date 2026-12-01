@@ -372,7 +372,6 @@ internal sealed unsafe class FrameResources : IDisposable
         {
             layouts.WriteImage(set: FrameSet, binding: 12, arrayElement: 0, image: environment.Specular);
             layouts.WriteImage(set: FrameSet, binding: 14, arrayElement: 0, image: environment.Irradiance);
-            layouts.WriteImage(set: FrameSet, binding: 16, arrayElement: 0, image: environment.Distance);
             environmentVersion = environment.ImagesVersion;
         }
 

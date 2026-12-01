@@ -20,22 +20,36 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
         return new(x: pixels[4 * k], y: pixels[4 * k + 1], z: pixels[4 * k + 2], w: pixels[4 * k + 3]);
     }
 
+    /// <summary>The cell width of <paramref name="level"/>'s grid, in m.</summary>
+    public float WidthOf(int level) => grids[level].W;
+
     /// <summary>
-    /// The probe's first value (volume_face_probe.comp: the captured area) summed over the upward (+y) faces of the
-    /// level's cells whose centers lie at <paramref name="y"/> in the frame.
+    /// The frame place on <paramref name="axis"/> of the level's low or high border plane, on the grid's lattice, where
+    /// authored content would put a wall: the camera-relative corner rounds near it, not on it.
     /// </summary>
-    public float UpwardArea(int level, float y)
+    public float BorderOf(int level, int axis, bool high)
     {
         Vector4 grid = grids[level];
-        int side = Sides[level];
-        int row = (int)MathF.Floor((y - camera.Y - grid.Y) / grid.W);
-        float area = 0;
-        if (row < 0 || row >= side)
-            return area;
-        for (int z = 0; z < side; z++)
+        float border = OnAxis(camera, axis) + OnAxis(Corner(grid), axis) + (high ? Sides[level] * grid.W : 0);
+        return MathF.Round(border / grid.W) * grid.W;
+    }
+
+    /// <summary>
+    /// The captured area, in the probe's units (4096 per cell face), of a plane square across <paramref name="axis"/>
+    /// that the frame's axis line crosses at its middle, <paramref name="halfSpan"/> m to each side, inside the level's
+    /// grid on the two other axes.
+    /// </summary>
+    public float AreaWithin(int level, int axis, float halfSpan)
+    {
+        Vector4 grid = grids[level];
+        float area = 4096 / (grid.W * grid.W);
+        for (int across = 0; across < 3; across++)
         {
-            for (int x = 0; x < side; x++)
-                area += pixels[4 * IndexOf(level, (x, row, z), side: 2)];
+            if (across == axis)
+                continue;
+            float low = OnAxis(camera, across) + OnAxis(Corner(grid), across);
+            float high = low + Sides[level] * grid.W;
+            area *= MathF.Max(0, MathF.Min(high, halfSpan) - MathF.Max(low, -halfSpan));
         }
         return area;
     }
@@ -48,12 +62,48 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
         return ((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y), (int)MathF.Floor(c.Z));
     }
 
-    /// <summary>The frame place of the low corner of a grid cell of <paramref name="level"/>.</summary>
-    public Vector3 CornerOf(int level, (int X, int Y, int Z) cell)
+    /// <summary>
+    /// The probe's first value (volume_face_probe.comp: the captured area) summed over the faces on
+    /// <paramref name="side"/> (0 to 5: +x, -x, +y, -y, +z, -z) of the level's cells whose centers lie at
+    /// <paramref name="onAxis"/> in the frame on <paramref name="axis"/> (0 to 2: x, y, z).
+    /// </summary>
+    public float LayerArea(int level, int axis, float onAxis, int side)
     {
         Vector4 grid = grids[level];
-        return new Vector3(grid.X, grid.Y, grid.Z) + grid.W * new Vector3(cell.X, cell.Y, cell.Z) + camera;
+        int n = Sides[level];
+        float corner = OnAxis(Corner(grid), axis);
+        float cameraOnAxis = OnAxis(camera, axis);
+        int layer = (int)MathF.Floor((onAxis - cameraOnAxis - corner) / grid.W);
+        if (layer < 0 || layer >= n)
+            throw new ArgumentOutOfRangeException(nameof(onAxis), onAxis, $"no layer of grid {level} lies there");
+        float area = 0;
+        for (int b = 0; b < n; b++)
+        {
+            for (int a = 0; a < n; a++)
+            {
+                (int X, int Y, int Z) cell = axis switch
+                {
+                    0 => (layer, a, b),
+                    1 => (a, layer, b),
+                    _ => (a, b, layer),
+                };
+                area += pixels[4 * IndexOf(level, cell, side)];
+            }
+        }
+        return area;
     }
+
+    /// <summary>The component of <paramref name="v"/> on <paramref name="axis"/> (0 to 2: x, y, z).</summary>
+    public static float OnAxis(Vector3 v, int axis) =>
+        axis switch
+        {
+            0 => v.X,
+            1 => v.Y,
+            _ => v.Z,
+        };
+
+    // A grid's low corner, camera-relative.
+    private static Vector3 Corner(Vector4 grid) => new(grid.X, grid.Y, grid.Z);
 
     private static int IndexOf(int level, (int X, int Y, int Z) cell, int side)
     {

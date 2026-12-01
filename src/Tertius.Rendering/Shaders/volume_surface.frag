@@ -31,6 +31,8 @@ void main()
     int side = int(axis) * 2 + int(n[axis] < 0.0);
     int finest = int(draw.words.x);
     bool atRest = (draw.words.w & DrawAtRest) != 0u;
+    // The place by which the capture picks the fragment's cells and its place in its cell, just in front of its surface.
+    vec3 capturePlace = world + CaptureInset * n;
     // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
     // next finer level, taken at the center of the finer cell that holds the fragment, and the restriction
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each fragment's
@@ -41,7 +43,7 @@ void main()
     if (finest > 0)
     {
         vec4 finer = volume.grids[finest - 1];
-        kept = 1.0 - cellShare(finest - 1, finer, floor((world - finer.xyz) / finer.w) + 0.5);
+        kept = 1.0 - cellShare(finest - 1, finer, floor((capturePlace - finer.xyz) / finer.w) + 0.5);
     }
     bool owns = kept > 0.0;
     if (!owns && !atRest)
@@ -49,7 +51,7 @@ void main()
     // A level with fewer than MaxSide cells covers only part of the raster (volume_surface.vert): leave before the
     // material's reads.
     vec4 g = draw.grid;
-    ivec3 c = ivec3(floor((world - g.xyz) / g.w));
+    ivec3 c = ivec3(floor((capturePlace - g.xyz) / g.w));
     if (!withinGrid(finest, c))
         return;
     GpuMaterial m = materials[draw.words.y];
@@ -60,7 +62,7 @@ void main()
     if (base.a < m.alphaCutoff)
         return;
     float plainArea = length(crossArea) / (g.w * g.w) * 4096.0;
-    vec3 local = (world - g.xyz) / g.w - vec3(c);
+    vec3 local = (capturePlace - g.xyz) / g.w - vec3(c);
     int k = bucketIndex(finest, c, side);
     // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
     if (atRest && finest > 0)
