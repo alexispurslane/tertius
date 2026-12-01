@@ -208,6 +208,77 @@ public sealed class EyeIndependentLightTests
         }
     }
 
+    /// <summary>
+    /// The eye-independent light passes through the same haze as the full light, because the irradiance must hold the
+    /// light that reaches the eye's place. So under a thick haze, a matte wall, which sends no highlight, writes the same
+    /// light to both cubes. The haze here takes 1 − 1/e^0.5, about 39 %, of the wall's light over its 5 m.
+    /// </summary>
+    [Fact]
+    public void UnderHazeAMatteWallsEyeIndependentLightIsItsRadiance()
+    {
+        VulkanRenderer renderer = EnvironmentScenes.Renderer(facesPerFrame: CubeFaces.Count);
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            MaterialId wall = renderer.CreateMaterial(
+                new(
+                    BaseColor: new(x: 0.8f, y: 0.6f, z: 0.4f, w: 1),
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Model: new StandardShading(0)
+                )
+            );
+            RenderSnapshot snapshot = Gpu.Snapshot(starDirection: -Vector3.UnitX, starIrradiance: 2f);
+            snapshot.Ambient.Intensity = 0;
+            var medium = new PlanetMedium(
+                Radius: 3_389_500,
+                SurfaceDensity: 0.02f,
+                ScaleHeight: 11_100,
+                Drag: 2,
+                Haze: new(new(0.6f, 0.3f, 0.1f), Distance: 10)
+            );
+            var airCenter = new Vector3(0, -(float)medium.Radius, 0);
+            snapshot.Atmosphere = new(Center: airCenter, PreviousCenter: airCenter, Medium: medium, Sun: 0);
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: plane,
+                    material: wall,
+                    center: new(5, 0, 0),
+                    normal: -Vector3.UnitX,
+                    halfSize: 3,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            renderer.Render(snapshot, 1f);
+
+            Vector3 radiance = EnvironmentScenes.Center(EnvironmentScenes.Face(renderer, CubeFace.PositiveX));
+            Vector3 eyeIndependent = EnvironmentScenes.Center(
+                renderer.ReadEnvironmentFace(
+                    map: 0,
+                    face: CubeFace.PositiveX,
+                    level: 0,
+                    image: EnvironmentImage.EyeIndependentLight
+                )
+            );
+
+            radiance.Length().Should().BeGreaterThan(0.01f, "the wall's light reaches the face, so the test can fail");
+            Vector3
+                .Distance(eyeIndependent, radiance)
+                .Should()
+                .BeLessThan(
+                    0.01f * radiance.Length(),
+                    "a matte wall sends only eye-independent light, through the same haze: radiance {0}, "
+                        + "eye-independent {1}",
+                    radiance,
+                    eyeIndependent
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Fact]
     public void AReflectionOfTheSameSurfaceKeepsItsHighlight()
     {

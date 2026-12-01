@@ -606,8 +606,9 @@ public sealed class EnvironmentPrefilterTests
     /// <summary>
     /// The eye-independent light cubes are RGBA16F, as the radiance maps are. Under six glowing squares, which send no
     /// highlight, both cubes hold the same light, so the irradiance from the eye-independent light lies within 1 % of the
-    /// convolution of the radiance map at every face size. B10G11R11, the first choice, failed this: the development
-    /// Mac's stores round toward zero, which Vulkan allows, and its 6 and 5 bits of mantissa lost about 0.5 % of red and
+    /// convolution of the radiance map at every face size. The 1 % is a chosen bound, not a measured threshold of what a
+    /// person sees. B10G11R11, the first choice, failed it: the development Mac's driver rounds a store toward zero, which
+    /// the Vulkan spec allows (no Linux driver was tested), and its 6 and 5 bits of mantissa lost about 0.5 % of red and
     /// green and 1 % of blue at each store of a mip level. The irradiance read level 2 at a face size of 128 and level 5 at
     /// 1024, so it came out 1.0, 0.9 and 2.1 % too dark in red, green and blue at 128, and 2.1, 2.0 and 4.0 % at 1024.
     /// </summary>
@@ -1162,6 +1163,183 @@ public sealed class EnvironmentPrefilterTests
                         .Should()
                         .BeApproximately(1f, rounding, "color and share mix by the same weights at level {0}", level);
             }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The irradiance cube's alpha keeps its meaning: the open-sky share of the map's faces around each normal, cosine
+    /// weighted, the same share that the radiance map holds. The irradiance convolves the eye-independent light cube, and
+    /// that cube carries the radiance map's share unchanged: 1 for the sky, 0 for a surface. So the cube's alpha is the
+    /// convolution of the radiance map's alpha, within the rounding of the two cubes' halves.
+    /// </summary>
+    [Fact]
+    public void TheIrradiancesOpenSkyShareIsTheConvolutionOfTheRadianceMapsShare()
+    {
+        VulkanRenderer renderer = EnvironmentScenes.Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            // A white wall of radiance 1 and an open-sky share of 0, against a black sky of share 1.
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: plane,
+                    material: EnvironmentScenes.Emissive(renderer, Vector3.One),
+                    center: new(-50, 0, 10),
+                    normal: -Vector3.UnitZ,
+                    halfSize: 50,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            renderer.Render(snapshot, 1f);
+
+            Half[] radiance = AllFaces(
+                renderer: renderer,
+                level: IrradianceCube.SourceLevel(Size),
+                image: EnvironmentImage.Radiance
+            );
+            Half[] cube = AllFaces(renderer: renderer, level: 0, image: EnvironmentImage.Irradiance);
+            float least = 1,
+                most = 0;
+            for (int texel = 0; texel < cube.Length / 4; texel++)
+            {
+                float share = IrradianceCube
+                    .Convolve(radiance, Math.Min(Size, IrradianceCube.SourceFaceSize), CubeTexelDirection(texel))
+                    .W;
+                ((float)cube[4 * texel + 3])
+                    .Should()
+                    .BeApproximately(share, 2e-3f, "the open-sky share around texel {0}", texel);
+                least = MathF.Min(least, share);
+                most = MathF.Max(most, share);
+            }
+
+            least.Should().BeLessThan(0.5f, "some normals face the wall, so the test can fail on a share of 1");
+            most.Should().BeGreaterThan(0.7f, "some normals face the open sky, so the test can fail on a share of 0");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The eye-independent light has the same cap as a face's full light, MaxRadiance's 32,256, so a matte wall lit far
+    /// above the cap writes the same capped light to both cubes, and the irradiance is the convolution of the radiance map.
+    /// The wall under a star of irradiance 10^6 sends about 2.5 × 10^5. Without the cap, a half float stores that as
+    /// infinity, or as 65,504 where the driver rounds toward zero, as the development Mac's does: either way the cube
+    /// holds more than the radiance map.
+    /// </summary>
+    [Fact]
+    public void AMatteWallLitAboveTheCapGivesTheIrradianceOfTheCappedRadianceMap()
+    {
+        VulkanRenderer renderer = EnvironmentScenes.Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = Gpu.Snapshot(starDirection: -Vector3.UnitX, starIrradiance: 1e6f);
+            snapshot.Ambient.Intensity = 0;
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: plane,
+                    material: renderer.CreateMaterial(
+                        MaterialDesc.Color(new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), roughness: 1) with
+                        {
+                            Reflectance = 0,
+                        }
+                    ),
+                    center: new(5, 0, 0),
+                    normal: -Vector3.UnitX,
+                    halfSize: 3,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            renderer.Render(snapshot, 1f);
+
+            Half[] radiance = AllFaces(
+                renderer: renderer,
+                level: IrradianceCube.SourceLevel(Size),
+                image: EnvironmentImage.Radiance
+            );
+            Half[] cube = AllFaces(renderer: renderer, level: 0, image: EnvironmentImage.Irradiance);
+            float brightest = 0;
+            for (int texel = 0; texel < cube.Length / 4; texel++)
+            {
+                Vector4 exact = IrradianceCube.Convolve(
+                    radiance,
+                    Math.Min(Size, IrradianceCube.SourceFaceSize),
+                    CubeTexelDirection(texel)
+                );
+                var expected = new Vector3(exact.X, exact.Y, exact.Z);
+                var read = new Vector3((float)cube[4 * texel], (float)cube[4 * texel + 1], (float)cube[4 * texel + 2]);
+                Vector3
+                    .Distance(read, expected)
+                    .Should()
+                    .BeLessThan(0.01f * expected.Length() + 1e-3f, "the capped wall's light around texel {0}", texel);
+                brightest = MathF.Max(brightest, expected.X);
+            }
+
+            brightest.Should().BeGreaterThan(1000f, "the wall at the cap lights the map, so the test can fail");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The sky sends the same light to every place, so the eye-independent light cube holds it as the radiance map does,
+    /// and under the sky alone the irradiance is the convolution of the radiance map, in color, within 1 %.
+    /// </summary>
+    [Fact]
+    public void UnderTheSkyAloneTheIrradianceIsTheConvolutionOfTheRadianceMap()
+    {
+        VulkanRenderer renderer = EnvironmentScenes.Renderer();
+        try
+        {
+            RenderSnapshot snapshot = Gpu.Snapshot(starDirection: Vector3.UnitY, starIrradiance: 1f);
+            snapshot.Ambient.Intensity = 0;
+            var medium = new PlanetMedium(
+                Radius: 3_389_500,
+                SurfaceDensity: 0.02f,
+                ScaleHeight: 11_100,
+                Drag: 2,
+                SkyRadiance: new(0.6f, 0.4f, 0.25f)
+            );
+            var airCenter = new Vector3(0, -(float)medium.Radius, 0);
+            snapshot.Atmosphere = new(Center: airCenter, PreviousCenter: airCenter, Medium: medium, Sun: 0);
+
+            renderer.Render(snapshot, 1f);
+
+            Half[] radiance = AllFaces(
+                renderer: renderer,
+                level: IrradianceCube.SourceLevel(Size),
+                image: EnvironmentImage.Radiance
+            );
+            Half[] cube = AllFaces(renderer: renderer, level: 0, image: EnvironmentImage.Irradiance);
+            Vector3 sum = Vector3.Zero;
+            for (int texel = 0; texel < cube.Length / 4; texel++)
+            {
+                Vector4 exact = IrradianceCube.Convolve(
+                    radiance,
+                    Math.Min(Size, IrradianceCube.SourceFaceSize),
+                    CubeTexelDirection(texel)
+                );
+                var expected = new Vector3(exact.X, exact.Y, exact.Z);
+                var read = new Vector3((float)cube[4 * texel], (float)cube[4 * texel + 1], (float)cube[4 * texel + 2]);
+                Vector3
+                    .Distance(read, expected)
+                    .Should()
+                    .BeLessThan(0.01f * expected.Length() + 1e-4f, "the sky's light around texel {0}", texel);
+                sum += expected;
+            }
+
+            (sum / (cube.Length / 4)).X.Should().BeGreaterThan(0.05f, "the sky lights the map, so the test can fail");
         }
         finally
         {
