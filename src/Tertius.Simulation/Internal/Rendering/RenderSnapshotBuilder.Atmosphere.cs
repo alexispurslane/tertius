@@ -17,7 +17,7 @@ internal sealed partial class RenderSnapshotBuilder
             return;
         int dense = denseOfFrame[frame.Index];
         var center = (relCurrent[dense].Position - renderOrigin).ToVector3();
-        // The previous place follows the rule of an instance's: the build before, only when this build interpolates.
+        // The previous place follows the rule of an instance's: the tick before, only when this build interpolates.
         Vector3 previous = renderInterpolate ? (relPrevious[dense].Position - renderOrigin).ToVector3() : center;
         snapshot.Atmosphere = new(
             Center: center,

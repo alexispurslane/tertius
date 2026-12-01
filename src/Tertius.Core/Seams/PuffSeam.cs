@@ -95,7 +95,7 @@ public readonly record struct PuffLook(
 
 /// <summary>
 /// One live puff in the render snapshot. The renderer draws it as a camera-facing sprite. It is 32 bytes. Its age at the
-/// previous build is <see cref="Age"/> less <see cref="RenderSnapshot.PuffAgeStep"/>, which is below 0 for a newborn.
+/// tick before is <see cref="Age"/> less <see cref="RenderSnapshot.PuffAgeStep"/>, which is below 0 for a newborn.
 /// </summary>
 public struct RenderPuff
 {
@@ -103,7 +103,7 @@ public struct RenderPuff
     public Vector3 Position;
 
     /// <summary>
-    /// The puff's place at the previous build, relative to the same origin, in m. It equals <see cref="Position"/> when the
+    /// The puff's place at the tick before, relative to the same origin, in m. It equals <see cref="Position"/> when the
     /// build gives no motion.
     /// </summary>
     public Vector3 PreviousPosition;

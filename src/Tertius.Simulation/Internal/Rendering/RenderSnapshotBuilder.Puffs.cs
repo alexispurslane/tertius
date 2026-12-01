@@ -12,11 +12,12 @@ internal sealed partial class RenderSnapshotBuilder
     /// table, with its free entries, by index.
     /// </summary>
     /// <remarks>
-    /// A puff needs no memory of the last build. Its place at the end of the step before is its place one chord back,
-    /// <c>Place − Chord · Step</c>, in the same frame. That place, through the frame's pose of the previous build, is the
-    /// puff's previous position when this build interpolates and the previous build was of the tick before. Otherwise the
-    /// previous position is the position, and the age step is 0: in the first build, after a camera cut, in a second build
-    /// at the same tick (a headless capture) and after a build that skipped ticks. A snapshot without a camera gets no
+    /// A puff needs no memory of its own. Its place at the end of the step before is its place one chord back,
+    /// <c>Place − Chord · Step</c>, in the same frame. That place, through the frame's pose at the build of the tick
+    /// before, is the puff's previous position when this build interpolates and the generation before is the tick before.
+    /// Otherwise the previous position is the position, and the age step is 0: in the first build, after a change of
+    /// camera since the tick before, and after a tick that had no build. A second build at the same tick, such as a
+    /// headless capture, gives the motion and the age step of the tick's first build. A snapshot without a camera gets no
     /// puffs and no looks. The call fills the snapshot's puffs, looks and age step anew, so a second call in the same build
     /// gives the same snapshot.
     /// </remarks>

@@ -7,7 +7,7 @@ namespace Tertius.Simulation.Tests;
 /// <summary>
 /// An entity's rig pose is its state: it writes the pose of its own joints and the weights of its own morphs in its tick,
 /// the sync point publishes them with its render row, and each render snapshot carries the rig pose of the tick and of the
-/// build before (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "The rig pose in the simulation" and "The rig pose in the snapshot").
+/// tick before (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "The rig pose in the simulation" and "The rig pose in the snapshot").
 /// </summary>
 public sealed class RigPoseTests
 {
@@ -110,7 +110,7 @@ public sealed class RigPoseTests
     }
 
     [Fact]
-    public void SnapshotCarriesTheRigPoseOfTheBuildBeforeAsThePrevious()
+    public void SnapshotCarriesTheRigPoseOfTheTickBeforeAsThePrevious()
     {
         using var test = new TestWorld();
         var poser = new TickPoser();
@@ -118,6 +118,31 @@ public sealed class RigPoseTests
         test.World.Camera = test.SpawnCamera(test.Root, TestWorld.At(0, 0, 10));
 
         test.Run(3);
+
+        RenderSnapshot snapshot = test.World.Latest();
+        RenderRigPose entry = EntryOf(snapshot, posed);
+        RigPose before = PoseAt(poser.LastTick - 1);
+        snapshot.PreviousJointsOf(entry).ToArray().Should().Equal(before.Joints);
+        snapshot.PreviousWeightsOf(entry).ToArray().Should().Equal(before.Weights);
+    }
+
+    [Fact]
+    public void TheTickAfterACameraCutTakesTheRigPoseOfTheCutAsThePrevious()
+    {
+        // The build of a cut does not interpolate, but it still places every rig pose, so that the tick after it finds
+        // the pose of the cut's tick.
+        using var test = new TestWorld();
+        var poser = new TickPoser();
+        Entity posed = SpawnPosed(test, SpawnPose(), poser);
+        test.World.Camera = test.SpawnCamera(test.Root, TestWorld.At(0, 0, 10));
+        Entity other = test.SpawnCamera(test.Root, TestWorld.At(0, 0, 20));
+        test.Run(2);
+        test.World.Latest();
+        test.World.Camera = other;
+        test.Run(1);
+        test.World.Latest();
+
+        test.Run(1);
 
         RenderSnapshot snapshot = test.World.Latest();
         RenderRigPose entry = EntryOf(snapshot, posed);
