@@ -26,45 +26,6 @@ public sealed class EnvironmentMapPlumbingTests
             );
     }
 
-    /// <summary>The uses of R16_SFLOAT that the distance cubes need: drawn, filtered and written by the downsample.</summary>
-    private const FormatFeatureFlags DistanceUses =
-        FormatFeatureFlags.ColorAttachmentBit
-        | FormatFeatureFlags.SampledImageBit
-        | FormatFeatureFlags.SampledImageFilterLinearBit
-        | FormatFeatureFlags.StorageImageBit;
-
-    [Fact]
-    public void ADeviceWhoseHalfFloatCannotBeAStorageImageCannotHoldTheDistanceCubes() =>
-        EnvironmentMap
-            .DistanceFormatProblem(DistanceUses & ~FormatFeatureFlags.StorageImageBit)
-            .Should()
-            .Contain("StorageImageBit", "the downsample writes the distance cubes' levels as storage images");
-
-    [Fact]
-    public void ADeviceWhoseHalfFloatCannotBeFilteredCannotHoldTheDistanceCubes() =>
-        EnvironmentMap
-            .DistanceFormatProblem(DistanceUses & ~FormatFeatureFlags.SampledImageFilterLinearBit)
-            .Should()
-            .Contain("SampledImageFilterLinearBit", "the search reads filtered inverse distances");
-
-    [Fact]
-    public void ADeviceWhoseHalfFloatCannotBeAColorAttachmentCannotHoldTheDistanceCubes() =>
-        EnvironmentMap
-            .DistanceFormatProblem(DistanceUses & ~FormatFeatureFlags.ColorAttachmentBit)
-            .Should()
-            .Contain("ColorAttachmentBit", "the face pass draws the distance cubes' level 0");
-
-    [Fact]
-    public void ADeviceWhoseHalfFloatCannotBeSampledCannotHoldTheDistanceCubes() =>
-        EnvironmentMap
-            .DistanceFormatProblem(DistanceUses & ~FormatFeatureFlags.SampledImageBit)
-            .Should()
-            .Contain("SampledImageBit", "the shading passes sample the distance cubes through binding 16");
-
-    [Fact]
-    public void ADeviceWhoseHalfFloatHasEveryUseCanHoldTheDistanceCubes() =>
-        EnvironmentMap.DistanceFormatProblem(DistanceUses).Should().BeNull();
-
     [Fact]
     public void AMapThatCannotGetItsDescriptorSetsReleasesTheImagesAndBuffersItMade()
     {
@@ -217,7 +178,7 @@ public sealed class EnvironmentMapPlumbingTests
         map.FacesFor(frame: 0, served: Served(1), everyFace: false);
         map.Drew(served: Served(1), slot: 0);
         int live = plumbing.Allocator.LiveAllocations;
-        // The new radiance maps fit, and the new distance cubes do not.
+        // The new radiance maps fit, and the new eye-independent light cubes do not.
         plumbing.Allocator.AllocationsBeforeFailure = 1;
 
         Action grow = () => map.FacesFor(frame: 1, served: Served(3), everyFace: false);

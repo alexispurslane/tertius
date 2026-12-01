@@ -4,15 +4,14 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// Derives each map's mips, specular levels and irradiance cube from level 0 of its six faces, and its distance cube's
-/// levels from the faces' inverse distances, for each map that this frame drew a face of (stage
+/// Derives each map's mips and specular levels from level 0 of its six faces, and its irradiance cube from the faces'
+/// eye-independent light, for each map that this frame drew a face of (stage
 /// <see cref="FrameGraph.Stage.EnvironmentPrefilter"/>, https://github.com/alexispurslane/tertius/wiki/environment-map, "The prefilter",
-/// https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, "The prefilter of each map", and https://github.com/alexispurslane/tertius/wiki/environment-map-distances,
-/// "How the capture writes it"), then copies the last level of the served maps' irradiance cubes into the frame slot's
+/// and https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, "The prefilter of each map"), then copies the last level of the served maps' irradiance cubes into the frame slot's
 /// readback buffer. Compute dispatches on the graphics queue.
 /// </summary>
 /// <remarks>
-/// Rebuilds the drawn maps' radiance and distance mips, then updates specular levels and diffuse contributions for
+/// Rebuilds the drawn maps' radiance and eye-independent light mips, then updates specular levels and diffuse contributions for
 /// freshly captured faces. It combines the contributions for every served map on every draw and publishes the
 /// prefiltered cubes before their readers (ARCHITECTURE.md, "The prefilter").
 /// </remarks>
@@ -25,7 +24,6 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     private readonly DescriptorLayouts layouts;
     private readonly EnvironmentMap map;
     private readonly Pipeline downsample;
-    private readonly Pipeline distanceDownsample;
     private readonly Pipeline prefilter;
     private readonly Pipeline irradiance;
     private readonly Pipeline combine;
@@ -43,10 +41,6 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         try
         {
             downsample = Create(name: "environment downsample", shader: "environment_downsample.comp");
-            distanceDownsample = Create(
-                name: "environment distance downsample",
-                shader: "environment_distance_downsample.comp"
-            );
             prefilter = Create(name: "environment prefilter", shader: "environment_prefilter.comp");
             irradiance = Create(name: "environment irradiance", shader: "environment_irradiance.comp");
             combine = Create(name: "environment irradiance combine", shader: "environment_irradiance_combine.comp");
@@ -87,7 +81,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
 
         RecordIrradiance(context);
 
-        // Every layer of the radiance maps, the distance cubes and the specular maps is read-only again: the prefiltered
+        // Every layer of the radiance maps, the eye-independent light cubes and the specular maps is read-only again: the prefiltered
         // maps' just now, the others since their last one.
         foreach (DrawnCube cube in map.DrawnCubes)
             cube.ReturnToReaders();
@@ -102,13 +96,13 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     }
 
     /// <summary>
-    /// Rebuilds levels 1 and up of the radiance maps and of the distance cubes of each drawn map from its level 0, in runs
+    /// Rebuilds levels 1 and up of the radiance maps and of the eye-independent light cubes of each drawn map from its level 0, in runs
     /// of up to three levels, each run from the last level of the run before
     /// (<see cref="PrefilterLevels.LevelsOfDownsample"/>), in map index order within a run. A level view spans every map's
     /// layers, and a storage image's layout must hold for every layer of its view, so every layer of each drawn cube is in
     /// <see cref="ImageLayout.General"/> while the downsample runs. The maps that are not drawn keep their texels through
-    /// the transitions. The radiance maps' levels end read-only for the prefilter's samples, and the distance cubes' for
-    /// this frame's shading passes.
+    /// the transitions. Both end read-only for the prefilter's samples: the specular prefilter's of the radiance maps, and
+    /// the irradiance pass's of the eye-independent light cubes.
     /// </summary>
     private void RecordMips(Vk vk, CommandBuffer commandBuffer, BarrierBatch barriers, ReadOnlySpan<FaceMask> faces)
     {
@@ -144,7 +138,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     }
 
     /// <summary>
-    /// Makes every layer of the <paramref name="levels"/> levels of the radiance maps and the distance cubes storage
+    /// Makes every layer of the <paramref name="levels"/> levels of the radiance maps and the eye-independent light cubes storage
     /// images, after each image's last readers. Level 0 of every map keeps its texels: the drawn faces since the face
     /// pass, the others since their last readers. In levels 1 and up, a drawn map's texels are discarded, because the
     /// downsample writes them all anew, and the other maps keep theirs.
@@ -181,7 +175,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
 
     /// <summary>
     /// Writes the run of levels of downsample dispatch <paramref name="dispatch"/> of each drawn map's radiance map and
-    /// distance cube from the level above the run. After the <paramref name="lastRun"/> of the last drawn map, the
+    /// eye-independent light cube from the level above the run. After the <paramref name="lastRun"/> of the last drawn map, the
     /// barriers that make the mips read-only order the writes, so none follows.
     /// </summary>
     private void DownsampleRun(
@@ -218,7 +212,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
                     DispatchRun(
                         vk: vk,
                         commandBuffer: commandBuffer,
-                        pipeline: DownsampleOf(cube.Image.Format),
+                        pipeline: downsample,
                         levelsSet: cube.DownsampleSet(dispatch),
                         size: push.LevelSize
                     );
@@ -235,14 +229,6 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
                 barriers.Flush(vk, commandBuffer);
             }
     }
-
-    /// <summary>
-    /// The downsample whose storage images have <paramref name="format"/>: <see cref="EnvironmentMap.DistanceFormat"/> or
-    /// <see cref="EnvironmentMap.RadianceFormat"/>, which the irradiance cubes share. Both include one body,
-    /// environment_downsample.glsl, so each level is the same solid-angle mean of its children.
-    /// </summary>
-    private Pipeline DownsampleOf(Format format) =>
-        format == EnvironmentMap.DistanceFormat ? distanceDownsample : downsample;
 
     /// <summary>
     /// Binds <paramref name="pipeline"/>, a downsample, with <paramref name="levelsSet"/> as set 1, and dispatches one run
@@ -363,7 +349,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
 
         AfterWrites(barriers: barriers, image: cube, baseMip: 0, mipCount: 1);
         barriers.Flush(vk, commandBuffer);
-        vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, DownsampleOf(cube.Format));
+        vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, downsample);
         var push = new EnvironmentDownsamplePushConstants
         {
             LevelSize = IrradianceCube.FaceSize / 2,
@@ -410,7 +396,6 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     {
         // A pipeline that the constructor did not make is a null handle, which vkDestroyPipeline ignores.
         device.Vk.DestroyPipeline(device.Device, downsample, null);
-        device.Vk.DestroyPipeline(device.Device, distanceDownsample, null);
         device.Vk.DestroyPipeline(device.Device, prefilter, null);
         device.Vk.DestroyPipeline(device.Device, combine, null);
         device.Vk.DestroyPipeline(device.Device, irradiance, null);

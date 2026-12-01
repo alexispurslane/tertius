@@ -1,14 +1,12 @@
 // A run of up to three levels of a cube array's mips, k + 1 to k + 3, from level k (EnvironmentPrefilterPass.cs,
-// https://github.com/alexispurslane/tertius/wiki/environment-map, "The radiance map's mips", and https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "The level
-// chain"). Each texel of a level is the mean of its four children in the level above it, weighted by each child's solid
-// angle, in every channel. So a texel of the radiance map holds the mean radiance over its own solid angle, and its alpha
-// the open-sky share of that solid angle, wherever it lies on the face. A texel of the distance cube holds the mean inverse
-// distance over its solid angle.
+// https://github.com/alexispurslane/tertius/wiki/environment-map, "The radiance map's mips"). Each texel of a level is the
+// mean of its four children in the level above it, weighted by each child's solid angle, in every channel. So a texel of
+// the radiance map holds the mean radiance over its own solid angle, and its alpha the open-sky share of that solid
+// angle, wherever it lies on the face. A texel of the eye-independent light cube holds the mean eye-independent light over
+// its solid angle.
 //
-// The stage that includes this file defines DOWNSAMPLE_FORMAT, the storage images' format: rgba16f for the radiance maps
-// and the irradiance cubes (environment_downsample.comp), r16f for the distance cubes
-// (environment_distance_downsample.comp). An r16f image loads as (w, 0, 0, 1) and stores its first channel, so the same
-// math makes the mean of w.
+// The stage that includes this file defines DOWNSAMPLE_FORMAT, the storage images' format: rgba16f for the radiance maps,
+// the eye-independent light cubes and the irradiance cubes (environment_downsample.comp).
 //
 // One invocation per texel of level k + 1. The dispatch starts at layer 6m and runs over six layers per map. A
 // workgroup's 8 by 8 texels of level k + 1 are the children of 4 by 4 texels of level k + 2, and those of 2 by 2 texels
