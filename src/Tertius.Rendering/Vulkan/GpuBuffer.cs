@@ -89,7 +89,11 @@ internal sealed unsafe class GpuBuffer : IDisposable
             }
 
             device.SetName(ObjectType.Buffer, buffer.Handle, name);
-            var addressInfo = new BufferDeviceAddressInfo { SType = StructureType.BufferDeviceAddressInfo, Buffer = buffer };
+            var addressInfo = new BufferDeviceAddressInfo
+            {
+                SType = StructureType.BufferDeviceAddressInfo,
+                Buffer = buffer,
+            };
             ulong address =
                 (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0
                     ? device.Vk.GetBufferDeviceAddress(device.Device, &addressInfo)

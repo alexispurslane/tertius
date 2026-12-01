@@ -32,7 +32,10 @@ public sealed class GeometryAddressTests
     public void AMeshThatEndsExactlyAtTheEndOfBothBuffersCanBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { FirstIndex = 64 },
+                mesh: Inside with
+                {
+                    FirstIndex = 64,
+                },
                 vertexCount: 30,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
@@ -44,7 +47,10 @@ public sealed class GeometryAddressTests
     public void AMeshWhoseIndicesAreNotWholeTrianglesCannotBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { IndexCount = 35 },
+                mesh: Inside with
+                {
+                    IndexCount = 35,
+                },
                 vertexCount: 24,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
@@ -56,7 +62,10 @@ public sealed class GeometryAddressTests
     public void AMeshWhoseIndicesPassTheIndexBufferCannotBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { FirstIndex = 66 },
+                mesh: Inside with
+                {
+                    FirstIndex = 66,
+                },
                 vertexCount: 24,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
@@ -75,7 +84,10 @@ public sealed class GeometryAddressTests
     public void ADrawWhoseVertexOffsetLiesPastTheVertexBufferCannotBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { VertexOffset = 50 },
+                mesh: Inside with
+                {
+                    VertexOffset = 50,
+                },
                 vertexCount: 1,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
@@ -87,7 +99,10 @@ public sealed class GeometryAddressTests
     public void AMeshWithANegativeVertexOffsetCannotBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { VertexOffset = -1 },
+                mesh: Inside with
+                {
+                    VertexOffset = -1,
+                },
                 vertexCount: 1,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes

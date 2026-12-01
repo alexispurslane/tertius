@@ -90,9 +90,7 @@ public sealed class LightVolumeCaptureAxisTests
         FaceCells front = Measure(faces: faces, level: level, outward: normal, plane: Offset + Thickness / 2);
         FaceCells back = Measure(faces: faces, level: level, outward: -normal, plane: -(Offset - Thickness / 2));
 
-        VolumeTestReport.Write(
-            $"tie {tie}{(mirrored ? ", mirrored" : "")}, grid {level}: front {front}; back {back}"
-        );
+        VolumeTestReport.Write($"tie {tie}{(mirrored ? ", mirrored" : "")}, grid {level}: front {front}; back {back}");
         front.Cells.Should().BeGreaterThan(8, "the face crosses many cells of the grid");
         back.Cells.Should().BeGreaterThan(8, "the face crosses many cells of the grid");
         front.Worst.Should().BeLessThanOrEqualTo(Tolerance, "each cell holds the front face once: {0}", front);
@@ -182,7 +180,7 @@ public sealed class LightVolumeCaptureAxisTests
             uint entity = 1;
             foreach (Vector3 normal in normals)
             {
-                Vector3 axis = Vector3.Cross(Vector3.UnitX, normal);
+                var axis = Vector3.Cross(Vector3.UnitX, normal);
                 Quaternion turn =
                     axis.Length() < 1e-6f
                         ? Quaternion.Identity
@@ -242,7 +240,12 @@ public sealed class LightVolumeCaptureAxisTests
                 if (axis != largest)
                     elsewhere += area;
             }
-            float truth = TrueArea(low: low, width: faces.WidthOf(level), outward: outward, plane: plane + CaptureInset);
+            float truth = TrueArea(
+                low: low,
+                width: faces.WidthOf(level),
+                outward: outward,
+                plane: plane + CaptureInset
+            );
             if (truth < Holding)
                 continue;
             cells++;
@@ -286,7 +289,7 @@ public sealed class LightVolumeCaptureAxisTests
 
     private static int LargestAxis(Vector3 v)
     {
-        Vector3 a = Vector3.Abs(v);
+        var a = Vector3.Abs(v);
         if (a.X >= MathF.Max(a.Y, a.Z))
             return 0;
         if (a.Y >= a.Z)
