@@ -32,7 +32,8 @@ internal static class IrradianceCube
         ContributionHeaderBytes + (ulong)maps * CubeFaces.Count * Texels * ContributionStride;
 
     /// <summary>
-    /// The face size of the radiance map's level that the cube convolves, or the map's own level 0 when that is smaller.
+    /// The face size of the eye-independent light cube's level that the cube convolves, or the cube's own level 0 when that
+    /// is smaller.
     /// The GLSL copy is SourceFaceSize in environment_irradiance.comp.
     /// </summary>
     public const int SourceFaceSize = 32;
@@ -56,7 +57,10 @@ internal static class IrradianceCube
     /// <summary>The workgroups of 64 invocations that convolve one face of one map's level 0, <see cref="Lanes"/> per texel: 32.</summary>
     public const int WorkgroupsPerFace = FaceSize * FaceSize * Lanes / 64;
 
-    /// <summary>The level of a radiance map of <paramref name="mapFaceSize"/> texels, a power of two, that the cube convolves.</summary>
+    /// <summary>
+    /// The level of an eye-independent light cube of <paramref name="mapFaceSize"/> texels, a power of two, that the cube
+    /// convolves.
+    /// </summary>
     public static int SourceLevel(int mapFaceSize) =>
         BitOperations.Log2((uint)mapFaceSize) - BitOperations.Log2((uint)Math.Min(mapFaceSize, SourceFaceSize));
 

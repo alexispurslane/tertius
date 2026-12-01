@@ -6,10 +6,10 @@ using static Tertius.Simulation.Tests.RenderSnapshotSupport;
 namespace Tertius.Simulation.Tests;
 
 /// <summary>
-/// Each instance and the camera carry the pose of the previous snapshot as well as the pose of this one, so that the
+/// Each instance and the camera carry the pose of the tick before as well as the pose of this one, so that the
 /// renderer can draw a frame between two ticks. Both poses are relative to the render origin of this snapshot, the camera
 /// position of this tick, so that the difference between them is the movement relative to the camera. The renderer
-/// interpolates only when the same camera was in the same frame at the previous snapshot. Otherwise the previous pose is
+/// interpolates only when the same camera was in the same frame at the tick before. Otherwise the previous pose is
 /// the current pose. An object that is new has no previous pose either.
 /// </summary>
 public sealed class RenderSnapshotInterpolationTests

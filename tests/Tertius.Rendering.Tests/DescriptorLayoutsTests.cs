@@ -122,35 +122,35 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.SceneLayout)
             .SampledImages.Most.Should()
             .Be(
-                15,
-                "the fragment stage sees the frame set's three tables, specular map, irradiance cube and distance cube, and the G-buffer set's nine images"
+                14,
+                "the fragment stage sees the frame set's three tables, specular map and irradiance cube, and the G-buffer set's nine images"
             );
         layouts
             .DescriptorsOf(layouts.ImpostorLayout)
             .SampledImages.Most.Should()
-            .Be(17, "the impostor atlas set adds two images to the fragment stage");
+            .Be(16, "the impostor atlas set adds two images to the fragment stage");
         layouts
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .SampledImages.Most.Should()
             .Be(
-                17,
+                16,
                 "the compute stage sees the frame set's images with the blue-noise mask, the G-buffer set's, the depth "
-                    + "pyramid's two and the light pyramid's two: one above the spec's least, as the impostor layout's fragment stage"
+                    + "pyramid's two and the light pyramid's two: the spec's least, as the impostor layout's fragment stage"
             );
     }
 
     /// <summary>
     /// The surface record of an environment face is one array image, so the light pass of a face adds one sampled image
-    /// to the scene layout's fifteen. Six separate images had taken the count to 21 and raised the limit that the renderer
+    /// to the scene layout's fourteen. Six separate images had taken the count to 21 and raised the limit that the renderer
     /// needs of a device (ticket t2-zcr4).
     /// </summary>
     [Fact]
-    public void TheFaceLightLayoutsFragmentStageSeesTheSixteenSampledImagesThatTheSpecPromises()
+    public void TheFaceLightLayoutsFragmentStageSeesFifteenSampledImagesWithinTheSpecsLeast()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
 
-        layouts.DescriptorsOf(layouts.FaceLightLayout).SampledImages.Fragment.Should().Be(16);
+        layouts.DescriptorsOf(layouts.FaceLightLayout).SampledImages.Fragment.Should().Be(15);
     }
 
     /// <summary>
@@ -200,7 +200,7 @@ public sealed class DescriptorLayoutsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersNineteenStorageImagesAndSeventeenSampledImages(bool lightVolume)
+    public void TheLayoutsNeedOfAStageTenStorageBuffersNineteenStorageImagesAndSixteenSampledImages(bool lightVolume)
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(
@@ -229,7 +229,7 @@ public sealed class DescriptorLayoutsTests
             );
         all.Max(counts => counts.SampledImages.Most)
             .Should()
-            .Be(17, "the impostor layout's fragment stage sees seventeen");
+            .Be(16, "the impostor layout's fragment stage sees sixteen, the spec's least");
     }
 
     /// <summary>
@@ -355,8 +355,8 @@ public sealed class DescriptorLayoutsTests
     }
 
     /// <summary>
-    /// A device whose stages see 16 sampled images, the spec's least, makes the scene layout, which needs 15, and is
-    /// refused at the impostor layout, which needs 17, before vkCreatePipelineLayout: no validation message reports a layout above the
+    /// A device whose stages see 15 sampled images, one under the spec's least, makes the scene layout, which needs 14, and
+    /// is refused at the impostor layout, which needs 16, before vkCreatePipelineLayout: no validation message reports a layout above the
     /// limit, and the refusal destroys the samplers and layouts that the constructor made before it.
     /// </summary>
     [Fact]
@@ -366,7 +366,7 @@ public sealed class DescriptorLayoutsTests
         try
         {
             PhysicalDeviceProperties properties = device.Properties;
-            properties.Limits.MaxPerStageDescriptorSampledImages = 16;
+            properties.Limits.MaxPerStageDescriptorSampledImages = 15;
             Report(device, properties);
 
             Action create = () => new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0).Dispose();
@@ -374,7 +374,7 @@ public sealed class DescriptorLayoutsTests
             create
                 .Should()
                 .Throw<NotSupportedException>()
-                .WithMessage("The impostor layout: * 17 sampled images, above the device*limit of 16 sampled images *");
+                .WithMessage("The impostor layout: * 16 sampled images, above the device*limit of 15 sampled images *");
         }
         finally
         {

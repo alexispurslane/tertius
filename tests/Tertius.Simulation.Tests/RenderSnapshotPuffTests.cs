@@ -205,10 +205,8 @@ public sealed class RenderSnapshotPuffTests
         snapshot.PuffAgeStep.Should().Be((float)Step);
     }
 
-    [Theory]
-    [InlineData("a rebuild at the same tick")]
-    [InlineData("a camera cut")]
-    public void APuffHasNoMotionAndNoAgeStepInARebuildAtTheSameTickOrAfterACameraCut(string build)
+    [Fact]
+    public void APuffHasNoMotionAndNoAgeStepAfterACameraCut()
     {
         var h = new Harness();
         FrameHandle ship = h.AddFrame(h.Root, new(new(10, 0, 0), DQuaternion.Identity));
@@ -219,12 +217,37 @@ public sealed class RenderSnapshotPuffTests
         h.Build(2, camera, puffs);
         h.Move(ship, new(new(11, 0, 0), DQuaternion.Identity));
 
-        RenderSnapshot snapshot = build == "a camera cut" ? h.Build(3, other, puffs) : h.Build(2, camera, puffs);
+        RenderSnapshot snapshot = h.Build(3, other, puffs);
 
         RenderPuff puff = snapshot.Puffs.Should().ContainSingle().Subject;
         puff.PreviousPosition.Should().Be(puff.Position);
         AssertNear(puff.Position, new(12, 2, 3));
         snapshot.PuffAgeStep.Should().Be(0);
+    }
+
+    [Fact]
+    public void ARebuildAtTheSameTickGivesAPuffTheMotionAndAgeStepOfTheTicksFirstBuild()
+    {
+        // Builds of one tick count as one build: the previous place is one chord back through the frame's pose at the build
+        // of the tick before, whatever moved the frame outside the tick.
+        var h = new Harness();
+        var before = new DPose(new(10, 0, 0), DQuaternion.Identity);
+        FrameHandle ship = h.AddFrame(h.Root, before);
+        Entity camera = h.AddCamera(h.Root, DPose.Identity);
+        var place = new Double3(1, 2, 3);
+        var chord = new Double3(30, -6, 12);
+        PuffView puffs = ViewIn(ship, Row(place: place, chord: chord, age: 0.5f));
+        h.Build(1, camera, puffs);
+        h.Move(ship, new(new(11, 0, 0), DQuaternion.Identity));
+        h.Build(2, camera, puffs);
+        h.Move(ship, new(new(12, 0, 0), DQuaternion.Identity));
+
+        RenderSnapshot snapshot = h.Build(2, camera, puffs);
+
+        RenderPuff puff = snapshot.Puffs.Should().ContainSingle().Subject;
+        AssertNear(puff.Position, new(13, 2, 3));
+        AssertNear(puff.PreviousPosition, before.TransformPoint(place - chord * Step).ToVector3(), 1e-5f);
+        snapshot.PuffAgeStep.Should().Be((float)Step);
     }
 
     [Theory]

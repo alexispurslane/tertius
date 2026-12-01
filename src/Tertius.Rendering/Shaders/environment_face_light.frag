@@ -12,11 +12,17 @@
 //
 // A texel with a surface takes the light of impostor_capture.frag without the ambient light (https://github.com/alexispurslane/tertius/wiki/environment-map,
 // "How a face is lit"): every light, a cascade set by the finest cascade whose box holds the point, and the glow that
-// the surface sends, in plain radiance, seen through the atmosphere's haze. Beside the light, it writes the surface's
-// inverse distance from the eye to the distance cube (https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "How the capture writes
-// it"). A texel without a surface shows the sky without the stars, with an open-sky share of 1. The readers add the
-// stars for each pixel (https://github.com/alexispurslane/tertius/wiki/environment-map, "What a face draws"). The sky is infinitely far, so its inverse
-// distance is 0 (https://github.com/alexispurslane/tertius/wiki/environment-map-distances, "The quantity").
+// the surface sends, in plain radiance, seen through the atmosphere's haze. A texel without a surface shows the sky
+// without the stars, with an open-sky share of 1. The readers add the stars for each pixel (https://github.com/alexispurslane/tertius/wiki/environment-map,
+// "What a face draws").
+//
+// The pass computes the light once and writes two results. The radiance cube gets the full light: the diffuse
+// reflection, the highlight and the glow. The eye-independent light cube gets the diffuse reflection and the glow alone,
+// the light that the surface sends the same way in every direction. The map's diffuse light answers what light arrives
+// at a surface from all around, so the irradiance pass sums the eye-independent light. A highlight is light toward one
+// eye, and to spread it over every direction would be a mistake of meaning (https://github.com/alexispurslane/tertius/wiki/environment-map,
+// "The irradiance"). The reflections look toward one eye, so they read the radiance cube with its highlights. The sky
+// sends the same light to every place, so both cubes hold it.
 
 // FaceLightPushConstants in GpuTypes.cs: the face's basis, forward.w the inverse of the face size, and the face's map.
 layout(push_constant, std430) uniform FaceLightPush
@@ -27,10 +33,8 @@ layout(push_constant, std430) uniform FaceLightPush
     uint map;
 } face;
 
-layout(location = 0) out vec4 outColor;              // RGBA16F: plain radiance, the open-sky share
-layout(location = 1) out float outInverseDistance;   // R16F: 1000 m over the distance from the eye, in km⁻¹
-
-const float NearPlane = 0.05;   // DepthRanges.NearPlane, in m
+layout(location = 0) out vec4 outColor;            // RGBA16F: plain radiance, the open-sky share
+layout(location = 1) out vec4 outEyeIndependent;   // RGBA16F: the eye-independent light, in plain radiance, the open-sky share
 
 void main()
 {
@@ -40,8 +44,9 @@ void main()
     {
         vec2 st = gl_FragCoord.xy * face.forward.w;
         vec3 direction = normalize(face.forward.xyz + (2.0 * st.x - 1.0) * face.right.xyz + (1.0 - 2.0 * st.y) * face.up.xyz);
-        outColor = vec4(skyRadiance(direction), 1.0);
-        outInverseDistance = 0.0;
+        vec3 sky = skyRadiance(direction);
+        outColor = vec4(sky, 1.0);
+        outEyeIndependent = vec4(sky, 1.0);
         return;
     }
 
@@ -49,12 +54,12 @@ void main()
     // (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, decision 13).
     // A face's eye is the camera's, at the origin. A surface there has no direction toward it (towardEye in draw.glsl).
     vec3 V = normalizedOr(vec3(0.0) - s.position, -frame.cameraForward.xyz);
-    vec3 radiance = directRadiance(s, glow, V, ShadowMapsHolding, face.map);
+    DirectTerms terms = directLight(s, lobesOf(s, V), V, ShadowMapsHolding, face.map);
+    // Each result is capped at MaxRadiance (exposure.glsl), as directRadiance caps the full light.
+    vec3 radiance = min(directSum(terms) + glow, vec3(MaxRadiance));
+    vec3 eyeIndependent = min(terms.diffuse + glow, vec3(MaxRadiance));
     // The face sees the surface through the same haze as the main view, from the same eye (https://github.com/alexispurslane/tertius/wiki/atmosphere,
     // "The haze"). Both parts are at most MaxRadiance, and so is their convex sum.
     outColor = vec4(throughAir(radiance, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
-    // The radial distance along the texel's direction, not the depth along the face's axis, so that both sides of a seam
-    // between two faces mean the same. Every surface lies at least NearPlane along its face's axis, so the max only keeps
-    // a division by 0 out, and w is at most 20,000 km⁻¹, which a half float holds.
-    outInverseDistance = 1000.0 / max(length(s.position), NearPlane);
+    outEyeIndependent = vec4(throughAir(eyeIndependent, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
 }
