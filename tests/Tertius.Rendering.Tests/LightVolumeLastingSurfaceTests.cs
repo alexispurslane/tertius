@@ -317,7 +317,8 @@ public sealed class LightVolumeLastingSurfaceTests
         )[0];
 
         face.W.Should().BeGreaterThan(0, "the panel moves");
-        face.Z.Should().BeLessThan(0.45f, "the far half (low z in the cell) holds more of the 1 m grid's paint: {0}", face);
+        face.Z.Should()
+            .BeLessThan(0.45f, "the far half (low z in the cell) holds more of the 1 m grid's paint: {0}", face);
     }
 
     /// <summary>
@@ -331,7 +332,7 @@ public sealed class LightVolumeLastingSurfaceTests
     [Fact]
     public void APanelInTheHandOversBandSendsTheSameLightMovingAsAtRest()
     {
-        Vector4 Sent(float yBefore) =>
+        static Vector4 Sent(float yBefore) =>
             Run(
                 builds: [new(new(0, 0, -0.5f), BoxY: -0.5f, BoxYBefore: yBefore)],
                 blocks: [],
@@ -348,7 +349,13 @@ public sealed class LightVolumeLastingSurfaceTests
         resting.X.Should().BeGreaterThan(0, "the star lights the panel");
         moving
             .X.Should()
-            .BeApproximately(resting.X, 1e-3f * resting.X, "a class decides only where the sample lies: {0} {1}", moving, resting);
+            .BeApproximately(
+                resting.X,
+                1e-3f * resting.X,
+                "a class decides only where the sample lies: {0} {1}",
+                moving,
+                resting
+            );
     }
 
     /// <summary>
@@ -387,7 +394,9 @@ public sealed class LightVolumeLastingSurfaceTests
         Distance(new(shared.X, shared.Y, shared.Z), new(alone.X, alone.Y, alone.Z))
             .Should()
             .BeLessThan(1e-3f, "the lasting place is the wall's: {0} {1}", shared, alone);
-        shared.W.Should().BeApproximately(alone.W, 1e-3f * alone.W, "the lasting light is the wall's: {0} {1}", shared, alone);
+        shared
+            .W.Should()
+            .BeApproximately(alone.W, 1e-3f * alone.W, "the lasting light is the wall's: {0} {1}", shared, alone);
     }
 
     /// <summary>
@@ -398,7 +407,7 @@ public sealed class LightVolumeLastingSurfaceTests
     [Fact]
     public void ATurnedPanelTakesTheLightOfItsOwnNormal()
     {
-        float Light(float turn) =>
+        static float Light(float turn) =>
             Run(
                 builds: [new(Vector3.Zero)],
                 blocks: [new Block(new(0.2f, -0.25f, -2.75f), new(0.05f, 0.4f, 0.3f), TurnAboutY: turn)],
