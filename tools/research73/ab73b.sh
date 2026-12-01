@@ -84,8 +84,16 @@ done
 kill "$clocks" 2> /dev/null || true
 rm -rf "$out/warm"/run
 find "$out" -name '*.png' -delete
-# RESEARCH of #104: the device's sample limits and features for the capture's 4 samples, after the timing.
-(cd "$work/${trees[0]}" && nix develop --command vulkaninfo 2> /dev/null) |
-    grep -E -A6 "deviceName|framebufferColorSampleCounts|framebufferNoAttachmentsSampleCounts|standardSampleLocations|sampleRateShading" \
-    >> "$out/hardware.txt" 2>&1 || true
+# RESEARCH of #104: the device's sample limits and features for the capture's 4 samples. It runs after the timing, whose
+# files are all written above, and nothing in it can change the job's exit code: the group is the left side of `||`, so
+# `set -e` does not apply inside it, and every failure becomes a line of hardware.txt.
+{
+    if command -v vulkaninfo > /dev/null 2>&1; then
+        timeout 60 vulkaninfo 2> /dev/null |
+            grep -E -A6 "deviceName|framebufferColorSampleCounts|framebufferNoAttachmentsSampleCounts|standardSampleLocations|sampleRateShading" ||
+            echo "vulkaninfo gave no sample limits"
+    else
+        echo "vulkaninfo not found"
+    fi
+} >> "$out/hardware.txt" 2>&1 || true
 stamp end
