@@ -127,6 +127,31 @@ public sealed class RigPoseTests
     }
 
     [Fact]
+    public void TheTickAfterACameraCutTakesTheRigPoseOfTheCutAsThePrevious()
+    {
+        // The build of a cut does not interpolate, but it still places every rig pose, so that the tick after it finds
+        // the pose of the cut's tick.
+        using var test = new TestWorld();
+        var poser = new TickPoser();
+        Entity posed = SpawnPosed(test, SpawnPose(), poser);
+        test.World.Camera = test.SpawnCamera(test.Root, TestWorld.At(0, 0, 10));
+        Entity other = test.SpawnCamera(test.Root, TestWorld.At(0, 0, 20));
+        test.Run(2);
+        test.World.Latest();
+        test.World.Camera = other;
+        test.Run(1);
+        test.World.Latest();
+
+        test.Run(1);
+
+        RenderSnapshot snapshot = test.World.Latest();
+        RenderRigPose entry = EntryOf(snapshot, posed);
+        RigPose before = PoseAt(poser.LastTick - 1);
+        snapshot.PreviousJointsOf(entry).ToArray().Should().Equal(before.Joints);
+        snapshot.PreviousWeightsOf(entry).ToArray().Should().Equal(before.Weights);
+    }
+
+    [Fact]
     public void FirstSnapshotOfAnEntityHasEqualCurrentAndPreviousRigPoses()
     {
         using var test = new TestWorld();
