@@ -68,9 +68,13 @@ public sealed class LightVolumeLitWalkTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             RenderSnapshot scene = Gpu.Snapshot(new Vector3(0.4f, 1f, 0.6f));
-            scene.Instances.Add(Slab(box: box, white: white, center: new(0, -1.03125f, -0.5f), size: new(6, 0.0625f, 6), entity: 1u));
-            scene.Instances.Add(Slab(box: box, white: white, center: new(0, 0, -3), size: new(6, 2, 0.25f), entity: 2u));
-            var means = new float[Places];
+            scene.Instances.Add(
+                Slab(box: box, white: white, center: new(0, -1.03125f, -0.5f), size: new(6, 0.0625f, 6), entity: 1u)
+            );
+            scene.Instances.Add(
+                Slab(box: box, white: white, center: new(0, 0, -3), size: new(6, 2, 0.25f), entity: 2u)
+            );
+            float[] means = new float[Places];
             for (int step = 0; step < Places; step++)
             {
                 var sink = new MemorySink();
