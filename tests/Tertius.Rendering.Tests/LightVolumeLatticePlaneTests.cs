@@ -28,7 +28,19 @@ public sealed class LightVolumeLatticePlaneTests
     // 0.25 m for the 0.5 m grid and 0.5 m for the 1 m grid, and their mirrors. Each grid's snap has a place on both
     // sides of it. The other places do not round to a power of two, so the camera-relative place of the plane rounds
     // in both directions among them.
-    private static readonly float[] CameraPlaces = [0, 0.12f, 0.13f, 0.24f, 0.26f, 0.49f, 0.51f, -0.13f, -0.26f, -0.51f];
+    private static readonly float[] CameraPlaces =
+    [
+        0,
+        0.12f,
+        0.13f,
+        0.24f,
+        0.26f,
+        0.49f,
+        0.51f,
+        -0.13f,
+        -0.26f,
+        -0.51f,
+    ];
 
     // Each grid's cells per axis, as volume_layout.glsl stores them.
     private static readonly int[] Sides = [16, 16, 18];
@@ -62,7 +74,11 @@ public sealed class LightVolumeLatticePlaneTests
     /// </summary>
     [Theory]
     [MemberData(nameof(SurfacesAndGrids))]
-    public void ASurfaceOnALatticePlaneStaysInTheCellsInFrontOfItWhereverTheCameraStands(int axis, int outward, int level)
+    public void ASurfaceOnALatticePlaneStaysInTheCellsInFrontOfItWhereverTheCameraStands(
+        int axis,
+        int outward,
+        int level
+    )
     {
         float cell = CellOf(level);
         int side = SideOf(axis, outward);
@@ -70,8 +86,18 @@ public sealed class LightVolumeLatticePlaneTests
             .Select(step =>
                 (
                     step.Camera,
-                    Behind: step.Faces.LayerArea(level: level, axis: axis, onAxis: step.Plane - outward * cell / 2, side: side),
-                    Front: step.Faces.LayerArea(level: level, axis: axis, onAxis: step.Plane + outward * cell / 2, side: side)
+                    Behind: step.Faces.LayerArea(
+                        level: level,
+                        axis: axis,
+                        onAxis: step.Plane - outward * cell / 2,
+                        side: side
+                    ),
+                    Front: step.Faces.LayerArea(
+                        level: level,
+                        axis: axis,
+                        onAxis: step.Plane + outward * cell / 2,
+                        side: side
+                    )
                 )
             )
             .ToList();
@@ -127,12 +153,20 @@ public sealed class LightVolumeLatticePlaneTests
         int side = SideOf(axis, outward: -1);
         float[] fronts =
         [
-            .. Walk(axis, outward: -1, planeOf: (grids, camera) => HighBorder(grids: grids, camera: camera, axis: axis, level: level))
-                .Select(step => step.Faces.LayerArea(level: level, axis: axis, onAxis: step.Plane - cell / 2, side: side)),
+            .. Walk(
+                    axis,
+                    outward: -1,
+                    planeOf: (grids, camera) => HighBorder(grids: grids, camera: camera, axis: axis, level: level)
+                )
+                .Select(step =>
+                    step.Faces.LayerArea(level: level, axis: axis, onAxis: step.Plane - cell / 2, side: side)
+                ),
         ];
 
         string all = string.Join(", ", fronts);
-        fronts.Should().AllSatisfy(front => front.Should().BeGreaterThan(0, "the border cell holds the surface: {0}", all));
+        fronts
+            .Should()
+            .AllSatisfy(front => front.Should().BeGreaterThan(0, "the border cell holds the surface: {0}", all));
     }
 
     /// <summary>
@@ -148,7 +182,11 @@ public sealed class LightVolumeLatticePlaneTests
     {
         float cell = CellOf(level);
         int side = SideOf(axis, outward: 1);
-        var rows = Walk(axis, outward: 1, planeOf: (grids, camera) => HighBorder(grids: grids, camera: camera, axis: axis, level: level))
+        var rows = Walk(
+                axis,
+                outward: 1,
+                planeOf: (grids, camera) => HighBorder(grids: grids, camera: camera, axis: axis, level: level)
+            )
             .Select(step =>
                 (
                     step.Camera,
@@ -173,7 +211,8 @@ public sealed class LightVolumeLatticePlaneTests
     private static float HighBorder(Vector4[] grids, Vector3 camera, int axis, int level)
     {
         Vector4 grid = grids[level];
-        return VolumeFaces.OnAxis(camera, axis) + VolumeFaces.OnAxis(new Vector3(grid.X, grid.Y, grid.Z), axis)
+        return VolumeFaces.OnAxis(camera, axis)
+            + VolumeFaces.OnAxis(new Vector3(grid.X, grid.Y, grid.Z), axis)
             + Sides[level] * grid.W;
     }
 
