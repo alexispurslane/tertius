@@ -13,6 +13,13 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
 {
     private static readonly int[] Sides = [16, 16, 18];
 
+    /// <summary>The probe's four values of the face on <paramref name="side"/> of the cell that holds the frame point.</summary>
+    public Vector4 At(int level, Vector3 framePoint, int side)
+    {
+        int k = IndexOf(level, CellOf(level, framePoint), side);
+        return new(x: pixels[4 * k], y: pixels[4 * k + 1], z: pixels[4 * k + 2], w: pixels[4 * k + 3]);
+    }
+
     /// <summary>The cell width of <paramref name="level"/>'s grid, in m.</summary>
     public float WidthOf(int level) => grids[level].W;
 
@@ -45,6 +52,14 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
             area *= MathF.Max(0, MathF.Min(high, halfSpan) - MathF.Max(low, -halfSpan));
         }
         return area;
+    }
+
+    /// <summary>The grid cell of <paramref name="level"/> that holds the frame point.</summary>
+    public (int X, int Y, int Z) CellOf(int level, Vector3 framePoint)
+    {
+        Vector4 grid = grids[level];
+        Vector3 c = (framePoint - camera - new Vector3(grid.X, grid.Y, grid.Z)) / grid.W;
+        return ((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y), (int)MathF.Floor(c.Z));
     }
 
     /// <summary>

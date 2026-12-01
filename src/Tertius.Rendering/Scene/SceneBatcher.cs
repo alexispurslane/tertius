@@ -301,12 +301,19 @@ internal sealed class SceneBatcher(
     /// </summary>
     internal static Vector3 InterpolatedScale(in RenderInstance instance, float alpha)
     {
-        Vector3 previous = instance.PreviousScale,
+        Vector3 previous = PreviousScale(instance),
             scale = instance.Scale;
         // Two drawable scales with the signs of each axis alike have a volume at every point between them.
         bool alike = previous.X * scale.X > 0 && previous.Y * scale.Y > 0 && previous.Z * scale.Z > 0;
-        return HasVolume(previous) && alike ? Vector3.Lerp(previous, scale, alpha) : scale;
+        return alike ? Vector3.Lerp(previous, scale, alpha) : scale;
     }
+
+    /// <summary>
+    /// An instance's scale at the build of the tick before as the motion seam takes it: a previous scale without a
+    /// volume, such as the zero of an unset field, counts as the current scale.
+    /// </summary>
+    private static Vector3 PreviousScale(in RenderInstance instance) =>
+        HasVolume(instance.PreviousScale) ? instance.PreviousScale : instance.Scale;
 
     /// <summary>The interpolation factor as every part of the frame uses it: clamped to [0, 1], and 1 when not finite.</summary>
     internal static float ClampAlpha(float alpha) => float.IsFinite(alpha) ? Math.Clamp(alpha, 0f, 1f) : 1f;
@@ -502,6 +509,7 @@ internal sealed class SceneBatcher(
             ) with
             {
                 PlacedIndex = scene.PlacedCount - 1,
+                AtRest = !scene.IsDeformed(mesh) && AtRest(instance),
             };
             if (fitsMaps && DrawsInMaps(placed))
                 EncloseInMap(placed, scene);
@@ -510,6 +518,16 @@ internal sealed class SceneBatcher(
                 scene.AddVisible() = placed with { Depth = Vector3.Dot(placement.Position, camera.Forward) };
         }
     }
+
+    /// <summary>
+    /// Whether the snapshot's pose of <paramref name="instance"/> equals its previous pose exactly, both relative to one
+    /// origin, so the camera's motion never enters the comparison. An unset previous rotation makes a mover. A build
+    /// without motion data, whose previous pose is the pose, makes every rigid instance at rest.
+    /// </summary>
+    private static bool AtRest(in RenderInstance instance) =>
+        instance.Position == instance.PreviousPosition
+        && instance.Rotation == instance.PreviousRotation
+        && instance.Scale == PreviousScale(instance);
 
     /// <summary>Encloses the complete scaled mesh sphere in its assigned map only, independent of its culling radius.</summary>
     private static void EncloseInMap(in PreparedInstance instance, PreparedScene scene)

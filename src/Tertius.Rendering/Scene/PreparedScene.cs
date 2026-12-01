@@ -305,6 +305,13 @@ internal struct PreparedInstance
     /// </summary>
     public int PlacedIndex;
 
+    /// <summary>
+    /// Whether the instance is at rest (#93): its mesh is not deformed, and its pose equals its previous pose exactly.
+    /// The class chooses which group of a light-volume face the instance's paint joins (volume.glsl, THE TWO GROUPS OF A
+    /// FACE). The default, false, is a mover.
+    /// </summary>
+    public bool AtRest;
+
     /// <summary>Whether the shadow views draw the instance: its flags hold <see cref="RenderFlags.CastsShadow"/>.</summary>
     public readonly bool CastsShadow => (Flags & RenderFlags.CastsShadow) != 0;
 }
