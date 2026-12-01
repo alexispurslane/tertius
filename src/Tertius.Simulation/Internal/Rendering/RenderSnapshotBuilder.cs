@@ -209,7 +209,7 @@ internal sealed partial class RenderSnapshotBuilder
 
         /// <summary>
         /// The value at the generation before the latest that wrote the item. After a <see cref="Write"/>, it is the
-        /// item's value at the generation before when <see cref="HasPrevious"/> is true.
+        /// item's value at the generation before when <see cref="TickStamps.HasPrevious"/> of <see cref="Stamps"/> is true.
         /// </summary>
         [UnscopedRef]
         public readonly ref readonly T Older => ref secondIsLatest ? ref first : ref second;
@@ -224,12 +224,6 @@ internal sealed partial class RenderSnapshotBuilder
             else
                 first = now;
         }
-
-        /// <summary>
-        /// True when <see cref="Older"/> holds the item's value at the generation before <paramref name="generation"/>,
-        /// the generation of the last write.
-        /// </summary>
-        public readonly bool HasPrevious(long generation) => Stamps.HasPrevious(generation);
     }
 
     /// <summary>The pose of one entity at a build that placed it, relative to its physics home then.</summary>
@@ -320,7 +314,7 @@ internal sealed partial class RenderSnapshotBuilder
         );
         ref readonly CameraMemory before = ref cameraMemory.Older;
         bool interpolate =
-            cameraMemory.HasPrevious(generation) && before.Camera == view.Camera && before.Frame == cameraFrame;
+            cameraMemory.Stamps.HasPrevious(generation) && before.Camera == view.Camera && before.Frame == cameraFrame;
         PrepareFramePoses(cameraHome, interpolate);
         renderInterpolate = interpolate;
         if (lastBuildCamera != view.Camera)
@@ -506,7 +500,7 @@ internal sealed partial class RenderSnapshotBuilder
                 }
             );
             ref readonly FrameMemory before = ref memory.Older;
-            bool known = memory.HasPrevious(generation) && before.Frame == frame && before.Parent == parent;
+            bool known = memory.Stamps.HasPrevious(generation) && before.Frame == frame && before.Parent == parent;
             localPrevious[i] = known ? before.Local : local;
             anyMoved |= !Poses.BitEquals(localPrevious[i], local);
             frameHemisphere[i] = HemisphereOfFrame(frame, relCurrent[i].Rotation);
@@ -688,7 +682,7 @@ internal sealed partial class RenderSnapshotBuilder
     {
         ref TwoTicks<Vector3> memory = ref entityScales[entity];
         memory.Write(generation, scale);
-        return renderInterpolate && memory.HasPrevious(generation) ? memory.Older : scale;
+        return renderInterpolate && memory.Stamps.HasPrevious(generation) ? memory.Older : scale;
     }
 
     /// <summary>
@@ -908,7 +902,7 @@ internal sealed partial class RenderSnapshotBuilder
         ref TwoTicks<PoseMemory> memory = ref entityPoses[entity];
         memory.Write(generation, new() { Pose = inHome, Frame = home });
         ref readonly PoseMemory before = ref memory.Older;
-        if (renderInterpolate && memory.HasPrevious(generation) && FrameSeen(before.Frame))
+        if (renderInterpolate && memory.Stamps.HasPrevious(generation) && FrameSeen(before.Frame))
             previous = DPose.ComposeUnitParent(relPrevious[denseOfFrame[before.Frame.Index]], before.Pose);
         return true;
     }

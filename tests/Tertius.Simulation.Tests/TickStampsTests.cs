@@ -98,12 +98,14 @@ public sealed class TickStampsTests
     }
 
 #if TERTIUS_CONTRACTS
-    [Fact]
-    public void AWriteAtAnEarlierGenerationThanTheLatestIsABug()
+    [Theory]
+    [InlineData(5, 4, 4)]
+    [InlineData(0, 0, 0)]
+    public void AWriteAtAnEarlierGenerationThanTheLatestOrBeforeTheFirstIsABug(long latest, long older, long generation)
     {
-        var stamps = new TickStamps { Latest = 5, Older = 4 };
+        var stamps = new TickStamps { Latest = latest, Older = older };
 
-        Action write = () => stamps.Write(4);
+        Action write = () => stamps.Write(generation);
 
         write.Should().Throw<ContractException>();
     }

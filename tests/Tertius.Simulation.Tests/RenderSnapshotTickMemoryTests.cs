@@ -443,6 +443,86 @@ public sealed class RenderSnapshotTickMemoryTests
         snapshot.Puffs.Select(p => p.Position.X).Should().Equal(2);
     }
 
+    [Fact]
+    public void ATickWhoseLastBuildHadNoCameraGivesTheNextTickNoPreviousPose()
+    {
+        // On a second build of a tick, the camera's memory also takes the current value. When the last build of a tick drew
+        // nothing, the next tick has no drawn picture to continue, so it does not interpolate.
+        var h = new Harness();
+        FrameHandle door = h.AddVisibleFrame(At(1));
+        Entity camera = h.AddCamera();
+        h.Build(1, camera);
+        h.Build(1, camera, drawn: false);
+        h.Move(door, At(2));
+
+        RenderSnapshot snapshot = h.Build(2, camera);
+
+        RenderInstance instance = snapshot.Instances.Should().ContainSingle().Subject;
+        instance.PreviousPosition.Should().Be(instance.Position);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void AnyRunOfBuildsGivesThePreviousPoseOfTheLastBuildOfTheTickBefore(int seed)
+    {
+        // A random run of builds, checked against a reference model of the rule, with the builder's invariants checked after
+        // every build. Each step builds the same tick again, the next tick, or the tick after the next, from one of two
+        // cameras or from none, and moves the door or leaves it. The model remembers only the camera and the door's place at
+        // the last build of each built tick:
+        // - A build interpolates when the last build of the tick built before was from the same camera.
+        // - Then the previous place is the door's place at that build. Otherwise it is the current place.
+        // - A build from a camera counts a cut when the build before was not from that camera.
+        var random = new Random(seed);
+        var h = new Harness();
+        FrameHandle door = h.AddVisibleFrame(At(0));
+        Entity[] cameras = [h.AddCamera(), h.AddCamera(), Entity.Null];
+        long tick = 1,
+            cuts = 0;
+        double x = 0;
+        Entity lastBuildCamera = Entity.Null;
+        (Entity Camera, double X)? lastOfTickBefore = null,
+            lastOfThisTick = null;
+        for (int step = 0; step < 300; step++)
+        {
+            string because = $"seed {seed}, step {step}";
+            int advance = step == 0 ? 0 : random.Next(3);
+            if (advance > 0)
+            {
+                tick += advance;
+                lastOfTickBefore = lastOfThisTick;
+            }
+
+            Entity camera = cameras[random.Next(cameras.Length)];
+            if (random.Next(2) == 0)
+            {
+                x = step + 1;
+                h.Move(door, At(x));
+            }
+
+            RenderSnapshot snapshot = h.Build(tick, camera, drawn: !camera.IsNull);
+
+            if (!camera.IsNull && camera != lastBuildCamera)
+                cuts++;
+            snapshot.CameraCuts.Should().Be(cuts, because);
+            lastBuildCamera = camera;
+            lastOfThisTick = (camera, x);
+            if (camera.IsNull)
+            {
+                snapshot.Instances.Should().BeEmpty(because);
+                continue;
+            }
+
+            double previous = lastOfTickBefore is { } before && before.Camera == camera ? before.X : x;
+            RenderInstance instance = snapshot.Instances.Should().ContainSingle(because).Subject;
+            instance.Position.X.Should().Be((float)x, because);
+            instance.PreviousPosition.X.Should().Be((float)previous, because);
+        }
+    }
+
     private static DPose At(double x) => new(new(x, 0, 0), DQuaternion.Identity);
 
     /// <summary>

@@ -185,6 +185,7 @@ internal sealed partial class EntityTable
         /// that the older placed stamp is below the latest. The snapshot builder checks the stamps against its generation.
         /// </summary>
         public void AssertShape() =>
+            // Stryker disable once Logical : judgment call, only a bug fails this check, and no test can build a block whose private fields break it.
             Contract.Invariant(
                 joints.Length == Copies * JointCount
                     && weights.Length == Copies * WeightCount
