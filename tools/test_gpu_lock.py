@@ -11,6 +11,7 @@ runs measure on this machine. The tests of the shared record give the Stryker lo
 /tmp/tertius-stryker.lock.
 """
 
+import contextlib
 import os
 import shlex
 import shutil
@@ -21,6 +22,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HELPER = Path(__file__).with_name("gpu-lock.sh")
 STRYKER_RUN = Path(__file__).with_name("stryker") / "run.py"
@@ -51,6 +53,33 @@ def wait_for(condition, timeout: float = 10.0) -> bool:
             return True
         time.sleep(0.02)
     return condition()
+
+
+def read_if_present(path: Path) -> str | None:
+    """The text of a file that a tested process can remove at any moment, or None when it is gone. Every other error
+    raises."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return None
+
+
+def read_folder_if_present(folder: Path) -> dict[str, str]:
+    """The text of each file in a folder that a tested process can change at any moment, by file name: a snapshot. A
+    file that is gone at its read is not part of it, and a folder that is gone is an empty folder. Every other error
+    raises."""
+    try:
+        paths = list(folder.iterdir())
+    except FileNotFoundError:
+        return {}
+    texts = {path.name: read_if_present(path) for path in paths}
+    return {name: text for name, text in texts.items() if text is not None}
+
+
+def parse_record(text: str) -> dict[str, str]:
+    """The fields of a record of the lock or the queue, by name. Each line splits at its first =, and a line without =
+    is no field."""
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
 
 
 def start_time(pid: int) -> str:
@@ -165,10 +194,8 @@ class Bench:
         return self.track(subprocess.Popen(["sleep", "60"]))
 
     def record(self) -> dict[str, str]:
-        holder = self.lock / "holder"
-        if not holder.exists():
-            return {}
-        return dict(line.split("=", 1) for line in holder.read_text().splitlines() if "=" in line)
+        """The record of the exclusive holder. It has no fields when the lock has no holder file."""
+        return parse_record(read_if_present(self.lock / "holder") or "")
 
     def write_record(self, pid: int | str, start: str, token: str = "someone-else", label: str = "a test's holder"):
         """Makes the lock as a holder with this record would."""
@@ -182,11 +209,7 @@ class Bench:
 
     def shared_records(self) -> dict[str, dict[str, str]]:
         """The records of the shared holders, by file name."""
-        folder = self.lock / "shared"
-        if not folder.is_dir():
-            return {}
-        return {p.name: dict(line.split("=", 1) for line in p.read_text().splitlines() if "=" in line)
-                for p in folder.iterdir()}
+        return {name: parse_record(text) for name, text in read_folder_if_present(self.lock / "shared").items()}
 
     def write_shared_record(self, pid: int | str, start: str, name: str = "0000000000000000-1",
                             token: str = "someone-else"):
@@ -618,7 +641,7 @@ class TheQueue(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any(p.name.endswith(f"-{waiter.process.pid}") and p.read_text()
                                              for p in bench.queue.iterdir())))
         ticket = next(p for p in bench.queue.iterdir() if p.name.endswith(f"-{waiter.process.pid}"))
-        record = dict(line.split("=", 1) for line in ticket.read_text().splitlines() if "=" in line)
+        record = parse_record(ticket.read_text())
         self.assertEqual(record.get("pid"), str(waiter.process.pid))
         self.assertEqual(record.get("start"), start_time(waiter.process.pid))
         self.assertEqual(holder.finish(), 0)
@@ -979,6 +1002,69 @@ class TheStaleSharedHolder(unittest.TestCase):
         waiter.wait_until_it_holds()
         self.assertEqual(waiter.finish(), 0)
         self.assertEqual(bench.leftovers(), [])
+
+
+class TheBenchReadsALockThatChangesWhileItReads(unittest.TestCase):
+    """The bench reads the lock's files while the tested runs change them. So what a helper of the bench returns is a
+    snapshot: a path that a run removes at any step of the read is not part of it (issue #118). Every other error still
+    fails the test."""
+
+    @contextlib.contextmanager
+    def removed_just_before(self, method: str, path: Path):
+        """Makes the first call of the Path method `method` on `path` remove `path` (a file, or a folder with its files)
+        just before the call, as a tested run can. The race then happens on every run, without timing luck. Yields a
+        list that holds `path` once the removal happened, so that a test can see that the read met the race."""
+        real = getattr(Path, method)
+        removed: list[Path] = []
+
+        def removing_first(self_path: Path, *args, **kwargs):
+            if self_path == path and not removed:
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                removed.append(path)
+            return real(self_path, *args, **kwargs)
+
+        with mock.patch.object(Path, method, removing_first):
+            yield removed
+
+    def test_a_shared_record_that_a_run_removes_after_the_listing_is_left_out(self):
+        bench = Bench(self)
+        bench.write_shared_record(1, NEVER_STARTED, name="0000000000000000-1")
+        bench.write_shared_record(2, NEVER_STARTED, name="0000000000000001-2")
+        with self.removed_just_before("read_text", bench.lock / "shared" / "0000000000000000-1") as removed:
+            records = bench.shared_records()
+        self.assertTrue(removed)
+        self.assertEqual(list(records), ["0000000000000001-2"])
+        self.assertEqual(records["0000000000000001-2"]["pid"], "2")
+
+    def test_a_shared_folder_that_the_last_holder_removes_before_the_listing_holds_no_record(self):
+        bench = Bench(self)
+        bench.write_shared_record(1, NEVER_STARTED)
+        with self.removed_just_before("iterdir", bench.lock / "shared") as removed:
+            records = bench.shared_records()
+        self.assertTrue(removed)
+        self.assertEqual(records, {})
+
+    def test_a_holders_record_that_a_run_removes_before_the_read_is_no_record(self):
+        bench = Bench(self)
+        bench.write_record(1, NEVER_STARTED)
+        with self.removed_just_before("read_text", bench.lock / "holder") as removed:
+            record = bench.record()
+        self.assertTrue(removed)
+        self.assertEqual(record, {})
+
+    def test_a_shared_path_that_is_a_file_fails_the_read(self):
+        # The lock never makes such a path. A helper that swallows more than a vanished path would hide this fault.
+        bench = Bench(self)
+        bench.lock.mkdir()
+        (bench.lock / "shared").write_text("pid=1\n")
+        with self.assertRaises(NotADirectoryError):
+            bench.shared_records()
+
+    def test_a_holder_path_that_is_a_folder_fails_the_read(self):
+        bench = Bench(self)
+        (bench.lock / "holder").mkdir(parents=True)
+        with self.assertRaises(IsADirectoryError):
+            bench.record()
 
 
 # A Stryker lock in a process of its own: it takes the lock at argv[2] and releases it. With argv[3] and argv[4], it
