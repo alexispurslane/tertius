@@ -70,11 +70,12 @@ def trigger_paths(workflow):
 
 def is_triggered_by(path, patterns):
     """Whether a change of `path` matches one of the workflow's `paths:` patterns, as GitHub matches them: `**` matches
-    any characters, `*` and `?` match any characters but /."""
+    any characters, and `*` matches any characters but /. Another pattern character, such as ?, matches only itself, so
+    the guard fails on it rather than pass a file that it cannot place."""
     for pattern in patterns:
         expression = "".join(
-            ".*" if part == "**" else "[^/]*" if part == "*" else "[^/]" if part == "?" else re.escape(part)
-            for part in re.split(r"(\*\*|\*|\?)", pattern))
+            ".*" if part == "**" else "[^/]*" if part == "*" else re.escape(part)
+            for part in re.split(r"(\*\*|\*)", pattern))
         if re.fullmatch(expression, path):
             return True
     return False
@@ -143,6 +144,7 @@ class TheGuardsReading(unittest.TestCase):
         copies = [("native", "native"), ("tools/runpod/provision.sh", "provision.sh")]
 
         self.assertTrue(is_copied_in_place("native/a/b.sh", copies))
+        self.assertTrue(is_copied_in_place("flake.lock", [("flake.lock", "flake.lock")]))
         self.assertFalse(is_copied_in_place("tools/runpod/provision.sh", copies))
         self.assertFalse(is_copied_in_place("nativeish/a.sh", copies))
 
@@ -164,7 +166,8 @@ class TheGuardsReading(unittest.TestCase):
         self.assertFalse(is_under("tools/dev-shell-hooks.sh", ["flake.nix", "native"]))
 
     def test_reads_the_trigger_paths_of_the_push(self):
-        workflow = "on:\n  push:\n    branches: [main]\n    paths:\n      - flake.nix\n      - native/**\n    tags: [x]\n"
+        workflow = ("on:\n  push:\n    branches: [main]\n    paths:\n      - flake.nix\n      - native/**\n    tags: [x]\n"
+                    "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n")
 
         self.assertEqual(trigger_paths(workflow), ["flake.nix", "native/**"])
 

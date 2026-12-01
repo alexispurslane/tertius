@@ -203,18 +203,19 @@ class WorktreesThatShareOneConfiguration(Repository):
         self.assertEqual(shared_hooks_of(self.main), ".githooks")
 
 
-def run_shell_hook(where, after=""):
+def run_shell_hook(where, after="", errexit=False):
     """Run the dev shell's shell hook, as `nix develop` evaluated it from flake.nix, with the current directory `where`.
     `nix develop` exports the hook's text as the variable shellHook, so the test runs the flake's own lines, not a copy.
     A VK_ICD_FILENAMES that is set keeps the Linux part of the hook (native/host-nvidia-vulkan.sh) from acting. `after`
-    runs in the same shell after the hook, as the user's commands do."""
+    runs in the same shell after the hook, as the user's commands do. `errexit` runs it under `set -e`, as a script that
+    sources the dev environment with strict mode (nix print-dev-env, direnv's strict_env) does."""
     hook = os.environ.get("shellHook")
     if hook is None:
         if os.environ.get("IN_NIX_SHELL"):
             raise AssertionError("the dev shell exports no shellHook, so the test cannot read the flake's shell hook")
         raise unittest.SkipTest("run inside `nix develop`, which exports the flake's shell hook as shellHook")
     env = {**ENV, "VK_ICD_FILENAMES": ENV.get("VK_ICD_FILENAMES", os.devnull)}
-    return subprocess.run(["bash", "-c", hook + "\n" + after], cwd=where, env=env, capture_output=True, text=True)
+    return subprocess.run(["bash", *(["-e"] if errexit else []), "-c", hook + "\n" + after], cwd=where, env=env, capture_output=True, text=True)
 
 
 class TheDevShell(unittest.TestCase):
@@ -297,6 +298,11 @@ class OutsideARepository(unittest.TestCase):
         self.assertEqual(shell.returncode, 0, shell.stderr)
         self.assertEqual(shell.stdout + shell.stderr, "")
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_the_shell_hook_under_strict_mode_lets_the_shell_go_on(self):
+        shell = run_shell_hook(self.folder, after="echo started", errexit=True)
+
+        self.assertEqual((shell.returncode, shell.stdout), (0, "started\n"), shell.stderr)
 
 
 if __name__ == "__main__":
