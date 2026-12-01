@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tool code. A guard for the files that the GPU worker's image builds its dev shell from (#113).
 
-    nix develop --command python3 -I tools/test_gpu_image_inputs.py
+    nix develop --command python3 -I tools/runpod/test_image_inputs.py
 
 The image (tools/runpod/Dockerfile) evaluates the flake in a folder that holds only the files that the Dockerfile copies
 there. So each repository file that flake.nix names by a relative path (`./native/joltc.nix`, `${./native/x.sh}`) must
@@ -13,14 +13,15 @@ also be:
    from another, or a job runs in a dev shell that differs from its commit's.
 """
 
+import importlib.util
 import re
-import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools" / "runpod"))
-import handler  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("handler", Path(__file__).with_name("handler.py"))
+handler = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(handler)
 
 # The folder of the image that holds the flake (tools/runpod/Dockerfile, "The dev shell").
 FLAKE_FOLDER = "/opt/tertius-flake"
@@ -54,7 +55,7 @@ def copies_into_flake_folder(dockerfile):
 
 def is_copied_in_place(path, copies):
     """Whether one copy puts the repository's `path` at the same relative place in the flake's folder."""
-    return any(source == target and (path == source or path.startswith(source + "/")) for source, target in copies)
+    return is_under(path, [source for source, target in copies if source == target])
 
 
 def trigger_paths(workflow):

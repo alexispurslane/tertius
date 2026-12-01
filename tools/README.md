@@ -1656,7 +1656,7 @@ A worktree owns its hooks path. The repository has `extensions.worktreeConfig` o
 
 A research or export worktree turns its hooks off with `git config --worktree core.hooksPath /dev/null`, and that value stays until the worktree sets `.githooks` again in the same way. Never write `core.hooksPath` without `--worktree`: a plain `git config core.hooksPath` writes the shared file, which changes every worktree that has no value of its own. A worktree that turned its hooks off with a plain `git config` has no value of its own, so its next dev shell turns them on. `tools/test_dev_shell_hooks.py` holds the tests.
 
-The dev shell runs the checkout's own script, not a copy in the Nix store, so the script is no part of the dev shell (#113). The GPU worker's image builds the dev shell from a folder that holds only `flake.nix`, `flake.lock`, `native/` and `provision.sh`, and an edit of the script needs no new image. `tools/test_gpu_image_inputs.py` fails when `flake.nix` names a repository file by a relative path that the image does not copy, that the image workflow does not watch, or that the worker does not compare as part of the dev shell.
+The dev shell runs the checkout's own script, not a copy in the Nix store, so the script is no part of the dev shell (#113). The GPU worker's image builds the dev shell from a folder that holds only `flake.nix`, `flake.lock`, `native/` and `provision.sh`, and an edit of the script needs no new image. `tools/runpod/test_image_inputs.py` fails when `flake.nix` names a repository file by a relative path that the image does not copy, that the image workflow does not watch, or that the worker does not compare as part of the dev shell.
 
 ### Before a commit
 
