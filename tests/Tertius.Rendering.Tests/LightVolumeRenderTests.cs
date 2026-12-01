@@ -486,13 +486,15 @@ public sealed class LightVolumeRenderTests
     ///
     /// The end wall lies <paramref name="ahead"/> m ahead of the snap plane, and the paint covers the 0.7 m before it. At
     /// 1.3 m the 0.25 m grid holds the paint and gives the wall to the screen. At 2.7 m the paint starts 2 m ahead of the
-    /// snap plane, beyond the 0.25 m grid's stored cells (2 m from the grid's middle, which stays at z = -0.25 m on this
-    /// walk), so the 0.5 m grid holds it and gives the wall. At 4.7 m it starts 4 m ahead, beyond the 0.5 m grid's stored
-    /// cells (4 m from its middle at z = -0.5 m), so the 1 m grid does both. So in each row, the faces of the snapping
-    /// grid itself hold the lit paint.
+    /// snap plane, on the border plane of the 0.25 m grid's stored cells (2 m from the grid's middle, which stays at
+    /// z = -0.25 m on this walk), where that grid's share is 0, so the 0.5 m grid holds it and gives the wall. At 4.7 m
+    /// it starts 4 m ahead, on the border plane of the 0.5 m grid's stored cells (4 m from its middle at z = -0.5 m), so
+    /// the 1 m grid does both. So in each row, the faces of the snapping grid itself hold the lit paint.
     /// </summary>
     /// <remarks>
-    /// Main at 78aee9aaf passes every row. With a mutation that takes each face's estimate along z at the middle of its
+    /// Main at 78aee9aaf passes every row. Its step at the snap and its bound were, in the wall's HDR red: for the lamp,
+    /// 3.7e-9 and 9.1e-4, 3.8e-5 and 7.1e-4, 5.1e-7 and 8.5e-5 (0.25, 0.5 and 1 m); for the sun, 2.7e-5 and 7.6e-4,
+    /// 2.2e-5 and 3.3e-4, 1.1e-6 and 3.9e-5. With a mutation that takes each face's estimate along z at the middle of its
     /// pair of cells, counted from the grid's low corner, the pairs regroup at every snap, as the lighting groups of #67
     /// did with blocks of 4 cells. Every row then failed: the lamp's rows stepped at the snap by 0.00673, 0.02497 and
     /// 0.02298 against bounds of 0.00348, 0.01258 and 0.01152 (0.25, 0.5 and 1 m), and the sun's rows by 0.05251,
@@ -518,8 +520,10 @@ public sealed class LightVolumeRenderTests
             RenderSnapshot scene = ClosedRoomWithARedFloorLitFromAbove(renderer, endWall: snapAt - ahead, sunlit);
             float[] lights = WalkAcrossTheSnap(renderer, scene, snapAt);
 
+            // The rule comes first: a wall that goes dark on one side of the snap has stepped at the snap, and the rule's
+            // message gives the light at each step. A wall that is dark at every step passes the rule and fails below.
             ShouldChangeNoMoreAtTheSnapThanBesideIt(lights, receiver: "wall");
-            lights.Min().Should().BeGreaterThan(1e-3f, "the lit red floor lights the end wall");
+            lights.Min().Should().BeGreaterThan(1e-3f, "the room's reflected light reaches the end wall at every step");
         }
         finally
         {
@@ -652,17 +656,18 @@ public sealed class LightVolumeRenderTests
         return scene;
     }
 
-    // A closed room around the camera, 1.5 m wide and 2.2 m high along z, from a gray back wall 1 m behind the camera to
-    // a gray end wall whose face lies at z = `endWall`, with a gray floor and ceiling. The panels overlap at the room's
-    // edges and every panel casts shadows, so light from outside enters the room only through the ceiling's opening. Red
-    // paint covers the floor's last 0.7 m before the end wall, from x = -0.4 m to 0.4 m. Above the paint, the ceiling
-    // has an opening from x = -0.4 m to 0.4 m and from 0.17 m to 0.7 m in front of the end wall. With `sunlit`, the test
-    // star stands straight overhead and lights the paint through the opening alone. Without it, a lid closes the opening,
-    // and a spot lamp 0.68 m above the paint, over the opening's middle, points down: its cone reaches the floor up to
-    // about 0.82 m from the lamp's foot, so it lights the place of every cell face that holds the paint, also in the
-    // 1 m grid, where a face takes its light at the mean place of its surface in the cell (ARCHITECTURE.md, "Directional
-    // light volume"). The cone reaches the end wall only below y = -0.77 m, and the sun none of it. The 8 × 8 pixels that
-    // a snap walk reads see the wall within 0.35 m of the camera's height, so they get only light that the room reflects.
+    // A closed room around the camera, 1.5 m wide and 2.2 m high along z, from a gray back wall whose face lies at z =
+    // 1 m to a gray end wall whose face lies at z = `endWall`, with a gray floor and ceiling. The panels overlap at the
+    // room's edges and every panel casts shadows, so light from outside enters the room only through the ceiling's
+    // opening. Red paint covers the floor's last 0.7 m before the end wall, from x = -0.4 m to 0.4 m. Above the paint,
+    // the ceiling has an opening from x = -0.4 m to 0.4 m and from 0.17 m to 0.7 m in front of the end wall. With
+    // `sunlit`, the test star stands straight overhead and lights the paint through the opening alone. Without it, a
+    // lid closes the opening, and a spot lamp 0.68 m above the paint, over the opening's middle, points down: its cone
+    // reaches the paint up to 0.79 m from the lamp's foot, so it lights the place of every cell face that holds the
+    // paint, also in the 1 m grid, where a face takes its light at the mean place of its surface in the cell
+    // (ARCHITECTURE.md, "Directional light volume"). The cone reaches the end wall only below y = -0.77 m, and the sun
+    // none of it. The 8 × 8 pixels that a snap walk reads see the wall within 0.35 m of the camera's height, so they
+    // get only light that the room reflects.
     private static RenderSnapshot ClosedRoomWithARedFloorLitFromAbove(
         VulkanRenderer renderer,
         float endWall,
@@ -675,7 +680,7 @@ public sealed class LightVolumeRenderTests
         RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY, starIrradiance: 20);
         scene.Ambient = default;
         uint entity = 1;
-        void Panel(MaterialId material, Vector3 center, Vector3 size) =>
+        void AddShadowCaster(MaterialId material, Vector3 center, Vector3 size) =>
             scene.Instances.Add(
                 Gpu.Instance(
                     mesh: box,
@@ -692,19 +697,19 @@ public sealed class LightVolumeRenderTests
             middle = (back + far) / 2,
             length = back - far,
             opening = endWall + 0.435f;
-        Panel(gray, new(0, -1.14f, middle), new(1.66f, 0.08f, length));
-        Panel(gray, new(-0.79f, 0, middle), new(0.08f, 2.36f, length));
-        Panel(gray, new(0.79f, 0, middle), new(0.08f, 2.36f, length));
-        Panel(gray, new(0, 0, back - 0.04f), new(1.66f, 2.36f, 0.08f));
-        Panel(gray, new(0, 0, endWall - 0.04f), new(1.66f, 2.36f, 0.08f));
-        Panel(red, new(0, -1.09f, endWall + 0.35f), new(0.8f, 0.02f, 0.7f));
-        Panel(gray, new(0, 1.14f, (back + endWall + 0.7f) / 2), new(1.66f, 0.08f, back - endWall - 0.7f));
-        Panel(gray, new(0, 1.14f, (far + endWall + 0.17f) / 2), new(1.66f, 0.08f, 0.25f));
-        Panel(gray, new(-0.615f, 1.14f, opening), new(0.43f, 0.08f, 0.53f));
-        Panel(gray, new(0.615f, 1.14f, opening), new(0.43f, 0.08f, 0.53f));
+        AddShadowCaster(gray, new(0, -1.14f, middle), new(1.66f, 0.08f, length));
+        AddShadowCaster(gray, new(-0.79f, 0, middle), new(0.08f, 2.36f, length));
+        AddShadowCaster(gray, new(0.79f, 0, middle), new(0.08f, 2.36f, length));
+        AddShadowCaster(gray, new(0, 0, back - 0.04f), new(1.66f, 2.36f, 0.08f));
+        AddShadowCaster(gray, new(0, 0, endWall - 0.04f), new(1.66f, 2.36f, 0.08f));
+        AddShadowCaster(red, new(0, -1.09f, endWall + 0.35f), new(0.8f, 0.02f, 0.7f));
+        AddShadowCaster(gray, new(0, 1.14f, (back + endWall + 0.7f) / 2), new(1.66f, 0.08f, back - endWall - 0.7f));
+        AddShadowCaster(gray, new(0, 1.14f, (far + endWall + 0.17f) / 2), new(1.66f, 0.08f, 0.25f));
+        AddShadowCaster(gray, new(-0.615f, 1.14f, opening), new(0.43f, 0.08f, 0.53f));
+        AddShadowCaster(gray, new(0.615f, 1.14f, opening), new(0.43f, 0.08f, 0.53f));
         if (!sunlit)
         {
-            Panel(gray, new(0, 1.14f, opening), new(0.8f, 0.08f, 0.53f));
+            AddShadowCaster(gray, new(0, 1.14f, opening), new(0.8f, 0.08f, 0.53f));
             scene.Lights.Clear();
             scene.Lights.Add(
                 Gpu.Spot(
