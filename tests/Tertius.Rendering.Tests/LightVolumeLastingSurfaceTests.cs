@@ -441,6 +441,20 @@ public sealed class LightVolumeLastingSurfaceTests
     private static Vector3[] Place(IEnumerable<Vector4> faces) => [.. faces.Select(v => new Vector3(v.X, v.Y, v.Z))];
 
     /// <summary>
+    /// Sets the previous place of the first <paramref name="fixedCount"/> instances of <paramref name="scene"/>: 2 cm
+    /// below their place when <paramref name="moved"/>, so they are movers in this build, and their place otherwise.
+    /// </summary>
+    private static void SetFixedBlocksMoved(RenderSnapshot scene, int fixedCount, bool moved)
+    {
+        for (int i = 0; i < fixedCount; i++)
+        {
+            RenderInstance block = scene.Instances[i];
+            block.PreviousPosition = block.Position - (moved ? new Vector3(0, 0.02f, 0) : Vector3.Zero);
+            scene.Instances[i] = block;
+        }
+    }
+
+    /// <summary>
     /// The values of <paramref name="probe"/> for the face under test after each build: <see cref="Wall"/> and, where a
     /// build places it, the box, or the given <paramref name="blocks"/>, all white and casting shadows. A given
     /// <paramref name="mover"/> takes the box's place, at the build's height. With <paramref name="blocksMoveFirst"/>,
@@ -491,13 +505,7 @@ public sealed class LightVolumeLastingSurfaceTests
             {
                 Build build = builds[b];
                 scene.Instances.RemoveRange(fixedCount, scene.Instances.Count - fixedCount);
-                for (int i = 0; i < fixedCount; i++)
-                {
-                    RenderInstance block = scene.Instances[i];
-                    bool moved = blocksMoveFirst && b == 0;
-                    block.PreviousPosition = block.Position - (moved ? new Vector3(0, 0.02f, 0) : Vector3.Zero);
-                    scene.Instances[i] = block;
-                }
+                SetFixedBlocksMoved(scene, fixedCount, moved: blocksMoveFirst && b == 0);
                 if (build.BoxY is { } y)
                 {
                     RenderInstance moving = Of(moverAt(y), entity: next);
