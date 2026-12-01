@@ -328,8 +328,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 // A coarser level owns a surface only where this level's share is below 1 (volume_surface.frag). It also
                 // places the lasting surface of every cell where it owns any surface, so it takes an instance at rest one
                 // of its cells further in.
-                float placed = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
-                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - placed)
+                float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
+                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
                     break;
             }
         }

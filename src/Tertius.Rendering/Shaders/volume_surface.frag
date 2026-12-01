@@ -89,20 +89,24 @@ void main()
     // place outside the cell (#93's hardening).
     float areaWord = round(area);
     uvec3 place = surfacePlaceWords(areaWord, local);
+    // The face's sums and the movers' sums add the same words, so the lasting group's normal and paint, the face's less
+    // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
+    ivec3 normalWords = ivec3(round(area * n));
+    uvec4 paintWords = uvec4(round(area * paint));
     atomicAdd(volume.surfaces[k].areaNormal.w, int(areaWord));
     for (int i = 0; i < 3; ++i)
     {
-        atomicAdd(volume.surfaces[k].areaNormal[i], int(round(area * n[i])));
-        atomicAdd(volume.surfaces[k].color[i], uint(round(area * paint[i])));
+        atomicAdd(volume.surfaces[k].areaNormal[i], normalWords[i]);
         atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
     }
+    for (int i = 0; i < 4; ++i)
+        atomicAdd(volume.surfaces[k].color[i], paintWords[i]);
     // Only the finest grid's lasting surface reads the owned place sums (volume.glsl, lastingSums).
     if (finest == 0)
     {
         for (int i = 0; i < 3; ++i)
             atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
     }
-    atomicAdd(volume.surfaces[k].color.w, uint(round(area * paint.w)));
     // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
     // paint is exactly its part of the face's paint and its place is where that paint lies.
     if (atRest)
@@ -111,8 +115,8 @@ void main()
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(volume.surfacePlaces[k].movers[i], place[i]);
-        atomicAdd(volume.surfacePlaces[k].moversNormal[i], int(round(area * n[i])));
+        atomicAdd(volume.surfacePlaces[k].moversNormal[i], normalWords[i]);
     }
     for (int i = 0; i < 4; ++i)
-        atomicAdd(volume.surfacePlaces[k].moversPaint[i], uint(round(area * paint[i])));
+        atomicAdd(volume.surfacePlaces[k].moversPaint[i], paintWords[i]);
 }

@@ -306,9 +306,9 @@ internal struct PreparedInstance
     public int PlacedIndex;
 
     /// <summary>
-    /// Whether the instance is at rest in the lattice of the camera's frame (#93): its mesh is not deformed, and its pose
-    /// relative to the render origin equals its pose at the previous build exactly. The light volume takes the place of
-    /// a cell's surface from the instances at rest alone. The default, false, is a mover.
+    /// Whether the instance is at rest (#93): its mesh is not deformed, and its pose equals its previous pose exactly.
+    /// The class chooses which group of a light-volume face the instance's paint joins (volume.glsl, THE TWO GROUPS OF A
+    /// FACE). The default, false, is a mover.
     /// </summary>
     public bool AtRest;
 

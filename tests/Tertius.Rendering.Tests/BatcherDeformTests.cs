@@ -136,7 +136,7 @@ public sealed class BatcherDeformTests
         [.. scene.Commands.AsSpan(0, scene.CommandCount).ToArray().Select(command => command.VertexOffset)];
 
     /// <summary>
-    /// THE REST CLASS (#93): the light volume takes the place of a cell's surface from the instances at rest alone. A
+    /// THE REST CLASS (#93): the class chooses which group of a light-volume face an instance's paint joins. A
     /// deformed mesh can change its shape inside an unchanged pose, so it is a mover, also where its pose and its rig's
     /// pose equal the previous build's. A rigid instance with the same pose is at rest.
     /// </summary>

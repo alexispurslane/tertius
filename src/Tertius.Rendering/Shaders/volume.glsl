@@ -24,14 +24,9 @@ struct SurfaceBucket
     uvec4 source;
 };
 // THE TWO GROUPS OF A FACE (#93). A cell face sends, for each of its groups, the group's paint times the lamps' light at
-// the group's place. A face has two groups: the surfaces at rest in the lattice's frame and the surfaces that move in
-// it. The class (PreparedInstance.AtRest: the mesh is not deformed and the pose equals the previous build's exactly)
-// chooses the sample. It never removes paint, cover or glow: those stay per face, summed over both groups
-// (SurfaceBucket), and glow needs no sample. Each group's place and normal come from that group's own surfaces, so the
-// lit wall's paint and the shaded person's paint in one face each take their own light.
-// Named misbehaviors: (1) a surface that changes class moves its paint to the other sample in one build; (2) inside one
-// group, paint still takes the light of one place (the bright crate in the dark corner of a lit cell); (3) each sample
-// is one point, so a mover that crosses a shadow's edge changes its bounce as fast as the shadow test allows.
+// the group's place: the surfaces at rest in the lattice's frame (PreparedInstance.AtRest) and the movers. The class
+// chooses the sample. Paint, cover and glow stay per face (SurfaceBucket). ARCHITECTURE.md ("Directional light volume")
+// holds the model's reasons and its named misbehaviors.
 //
 // The groups' sums. The owned sums (SurfaceBucket, and SurfacePlaces.owned) say how much of the surface this grid owns:
 // each fragment at its capture weight, the hand-over's 1 - share of the finer grid (volume_surface.frag). The lasting
@@ -85,7 +80,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 grids[Levels]; // lowest corner relative to the camera (m), cell width (m)
     uvec4 stats;        // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];
-    // Per cell face, at bucketIndex: the places of its surface (SurfacePlaces, the lasting surface).
+    // Per cell face, at bucketIndex: the sums of both groups' places, and the movers' paint (SurfacePlaces).
     SurfacePlaces surfacePlaces[CellCount * 6];
     // Per cell face, at bucketIndex: the light of each group at its place. The shading pass writes a group's light where
     // the group holds paint, and the outgoing pass reads it there (groupPaint).
@@ -197,8 +192,9 @@ bool holdsPaint(uvec4 paint)
     return any(notEqual(paint, uvec4(0)));
 }
 // Where the shading pass evaluates one group of the cell face `k`: the place in its cell, from 0 at the cell's low
-// corner to 1 at its high corner along each axis, and the normal as a sum of area times normal. A group that holds
-// paint has area, so the place is defined wherever the pass asks for it.
+// corner to 1 at its high corner along each axis, and the normal as a sum of area times normal. A group whose area words
+// all round to 0 has place sums of 0 and gets the cell's low corner; it carries at most about 0.2% of the paint of a
+// white surface that covers the face whole (#93's hardening).
 struct GroupSurface
 {
     vec3 place;

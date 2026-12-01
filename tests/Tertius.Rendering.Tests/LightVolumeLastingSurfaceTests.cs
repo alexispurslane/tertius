@@ -4,16 +4,15 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// Where the light volume evaluates a cell face's direct light (#93): at the place and along the normal of the lasting
-/// surface in the cell, as the lattice sees it, not of what passes through the cell. An instance is at rest when its
-/// mesh is not deformed and its pose relative to the render origin equals its pose at the previous build. Only the
-/// instances at rest give a face its place, at every fragment's plain area, also where a coarser grid hands the
-/// fragment's light over to the finer grid. The surfaces that move form the face's second group, with their own place
-/// and light: the face sends each group's paint times that group's light, and the class never removes paint.
+/// Where the light volume evaluates a cell face's direct light (#93). A face has two groups: the surfaces at rest in the
+/// lattice's frame (the mesh is not deformed and the pose equals the previous pose) and the movers. Each group has its
+/// own place, normal and light, and the face sends each group's paint times that group's light; the class never removes
+/// paint. The lasting group's place is the lasting surface in the cell as the lattice sees it, at every fragment's plain
+/// area, also where a coarser grid hands the fragment's light over to the finer grid.
 ///
 /// The camera looks along -Z. The faces under test are +x faces of the 0.5 m grid. All but the hand-over's face lie in
-/// the cell at x 0 to 0.5 m, y -0.5 to 0 m and z -3 to -2.5 m, beyond the 0.25 m grid's stored cells, so no finer cell
-/// restricts into it and the probe reads the shading pass's own place (volume_shading_probe.comp).
+/// the cell at x 0 to 0.5 m, y -0.5 to 0 m and z -3 to -2.5 m, beyond the 0.25 m grid's stored cells, so the 0.5 m grid
+/// owns the cell's surface whole.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeLastingSurfaceTests
