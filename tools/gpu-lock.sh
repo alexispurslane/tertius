@@ -45,8 +45,9 @@
 #
 # The queue and the folder shared are the two folders that a waiter lists and whose files it reads. A run that dies
 # while it writes a file into one of them leaves the file without a complete record. The waiter then judges the file by
-# the pid in its name, which is the writer's ticket (writer_gone). So no file of a dead run keeps the lock held or blocks
-# the queue (issue #121).
+# the pid in its name, which is the writer's ticket (writer_gone). So no file of a dead run in these folders keeps the
+# lock held or blocks the queue (issue #121). The lock directory has no such name: a run that dies between the mkdir of
+# the lock and its record still leaves a lock without a record, which waits for a person (issue #127).
 set -uo pipefail
 shopt -s nullglob
 
@@ -136,8 +137,10 @@ gone() {
 # the writer's ticket, <time>-<pid>, perhaps with .new. A complete record judges by its pid and start. A file without a
 # complete record judges by the pid in its name and the start in the file, if the file has one: the ticket of a helper
 # before ter-s4fg, which is empty, and the file of a run that died while it wrote it (issue #121). A name without a pid
-# in ASCII digits counts as alive and is not probed. A live run's own unfinished record is safe in both folders: it
-# keeps its ticket, the oldest one, until after its take, so no other waiter judges its files during the write.
+# in ASCII digits counts as alive and is not probed. The live pid in its name keeps the unfinished file of a live
+# writer. The queue's order only makes such a read rare: a waiter names its ticket before ps gives its start and writes
+# it after, so a waiter whose name sorts first can appear while another run takes the lock. Without a start, kill -0
+# alone judges, so a file whose pid a later process reuses stays until that process ends.
 writer_gone() {
     local name=${1##*/}
     name=${name%.new}
