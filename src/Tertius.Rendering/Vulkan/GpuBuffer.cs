@@ -89,15 +89,6 @@ internal sealed unsafe class GpuBuffer : IDisposable
             }
 
             device.SetName(ObjectType.Buffer, buffer.Handle, name);
-            var addressInfo = new BufferDeviceAddressInfo
-            {
-                SType = StructureType.BufferDeviceAddressInfo,
-                Buffer = buffer,
-            };
-            ulong address =
-                (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0
-                    ? device.Vk.GetBufferDeviceAddress(device.Device, &addressInfo)
-                    : 0;
             return new(
                 device: device,
                 allocator: allocator,
@@ -105,7 +96,7 @@ internal sealed unsafe class GpuBuffer : IDisposable
                 memory: memory,
                 size: size,
                 name: name,
-                address: address
+                address: DeviceAddressOf(device, buffer, usage)
             )
             {
                 State = new(ImageLayout.Undefined, PipelineStageFlags2.None, AccessFlags2.None),
@@ -116,6 +107,18 @@ internal sealed unsafe class GpuBuffer : IDisposable
             device.Vk.DestroyBuffer(device.Device, buffer, null);
             throw;
         }
+    }
+
+    private static ulong DeviceAddressOf(VulkanDevice device, Buffer buffer, BufferUsageFlags usage)
+    {
+        if ((usage & BufferUsageFlags.ShaderDeviceAddressBit) == 0)
+            return 0;
+        var addressInfo = new BufferDeviceAddressInfo
+        {
+            SType = StructureType.BufferDeviceAddressInfo,
+            Buffer = buffer,
+        };
+        return device.Vk.GetBufferDeviceAddress(device.Device, &addressInfo);
     }
 
     /// <summary>The mapped contents as <paramref name="count"/> elements of <typeparamref name="T"/>.</summary>

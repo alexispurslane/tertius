@@ -16,8 +16,24 @@ public sealed class BackFaceRunsTests
 
     private static readonly MeshInfo[] Meshes =
     [
-        new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, Radius: 0.866f, Deform: null, Closed: true),
-        new(FirstIndex: 36, IndexCount: 6, VertexOffset: 24, Radius: 1.414f, Deform: null, Closed: false),
+        new(
+            FirstIndex: 0,
+            IndexCount: 36,
+            VertexOffset: 0,
+            VertexCount: 24,
+            Radius: 0.866f,
+            Deform: null,
+            Closed: true
+        ),
+        new(
+            FirstIndex: 36,
+            IndexCount: 6,
+            VertexOffset: 24,
+            VertexCount: 4,
+            Radius: 1.414f,
+            Deform: null,
+            Closed: false
+        ),
     ];
 
     private static PreparedScene Prepare(RenderSnapshot snapshot)

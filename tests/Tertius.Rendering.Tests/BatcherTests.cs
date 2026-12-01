@@ -11,9 +11,33 @@ public sealed class BatcherTests
 {
     private static readonly MeshInfo[] Meshes =
     [
-        new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, Radius: 0.866f, Deform: null, Closed: true),
-        new(FirstIndex: 36, IndexCount: 600, VertexOffset: 24, Radius: 1f, Deform: null, Closed: true),
-        new(FirstIndex: 636, IndexCount: 6, VertexOffset: 300, Radius: 1.414f, Deform: null, Closed: false),
+        new(
+            FirstIndex: 0,
+            IndexCount: 36,
+            VertexOffset: 0,
+            VertexCount: 24,
+            Radius: 0.866f,
+            Deform: null,
+            Closed: true
+        ),
+        new(
+            FirstIndex: 36,
+            IndexCount: 600,
+            VertexOffset: 24,
+            VertexCount: 276,
+            Radius: 1f,
+            Deform: null,
+            Closed: true
+        ),
+        new(
+            FirstIndex: 636,
+            IndexCount: 6,
+            VertexOffset: 300,
+            VertexCount: 4,
+            Radius: 1.414f,
+            Deform: null,
+            Closed: false
+        ),
     ];
 
     // Puffs. Each puff of the snapshot draws as one GpuPuff, at its interpolated place and render age, or not at all. The
@@ -2232,6 +2256,13 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Layer))).Should().Be(64);
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Near))).Should().Be(72);
         Unsafe.SizeOf<DrawPushConstants>().Should().Be(80);
+        Unsafe.SizeOf<VolumeDrawPushConstants>().Should().Be(96);
+        ((int)Marshal.OffsetOf<VolumeDrawPushConstants>(nameof(VolumeDrawPushConstants.Indices)))
+            .Should()
+            .Be(80, "volume_surface.vert reads the index buffer address as uvec2 at offset 80");
+        ((int)Marshal.OffsetOf<VolumeDrawPushConstants>(nameof(VolumeDrawPushConstants.Vertices)))
+            .Should()
+            .Be(88, "volume_surface.vert reads the vertex buffer address as uvec2 at offset 88");
         Unsafe.SizeOf<FaceLightPushConstants>().Should().Be(52);
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Map))).Should().Be(48);
         Unsafe.SizeOf<EnvironmentPrefilterLevel>().Should().Be(16);

@@ -80,8 +80,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
             // The capture reads each mesh's corners through the geometry buffers' addresses (volume_surface.vert).
-            geometry = Graphics("volume_surface", VertexInput.None);
-            shading = Graphics("volume_shade", VertexInput.None);
+            geometry = Graphics("volume_surface");
+            shading = Graphics("volume_shade");
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             source = Compute("volume_source");
@@ -94,7 +94,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             throw;
         }
 
-        Pipeline Graphics(string name, VertexInput vertices) =>
+        Pipeline Graphics(string name) =>
             new GraphicsPipelineDesc
             {
                 Name = name,
@@ -102,7 +102,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 FragmentShader = name + ".frag",
                 Layout = layouts.VolumeDrawLayout,
                 ColorFormats = [],
-                VertexInput = vertices,
+                VertexInput = VertexInput.None,
                 CullMode = CullModeFlags.None,
                 Constants = constants,
             }.Create(device, shaders);
@@ -275,68 +275,66 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             if ((p.Flags & RenderFlags.Visible) == 0 || p.Alpha is GlassAlpha || !Intersects(p.Position, p.Radius))
                 continue;
-            var draw = new VolumeDrawPushConstants
-            {
-                Material = p.Material,
-                HoldsLight = p.HoldsLight ? 1u : 0u,
-                Flags = (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0) | (p.AtRest ? AtRestFlag : 0),
-            };
-            (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
-            MeshInfo mesh = context.Scene.Meshes[p.Mesh];
-            // The vertex stage reads the mesh through these addresses with no bounds check (volume_surface.vert), so the
-            // draw hands the GPU no offset outside the buffers, in every build.
-            if (
-                GeometryStore.AddressProblem(
-                    mesh: mesh,
-                    vertexCount: 1,
-                    indexBytes: context.Geometry.IndexBuffer.Size,
-                    vertexBytes: context.Geometry.VertexBuffer.Size
-                ) is
-                { } problem
-            )
-                throw new InvalidOperationException($"The light volume cannot capture mesh {p.Mesh}: {problem}.");
-            draw.Indices = context.Geometry.IndexBuffer.Address + mesh.FirstIndex * (ulong)sizeof(uint);
-            draw.Vertices = context.Geometry.VertexBuffer.Address + (ulong)mesh.VertexOffset * (ulong)sizeof(GpuVertex);
-            float fromCamera = MathF.Max(
-                MathF.Abs(p.Position.X),
-                MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
-            );
-            for (int level = 0; level < Levels; level++)
-            {
-                Vector4 grid = grids[level];
-                float half = SideOf(level) * 0.5f * grid.W;
-                var offset = Vector3.Abs(p.Position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
-                float distance = MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z));
-                if (distance > half + p.Radius)
-                    continue;
-                draw.Grid = grid;
-                draw.Level = (uint)level;
-                context.Vk.CmdPushConstants(
-                    commandBuffer: context.CommandBuffer,
-                    layout: layouts.VolumeDrawLayout,
-                    stageFlags: ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                    offset: 0,
-                    size: (uint)sizeof(VolumeDrawPushConstants),
-                    pValues: &draw
-                );
-                // One vertex per index of the mesh: the vertex stage reads its triangle's corners and projects the whole
-                // triangle along the axis of its face normal (volume_surface.vert), so one draw captures each triangle once.
-                context.Vk.CmdDraw(
-                    commandBuffer: context.CommandBuffer,
-                    vertexCount: mesh.IndexCount,
-                    instanceCount: 1,
-                    firstVertex: 0,
-                    firstInstance: 0
-                );
-                // A coarser level owns a surface only where this level's share is below 1 (volume_surface.frag). It also
-                // places the lasting surface of every cell where it owns any surface, so it takes an instance at rest one
-                // of its cells further in.
-                float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
-                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
-                    break;
-            }
+            RasterizeInstance(context, p, grids);
         }
         context.Vk.CmdEndRendering(context.CommandBuffer);
+    }
+
+    private void RasterizeInstance(FrameContext context, in PreparedInstance p, ReadOnlySpan<Vector4> grids)
+    {
+        MeshInfo mesh = context.Scene.Meshes[p.Mesh];
+        (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh);
+        var draw = new VolumeDrawPushConstants
+        {
+            Material = p.Material,
+            HoldsLight = p.HoldsLight ? 1u : 0u,
+            Flags = (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0) | (p.AtRest ? AtRestFlag : 0),
+            Indices = indices,
+            Vertices = vertices,
+        };
+        (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        float fromCamera = MathF.Max(
+            MathF.Abs(p.Position.X),
+            MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
+        );
+        for (int level = 0; level < Levels; level++)
+        {
+            Vector4 grid = grids[level];
+            if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: SideOf(level)))
+                continue;
+            draw.Grid = grid;
+            draw.Level = (uint)level;
+            context.Vk.CmdPushConstants(
+                commandBuffer: context.CommandBuffer,
+                layout: layouts.VolumeDrawLayout,
+                stageFlags: ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                offset: 0,
+                size: (uint)sizeof(VolumeDrawPushConstants),
+                pValues: &draw
+            );
+            // One vertex per index of the mesh: the vertex stage reads its triangle's corners and projects the whole
+            // triangle along the axis of its face normal (volume_surface.vert), so one draw captures each triangle once.
+            context.Vk.CmdDraw(
+                commandBuffer: context.CommandBuffer,
+                vertexCount: mesh.IndexCount,
+                instanceCount: 1,
+                firstVertex: 0,
+                firstInstance: 0
+            );
+            // A coarser level owns a surface only where this level's share is below 1 (volume_surface.frag). It also
+            // places the lasting surface of every cell where it owns any surface, so it takes an instance at rest one
+            // of its cells further in.
+            float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
+            if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
+                break;
+        }
+    }
+
+    private static bool ReachesGrid(Vector3 position, float radius, Vector4 grid, int side)
+    {
+        float half = side * 0.5f * grid.W;
+        var offset = Vector3.Abs(position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
+        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= half + radius;
     }
 
     private void BeginRaster(FrameContext context, Pipeline pipeline, Extent2D size)

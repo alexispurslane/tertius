@@ -77,28 +77,41 @@ internal sealed unsafe class GeometryStore : IDisposable
         (int)(maxStorageBufferRange / (uint)Unsafe.SizeOf<GpuVertex>() / RegionAlignment * RegionAlignment);
 
     /// <summary>
-    /// Why a shader cannot read <paramref name="mesh"/> through the geometry buffers' addresses, or null when it can. The
-    /// light volume's capture reads each drawn mesh's triangles and corners through them (volume_surface.vert), and a
-    /// read through an address has no bounds check: a wrong range reads other memory, and no validation message names
-    /// it. A mesh is readable when its index count is a multiple of 3, its indices lie inside the first
-    /// <paramref name="indexBytes"/> bytes of the index buffer, and <paramref name="vertexCount"/> vertices from its
-    /// vertex offset lie inside the first <paramref name="vertexBytes"/> bytes of the vertex buffer.
+    /// Why a shader cannot read <paramref name="mesh"/> through the geometry buffers' addresses, or null when it can. A
+    /// mesh is readable when its index count is a multiple of 3, its indices lie inside <paramref name="indexBytes"/>,
+    /// and its vertices lie inside <paramref name="vertexBytes"/>.
     /// </summary>
-    /// <param name="vertexCount">
-    /// The vertices that a reader may read from the mesh's vertex offset: the mesh's own count at its upload, where every
-    /// index is below it, and 1 at a draw, which knows only the offset that it hands the GPU.
-    /// </param>
-    internal static string? AddressProblem(in MeshInfo mesh, ulong vertexCount, ulong indexBytes, ulong vertexBytes)
+    internal static string? AddressProblem(in MeshInfo mesh, ulong indexBytes, ulong vertexBytes)
     {
         if (mesh.IndexCount % 3 != 0)
             return $"its {mesh.IndexCount} indices are not whole triangles";
-        ulong lastIndex = (ulong)mesh.FirstIndex + mesh.IndexCount;
-        if (lastIndex * sizeof(uint) > indexBytes)
-            return $"its indices end at {lastIndex}, past the {indexBytes / sizeof(uint)} of the index buffer";
-        ulong vertexSize = (ulong)Unsafe.SizeOf<GpuVertex>();
-        if (mesh.VertexOffset < 0 || ((ulong)mesh.VertexOffset + vertexCount) * vertexSize > vertexBytes)
-            return $"its {vertexCount} vertices from {mesh.VertexOffset} pass the {vertexBytes / vertexSize} of the vertex buffer";
+        ulong indexLimit = indexBytes / sizeof(uint);
+        if (mesh.IndexCount > indexLimit || mesh.FirstIndex > indexLimit - mesh.IndexCount)
+            return $"its indices end at {(ulong)mesh.FirstIndex + mesh.IndexCount}, past the {indexLimit} of the index buffer";
+        if (mesh.IndexCount > 0 && mesh.VertexCount == 0)
+            return "it has indices without vertices";
+        ulong vertexLimit = vertexBytes / (ulong)Unsafe.SizeOf<GpuVertex>();
+        if (
+            mesh.VertexOffset < 0
+            || mesh.VertexCount > vertexLimit
+            || (ulong)mesh.VertexOffset > vertexLimit - mesh.VertexCount
+        )
+            return $"its {mesh.VertexCount} vertices from {mesh.VertexOffset} pass the {vertexLimit} of the vertex buffer";
         return null;
+    }
+
+    /// <summary>
+    /// The device addresses of <paramref name="mesh"/>'s first index and first vertex in <see cref="IndexBuffer"/> and
+    /// <see cref="VertexBuffer"/>, after verifying in every build that the mesh lies inside both buffers.
+    /// </summary>
+    public (ulong Indices, ulong Vertices) AddressesOf(in MeshInfo mesh)
+    {
+        if (AddressProblem(mesh: mesh, indexBytes: IndexBuffer.Size, vertexBytes: VertexBuffer.Size) is { } problem)
+            throw new InvalidOperationException($"Mesh lies outside the geometry buffers: {problem}.");
+        return (
+            Indices: IndexBuffer.Address + mesh.FirstIndex * (ulong)sizeof(uint),
+            Vertices: VertexBuffer.Address + (ulong)mesh.VertexOffset * (ulong)Unsafe.SizeOf<GpuVertex>()
+        );
     }
 
     /// <summary>
@@ -208,6 +221,7 @@ internal sealed unsafe class GeometryStore : IDisposable
                 FirstIndex: (uint)(IndexCount + indexCursor),
                 IndexCount: (uint)data.Indices.Length,
                 VertexOffset: checked((int)(VertexCount + vertexCursor)),
+                VertexCount: (uint)data.Vertices.Length,
                 Radius: Radius(data.Vertices),
                 Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
                 Closed: staged.Closed
@@ -218,7 +232,6 @@ internal sealed unsafe class GeometryStore : IDisposable
             if (
                 AddressProblem(
                     mesh: info,
-                    vertexCount: (ulong)data.Vertices.Length,
                     indexBytes: indexCapacity * sizeof(uint),
                     vertexBytes: vertexCapacity * (ulong)Unsafe.SizeOf<GpuVertex>()
                 ) is

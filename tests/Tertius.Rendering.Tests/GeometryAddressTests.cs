@@ -3,7 +3,8 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The guard of the reads through the geometry buffers' addresses (GeometryStore.AddressProblem, #122). The light
 /// volume's capture reads each drawn mesh's triangles and corners through those addresses with no bounds check, so the
-/// store checks each mesh at its upload and the capture each draw. A vertex is 52 bytes and an index 4. No GPU needed.
+/// store checks each mesh's full index and vertex span at upload and draw. A vertex is 52 bytes and an index 4. No GPU
+/// needed.
 /// </summary>
 public sealed class GeometryAddressTests
 {
@@ -16,6 +17,7 @@ public sealed class GeometryAddressTests
         FirstIndex: 60,
         IndexCount: 36,
         VertexOffset: 20,
+        VertexCount: 24,
         Radius: 1,
         Deform: null,
         Closed: true
@@ -23,10 +25,7 @@ public sealed class GeometryAddressTests
 
     [Fact]
     public void AMeshInsideBothBuffersCanBeReadThroughTheirAddresses() =>
-        GeometryStore
-            .AddressProblem(mesh: Inside, vertexCount: 24, indexBytes: IndexBytes, vertexBytes: VertexBytes)
-            .Should()
-            .BeNull();
+        GeometryStore.AddressProblem(mesh: Inside, indexBytes: IndexBytes, vertexBytes: VertexBytes).Should().BeNull();
 
     [Fact]
     public void AMeshThatEndsExactlyAtTheEndOfBothBuffersCanBeRead() =>
@@ -35,8 +34,8 @@ public sealed class GeometryAddressTests
                 mesh: Inside with
                 {
                     FirstIndex = 64,
+                    VertexCount = 30,
                 },
-                vertexCount: 30,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
             )
@@ -46,39 +45,56 @@ public sealed class GeometryAddressTests
     [Fact]
     public void AMeshWhoseIndicesAreNotWholeTrianglesCannotBeRead() =>
         GeometryStore
-            .AddressProblem(
-                mesh: Inside with
-                {
-                    IndexCount = 35,
-                },
-                vertexCount: 24,
-                indexBytes: IndexBytes,
-                vertexBytes: VertexBytes
-            )
+            .AddressProblem(mesh: Inside with { IndexCount = 35 }, indexBytes: IndexBytes, vertexBytes: VertexBytes)
             .Should()
             .Contain("whole triangles", "the vertex stage reads three corners from each triangle's first index");
 
     [Fact]
     public void AMeshWhoseIndicesPassTheIndexBufferCannotBeRead() =>
         GeometryStore
-            .AddressProblem(
-                mesh: Inside with
-                {
-                    FirstIndex = 66,
-                },
-                vertexCount: 24,
-                indexBytes: IndexBytes,
-                vertexBytes: VertexBytes
-            )
+            .AddressProblem(mesh: Inside with { FirstIndex = 66 }, indexBytes: IndexBytes, vertexBytes: VertexBytes)
             .Should()
             .Contain("index buffer", "indices 66 to 101 pass the buffer's 100");
 
     [Fact]
-    public void AMeshWhoseVerticesPassTheVertexBufferCannotBeRead() =>
+    public void AMeshWhoseIndexSpanExceeds32BitRangeCannotWrapPastTheCheck() =>
         GeometryStore
-            .AddressProblem(mesh: Inside, vertexCount: 31, indexBytes: IndexBytes, vertexBytes: VertexBytes)
+            .AddressProblem(
+                mesh: Inside with
+                {
+                    FirstIndex = uint.MaxValue,
+                    IndexCount = 3,
+                },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
             .Should()
-            .Contain("vertex buffer", "vertices 20 to 50 pass the buffer's 50");
+            .Contain("index buffer", "FirstIndex + IndexCount must not wrap past the index buffer check");
+
+    [Fact]
+    public void AMeshWhoseFullVertexSpanPassesTheVertexBufferCannotBeRead() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with
+                {
+                    VertexOffset = 30,
+                    VertexCount = 21,
+                },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
+            .Should()
+            .Contain(
+                "vertex buffer",
+                "even when vertex 0 at offset 30 lies inside the buffer, vertices 30 to 50 pass the buffer's 50"
+            );
+
+    [Fact]
+    public void AMeshWithIndicesAndZeroVerticesCannotBeRead() =>
+        GeometryStore
+            .AddressProblem(mesh: Inside with { VertexCount = 0 }, indexBytes: IndexBytes, vertexBytes: VertexBytes)
+            .Should()
+            .Contain("without vertices", "triangles cannot read corners from a zero-vertex span");
 
     [Fact]
     public void ADrawWhoseVertexOffsetLiesPastTheVertexBufferCannotBeRead() =>
@@ -87,8 +103,8 @@ public sealed class GeometryAddressTests
                 mesh: Inside with
                 {
                     VertexOffset = 50,
+                    VertexCount = 1,
                 },
-                vertexCount: 1,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
             )
@@ -102,11 +118,41 @@ public sealed class GeometryAddressTests
                 mesh: Inside with
                 {
                     VertexOffset = -1,
+                    VertexCount = 1,
                 },
-                vertexCount: 1,
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
             )
             .Should()
             .Contain("vertex buffer", "an address before the buffer's first byte is outside it");
+
+    [Fact]
+    public void AMeshWhoseVertexSpanOverflows32BitRangeCannotWrapPastTheCheck() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with
+                {
+                    VertexOffset = int.MaxValue,
+                    VertexCount = uint.MaxValue,
+                },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
+            .Should()
+            .Contain("vertex buffer", "comparing in vertex counts prevents overflow from bypassing the guard");
+
+    [Fact]
+    public void TrailingPartialVertexBytesDoNotCountAsAFullVertex() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with
+                {
+                    VertexOffset = 20,
+                    VertexCount = 31,
+                },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes + 51
+            )
+            .Should()
+            .Contain("vertex buffer", "51 trailing bytes cannot hold a 52-byte GpuVertex");
 }

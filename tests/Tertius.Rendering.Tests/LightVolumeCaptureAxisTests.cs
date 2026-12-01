@@ -46,9 +46,10 @@ public sealed class LightVolumeCaptureAxisTests
             for (int level = 0; level < 3; level++)
             {
                 foreach (string tie in new[] { "about x", "about y", "about z", "along (1, 1, 1)" })
+                {
                     data.Add(tie, false, level);
-                data.Add("about y", true, level);
-                data.Add("along (1, 1, 1)", true, level);
+                    data.Add(tie, true, level);
+                }
             }
             return data;
         }
@@ -146,6 +147,89 @@ public sealed class LightVolumeCaptureAxisTests
                 front.Cells.Should().BeGreaterThan(8, "each face crosses many cells of the grid");
                 front.Worst.Should().BeLessThanOrEqualTo(Tolerance, "each cell holds each face once: {0}", front);
             });
+    }
+
+    /// <summary>
+    /// A posed mesh deformed into the deform region of the global vertex buffer is captured by the light volume through
+    /// its buffer device address at its deformed place, not at its static rest place, with clean Vulkan synchronization.
+    /// </summary>
+    [Fact]
+    public void ADeformedMeshIsCapturedAtItsDeformedPositionInTheLightVolume()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            screenTrace: ScreenTrace.Default,
+            warmUpFrames: 0,
+            lightVolume: true
+        );
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_face_probe.comp");
+            MeshData cylinder = Primitives.BendingCylinder(radius: 0.2f, length: 2);
+            Rig rig = cylinder.Rigging!.Rig;
+            int tip = rig.JointNamed("Tip")!.Value;
+            RigPose bent = rig.Rest with
+            {
+                Joints = rig.Rest.Joints.SetItem(
+                    tip,
+                    rig.Rest.Joints[tip] with
+                    {
+                        Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2),
+                    }
+                ),
+            };
+            MeshId mesh = renderer.CreateMesh(cylinder);
+            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            var stand = new Vector3(0, -1, -1);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: mesh,
+                    material: white,
+                    position: stand,
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            scene.AddRigPose(
+                instance: 0,
+                joints: bent.Joints.AsSpan(),
+                previousJoints: bent.Joints.AsSpan(),
+                weights: bent.Weights.AsSpan(),
+                previousWeights: bent.Weights.AsSpan()
+            );
+
+            renderer.Render(scene, 1f);
+            renderer.LastFrameStats.DeformedInstances.Should().Be(1, "the posed cylinder runs through the deform pass");
+            var faces = new VolumeFaces(probe.Read(), renderer.ReadVolumeGrids(), Vector3.Zero);
+
+            float bentArea = NeighborhoodArea(faces, level: 0, center: stand + new Vector3(-0.7f, 1, 0));
+            float restArea = NeighborhoodArea(faces, level: 0, center: stand + new Vector3(0, 1.8f, 0));
+            bentArea
+                .Should()
+                .BeGreaterThan(0, "the capture reads the bent tip's deformed vertices from the deform region");
+            restArea.Should().Be(0, "nothing remains captured at the cylinder's undeformed rest tip");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float NeighborhoodArea(VolumeFaces faces, int level, Vector3 center)
+    {
+        float width = faces.WidthOf(level);
+        float sum = 0;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            Vector3 point = center + new Vector3(dx, dy, dz) * width;
+            for (int side = 0; side < 6; side++)
+                sum += faces.At(level, point, side).X;
+        }
+        return sum;
     }
 
     /// <summary>A face's cells in one grid: those that hold at least 3/4 of a cell face of it, and how they hold it.</summary>
