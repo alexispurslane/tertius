@@ -358,6 +358,32 @@ public sealed class LightVolumeLastingSurfaceTests
     }
 
     /// <summary>
+    /// THE HAND-OVER'S PAINT (#93's hardening, mutant S26). A coarser grid captures a fragment in the finer grid's
+    /// hand-over band at its capture weight, and the restriction adds the finer grid's part at the share, so after the
+    /// restriction a face holds the paint of its surface once. A white panel at rest whose +x face covers the +x face of
+    /// a 1 m cell gives that face the same gray paint in the 0.5 m grid's band (z -5 to -4 m, where the 1 m grid keeps
+    /// half of each fragment) as beyond the 0.5 m grid's cells (z -9 to -8 m), where the 1 m grid keeps it whole. Paint
+    /// captured at the plain area in the band would count the finer grid's part twice.
+    /// </summary>
+    [Fact]
+    public void AFaceInTheHandOversBandHoldsItsSurfacesPaintOnce()
+    {
+        static float Paint(float z) =>
+            Run(
+                builds: [new(new(0, 0, -0.5f), BoxY: -0.5f, BoxYBefore: -0.5f)],
+                blocks: [],
+                mover: y => new Block(new(0.25f, y, z), new(0.1f, 1.0f, 1.0f)),
+                face: (OneMeterGrid, new(0.5f, -0.5f, z)),
+                probe: SentProbe
+            )[0].Y;
+        float band = Paint(z: -4.5f);
+        float whole = Paint(z: -8.5f);
+
+        whole.Should().BeGreaterThan(0, "the panel covers the face");
+        band.Should().BeApproximately(whole, 0.01f * whole, "the two grids' parts of the band add up to 1");
+    }
+
+    /// <summary>
     /// THE FINEST GRID'S LASTING SURFACE (#93). In the finest grid every fragment has the capture weight 1, so the
     /// lasting group is the face's owned sums less the movers': its place, its normal and its paint. A white wall at
     /// rest fills part of the +x face of the 0.25 m cell at x 0 to 0.25 m, y -0.25 to 0 m and z -1 to -0.75 m. A box
