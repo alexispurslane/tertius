@@ -217,6 +217,14 @@ class Bench:
         (self.lock / "shared").mkdir(parents=True, exist_ok=True)
         (self.lock / "shared" / name).write_text(f"pid={pid}\nstart={start}\ntoken={token}\nlabel=a shared holder\n")
 
+    def write_unfinished_shared_record(self, pid: int | str, text: str) -> Path:
+        """Leaves the file `<ticket>.new` with the text `text` in the folder shared, as a shared run of the process
+        `pid` leaves it when it dies while it writes its record."""
+        (self.lock / "shared").mkdir(parents=True, exist_ok=True)
+        path = self.lock / "shared" / f"0000000000000000-{pid}.new"
+        path.write_text(text)
+        return path
+
     def leftovers(self) -> list[str]:
         """The lock and every renamed copy of it that is still in the folder."""
         return sorted(p.name for p in self.folder.iterdir() if p.name.startswith("lock"))
@@ -970,17 +978,25 @@ class TheStaleSharedHolder(unittest.TestCase):
         self.assertEqual(waiter.finish(), 0)
         self.assertEqual(bench.leftovers(), [])
 
-    def test_a_shared_record_that_lacks_a_field_is_never_removed(self):
+    def test_a_shared_record_that_lacks_a_field_stays_while_the_process_in_its_name_lives(self):
+        # Without the field, the record names no process, so the pid in the file's name judges it (issue #121). The
+        # record's own pid, where it has one, is of a dead process.
         for lacks in ["pid", "start", "token"]:
             with self.subTest(lacks):
                 bench = Bench(self)
-                record = {"pid": bench.dead_pid(), "start": NEVER_STARTED, "token": "someone-else"}
+                live = bench.sleeper()
+                record = {"pid": bench.dead_pid(), "start": start_time(live.pid), "token": "someone-else"}
                 record[lacks] = ""
-                bench.write_shared_record(**record)
+                bench.write_shared_record(**record, name=f"0000000000000000-{live.pid}")
                 waiter = bench.start("waiter")
                 time.sleep(SETTLE)
                 self.assertFalse(waiter.holds())
                 self.assertEqual(len(bench.shared_records()), 1)
+                live.kill()
+                live.wait()
+                waiter.wait_until_it_holds()
+                self.assertEqual(waiter.finish(), 0)
+                self.assertEqual(bench.leftovers(), [])
 
     def test_a_waiter_asks_ps_about_each_live_shared_holder_at_most_once_a_second(self):
         bench = Bench(self)
@@ -1002,6 +1018,104 @@ class TheStaleSharedHolder(unittest.TestCase):
         waiter.wait_until_it_holds()
         self.assertEqual(waiter.finish(), 0)
         self.assertEqual(bench.leftovers(), [])
+
+
+# What a run that dies while it writes a record leaves: the file is made, but no byte or only a part of the record is in
+# it. A line without its newline is not part of the record.
+UNFINISHED = {"an empty file": "", "half a record": "pid={pid}\nsta"}
+
+
+class TheUnreadableEntry(unittest.TestCase):
+    """A waiter lists the queue and the folder shared of the lock and reads the record in each entry. A run that dies
+    while it writes an entry leaves a file without a complete record. The pid in the entry's name, <time>-<pid>, then
+    judges it, with the start in the file if the file has one (issue #121)."""
+
+    def taken_or_failed(self, bench: Bench, run: Run):
+        if not wait_for(run.holds):
+            self.fail(f"the run waits, and the folder shared holds {sorted(os.listdir(bench.lock / 'shared'))}")
+
+    def test_an_exclusive_run_takes_the_gpu_after_a_shared_run_died_while_it_wrote_its_record(self):
+        for case, text in UNFINISHED.items():
+            with self.subTest(case):
+                bench = Bench(self)
+                dead = bench.dead_pid()
+                bench.write_unfinished_shared_record(dead, text.format(pid=dead))
+                waiter = bench.start("waiter")
+                self.taken_or_failed(bench, waiter)
+                self.assertEqual(bench.record().get("pid"), str(waiter.process.pid))
+                self.assertEqual(waiter.finish(), 0)
+                self.assertEqual(bench.leftovers(), [])
+
+    def test_an_unfinished_record_of_a_live_process_stays(self):
+        for case, text in UNFINISHED.items():
+            with self.subTest(case):
+                bench = Bench(self)
+                live = bench.sleeper()
+                unfinished = bench.write_unfinished_shared_record(live.pid, text.format(pid=live.pid))
+                waiter = bench.start("waiter")
+                time.sleep(SETTLE)
+                self.assertFalse(waiter.holds())
+                self.assertTrue(unfinished.exists())
+                live.kill()
+                live.wait()
+                waiter.wait_until_it_holds()
+                self.assertEqual(waiter.finish(), 0)
+
+    def test_a_dead_unfinished_record_takes_no_place_of_the_shared_holders(self):
+        for case, text in UNFINISHED.items():
+            with self.subTest(case):
+                bench = Bench(self)
+                dead = bench.dead_pid()
+                bench.write_unfinished_shared_record(dead, text.format(pid=dead))
+                waiter = bench.start("waiter", shared=True, env={"TERTIUS_GPU_SHARED_CAP": "1"})
+                self.taken_or_failed(bench, waiter)
+                self.assertEqual([r["pid"] for r in bench.shared_records().values()], [str(waiter.process.pid)])
+                self.assertEqual(waiter.finish(), 0)
+                self.assertEqual(bench.leftovers(), [])
+
+    def test_an_unfinished_record_with_its_start_finds_a_reused_process_id_gone(self):
+        bench = Bench(self)
+        reused = bench.sleeper()
+        bench.write_unfinished_shared_record(reused.pid, f"pid={reused.pid}\nstart={NEVER_STARTED}\n")
+        waiter = bench.start("waiter")
+        self.taken_or_failed(bench, waiter)
+        self.assertEqual(waiter.finish(), 0)
+        self.assertEqual(bench.leftovers(), [])
+
+    def test_an_unreadable_entry_whose_name_holds_no_process_id_stays_and_is_not_probed(self):
+        bench = Bench(self)
+        (bench.lock / "shared").mkdir(parents=True)
+        stray = bench.lock / "shared" / "0000000000000000-².new"
+        stray.write_text(f"start={NEVER_STARTED}\n")
+        waiter = bench.start("waiter", env=bench.counting_ps())
+        time.sleep(SETTLE)
+        self.assertFalse(waiter.holds())
+        self.assertTrue(stray.exists())
+        self.assertEqual(bench.ps_calls_about("²"), 0)
+
+    def test_a_half_written_ticket_of_a_dead_waiter_leaves_the_queue(self):
+        bench = Bench(self)
+        dead = bench.dead_pid()
+        ticket = bench.queue / f"0000000000000000-{dead}"
+        ticket.write_text(UNFINISHED["half a record"].format(pid=dead))
+        waiter = bench.start("waiter")
+        waiter.wait_until_it_holds()
+        self.assertFalse(ticket.exists())
+        self.assertEqual(waiter.finish(), 0)
+
+    def test_a_half_written_ticket_of_a_live_waiter_keeps_its_turn(self):
+        bench = Bench(self)
+        live = bench.sleeper()
+        ticket = bench.queue / f"0000000000000000-{live.pid}"
+        ticket.write_text(UNFINISHED["half a record"].format(pid=live.pid))
+        waiter = bench.start("waiter")
+        time.sleep(SETTLE)
+        self.assertFalse(waiter.holds())
+        self.assertTrue(ticket.exists())
+        live.kill()
+        live.wait()
+        waiter.wait_until_it_holds()
+        self.assertEqual(waiter.finish(), 0)
 
 
 class TheBenchReadsALockThatChangesWhileItReads(unittest.TestCase):

@@ -42,6 +42,11 @@
 # run also waits for its ticket to be the oldest, whatever the mode of the older tickets. So a stream of shared runs
 # cannot pass a waiting exclusive run, and the shared runs at the head of the queue start one after the other, 0.1 s
 # apart. Every helper since 93e46dd7f fails its mkdir while shared runs hold the lock, so it waits for them.
+#
+# The queue and the folder shared are the two folders that a waiter lists and whose files it reads. A run that dies
+# while it writes a file into one of them leaves the file without a complete record. The waiter then judges the file by
+# the pid in its name, which is the writer's ticket (writer_gone). So no file of a dead run keeps the lock held or blocks
+# the queue (issue #121).
 set -uo pipefail
 shopt -s nullglob
 
@@ -127,8 +132,21 @@ gone() {
     [ -n "$now" ] && [ "$now" != "$2" ]
 }
 
+# Succeeds when the writer of the file $1 is gone: a ticket of the queue or a record of the folder shared, whose name is
+# the writer's ticket, <time>-<pid>, perhaps with .new. A complete record judges by its pid and start. A file without a
+# complete record judges by the pid in its name and the start in the file, if the file has one: the ticket of a helper
+# before ter-s4fg, which is empty, and the file of a run that died while it wrote it (issue #121). A name without a pid
+# in ASCII digits counts as alive and is not probed. A live run's own unfinished record is safe in both folders: it
+# keeps its ticket, the oldest one, until after its take, so no other waiter judges its files during the write.
+writer_gone() {
+    local name=${1##*/}
+    name=${name%.new}
+    read_record "$1" || record_pid=${name##*-}
+    [[ -n $record_pid && $record_pid != *[!0123456789]* ]] && gone "$record_pid" "$record_start"
+}
+
 # Sets oldest to the oldest ticket of a live waiter. It removes the tickets of waiters that are gone, which ended without
-# their trap. The ticket of a helper before ter-s4fg is empty, so kill -0 alone judges it.
+# their trap.
 oldest_ticket() {
     local entry
     oldest=
@@ -137,8 +155,7 @@ oldest_ticket() {
             oldest=$entry
             return
         fi
-        read_record "$queue/$entry"
-        if ! gone "${entry##*-}" "$record_start"; then
+        if ! writer_gone "$queue/$entry"; then
             oldest=$entry
             return
         fi
@@ -198,14 +215,14 @@ remove_empty_shared() {
 }
 
 # Clears the lock if its record names a process that is gone. The renamed lock holds the token that the check read,
-# unless a run took the lock since the read. Then it goes back. In a shared lock, it removes the record of each shared
-# holder that is gone, and the lock when no record stays. A record file holds one holder, so its removal needs no
-# rename.
+# unless a run took the lock since the read. Then it goes back. In a shared lock, it removes each file of the folder
+# shared whose writer is gone, also a record that its writer did not finish, and the lock when no file stays. A file
+# holds one holder, so its removal needs no rename.
 clear_if_stale() {
     if [ -d "$lock/shared" ]; then
         local entry
         for entry in "$lock/shared"/*; do
-            read_record "$entry" && gone "$record_pid" "$record_start" && rm -f "$entry"
+            writer_gone "$entry" && rm -f "$entry"
         done
         remove_empty_shared
         return
