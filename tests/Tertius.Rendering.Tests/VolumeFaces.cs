@@ -23,6 +23,13 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
     /// <summary>The cell width of <paramref name="level"/>'s grid, in m.</summary>
     public float WidthOf(int level) => grids[level].W;
 
+    /// <summary>The number of cells of <paramref name="level"/>'s grid along each axis.</summary>
+    public static int CellsAcross(int level) => Sides[level];
+
+    /// <summary>The low corner, in the frame, of the cell <paramref name="cell"/> of <paramref name="level"/>'s grid.</summary>
+    public Vector3 LowCornerOf(int level, (int X, int Y, int Z) cell) =>
+        camera + Corner(grids[level]) + new Vector3(cell.X, cell.Y, cell.Z) * grids[level].W;
+
     /// <summary>
     /// The frame place on <paramref name="axis"/> of the level's low or high border plane, on the grid's lattice, where
     /// authored content would put a wall: the camera-relative corner rounds near it, not on it.

@@ -21,7 +21,8 @@ internal sealed unsafe class GpuBuffer : IDisposable
         Buffer handle,
         MemoryAllocation memory,
         ulong size,
-        string name
+        string name,
+        ulong address
     )
     {
         this.device = device;
@@ -30,9 +31,16 @@ internal sealed unsafe class GpuBuffer : IDisposable
         Handle = handle;
         Size = size;
         Name = name;
+        Address = address;
     }
 
     public Buffer Handle { get; }
+
+    /// <summary>
+    /// The device address of the buffer's first byte, which a shader reads through, or 0 for a buffer made without
+    /// <see cref="BufferUsageFlags.ShaderDeviceAddressBit"/>.
+    /// </summary>
+    public ulong Address { get; }
     public ulong Size { get; }
     public string Name { get; }
 
@@ -81,7 +89,20 @@ internal sealed unsafe class GpuBuffer : IDisposable
             }
 
             device.SetName(ObjectType.Buffer, buffer.Handle, name);
-            return new(device: device, allocator: allocator, handle: buffer, memory: memory, size: size, name: name)
+            var addressInfo = new BufferDeviceAddressInfo { SType = StructureType.BufferDeviceAddressInfo, Buffer = buffer };
+            ulong address =
+                (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0
+                    ? device.Vk.GetBufferDeviceAddress(device.Device, &addressInfo)
+                    : 0;
+            return new(
+                device: device,
+                allocator: allocator,
+                handle: buffer,
+                memory: memory,
+                size: size,
+                name: name,
+                address: address
+            )
             {
                 State = new(ImageLayout.Undefined, PipelineStageFlags2.None, AccessFlags2.None),
             };

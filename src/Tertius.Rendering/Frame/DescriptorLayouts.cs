@@ -363,7 +363,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         );
         PipelineLayout drawLayout = CreatePipelineLayout(
             sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
-            push: DrawPush,
+            push: new(
+                ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                0,
+                (uint)Unsafe.SizeOf<VolumeDrawPushConstants>()
+            ),
             name: "light volume raster layout"
         );
         PipelineLayout sweepLayout = ComputeLayout<uint>(sets: [volumeSet], name: "light volume sweep layout");

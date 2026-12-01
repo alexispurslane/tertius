@@ -51,19 +51,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
 
-    private struct Draw
-    {
-        public Vector4 Row0,
-            Row1,
-            Row2,
-            Grid;
-        public uint Level,
-            Material,
-            HoldsLight,
-            Flags;
-    }
-
-    // The bits of Draw.Flags, as volume_surface.frag reads them (DrawMirrored and DrawAtRest).
+    // The bits of VolumeDrawPushConstants.Flags, as volume_surface.frag reads them (DrawMirrored and DrawAtRest).
     private const uint MirroredFlag = 1;
     private const uint AtRestFlag = 2;
 
@@ -91,7 +79,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
-            geometry = Graphics("volume_surface", VertexInput.PositionAndTexCoord);
+            // The capture reads each mesh's corners through the geometry buffers' addresses (volume_surface.vert).
+            geometry = Graphics("volume_surface", VertexInput.None);
             shading = Graphics("volume_shade", VertexInput.None);
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
@@ -205,8 +194,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             data: 0
         );
 
-        context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.VertexInput);
-        context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
+        context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.ShaderRead);
+        context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.ShaderRead);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         Rasterize(context, grids);
         context.TimeStep("capture");
@@ -282,12 +271,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
         // 4 × 4 pixels per cell. Every level projects its cells into the same OuterSide × OuterSide cells
         // (volume_surface.vert), so the inner levels sample their cells as before at the lower corner.
         BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
-        GeometryPass.BindGeometry(context);
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
             if ((p.Flags & RenderFlags.Visible) == 0 || p.Alpha is GlassAlpha || !Intersects(p.Position, p.Radius))
                 continue;
-            var draw = new Draw
+            var draw = new VolumeDrawPushConstants
             {
                 Material = p.Material,
                 HoldsLight = p.HoldsLight ? 1u : 0u,
@@ -295,6 +283,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
             };
             (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
+            // The vertex stage reads the mesh through these addresses with no bounds check (volume_surface.vert), so the
+            // draw hands the GPU no offset outside the buffers, in every build.
+            if (
+                GeometryStore.AddressProblem(
+                    mesh: mesh,
+                    vertexCount: 1,
+                    indexBytes: context.Geometry.IndexBuffer.Size,
+                    vertexBytes: context.Geometry.VertexBuffer.Size
+                ) is
+                { } problem
+            )
+                throw new InvalidOperationException($"The light volume cannot capture mesh {p.Mesh}: {problem}.");
+            draw.Indices = context.Geometry.IndexBuffer.Address + mesh.FirstIndex * (ulong)sizeof(uint);
+            draw.Vertices = context.Geometry.VertexBuffer.Address + (ulong)mesh.VertexOffset * (ulong)sizeof(GpuVertex);
             float fromCamera = MathF.Max(
                 MathF.Abs(p.Position.X),
                 MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
@@ -314,15 +316,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     layout: layouts.VolumeDrawLayout,
                     stageFlags: ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                     offset: 0,
-                    size: (uint)sizeof(Draw),
+                    size: (uint)sizeof(VolumeDrawPushConstants),
                     pValues: &draw
                 );
-                context.Vk.CmdDrawIndexed(
+                // One vertex per index of the mesh: the vertex stage reads its triangle's corners and projects the whole
+                // triangle along the axis of its face normal (volume_surface.vert), so one draw captures each triangle once.
+                context.Vk.CmdDraw(
                     commandBuffer: context.CommandBuffer,
-                    indexCount: mesh.IndexCount,
-                    instanceCount: 3,
-                    firstIndex: mesh.FirstIndex,
-                    vertexOffset: mesh.VertexOffset,
+                    vertexCount: mesh.IndexCount,
+                    instanceCount: 1,
+                    firstVertex: 0,
                     firstInstance: 0
                 );
                 // A coarser level owns a surface only where this level's share is below 1 (volume_surface.frag). It also

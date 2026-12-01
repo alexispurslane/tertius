@@ -32,6 +32,7 @@ public sealed class DeviceFeatureTests
         DescriptorBindingVariableDescriptorCount = true,
         DescriptorBindingSampledImageUpdateAfterBind = true,
         ShaderSampledImageArrayNonUniformIndexing = true,
+        BufferDeviceAddress = true,
     };
 
     private static readonly PhysicalDeviceVulkan13Features Vulkan13 = new()
@@ -57,6 +58,19 @@ public sealed class DeviceFeatureTests
         };
 
         VulkanDevice.MissingFeature(Core, withoutIt, Vulkan13).Should().Be("descriptorIndexing");
+    }
+
+    [Fact]
+    public void ADeviceWithoutBufferDeviceAddressesIsRefusedByItsName()
+    {
+        // The light volume's capture reads each drawn mesh's corners through the geometry buffers' addresses
+        // (volume_surface.vert, #122). Vulkan 1.3 requires the feature, but a device that lacks it is refused by name.
+        PhysicalDeviceVulkan12Features withoutIt = Vulkan12 with
+        {
+            BufferDeviceAddress = false,
+        };
+
+        VulkanDevice.MissingFeature(Core, withoutIt, Vulkan13).Should().Be("bufferDeviceAddress");
     }
 
     [Fact]

@@ -39,9 +39,17 @@ internal sealed unsafe class VulkanDeviceMemory(VulkanDevice device) : IDeviceMe
 
     public DeviceMemory Allocate(ulong size, uint type)
     {
+        // Every allocation may hold a buffer with a device address, the geometry buffers (GeometryStore), so the
+        // allocator needs no second set of blocks for them. The flag only lets a buffer in the memory take an address.
+        var flags = new MemoryAllocateFlagsInfo
+        {
+            SType = StructureType.MemoryAllocateFlagsInfo,
+            Flags = MemoryAllocateFlags.DeviceAddressBit,
+        };
         var info = new MemoryAllocateInfo
         {
             SType = StructureType.MemoryAllocateInfo,
+            PNext = &flags,
             AllocationSize = size,
             MemoryTypeIndex = type,
         };
