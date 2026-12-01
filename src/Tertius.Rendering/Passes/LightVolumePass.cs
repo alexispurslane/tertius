@@ -31,7 +31,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // a pixel at a time, not a whole pixel (#104). Every device has 4 samples for a color attachment (Vulkan's required
     // framebufferColorSampleCounts), so every device captures the same way. A copy that differs from
     // volume_layout.glsl's scales every captured area, which the capture's coverage tests catch.
-    private const SampleCountFlags CaptureSamples = SampleCountFlags.Count4Bit;
+    private const SampleCountFlags CaptureSamples = SampleCountFlags.Count1Bit;
 
     // The capture's raster: OuterSide × OuterSide cells of 4 × 4 pixels (volume_surface.vert), and its attachment's
     // format, the smallest color format.

@@ -15,7 +15,7 @@ const int CellCount = 14024;
 const int FaceColumns = 4096;
 // The capture's samples per pixel (LightVolumePass.CaptureSamples): the surface capture runs one fragment per covered
 // sample, and each adds this share of the surface's area under its pixel (volume_surface.frag).
-const int CaptureSamples = 4;
+const int CaptureSamples = 1;
 
 // The cells per axis that a level stores.
 int sideOf(int level)
