@@ -171,7 +171,10 @@ The test files run on the Mac without Runpod and without a GPU. Fakes stand in f
 python3 -I tools/runpod/test_handler.py
 python3 -I tools/runpod/test_gpu_job.py
 python3 -I tools/runpod/test_ab_report.py
+python3 -I tools/runpod/test_image_inputs.py
 ```
+
+`test_image_inputs.py` guards the image's dev shell. It fails when `flake.nix` or a `native/**/*.nix` file names a repository file by a relative path that `Dockerfile` does not copy into the flake's folder, that `.github/workflows/gpu-image.yml` does not list as a trigger path, or that `handler.SHELL_PATHS` does not hold.
 
 ## What the first jobs measured
 
