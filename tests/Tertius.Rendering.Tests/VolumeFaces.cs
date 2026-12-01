@@ -21,24 +21,44 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
     }
 
     /// <summary>
-    /// The probe's first value (volume_face_probe.comp: the captured area) summed over the upward (+y) faces of the
-    /// level's cells whose centers lie at <paramref name="y"/> in the frame.
+    /// The probe's first value (volume_face_probe.comp: the captured area) summed over the faces on
+    /// <paramref name="side"/> (0 to 5: +x, -x, +y, -y, +z, -z) of the level's cells whose centers lie at
+    /// <paramref name="onAxis"/> in the frame on <paramref name="axis"/> (0 to 2: x, y, z).
     /// </summary>
-    public float UpwardArea(int level, float y)
+    public float LayerArea(int level, int axis, float onAxis, int side)
     {
         Vector4 grid = grids[level];
-        int side = Sides[level];
-        int row = (int)MathF.Floor((y - camera.Y - grid.Y) / grid.W);
+        int n = Sides[level];
+        float corner = OnAxis(new Vector3(grid.X, grid.Y, grid.Z), axis);
+        float cameraOnAxis = OnAxis(camera, axis);
+        int layer = (int)MathF.Floor((onAxis - cameraOnAxis - corner) / grid.W);
         float area = 0;
-        if (row < 0 || row >= side)
+        if (layer < 0 || layer >= n)
             return area;
-        for (int z = 0; z < side; z++)
+        for (int b = 0; b < n; b++)
         {
-            for (int x = 0; x < side; x++)
-                area += pixels[4 * IndexOf(level, (x, row, z), side: 2)];
+            for (int a = 0; a < n; a++)
+            {
+                (int X, int Y, int Z) cell = axis switch
+                {
+                    0 => (layer, a, b),
+                    1 => (a, layer, b),
+                    _ => (a, b, layer),
+                };
+                area += pixels[4 * IndexOf(level, cell, side)];
+            }
         }
         return area;
     }
+
+    /// <summary>The component of <paramref name="v"/> on <paramref name="axis"/> (0 to 2: x, y, z).</summary>
+    public static float OnAxis(Vector3 v, int axis) =>
+        axis switch
+        {
+            0 => v.X,
+            1 => v.Y,
+            _ => v.Z,
+        };
 
     /// <summary>The grid cell of <paramref name="level"/> that holds the frame point.</summary>
     public (int X, int Y, int Z) CellOf(int level, Vector3 framePoint)
