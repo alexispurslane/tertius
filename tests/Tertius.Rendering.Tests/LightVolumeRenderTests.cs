@@ -663,7 +663,11 @@ public sealed class LightVolumeRenderTests
     // 1 m grid, where a face takes its light at the mean place of its surface in the cell (ARCHITECTURE.md, "Directional
     // light volume"). The cone reaches the end wall only below y = -0.77 m, and the sun none of it. The 8 × 8 pixels that
     // a snap walk reads see the wall within 0.35 m of the camera's height, so they get only light that the room reflects.
-    private static RenderSnapshot ClosedRoomWithARedFloorLitFromAbove(VulkanRenderer renderer, float endWall, bool sunlit)
+    private static RenderSnapshot ClosedRoomWithARedFloorLitFromAbove(
+        VulkanRenderer renderer,
+        float endWall,
+        bool sunlit
+    )
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), 1));
