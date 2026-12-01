@@ -2,11 +2,13 @@
 """The planning logic of the Tertius project-management scripts."""
 
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 SCRIPTS = ROOT / ".agents" / "skills" / "tertius-issues" / "scripts"
+FIXTURES = ROOT / "tools" / "fixtures" / "review_comments"
 
 
 def load(name):
@@ -93,13 +95,67 @@ class BoardSyncTests(unittest.TestCase):
         ])
 
 
-class ReviewCommentTests(unittest.TestCase):
-    def test_only_new_findings_are_posted(self):
-        findings = [{"path": "a.cs", "line": 4, "body": "Fix this"}]
-        existing = [{"path": "a.cs", "line": 4, "body": "Fix this", "originalLine": 4}]
+def recorded(name):
+    """What `gh api repos/alexispurslane/tertius/pulls/<n>/comments` printed on 2026-11-30 with gh 2.105.0.
 
-        self.assertEqual(review_comments.new_findings(findings, existing), [])
-        self.assertEqual(review_comments.new_findings(findings, []), findings)
+    The recording is cut: each comment keeps only the fields that review_comments.py reads (path, line,
+    original_line, body), and each body keeps its first 60 characters. The JSON form between and around the
+    comments is as gh printed it, without a final newline.
+    """
+    return (FIXTURES / name).read_text()
+
+
+class ReviewCommentTests(unittest.TestCase):
+    def test_the_reader_gives_the_comments_of_one_page(self):
+        # `gh api ".../pulls/110/comments?per_page=5&page=1"`: the first page of pull request #110.
+        comments = review_comments.paged_items(recorded("pr110-per-page-5-page-1.txt"))
+
+        self.assertEqual(len(comments), 5)
+        self.assertEqual(comments[0]["path"], "src/Tertius.Simulation/Internal/Rendering/RenderSnapshotBuilder.cs")
+        self.assertEqual(comments[0]["original_line"], 119)
+
+    def test_the_reader_gives_the_comments_of_two_pages(self):
+        # `gh api ".../pulls/110/comments?per_page=5" --paginate` made two requests (5 and 3 comments).
+        # gh 2.105.0 printed both pages as one array.
+        comments = review_comments.paged_items(recorded("pr110-per-page-5-paginated.txt"))
+
+        first, second = (json.loads(recorded(f"pr110-per-page-5-page-{page}.txt")) for page in (1, 2))
+        self.assertEqual(comments, first + second)
+
+    def test_the_reader_joins_pages_that_arrive_as_separate_arrays(self):
+        first, second = (recorded(f"pr110-per-page-5-page-{page}.txt") for page in (1, 2))
+
+        for between in ("", "\n", "\n\n", "\n \n"):
+            with self.subTest(between=between):
+                comments = review_comments.paged_items(first + between + second + "\n")
+                self.assertEqual(comments, json.loads(first) + json.loads(second))
+
+    def test_the_reader_gives_no_comment_for_a_pull_request_without_inline_comments(self):
+        # Pull request #108 has no inline comment. gh printed "[]".
+        self.assertEqual(review_comments.paged_items(recorded("pr108-paginated.txt")), [])
+        self.assertEqual(review_comments.paged_items(""), [])
+
+    def test_a_finding_that_is_already_a_comment_is_not_posted_again(self):
+        existing = review_comments.paged_items(recorded("pr98-paginated.txt"))
+        current = next(comment for comment in existing if comment["line"] == 313)
+        finding = {"path": current["path"], "line": 313, "body": current["body"]}
+
+        self.assertEqual(review_comments.new_findings([finding], existing), [])
+
+    def test_a_finding_whose_comment_is_outdated_is_not_posted_again(self):
+        # A later push made this comment outdated: GitHub gives it "line": null and keeps "original_line".
+        existing = review_comments.paged_items(recorded("pr98-paginated.txt"))
+        outdated = existing[0]
+        self.assertIsNone(outdated["line"])
+        finding = {"path": outdated["path"], "line": outdated["original_line"], "body": outdated["body"]}
+
+        self.assertEqual(review_comments.new_findings([finding], existing), [])
+
+    def test_a_finding_that_is_not_a_comment_yet_is_posted(self):
+        existing = review_comments.paged_items(recorded("pr98-paginated.txt"))
+        finding = {"path": "src/Tertius.Rendering/Scene/PreparedScene.cs", "line": 313, "body": "A new finding."}
+
+        self.assertEqual(review_comments.new_findings([finding], existing), [finding])
 
     def test_the_reply_uses_the_github_in_reply_to_parameter(self):
         self.assertEqual(review_comments.reply_arguments(100, "done"), ["-F", "in_reply_to=100", "-f", "body=done"])

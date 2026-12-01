@@ -3,14 +3,20 @@
 
 import argparse
 import json
+import re
 import subprocess
 
 REPO = "alexispurslane/tertius"
+DECODER = json.JSONDecoder()
+SPACE = re.compile(r"\s*")
 
 
 def new_findings(findings, existing):
-    """Findings that are not already inline comments at the same changed line."""
-    seen = {(comment["path"], comment.get("line", comment.get("originalLine")), comment["body"]) for comment in existing}
+    """Findings that are not already inline comments at the same changed line.
+
+    An outdated comment, one that a later push moved off the diff, has "line": null, so its "original_line" counts.
+    """
+    seen = {(comment["path"], comment["line"] or comment["original_line"], comment["body"]) for comment in existing}
     return [finding for finding in findings if (finding["path"], finding["line"], finding["body"]) not in seen]
 
 
@@ -26,14 +32,24 @@ def run(*args, input_text=None):
     return subprocess.run(args, input=input_text, check=True, capture_output=True, text=True).stdout
 
 
-def api_objects(*args):
-    output = run(*args)
-    return [json.loads(line) for line in output.splitlines() if line.strip()]
+def paged_items(output):
+    """The items of every page that `gh api --paginate` printed for a list endpoint, in order.
+
+    gh 2.105 joins the pages' JSON arrays into one array. A gh that prints one array per page, with a newline,
+    blank lines or nothing between them, gives the same items. An empty output and "[]" give an empty list.
+    """
+    items = []
+    position = SPACE.match(output).end()
+    while position < len(output):
+        page, end = DECODER.raw_decode(output, position)
+        items.extend(page)
+        position = SPACE.match(output, end).end()
+    return items
 
 
 def post_findings(pr, findings_path):
     findings = json.loads(findings_path.read_text())
-    existing = api_objects("gh", "api", f"repos/{REPO}/pulls/{pr}/comments", "--paginate")
+    existing = paged_items(run("gh", "api", f"repos/{REPO}/pulls/{pr}/comments", "--paginate"))
     pending = new_findings(findings, existing)
     if not pending:
         print("No new findings.")
