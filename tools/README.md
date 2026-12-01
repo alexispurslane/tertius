@@ -1650,11 +1650,13 @@ The scene `art-preview` (`scripts/art-preview.json`) places every model under pl
 
 ## Git hooks
 
-The folder `.githooks/` holds three git hooks. At its start, the dev shell runs `tools/dev-shell-hooks.sh`, which sets `core.hooksPath` to that folder for the worktree that holds the current directory. Thus the hooks run after you enter the dev shell once. Outside the dev shell, the pre-commit and pre-push hooks run themselves again inside it. The post-commit hook needs only git, so it never enters the dev shell. To skip the pre-commit or the pre-push hook once, add `--no-verify` to `git commit` or `git push`.
+The folder `.githooks/` holds three git hooks. At its start, the dev shell runs `tools/dev-shell-hooks.sh` of the checkout that holds the current directory, and the script sets `core.hooksPath` to that folder for that worktree. Outside a repository, or in a tree without the script, the start of the shell does nothing about hooks. Thus the hooks run after you enter the dev shell once. Outside the dev shell, the pre-commit and pre-push hooks run themselves again inside it. The post-commit hook needs only git, so it never enters the dev shell. To skip the pre-commit or the pre-push hook once, add `--no-verify` to `git commit` or `git push`.
 
 A worktree owns its hooks path. The repository has `extensions.worktreeConfig` on, so each worktree has its own configuration file beside the file that all worktrees share. The script writes only the worktree's own file, and only when that file holds no hooks path. The start of a dev shell in one worktree therefore changes no other worktree, and a build checkout keeps its hooks whatever the shared file holds.
 
 A research or export worktree turns its hooks off with `git config --worktree core.hooksPath /dev/null`, and that value stays until the worktree sets `.githooks` again in the same way. Never write `core.hooksPath` without `--worktree`: a plain `git config core.hooksPath` writes the shared file, which changes every worktree that has no value of its own. A worktree that turned its hooks off with a plain `git config` has no value of its own, so its next dev shell turns them on. `tools/test_dev_shell_hooks.py` holds the tests.
+
+The dev shell runs the checkout's own script, not a copy in the Nix store, so the script is no part of the dev shell (#113). The GPU worker's image builds the dev shell from a folder that holds only `flake.nix`, `flake.lock`, `native/` and `provision.sh`, and an edit of the script needs no new image. `tools/test_gpu_image_inputs.py` fails when `flake.nix` names a repository file by a relative path that the image does not copy, that the image workflow does not watch, or that the worker does not compare as part of the dev shell.
 
 ### Before a commit
 

@@ -173,6 +173,8 @@ python3 -I tools/runpod/test_gpu_job.py
 python3 -I tools/runpod/test_ab_report.py
 ```
 
+`tools/test_gpu_image_inputs.py` guards the image's dev shell. It fails when `flake.nix` names a repository file by a relative path that `Dockerfile` does not copy into the flake's folder, that `.github/workflows/gpu-image.yml` does not list as a trigger path, or that `handler.SHELL_PATHS` does not hold.
+
 ## What the first jobs measured
 
 The first jobs ran on 2026-11-12. A worker had an RTX 2000 Ada, an AMD EPYC 7352 with 48 threads, 251 GB of memory and 60 GB of disk. The image is 3.0 GB compressed.
