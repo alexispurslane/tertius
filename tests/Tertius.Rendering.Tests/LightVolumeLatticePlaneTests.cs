@@ -42,9 +42,6 @@ public sealed class LightVolumeLatticePlaneTests
         -0.51f,
     ];
 
-    // Each grid's cells per axis, as volume_layout.glsl stores them.
-    private static readonly int[] Sides = [16, 16, 18];
-
     /// <summary>Each grid, and a surface that faces each sign of each axis: the floor (+y), the ceiling (-y) and the
     /// walls that face +x, -x, +z and -z.</summary>
     public static TheoryData<int, int, int> SurfacesAndGrids
@@ -80,11 +77,12 @@ public sealed class LightVolumeLatticePlaneTests
         int level
     )
     {
-        float cell = CellOf(level);
         int side = SideOf(axis, outward);
-        var rows = Walk(axis, outward, planeOf: (_, _) => -outward * Plane)
+        var rows = Walk(axis, outward, planeOf: _ => -outward * Plane)
             .Select(step =>
-                (
+            {
+                float cell = step.Faces.WidthOf(level);
+                return (
                     step.Camera,
                     Behind: step.Faces.LayerArea(
                         level: level,
@@ -98,8 +96,8 @@ public sealed class LightVolumeLatticePlaneTests
                         onAxis: step.Plane + outward * cell / 2,
                         side: side
                     )
-                )
-            )
+                );
+            })
             .ToList();
 
         string all = string.Join(", ", rows);
@@ -107,91 +105,99 @@ public sealed class LightVolumeLatticePlaneTests
         rows.Should().AllSatisfy(row => row.Behind.Should().Be(0, "no surface lies behind its plane: {0}", all));
     }
 
-    /// <summary>Each grid and each axis.</summary>
-    public static TheoryData<int, int> AxesAndGrids
-    {
-        get
-        {
-            var data = new TheoryData<int, int>();
-            for (int level = 0; level < 3; level++)
-            {
-                for (int axis = 0; axis < 3; axis++)
-                    data.Add(axis, level);
-            }
-            return data;
-        }
-    }
+    /// <summary>Each grid, each axis, and the grid's low (false) and high (true) border plane on it.</summary>
+    public static TheoryData<int, int, bool> BordersOfGrids => Borders(levels: 3);
 
-    /// <summary>Each inner grid (0.25 m and 0.5 m) and each axis.</summary>
-    public static TheoryData<int, int> AxesAndInnerGrids
+    /// <summary>Each inner grid (0.25 m and 0.5 m), each axis, and its low and high border plane.</summary>
+    public static TheoryData<int, int, bool> BordersOfInnerGrids => Borders(levels: 2);
+
+    private static TheoryData<int, int, bool> Borders(int levels)
     {
-        get
+        var data = new TheoryData<int, int, bool>();
+        for (int level = 0; level < levels; level++)
         {
-            var data = new TheoryData<int, int>();
-            for (int level = 0; level < 2; level++)
+            for (int axis = 0; axis < 3; axis++)
             {
-                for (int axis = 0; axis < 3; axis++)
-                    data.Add(axis, level);
+                data.Add(axis, level, false);
+                data.Add(axis, level, true);
             }
-            return data;
         }
+        return data;
     }
 
     /// <summary>
     /// THE GRID'S BORDER (#101), in the parent's words: "A grid's border is not a place where the rule changes: a surface
     /// belongs to the cell in front of it, and if that cell is outside this grid, this grid does not hold the surface.
     /// For an inner grid the coarser grid holds it. For the 1 m grid the surface is outside the volume." Here the surface
-    /// lies on the grid's high border plane on <paramref name="axis"/> and faces into the grid, toward the camera: its
-    /// cell in front is the grid's border cell, which holds it in every build. (The corridor's end wall on the 1 m
-    /// grid's far border, 9.2 m behind the camera, is such a surface.)
+    /// lies on the grid's low or high border plane on <paramref name="axis"/> and faces into the grid: its cell in front
+    /// is the grid's border cell, which holds the surface's whole area inside the grid in every build. The plane lies on
+    /// the grid's lattice, as authored content does, not where the camera-relative corner rounds. (The corridor's end
+    /// wall on the 1 m grid's far border, 9.2 m behind the camera, is such a surface.)
     /// </summary>
     [Theory]
-    [MemberData(nameof(AxesAndGrids))]
-    public void ASurfaceOnAGridsBorderThatFacesIntoTheGridLiesInTheBorderCell(int axis, int level)
+    [MemberData(nameof(BordersOfGrids))]
+    public void ASurfaceOnAGridsBorderThatFacesIntoTheGridLiesWholeInTheBorderCell(int axis, int level, bool high)
     {
-        float cell = CellOf(level);
-        int side = SideOf(axis, outward: -1);
-        float[] fronts =
-        [
-            .. Walk(
-                    axis,
-                    outward: -1,
-                    planeOf: (grids, camera) => HighBorder(grids: grids, camera: camera, axis: axis, level: level)
-                )
-                .Select(step =>
-                    step.Faces.LayerArea(level: level, axis: axis, onAxis: step.Plane - cell / 2, side: side)
-                ),
-        ];
-
-        string all = string.Join(", ", fronts);
-        fronts
-            .Should()
-            .AllSatisfy(front => front.Should().BeGreaterThan(0, "the border cell holds the surface: {0}", all));
-    }
-
-    /// <summary>
-    /// THE GRID'S BORDER (#101), the other side of the parent's rule above: the surface lies on the inner grid's high
-    /// border plane on <paramref name="axis"/> and faces out of the grid, away from the camera. Its cell in front lies
-    /// outside the grid, so the grid's border cell, behind the surface, holds none of it in any build, and the next
-    /// coarser grid holds it in its own cell in front. The cost, accepted: an outward-facing wall on a near border plane
-    /// gives that grid no cover.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(AxesAndInnerGrids))]
-    public void ASurfaceOnAGridsBorderThatFacesOutOfTheGridLiesInTheCoarserGridsCellInFront(int axis, int level)
-    {
-        float cell = CellOf(level);
-        int side = SideOf(axis, outward: 1);
-        var rows = Walk(
-                axis,
-                outward: 1,
-                planeOf: (grids, camera) => HighBorder(grids: grids, camera: camera, axis: axis, level: level)
-            )
+        int outward = high ? -1 : 1;
+        int side = SideOf(axis, outward);
+        var rows = Walk(axis, outward, planeOf: faces => faces.BorderOf(level: level, axis: axis, high: high))
             .Select(step =>
                 (
                     step.Camera,
-                    Border: step.Faces.LayerArea(level: level, axis: axis, onAxis: step.Plane - cell / 2, side: side),
-                    Coarser: step.Faces.LayerArea(level: level + 1, axis: axis, onAxis: step.Plane + 0.01f, side: side)
+                    Front: step.Faces.LayerArea(
+                        level: level,
+                        axis: axis,
+                        onAxis: step.Plane + outward * step.Faces.WidthOf(level) / 2,
+                        side: side
+                    ),
+                    Whole: step.Faces.AreaWithin(level: level, axis: axis, halfSpan: Span / 2)
+                )
+            )
+            .ToList();
+
+        string all = string.Join(", ", rows);
+        rows.Should()
+            .AllSatisfy(row =>
+                row.Front.Should().BeApproximately(row.Whole, row.Whole / 200, "the border cell holds it all: {0}", all)
+            );
+    }
+
+    /// <summary>
+    /// THE GRID'S BORDER (#101), the other side of the parent's rule above: the surface lies on the inner grid's low or
+    /// high border plane on <paramref name="axis"/> and faces out of the grid. Its cell in front lies outside the grid,
+    /// so the grid's border cell, behind the surface, holds none of it in any build, and the next coarser grid holds its
+    /// whole area in its own cells in front. The cost, accepted: an outward-facing wall on a near border plane gives that
+    /// grid no cover.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BordersOfInnerGrids))]
+    public void ASurfaceOnAGridsBorderThatFacesOutOfTheGridLiesWholeInTheCoarserGridsCellInFront(
+        int axis,
+        int level,
+        bool high
+    )
+    {
+        int outward = high ? 1 : -1;
+        int side = SideOf(axis, outward);
+        var rows = Walk(axis, outward, planeOf: faces => faces.BorderOf(level: level, axis: axis, high: high))
+            .Select(step =>
+                (
+                    step.Camera,
+                    Border: step.Faces.LayerArea(
+                        level: level,
+                        axis: axis,
+                        onAxis: step.Plane - outward * step.Faces.WidthOf(level) / 2,
+                        side: side
+                    ),
+                    // The inner grid's border plane can lie inside a coarser cell, so the layer is the one just in
+                    // front of the plane, not half a coarser cell away.
+                    Coarser: step.Faces.LayerArea(
+                        level: level + 1,
+                        axis: axis,
+                        onAxis: step.Plane + outward * 0.01f,
+                        side: side
+                    ),
+                    Whole: step.Faces.AreaWithin(level: level + 1, axis: axis, halfSpan: Span / 2)
                 )
             )
             .ToList();
@@ -199,33 +205,24 @@ public sealed class LightVolumeLatticePlaneTests
         string all = string.Join(", ", rows);
         rows.Should().AllSatisfy(row => row.Border.Should().Be(0, "the border cell lies behind the surface: {0}", all));
         rows.Should()
-            .AllSatisfy(row => row.Coarser.Should().BeGreaterThan(0, "the coarser grid holds the surface: {0}", all));
+            .AllSatisfy(row =>
+                row.Coarser.Should()
+                    .BeApproximately(row.Whole, row.Whole / 200, "the coarser grid holds it all: {0}", all)
+            );
     }
-
-    private static float CellOf(int level) => 0.25f * (1 << level);
 
     private static int SideOf(int axis, int outward) => axis * 2 + (outward < 0 ? 1 : 0);
-
-    // The frame place on the axis of the level's high border plane: the grid's low corner, camera-relative in the
-    // grids that the renderer used, plus the camera's place and the grid's width.
-    private static float HighBorder(Vector4[] grids, Vector3 camera, int axis, int level)
-    {
-        Vector4 grid = grids[level];
-        return VolumeFaces.OnAxis(camera, axis)
-            + VolumeFaces.OnAxis(new Vector3(grid.X, grid.Y, grid.Z), axis)
-            + Sides[level] * grid.W;
-    }
 
     /// <summary>
     /// Renders the camera at each place of CameraPlaces on all three axes. At each place one build without the slab
     /// gives the grids of that camera place (the grids depend on the camera alone); <paramref name="planeOf"/> picks the
-    /// plane from them; a second build with the slab, whose face on the side <paramref name="outward"/> of
+    /// plane from that build's faces; a second build with the slab, whose face on the side <paramref name="outward"/> of
     /// <paramref name="axis"/> lies on that plane, gives the faces.
     /// </summary>
     private static List<(float Camera, float Plane, VolumeFaces Faces)> Walk(
         int axis,
         int outward,
-        Func<Vector4[], Vector3, float> planeOf
+        Func<VolumeFaces, float> planeOf
     )
     {
         VulkanRenderer renderer = Gpu.Headless(
@@ -250,7 +247,7 @@ public sealed class LightVolumeLatticePlaneTests
                 scene.Camera.Position = camera;
                 scene.Time += 1.0 / 60;
                 renderer.Render(scene, 1f);
-                float plane = planeOf(renderer.ReadVolumeGrids(), camera);
+                float plane = planeOf(new VolumeFaces(probe.Read(), renderer.ReadVolumeGrids(), camera));
                 scene.Instances.Add(
                     Gpu.Instance(
                         mesh: box,

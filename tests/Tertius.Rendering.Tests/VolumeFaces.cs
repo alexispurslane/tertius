@@ -13,11 +13,38 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
 {
     private static readonly int[] Sides = [16, 16, 18];
 
-    /// <summary>The probe's four values of the face on <paramref name="side"/> of the cell that holds the frame point.</summary>
-    public Vector4 At(int level, Vector3 framePoint, int side)
+    /// <summary>The cell width of <paramref name="level"/>'s grid, in m.</summary>
+    public float WidthOf(int level) => grids[level].W;
+
+    /// <summary>
+    /// The frame place on <paramref name="axis"/> of the level's low or high border plane, on the grid's lattice, where
+    /// authored content would put a wall: the camera-relative corner rounds near it, not on it.
+    /// </summary>
+    public float BorderOf(int level, int axis, bool high)
     {
-        int k = IndexOf(level, CellOf(level, framePoint), side);
-        return new(x: pixels[4 * k], y: pixels[4 * k + 1], z: pixels[4 * k + 2], w: pixels[4 * k + 3]);
+        Vector4 grid = grids[level];
+        float border = OnAxis(camera, axis) + OnAxis(Corner(grid), axis) + (high ? Sides[level] * grid.W : 0);
+        return MathF.Round(border / grid.W) * grid.W;
+    }
+
+    /// <summary>
+    /// The captured area, in the probe's units (4096 per cell face), of a plane square across <paramref name="axis"/>
+    /// that the frame's axis line crosses at its middle, <paramref name="halfSpan"/> m to each side, inside the level's
+    /// grid on the two other axes.
+    /// </summary>
+    public float AreaWithin(int level, int axis, float halfSpan)
+    {
+        Vector4 grid = grids[level];
+        float area = 4096 / (grid.W * grid.W);
+        for (int across = 0; across < 3; across++)
+        {
+            if (across == axis)
+                continue;
+            float low = OnAxis(camera, across) + OnAxis(Corner(grid), across);
+            float high = low + Sides[level] * grid.W;
+            area *= MathF.Max(0, MathF.Min(high, halfSpan) - MathF.Max(low, -halfSpan));
+        }
+        return area;
     }
 
     /// <summary>
@@ -29,12 +56,12 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
     {
         Vector4 grid = grids[level];
         int n = Sides[level];
-        float corner = OnAxis(new Vector3(grid.X, grid.Y, grid.Z), axis);
+        float corner = OnAxis(Corner(grid), axis);
         float cameraOnAxis = OnAxis(camera, axis);
         int layer = (int)MathF.Floor((onAxis - cameraOnAxis - corner) / grid.W);
-        float area = 0;
         if (layer < 0 || layer >= n)
-            return area;
+            throw new ArgumentOutOfRangeException(nameof(onAxis), onAxis, $"no layer of grid {level} lies there");
+        float area = 0;
         for (int b = 0; b < n; b++)
         {
             for (int a = 0; a < n; a++)
@@ -60,20 +87,8 @@ internal sealed class VolumeFaces(float[] pixels, Vector4[] grids, Vector3 camer
             _ => v.Z,
         };
 
-    /// <summary>The grid cell of <paramref name="level"/> that holds the frame point.</summary>
-    public (int X, int Y, int Z) CellOf(int level, Vector3 framePoint)
-    {
-        Vector4 grid = grids[level];
-        Vector3 c = (framePoint - camera - new Vector3(grid.X, grid.Y, grid.Z)) / grid.W;
-        return ((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y), (int)MathF.Floor(c.Z));
-    }
-
-    /// <summary>The frame place of the low corner of a grid cell of <paramref name="level"/>.</summary>
-    public Vector3 CornerOf(int level, (int X, int Y, int Z) cell)
-    {
-        Vector4 grid = grids[level];
-        return new Vector3(grid.X, grid.Y, grid.Z) + grid.W * new Vector3(cell.X, cell.Y, cell.Z) + camera;
-    }
+    // A grid's low corner, camera-relative.
+    private static Vector3 Corner(Vector4 grid) => new(grid.X, grid.Y, grid.Z);
 
     private static int IndexOf(int level, (int X, int Y, int Z) cell, int side)
     {
