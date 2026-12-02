@@ -49,11 +49,20 @@ public class SceneBatcherBenchmarks
     /// <summary>The unit cube of the grid, then the posed tube. Each bounds a volume, so each is a closed mesh.</summary>
     internal static readonly MeshInfo[] Meshes =
     [
-        new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, Radius: 0.866f, Deform: null, Closed: true),
+        new(
+            FirstIndex: 0,
+            IndexCount: 36,
+            VertexOffset: 0,
+            VertexCount: 24,
+            Radius: 0.866f,
+            Deform: null,
+            Closed: true
+        ),
         new(
             FirstIndex: 36,
             IndexCount: (uint)Chain.Indices.Length,
             VertexOffset: 24,
+            VertexCount: (uint)Chain.Vertices.Length,
             Radius: GeometryStore.Radius(Chain.Vertices),
             Deform: MeshDeform.Pack(StagedMesh.Of(Chain))!.Deform,
             Closed: true

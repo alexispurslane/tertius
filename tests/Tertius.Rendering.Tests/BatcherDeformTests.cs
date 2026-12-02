@@ -25,11 +25,20 @@ public sealed class BatcherDeformTests
     /// <summary>A rigid box, the bending cylinder and the morphing box, with the box's indices first.</summary>
     private static readonly MeshInfo[] Meshes =
     [
-        new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, Radius: MathF.Sqrt(0.75f), Deform: null, Closed: true),
+        new(
+            FirstIndex: 0,
+            IndexCount: 36,
+            VertexOffset: 0,
+            VertexCount: 24,
+            Radius: MathF.Sqrt(0.75f),
+            Deform: null,
+            Closed: true
+        ),
         new(
             FirstIndex: 36,
             IndexCount: (uint)CylinderData.Indices.Length,
             VertexOffset: 24,
+            VertexCount: (uint)CylinderData.Vertices.Length,
             Radius: GeometryStore.Radius(CylinderData.Vertices),
             Deform: CylinderDeform,
             Closed: true
@@ -38,6 +47,7 @@ public sealed class BatcherDeformTests
             FirstIndex: 36 + (uint)CylinderData.Indices.Length,
             IndexCount: (uint)BoxData.Indices.Length,
             VertexOffset: 24 + CylinderData.Vertices.Length,
+            VertexCount: (uint)BoxData.Vertices.Length,
             Radius: GeometryStore.Radius(BoxData.Vertices),
             Deform: BoxDeform,
             Closed: true

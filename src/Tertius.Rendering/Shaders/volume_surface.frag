@@ -15,18 +15,17 @@ layout(push_constant) uniform VolumeDraw
     uvec4 words;
 }
 draw;
-// The bits of draw.words.w, as LightVolumePass's Draw.Flags writes them: the instance's scale mirrors its mesh, and the
+// The bits of draw.words.w, as LightVolumePass writes VolumeDrawPushConstants.Flags: the instance's scale mirrors its mesh, and the
 // instance is at rest in the lattice (PreparedInstance.AtRest).
 const uint DrawMirrored = 1u;
 const uint DrawAtRest = 2u;
 void main()
 {
     vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
+    // The vertex stage projected the whole triangle along the axis of its face normal (volume_surface.vert), so this
+    // fragment is the triangle's only one at its place, and the triangle covers at least 1/√3 of its area across the
+    // axis: crossArea is never 0.
     vec3 crossArea = cross(dFdx(world), dFdy(world));
-    vec3 a = abs(crossArea);
-    uint dominant = a.x >= max(a.y, a.z) ? 0u : a.y >= a.z ? 1u : 2u;
-    if (axis != dominant || a[axis] <= 0.0)
-        return;
     vec3 n = normalize(crossArea) * (gl_FrontFacing ? -1.0 : 1.0) * ((draw.words.w & DrawMirrored) != 0u ? -1.0 : 1.0);
     int side = int(axis) * 2 + int(n[axis] < 0.0);
     int finest = int(draw.words.x);

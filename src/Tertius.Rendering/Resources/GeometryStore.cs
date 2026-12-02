@@ -77,6 +77,44 @@ internal sealed unsafe class GeometryStore : IDisposable
         (int)(maxStorageBufferRange / (uint)Unsafe.SizeOf<GpuVertex>() / RegionAlignment * RegionAlignment);
 
     /// <summary>
+    /// Why a shader cannot read <paramref name="mesh"/> through the geometry buffers' addresses, or null when it can. A
+    /// mesh is readable when its index count is a multiple of 3, its indices lie inside <paramref name="indexBytes"/>,
+    /// and its vertices lie inside <paramref name="vertexBytes"/>.
+    /// </summary>
+    internal static string? AddressProblem(in MeshInfo mesh, ulong indexBytes, ulong vertexBytes)
+    {
+        if (mesh.IndexCount % 3 != 0)
+            return $"its {mesh.IndexCount} indices are not whole triangles";
+        ulong indexLimit = indexBytes / sizeof(uint);
+        if (mesh.IndexCount > indexLimit || mesh.FirstIndex > indexLimit - mesh.IndexCount)
+            return $"its indices end at {(ulong)mesh.FirstIndex + mesh.IndexCount}, past the {indexLimit} of the index buffer";
+        if (mesh.IndexCount > 0 && mesh.VertexCount == 0)
+            return "it has indices without vertices";
+        ulong vertexLimit = vertexBytes / (ulong)Unsafe.SizeOf<GpuVertex>();
+        if (
+            mesh.VertexOffset < 0
+            || mesh.VertexCount > vertexLimit
+            || (ulong)mesh.VertexOffset > vertexLimit - mesh.VertexCount
+        )
+            return $"its {mesh.VertexCount} vertices from {mesh.VertexOffset} pass the {vertexLimit} of the vertex buffer";
+        return null;
+    }
+
+    /// <summary>
+    /// The device addresses of <paramref name="mesh"/>'s first index and first vertex in <see cref="IndexBuffer"/> and
+    /// <see cref="VertexBuffer"/>, after verifying in every build that the mesh lies inside both buffers.
+    /// </summary>
+    public (ulong Indices, ulong Vertices) AddressesOf(in MeshInfo mesh)
+    {
+        if (AddressProblem(mesh: mesh, indexBytes: IndexBuffer.Size, vertexBytes: VertexBuffer.Size) is { } problem)
+            throw new InvalidOperationException($"Mesh lies outside the geometry buffers: {problem}.");
+        return (
+            Indices: IndexBuffer.Address + mesh.FirstIndex * (ulong)sizeof(uint),
+            Vertices: VertexBuffer.Address + (ulong)mesh.VertexOffset * (ulong)Unsafe.SizeOf<GpuVertex>()
+        );
+    }
+
+    /// <summary>
     /// The region's capacity for a need of <paramref name="vertices"/>: the next power of two, at least
     /// <see cref="RegionAlignment"/>, at most <paramref name="maxRegion"/>.
     /// </summary>
@@ -179,16 +217,28 @@ internal sealed unsafe class GeometryStore : IDisposable
             MemoryMarshal
                 .AsBytes(data.Indices.AsSpan())
                 .CopyTo(new(indexStage.Pointer + indexCursor * sizeof(uint), data.Indices.Length * sizeof(uint)));
-            meshes.Add(
-                new(
-                    FirstIndex: (uint)(IndexCount + indexCursor),
-                    IndexCount: (uint)data.Indices.Length,
-                    VertexOffset: checked((int)(VertexCount + vertexCursor)),
-                    Radius: Radius(data.Vertices),
-                    Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
-                    Closed: staged.Closed
-                )
+            var info = new MeshInfo(
+                FirstIndex: (uint)(IndexCount + indexCursor),
+                IndexCount: (uint)data.Indices.Length,
+                VertexOffset: checked((int)(VertexCount + vertexCursor)),
+                VertexCount: (uint)data.Vertices.Length,
+                Radius: Radius(data.Vertices),
+                Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
+                Closed: staged.Closed
             );
+            // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
+            // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every
+            // build, because the light volume's capture reads the mesh through the buffers' addresses, unchecked.
+            if (
+                AddressProblem(
+                    mesh: info,
+                    indexBytes: indexCapacity * sizeof(uint),
+                    vertexBytes: vertexCapacity * (ulong)Unsafe.SizeOf<GpuVertex>()
+                ) is
+                { } problem
+            )
+                throw new InvalidOperationException($"Mesh {id.Value} lies outside the geometry buffers: {problem}.");
+            meshes.Add(info);
             vertexCursor += (ulong)data.Vertices.Length;
             indexCursor += (ulong)data.Indices.Length;
         }
@@ -313,9 +363,11 @@ internal sealed unsafe class GeometryStore : IDisposable
             device: device,
             allocator: allocator,
             size: vertices * (ulong)Unsafe.SizeOf<GpuVertex>(),
-            // Storage: the deform pass writes the region through a window of the buffer.
+            // Storage: the deform pass writes the region through a window of the buffer. The address: the light volume's
+            // capture reads each drawn mesh's corners through it (volume_surface.vert).
             usage: BufferUsageFlags.VertexBufferBit
                 | BufferUsageFlags.StorageBufferBit
+                | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
                 | BufferUsageFlags.TransferSrcBit,
             memoryUsage: MemoryUsage.GpuOnly,
@@ -327,7 +379,11 @@ internal sealed unsafe class GeometryStore : IDisposable
             device: device,
             allocator: allocator,
             size: indices * sizeof(uint),
-            usage: BufferUsageFlags.IndexBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit,
+            // The address: the light volume's capture reads each drawn mesh's triangles through it (volume_surface.vert).
+            usage: BufferUsageFlags.IndexBufferBit
+                | BufferUsageFlags.ShaderDeviceAddressBit
+                | BufferUsageFlags.TransferDstBit
+                | BufferUsageFlags.TransferSrcBit,
             memoryUsage: MemoryUsage.GpuOnly,
             name: "global indices"
         );

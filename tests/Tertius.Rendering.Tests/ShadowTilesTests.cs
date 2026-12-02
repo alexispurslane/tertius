@@ -1692,6 +1692,14 @@ public sealed class ShadowTilesTests
         }
 
         private static MeshInfo StaticMesh(MeshDeform? deform) =>
-            new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, Radius: 1, Deform: deform, Closed: true);
+            new(
+                FirstIndex: 0,
+                IndexCount: 36,
+                VertexOffset: 0,
+                VertexCount: (uint)(deform?.VertexCount ?? 24),
+                Radius: 1,
+                Deform: deform,
+                Closed: true
+            );
     }
 }

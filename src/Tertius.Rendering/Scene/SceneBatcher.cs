@@ -15,6 +15,7 @@ internal readonly record struct MeshInfo(
     uint FirstIndex,
     uint IndexCount,
     int VertexOffset,
+    uint VertexCount,
     float Radius,
     MeshDeform? Deform,
     bool Closed

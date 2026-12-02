@@ -363,7 +363,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         );
         PipelineLayout drawLayout = CreatePipelineLayout(
             sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
-            push: DrawPush,
+            push: new(
+                ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                0,
+                (uint)Unsafe.SizeOf<VolumeDrawPushConstants>()
+            ),
             name: "light volume raster layout"
         );
         PipelineLayout sweepLayout = ComputeLayout<uint>(sets: [volumeSet], name: "light volume sweep layout");
@@ -612,6 +616,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     internal uint SharedPoolSizeOf(DescriptorType type) => pool.SizeOf(type);
 
     public DescriptorSetLayout VolumeSet { get; }
+
+    /// <summary>
+    /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
+    /// <see cref="VolumeDrawPushConstants"/> for the vertex and fragment stages. Its 96-byte push range differs from
+    /// <see cref="SceneLayout"/>, so the two are incompatible for sets 0 to 2: callers must rebind them.
+    /// </summary>
     public PipelineLayout VolumeDrawLayout { get; }
     public PipelineLayout VolumeSweepLayout { get; }
 

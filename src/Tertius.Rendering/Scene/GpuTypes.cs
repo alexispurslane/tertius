@@ -699,6 +699,34 @@ internal struct ScatterTapArray
     private Vector4 element;
 }
 
+/// <summary>
+/// The push constants of the light volume's capture draw (volume_surface.vert and volume_surface.frag, VolumeDraw):
+/// one instance of one mesh into one grid. 96 bytes.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct VolumeDrawPushConstants
+{
+    /// <summary>The instance's model rows, camera-relative (<see cref="GpuInstance.RowsOf"/>).</summary>
+    public Vector4 Row0,
+        Row1,
+        Row2;
+
+    /// <summary>The grid's low corner, camera-relative, in xyz and its cell width in w.</summary>
+    public Vector4 Grid;
+
+    /// <summary>The grid's level, the instance's material, whether it holds light, and the flags of LightVolumePass.</summary>
+    public uint Level,
+        Material,
+        HoldsLight,
+        Flags;
+
+    /// <summary>The device address of the mesh's first index in the global index buffer.</summary>
+    public ulong Indices;
+
+    /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
+    public ulong Vertices;
+}
+
 /// <summary>The push constants of every mesh pass (Shaders/draw.glsl). 80 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct DrawPushConstants

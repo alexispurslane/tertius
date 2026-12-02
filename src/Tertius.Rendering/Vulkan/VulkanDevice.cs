@@ -448,6 +448,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
             return "descriptorBindingSampledImageUpdateAfterBind";
         if (!f12.ShaderSampledImageArrayNonUniformIndexing)
             return "shaderSampledImageArrayNonUniformIndexing";
+        // The light volume's capture reads each drawn mesh's corners through the geometry buffers' addresses
+        // (volume_surface.vert). Vulkan 1.3 requires the feature.
+        if (!f12.BufferDeviceAddress)
+            return "bufferDeviceAddress";
         return null;
     }
 
@@ -473,7 +477,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
             ShaderDemoteToHelperInvocation = true,
         };
 
-    /// <summary>The Vulkan 1.2 features that the renderer enables, for the bindless textures, with no next structure.</summary>
+    /// <summary>
+    /// The Vulkan 1.2 features that the renderer enables, for the bindless textures and the light volume capture's reads
+    /// through buffer addresses, with no next structure.
+    /// </summary>
     internal static PhysicalDeviceVulkan12Features EnabledVulkan12Features() =>
         new()
         {
@@ -484,6 +491,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             DescriptorBindingVariableDescriptorCount = true,
             DescriptorBindingSampledImageUpdateAfterBind = true,
             ShaderSampledImageArrayNonUniformIndexing = true,
+            BufferDeviceAddress = true,
         };
 
     /// <summary>The Vulkan 1.0 features that the renderer enables.</summary>
