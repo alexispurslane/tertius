@@ -312,7 +312,11 @@ public sealed class VolumeSurfaceReadTests
 
             ratio
                 .Should()
-                .BeInRange(0.95, 1.15, "when the receiver's own cell center lies in front, the blend matches arithmetic");
+                .BeInRange(
+                    0.95,
+                    1.15,
+                    "when the receiver's own cell center lies in front, the blend matches arithmetic"
+                );
         }
         finally
         {

@@ -61,7 +61,7 @@ public sealed class LightVolumeDesignPTests
         ref uint entity
     )
     {
-        Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
         float span = 2 * (halfInner + thickness);
         float centerOffset = halfInner + thickness / 2;
         (Vector3 localPos, Vector3 scale)[] slabs =
@@ -225,7 +225,10 @@ public sealed class LightVolumeDesignPTests
             open.Should().BeGreaterThan(1e-3, "the exterior emitter lights the open receiver");
             (closed / open)
                 .Should()
-                .BeLessThan(1e-3, "a closed room must block an exterior emitter regardless of wall angle or grid level");
+                .BeLessThan(
+                    1e-3,
+                    "a closed room must block an exterior emitter regardless of wall angle or grid level"
+                );
         }
         finally
         {
@@ -250,8 +253,8 @@ public sealed class LightVolumeDesignPTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
-            Quaternion facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
-            Quaternion facingPlusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+            var facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+            var facingPlusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
 
             double[] litValues = new double[steps + 1];
             double[] darkRatios = new double[steps + 1];
@@ -331,9 +334,7 @@ public sealed class LightVolumeDesignPTests
 
             litValues.Min().Should().BeGreaterThan(0.1, "the lit face stays lit at every step across the cell");
             worstDark.Should().BeLessThan(1e-3, "the dark side of the moving 0.10 m wall must stay dark at every step");
-            maxStepShare
-                .Should()
-                .BeLessThan(0.40, "the lit side must stay well below the 55% center-crossing jump");
+            maxStepShare.Should().BeLessThan(0.40, "the lit side must stay well below the 55% center-crossing jump");
         }
         finally
         {
@@ -358,8 +359,8 @@ public sealed class LightVolumeDesignPTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
-            Quaternion lookUp = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.35f);
-            Quaternion lookDown = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.35f);
+            var lookUp = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.35f);
+            var lookDown = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.35f);
 
             double[] upward = new double[offsets];
             double[] downward = new double[offsets];
@@ -493,7 +494,7 @@ public sealed class LightVolumeDesignPTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
-            Quaternion facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+            var facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
 
             RenderSnapshot BaseScene()
             {
@@ -635,7 +636,7 @@ public sealed class LightVolumeDesignPTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
-            Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
             RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(
                 BoxInstance(
@@ -701,19 +702,12 @@ public sealed class LightVolumeDesignPTests
             MeshData meshData = Primitives.Box(new(0.5f));
             MeshId box = renderer.CreateMesh(meshData);
             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
-            Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
             Vector3 position = new(0.13f, -0.07f, -0.83f);
             Vector3 scale = new(mirrored ? -0.10f : 0.10f, 1.15f, 1.35f);
             RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(
-                BoxInstance(
-                    box: box,
-                    material: matte,
-                    position: position,
-                    scale: scale,
-                    rotation: turn,
-                    entity: 1
-                )
+                BoxInstance(box: box, material: matte, position: position, scale: scale, rotation: turn, entity: 1)
             );
 
             renderer.Render(scene, 1f);
@@ -743,7 +737,10 @@ public sealed class LightVolumeDesignPTests
             totalSetRef.Should().BeGreaterThan(100, "the slab occupies many sub-voxels across all three levels");
             mismatches
                 .Should()
-                .Be(0, "GPU conservative touched-voxel occupancy must match the C# 13-axis SAT reference with 0 mismatches");
+                .Be(
+                    0,
+                    "GPU conservative touched-voxel occupancy must match the C# 13-axis SAT reference with 0 mismatches"
+                );
         }
         finally
         {
@@ -890,7 +887,7 @@ public sealed class LightVolumeDesignPTests
             Vector3 v0 = Transform(mesh.Vertices[mesh.Indices[idx]].Position);
             Vector3 v1 = Transform(mesh.Vertices[mesh.Indices[idx + 1]].Position);
             Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
-            Vector3 rawFace = Vector3.Cross(v1 - v0, v2 - v0);
+            var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
             float len2 = rawFace.LengthSquared();
             if (len2 <= 1e-24f)
                 continue;
@@ -901,8 +898,8 @@ public sealed class LightVolumeDesignPTests
             Vector3 q0 = (v0 + shift) / h0;
             Vector3 q1 = (v1 + shift) / h0;
             Vector3 q2 = (v2 + shift) / h0;
-            Vector3 qMin = Vector3.Min(q0, Vector3.Min(q1, q2));
-            Vector3 qMax = Vector3.Max(q0, Vector3.Max(q1, q2));
+            var qMin = Vector3.Min(q0, Vector3.Min(q1, q2));
+            var qMax = Vector3.Max(q0, Vector3.Max(q1, q2));
             int xLo = Math.Max(0, (int)MathF.Floor(qMin.X - halfVox));
             int xHi = Math.Min(maxVox0 - 1, (int)MathF.Ceiling(qMax.X + halfVox));
             int yLo = Math.Max(0, (int)MathF.Floor(qMin.Y - halfVox));
@@ -913,13 +910,7 @@ public sealed class LightVolumeDesignPTests
             for (int vy = yLo; vy <= yHi; vy++)
             for (int vx = xLo; vx <= xHi; vx++)
             {
-                if (
-                    TriAabbOverlap(
-                        tri: (q0, q1, q2),
-                        center: new(vx + 0.5f, vy + 0.5f, vz + 0.5f),
-                        half: halfVox
-                    )
-                )
+                if (TriAabbOverlap(tri: (q0, q1, q2), center: new(vx + 0.5f, vy + 0.5f, vz + 0.5f), half: halfVox))
                     SetOccBit(occ: occ, level: 0, vx: vx, vy: vy, vz: vz);
             }
         }
@@ -962,14 +953,14 @@ public sealed class LightVolumeDesignPTests
         Vector3 p0 = tri.V0 - center,
             p1 = tri.V1 - center,
             p2 = tri.V2 - center;
-        Vector3 mn = Vector3.Min(p0, Vector3.Min(p1, p2));
-        Vector3 mx = Vector3.Max(p0, Vector3.Max(p1, p2));
+        var mn = Vector3.Min(p0, Vector3.Min(p1, p2));
+        var mx = Vector3.Max(p0, Vector3.Max(p1, p2));
         if (mn.X > half || mx.X < -half || mn.Y > half || mx.Y < -half || mn.Z > half || mx.Z < -half)
             return false;
         Vector3 e0 = tri.V1 - tri.V0,
             e1 = tri.V2 - tri.V1,
             e2 = tri.V0 - tri.V2;
-        Vector3 n = Vector3.Normalize(Vector3.Cross(e0, tri.V2 - tri.V0));
+        var n = Vector3.Normalize(Vector3.Cross(e0, tri.V2 - tri.V0));
         float rPlane = half * (MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z));
         if (MathF.Abs(Vector3.Dot(n, p0)) > rPlane)
             return false;
@@ -1022,7 +1013,7 @@ public sealed class LightVolumeDesignPTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(lampRadiance, 0, 0))
             );
-            Quaternion facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
+            var facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
 
             const int shifts = 8;
             double[] ratios = new double[shifts];
@@ -1083,12 +1074,8 @@ public sealed class LightVolumeDesignPTests
             minRatio
                 .Should()
                 .BeGreaterThan(minBound, "a sub-cell lamp must keep its captured projected area rather than vanishing");
-            maxRatio
-                .Should()
-                .BeLessThan(maxBound, "a sub-cell lamp must not inflate to conservative sub-voxel area");
-            (maxRatio / minRatio)
-                .Should()
-                .BeLessThan(1.30, "a sub-cell lamp must stay steady across lattice shifts");
+            maxRatio.Should().BeLessThan(maxBound, "a sub-cell lamp must not inflate to conservative sub-voxel area");
+            (maxRatio / minRatio).Should().BeLessThan(1.30, "a sub-cell lamp must stay steady across lattice shifts");
         }
         finally
         {
@@ -1112,7 +1099,7 @@ public sealed class LightVolumeDesignPTests
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
-            Quaternion facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
+            var facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
 
             double Measure(bool includeWall)
             {
@@ -1237,7 +1224,7 @@ public sealed class LightVolumeDesignPTests
                 scene.Camera.Rotation = look;
                 scene.Camera.PreviousRotation = look;
                 scene.CameraCuts++;
-                Vector3 absN = Vector3.Abs(normal);
+                var absN = Vector3.Abs(normal);
                 Vector3 scale = new(
                     absN.X > 0.5f ? thickness : wallSpan,
                     absN.Y > 0.5f ? thickness : wallSpan,
@@ -1270,7 +1257,7 @@ public sealed class LightVolumeDesignPTests
             double minVal = values.Min();
             double maxVal = values.Max();
             VolumeTestReport.Write(
-                $"Design P2 6-axis q=1/q=2 symmetry: "
+                "Design P2 6-axis q=1/q=2 symmetry: "
                     + string.Join(", ", axes.Select((a, idx) => $"{a.Name}={values[idx]:G4}"))
                     + $" (min/max={minVal / maxVal:G4})"
             );

@@ -325,7 +325,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static bool Captures(in PreparedInstance p) =>
         (p.Flags & RenderFlags.Visible) != 0 && p.Alpha is not GlassAlpha && Intersects(p.Position, p.Radius);
 
-    private static VolumeDrawPushConstants DrawConstantsOf(FrameContext context, in PreparedInstance p, out uint indicesCount)
+    private static VolumeDrawPushConstants DrawConstantsOf(
+        FrameContext context,
+        in PreparedInstance p,
+        out uint indicesCount
+    )
     {
         MeshInfo mesh = context.Scene.Meshes[p.Mesh];
         indicesCount = mesh.IndexCount;

@@ -261,8 +261,6 @@ public sealed class LightVolumeWallTests
             $"source inside the wall's layer at x {place} c, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}, share {walled / open:G4}"
         );
         open.Should().BeGreaterThan(0.1, "without the wall the emitter lights the receiver");
-        (walled / open)
-            .Should()
-            .BeLessThan(1e-3, "every line from the emitter to the receiver crosses the wall (#68)");
+        (walled / open).Should().BeLessThan(1e-3, "every line from the emitter to the receiver crosses the wall (#68)");
     }
 }
