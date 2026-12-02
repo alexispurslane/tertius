@@ -6,10 +6,10 @@
 layout(local_size_x = 9, local_size_y = 9) in;
 layout(push_constant) uniform Sweep
 {
-    uint level;
+    uint levelAndBounce;
 }
 pass;
-// The last two slices' outgoing light, MaxSide² cells each: 10,368 bytes, within the 16,384 that Vulkan guarantees.
+// The last two slices' outgoing light, MaxSide^2 cells each: 10,368 bytes, within the 16,384 that Vulkan guarantees.
 shared vec4 plane[2][MaxSide * MaxSide];
 
 vec4 upstream(ivec3 c, int u, int v, int slice, int level, int direction)
@@ -19,18 +19,136 @@ vec4 upstream(ivec3 c, int u, int v, int slice, int level, int direction)
     return parentOutgoing(c, level, direction);
 }
 
+ivec3 parentCellOf(ivec3 c, int level)
+{
+    vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
+    vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
+    return clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
+}
+
+bool bucketRates(
+    int k,
+    ivec3 step,
+    vec3 projectedDir,
+    uint bounceNumber,
+    out float rateSelf,
+    out float rateCross,
+    out float rateExcess,
+    out bool selfV,
+    out vec3 rad
+)
+{
+    rateSelf = 0.0;
+    rateCross = 0.0;
+    rateExcess = 0.0;
+    selfV = false;
+    rad = vec3(0.0);
+
+    ivec4 an = volume.surfaces[k].areaNormal;
+    if (an.w <= 0)
+        return false;
+    uint mask = volume.visMask[k];
+    if (mask == 0u)
+        return false;
+    vec3 areaVec = vec3(an.xyz) * (1.0 / 4096.0);
+    float ap = dot(areaVec, projectedDir);
+    if (ap <= 0.0)
+        return false;
+    float len2 = dot(areaVec, areaVec);
+    if (len2 <= 1e-12)
+        return false;
+
+    vec3 n = areaVec * inversesqrt(len2);
+    float wVis = 0.0;
+    float wCross = 0.0;
+    float wCorner = 0.0;
+    for (int ti = 0; ti < 4; ++ti)
+    {
+        ivec3 tapOff;
+        float wi = sweepTap(step, ti, tapOff);
+        if (wi == 0.0)
+            continue;
+        ivec3 tv = -tapOff;
+        if ((mask & (1u << uint(tapVectorIndex(tv)))) == 0u)
+            continue;
+        wVis += wi;
+        if (dot(vec3(tv), n) > 1e-4)
+            wCross += wi;
+        int posAxes =
+            int(float(tv.x) * n.x > 1e-3) +
+            int(float(tv.y) * n.y > 1e-3) +
+            int(float(tv.z) * n.z > 1e-3);
+        if (posAxes >= 2)
+            wCorner += wi;
+    }
+    if (wVis <= 1e-6)
+        return false;
+
+    rateSelf = min(1.0, ap / wVis);
+    rateCross = min(1.0, ap / (wCross > 1e-6 ? wCross : wVis));
+    rateExcess = (ap > wVis && wCorner > 1e-6) ? min(1.0, (ap - wVis) / wCorner) : 0.0;
+    selfV = (mask & (1u << 13u)) != 0u;
+    rad = faceRadiance(k, an.w, bounceNumber);
+    return true;
+}
+
+void accumulateTapHits(
+    uvec2 tap,
+    int level,
+    ivec3 c,
+    ivec3 coarse,
+    ivec3 step,
+    vec3 projectedDir,
+    uint bounceNumber,
+    bool inGrid,
+    inout vec3 tapEmit,
+    inout float tapCov
+)
+{
+    for (int h = 0; h < 2; ++h)
+    {
+        uint code = tapHitCode(tap, h);
+        float frac = tapHitFrac(tap, h);
+        if (code >= 162u || frac <= 0.0)
+            continue;
+        bool inParent = tapHitInParent(tap, h);
+        int hLevel = inParent ? (level + 1) : level;
+        if (hLevel >= Levels)
+            continue;
+        ivec3 refCell = inParent ? coarse : c;
+        ivec3 hCoord = refCell + tapVector(int(code / 6u));
+        if (!withinGrid(hLevel, hCoord))
+            continue;
+        int hk = (firstCellOf(hLevel) + cellIndex(hLevel, hCoord)) * 6 + int(code % 6u);
+        float rSelf, rCross, rExcess;
+        bool selfV;
+        vec3 rad;
+        if (bucketRates(hk, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, rad))
+        {
+            float rate = inGrid ? rExcess : rCross;
+            float share = frac * rate;
+            tapEmit += share * rad;
+            tapCov += share;
+        }
+    }
+}
+
 void main()
 {
-    int level = int(pass.level), direction = int(gl_WorkGroupID.x);
+    int level = int(pass.levelAndBounce & 0xffu);
+    uint bounceNumber = pass.levelAndBounce >> 8u;
+    int direction = int(gl_WorkGroupID.x);
     int side = sideOf(level);
+    bool hasParent = level + 1 < Levels;
     ivec3 step = directionStep(direction);
     int axis = majorAxis(step);
     int u = (axis + 1) % 3, v = (axis + 2) % 3;
+    int levelFirst = firstCellOf(level);
+    vec4 fine = volume.grids[level];
+    vec3 projectedDir = vec3(step) / float(max(abs(step.x), max(abs(step.y), abs(step.z))));
+
     for (int slice = 0; slice < side; ++slice)
     {
-        // The 9 × 9 invocations cover a slice in 2 × 2 blocks of 9 × 9 cells, so a slice of MaxSide cells takes as
-        // many steps as one of 16. The sweep's 32 work groups per level leave the card mostly idle, so its time follows
-        // these steps. Each invocation skips its cells past the slice's side but still reaches the barrier below.
         for (int j = 0; j < 4; ++j)
         {
             ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 2, j / 2);
@@ -40,37 +158,122 @@ void main()
             c[axis] = step[axis] > 0 ? slice : side - 1 - slice;
             c[u] = xy.x;
             c[v] = xy.y;
-            int index = fieldIndex(level, direction, cellIndex(level, c));
-            uvec4 transferBits = volume.field[index];
-            vec4 transfer = transferOf(transferBits);
-            // The layer rule (#47): a cell that a wall spans on an axis takes only the taps from its own layer
-            // on that axis. The dropped share is the light that met the wall, so the kept weights stay as they are.
-            // Every tap lies one cell back on the major axis, so a wall across it drops them all. The taps from the
-            // parent grid at the grid's edge follow the same rule.
-            uvec3 walls = wallAxes(transferBits);
-            vec4 incoming = vec4(0);
+            int local = cellIndex(level, c);
+            int globalCell = levelFirst + local;
+            int index = fieldIndex(level, direction, local);
+
+            vec4 outgoing = vec4(0.0);
+            float passTotal = 0.0;
             for (int i = 0; i < 4; ++i)
             {
                 ivec3 offset;
                 float fraction = sweepTap(step, i, offset);
-                if (fraction == 0.0 || (walls.x != 0u && tapCrossesAxis(offset, 0)) ||
-                    (walls.y != 0u && tapCrossesAxis(offset, 1)) || (walls.z != 0u && tapCrossesAxis(offset, 2)))
+                if (fraction == 0.0)
                     continue;
-                incoming += fraction * upstream(c + offset, u, v, slice, level, direction);
+                ivec3 sCell = c + offset;
+                bool inGrid = withinGrid(level, sCell);
+                vec4 upstreamLight = upstream(sCell, u, v, slice, level, direction);
+                uvec2 tap = volume.taps[globalCell * Taps + tapVectorIndex(-offset)];
+                float passShare = tapPassShare(tap);
+                vec3 tapEmit = vec3(0.0);
+                float tapCov = 0.0;
+
+                if (inGrid)
+                {
+                    uint vis = tapVisSides(tap);
+                    if (vis != 0u)
+                    {
+                        int sBase = (levelFirst + cellIndex(level, sCell)) * 6;
+                        float sAuth = (level == Levels - 1) ? cellShare(level, fine, vec3(sCell) + 0.5) : 1.0;
+                        while (vis != 0u)
+                        {
+                            int s = findLSB(vis);
+                            vis &= vis - 1u;
+                            float rSelf, rCross, rExcess;
+                            bool selfV;
+                            vec3 rad;
+                            if (bucketRates(sBase + s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, rad))
+                            {
+                                float share = (selfV ? (1.0 - passShare) * rCross : rCross) * sAuth;
+                                tapEmit += share * rad;
+                                tapCov += share;
+                            }
+                        }
+                    }
+                    accumulateTapHits(tap, level, c, ivec3(0), step, projectedDir, bounceNumber, true, tapEmit, tapCov);
+                }
+                else
+                {
+                    ivec3 coarse = hasParent ? parentCellOf(sCell, level) : ivec3(0);
+                    accumulateTapHits(tap, level, c, coarse, step, projectedDir, bounceNumber, false, tapEmit, tapCov);
+                }
+
+                if (tapCov > 1.0)
+                {
+                    tapEmit /= tapCov;
+                    tapCov = 1.0;
+                }
+                float tapPass = min(passShare, 1.0 - tapCov);
+                outgoing.rgb += fraction * (upstreamLight.rgb * tapPass + tapEmit);
+                outgoing.a += fraction * (upstreamLight.a * tapPass);
+                passTotal += fraction * (tapPass + tapCov);
             }
-            vec4 outgoing = min(incoming * transfer.a + vec4(transfer.rgb, 0), vec4(65504));
-            // The hand-over to the coarser level (the share, volume.glsl): the light that leaves the cell is its own
-            // swept light at the weight of the share and the coarser level's light there at the rest. A cell where the
-            // share is 0 passes on the coarser level's light, as a place outside the grid does (upstream), so the light
-            // inside the grid does not depend on where the grid's faces lie. The share is below 1 only in the outermost
-            // layer of stored cells (cellShare), so only those cells read the coarser level's light.
-            float share = cellShare(level, volume.grids[level], vec3(c) + 0.5);
+
+            uvec2 selfTap = volume.taps[globalCell * Taps + 13];
+            uint selfVis = tapVisSides(selfTap);
+            if (selfVis != 0u)
+            {
+                vec3 selfEmit = vec3(0.0);
+                float selfCov = 0.0;
+                int cBase = globalCell * 6;
+                while (selfVis != 0u)
+                {
+                    int s = findLSB(selfVis);
+                    selfVis &= selfVis - 1u;
+                    float rSelf, rCross, rExcess;
+                    bool selfV;
+                    vec3 rad;
+                    if (bucketRates(cBase + s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, rad))
+                    {
+                        selfEmit += rSelf * rad;
+                        selfCov += rSelf;
+                    }
+                }
+                if (selfCov > 1.0)
+                {
+                    selfEmit /= selfCov;
+                    selfCov = 1.0;
+                }
+                float keep = passTotal > 1e-6 ? min(1.0, (1.0 - selfCov) / passTotal) : 1.0;
+                outgoing.rgb = outgoing.rgb * keep + selfEmit;
+                outgoing.a *= keep;
+            }
+
+            float share = cellShare(level, fine, vec3(c) + 0.5);
             if (share < 1.0)
-                outgoing = mix(parentOutgoing(c, level, direction), outgoing, share);
+            {
+                vec4 parentLight = parentOutgoing(c, level, direction);
+                float hPass = tapPassShare(selfTap);
+                vec3 hEmit = vec3(0.0);
+                float hCov = 0.0;
+                if (hasParent)
+                {
+                    ivec3 coarse = parentCellOf(c, level);
+                    accumulateTapHits(selfTap, level, c, coarse, step, projectedDir, bounceNumber, false, hEmit, hCov);
+                }
+                if (hCov > 1.0)
+                {
+                    hEmit /= hCov;
+                    hCov = 1.0;
+                }
+                float effPass = min(hPass, 1.0 - hCov);
+                vec4 parentVal = vec4(parentLight.rgb * effPass + hEmit, parentLight.a * effPass);
+                outgoing = mix(parentVal, outgoing, share);
+            }
+
+            outgoing = clamp(outgoing, vec4(0.0), vec4(MaxFieldValue));
             plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;
-            volume.field[index] =
-                uvec4(packHalf2x16(vec2(incoming.r, outgoing.r)), packHalf2x16(vec2(incoming.g, outgoing.g)),
-                      packHalf2x16(vec2(incoming.b, outgoing.b)), packHalf2x16(vec2(incoming.a, outgoing.a)));
+            volume.field[index] = packHalf4(outgoing);
         }
         barrier();
     }

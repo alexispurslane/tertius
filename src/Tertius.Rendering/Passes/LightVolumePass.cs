@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>Rasterizes surface coverage into camera-centered shells, shades occupied patches and sweeps light through the grids.</summary>
+/// <summary>Rasterizes surface coverage and conservative sub-voxel occupancy into camera-centered shells, shades occupied patches and sweeps cell-center light through the grids.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
@@ -15,14 +15,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int OuterSide = 18;
     private const int OuterWidth = 1;
     private const int Directions = 32;
+    private const int Taps = 27;
     private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
     // 4,096 pixels: Vulkan guarantees that width (maxFramebufferWidth and maxViewportDimensions[0]) on every device.
-    // A copy that differs from volume_layout.glsl's leaves faces unshaded, which the render tests catch, as they catch
-    // too few rows.
     private const int FaceColumns = 4096;
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
+    private const float CaptureInset = 0.001f;
+
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
     private const uint SurfaceBytes = CellCount * 6 * 48;
@@ -31,12 +32,60 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // (LightGrid.surfacePlaces), right after the records.
     private const uint PlaceBytes = CellCount * 6 * 96;
 
+    // 64-bit (4 x 4 x 4) sub-voxel occupancy mask per cell, cleared together with stats, surfaces and surfacePlaces.
+    internal const uint OccupancyOffset = HeaderBytes + SurfaceBytes + PlaceBytes;
+    internal const uint OccupancyBytes = CellCount * 2 * 4;
+    private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes + OccupancyBytes;
+    private const uint DirectLightBytes = CellCount * 6 * 32 * 2;
+    private const uint VisMaskBytes = CellCount * 6 * 4;
+    private const uint TapBytes = CellCount * Taps * 8;
+    private const uint FieldBytes = CellCount * Directions * 8;
+    private const uint BounceBytes = CellCount * 6 * 16;
+    private const uint FilteredBytes = CellCount * 12 * 16;
+
     /// <summary>
-    /// The size of the volume's buffer in bytes: 28,721,216 (27.39 MiB). Each cell face keeps two vectors of direct light
-    /// for each of its two groups, and each cell its surfaces and transport.
+    /// The size of the volume's buffer in bytes: 28,609,024 (27.28 MiB). Holds grid headers, surfaces, surface places,
+    /// 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs,
+    /// cell-center field, bounce-1 face radiances and filtered directional lobes.
     /// </summary>
     internal const uint BufferBytes =
-        HeaderBytes + SurfaceBytes + PlaceBytes + 16 * (CellCount * 6 * 4 + CellCount * (Directions + 6 + 12));
+        OccupancyOffset
+        + OccupancyBytes
+        + DirectLightBytes
+        + VisMaskBytes
+        + TapBytes
+        + FieldBytes
+        + BounceBytes
+        + FilteredBytes;
+
+    // The bits of VolumeDrawPushConstants.Flags, as volume_surface.frag and volume_occupancy.vert read them.
+    private const uint MirroredFlag = 1;
+    private const uint AtRestFlag = 2;
+
+    /// <summary>
+    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the sweep of each
+    /// level from the outer grid in, and the filter. Made once, so that a frame without step timings allocates nothing.
+    /// </summary>
+    private static readonly string[][] BounceSteps =
+    [
+        .. Enumerable
+            .Range(1, 2)
+            .Select(bounce =>
+                (string[])
+                    [
+                        .. Enumerable
+                            .Range(0, Levels)
+                            .Reverse()
+                            .Select(level =>
+                                string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"bounce {bounce} sweep of the {0.25 * (1 << level)} m grid"
+                                )
+                            ),
+                        $"bounce {bounce} filter",
+                    ]
+            ),
+    ];
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
@@ -44,16 +93,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline geometry;
+    private readonly Pipeline occupancy;
     private readonly Pipeline shading;
     private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
+    private readonly Pipeline visibility;
     private readonly Pipeline source;
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
-
-    // The bits of VolumeDrawPushConstants.Flags, as volume_surface.frag reads them (DrawMirrored and DrawAtRest).
-    private const uint MirroredFlag = 1;
-    private const uint AtRestFlag = 2;
+    private readonly Pipeline bounce;
 
     public LightVolumePass(
         VulkanDevice device,
@@ -79,14 +127,17 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
-            // The capture reads each mesh's corners through the geometry buffers' addresses (volume_surface.vert).
+            // Both capture pipelines read each mesh's corners through the geometry buffers' addresses.
             geometry = Graphics("volume_surface");
+            occupancy = Graphics("volume_occupancy");
             shading = Graphics("volume_shade");
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
+            visibility = Compute("volume_vis");
             source = Compute("volume_source");
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
+            bounce = Compute("volume_bounce");
         }
         catch
         {
@@ -130,38 +181,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
 
     // How far from the camera, in the level's cells along the camera frame's axes, every fragment lies in a cell whose
-    // share is 1 (cellShare in volume.glsl): a cell's share is 1 up to (side / 2 - 1) cells at its center, and a fragment
-    // lies at most half a cell from its cell's center.
+    // share is 1 (cellShare in volume.glsl).
     private static float FullCellShareReach(int level) => SideOf(level) * 0.5f - 1.5f;
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
-
-    /// <summary>
-    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the source, the sweep
-    /// of each level from the outer grid in, and the filter. Made once, so that a frame without step timings allocates
-    /// nothing.
-    /// </summary>
-    private static readonly string[][] BounceSteps =
-    [
-        .. Enumerable
-            .Range(1, 2)
-            .Select(bounce =>
-                (string[])
-                    [
-                        $"bounce {bounce} source",
-                        .. Enumerable
-                            .Range(0, Levels)
-                            .Reverse()
-                            .Select(level =>
-                                string.Create(
-                                    CultureInfo.InvariantCulture,
-                                    $"bounce {bounce} sweep of the {0.25 * (1 << level)} m grid"
-                                )
-                            ),
-                        $"bounce {bounce} filter",
-                    ]
-            ),
-    ];
 
     /// <summary>
     /// The low corner of a grid along one axis, in camera-relative meters: the grid's cells lie on the lattice of
@@ -189,8 +212,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdFillBuffer(
             commandBuffer: context.CommandBuffer,
             dstBuffer: Buffer.Handle,
-            dstOffset: Levels * 16,
-            size: SurfaceBytes + PlaceBytes + 16,
+            dstOffset: CounterOffset,
+            size: ClearBytes,
             data: 0
         );
 
@@ -217,18 +240,32 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
         context.TimeStep("transfer to the coarser grids");
 
-        for (uint bounce = 0; bounce <= 1; bounce++)
+        Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: 6);
+        context.TimeStep("face visibility");
+        Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
+        context.TimeStep("tap visibility");
+
+        for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
-            string[] steps = BounceSteps[bounce];
-            Dispatch(context: context, pipeline: source, index: bounce, x: WorkGroups(CellCount), y: Directions);
-            context.TimeStep(steps[0]);
+            string[] steps = BounceSteps[bouncePass];
             for (int level = Levels - 1; level >= 0; level--)
             {
-                Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
-                context.TimeStep(steps[Levels - level]);
+                Dispatch(
+                    context: context,
+                    pipeline: sweep,
+                    index: (bouncePass << 8) | (uint)level,
+                    x: Directions,
+                    y: 1
+                );
+                context.TimeStep(steps[Levels - 1 - level]);
             }
-            Dispatch(context: context, pipeline: filter, index: bounce, x: WorkGroups(CellCount), y: 6);
+            Dispatch(context: context, pipeline: filter, index: bouncePass, x: WorkGroups(CellCount), y: 6);
             context.TimeStep(steps[^1]);
+            if (bouncePass == 0)
+            {
+                Dispatch(context: context, pipeline: bounce, index: 0, x: WorkGroups(CellCount), y: 6);
+                context.TimeStep("bounce 1 bounce");
+            }
         }
     }
 
@@ -268,21 +305,30 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     private void Rasterize(FrameContext context, ReadOnlySpan<Vector4> grids)
     {
-        // 4 × 4 pixels per cell. Every level projects its cells into the same OuterSide × OuterSide cells
-        // (volume_surface.vert), so the inner levels sample their cells as before at the lower corner.
+        // 4 × 4 pixels per cell. Both volume_surface (paint/places) and volume_occupancy (conservative sub-voxel
+        // bitmasks) write disjoint buffer slices and share one 72 × 72 dynamic render pass.
         BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
-            if ((p.Flags & RenderFlags.Visible) == 0 || p.Alpha is GlassAlpha || !Intersects(p.Position, p.Radius))
-                continue;
-            RasterizeInstance(context, p, grids);
+            if (Captures(p))
+                RasterizeSurface(context, p, grids);
+        }
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Graphics, occupancy);
+        foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
+        {
+            if (Captures(p))
+                RasterizeOccupancy(context, p, grids);
         }
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
-    private void RasterizeInstance(FrameContext context, in PreparedInstance p, ReadOnlySpan<Vector4> grids)
+    private static bool Captures(in PreparedInstance p) =>
+        (p.Flags & RenderFlags.Visible) != 0 && p.Alpha is not GlassAlpha && Intersects(p.Position, p.Radius);
+
+    private static VolumeDrawPushConstants DrawConstantsOf(FrameContext context, in PreparedInstance p, out uint indicesCount)
     {
         MeshInfo mesh = context.Scene.Meshes[p.Mesh];
+        indicesCount = mesh.IndexCount;
         (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh);
         var draw = new VolumeDrawPushConstants
         {
@@ -293,6 +339,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Vertices = vertices,
         };
         (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        return draw;
+    }
+
+    private void RasterizeSurface(FrameContext context, in PreparedInstance p, ReadOnlySpan<Vector4> grids)
+    {
+        VolumeDrawPushConstants draw = DrawConstantsOf(context, p, out uint indexCount);
         float fromCamera = MathF.Max(
             MathF.Abs(p.Position.X),
             MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
@@ -302,32 +354,57 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Vector4 grid = grids[level];
             if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: SideOf(level)))
                 continue;
-            draw.Grid = grid;
-            draw.Level = (uint)level;
+            PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: indexCount);
+            float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
+            if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
+                break;
+        }
+    }
+
+    private void RasterizeOccupancy(FrameContext context, in PreparedInstance p, ReadOnlySpan<Vector4> grids)
+    {
+        VolumeDrawPushConstants draw = DrawConstantsOf(context, p, out uint indexCount);
+        uint quadVertices = checked(indexCount * 2);
+        for (int level = 0; level < Levels; level++)
+        {
+            Vector4 grid = grids[level];
+            int side = SideOf(level);
+            if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
+                continue;
+            PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: quadVertices);
+            // Stop early only when the whole bounding sphere (plus CaptureInset) lies strictly inside this grid so
+            // volume_restrict.comp OR-downsamples every touched sub-voxel into coarser levels.
+            if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
+                break;
+        }
+    }
+
+    private void PushAndDraw(
+        FrameContext context,
+        ref VolumeDrawPushConstants draw,
+        Vector4 grid,
+        int level,
+        uint vertexCount
+    )
+    {
+        draw.Grid = grid;
+        draw.Level = (uint)level;
+        fixed (VolumeDrawPushConstants* ptr = &draw)
             context.Vk.CmdPushConstants(
                 commandBuffer: context.CommandBuffer,
                 layout: layouts.VolumeDrawLayout,
                 stageFlags: ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                 offset: 0,
                 size: (uint)sizeof(VolumeDrawPushConstants),
-                pValues: &draw
+                pValues: ptr
             );
-            // One vertex per index of the mesh: the vertex stage reads its triangle's corners and projects the whole
-            // triangle along the axis of its face normal (volume_surface.vert), so one draw captures each triangle once.
-            context.Vk.CmdDraw(
-                commandBuffer: context.CommandBuffer,
-                vertexCount: mesh.IndexCount,
-                instanceCount: 1,
-                firstVertex: 0,
-                firstInstance: 0
-            );
-            // A coarser level owns a surface only where this level's share is below 1 (volume_surface.frag). It also
-            // places the lasting surface of every cell where it owns any surface, so it takes an instance at rest one
-            // of its cells further in.
-            float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
-            if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
-                break;
-        }
+        context.Vk.CmdDraw(
+            commandBuffer: context.CommandBuffer,
+            vertexCount: vertexCount,
+            instanceCount: 1,
+            firstVertex: 0,
+            firstInstance: 0
+        );
     }
 
     private static bool ReachesGrid(Vector3 position, float radius, Vector4 grid, int side)
@@ -335,6 +412,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         float half = side * 0.5f * grid.W;
         var offset = Vector3.Abs(position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
         return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= half + radius;
+    }
+
+    private static bool InsideGrid(Vector3 position, float radius, Vector4 grid, int side)
+    {
+        float half = side * 0.5f * grid.W;
+        var offset = Vector3.Abs(position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
+        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) + radius + CaptureInset <= half;
     }
 
     private void BeginRaster(FrameContext context, Pipeline pipeline, Extent2D size)
@@ -393,12 +477,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     public override void Dispose()
     {
+        device.Vk.DestroyPipeline(device.Device, bounce, null);
         device.Vk.DestroyPipeline(device.Device, filter, null);
         device.Vk.DestroyPipeline(device.Device, sweep, null);
         device.Vk.DestroyPipeline(device.Device, source, null);
+        device.Vk.DestroyPipeline(device.Device, visibility, null);
         device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
         device.Vk.DestroyPipeline(device.Device, outgoing, null);
         device.Vk.DestroyPipeline(device.Device, shading, null);
+        device.Vk.DestroyPipeline(device.Device, occupancy, null);
         device.Vk.DestroyPipeline(device.Device, geometry, null);
         Buffer.Dispose();
     }
