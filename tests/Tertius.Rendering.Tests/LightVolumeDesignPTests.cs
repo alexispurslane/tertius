@@ -749,8 +749,10 @@ public sealed class LightVolumeDesignPTests
         }
     }
 
-    [Fact]
-    public void CutoutAlphaSetsOccupancyOnlyWhereAlphaMeetsCutoff()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CutoutAlphaSetsOccupancyOnlyWhereAlphaMeetsCutoff(bool fringed)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -767,7 +769,7 @@ public sealed class LightVolumeDesignPTests
                 MaterialDesc.Color(Vector4.One, 1) with
                 {
                     BaseColorMap = tex,
-                    Alpha = new CutoutAlpha(0.5f),
+                    Alpha = fringed ? new FringedAlpha(0.5f) : new CutoutAlpha(0.5f),
                 }
             );
             MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));

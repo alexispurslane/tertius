@@ -103,8 +103,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     private const uint ContactOcclusionStorageImages = 5;
 
+    /// <summary>The binding of the directional light volume buffer in the light set (<see cref="LightVolumePass.Buffer"/>).</summary>
+    public const uint LightSetVolumeBinding = LightSetImages;
+
     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after the volume's buffer.</summary>
-    public const uint LightSetOpenShareBinding = LightSetImages + 1;
+    public const uint LightSetOpenShareBinding = LightSetVolumeBinding + 1;
 
     /// <summary>The binding of the screen tracer's packed indirect cache in the light set (<see cref="ScreenTraceImages.IndirectCache"/>).</summary>
     public const uint LightSetIndirectCacheBinding = LightSetOpenShareBinding + 1;
@@ -1105,33 +1108,34 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + SignalSetSampledImages * SignalSets
                     + (ScreenTraceSampledImages + ScreenTraceLightImages) * ScreenTraceSets
             ),
-            // Three per pyramid level set, each tail set's mips, four per environment levels set, three for the scatter set,
-            // one for the shadow bounds set, four per surface test set, SignalSetImages per signal set, six for the light
-            // set, eighteen per screen tracer set with the hit light and the reflection share's two, plus
-            // ScreenTraceAgeImages, and four per filter set.
-            new(
-                DescriptorType.StorageImage,
-                2
-                    + 3 * PyramidLevelSets
-                    + Pyramids * PyramidTail.Mips
-                    + 4 * EnvironmentLevelsSets
-                    + 3
-                    + 1
-                    + 4 * SurfaceTestSets
-                    + ContactOcclusionStorageImages * ContactOcclusionSets
-                    + SignalSetImages * SignalSets
-                    + LightSetImages
-                    + 1
-                    + (VolumeSet.Handle == 0 ? 0u : 1u)
-                    + (
-                        ScreenTraceStorageImages
-                        + ScreenTraceAgeImages
-                        + ScreenTraceHitLightImages
-                        + ScreenTraceShareImages
-                        + ScreenTraceIndirectCacheImages
-                    ) * ScreenTraceSets
-            ),
+            // Two for the meter set, three per pyramid level set, each tail set's mips, four per environment levels
+            // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
+            // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
+            // plus open share (and indirect cache when the light volume is on) for the light set, and the screen
+            // tracer's storage images (including age, hit light, share/guide and indirect cache) per tracer set.
+            new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
+
+    private uint SharedStorageImageCount() =>
+        2
+        + 3 * PyramidLevelSets
+        + Pyramids * PyramidTail.Mips
+        + 4 * EnvironmentLevelsSets
+        + 3
+        + 1
+        + 4 * SurfaceTestSets
+        + ContactOcclusionStorageImages * ContactOcclusionSets
+        + SignalSetImages * SignalSets
+        + LightSetImages
+        + 1
+        + (VolumeSet.Handle == 0 ? 0u : 1u)
+        + (
+            ScreenTraceStorageImages
+            + ScreenTraceAgeImages
+            + ScreenTraceHitLightImages
+            + ScreenTraceShareImages
+            + ScreenTraceIndirectCacheImages
+        ) * ScreenTraceSets;
 
     /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
     private (SetPool Shared, SetPool Textures) CreatePools(uint framesInFlight, uint glowSourceSets)
@@ -1417,7 +1421,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         );
         if (VolumeSet.Handle != 0)
         {
-            light[^2] = StorageBuffer(LightSetImages, ShaderStageFlags.FragmentBit);
+            light[^2] = StorageBuffer(LightSetVolumeBinding, ShaderStageFlags.FragmentBit);
             light[^1] = StorageImage(LightSetIndirectCacheBinding, ShaderStageFlags.FragmentBit);
         }
         return (CreateLayout(bindings: signal, name: "signal set"), CreateLayout(bindings: light, name: "light set"));

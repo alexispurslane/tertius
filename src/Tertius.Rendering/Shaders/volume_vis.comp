@@ -21,10 +21,11 @@ void main()
         return;
 
     int k = cell * 6 + side;
+    int visIdx = visMaskIndexOf(side, cell);
     ivec4 an = volume.surfaces[k].areaNormal;
     if (an.w <= 0)
     {
-        volume.visMask[k] = 0u;
+        volume.visMask[visIdx] = 0u;
         return;
     }
 
@@ -87,5 +88,5 @@ void main()
             mask |= (1u << uint(slot));
     }
 
-    volume.visMask[k] = mask;
+    volume.visMask[visIdx] = mask;
 }

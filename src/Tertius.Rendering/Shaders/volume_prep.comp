@@ -18,7 +18,8 @@ ivec3 parentCellOf(ivec3 c, int level)
 }
 
 bool bucketRates(
-    int k,
+    int gCell,
+    int side,
     ivec3 step,
     vec3 projectedDir,
     uint bounceNumber,
@@ -26,6 +27,7 @@ bool bucketRates(
     out float rateCross,
     out float rateExcess,
     out bool selfV,
+    out bool hasPaint,
     out vec3 rad
 )
 {
@@ -33,12 +35,14 @@ bool bucketRates(
     rateCross = 0.0;
     rateExcess = 0.0;
     selfV = false;
+    hasPaint = false;
     rad = vec3(0.0);
 
+    int k = gCell * 6 + side;
     ivec4 an = volume.surfaces[k].areaNormal;
     if (an.w <= 0)
         return false;
-    uint mask = volume.visMask[k];
+    uint mask = volume.visMask[visMaskIndexOf(side, gCell)];
     if (mask == 0u)
         return false;
     vec3 areaVec = vec3(an.xyz) * (1.0 / 4096.0);
@@ -79,6 +83,7 @@ bool bucketRates(
     rateCross = min(1.0, ap / (wCross > 1e-6 ? wCross : wVis));
     rateExcess = (ap > wVis && wCorner > 1e-6) ? min(1.0, (ap - wVis) / wCorner) : 0.0;
     selfV = (mask & (1u << 13u)) != 0u;
+    hasPaint = bounceNumber == 0u && any(notEqual(volume.surfaces[k].color, uvec4(0u)));
     rad = faceRadiance(k, an.w, bounceNumber);
     return true;
 }
@@ -93,7 +98,8 @@ void accumulateTapHits(
     uint bounceNumber,
     bool inGrid,
     inout vec3 tapEmit,
-    inout float tapCov
+    inout float tapCov,
+    inout bool hasBounce2
 )
 {
     for (int h = 0; h < 2; ++h)
@@ -110,16 +116,19 @@ void accumulateTapHits(
         ivec3 hCoord = refCell + tapVector(int(code / 6u));
         if (!withinGrid(hLevel, hCoord))
             continue;
-        int hk = (firstCellOf(hLevel) + cellIndex(hLevel, hCoord)) * 6 + int(code % 6u);
+        int hCell = firstCellOf(hLevel) + cellIndex(hLevel, hCoord);
+        int hSide = int(code % 6u);
         float rSelf, rCross, rExcess;
-        bool selfV;
+        bool selfV, hasPaint;
         vec3 rad;
-        if (bucketRates(hk, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, rad))
+        if (bucketRates(hCell, hSide, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
         {
             float rate = inGrid ? rExcess : rCross;
             float share = frac * rate;
             tapEmit += share * rad;
             tapCov += share;
+            if (hasPaint && share > 0.0)
+                hasBounce2 = true;
         }
     }
 }
@@ -150,7 +159,7 @@ void main()
     bool hasParent = level + 1 < Levels;
     ivec3 step = directionStep(direction);
     float share = cellShare(level, fine, vec3(c) + 0.5);
-    uvec2 selfTap = volume.taps[cell * Taps + 13];
+    uvec2 selfTap = volume.taps[tapIndexOf(13, cell)];
 
     ivec3 off0, off1, off2, off3;
     float f0 = sweepTap(step, 0, off0);
@@ -158,10 +167,10 @@ void main()
     float f2 = sweepTap(step, 2, off2);
     float f3 = sweepTap(step, 3, off3);
 
-    uvec2 t0 = f0 > 0.0 ? volume.taps[cell * Taps + tapVectorIndex(-off0)] : uvec2(0x0000ffffu, 0x0000ffffu);
-    uvec2 t1 = f1 > 0.0 ? volume.taps[cell * Taps + tapVectorIndex(-off1)] : uvec2(0x0000ffffu, 0x0000ffffu);
-    uvec2 t2 = f2 > 0.0 ? volume.taps[cell * Taps + tapVectorIndex(-off2)] : uvec2(0x0000ffffu, 0x0000ffffu);
-    uvec2 t3 = f3 > 0.0 ? volume.taps[cell * Taps + tapVectorIndex(-off3)] : uvec2(0x0000ffffu, 0x0000ffffu);
+    uvec2 t0 = f0 > 0.0 ? volume.taps[tapIndexOf(tapVectorIndex(-off0), cell)] : uvec2(0x0000ffffu, 0x0000ffffu);
+    uvec2 t1 = f1 > 0.0 ? volume.taps[tapIndexOf(tapVectorIndex(-off1), cell)] : uvec2(0x0000ffffu, 0x0000ffffu);
+    uvec2 t2 = f2 > 0.0 ? volume.taps[tapIndexOf(tapVectorIndex(-off2), cell)] : uvec2(0x0000ffffu, 0x0000ffffu);
+    uvec2 t3 = f3 > 0.0 ? volume.taps[tapIndexOf(tapVectorIndex(-off3), cell)] : uvec2(0x0000ffffu, 0x0000ffffu);
 
     if (bounceNumber == 0u && share == 1.0 && tapVisSides(selfTap) == 0u)
     {
@@ -178,7 +187,7 @@ void main()
     vec3 sumEmit = vec3(0.0);
     float passTotal = 0.0;
     float tp0 = 0.0, tp1 = 0.0, tp2 = 0.0, tp3 = 0.0;
-    bool hasEmitter = false;
+    bool hasBounce2 = false;
 
     for (int i = 0; i < 4; ++i)
     {
@@ -198,35 +207,32 @@ void main()
             uint vis = tapVisSides(tap);
             if (vis != 0u)
             {
-                hasEmitter = true;
-                int sBase = (levelFirst + cellIndex(level, sCell)) * 6;
+                int sGlobal = levelFirst + cellIndex(level, sCell);
                 float sAuth = (level == Levels - 1) ? cellShare(level, fine, vec3(sCell) + 0.5) : 1.0;
                 while (vis != 0u)
                 {
                     int s = findLSB(vis);
                     vis &= vis - 1u;
                     float rSelf, rCross, rExcess;
-                    bool selfV;
+                    bool selfV, hasPaint;
                     vec3 rad;
-                    if (bucketRates(sBase + s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, rad))
+                    if (bucketRates(sGlobal, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
                     {
                         float shareTerm = (selfV ? (1.0 - passShare) * rCross : rCross) * sAuth;
                         tapEmit += shareTerm * rad;
                         tapCov += shareTerm;
+                        if (hasPaint && shareTerm > 0.0)
+                            hasBounce2 = true;
                     }
                 }
             }
             if (tapHitCode(tap, 0) < 162u)
-            {
-                hasEmitter = true;
-                accumulateTapHits(tap, level, c, ivec3(0), step, projectedDir, bounceNumber, true, tapEmit, tapCov);
-            }
+                accumulateTapHits(tap, level, c, ivec3(0), step, projectedDir, bounceNumber, true, tapEmit, tapCov, hasBounce2);
         }
         else if (tapHitCode(tap, 0) < 162u)
         {
-            hasEmitter = true;
             ivec3 coarse = hasParent ? parentCellOf(sCell, level) : ivec3(0);
-            accumulateTapHits(tap, level, c, coarse, step, projectedDir, bounceNumber, false, tapEmit, tapCov);
+            accumulateTapHits(tap, level, c, coarse, step, projectedDir, bounceNumber, false, tapEmit, tapCov, hasBounce2);
         }
 
         if (tapCov > 1.0)
@@ -248,20 +254,20 @@ void main()
     uint selfVis = tapVisSides(selfTap);
     if (selfVis != 0u)
     {
-        hasEmitter = true;
         float selfCov = 0.0;
-        int cBase = cell * 6;
         while (selfVis != 0u)
         {
             int s = findLSB(selfVis);
             selfVis &= selfVis - 1u;
             float rSelf, rCross, rExcess;
-            bool selfV;
+            bool selfV, hasPaint;
             vec3 rad;
-            if (bucketRates(cBase + s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, rad))
+            if (bucketRates(cell, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
             {
                 selfEmit += rSelf * rad;
                 selfCov += rSelf;
+                if (hasPaint && rSelf > 0.0)
+                    hasBounce2 = true;
             }
         }
         if (selfCov > 1.0)
@@ -280,9 +286,8 @@ void main()
         float hCov = 0.0;
         if (hasParent && tapHitCode(selfTap, 0) < 162u)
         {
-            hasEmitter = true;
             ivec3 coarse = parentCellOf(c, level);
-            accumulateTapHits(selfTap, level, c, coarse, step, projectedDir, bounceNumber, false, hEmit, hCov);
+            accumulateTapHits(selfTap, level, c, coarse, step, projectedDir, bounceNumber, false, hEmit, hCov, hasBounce2);
         }
         if (hCov > 1.0)
         {
@@ -311,7 +316,7 @@ void main()
     float scale = share * keep;
     uint yWord = bHalf
         | (uint(round(clamp(wParent, 0.0, 1.0) * 32767.0)) << 16u)
-        | (hasEmitter ? 0x80000000u : 0u);
+        | (hasBounce2 ? 0x80000000u : 0u);
     uint zWord = packUnorm2x16(clamp(vec2(tp0, tp1) * scale, vec2(0.0), vec2(1.0)));
     uint wWord = packUnorm2x16(clamp(vec2(tp2, tp3) * scale, vec2(0.0), vec2(1.0)));
     volume.sweepPrep[index] = uvec4(xWord, yWord, zWord, wWord);

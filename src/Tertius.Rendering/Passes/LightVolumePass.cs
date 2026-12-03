@@ -104,6 +104,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline restrictSurface;
     private readonly Pipeline visibility;
     private readonly Pipeline source;
+    private readonly Pipeline sourceBorder;
     private readonly Pipeline prep;
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
@@ -143,6 +144,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             restrictSurface = Compute("volume_restrict");
             visibility = Compute("volume_vis");
             source = Compute("volume_source");
+            sourceBorder = Compute("volume_source_border");
             prep = Compute("volume_prep");
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
@@ -252,6 +254,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: 6);
         context.TimeStep("face visibility");
         Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
+        Dispatch(context: context, pipeline: sourceBorder, index: 0, x: WorkGroups(CellCount), y: Taps);
         context.TimeStep("tap visibility");
         RecordBounces(context);
     }
@@ -350,7 +353,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Flags =
                 (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0)
                 | (p.AtRest ? AtRestFlag : 0)
-                | (p.Alpha is CutoutAlpha ? CutoutFlag : 0),
+                | (OpaqueRuns.InCutoutRun(p.Alpha) ? CutoutFlag : 0),
             Indices = indices,
             Vertices = vertices,
         };
@@ -499,7 +502,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, filter, null);
         device.Vk.DestroyPipeline(device.Device, sweep, null);
         device.Vk.DestroyPipeline(device.Device, prep, null);
-
+        device.Vk.DestroyPipeline(device.Device, sourceBorder, null);
         device.Vk.DestroyPipeline(device.Device, source, null);
         device.Vk.DestroyPipeline(device.Device, visibility, null);
         device.Vk.DestroyPipeline(device.Device, restrictSurface, null);

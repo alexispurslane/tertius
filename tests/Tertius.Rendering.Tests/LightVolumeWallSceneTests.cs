@@ -551,8 +551,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.8629 at 0.5 m and 0.8670 at 1 m
-        // (up from 0.521 to 0.554 under #47). Right: 1.
+        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.8092 at 0.25 m, 0.8629 at 0.5 m and
+        // 0.8670 at 1 m (up from 0.521 to 0.554 under #47). Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins Design P2's value, closer to 1 than #47");

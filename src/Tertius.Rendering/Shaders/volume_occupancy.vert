@@ -13,6 +13,7 @@ layout(location = 5) flat out vec2 outAMinMax;
 layout(location = 6) flat out vec2 outUv0;
 layout(location = 7) flat out vec2 outUv1;
 layout(location = 8) flat out vec2 outUv2;
+layout(location = 9) flat out ivec3 outFineLo;
 
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshWords { uint words[]; };
@@ -100,14 +101,17 @@ void main()
     }
 
     // On coarser levels whose finer grid is sub-voxel-aligned, volume_restrict.comp OR-downsamples every voxel in
-    // [fineLo, fineHi), so triangles wholly inside the finer grid can be culled here.
+    // [fineLo, fineHi), so triangles wholly inside the finer grid can be culled here and `outFineLo` forwarded once.
+    ivec3 fineLoInt = ivec3(-1);
     if (level > 0)
     {
         vec4 finer = draw.finerGrid;
         vec3 rel = (finer.xyz - draw.grid.xyz) / finer.w;
-        if (all(lessThan(abs(rel - round(rel)), vec3(1e-3))))
+        vec3 rounded = round(rel);
+        if (all(lessThan(abs(rel - rounded), vec3(1e-3))) && all(greaterThanEqual(rounded, vec3(0.0))))
         {
-            vec3 fineLo = 2.0 * round(rel);
+            fineLoInt = 2 * ivec3(rounded);
+            vec3 fineLo = vec3(fineLoInt);
             vec3 fineHi = fineLo + float(2 * sideOf(level - 1));
             if (all(greaterThan(qMin, fineLo + SatEps)) && all(lessThan(qMax, fineHi - SatEps)))
             {
@@ -190,6 +194,7 @@ void main()
     outQ1 = q1;
     outQ2 = q2;
     outAxis = domAxis;
+    outFineLo = fineLoInt;
     if ((draw.words.w & DrawCutout) != 0u)
     {
         outUv0 = uvAt(w0);

@@ -13,6 +13,7 @@ layout(location = 5) flat in vec2 inAMinMax;
 layout(location = 6) flat in vec2 inUv0;
 layout(location = 7) flat in vec2 inUv1;
 layout(location = 8) flat in vec2 inUv2;
+layout(location = 9) flat in ivec3 inFineLo;
 
 layout(push_constant) uniform VolumeDraw
 {
@@ -177,22 +178,16 @@ void main()
 
     bool inFineUV = false;
     int fineLoA = 0, fineHiA = 0;
-    if (level > 0)
+    if (inFineLo.x >= 0)
     {
-        vec4 finer = draw.finerGrid;
-        vec3 rel = (finer.xyz - draw.grid.xyz) / finer.w;
-        if (all(lessThan(abs(rel - round(rel)), vec3(1e-3))))
+        ivec3 fineHi = inFineLo + 2 * sideOf(level - 1);
+        if (px >= inFineLo[u] && px < fineHi[u] && py >= inFineLo[v] && py < fineHi[v])
         {
-            ivec3 fineLo = 2 * ivec3(round(rel));
-            ivec3 fineHi = fineLo + 2 * sideOf(level - 1);
-            if (px >= fineLo[u] && px < fineHi[u] && py >= fineLo[v] && py < fineHi[v])
-            {
-                inFineUV = true;
-                fineLoA = fineLo[a];
-                fineHiA = fineHi[a];
-                if (qaLo >= fineLoA && qaHi < fineHiA)
-                    return;
-            }
+            inFineUV = true;
+            fineLoA = inFineLo[a];
+            fineHiA = fineHi[a];
+            if (qaLo >= fineLoA && qaHi < fineHiA)
+                return;
         }
     }
 
