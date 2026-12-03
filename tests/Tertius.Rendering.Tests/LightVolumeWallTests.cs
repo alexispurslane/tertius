@@ -249,7 +249,9 @@ public sealed class LightVolumeWallTests
     [InlineData(0.25f, 0.8f)]
     [InlineData(0.5f, 0.5f)]
     [InlineData(0.5f, 0.8f)]
-    public void ASourceInsideAWallsLayerOnItsFarSideLeaksTodaysPinnedShare(float cell, float place)
+    [InlineData(1.0f, 0.5f)]
+    [InlineData(1.0f, 0.8f)]
+    public void ASourceInsideAWallsLayerOnItsFarSideSendsNoLightAcrossTheWall(float cell, float place)
     {
         Layout layout = InsideTheLayer(place);
         double open = ReceiverLight(layout: layout, cell: cell, wall: WallKind.None);
@@ -259,14 +261,6 @@ public sealed class LightVolumeWallTests
             $"source inside the wall's layer at x {place} c, cell {cell}: receiver's light without the wall {open:G4}, with it {walled:G4}, share {walled / open:G4}"
         );
         open.Should().BeGreaterThan(0.1, "without the wall the emitter lights the receiver");
-        // KNOWN LIMIT, #68: the right value is 0 (under 1e-3), because every line from the emitter to the receiver
-        // crosses the wall. The layer rule keeps a wall cell's taps along its layer and passes that light undimmed, so
-        // a source inside the layer on the wall's far side reaches the other side in full: measured 1.000 at both cell
-        // sizes and places. Main before the rule (4163e5a3b) dimmed it by a third in each wall cell: 0.512. The bound
-        // pins the rule's leak on both sides, so a change that dims it or lets it grow shows; #68's repair replaces the
-        // bound with one under 1e-3.
-        (walled / open)
-            .Should()
-            .BeInRange(0.99, 1.01, "the bound pins today's leak of #68, not a right value");
+        (walled / open).Should().BeLessThan(1e-3, "every line from the emitter to the receiver crosses the wall (#68)");
     }
 }

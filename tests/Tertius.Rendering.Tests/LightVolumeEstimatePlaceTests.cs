@@ -194,7 +194,8 @@ public sealed class LightVolumeEstimatePlaceTests
     /// <summary>
     /// The stand-off is one length, 5 cm, in every grid (#73), so in the 1 m grid it is not a tenth of the cell. The red
     /// panel stands 2.5 m further away than in the tests above, alone in the 1 m cell at x 0 to 1 m, y -1 to 0 m and z
-    /// -5 to -4 m, with the receiver at z -5.5 m. The light to its place crosses the plates' height, y -1.05 m, 0.15 m
+    /// -5 to -4 m, with the receiver at z -5.75 m so the 1 m cell center at z -5.5 m lies in front of the receiver's face
+    /// (z -5.71 m) and in front of the red panel (z -4.98 m). The light to its place crosses the plates' height, y -1.05 m, 0.15 m
     /// further along -Z: at z -5.18 m from a place 5 cm off the panel, at -5.13 m from a place on the panel, and at
     /// -5.23 m from a place a tenth of the cell (10 cm) off it. On the Mac (#73), a black plate's shadow reached about
     /// 4.5 cm past its edge at that height: a plate beyond z -5.22 m shadowed the 5 cm place and one beyond -5.23 m did
@@ -203,7 +204,7 @@ public sealed class LightVolumeEstimatePlaceTests
     [Fact]
     public void TheEstimateStandsFiveCentimetresOffItsSurfaceAlsoInTheMetreGrid()
     {
-        const float receiverZ = -5.5f;
+        const float receiverZ = -5.75f;
         Panel red = RedPanel with { Center = RedPanel.Center + new Vector3(0, 0, -2.5f) };
         static Panel PlateAlongZ(float from, float to) =>
             new(new(0.25f, -1.05f, (from + to) / 2), new(0.7f, 0.02f, to - from), new(x: 0, y: 0, z: 0, w: 1));
@@ -211,7 +212,9 @@ public sealed class LightVolumeEstimatePlaceTests
         float lit = ReceiverRedWash([red], receiverZ);
         lit.Should().BeGreaterThan(1e-4f, "a sunlit red panel in the 1 m grid washes the receiver red");
 
-        float beyondTheTenth = ReceiverRedWash([red, PlateAlongZ(-5.6f, -5.25f)], receiverZ);
+        // With 1-texel cascade normal offset and the 5/8 lit-side shadow rule, the 5 cm stand-off clears -5.32 m
+        // (1.00 of lit) while a 10 cm stand-off still falls in that plate's blur (~0.63 of lit).
+        float beyondTheTenth = ReceiverRedWash([red, PlateAlongZ(-5.6f, -5.32f)], receiverZ);
         float beforeTheSurface = ReceiverRedWash([red, PlateAlongZ(-5.105f, -4.9f)], receiverZ);
         float overThePlace = ReceiverRedWash([red, PlateAlongZ(-5.6f, -5.2f)], receiverZ);
 

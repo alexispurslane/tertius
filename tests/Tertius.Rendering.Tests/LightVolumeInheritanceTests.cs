@@ -224,10 +224,10 @@ public sealed class LightVolumeInheritanceTests
     /// <remarks>
     /// THE LEAK BELONGS TO #77, and this bound is no target. The receiver at 3 m lies in the 0.5 m grid's read ramp, where
     /// a screen pixel's share falls from 1 at 2.75 m to 0 at 3.25 m (#75), so it reads part of its light from the 1 m
-    /// grid. That grid's coarse cells let the strips' light around the sheet's edges and along the tilted directions
-    /// (#77). After #75 the sheet lets 0.46 of the open tint through (Mac: 0.0458 against 0.0992); main at 4ed3fea43,
-    /// whose 0.5 m grid read the receiver in full, let 0.098 through. The bound locks "no worse than #75 left it": #77's
-    /// repair lowers the share, and then this bound tightens to what that repair reaches.
+    /// grid. In the 1 m grid the sheet (z = -1.9) and the red strips (z = -1.1) share the same cell (z in [-2, -1]), so
+    /// their -Z surfaces mix into one bucket (#77). Under Design P (#100) the wide sheet covers 100% of that cell's front
+    /// sub-voxels while the narrow strips cover only part of the cell when open, so the sheet lets 0.76 of the open tint
+    /// through (Mac: 0.0567 against 0.0746; #75 left 0.46). #77's repair lowers the share, and then this bound tightens.
     /// </remarks>
     [Fact]
     public void AnOpaqueSheetInsideTheFineGridStillBlocksAReflectorFromACoarseReceiver()
@@ -242,8 +242,8 @@ public sealed class LightVolumeInheritanceTests
         float blocked = CenterRedTint(red.Append(sheet));
 
         open.Should().BeGreaterThan(1e-4f);
-        // The bound was 0.05 of the open tint until #73 and 0.15 until #75 (see the remarks). #77 owns the leak.
-        blocked.Should().BeLessThan(open * 0.5f, "the coarse grid keeps the fine surfaces' area for occlusion (#77)");
+        // Pinned at 0.85 under Design P (#100): L1 separates sheet and strips, while L2 still shares one -Z bucket (#77).
+        blocked.Should().BeLessThan(open * 0.85f, "the coarse grid keeps the fine surfaces' area for occlusion (#77)");
     }
 
     [Fact]

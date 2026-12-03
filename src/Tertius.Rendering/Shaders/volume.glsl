@@ -10,17 +10,10 @@ const float ReflectanceScale = 64.0;
 // The steps per cell of a surface's place in its cell (SurfacePlaces). One fragment adds at least about 256
 // area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/65536 cell.
 const float SurfacePlaceScale = 256.0;
-// THE CELL OF A FRAGMENT (#101): how far in front of its surface, along the surface's outward normal, in meters, the
-// capture (volume_surface.frag) takes the place by which it picks a fragment's cells and its place in its cell. Content
-// is authored on round coordinates, and every grid's lattice passes through the origin of the camera's frame, so a floor
-// or a wall often lies exactly on a cell border. There a fragment's camera-relative place rounded to either side by
-// where the camera stood, and its whole surface moved between two cells from frame to frame, in every grid. In front of
-// its surface, the fragment lies in every frame in the cell that the surface's own receivers read: a receiver reads the
-// cell 0.45 cell in front of its pixel along its normal (volume_receive.glsl). 1 mm is far above the rounding of a
-// camera-relative place within the outer grid, about 1e-6 m at its 9 m, and moves a place in its cell by at most 1/250
-// of the finest cell. A place behind the surface was the wrong side: the floor's paint left the cell that its pixels
-// read (#93's first repair).
-const float CaptureInset = 0.001;
+// Largest finite half-float value stored in packed field and tap entries, preventing overflow to Inf on Linux Vulkan.
+const float MaxFieldValue = 65504.0;
+// Largest face radiance stored in bounce (matches MaxRadiance in exposure.glsl).
+const float MaxVolumeRadiance = 32256.0;
 struct SurfaceBucket
 {
     ivec4 areaNormal; // xyz oriented area vector, w area
@@ -30,36 +23,19 @@ struct SurfaceBucket
     // rgb holds one of two things, by pass. After the capture (volume_surface.frag): area times emission, as integers
     // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
     // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
-    // bucket with nonzero emission words has area, and the restriction and the source pass read only float bits. w is
-    // unused.
+    // bucket with nonzero emission words has area, and the restriction, bounce and source passes read only float bits.
+    // w is unused.
     uvec4 source;
 };
 // THE TWO GROUPS OF A FACE (#93). A cell face sends, for each of its groups, the group's paint times the lamps' light at
 // the group's place: the surfaces at rest in the lattice's frame (PreparedInstance.AtRest) and the movers. The class
 // chooses the sample. Paint, cover and glow stay per face (SurfaceBucket). ARCHITECTURE.md ("Directional light volume")
 // holds the model's reasons and its named misbehaviors.
-//
-// The groups' sums. The owned sums (SurfaceBucket, and SurfacePlaces.owned) say how much of the surface this grid owns:
-// each fragment at its capture weight, the hand-over's 1 - share of the finer grid (volume_surface.frag). The lasting
-// group's place is a property of the lasting surface as the lattice sees it: the plain sums of every fragment in the
-// cell of an instance at rest, at its plain area, also where the finer grid owns the fragment whole, so neither the
-// hand-over nor the camera's place moves it. The movers' group keeps its own owned sums (SurfacePlaces.movers,
-// moversNormal, moversPaint): its place is where its owned paint lies, and its paint is part of the face's paint, so
-// the lasting group's paint is the face's less the movers'. The movers' place counts each fragment at its capture
-// weight, not at its plain area, so the sample lies where the paint that this grid sends lies: a place by plain area
-// put the sample of a mover in the hand-over's band at paint that the finer grid sends, where the light can differ
-// (#93's design P, its fault at frame 137 of the corridor walk).
-//
-// Per cell face, at bucketIndex: the capture (volume_surface.frag) writes these words, and the shading and outgoing
-// passes read them. They lie apart from SurfaceBucket because the passes that stream the records (the restriction, the
-// sources and the filter) do not use them: inside the record, the owned place alone made each record 64 bytes in place
-// of 48, and those passes 0.055 ms slower on the timing deck (#73). The restriction leaves them alone, so a face's groups
-// are its own capture's. The per-frame clear zeroes them with the records.
 struct SurfacePlaces
 {
     // xyz the owned sums of area times the fragments' place in the cell along x, y and z, from the cell's low corner, in
-    // SurfacePlaceScale steps per cell; w is unused. Only the finest grid writes and reads them (lastingSums): the
-    // coarser grids' lasting surface takes its place from `plain`.
+    // SurfacePlaceScale steps per cell; w is unused. All three levels record owned sums, and volume_restrict.comp
+    // restricts child owned sums into parent cells (leaving plain, movers and L0 owned unchanged).
     uvec4 owned;
     // The lasting surface's plain sums in the coarser grids: xyz area times place, as `owned`, and w the area, of every
     // fragment at rest. In the finest grid every capture weight is 1, so the lasting surface is the owned sums less the
@@ -88,20 +64,187 @@ struct FaceLight
 #endif
 layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightGrid
 {
-    vec4 grids[Levels]; // lowest corner relative to the camera (m), cell width (m)
-    uvec4 stats;        // x lighting evaluations
-    SurfaceBucket surfaces[CellCount * 6];
-    // Per cell face, at bucketIndex: the sums of both groups' places, and the movers' paint (SurfacePlaces).
-    SurfacePlaces surfacePlaces[CellCount * 6];
-    // Per cell face, at bucketIndex: the light of each group at its place. The shading pass writes a group's light where
-    // the group holds paint, and the outgoing pass reads it there (groupPaint).
-    FaceLight lastingLight[CellCount * 6];
-    FaceLight moversLight[CellCount * 6];
-    uvec4 field[CellCount * Directions]; // outgoing radiance and remaining environment transmission
-    vec4 bounce[CellCount * 6];
-    vec4 filtered[CellCount * 12]; // directional diffuse and broad specular integrals
+    vec4 grids[Levels];                         // lowest corner relative to the camera (m), cell width (m)
+    uvec4 stats;                                // x lighting evaluations
+    SurfaceBucket surfaces[CellCount * 6];      // 48 B each, offset 64
+    SurfacePlaces surfacePlaces[CellCount * 6]; // 96 B each, offset 4,038,976
+    uint occupancy[CellCount * 2];              // 64-bit 4x4x4 sub-voxel bitmask per cell, offset 12,116,800
+    FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,228,992
+    FaceLight moversLight[CellCount * 6];       // 32 B each, offset 14,921,600
+    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 17,614,208
+    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 17,950,784
+    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 20,979,968
+    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,160,256
+    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 31,750,400
+    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,096,704
 }
 volume;
+
+uvec2 packHalf4(vec4 v)
+{
+    vec4 clamped = clamp(v, vec4(0.0), vec4(MaxFieldValue));
+    return uvec2(packHalf2x16(clamped.rg), packHalf2x16(clamped.ba));
+}
+
+vec4 unpackHalf4(uvec2 packed)
+{
+    return vec4(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y));
+}
+
+vec4 fieldOf(uvec2 packed)
+{
+    return unpackHalf4(packed);
+}
+
+int visMaskIndexOf(int side, int globalCell)
+{
+    return side * CellCount + globalCell;
+}
+
+int tapIndexOf(int slot, int globalCell)
+{
+    return slot * CellCount + globalCell;
+}
+
+bool occupied(int level, ivec3 voxel)
+{
+    int maxVox = sideOf(level) * 4;
+    if (any(lessThan(voxel, ivec3(0))) || any(greaterThanEqual(voxel, ivec3(maxVox))))
+        return false;
+    ivec3 cell = voxel >> 2;
+    ivec3 q = voxel & 3;
+    uint bit = uint(q.x + 4 * q.y + 16 * q.z);
+    int base = (firstCellOf(level) + cellIndex(level, cell)) * 2;
+    return (volume.occupancy[base + int(bit >> 5)] & (1u << (bit & 31u))) != 0u;
+}
+
+// Whether any of the 8 inner sub-voxels {1, 2}^3 around the cell center is occupied.
+bool centerOccupied(int globalCell)
+{
+    int base = globalCell * 2;
+    return ((volume.occupancy[base] & 0x06600000u) | (volume.occupancy[base + 1] & 0x00000660u)) != 0u;
+}
+
+// Captured centroid of cell face `k` in its grid's cell coordinates.
+vec3 faceCentroid(int k, ivec3 c, int area)
+{
+    vec3 local = clamp(vec3(volume.surfacePlaces[k].owned.xyz) / (SurfacePlaceScale * max(float(area), 1.0)), vec3(0.0), vec3(1.0));
+    return vec3(c) + local;
+}
+
+// Clamped outgoing radiance of cell face `k` for bounce 0 (direct + emission) or bounce 1.
+vec3 faceRadiance(int k, int area, uint bounceNumber)
+{
+    vec3 rad = bounceNumber != 0u ? volume.bounce[k].rgb : uintBitsToFloat(volume.surfaces[k].source.rgb) / max(float(area), 1.0);
+    return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
+}
+
+// Zero-division Amanatides-Woo 3D DDA segment visibility test in `level` sub-voxel coordinates against `occupancy`.
+bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
+{
+    vec3 w = bVox - aVox;
+    if (dot(w, w) <= 1e-12)
+        return !occupied(level, ivec3(floor(aVox)));
+    vec3 p0 = aVox + 1e-5 * w;
+    ivec3 v = ivec3(floor(p0));
+    ivec3 endV = ivec3(floor(bVox - 1e-5 * w));
+    ivec3 stepDir = ivec3(w.x > 0.0 ? 1 : -1, w.y > 0.0 ? 1 : -1, w.z > 0.0 ? 1 : -1);
+    vec3 tDelta;
+    vec3 tMax;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(w[axis]) > 1e-6)
+        {
+            float invW = 1.0 / w[axis];
+            tDelta[axis] = abs(invW);
+            float bound = float(v[axis] + (w[axis] > 0.0 ? 1 : 0));
+            float tm = (bound - aVox[axis]) * invW;
+            tMax[axis] = tm > 0.0 ? tm : 1e-5;
+        }
+        else
+        {
+            tDelta[axis] = 1e30;
+            tMax[axis] = 1e30;
+        }
+    }
+    for (int step = 0; step < 24; ++step)
+    {
+        if (occupied(level, v))
+            return false;
+        float tMin = min(tMax.x, min(tMax.y, tMax.z));
+        if (all(equal(v, endV)) || tMin >= 1.0 - 1e-5)
+            return true;
+        float tie = tMin + 1e-5;
+        if (tMax.x <= tie)
+        {
+            v.x += stepDir.x;
+            tMax.x += tDelta.x;
+        }
+        if (tMax.y <= tie)
+        {
+            v.y += stepDir.y;
+            tMax.y += tDelta.y;
+        }
+        if (tMax.z <= tie)
+        {
+            v.z += stepDir.z;
+            tMax.z += tDelta.z;
+        }
+    }
+    return false;
+}
+
+// Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:
+// tap.x: [0..15] unorm16 passShare, [16..21] visSides, [22..23] hit0/1 inParent, [24..31] unorm8 hit0Frac
+// tap.y: [0..7] hit0Code (0..161 or 255), [8..15] hit1Code, [16..23] unorm8 hit1Frac, [24..31] 0
+uvec2 packTap(
+    float passShare,
+    uint visSides,
+    uint hit0Code,
+    float hit0Frac,
+    bool hit0InParent,
+    uint hit1Code,
+    float hit1Frac,
+    bool hit1InParent
+)
+{
+    uint passWord = uint(round(clamp(passShare, 0.0, 1.0) * 65535.0)) & 0xffffu;
+    uint frac0Word = uint(round(clamp(hit0Frac, 0.0, 1.0) * 255.0)) & 0xffu;
+    uint frac1Word = uint(round(clamp(hit1Frac, 0.0, 1.0) * 255.0)) & 0xffu;
+    uint x = passWord |
+             ((visSides & 0x3fu) << 16u) |
+             (hit0InParent ? (1u << 22u) : 0u) |
+             (hit1InParent ? (1u << 23u) : 0u) |
+             (frac0Word << 24u);
+    uint y = (hit0Code & 0xffu) | ((hit1Code & 0xffu) << 8u) | (frac1Word << 16u);
+    return uvec2(x, y);
+}
+
+float tapPassShare(uvec2 tap)
+{
+    return float(tap.x & 0xffffu) * (1.0 / 65535.0);
+}
+
+uint tapVisSides(uvec2 tap)
+{
+    return (tap.x >> 16u) & 0x3fu;
+}
+
+bool tapHitInParent(uvec2 tap, int h)
+{
+    return ((tap.x >> uint(22 + h)) & 1u) != 0u;
+}
+
+float tapHitFrac(uvec2 tap, int h)
+{
+    return float(h == 0 ? (tap.x >> 24u) : ((tap.y >> 16u) & 0xffu)) * (1.0 / 255.0);
+}
+
+uint tapHitCode(uvec2 tap, int h)
+{
+    return (tap.y >> uint(8 * h)) & 0xffu;
+}
+
 ivec3 directionStep(int d)
 {
     // Four directions per octant: one diagonal, three tilted toward the axes.
@@ -120,7 +263,7 @@ int majorAxis(ivec3 step)
     return magnitude.x >= max(magnitude.y, magnitude.z) ? 0 : magnitude.y >= magnitude.z ? 1 : 2;
 }
 // The sweep's stencil (volume_sweep.comp). A cell's incoming light along `step` is the sum, over the taps i = 0 to 3, of
-// the returned weight times the outgoing light of the cell at `offset` from it. Each tap lies one cell back along the
+// the returned weight times the tapped light of the cell at `offset` from it. Each tap lies one cell back along the
 // major axis and 0 or 1 cell back along each minor axis. The weights are bilinear in the slopes of the two minor
 // components and add up to 1, so a tap can have the weight 0.
 float sweepTap(ivec3 step, int i, out ivec3 offset)
@@ -136,29 +279,6 @@ float sweepTap(ivec3 step, int i, out ivec3 offset)
     offset[u] = -corner.x * sign(step[u]);
     offset[v] = -corner.y * sign(step[v]);
     return weights.x * weights.y;
-}
-// Whether the sweep's tap at `offset` (sweepTap) lies across the cell faces on `axis`: one cell back along that axis.
-// A cell face with surface reads only the taps that cross its axis (volume_filter.comp, #49), and a wall cell passes on
-// only the taps that do not cross its wall's axis (volume_sweep.comp, the layer rule of #47).
-bool tapCrossesAxis(ivec3 offset, int axis)
-{
-    return offset[axis] != 0;
-}
-// The layer rule (#47): the source pass marks each axis on which a surface spans the cell (WallAcross) in the
-// sign bit of the transfer's rgb, which holds a sum of light and so is never negative. The source pass writes the
-// transfer and its marks with packTransfer, and the sweep reads them with wallAxes and transferOf.
-const float WallAcross = 0.9;
-uvec3 wallAxes(uvec4 transferBits)
-{
-    return transferBits.xyz >> 31;
-}
-vec4 transferOf(uvec4 transferBits)
-{
-    return uintBitsToFloat(uvec4(transferBits.xyz & 0x7fffffffu, transferBits.w));
-}
-uvec4 packTransfer(vec4 transfer, uvec3 walls)
-{
-    return floatBitsToUint(transfer) | uvec4(walls << 31, 0u);
 }
 vec3 axisNormal(int side)
 {
@@ -203,9 +323,7 @@ bool holdsPaint(uvec4 paint)
     return any(notEqual(paint, uvec4(0)));
 }
 // Where the shading pass evaluates one group of the cell face `k`: the place in its cell, from 0 at the cell's low
-// corner to 1 at its high corner along each axis, and the normal as a sum of area times normal. A group whose area words
-// all round to 0 has place sums of 0 and gets the cell's low corner; it carries at most about 0.2% of the paint of a
-// white surface that covers the face whole (#93's hardening).
+// corner to 1 at its high corner along each axis, and the normal as a sum of area times normal.
 struct GroupSurface
 {
     vec3 place;
@@ -225,38 +343,14 @@ GroupSurface groupSurface(int k, int group)
         sums = lastingSums(k, normalSums);
     return GroupSurface(sums.xyz / (SurfacePlaceScale * max(sums.w, 1.0)), normalSums);
 }
-// Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero. The shading
-// pass writes a group's light in a frame exactly where the group holds paint, and the outgoing pass reads it only there.
-// The lights are never cleared, so other words hold an older frame's light or the buffer's first bits, which can be any
-// bits. Both passes run before the restriction adds a finer grid's paint to a parent face, so they see the same sums.
+// Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero.
 bool reflectsDirectLight(int k)
 {
     return any(notEqual(volume.surfaces[k].color, uvec4(0)));
 }
 
-vec4 outgoingOf(uvec4 pair)
-{
-    return vec4(unpackHalf2x16(pair.x).y, unpackHalf2x16(pair.y).y, unpackHalf2x16(pair.z).y, unpackHalf2x16(pair.w).y);
-}
-vec4 incomingOf(uvec4 pair)
-{
-    return vec4(unpackHalf2x16(pair.x).x, unpackHalf2x16(pair.y).x, unpackHalf2x16(pair.z).x, unpackHalf2x16(pair.w).x);
-}
-
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
-// rest. Let H be half the cells per axis that the level stores (sideOf). The camera stands within half a cell of the
-// grid's middle, so the centers of the outermost stored cells lie between H - 1 and H cells from the camera, by the
-// largest distance along the camera frame's axes, and a cell enters and leaves the grid at H. A user that reads the
-// level at a place reaches `readSpan` cells beyond it toward the faces, so its share is 0 from H - readSpan cells, where
-// its read would leave the stored cells, and falls from 1 over the cell before that: it is 1 up to H - readSpan - 1. The
-// share depends on the camera's place alone and not on where the grid snapped, so a snap changes no share. The users and
-// their read spans (ARCHITECTURE.md, "Directional light volume"):
-// - cellShare, read span 0: the transport (volume_sweep.comp) and the capture's transfer to the coarser level
-//   (volume_surface.frag, volume_restrict.comp) take one cell at its center.
-// - readShare, read span 1.5: a screen pixel (volume_receive.glsl) interpolates between cell centers, half a cell each
-//   way, from a place up to 0.45 cells off its surface.
-// The cells between H - 1.5 and H hold their own light and feed the inner cells, and no pixel reads them. `p` is the
-// place in the level's cells, and the camera stands at -grid.xyz / grid.w.
+// rest. `p` is the place in the level's cells, and the camera stands at -grid.xyz / grid.w.
 float shareAt(int level, vec4 grid, vec3 p, float readSpan)
 {
     vec3 offset = abs(p + grid.xyz / grid.w);
@@ -278,33 +372,262 @@ vec4 parentOutgoing(ivec3 c, int level, int direction)
     vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
     vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
     ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
-    return outgoingOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
+    return fieldOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
 }
 
-// THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps. Gray light on gray paint keeps
-// NeutralSourceShare, so a gray room's bounce does not flatten its contrast, and saturated light keeps its full
-// strength. The rule judges one surface and one light. It splits each color into its gray level, the smallest
-// channel, and its colored part, the color minus the gray level. The colored part keeps the weight of the color's
-// saturation (restraintWeight), and the gray level keeps NeutralSourceShare. Nothing moves from a colored part into a
-// gray level, so a faint tint gives a dim wash of its own hue.
-//
-// The paint's half runs in the capture, per fragment (capturedPaint): each cell face sums area times the paint's
-// weighted colored part in color.rgb and area times its gray level in color.w. The light's half runs where each light
-// exists (grayPaintKeeps): per lamp in the first bounce (shapeLight sums it into DirectTerms.grayKept), and on the
-// incoming bounce light in the second bounce. After that every step only adds and multiplies (reflectedLight), so one
-// surface's light does not depend on the grid cell that holds it or on its neighbours in the cell. Glow enters in full.
-// Three functions hold the rule: colorSplit, restraintWeight and grayPaintKeeps.
+// The positive and negative axial lobes are weighted continuously on the unit sphere.
+vec4 volumeLobes(int first, vec3 n)
+{
+    vec3 weights = n * n;
+    return weights.x * volume.filtered[first + int(n.x < 0.0)] +
+           weights.y * volume.filtered[first + 2 + int(n.y < 0.0)] +
+           weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
+}
 
-// The colored part of `c` in rgb and its gray level in w.
+float occBitDirect(int levelFirst, int side, int maxVox, ivec3 vox)
+{
+    if (any(lessThan(vox, ivec3(0))) || any(greaterThanEqual(vox, ivec3(maxVox))))
+        return 0.0;
+    ivec3 c = vox >> 2;
+    ivec3 q = vox & 3;
+    int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
+    uint bit = uint(q.x + 4 * q.y + 16 * q.z);
+    uint word = volume.occupancy[ob + int(bit >> 5)];
+    return ((word & (1u << (bit & 31u))) != 0u) ? 1.0 : 0.0;
+}
+
+float cellBit(uint wLo, uint wHi, int qx, int qy, int qz)
+{
+    uint bit = uint(qx + 4 * qy + 16 * qz);
+    uint word = bit < 32u ? wLo : wHi;
+    return ((word & (1u << (bit & 31u))) != 0u) ? 1.0 : 0.0;
+}
+
+// Trilinear sample of `level`'s sub-voxel occupancy grid at continuous grid sub-voxel position `pVox`
+// (voxel centers at k + 0.5), with a single-cell fast path when all 8 bits stay inside one cell.
+float occTrilinearDirect(int levelFirst, int side, int maxVox, vec3 pVox)
+{
+    vec3 u = pVox - 0.5;
+    ivec3 p0 = ivec3(floor(u));
+    vec3 f = u - vec3(p0);
+    if (all(greaterThanEqual(p0, ivec3(0))) && all(lessThan(p0 + 1, ivec3(maxVox))) &&
+        ((p0.x & 3) != 3) && ((p0.y & 3) != 3) && ((p0.z & 3) != 3))
+    {
+        ivec3 c = p0 >> 2;
+        int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
+        uint wLo = volume.occupancy[ob];
+        uint wHi = volume.occupancy[ob + 1];
+        if ((wLo | wHi) == 0u)
+            return 0.0;
+        ivec3 q = p0 & 3;
+        float c00 = mix(cellBit(wLo, wHi, q.x, q.y, q.z), cellBit(wLo, wHi, q.x + 1, q.y, q.z), f.x);
+        float c10 = mix(cellBit(wLo, wHi, q.x, q.y + 1, q.z), cellBit(wLo, wHi, q.x + 1, q.y + 1, q.z), f.x);
+        float c01 = mix(cellBit(wLo, wHi, q.x, q.y, q.z + 1), cellBit(wLo, wHi, q.x + 1, q.y, q.z + 1), f.x);
+        float c11 = mix(cellBit(wLo, wHi, q.x, q.y + 1, q.z + 1), cellBit(wLo, wHi, q.x + 1, q.y + 1, q.z + 1), f.x);
+        return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
+    }
+    float c00 = mix(
+        occBitDirect(levelFirst, side, maxVox, p0),
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 0, 0)),
+        f.x
+    );
+    float c10 = mix(
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(0, 1, 0)),
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 1, 0)),
+        f.x
+    );
+    float c01 = mix(
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(0, 0, 1)),
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 0, 1)),
+        f.x
+    );
+    float c11 = mix(
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(0, 1, 1)),
+        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 1, 1)),
+        f.x
+    );
+    return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
+}
+
+// 4-bit bilinear sample on exact voxel-center plane `axis = k + 0.5` with single-cell fast path.
+float occBilinearAxis(int levelFirst, int side, int maxVox, int axis, int k, float uCoord, float vCoord)
+{
+    int uAx = (axis + 1) % 3;
+    int vAx = (axis + 2) % 3;
+    float uu = uCoord - 0.5;
+    float uv = vCoord - 0.5;
+    int u0 = int(floor(uu));
+    int v0 = int(floor(uv));
+    float fu = uu - float(u0);
+    float fv = uv - float(v0);
+
+    ivec3 p0;
+    p0[axis] = k;
+    p0[uAx] = u0;
+    p0[vAx] = v0;
+    if (u0 >= 0 && u0 + 1 < maxVox && v0 >= 0 && v0 + 1 < maxVox && ((u0 & 3) != 3) && ((v0 & 3) != 3))
+    {
+        ivec3 c = p0 >> 2;
+        int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
+        uint wLo = volume.occupancy[ob];
+        uint wHi = volume.occupancy[ob + 1];
+        if ((wLo | wHi) == 0u)
+            return 0.0;
+        ivec3 q = p0 & 3;
+        ivec3 qU = q;
+        qU[uAx] += 1;
+        ivec3 qV = q;
+        qV[vAx] += 1;
+        ivec3 qUV = qU;
+        qUV[vAx] += 1;
+        float c0 = mix(cellBit(wLo, wHi, q.x, q.y, q.z), cellBit(wLo, wHi, qU.x, qU.y, qU.z), fu);
+        float c1 = mix(cellBit(wLo, wHi, qV.x, qV.y, qV.z), cellBit(wLo, wHi, qUV.x, qUV.y, qUV.z), fu);
+        return mix(c0, c1, fv);
+    }
+
+    ivec3 pU = p0;
+    pU[uAx] += 1;
+    ivec3 pV = p0;
+    pV[vAx] += 1;
+    ivec3 pUV = pU;
+    pUV[vAx] += 1;
+    float c0 = mix(occBitDirect(levelFirst, side, maxVox, p0), occBitDirect(levelFirst, side, maxVox, pU), fu);
+    float c1 = mix(occBitDirect(levelFirst, side, maxVox, pV), occBitDirect(levelFirst, side, maxVox, pUV), fu);
+    return mix(c0, c1, fv);
+}
+
+// Smooth segment visibility in [0, 1] from `stGrid` to `tgtGrid` (grid sub-voxel coordinates): 1 - max trilinear
+// occupancy over the endpoints and every crossed half-integer voxel-center plane k + 0.5 along X, Y and Z.
+float segVisDirect(
+    int levelFirst,
+    int side,
+    int maxVox,
+    vec3 stGrid,
+    float startOcc,
+    vec3 tgtGrid,
+    float endOcc
+)
+{
+    float maxOcc = max(startOcc, endOcc);
+    if (maxOcc >= 1.0)
+        return 0.0;
+    vec3 d = tgtGrid - stGrid;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float da = d[axis];
+        if (abs(da) <= 1e-6)
+            continue;
+        int uAx = (axis + 1) % 3;
+        int vAx = (axis + 2) % 3;
+        float inv = 1.0 / da;
+        float aAx = stGrid[axis];
+        float bAx = tgtGrid[axis];
+        int kLo = da > 0.0 ? int(floor(aAx - 0.5)) + 1 : int(ceil(bAx - 0.5));
+        int kHi = da > 0.0 ? int(floor(bAx - 0.5)) : int(ceil(aAx - 0.5)) - 1;
+        kLo = max(0, kLo);
+        kHi = min(maxVox - 1, kHi);
+        for (int k = kLo; k <= kHi; ++k)
+        {
+            float t = (float(k) + 0.5 - aAx) * inv;
+            if (t > 0.0 && t < 1.0)
+            {
+                float o = occBilinearAxis(levelFirst, side, maxVox, axis, k, stGrid[uAx] + t * d[uAx], stGrid[vAx] + t * d[vAx]);
+                maxOcc = max(maxOcc, o);
+                if (maxOcc >= 1.0)
+                    return 0.0;
+            }
+        }
+    }
+    return max(0.0, 1.0 - maxOcc);
+}
+
+// Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
+// exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
+// cell boundaries where all four shared corners have vis == 0.
+const float VisRegularization = 0.25;
+
+// Reads smooth regularized trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
+// along `geometricNormal`. Uses direct L1-cached occupancy reads (zero register-resident 8-cell preload) and 3-axis
+// half-integer plane sampling. Callers pass compile-time booleans so unused lobe lookups fold away.
+void volumeSampleLobes(
+    int level,
+    vec3 p,
+    vec3 geometricNormal,
+    bool wantDiffuse,
+    vec3 diffuseDir,
+    bool wantGlossy,
+    vec3 glossyDir,
+    out vec4 diffuse,
+    out vec4 glossy
+)
+{
+    diffuse = vec4(0.0);
+    glossy = vec4(0.0);
+    int side = sideOf(level);
+    int last = side - 1;
+    int maxVox = side * 4;
+    int levelFirst = firstCellOf(level);
+    vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
+    ivec3 base = ivec3(floor(local));
+    vec3 f = fract(local);
+
+    float insetCells = CaptureInset / volume.grids[level].w;
+    vec3 stGrid = 4.0 * (p + (0.25 + insetCells) * geometricNormal);
+    float startOcc = occTrilinearDirect(levelFirst, side, maxVox, stGrid);
+    if (startOcc >= 1.0)
+        return;
+
+    float wFront = 0.0;
+    float wVis = 0.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        ivec3 cellCoord = min(base + corner, ivec3(last));
+        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
+            continue;
+        vec3 w = mix(1.0 - f, f, vec3(corner));
+        float wt = w.x * w.y * w.z;
+        wFront += wt;
+        if (wt <= 0.0)
+            continue;
+        int cellIdx = levelFirst + cellIndex(level, cellCoord);
+        uint oLo = volume.occupancy[cellIdx * 2];
+        uint oHi = volume.occupancy[cellIdx * 2 + 1];
+        float endOcc = ((oLo | oHi) == 0u)
+            ? 0.0
+            : float(bitCount(oLo & 0x06600000u) + bitCount(oHi & 0x00000660u)) * 0.125;
+        if (endOcc >= 1.0)
+            continue;
+        vec3 tgtGrid = 4.0 * (vec3(cellCoord) + 0.5);
+        float vis = segVisDirect(levelFirst, side, maxVox, stGrid, startOcc, tgtGrid, endOcc);
+        float wv = wt * vis;
+        if (wv <= 0.0)
+            continue;
+        wVis += wv;
+        int first = cellIdx * 12;
+        if (wantDiffuse)
+            diffuse += wv * volumeLobes(first, diffuseDir);
+        if (wantGlossy)
+            glossy += wv * volumeLobes(first + 6, glossyDir);
+    }
+    float denom = max(wVis, VisRegularization * wFront);
+    if (denom > 1e-6)
+    {
+        float invDenom = 1.0 / denom;
+        if (wantDiffuse)
+            diffuse *= invDenom;
+        if (wantGlossy)
+            glossy *= invDenom;
+    }
+}
+
+// THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.
 vec4 colorSplit(vec3 c)
 {
     float gray = min(c.r, min(c.g, c.b));
     return vec4(c - gray, gray);
 }
 
-// The part of its colored part that a color keeps, from its saturation (max - min) / max: mix(share, 1, ramp) with the
-// ramp min(1, (saturation / 0.78)^3), from NeutralSourceShare for a gray color to 1 at saturation 0.78 and above.
-// `split` is the color as colorSplit splits it.
 float restraintWeight(vec4 split)
 {
     float colored = max(split.r, max(split.g, split.b));
@@ -313,25 +636,18 @@ float restraintWeight(vec4 split)
     return mix(NeutralSourceShare, 1.0, ramp);
 }
 
-// The light that gray paint of reflectance 1 keeps of the radiance `light` that falls on it: the light's colored part
-// at its weight, plus its gray level at NeutralSourceShare.
 vec3 grayPaintKeeps(vec3 light)
 {
     vec4 split = colorSplit(light);
     return restraintWeight(split) * split.rgb + NeutralSourceShare * split.w;
 }
 
-// The color words that a surface of diffuse reflectance `paint` adds per unit of area: its colored part at its weight
-// in rgb and its gray level in w, at ReflectanceScale steps per unit.
 vec4 capturedPaint(vec3 paint)
 {
     vec4 split = colorSplit(paint);
     return ReflectanceScale * vec4(restraintWeight(split) * split.rgb, split.w);
 }
 
-// Area times the diffuse radiance that a cell face reflects. `color` is the face's color words, `light` the radiance
-// that falls on it and `grayKept` what gray paint keeps of that light: grayPaintKeeps of one light, or its sum over
-// the lamps. The colored paint takes the whole light, and the gray paint what it keeps.
 vec3 reflectedLight(uvec4 color, vec3 light, vec3 grayKept)
 {
     vec4 sums = vec4(color);

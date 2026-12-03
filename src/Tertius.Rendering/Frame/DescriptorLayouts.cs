@@ -103,8 +103,14 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     private const uint ContactOcclusionStorageImages = 5;
 
+    /// <summary>The binding of the directional light volume buffer in the light set (<see cref="LightVolumePass.Buffer"/>).</summary>
+    public const uint LightSetVolumeBinding = LightSetImages;
+
     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after the volume's buffer.</summary>
-    public const uint LightSetOpenShareBinding = LightSetImages + 1;
+    public const uint LightSetOpenShareBinding = LightSetVolumeBinding + 1;
+
+    /// <summary>The binding of the screen tracer's packed indirect cache in the light set (<see cref="ScreenTraceImages.IndirectCache"/>).</summary>
+    public const uint LightSetIndirectCacheBinding = LightSetOpenShareBinding + 1;
 
     /// <summary>The sampled images of a screen tracer set: the depth pyramid's finest level and its bounds.</summary>
     private const uint ScreenTraceSampledImages = 2;
@@ -152,6 +158,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public const uint ScreenTraceVolumeBinding = ScreenTraceBlockGuideBinding + 1;
 
     private const uint ScreenTraceVolumeBuffers = 1;
+
+    /// <summary>The binding of the packed indirect cache in a screen tracer set (<see cref="ScreenTraceImages.IndirectCache"/>).</summary>
+    public const uint ScreenTraceIndirectCacheBinding = ScreenTraceVolumeBinding + 1;
+
+    private const uint ScreenTraceIndirectCacheImages = 1;
 
     /// <summary>
     /// The storage images that the light-change age of a precise specular history adds to a screen tracer set after its
@@ -619,7 +630,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
-    /// <see cref="VolumeDrawPushConstants"/> for the vertex and fragment stages. Its 96-byte push range differs from
+    /// <see cref="VolumeDrawPushConstants"/> for the vertex and fragment stages. Its 112-byte push range differs from
     /// <see cref="SceneLayout"/>, so the two are incompatible for sets 0 to 2: callers must rebind them.
     /// </summary>
     public PipelineLayout VolumeDrawLayout { get; }
@@ -1097,31 +1108,34 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + SignalSetSampledImages * SignalSets
                     + (ScreenTraceSampledImages + ScreenTraceLightImages) * ScreenTraceSets
             ),
-            // Three per pyramid level set, each tail set's mips, four per environment levels set, three for the scatter set,
-            // one for the shadow bounds set, four per surface test set, SignalSetImages per signal set, six for the light
-            // set, eighteen per screen tracer set with the hit light and the reflection share's two, plus
-            // ScreenTraceAgeImages, and four per filter set.
-            new(
-                DescriptorType.StorageImage,
-                2
-                    + 3 * PyramidLevelSets
-                    + Pyramids * PyramidTail.Mips
-                    + 4 * EnvironmentLevelsSets
-                    + 3
-                    + 1
-                    + 4 * SurfaceTestSets
-                    + ContactOcclusionStorageImages * ContactOcclusionSets
-                    + SignalSetImages * SignalSets
-                    + LightSetImages
-                    + 1
-                    + (
-                        ScreenTraceStorageImages
-                        + ScreenTraceAgeImages
-                        + ScreenTraceHitLightImages
-                        + ScreenTraceShareImages
-                    ) * ScreenTraceSets
-            ),
+            // Two for the meter set, three per pyramid level set, each tail set's mips, four per environment levels
+            // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
+            // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
+            // plus open share (and indirect cache when the light volume is on) for the light set, and the screen
+            // tracer's storage images (including age, hit light, share/guide and indirect cache) per tracer set.
+            new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
+
+    private uint SharedStorageImageCount() =>
+        2
+        + 3 * PyramidLevelSets
+        + Pyramids * PyramidTail.Mips
+        + 4 * EnvironmentLevelsSets
+        + 3
+        + 1
+        + 4 * SurfaceTestSets
+        + ContactOcclusionStorageImages * ContactOcclusionSets
+        + SignalSetImages * SignalSets
+        + LightSetImages
+        + 1
+        + (VolumeSet.Handle == 0 ? 0u : 1u)
+        + (
+            ScreenTraceStorageImages
+            + ScreenTraceAgeImages
+            + ScreenTraceHitLightImages
+            + ScreenTraceShareImages
+            + ScreenTraceIndirectCacheImages
+        ) * ScreenTraceSets;
 
     /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
     private (SetPool Shared, SetPool Textures) CreatePools(uint framesInFlight, uint glowSourceSets)
@@ -1354,6 +1368,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                         + ScreenTraceHitLightImages
                         + ScreenTraceShareImages
                         + ScreenTraceVolumeBuffers
+                        + ScreenTraceIndirectCacheImages
                     )
             ];
         for (uint binding = 0; binding < ScreenTraceSampledImages; binding++)
@@ -1374,11 +1389,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: ScreenTraceLightBinding + image,
                 stages: ShaderStageFlags.ComputeBit
             );
-        bindings[^4] = StorageImage(ScreenTraceHitLightBinding);
-        bindings[^3] = StorageImage(ScreenTraceShareBinding);
-        bindings[^2] = StorageImage(ScreenTraceBlockGuideBinding);
-        bindings[^1] = StorageBuffer(ScreenTraceVolumeBinding, ShaderStageFlags.ComputeBit);
+        bindings[^5] = StorageImage(ScreenTraceHitLightBinding);
+        bindings[^4] = StorageImage(ScreenTraceShareBinding);
+        bindings[^3] = StorageImage(ScreenTraceBlockGuideBinding);
+        bindings[^2] = StorageBuffer(ScreenTraceVolumeBinding, ShaderStageFlags.ComputeBit);
+        bindings[^1] = StorageImage(ScreenTraceIndirectCacheBinding);
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[bindings.Length];
+        flags[^2] = DescriptorBindingFlags.PartiallyBoundBit;
         flags[^1] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: bindings, name: "screen trace set", bindingFlags: flags);
     }
@@ -1395,7 +1412,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     ? Image(binding: binding, stages: ShaderStageFlags.ComputeBit)
                     : StorageImage(binding);
         Span<DescriptorSetLayoutBinding> light =
-            stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 1 + (VolumeSet.Handle == 0 ? 0 : 1)];
+            stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 1 + (VolumeSet.Handle == 0 ? 0 : 2)];
         for (uint binding = 0; binding < LightSetImages; binding++)
             light[(int)binding] = StorageImage(binding: binding, stages: ShaderStageFlags.FragmentBit);
         light[(int)LightSetImages] = StorageImage(
@@ -1403,7 +1420,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             stages: ShaderStageFlags.FragmentBit
         );
         if (VolumeSet.Handle != 0)
-            light[^1] = StorageBuffer(LightSetImages, ShaderStageFlags.FragmentBit);
+        {
+            light[^2] = StorageBuffer(LightSetVolumeBinding, ShaderStageFlags.FragmentBit);
+            light[^1] = StorageImage(LightSetIndirectCacheBinding, ShaderStageFlags.FragmentBit);
+        }
         return (CreateLayout(bindings: signal, name: "signal set"), CreateLayout(bindings: light, name: "light set"));
     }
 

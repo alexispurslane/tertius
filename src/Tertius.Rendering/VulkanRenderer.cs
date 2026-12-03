@@ -1380,6 +1380,17 @@ public sealed unsafe class VulkanRenderer : IRenderer
             )
             .ToArray();
 
+    /// <summary>
+    /// The light volume's 64-bit sub-voxel occupancy masks (two uint words per cell, <c>CellCount * 2</c> words)
+    /// written by the last frame. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeOccupancy() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.OccupancyOffset,
+            bytes: LightVolumePass.OccupancyBytes
+        );
+
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 
     /// <summary>

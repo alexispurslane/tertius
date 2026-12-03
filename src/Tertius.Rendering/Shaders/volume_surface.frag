@@ -102,12 +102,9 @@ void main()
     }
     for (int i = 0; i < 4; ++i)
         atomicAdd(volume.surfaces[k].color[i], paintWords[i]);
-    // Only the finest grid's lasting surface reads the owned place sums (volume.glsl, lastingSums).
-    if (finest == 0)
-    {
-        for (int i = 0; i < 3; ++i)
-            atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
-    }
+    // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
+    for (int i = 0; i < 3; ++i)
+        atomicAdd(volume.surfacePlaces[k].owned[i], place[i]);
     // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
     // paint is exactly its part of the face's paint and its place is where that paint lies.
     if (atRest)

@@ -42,6 +42,8 @@ layout(location = 1) out vec4 outDiffuse;
 
 #ifdef LIGHT_VOLUME
 #include "volume_receive.glsl"
+// Packed indirect diffuse and broad specular written by screen_trace_plan.comp (DescriptorLayouts.LightSetIndirectCacheBinding).
+layout(set = 3, binding = 7, rgba32ui) uniform readonly uimage2D indirectCache;
 #endif
 
 void writeDiffuse(vec4 value)
@@ -95,11 +97,22 @@ void main()
     outColor = vec4(directDiffuse + directSpecular + emissive, 1.0);
     return;
 #endif
-    IndirectLight indirect = closedFormScene(withAmbientFootprint(s, pixel), V);
-    vec3 indirectDiffuse = factors.diffuse * indirect.diffuse;
-    vec3 indirectSpecular = factors.specular * indirect.specular;
+    vec3 indirectDiffuse;
+    vec3 indirectSpecular;
 #ifdef LIGHT_VOLUME
-    applyLightVolume(s, V, factors, screenTraceOn, indirectDiffuse, indirectSpecular);
+    if (screenTraceOn)
+        unpackIndirectCache(imageLoad(indirectCache, pixel), indirectDiffuse, indirectSpecular);
+    else
+    {
+        IndirectLight indirect = closedFormScene(withAmbientFootprint(s, pixel), V);
+        indirectDiffuse = factors.diffuse * indirect.diffuse;
+        indirectSpecular = factors.specular * indirect.specular;
+        applyLightVolume(s, V, factors, false, indirectDiffuse, indirectSpecular);
+    }
+#else
+    IndirectLight indirect = closedFormScene(withAmbientFootprint(s, pixel), V);
+    indirectDiffuse = factors.diffuse * indirect.diffuse;
+    indirectSpecular = factors.specular * indirect.specular;
 #endif
     if (contactOcclusionOn)
         indirectDiffuse *= imageLoad(openShare, pixel).r;

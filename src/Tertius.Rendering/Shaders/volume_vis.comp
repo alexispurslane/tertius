@@ -1,0 +1,92 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+bool interiorBlocked(int level, vec3 p)
+{
+    vec3 f = fract(p);
+    if (any(lessThan(f, vec3(1e-4))) || any(greaterThan(f, vec3(1.0 - 1e-4))))
+        return false;
+    return occupied(level, ivec3(floor(p)));
+}
+
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    int side = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+
+    int k = cell * 6 + side;
+    int visIdx = visMaskIndexOf(side, cell);
+    ivec4 an = volume.surfaces[k].areaNormal;
+    if (an.w <= 0)
+    {
+        volume.visMask[visIdx] = 0u;
+        return;
+    }
+
+    int level = levelOfCell(cell);
+    int local = cell - firstCellOf(level);
+    ivec3 c = coordinates(level, local);
+    vec4 g = volume.grids[level];
+    float insetCells = CaptureInset / g.w;
+
+    vec3 aVec = vec3(an.xyz);
+    float len2 = dot(aVec, aVec);
+    vec3 n = len2 > 1e-12 ? aVec * inversesqrt(len2) : axisNormal(side);
+    vec3 facePos = faceCentroid(k, c, an.w);
+    bool selfCenterOcc = centerOccupied(cell);
+
+    vec3 st = 4.0 * (facePos + (0.25 + insetCells) * n);
+    vec3 st2 = 4.0 * (facePos + (0.40 + insetCells) * n);
+    vec3 stMid = 4.0 * (facePos + (0.125 + insetCells) * n);
+    bool stBlocked = interiorBlocked(level, st);
+    bool st2Blocked = interiorBlocked(level, st2);
+    bool stMidBlocked = interiorBlocked(level, stMid);
+    bool stToSt2Clear = !stBlocked && !st2Blocked && gridSegmentClear(level, st, st2);
+
+    uint mask = 0u;
+    for (int slot = 0; slot < Taps; ++slot)
+    {
+        ivec3 delta = tapVector(slot);
+        ivec3 targetCell = c + delta;
+        if (!withinGrid(level, targetCell))
+            continue;
+        if (slot == 13 && selfCenterOcc)
+            continue;
+
+        vec3 centerC = vec3(targetCell) + 0.5;
+        float dNorm = dot(centerC - facePos, n);
+        if (dNorm <= -0.05)
+            continue;
+
+        vec3 tgt = 4.0 * centerC;
+        bool vis = !stBlocked && gridSegmentClear(level, st, tgt);
+        if (!vis && stToSt2Clear)
+            vis = gridSegmentClear(level, st2, tgt);
+        if (!vis && !stMidBlocked)
+            vis = gridSegmentClear(level, stMid, tgt);
+        if (!vis && dNorm > 0.0)
+        {
+            vec3 toSt = st - tgt;
+            float dist = length(toSt);
+            if (dist > 0.5)
+            {
+                vec3 stopPt = st - (0.5 / dist) * toSt;
+                if (!occupied(level, ivec3(floor(tgt + 1e-5 * (stopPt - tgt)))))
+                    vis = gridSegmentClear(level, tgt, stopPt);
+            }
+            else
+                vis = !occupied(level, ivec3(floor(tgt)));
+        }
+
+        if (vis)
+            mask |= (1u << uint(slot));
+    }
+
+    volume.visMask[visIdx] = mask;
+}
