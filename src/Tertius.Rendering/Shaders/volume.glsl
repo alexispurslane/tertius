@@ -135,8 +135,10 @@ bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
     if (dot(w, w) <= 1e-12)
         return !occupied(level, ivec3(floor(aVox)));
     float t = 0.0;
-    for (int step = 0; step < 20 && t < 1.0; ++step)
+    for (int step = 0; step < 24; ++step)
     {
+        if (t >= 1.0)
+            return true;
         vec3 pos = aVox + (t + 1e-5) * w;
         ivec3 lv = ivec3(floor(pos));
         if (occupied(level, lv))
@@ -144,17 +146,19 @@ bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
         float next = 1.0;
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (abs(w[axis]) > 1e-12)
+            if (abs(w[axis]) > 1e-6)
             {
                 float bound = float(lv[axis] + (w[axis] > 0.0 ? 1 : 0));
-                next = min(next, (bound - aVox[axis]) / w[axis]);
+                float cand = (bound - aVox[axis]) / w[axis];
+                if (cand > t)
+                    next = min(next, cand);
             }
         }
         if (next >= 1.0)
-            break;
+            return true;
         t = max(next, t + 1e-5);
     }
-    return true;
+    return t >= 1.0;
 }
 
 // Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:
@@ -365,8 +369,10 @@ bool localSegmentClear(uvec2 occ[8], vec3 aVox, vec3 bVox)
     if (dot(w, w) <= 1e-12)
         return !localOccAt(occ, ivec3(floor(aVox)));
     float t = 0.0;
-    for (int step = 0; step < 16 && t < 1.0; ++step)
+    for (int step = 0; step < 24; ++step)
     {
+        if (t >= 1.0)
+            return true;
         vec3 pos = aVox + (t + 1e-5) * w;
         ivec3 lv = ivec3(floor(pos));
         if (localOccAt(occ, lv))
@@ -374,17 +380,19 @@ bool localSegmentClear(uvec2 occ[8], vec3 aVox, vec3 bVox)
         float next = 1.0;
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (abs(w[axis]) > 1e-12)
+            if (abs(w[axis]) > 1e-6)
             {
                 float bound = float(lv[axis] + (w[axis] > 0.0 ? 1 : 0));
-                next = min(next, (bound - aVox[axis]) / w[axis]);
+                float cand = (bound - aVox[axis]) / w[axis];
+                if (cand > t)
+                    next = min(next, cand);
             }
         }
         if (next >= 1.0)
-            break;
+            return true;
         t = max(next, t + 1e-5);
     }
-    return true;
+    return t >= 1.0;
 }
 
 bool localSegmentClearUntil(uvec2 occ[8], vec3 aVox, vec3 bVox, ivec3 stopVox)
@@ -393,8 +401,10 @@ bool localSegmentClearUntil(uvec2 occ[8], vec3 aVox, vec3 bVox, ivec3 stopVox)
     if (dot(w, w) <= 1e-12)
         return true;
     float t = 0.0;
-    for (int step = 0; step < 16 && t < 1.0; ++step)
+    for (int step = 0; step < 24; ++step)
     {
+        if (t >= 1.0)
+            return true;
         vec3 pos = aVox + (t + 1e-5) * w;
         ivec3 lv = ivec3(floor(pos));
         if (all(equal(lv, stopVox)))
@@ -404,17 +414,19 @@ bool localSegmentClearUntil(uvec2 occ[8], vec3 aVox, vec3 bVox, ivec3 stopVox)
         float next = 1.0;
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (abs(w[axis]) > 1e-12)
+            if (abs(w[axis]) > 1e-6)
             {
                 float bound = float(lv[axis] + (w[axis] > 0.0 ? 1 : 0));
-                next = min(next, (bound - aVox[axis]) / w[axis]);
+                float cand = (bound - aVox[axis]) / w[axis];
+                if (cand > t)
+                    next = min(next, cand);
             }
         }
         if (next >= 1.0)
-            break;
+            return true;
         t = max(next, t + 1e-5);
     }
-    return true;
+    return t >= 1.0;
 }
 
 // Visibility mask over the 8 trilinear corner cells [base, base + 1] of `level` from surface point `p` (in level cells)
@@ -483,6 +495,56 @@ uint cornerSeenMask(int level, ivec3 base, vec3 p, vec3 geometricNormal)
             seen |= 1u << i;
     }
     return seen;
+}
+
+// Reads visibility-masked trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
+// along `geometricNormal`. Callers pass compile-time booleans so unused lobe lookups fold away.
+void volumeSampleLobes(
+    int level,
+    vec3 p,
+    vec3 geometricNormal,
+    bool wantDiffuse,
+    vec3 diffuseDir,
+    bool wantGlossy,
+    vec3 glossyDir,
+    out vec4 diffuse,
+    out vec4 glossy
+)
+{
+    int last = sideOf(level) - 1;
+    vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
+    ivec3 base = ivec3(floor(local));
+    vec3 f = fract(local);
+    uint mask = cornerSeenMask(level, base, p, geometricNormal);
+    diffuse = vec4(0.0);
+    glossy = vec4(0.0);
+    if (mask == 0u)
+        return;
+    if (mask != 0xffu)
+        f = clamp(f, vec3(1e-4), vec3(1.0 - 1e-4));
+    float wSum = 0.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        if ((mask & (1u << i)) == 0u)
+            continue;
+        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        vec3 w = mix(1.0 - f, f, vec3(corner));
+        float weight = w.x * w.y * w.z;
+        int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
+        if (wantDiffuse)
+            diffuse += weight * volumeLobes(first, diffuseDir);
+        if (wantGlossy)
+            glossy += weight * volumeLobes(first + 6, glossyDir);
+        wSum += weight;
+    }
+    if (wSum > 0.0)
+    {
+        float invW = 1.0 / wSum;
+        if (wantDiffuse)
+            diffuse *= invW;
+        if (wantGlossy)
+            glossy *= invW;
+    }
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.

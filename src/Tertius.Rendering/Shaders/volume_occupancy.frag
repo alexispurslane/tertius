@@ -185,8 +185,10 @@ void main()
 
     float caLo = max(aMin - HalfVox, aCenter - aRadius);
     float caHi = min(aMax + HalfVox, aCenter + aRadius);
-    int qaLo = max(0, int(floor(caLo - 0.5)));
-    int qaHi = min(maxVox - 1, int(ceil(caHi - 0.5)));
+    if (!(caLo <= float(maxVox) && caHi >= 0.0 && caLo <= caHi))
+        return;
+    int qaLo = int(floor(clamp(caLo - 0.5, 0.0, float(maxVox - 1))));
+    int qaHi = int(ceil(clamp(caHi - 0.5, 0.0, float(maxVox - 1))));
 
     int levelFirst = firstCellOf(level);
     for (int qa = qaLo; qa <= qaHi; ++qa)

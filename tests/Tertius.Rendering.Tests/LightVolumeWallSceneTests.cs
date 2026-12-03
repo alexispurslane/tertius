@@ -323,9 +323,9 @@ public sealed class LightVolumeWallSceneTests
     [InlineData(0.25f, 0.5f, 0.0005, 0.0035)]
     [InlineData(0.5f, 0.5f, 0.0005, 0.0035)]
     [InlineData(1f, 0.5f, 0.0005, 0.0035)]
-    [InlineData(0.25f, 1.6f, 0.006, 0.010)]
-    [InlineData(0.5f, 1.6f, 0.006, 0.010)]
-    [InlineData(1f, 1.6f, 0.010, 0.015)]
+    [InlineData(0.25f, 1.6f, 0.0003, 0.0015)]
+    [InlineData(0.5f, 1.6f, 0.0003, 0.0015)]
+    [InlineData(1f, 1.6f, 0.0003, 0.0015)]
     public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
         float cell,
         float floorGap,
@@ -334,8 +334,8 @@ public sealed class LightVolumeWallSceneTests
     )
     {
         // Under Design P2 (#100, #68) conservative sub-voxel occupancy, visMask and cornerSeenMask cut this leak sharply:
-        // measured 0.001261, 0.0008499 and 0.002714 for the 0.5-cell gap (down from 0.2966 under #47), and 0.007758,
-        // 0.007736 and 0.01288 for the 1.6-cell gap (down from 0.09226 and 0.07990). Right: 0.
+        // measured 0.001261, 0.0008499 and 0.002714 for the 0.5-cell gap (down from 0.2966 under #47), and 0.0007555
+        // across all three cell sizes for the 1.6-cell gap (down from 0.09226 and 0.07990). Right: 0.
         double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap);
 
         Report($"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4}");

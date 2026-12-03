@@ -18,38 +18,7 @@ void volumeAt(
     out vec4 glossy
 )
 {
-    int last = sideOf(level) - 1;
-    vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
-    ivec3 base = ivec3(floor(local));
-    vec3 f = fract(local);
-    uint mask = cornerSeenMask(level, base, p, geometricNormal);
-    diffuse = vec4(0.0);
-    glossy = vec4(0.0);
-    if (mask == 0u)
-        return;
-    if (mask != 0xffu)
-        f = clamp(f, vec3(1e-4), vec3(1.0 - 1e-4));
-    float wSum = 0.0;
-    for (int i = 0; i < 8; ++i)
-    {
-        if ((mask & (1u << i)) == 0u)
-            continue;
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        vec3 w = mix(1.0 - f, f, vec3(corner));
-        float weight = w.x * w.y * w.z;
-        int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
-        diffuse += weight * volumeLobes(first, n);
-        if (specular)
-            glossy += weight * volumeLobes(first + 6, reflection);
-        wSum += weight;
-    }
-    if (wSum > 0.0)
-    {
-        float invW = 1.0 / wSum;
-        diffuse *= invW;
-        if (specular)
-            glossy *= invW;
-    }
+    volumeSampleLobes(level, p, geometricNormal, true, n, specular, reflection, diffuse, glossy);
 }
 
 // Remaining environment transmission along `direction` at `position`, offset along `geometricNormal`.
@@ -64,32 +33,9 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction)
         float weight = remaining * readShare(level, grid, p);
         if (weight == 0.0)
             continue;
-        int last = sideOf(level) - 1;
-        vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
-        ivec3 base = ivec3(floor(local));
-        vec3 f = fract(local);
-        uint mask = cornerSeenMask(level, base, p, geometricNormal);
-        float sampleA = 0.0;
-        if (mask != 0u)
-        {
-            if (mask != 0xffu)
-                f = clamp(f, vec3(1e-4), vec3(1.0 - 1e-4));
-            float wSum = 0.0;
-            for (int i = 0; i < 8; ++i)
-            {
-                if ((mask & (1u << i)) == 0u)
-                    continue;
-                ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-                vec3 w = mix(1.0 - f, f, vec3(corner));
-                float cw = w.x * w.y * w.z;
-                int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
-                sampleA += cw * volumeLobes(first + 6, direction).a;
-                wSum += cw;
-            }
-            if (wSum > 0.0)
-                sampleA /= wSum;
-        }
-        transmission += weight * (sampleA - 1.0);
+        vec4 unusedDiffuse, glossy;
+        volumeSampleLobes(level, p, geometricNormal, false, direction, true, direction, unusedDiffuse, glossy);
+        transmission += weight * (glossy.a - 1.0);
         remaining -= weight;
     }
     return clamp(transmission, 0.0, 1.0);

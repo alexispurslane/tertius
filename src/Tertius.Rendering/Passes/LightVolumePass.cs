@@ -127,10 +127,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
+
             // Both capture pipelines read each mesh's corners through the geometry buffers' addresses.
             geometry = Graphics("volume_surface");
             occupancy = Graphics("volume_occupancy");
             shading = Graphics("volume_shade");
+
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             visibility = Compute("volume_vis");
@@ -244,7 +246,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.TimeStep("face visibility");
         Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
         context.TimeStep("tap visibility");
+        RecordBounces(context);
+    }
 
+    private void RecordBounces(FrameContext context)
+    {
         for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
             string[] steps = BounceSteps[bouncePass];
@@ -415,7 +421,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         float half = side * 0.5f * grid.W;
         var offset = Vector3.Abs(position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
-        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= half + radius;
+        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= half + radius + CaptureInset;
     }
 
     private static bool InsideGrid(Vector3 position, float radius, Vector4 grid, int side)
@@ -484,10 +490,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, bounce, null);
         device.Vk.DestroyPipeline(device.Device, filter, null);
         device.Vk.DestroyPipeline(device.Device, sweep, null);
+
         device.Vk.DestroyPipeline(device.Device, source, null);
         device.Vk.DestroyPipeline(device.Device, visibility, null);
         device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
         device.Vk.DestroyPipeline(device.Device, outgoing, null);
+
         device.Vk.DestroyPipeline(device.Device, shading, null);
         device.Vk.DestroyPipeline(device.Device, occupancy, null);
         device.Vk.DestroyPipeline(device.Device, geometry, null);
