@@ -1309,7 +1309,7 @@ public sealed class LightVolumeDesignPTests
             const float thick = 0.03f;
             const float farThick = 0.10f;
             Vector3 probePos = new(-1.70f, -1.70f, -0.15f);
-            Vector3 bounceNormal = Vector3.Normalize(new(-0.15f, -0.15f, 0.977f));
+            var bounceNormal = Vector3.Normalize(new(-0.15f, -0.15f, 0.977f));
             Vector3 cardPos = new(-1.995f, -1.990f, -1.990f);
 
             RenderSnapshot scene = Gpu.DarkSnapshot();
@@ -1351,7 +1351,7 @@ public sealed class LightVolumeDesignPTests
                 )
             );
             // Probe receiver in L0 cell (0, 0, 5) with clear sightlines to both camera and cell (0, 0, 0).
-            Vector3 probeNormal = Vector3.Normalize(new(0.6f, 0.6f, -0.53f));
+            var probeNormal = Vector3.Normalize(new(0.6f, 0.6f, -0.53f));
             scene.Instances.Add(
                 Gpu.Instance(
                     mesh: plane,
@@ -1367,7 +1367,9 @@ public sealed class LightVolumeDesignPTests
             renderer.Render(scene, 1f);
             float leakedRed = incident.Read()[4 * (32 * 64 + 32)];
             VolumeTestReport.Write($"Design P2 low-border 17-step DDA bounce leak: {leakedRed:G4}");
-            leakedRed.Should().BeLessThan(0.001f, "sub-voxel DDA must not stop at 16 steps before reaching an occluder");
+            leakedRed
+                .Should()
+                .BeLessThan(0.001f, "sub-voxel DDA must not stop at 16 steps before reaching an occluder");
         }
         finally
         {
@@ -1382,7 +1384,7 @@ public sealed class LightVolumeDesignPTests
 
     private static Quaternion RotationFromUnitY(Vector3 normal)
     {
-        Vector3 axis = Vector3.Cross(Vector3.UnitY, normal);
+        var axis = Vector3.Cross(Vector3.UnitY, normal);
         float sin = axis.Length();
         if (sin <= 1e-6f)
             return normal.Y >= 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
