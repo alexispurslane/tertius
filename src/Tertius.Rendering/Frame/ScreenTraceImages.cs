@@ -264,10 +264,9 @@ internal sealed class ScreenTraceImages : IDisposable
             name: "screen trace reflection share"
         );
         BlockGuide = CreateImage(extent: blocks, format: BlockGuideFormat, name: "screen trace block guide");
-        IndirectCache =
-            LightVolume is not null
-                ? CreateImage(extent: extent, format: IndirectCacheFormat, name: "screen trace indirect cache")
-                : null;
+        IndirectCache = LightVolume is not null
+            ? CreateImage(extent: extent, format: IndirectCacheFormat, name: "screen trace indirect cache")
+            : null;
 
         OwnRays = CreateOwnRayList(extent);
         lightAges = Specular.KeepsLightAge
