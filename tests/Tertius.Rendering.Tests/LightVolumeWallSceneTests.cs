@@ -461,11 +461,11 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100): 0.6381 at 0.25 m, 0.6341 at 0.5 m and 0.6696 at 1 m (up from 0.511 to 0.518
-        // under #47). Right: 1.
+        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.7365 at 0.25 m, 0.7315 at 0.5 m and
+        // 0.7334 at 1 m (up from 0.511 to 0.518 under #47). Right: 1.
         (measured / exact)
             .Should()
-            .BeInRange(0.62, 0.69, "the bound pins Design P2's value, closer to 1 than #47");
+            .BeInRange(0.71, 0.76, "the bound pins Design P2's value, closer to 1 than #47");
     }
 
     [Theory]
@@ -528,17 +528,17 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100): 0.4749 at 0.25 m, 0.4721 at 0.5 m and 0.4950 at 1 m (up from 0.375 to 0.379
-        // under #47). Right: 1.
+        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.6241 at 0.25 m, 0.6210 at 0.5 m and
+        // 0.6224 at 1 m (up from 0.375 to 0.379 under #47). Right: 1.
         (measured / exact)
             .Should()
-            .BeInRange(0.45, 0.52, "the bound pins Design P2's value, closer to 1 than #47");
+            .BeInRange(0.60, 0.65, "the bound pins Design P2's value, closer to 1 than #47");
     }
 
     [Theory]
-    [InlineData(0.25f, 0.74, 0.83)]
-    [InlineData(0.5f, 0.74, 0.83)]
-    [InlineData(1f, 0.74, 0.83)]
+    [InlineData(0.25f, 0.74, 0.85)]
+    [InlineData(0.5f, 0.84, 0.89)]
+    [InlineData(1f, 0.84, 0.89)]
     public void AWashAtAWallsEndShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wall ends at y = 0.6 cells, inside the cell row 0 to 1.
@@ -551,8 +551,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100): 0.7549 at 0.25 m, 0.8052 at 0.5 m and 0.8089 at 1 m (up from 0.521 to 0.554
-        // under #47). Right: 1.
+        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.8629 at 0.5 m and 0.8670 at 1 m
+        // (up from 0.521 to 0.554 under #47). Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins Design P2's value, closer to 1 than #47");
@@ -610,8 +610,8 @@ public sealed class LightVolumeWallSceneTests
         Report(
             $"wash beside a wall as the fine grid's edge moves over it: 0.25 m grid {fine / exact:G4}, 0.5 m grid {coarse / exact:G4} of the arithmetic, change {change:G4}"
         );
-        // Measured under Design P2 (#100): 0.9749 of arithmetic in 0.25 m grid and 0.5530 in 0.5 m grid, change -0.4327
-        // (down from -0.578 under #47). Right: 0.
-        change.Should().BeInRange(-0.46, -0.41, "the bound pins Design P2's hand-over step, smaller than #47");
+        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.9747 of arithmetic in 0.25 m grid and
+        // 0.5084 in 0.5 m grid, change -0.4784 (down from -0.578 under #47). Right: 0.
+        change.Should().BeInRange(-0.50, -0.45, "the bound pins Design P2's hand-over step, smaller than #47");
     }
 }

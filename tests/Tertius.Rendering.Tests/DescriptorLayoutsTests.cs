@@ -200,7 +200,7 @@ public sealed class DescriptorLayoutsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersNineteenStorageImagesAndSixteenSampledImages(bool lightVolume)
+    public void TheLayoutsNeedOfAStageTenStorageBuffersTwentyStorageImagesAndSixteenSampledImages(bool lightVolume)
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(
@@ -224,8 +224,8 @@ public sealed class DescriptorLayoutsTests
         all.Max(counts => counts.StorageImages.Most)
             .Should()
             .Be(
-                19,
-                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share and the block guide"
+                20,
+                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share, the block guide and the indirect cache"
             );
         all.Max(counts => counts.SampledImages.Most)
             .Should()

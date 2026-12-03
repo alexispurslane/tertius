@@ -725,6 +725,9 @@ internal struct VolumeDrawPushConstants
 
     /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
     public ulong Vertices;
+
+    /// <summary>The next finer grid's low corner in xyz and cell width in w (used on level &gt; 0 to skip voxels restricted from level - 1).</summary>
+    public Vector4 FinerGrid;
 }
 
 /// <summary>The push constants of every mesh pass (Shaders/draw.glsl). 80 bytes.</summary>

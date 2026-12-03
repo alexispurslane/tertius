@@ -8,9 +8,11 @@ layout(location = 0) flat in vec3 inQ0;
 layout(location = 1) flat in vec3 inQ1;
 layout(location = 2) flat in vec3 inQ2;
 layout(location = 3) flat in uint inAxis;
-layout(location = 4) flat in vec2 inUv0;
-layout(location = 5) flat in vec2 inUv1;
-layout(location = 6) flat in vec2 inUv2;
+layout(location = 4) flat in vec3 inPlane;
+layout(location = 5) flat in vec2 inAMinMax;
+layout(location = 6) flat in vec2 inUv0;
+layout(location = 7) flat in vec2 inUv1;
+layout(location = 8) flat in vec2 inUv2;
 
 layout(push_constant) uniform VolumeDraw
 {
@@ -19,9 +21,13 @@ layout(push_constant) uniform VolumeDraw
     vec4 row2;
     vec4 grid;
     uvec4 words;
+    uvec2 indices;
+    uvec2 vertices;
+    vec4 finerGrid;
 }
 draw;
 
+const uint DrawCutout = 4u;
 const float SatEps = 1e-5;
 const float HalfVox = 0.5 + SatEps;
 
@@ -108,6 +114,21 @@ bool separatedCross(vec3 e, vec3 p0, vec3 p1, vec3 p2)
     return min(v0, min(v1, v2)) > rV || max(v0, max(v1, v2)) < -rV;
 }
 
+void flushCell(int level, int levelFirst, int a, int u, int v, int cellA, int cellU, int cellV, uint accLo, uint accHi)
+{
+    if ((accLo | accHi) == 0u)
+        return;
+    ivec3 cell;
+    cell[a] = cellA;
+    cell[u] = cellU;
+    cell[v] = cellV;
+    int ob = (levelFirst + cellIndex(level, cell)) * 2;
+    if (accLo != 0u)
+        atomicOr(volume.occupancy[ob], accLo);
+    if (accHi != 0u)
+        atomicOr(volume.occupancy[ob + 1], accHi);
+}
+
 void main()
 {
     int level = int(draw.words.x);
@@ -141,47 +162,11 @@ void main()
     if (separated2D(e0.xy, t0, t1, t2) || separated2D(e1.xy, t0, t1, t2) || separated2D(e2.xy, t0, t1, t2))
         return;
 
-    // Cutout alpha test: zero texture fetches for opaque materials.
-    GpuMaterial m = materials[draw.words.y];
-    if (m.alphaCutoff > 0.0)
-    {
-        vec2 s1 = t1 - t0;
-        vec2 s2 = t2 - t0;
-        float det = s1.x * s2.y - s1.y * s2.x;
-        vec3 bary = closestBarycentric2D(t0, t1, t2);
-        vec2 uv = bary.x * inUv0 + bary.y * inUv1 + bary.z * inUv2;
-        vec2 duv1 = inUv1 - inUv0;
-        vec2 duv2 = inUv2 - inUv0;
-        vec2 duv_du = vec2(0.0);
-        vec2 duv_dv = vec2(0.0);
-        if (abs(det) > 1e-12)
-        {
-            float invDet = 1.0 / det;
-            duv_du = (s2.y * duv1 - s1.y * duv2) * invDet;
-            duv_dv = (-s2.x * duv1 + s1.x * duv2) * invDet;
-        }
-        vec4 base = m.baseColor * textureGrad(
-            sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, duv_du, duv_dv);
-        if (base.a < m.alphaCutoff)
-            return;
-    }
-
-    // Triangle plane normal in (u, v, a) coordinates. Because `a` is the dominant axis of a non-degenerate triangle,
-    // |n.z| >= max(|n.x|, |n.y|) > 0.
-    vec3 nRaw = cross(e0, -e2);
-    float nLen2 = dot(nRaw, nRaw);
-    if (nLen2 <= 1e-24)
-        return;
-    vec3 n = nRaw * inversesqrt(nLen2);
-    if (abs(n.z) <= 1e-12)
-        return;
-
     float a0 = inQ0[a], a1 = inQ1[a], a2 = inQ2[a];
-    float aMin = min(a0, min(a1, a2));
-    float aMax = max(a0, max(a1, a2));
-    float rPlane = HalfVox * (abs(n.x) + abs(n.y) + abs(n.z));
-    float aCenter = a0 + (n.x * t0.x + n.y * t0.y) / n.z;
-    float aRadius = rPlane / abs(n.z);
+    float aMin = inAMinMax.x;
+    float aMax = inAMinMax.y;
+    float aCenter = a0 + inPlane.x * t0.x + inPlane.y * t0.y;
+    float aRadius = inPlane.z;
 
     float caLo = max(aMin - HalfVox, aCenter - aRadius);
     float caHi = min(aMax + HalfVox, aCenter + aRadius);
@@ -190,32 +175,102 @@ void main()
     int qaLo = int(floor(clamp(caLo - 0.5, 0.0, float(maxVox - 1))));
     int qaHi = int(ceil(clamp(caHi - 0.5, 0.0, float(maxVox - 1))));
 
+    bool inFineUV = false;
+    int fineLoA = 0, fineHiA = 0;
+    if (level > 0)
+    {
+        vec4 finer = draw.finerGrid;
+        vec3 rel = (finer.xyz - draw.grid.xyz) / finer.w;
+        if (all(lessThan(abs(rel - round(rel)), vec3(1e-3))))
+        {
+            ivec3 fineLo = 2 * ivec3(round(rel));
+            ivec3 fineHi = fineLo + 2 * sideOf(level - 1);
+            if (px >= fineLo[u] && px < fineHi[u] && py >= fineLo[v] && py < fineHi[v])
+            {
+                inFineUV = true;
+                fineLoA = fineLo[a];
+                fineHiA = fineHi[a];
+                if (qaLo >= fineLoA && qaHi < fineHiA)
+                    return;
+            }
+        }
+    }
+
+    // Cutout alpha test: skip material SSBO and texture fetches completely for opaque draws.
+    if ((draw.words.w & DrawCutout) != 0u)
+    {
+        GpuMaterial m = materials[draw.words.y];
+        if (m.alphaCutoff > 0.0)
+        {
+            vec2 s1 = t1 - t0;
+            vec2 s2 = t2 - t0;
+            float det = s1.x * s2.y - s1.y * s2.x;
+            vec3 bary = closestBarycentric2D(t0, t1, t2);
+            vec2 uv = bary.x * inUv0 + bary.y * inUv1 + bary.z * inUv2;
+            vec2 duv1 = inUv1 - inUv0;
+            vec2 duv2 = inUv2 - inUv0;
+            vec2 duv_du = vec2(0.0);
+            vec2 duv_dv = vec2(0.0);
+            if (abs(det) > 1e-12)
+            {
+                float invDet = 1.0 / det;
+                duv_du = (s2.y * duv1 - s1.y * duv2) * invDet;
+                duv_dv = (-s2.x * duv1 + s1.x * duv2) * invDet;
+            }
+            vec4 base = m.baseColor * textureGrad(
+                sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, duv_du, duv_dv);
+            if (base.a < m.alphaCutoff)
+                return;
+        }
+    }
+
     int levelFirst = firstCellOf(level);
+    int cellU = px >> 2;
+    int cellV = py >> 2;
+    int qU = px & 3;
+    int qV = py & 3;
+    int curCellA = -1;
+    uint accLo = 0u;
+    uint accHi = 0u;
+
     for (int qa = qaLo; qa <= qaHi; ++qa)
     {
-        float ca = float(qa) + 0.5;
-        // 3rd AABB axis (A) and triangle plane axis.
-        if (aMin - ca > HalfVox || aMax - ca < -HalfVox)
+        if (inFineUV && qa >= fineLoA && qa < fineHiA)
+        {
+            qa = fineHiA - 1;
             continue;
-        float p0z = a0 - ca;
-        if (abs(n.x * t0.x + n.y * t0.y + n.z * p0z) > rPlane)
+        }
+        float ca = float(qa) + 0.5;
+        // 3rd AABB axis (A) and precomputed triangle plane axis.
+        if (aMin - ca > HalfVox || aMax - ca < -HalfVox || abs(aCenter - ca) > aRadius)
             continue;
 
-        vec3 p0 = vec3(t0, p0z);
+        vec3 p0 = vec3(t0, a0 - ca);
         vec3 p1 = vec3(t1, a1 - ca);
         vec3 p2 = vec3(t2, a2 - ca);
         // Remaining 6 cross-edge SAT axes (U x e_i, V x e_i).
         if (separatedCross(e0, p0, p1, p2) || separatedCross(e1, p0, p1, p2) || separatedCross(e2, p0, p1, p2))
             continue;
 
-        ivec3 vox;
-        vox[a] = qa;
-        vox[u] = px;
-        vox[v] = py;
-        ivec3 cell = vox >> 2;
-        ivec3 q = vox & 3;
+        int cellA = qa >> 2;
+        if (cellA != curCellA)
+        {
+            if (curCellA >= 0)
+                flushCell(level, levelFirst, a, u, v, curCellA, cellU, cellV, accLo, accHi);
+            curCellA = cellA;
+            accLo = 0u;
+            accHi = 0u;
+        }
+        ivec3 q;
+        q[a] = qa & 3;
+        q[u] = qU;
+        q[v] = qV;
         uint bit = uint(q.x + 4 * q.y + 16 * q.z);
-        int base = (levelFirst + cellIndex(level, cell)) * 2;
-        atomicOr(volume.occupancy[base + int(bit >> 5)], 1u << (bit & 31u));
+        if (bit < 32u)
+            accLo |= 1u << bit;
+        else
+            accHi |= 1u << (bit - 32u);
     }
+    if (curCellA >= 0)
+        flushCell(level, levelFirst, a, u, v, curCellA, cellU, cellV, accLo, accHi);
 }

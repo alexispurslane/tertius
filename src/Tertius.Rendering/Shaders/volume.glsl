@@ -73,9 +73,10 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     FaceLight moversLight[CellCount * 6];       // 32 B each, offset 14,921,600
     uint visMask[CellCount * 6];                // 27-bit face-to-neighbor visibility mask, offset 17,614,208
     uvec2 taps[CellCount * Taps];               // passShare + vis sides + top-2 corner hits, offset 17,950,784
-    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 20,979,968
-    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 24,570,112
-    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 25,916,416
+    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 20,979,968
+    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,160,256
+    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 31,750,400
+    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,096,704
 }
 volume;
 
@@ -128,37 +129,59 @@ vec3 faceRadiance(int k, int area, uint bounceNumber)
     return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
 }
 
-// 3D DDA segment visibility test in `level` sub-voxel coordinates against `occupancy`.
+// Zero-division Amanatides-Woo 3D DDA segment visibility test in `level` sub-voxel coordinates against `occupancy`.
 bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
 {
     vec3 w = bVox - aVox;
     if (dot(w, w) <= 1e-12)
         return !occupied(level, ivec3(floor(aVox)));
-    float t = 0.0;
+    vec3 p0 = aVox + 1e-5 * w;
+    ivec3 v = ivec3(floor(p0));
+    ivec3 endV = ivec3(floor(bVox - 1e-5 * w));
+    ivec3 stepDir = ivec3(w.x > 0.0 ? 1 : -1, w.y > 0.0 ? 1 : -1, w.z > 0.0 ? 1 : -1);
+    vec3 tDelta;
+    vec3 tMax;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(w[axis]) > 1e-6)
+        {
+            float invW = 1.0 / w[axis];
+            tDelta[axis] = abs(invW);
+            float bound = float(v[axis] + (w[axis] > 0.0 ? 1 : 0));
+            float tm = (bound - aVox[axis]) * invW;
+            tMax[axis] = tm > 0.0 ? tm : 1e-5;
+        }
+        else
+        {
+            tDelta[axis] = 1e30;
+            tMax[axis] = 1e30;
+        }
+    }
     for (int step = 0; step < 24; ++step)
     {
-        if (t >= 1.0)
-            return true;
-        vec3 pos = aVox + (t + 1e-5) * w;
-        ivec3 lv = ivec3(floor(pos));
-        if (occupied(level, lv))
+        if (occupied(level, v))
             return false;
-        float next = 1.0;
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            if (abs(w[axis]) > 1e-6)
-            {
-                float bound = float(lv[axis] + (w[axis] > 0.0 ? 1 : 0));
-                float cand = (bound - aVox[axis]) / w[axis];
-                if (cand > t)
-                    next = min(next, cand);
-            }
-        }
-        if (next >= 1.0)
+        float tMin = min(tMax.x, min(tMax.y, tMax.z));
+        if (all(equal(v, endV)) || tMin >= 1.0 - 1e-5)
             return true;
-        t = max(next, t + 1e-5);
+        float tie = tMin + 1e-5;
+        if (tMax.x <= tie)
+        {
+            v.x += stepDir.x;
+            tMax.x += tDelta.x;
+        }
+        if (tMax.y <= tie)
+        {
+            v.y += stepDir.y;
+            tMax.y += tDelta.y;
+        }
+        if (tMax.z <= tie)
+        {
+            v.z += stepDir.z;
+            tMax.z += tDelta.z;
+        }
     }
-    return t >= 1.0;
+    return false;
 }
 
 // Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:
@@ -351,153 +374,218 @@ vec4 volumeLobes(int first, vec3 n)
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
 }
 
-bool localOccAt(uvec2 occ[8], ivec3 lv)
+uvec2 occWordOf(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    int ci
+)
+{
+    return ci < 4
+        ? (ci < 2 ? (ci == 0 ? o0 : o1) : (ci == 2 ? o2 : o3))
+        : (ci < 6 ? (ci == 4 ? o4 : o5) : (ci == 6 ? o6 : o7));
+}
+
+float localOccBit(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    ivec3 lv
+)
 {
     if (any(lessThan(lv, ivec3(0))) || any(greaterThanEqual(lv, ivec3(8))))
-        return false;
-    ivec3 rc = lv >> 2;
-    ivec3 q = lv & 3;
-    int ci = rc.x + 2 * rc.y + 4 * rc.z;
-    uint bit = uint(q.x + 4 * q.y + 16 * q.z);
-    uint word = bit < 32u ? occ[ci].x : occ[ci].y;
-    return (word & (1u << (bit & 31u))) != 0u;
+        return 0.0;
+    int ci = (lv.x >> 2) + 2 * (lv.y >> 2) + 4 * (lv.z >> 2);
+    uvec2 o = occWordOf(o0, o1, o2, o3, o4, o5, o6, o7, ci);
+    uint bit = uint((lv.x & 3) + 4 * (lv.y & 3) + 16 * (lv.z & 3));
+    uint word = bit < 32u ? o.x : o.y;
+    return ((word & (1u << (bit & 31u))) != 0u) ? 1.0 : 0.0;
 }
 
-bool localSegmentClear(uvec2 occ[8], vec3 aVox, vec3 bVox)
+// Trilinear sample of the 8x8x8 local sub-voxel occupancy grid at continuous sub-voxel position `p` (voxel centers at k + 0.5).
+float occTrilinear(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    vec3 p
+)
 {
-    vec3 w = bVox - aVox;
-    if (dot(w, w) <= 1e-12)
-        return !localOccAt(occ, ivec3(floor(aVox)));
-    float t = 0.0;
-    for (int step = 0; step < 24; ++step)
+    vec3 u = p - 0.5;
+    ivec3 p0 = ivec3(floor(u));
+    vec3 f = u - vec3(p0);
+    float c00 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(1, 0, 0)),
+        f.x
+    );
+    float c10 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(0, 1, 0)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(1, 1, 0)),
+        f.x
+    );
+    float c01 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(0, 0, 1)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(1, 0, 1)),
+        f.x
+    );
+    float c11 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(0, 1, 1)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, p0 + ivec3(1, 1, 1)),
+        f.x
+    );
+    return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
+}
+
+// 4-bit bilinear samples on exact voxel-center planes x = kx + 0.5, y = ky + 0.5, z = kz + 0.5.
+float occBilinearX(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    int kx,
+    float y,
+    float z
+)
+{
+    float uy = y - 0.5;
+    float uz = z - 0.5;
+    int y0 = int(floor(uy));
+    int z0 = int(floor(uz));
+    float fy = uy - float(y0);
+    float fz = uz - float(z0);
+    float c0 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(kx, y0, z0)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(kx, y0 + 1, z0)),
+        fy
+    );
+    float c1 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(kx, y0, z0 + 1)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(kx, y0 + 1, z0 + 1)),
+        fy
+    );
+    return mix(c0, c1, fz);
+}
+
+float occBilinearY(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    int ky,
+    float x,
+    float z
+)
+{
+    float ux = x - 0.5;
+    float uz = z - 0.5;
+    int x0 = int(floor(ux));
+    int z0 = int(floor(uz));
+    float fx = ux - float(x0);
+    float fz = uz - float(z0);
+    float c0 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0, ky, z0)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0 + 1, ky, z0)),
+        fx
+    );
+    float c1 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0, ky, z0 + 1)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0 + 1, ky, z0 + 1)),
+        fx
+    );
+    return mix(c0, c1, fz);
+}
+
+float occBilinearZ(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    int kz,
+    float x,
+    float y
+)
+{
+    float ux = x - 0.5;
+    float uy = y - 0.5;
+    int x0 = int(floor(ux));
+    int y0 = int(floor(uy));
+    float fx = ux - float(x0);
+    float fy = uy - float(y0);
+    float c0 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0, y0, kz)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0 + 1, y0, kz)),
+        fx
+    );
+    float c1 = mix(
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0, y0 + 1, kz)),
+        localOccBit(o0, o1, o2, o3, o4, o5, o6, o7, ivec3(x0 + 1, y0 + 1, kz)),
+        fx
+    );
+    return mix(c0, c1, fy);
+}
+
+// Smooth segment visibility in [0, 1] from `stVox` to `tgtVox`: 1 - max trilinear occupancy over the endpoints and
+// every crossed half-integer voxel-center plane k + 0.5 along X, Y and Z.
+float segVisTrilinear(
+    uvec2 o0, uvec2 o1, uvec2 o2, uvec2 o3, uvec2 o4, uvec2 o5, uvec2 o6, uvec2 o7,
+    vec3 stVox,
+    float startOcc,
+    vec3 tgtVox,
+    float endOcc
+)
+{
+    float maxOcc = max(startOcc, endOcc);
+    if (maxOcc >= 1.0)
+        return 0.0;
+    vec3 d = tgtVox - stVox;
+    if (abs(d.x) > 1e-6)
     {
-        if (t >= 1.0)
-            return true;
-        vec3 pos = aVox + (t + 1e-5) * w;
-        ivec3 lv = ivec3(floor(pos));
-        if (localOccAt(occ, lv))
-            return false;
-        float next = 1.0;
-        for (int axis = 0; axis < 3; ++axis)
+        float inv = 1.0 / d.x;
+        int kLo = d.x > 0.0 ? int(floor(stVox.x - 0.5)) + 1 : int(ceil(tgtVox.x - 0.5));
+        int kHi = d.x > 0.0 ? int(floor(tgtVox.x - 0.5)) : int(ceil(stVox.x - 0.5)) - 1;
+        kLo = max(0, kLo);
+        kHi = min(7, kHi);
+        for (int k = kLo; k <= kHi; ++k)
         {
-            if (abs(w[axis]) > 1e-6)
+            float t = (float(k) + 0.5 - stVox.x) * inv;
+            if (t > 0.0 && t < 1.0)
             {
-                float bound = float(lv[axis] + (w[axis] > 0.0 ? 1 : 0));
-                float cand = (bound - aVox[axis]) / w[axis];
-                if (cand > t)
-                    next = min(next, cand);
+                maxOcc = max(maxOcc, occBilinearX(o0, o1, o2, o3, o4, o5, o6, o7, k, stVox.y + t * d.y, stVox.z + t * d.z));
+                if (maxOcc >= 1.0)
+                    return 0.0;
             }
         }
-        if (next >= 1.0)
-            return true;
-        t = max(next, t + 1e-5);
     }
-    return t >= 1.0;
-}
-
-bool localSegmentClearUntil(uvec2 occ[8], vec3 aVox, vec3 bVox, ivec3 stopVox)
-{
-    vec3 w = bVox - aVox;
-    if (dot(w, w) <= 1e-12)
-        return true;
-    float t = 0.0;
-    for (int step = 0; step < 24; ++step)
+    if (abs(d.y) > 1e-6)
     {
-        if (t >= 1.0)
-            return true;
-        vec3 pos = aVox + (t + 1e-5) * w;
-        ivec3 lv = ivec3(floor(pos));
-        if (all(equal(lv, stopVox)))
-            return true;
-        if (localOccAt(occ, lv))
-            return false;
-        float next = 1.0;
-        for (int axis = 0; axis < 3; ++axis)
+        float inv = 1.0 / d.y;
+        int kLo = d.y > 0.0 ? int(floor(stVox.y - 0.5)) + 1 : int(ceil(tgtVox.y - 0.5));
+        int kHi = d.y > 0.0 ? int(floor(tgtVox.y - 0.5)) : int(ceil(stVox.y - 0.5)) - 1;
+        kLo = max(0, kLo);
+        kHi = min(7, kHi);
+        for (int k = kLo; k <= kHi; ++k)
         {
-            if (abs(w[axis]) > 1e-6)
+            float t = (float(k) + 0.5 - stVox.y) * inv;
+            if (t > 0.0 && t < 1.0)
             {
-                float bound = float(lv[axis] + (w[axis] > 0.0 ? 1 : 0));
-                float cand = (bound - aVox[axis]) / w[axis];
-                if (cand > t)
-                    next = min(next, cand);
+                maxOcc = max(maxOcc, occBilinearY(o0, o1, o2, o3, o4, o5, o6, o7, k, stVox.x + t * d.x, stVox.z + t * d.z));
+                if (maxOcc >= 1.0)
+                    return 0.0;
             }
         }
-        if (next >= 1.0)
-            return true;
-        t = max(next, t + 1e-5);
     }
-    return t >= 1.0;
+    if (abs(d.z) > 1e-6)
+    {
+        float inv = 1.0 / d.z;
+        int kLo = d.z > 0.0 ? int(floor(stVox.z - 0.5)) + 1 : int(ceil(tgtVox.z - 0.5));
+        int kHi = d.z > 0.0 ? int(floor(tgtVox.z - 0.5)) : int(ceil(stVox.z - 0.5)) - 1;
+        kLo = max(0, kLo);
+        kHi = min(7, kHi);
+        for (int k = kLo; k <= kHi; ++k)
+        {
+            float t = (float(k) + 0.5 - stVox.z) * inv;
+            if (t > 0.0 && t < 1.0)
+            {
+                maxOcc = max(maxOcc, occBilinearZ(o0, o1, o2, o3, o4, o5, o6, o7, k, stVox.x + t * d.x, stVox.y + t * d.y));
+                if (maxOcc >= 1.0)
+                    return 0.0;
+            }
+        }
+    }
+    return max(0.0, 1.0 - maxOcc);
 }
 
-// Visibility mask over the 8 trilinear corner cells [base, base + 1] of `level` from surface point `p` (in level cells)
-// with unit `geometricNormal`. Loads the 8 cells' occupancy into registers once, marches 1 local 3D DDA ray per corner
-// from 1 sub-voxel off the surface, retries at half a sub-voxel, then falls back to strictly in-front corners with an
-// unoccupied front center sub-voxel whose reverse segment reaches `st`'s sub-voxel unblocked before returning 0.
-uint cornerSeenMask(int level, ivec3 base, vec3 p, vec3 geometricNormal)
-{
-    int last = sideOf(level) - 1;
-    int levelFirst = firstCellOf(level);
-    uvec2 occ[8];
-    uint anyOcc = 0u;
-    for (int i = 0; i < 8; ++i)
-    {
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        int ob = (levelFirst + cellIndex(level, cellCoord)) * 2;
-        uvec2 bits = uvec2(volume.occupancy[ob], volume.occupancy[ob + 1]);
-        occ[i] = bits;
-        anyOcc |= bits.x | bits.y;
-    }
-    if (anyOcc == 0u)
-        return 0xffu;
+// Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
+// exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
+// cell boundaries where all four shared corners have vis == 0.
+const float VisRegularization = 0.25;
 
-    float insetCells = CaptureInset / volume.grids[level].w;
-    vec3 stVox = 4.0 * (p + (0.25 + insetCells) * geometricNormal - vec3(base));
-    uint seen = 0u;
-    for (int i = 0; i < 8; ++i)
-    {
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        vec3 targetVox = 4.0 * (vec3(cellCoord - base) + 0.5);
-        if (localSegmentClear(occ, stVox, targetVox))
-            seen |= 1u << i;
-    }
-    if (seen != 0u)
-        return seen;
-
-    vec3 stMidVox = 4.0 * (p + (0.125 + insetCells) * geometricNormal - vec3(base));
-    for (int i = 0; i < 8; ++i)
-    {
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        vec3 targetVox = 4.0 * (vec3(cellCoord - base) + 0.5);
-        if (localSegmentClear(occ, stMidVox, targetVox))
-            seen |= 1u << i;
-    }
-    if (seen != 0u)
-        return seen;
-
-    ivec3 stopVox = ivec3(floor(stVox));
-    ivec3 qFront = ivec3(greaterThanEqual(geometricNormal, vec3(0.0))) + 1;
-    uint frontBit = uint(qFront.x + 4 * qFront.y + 16 * qFront.z);
-    uint frontMask = 1u << (frontBit & 31u);
-    for (int i = 0; i < 8; ++i)
-    {
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
-            continue;
-        uint word = frontBit < 32u ? occ[i].x : occ[i].y;
-        if ((word & frontMask) != 0u)
-            continue;
-        vec3 targetVox = 4.0 * (vec3(cellCoord - base) + 0.5);
-        if (localSegmentClearUntil(occ, targetVox, stVox, stopVox))
-            seen |= 1u << i;
-    }
-    return seen;
-}
-
-// Reads visibility-masked trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
+// Reads smooth regularized trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
 // along `geometricNormal`. Callers pass compile-time booleans so unused lobe lookups fold away.
 void volumeSampleLobes(
     int level,
@@ -511,39 +599,77 @@ void volumeSampleLobes(
     out vec4 glossy
 )
 {
+    diffuse = vec4(0.0);
+    glossy = vec4(0.0);
     int last = sideOf(level) - 1;
+    int levelFirst = firstCellOf(level);
     vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
     ivec3 base = ivec3(floor(local));
     vec3 f = fract(local);
-    uint mask = cornerSeenMask(level, base, p, geometricNormal);
-    diffuse = vec4(0.0);
-    glossy = vec4(0.0);
-    if (mask == 0u)
+
+    int ob0 = (levelFirst + cellIndex(level, min(base + ivec3(0, 0, 0), ivec3(last)))) * 2;
+    int ob1 = (levelFirst + cellIndex(level, min(base + ivec3(1, 0, 0), ivec3(last)))) * 2;
+    int ob2 = (levelFirst + cellIndex(level, min(base + ivec3(0, 1, 0), ivec3(last)))) * 2;
+    int ob3 = (levelFirst + cellIndex(level, min(base + ivec3(1, 1, 0), ivec3(last)))) * 2;
+    int ob4 = (levelFirst + cellIndex(level, min(base + ivec3(0, 0, 1), ivec3(last)))) * 2;
+    int ob5 = (levelFirst + cellIndex(level, min(base + ivec3(1, 0, 1), ivec3(last)))) * 2;
+    int ob6 = (levelFirst + cellIndex(level, min(base + ivec3(0, 1, 1), ivec3(last)))) * 2;
+    int ob7 = (levelFirst + cellIndex(level, min(base + ivec3(1, 1, 1), ivec3(last)))) * 2;
+    uvec2 o0 = uvec2(volume.occupancy[ob0], volume.occupancy[ob0 + 1]);
+    uvec2 o1 = uvec2(volume.occupancy[ob1], volume.occupancy[ob1 + 1]);
+    uvec2 o2 = uvec2(volume.occupancy[ob2], volume.occupancy[ob2 + 1]);
+    uvec2 o3 = uvec2(volume.occupancy[ob3], volume.occupancy[ob3 + 1]);
+    uvec2 o4 = uvec2(volume.occupancy[ob4], volume.occupancy[ob4 + 1]);
+    uvec2 o5 = uvec2(volume.occupancy[ob5], volume.occupancy[ob5 + 1]);
+    uvec2 o6 = uvec2(volume.occupancy[ob6], volume.occupancy[ob6 + 1]);
+    uvec2 o7 = uvec2(volume.occupancy[ob7], volume.occupancy[ob7 + 1]);
+    uint anyOcc = o0.x | o0.y | o1.x | o1.y | o2.x | o2.y | o3.x | o3.y | o4.x | o4.y | o5.x | o5.y | o6.x | o6.y | o7.x | o7.y;
+
+    float insetCells = CaptureInset / volume.grids[level].w;
+    vec3 stVox = 4.0 * (p + (0.25 + insetCells) * geometricNormal - vec3(base));
+    float startOcc = anyOcc != 0u ? occTrilinear(o0, o1, o2, o3, o4, o5, o6, o7, stVox) : 0.0;
+    if (startOcc >= 1.0)
         return;
-    if (mask != 0xffu)
-        f = clamp(f, vec3(1e-4), vec3(1.0 - 1e-4));
-    float wSum = 0.0;
+
+    float wFront = 0.0;
+    float wVis = 0.0;
     for (int i = 0; i < 8; ++i)
     {
-        if ((mask & (1u << i)) == 0u)
-            continue;
         ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        ivec3 cellCoord = min(base + corner, ivec3(last));
+        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
+            continue;
         vec3 w = mix(1.0 - f, f, vec3(corner));
-        float weight = w.x * w.y * w.z;
-        int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
+        float wt = w.x * w.y * w.z;
+        wFront += wt;
+        if (wt <= 0.0)
+            continue;
+        float vis = 1.0;
+        if (anyOcc != 0u)
+        {
+            uvec2 oi = occWordOf(o0, o1, o2, o3, o4, o5, o6, o7, i);
+            float endOcc = float(bitCount(oi.x & 0x06600000u) + bitCount(oi.y & 0x00000660u)) * 0.125;
+            vec3 tgtVox = 4.0 * (vec3(cellCoord - base) + 0.5);
+            vis = segVisTrilinear(o0, o1, o2, o3, o4, o5, o6, o7, stVox, startOcc, tgtVox, endOcc);
+        }
+        float wv = wt * vis;
+        if (wv <= 0.0)
+            continue;
+        wVis += wv;
+        int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
         if (wantDiffuse)
-            diffuse += weight * volumeLobes(first, diffuseDir);
+            diffuse += wv * volumeLobes(first, diffuseDir);
         if (wantGlossy)
-            glossy += weight * volumeLobes(first + 6, glossyDir);
-        wSum += weight;
+            glossy += wv * volumeLobes(first + 6, glossyDir);
     }
-    if (wSum > 0.0)
+    float denom = max(wVis, VisRegularization * wFront);
+    if (denom > 1e-6)
     {
-        float invW = 1.0 / wSum;
+        float invDenom = 1.0 / denom;
         if (wantDiffuse)
-            diffuse *= invW;
+            diffuse *= invDenom;
         if (wantGlossy)
-            glossy *= invW;
+            glossy *= invDenom;
     }
 }
 

@@ -3,7 +3,35 @@
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #include "volume.glsl"
+#include "volume_tap_lut.glsl"
 layout(local_size_x = 64) in;
+
+uvec2 loadOcc(int level, ivec3 coord)
+{
+    int ob = (firstCellOf(level) + cellIndex(level, coord)) * 2;
+    return uvec2(volume.occupancy[ob], volume.occupancy[ob + 1]);
+}
+
+bool occBitSet(uvec2 occ, uint bit)
+{
+    return (((bit < 32u ? occ.x : occ.y) & (1u << (bit & 31u))) != 0u);
+}
+
+bool occAnyMask(uvec2 occ, uvec2 mask)
+{
+    return ((occ.x & mask.x) | (occ.y & mask.y)) != 0u;
+}
+
+bool cellHasSurface(int globalCell)
+{
+    int base = globalCell * 6;
+    return (volume.surfaces[base].areaNormal.w |
+            volume.surfaces[base + 1].areaNormal.w |
+            volume.surfaces[base + 2].areaNormal.w |
+            volume.surfaces[base + 3].areaNormal.w |
+            volume.surfaces[base + 4].areaNormal.w |
+            volume.surfaces[base + 5].areaNormal.w) > 0;
+}
 
 // Picks the visible face bucket in `hCell` of `owner` that faces `towardC` (and passes `visMask` when in `srcLevel`
 // within one cell of `c`). Sets `hasAnySurface` to false only when `hCell` holds zero captured surface area across all
@@ -61,90 +89,81 @@ int pickHitBucket(
     return best;
 }
 
-void marchRaySegment(
-    int level,
-    ivec3 c,
-    vec3 fineLo,
-    vec3 fineHi,
-    bool hasParent,
-    vec3 o,
-    vec3 w,
-    vec3 to,
-    bool centerOcc,
-    inout bool blocked,
-    inout float passAuth,
-    inout bool hitResolved,
-    inout int hitOwner,
-    inout ivec3 hitCell,
-    inout int hitSide,
-    inout float hitAuth
+void recordHit(
+    uint key,
+    float weight,
+    inout uint k0,
+    inout float f0,
+    inout uint k1,
+    inout float f1,
+    inout float totalHitFrac,
+    inout int hitCount
 )
 {
-    if (dot(w, w) <= 1e-12)
-        return;
-    float t = 0.0;
-    int entrySide = -1;
-    for (int steps = 0; steps < 64 && t < 1.0; ++steps)
+    totalHitFrac += weight;
+    if (hitCount > 0 && k0 == key)
     {
-        vec3 p = o + (t + 1e-5) * w;
-        bool own = all(greaterThanEqual(p, fineLo)) && all(lessThan(p, fineHi));
-        int owner = (own || !hasParent) ? level : level + 1;
-        vec4 g = volume.grids[owner];
-        float h = 0.25 * g.w;
-        ivec3 voxel = ivec3(floor((p - g.xyz) / h));
-        if (occupied(owner, voxel))
-        {
-            ivec3 hCell = voxel >> 2;
-            float auth = (owner == Levels - 1) ? cellShare(owner, g, vec3(hCell) + 0.5) : 1.0;
-            if (!blocked)
-            {
-                blocked = true;
-                passAuth = auth;
-            }
-            if (!hitResolved)
-            {
-                if (entrySide < 0 && centerOcc)
-                {
-                    hitResolved = true;
-                    return;
-                }
-                vec3 voxCenter = g.xyz + (vec3(voxel) + 0.5) * h;
-                bool hasAnySurface;
-                int side = pickHitBucket(owner, hCell, entrySide, -w, to - voxCenter, level, c, hasAnySurface);
-                if (hasAnySurface)
-                {
-                    hitResolved = true;
-                    if (side >= 0)
-                    {
-                        hitOwner = owner;
-                        hitCell = hCell;
-                        hitSide = side;
-                        hitAuth = auth;
-                    }
-                    return;
-                }
-            }
-        }
-        float next = 1.0;
-        int nextAxis = -1;
-        for (int i = 0; i < 3; ++i)
-        {
-            if (abs(w[i]) > 1e-12)
-            {
-                float bound = g[i] + float(voxel[i] + (w[i] > 0.0 ? 1 : 0)) * h;
-                float ti = (bound - o[i]) / w[i];
-                if (ti < next)
-                {
-                    next = ti;
-                    nextAxis = i;
-                }
-            }
-        }
-        if (nextAxis < 0 || next >= 1.0)
-            break;
-        entrySide = nextAxis * 2 + (w[nextAxis] > 0.0 ? 1 : 0);
-        t = max(next, t + 1e-5);
+        f0 += weight;
+        return;
     }
+    if (hitCount > 1 && k1 == key)
+    {
+        f1 += weight;
+        if (f1 > f0)
+        {
+            uint tk = k0;
+            k0 = k1;
+            k1 = tk;
+            float tf = f0;
+            f0 = f1;
+            f1 = tf;
+        }
+        return;
+    }
+    hitCount++;
+    if (weight > f0)
+    {
+        k1 = k0;
+        f1 = f0;
+        k0 = key;
+        f0 = weight;
+    }
+    else if (weight > f1)
+    {
+        k1 = key;
+        f1 = weight;
+    }
+}
+
+void resolveCornerHit(
+    int level,
+    vec4 fine,
+    ivec3 c,
+    ivec3 rel,
+    vec3 refDir,
+    int count,
+    uint hitBit,
+    uint hitEs,
+    inout uint k0,
+    inout float f0,
+    inout uint k1,
+    inout float f1,
+    inout float totalHitFrac,
+    inout int hitCount
+)
+{
+    if (count <= 0)
+        return;
+    ivec3 hCell = c + rel;
+    ivec3 q = ivec3(hitBit & 3u, (hitBit >> 2u) & 3u, hitBit >> 4u);
+    vec3 towardC = ((vec3(-rel) + 0.5) - (vec3(q) + 0.5) * 0.25) * fine.w;
+    bool hasAnySurface;
+    int side = pickHitBucket(level, hCell, int(hitEs), refDir, towardC, level, c, hasAnySurface);
+    if (side < 0)
+        return;
+    float auth = (level == Levels - 1) ? cellShare(level, fine, vec3(hCell) + 0.5) : 1.0;
+    uint code = uint(tapVectorIndex(rel) * 6 + side);
+    recordHit(code, float(count) * auth * (1.0 / 16.0), k0, f0, k1, f1, totalHitFrac, hitCount);
 }
 
 void buildRayBasis(vec3 w, out vec3 bu, out vec3 bv)
@@ -190,6 +209,101 @@ void clipRaySegment(vec3 start, vec3 w, vec3 offset, float minSpan, out vec3 seg
     }
 }
 
+// Zero-division Amanatides-Woo segment march for border and parent-handoff taps (switching from `level` to `level + 1`
+// when leaving `[fineLo, fineHi)`).
+void marchBorderSegment(
+    int level,
+    ivec3 c,
+    vec3 fineLo,
+    vec3 fineHi,
+    bool hasParent,
+    vec3 o,
+    vec3 w,
+    vec3 to,
+    bool centerOcc,
+    inout bool blocked,
+    inout float passAuth,
+    inout bool hitResolved,
+    inout int hitOwner,
+    inout ivec3 hitCell,
+    inout int hitSide,
+    inout float hitAuth
+)
+{
+    if (dot(w, w) <= 1e-12)
+        return;
+    vec3 invW = vec3(
+        abs(w.x) > 1e-12 ? 1.0 / w.x : 0.0,
+        abs(w.y) > 1e-12 ? 1.0 / w.y : 0.0,
+        abs(w.z) > 1e-12 ? 1.0 / w.z : 0.0
+    );
+    bvec3 movingAxis = greaterThan(abs(w), vec3(1e-12));
+    float t = 0.0;
+    int entrySide = -1;
+    for (int steps = 0; steps < 64 && t < 1.0; ++steps)
+    {
+        vec3 p = o + (t + 1e-5) * w;
+        bool own = all(greaterThanEqual(p, fineLo)) && all(lessThan(p, fineHi));
+        int owner = (own || !hasParent) ? level : level + 1;
+        vec4 g = volume.grids[owner];
+        float h = 0.25 * g.w;
+        float invH = 1.0 / h;
+        ivec3 voxel = ivec3(floor((p - g.xyz) * invH));
+        if (occupied(owner, voxel))
+        {
+            ivec3 hCell = voxel >> 2;
+            float auth = (owner == Levels - 1) ? cellShare(owner, g, vec3(hCell) + 0.5) : 1.0;
+            if (!blocked)
+            {
+                blocked = true;
+                passAuth = auth;
+            }
+            if (!hitResolved)
+            {
+                if (entrySide < 0 && centerOcc)
+                {
+                    hitResolved = true;
+                    return;
+                }
+                vec3 voxCenter = g.xyz + (vec3(voxel) + 0.5) * h;
+                bool hasAnySurface;
+                int side = pickHitBucket(owner, hCell, entrySide, -w, to - voxCenter, level, c, hasAnySurface);
+                if (hasAnySurface)
+                {
+                    hitResolved = true;
+                    if (side >= 0)
+                    {
+                        hitOwner = owner;
+                        hitCell = hCell;
+                        hitSide = side;
+                        hitAuth = auth;
+                    }
+                    return;
+                }
+            }
+        }
+        float next = 1.0;
+        int nextAxis = -1;
+        for (int i = 0; i < 3; ++i)
+        {
+            if (movingAxis[i])
+            {
+                float bound = g[i] + float(voxel[i] + (w[i] > 0.0 ? 1 : 0)) * h;
+                float ti = (bound - o[i]) * invW[i];
+                if (ti < next)
+                {
+                    next = ti;
+                    nextAxis = i;
+                }
+            }
+        }
+        if (nextAxis < 0 || next >= 1.0)
+            break;
+        entrySide = nextAxis * 2 + (w[nextAxis] > 0.0 ? 1 : 0);
+        t = max(next, t + 1e-5);
+    }
+}
+
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
@@ -199,16 +313,307 @@ void main()
 
     int tapIndex = cell * Taps + slot;
     int level = levelOfCell(cell);
-    int local = cell - firstCellOf(level);
+    int levelFirst = firstCellOf(level);
+    int local = cell - levelFirst;
     ivec3 c = coordinates(level, local);
     vec4 fine = volume.grids[level];
     bool hasParent = level + 1 < Levels;
-    vec3 to = fine.xyz + (vec3(c) + 0.5) * fine.w;
     ivec3 v = tapVector(slot);
-
-    uint visSides = 0u;
-    bool inGrid = false;
     ivec3 sCell = c - v;
+
+    // Fast deduplicated 16-ray bitmask LUT path for all 26 in-grid neighbor taps.
+    if (slot != 13 && withinGrid(level, sCell))
+    {
+        int dim = abs(v.x) + abs(v.y) + abs(v.z);
+        uvec2 oC = loadOcc(level, c);
+        uvec2 oS = loadOcc(level, sCell);
+        uint anyOcc = oC.x | oC.y | oS.x | oS.y;
+
+        if (dim == 1)
+        {
+            if (anyOcc == 0u)
+            {
+                volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false, 255u, 0.0, false);
+                return;
+            }
+            uint visSides = 0u;
+            int sBase = (levelFirst + cellIndex(level, sCell)) * 6;
+            uint slotBit = 1u << uint(slot);
+            for (int s = 0; s < 6; ++s)
+                if ((volume.visMask[sBase + s] & slotBit) != 0u)
+                    visSides |= (1u << uint(s));
+
+            float authC = (level == Levels - 1) ? cellShare(level, fine, vec3(c) + 0.5) : 1.0;
+            float authS = (level == Levels - 1) ? cellShare(level, fine, vec3(sCell) + 0.5) : 1.0;
+            uint start = TapSlotOffset[slot];
+            uint count = TapSlotCount[slot];
+            float passSum = 0.0;
+            for (uint r = 0u; r < count; ++r)
+            {
+                uvec4 masks = TapRayMask[start + r];
+                float wt = float(TapRayMeta[start + r].x & 0xfu);
+                if (occAnyMask(oC, masks.xy))
+                    passSum += wt * (1.0 - authC);
+                else if (occAnyMask(oS, masks.zw))
+                    passSum += wt * (1.0 - authS);
+                else
+                    passSum += wt;
+            }
+            volume.taps[tapIndex] = packTap(passSum * (1.0 / 16.0), visSides, 255u, 0.0, false, 255u, 0.0, false);
+            return;
+        }
+
+        if (dim == 2)
+        {
+            int a0 = v.x != 0 ? 0 : 1;
+            int a1 = v.z != 0 ? 2 : 1;
+            ivec3 r0 = ivec3(0);
+            r0[a0] = -v[a0];
+            ivec3 r1 = ivec3(0);
+            r1[a1] = -v[a1];
+            uvec2 o0 = loadOcc(level, c + r0);
+            uvec2 o1 = loadOcc(level, c + r1);
+            anyOcc |= o0.x | o0.y | o1.x | o1.y;
+            if (anyOcc == 0u)
+            {
+                volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false, 255u, 0.0, false);
+                return;
+            }
+
+            uint visSides = 0u;
+            int sBase = (levelFirst + cellIndex(level, sCell)) * 6;
+            uint slotBit = 1u << uint(slot);
+            for (int s = 0; s < 6; ++s)
+                if ((volume.visMask[sBase + s] & slotBit) != 0u)
+                    visSides |= (1u << uint(s));
+
+            bool cHasSurf = ((oC.x | oC.y) != 0u) && cellHasSurface(cell);
+            bool c0HasSurf = ((o0.x | o0.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r0));
+            bool c1HasSurf = ((o1.x | o1.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r1));
+            bool centerOcc = ((oC.x & 0x06600000u) | (oC.y & 0x00000660u)) != 0u;
+
+            float authC = (level == Levels - 1) ? cellShare(level, fine, vec3(c) + 0.5) : 1.0;
+            float authS = (level == Levels - 1) ? cellShare(level, fine, vec3(sCell) + 0.5) : 1.0;
+            float auth0 = (level == Levels - 1) ? cellShare(level, fine, vec3(c + r0) + 0.5) : 1.0;
+            float auth1 = (level == Levels - 1) ? cellShare(level, fine, vec3(c + r1) + 0.5) : 1.0;
+
+            uint start = TapSlotOffset[slot];
+            uint count = TapSlotCount[slot];
+            float passSum = 0.0;
+            int h0 = 0, h1 = 0;
+            uint b0 = 0u, b1 = 0u, es0 = 0u, es1 = 0u;
+
+            for (uint r = 0u; r < count; ++r)
+            {
+                uvec4 masks = TapRayMask[start + r];
+                uint m0 = TapRayMeta[start + r].x;
+                int wt = int(m0 & 0xfu);
+                uint startBitC = (m0 >> 4u) & 0x3fu;
+                uint cAIdx = (m0 >> 10u) & 0x7u;
+                uint cABit = (m0 >> 13u) & 0x3fu;
+                uint cAEs = (m0 >> 19u) & 0x7u;
+
+                bool blocked = false;
+                float passAuth = 0.0;
+                bool resolved = false;
+                if (occAnyMask(oC, masks.xy))
+                {
+                    blocked = true;
+                    passAuth = authC;
+                    if (cHasSurf || (centerOcc && occBitSet(oC, startBitC)))
+                        resolved = true;
+                }
+                if (!resolved)
+                {
+                    bool hitA = cAIdx == 0u ? occBitSet(o0, cABit) : occBitSet(o1, cABit);
+                    if (hitA)
+                    {
+                        if (!blocked)
+                        {
+                            blocked = true;
+                            passAuth = cAIdx == 0u ? auth0 : auth1;
+                        }
+                        bool surfA = cAIdx == 0u ? c0HasSurf : c1HasSurf;
+                        if (surfA)
+                        {
+                            if (cAIdx == 0u)
+                            {
+                                h0 += wt;
+                                b0 = cABit;
+                                es0 = cAEs;
+                            }
+                            else
+                            {
+                                h1 += wt;
+                                b1 = cABit;
+                                es1 = cAEs;
+                            }
+                            resolved = true;
+                        }
+                    }
+                }
+                if (!blocked && occAnyMask(oS, masks.zw))
+                {
+                    blocked = true;
+                    passAuth = authS;
+                }
+                passSum += float(wt) * (blocked ? (1.0 - passAuth) : 1.0);
+            }
+
+            uint k0 = 0u, k1 = 0u;
+            float f0 = 0.0, f1 = 0.0, totalHitFrac = 0.0;
+            int hitCount = 0;
+            vec3 refDir = vec3(v) * fine.w;
+            resolveCornerHit(level, fine, c, r0, refDir, h0, b0, es0, k0, f0, k1, f1, totalHitFrac, hitCount);
+            resolveCornerHit(level, fine, c, r1, refDir, h1, b1, es1, k0, f0, k1, f1, totalHitFrac, hitCount);
+
+            uint code0 = hitCount > 0 ? (k0 & 0xffu) : 255u;
+            uint code1 = hitCount > 1 ? (k1 & 0xffu) : 255u;
+            volume.taps[tapIndex] = packTap(passSum * (1.0 / 16.0), visSides, code0, f0, false, code1, f1, false);
+            return;
+        }
+
+        // dim == 3 (body-diagonal): 6 corners indexed by m = 1..6 (k = m - 1).
+        ivec3 r0 = ivec3(-v.x, 0, 0);
+        ivec3 r1 = ivec3(0, -v.y, 0);
+        ivec3 r2 = ivec3(-v.x, -v.y, 0);
+        ivec3 r3 = ivec3(0, 0, -v.z);
+        ivec3 r4 = ivec3(-v.x, 0, -v.z);
+        ivec3 r5 = ivec3(0, -v.y, -v.z);
+        uvec2 o0 = loadOcc(level, c + r0);
+        uvec2 o1 = loadOcc(level, c + r1);
+        uvec2 o2 = loadOcc(level, c + r2);
+        uvec2 o3 = loadOcc(level, c + r3);
+        uvec2 o4 = loadOcc(level, c + r4);
+        uvec2 o5 = loadOcc(level, c + r5);
+        anyOcc |= o0.x | o0.y | o1.x | o1.y | o2.x | o2.y | o3.x | o3.y | o4.x | o4.y | o5.x | o5.y;
+        if (anyOcc == 0u)
+        {
+            volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false, 255u, 0.0, false);
+            return;
+        }
+
+        uint visSides = 0u;
+        int sBase = (levelFirst + cellIndex(level, sCell)) * 6;
+        uint slotBit = 1u << uint(slot);
+        for (int s = 0; s < 6; ++s)
+            if ((volume.visMask[sBase + s] & slotBit) != 0u)
+                visSides |= (1u << uint(s));
+
+        bool cHasSurf = ((oC.x | oC.y) != 0u) && cellHasSurface(cell);
+        uint surfMask = 0u;
+        if (((o0.x | o0.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r0))) surfMask |= 1u;
+        if (((o1.x | o1.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r1))) surfMask |= 2u;
+        if (((o2.x | o2.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r2))) surfMask |= 4u;
+        if (((o3.x | o3.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r3))) surfMask |= 8u;
+        if (((o4.x | o4.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r4))) surfMask |= 16u;
+        if (((o5.x | o5.y) != 0u) && cellHasSurface(levelFirst + cellIndex(level, c + r5))) surfMask |= 32u;
+        bool centerOcc = ((oC.x & 0x06600000u) | (oC.y & 0x00000660u)) != 0u;
+
+        bool isOuter = level == Levels - 1;
+        float authC = isOuter ? cellShare(level, fine, vec3(c) + 0.5) : 1.0;
+        float authS = isOuter ? cellShare(level, fine, vec3(sCell) + 0.5) : 1.0;
+        float a0 = isOuter ? cellShare(level, fine, vec3(c + r0) + 0.5) : 1.0;
+        float a1 = isOuter ? cellShare(level, fine, vec3(c + r1) + 0.5) : 1.0;
+        float a2 = isOuter ? cellShare(level, fine, vec3(c + r2) + 0.5) : 1.0;
+        float a3 = isOuter ? cellShare(level, fine, vec3(c + r3) + 0.5) : 1.0;
+        float a4 = isOuter ? cellShare(level, fine, vec3(c + r4) + 0.5) : 1.0;
+        float a5 = isOuter ? cellShare(level, fine, vec3(c + r5) + 0.5) : 1.0;
+
+        uint start = TapSlotOffset[slot];
+        uint count = TapSlotCount[slot];
+        float passSum = 0.0;
+        int h0 = 0, h1 = 0, h2 = 0, h3 = 0, h4 = 0, h5 = 0;
+        uint b0 = 0u, b1 = 0u, b2 = 0u, b3 = 0u, b4 = 0u, b5 = 0u;
+        uint es0 = 0u, es1 = 0u, es2 = 0u, es3 = 0u, es4 = 0u, es5 = 0u;
+
+        for (uint r = 0u; r < count; ++r)
+        {
+            uvec4 masks = TapRayMask[start + r];
+            uvec2 meta = TapRayMeta[start + r];
+            int wt = int(meta.x & 0xfu);
+            uint startBitC = (meta.x >> 4u) & 0x3fu;
+            uint cAIdx = (meta.x >> 10u) & 0x7u;
+            uint cABit = (meta.x >> 13u) & 0x3fu;
+            uint cAEs = (meta.x >> 19u) & 0x7u;
+            uint cBIdx = meta.y & 0x7u;
+            uint cBBit = (meta.y >> 3u) & 0x3fu;
+            uint cBEs = (meta.y >> 9u) & 0x7u;
+
+            bool blocked = false;
+            float passAuth = 0.0;
+            bool resolved = false;
+            if (occAnyMask(oC, masks.xy))
+            {
+                blocked = true;
+                passAuth = authC;
+                if (cHasSurf || (centerOcc && occBitSet(oC, startBitC)))
+                    resolved = true;
+            }
+            for (int stepCorner = 0; stepCorner < 2 && !resolved; ++stepCorner)
+            {
+                uint ci = stepCorner == 0 ? cAIdx : cBIdx;
+                uint cb = stepCorner == 0 ? cABit : cBBit;
+                uint ces = stepCorner == 0 ? cAEs : cBEs;
+                uvec2 oc = ci < 3u
+                    ? (ci == 0u ? o0 : (ci == 1u ? o1 : o2))
+                    : (ci == 3u ? o3 : (ci == 4u ? o4 : o5));
+                if (occBitSet(oc, cb))
+                {
+                    if (!blocked)
+                    {
+                        blocked = true;
+                        passAuth = ci < 3u
+                            ? (ci == 0u ? a0 : (ci == 1u ? a1 : a2))
+                            : (ci == 3u ? a3 : (ci == 4u ? a4 : a5));
+                    }
+                    if ((surfMask & (1u << ci)) != 0u)
+                    {
+                        if (ci == 0u) { h0 += wt; b0 = cb; es0 = ces; }
+                        else if (ci == 1u) { h1 += wt; b1 = cb; es1 = ces; }
+                        else if (ci == 2u) { h2 += wt; b2 = cb; es2 = ces; }
+                        else if (ci == 3u) { h3 += wt; b3 = cb; es3 = ces; }
+                        else if (ci == 4u) { h4 += wt; b4 = cb; es4 = ces; }
+                        else { h5 += wt; b5 = cb; es5 = ces; }
+                        resolved = true;
+                    }
+                }
+            }
+            if (!blocked && occAnyMask(oS, masks.zw))
+            {
+                blocked = true;
+                passAuth = authS;
+            }
+            passSum += float(wt) * (blocked ? (1.0 - passAuth) : 1.0);
+        }
+
+        uint k0 = 0u, k1 = 0u;
+        float f0 = 0.0, f1 = 0.0, totalHitFrac = 0.0;
+        int hitCount = 0;
+        vec3 refDir = vec3(v) * fine.w;
+        resolveCornerHit(level, fine, c, r0, refDir, h0, b0, es0, k0, f0, k1, f1, totalHitFrac, hitCount);
+        resolveCornerHit(level, fine, c, r1, refDir, h1, b1, es1, k0, f0, k1, f1, totalHitFrac, hitCount);
+        resolveCornerHit(level, fine, c, r2, refDir, h2, b2, es2, k0, f0, k1, f1, totalHitFrac, hitCount);
+        resolveCornerHit(level, fine, c, r3, refDir, h3, b3, es3, k0, f0, k1, f1, totalHitFrac, hitCount);
+        resolveCornerHit(level, fine, c, r4, refDir, h4, b4, es4, k0, f0, k1, f1, totalHitFrac, hitCount);
+        resolveCornerHit(level, fine, c, r5, refDir, h5, b5, es5, k0, f0, k1, f1, totalHitFrac, hitCount);
+
+        if (hitCount > 2 && f0 + f1 > 1e-6)
+        {
+            float rescale = totalHitFrac / (f0 + f1);
+            f0 *= rescale;
+            f1 *= rescale;
+        }
+        uint code0 = hitCount > 0 ? (k0 & 0xffu) : 255u;
+        uint code1 = hitCount > 1 ? (k1 & 0xffu) : 255u;
+        volume.taps[tapIndex] = packTap(passSum * (1.0 / 16.0), visSides, code0, f0, false, code1, f1, false);
+        return;
+    }
+
+    // Border and parent-handoff taps (slot == 13 or !withinGrid(level, sCell)): 16-ray (4x4) symmetric bundle with
+    // conservative anyOcc == 0u early-out and zero-division AW DDA.
+    vec3 to = fine.xyz + (vec3(c) + 0.5) * fine.w;
+    uint visSides = 0u;
     ivec3 coarse = ivec3(0);
     vec3 from;
     vec3 handoffMid = to;
@@ -218,10 +623,8 @@ void main()
     {
         int base = cell * 6;
         for (int s = 0; s < 6; ++s)
-        {
             if ((volume.visMask[base + s] & (1u << 13u)) != 0u)
                 visSides |= (1u << uint(s));
-        }
         if (!hasParent || cellShare(level, fine, vec3(c) + 0.5) >= 1.0)
         {
             volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
@@ -230,34 +633,6 @@ void main()
         vec4 larger = volume.grids[level + 1];
         coarse = clamp(ivec3(floor((to - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
         from = larger.xyz + (vec3(coarse) + 0.5) * larger.w;
-    }
-    else if (withinGrid(level, sCell))
-    {
-        inGrid = true;
-        ivec3 loC = min(c, sCell);
-        ivec3 hiC = max(c, sCell);
-        uint anyOcc = 0u;
-        int levelFirst = firstCellOf(level);
-        for (int dz = loC.z; dz <= hiC.z; ++dz)
-            for (int dy = loC.y; dy <= hiC.y; ++dy)
-                for (int dx = loC.x; dx <= hiC.x; ++dx)
-                {
-                    int ob = (levelFirst + cellIndex(level, ivec3(dx, dy, dz))) * 2;
-                    anyOcc |= volume.occupancy[ob] | volume.occupancy[ob + 1];
-                }
-        if (anyOcc == 0u)
-        {
-            volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false, 255u, 0.0, false);
-            return;
-        }
-        int sBase = (levelFirst + cellIndex(level, sCell)) * 6;
-        uint slotBit = 1u << uint(slot);
-        for (int s = 0; s < 6; ++s)
-        {
-            if ((volume.visMask[sBase + s] & slotBit) != 0u)
-                visSides |= (1u << uint(s));
-        }
-        from = fine.xyz + (vec3(sCell) + 0.5) * fine.w;
     }
     else
     {
@@ -283,6 +658,40 @@ void main()
         return;
     }
 
+    // Conservative anyOcc early-out over all cells in `level` and `level + 1` that the clipped 2x2 bundle can touch.
+    uint anyBorderOcc = 0u;
+    int side = sideOf(level);
+    ivec3 loF = clamp(min(c, sCell), ivec3(0), ivec3(side - 1));
+    ivec3 hiF = clamp(max(c, sCell), ivec3(0), ivec3(side - 1));
+    for (int dz = loF.z; dz <= hiF.z; ++dz)
+        for (int dy = loF.y; dy <= hiF.y; ++dy)
+            for (int dx = loF.x; dx <= hiF.x; ++dx)
+            {
+                uvec2 o = loadOcc(level, ivec3(dx, dy, dz));
+                anyBorderOcc |= o.x | o.y;
+            }
+    if (anyBorderOcc == 0u && hasParent)
+    {
+        vec4 larger = volume.grids[level + 1];
+        int pLast = sideOf(level + 1) - 1;
+        ivec3 pTo = clamp(ivec3(floor((to - larger.xyz) / larger.w)), ivec3(0), ivec3(pLast));
+        ivec3 pMid = clamp(ivec3(floor((handoffMid - larger.xyz) / larger.w)), ivec3(0), ivec3(pLast));
+        ivec3 loP = clamp(min(coarse, min(pTo, pMid)) - 1, ivec3(0), ivec3(pLast));
+        ivec3 hiP = clamp(max(coarse, max(pTo, pMid)) + 1, ivec3(0), ivec3(pLast));
+        for (int dz = loP.z; dz <= hiP.z && anyBorderOcc == 0u; ++dz)
+            for (int dy = loP.y; dy <= hiP.y && anyBorderOcc == 0u; ++dy)
+                for (int dx = loP.x; dx <= hiP.x; ++dx)
+                {
+                    uvec2 o = loadOcc(level + 1, ivec3(dx, dy, dz));
+                    anyBorderOcc |= o.x | o.y;
+                }
+    }
+    if (anyBorderOcc == 0u)
+    {
+        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        return;
+    }
+
     vec3 bu1, bv1;
     buildRayBasis(w1, bu1, bv1);
     vec3 bu2 = bu1, bv2 = bv1;
@@ -290,7 +699,7 @@ void main()
         buildRayBasis(w2, bu2, bv2);
     float minSpan = 0.25 * fine.w;
     vec3 fineLo = fine.xyz;
-    vec3 fineHi = fine.xyz + float(sideOf(level)) * fine.w;
+    vec3 fineHi = fine.xyz + float(side) * fine.w;
     bool centerOcc = centerOccupied(cell);
 
     float passSum = 0.0;
@@ -301,8 +710,8 @@ void main()
 
     for (int r = 0; r < 16; ++r)
     {
-        float s0 = ((float(r % 4) + 0.5) / 4.0 - 0.5) * minSpan;
-        float s1 = ((float(r / 4) + 0.5) / 4.0 - 0.5) * minSpan;
+        float s0 = ((float(r & 3) + 0.5) * 0.25 - 0.5) * minSpan;
+        float s1 = ((float(r >> 2) + 0.5) * 0.25 - 0.5) * minSpan;
 
         bool blocked = false;
         float passAuth = 0.0;
@@ -314,14 +723,14 @@ void main()
 
         vec3 segStart1, segW1;
         clipRaySegment(to, w1, bu1 * s0 + bv1 * s1, minSpan, segStart1, segW1);
-        marchRaySegment(
+        marchBorderSegment(
             level, c, fineLo, fineHi, hasParent, segStart1, segW1, to, centerOcc,
             blocked, passAuth, hitResolved, hitOwner, hitCell, hitSide, hitAuth);
         if (twoSegment && (!blocked || !hitResolved))
         {
             vec3 segStart2, segW2;
             clipRaySegment(handoffMid, w2, bu2 * s0 + bv2 * s1, minSpan, segStart2, segW2);
-            marchRaySegment(
+            marchBorderSegment(
                 level, c, fineLo, fineHi, hasParent, segStart2, segW2, handoffMid, false,
                 blocked, passAuth, hitResolved, hitOwner, hitCell, hitSide, hitAuth);
         }
@@ -329,34 +738,30 @@ void main()
         passSum += blocked ? (1.0 - passAuth) : 1.0;
         if (hitSide >= 0)
         {
-            bool record = !inGrid || (hitOwner != level) || (hitCell != c && hitCell != sCell);
-            if (record)
+            bool inParent = hitOwner != level;
+            ivec3 refCell = inParent ? coarse : c;
+            ivec3 rel = hitCell - refCell;
+            if (all(lessThanEqual(abs(rel), ivec3(1))))
             {
-                bool inParent = hitOwner != level;
-                ivec3 refCell = inParent ? coarse : c;
-                ivec3 rel = hitCell - refCell;
-                if (all(lessThanEqual(abs(rel), ivec3(1))))
+                uint code = uint(tapVectorIndex(rel) * 6 + hitSide);
+                uint key = code | (inParent ? 256u : 0u);
+                float weight = hitAuth * (1.0 / 16.0);
+                totalHitFrac += weight;
+                bool merged = false;
+                for (int j = 0; j < hitCount; ++j)
                 {
-                    uint code = uint(tapVectorIndex(rel) * 6 + hitSide);
-                    uint key = code | (inParent ? 256u : 0u);
-                    float weight = hitAuth * (1.0 / 16.0);
-                    totalHitFrac += weight;
-                    bool merged = false;
-                    for (int j = 0; j < hitCount; ++j)
+                    if (hitKeys[j] == key)
                     {
-                        if (hitKeys[j] == key)
-                        {
-                            hitFracs[j] += weight;
-                            merged = true;
-                            break;
-                        }
+                        hitFracs[j] += weight;
+                        merged = true;
+                        break;
                     }
-                    if (!merged && hitCount < 6)
-                    {
-                        hitKeys[hitCount] = key;
-                        hitFracs[hitCount] = weight;
-                        hitCount++;
-                    }
+                }
+                if (!merged && hitCount < 6)
+                {
+                    hitKeys[hitCount] = key;
+                    hitFracs[hitCount] = weight;
+                    hitCount++;
                 }
             }
         }
@@ -377,31 +782,18 @@ void main()
         }
     }
 
-    uint code0 = 255u;
-    float frac0 = 0.0;
-    bool inParent0 = false;
-    uint code1 = 255u;
-    float frac1 = 0.0;
-    bool inParent1 = false;
-
-    if (i0 >= 0)
+    uint code0 = i0 >= 0 ? (hitKeys[i0] & 0xffu) : 255u;
+    float f0 = i0 >= 0 ? hitFracs[i0] : 0.0;
+    bool inParent0 = i0 >= 0 && ((hitKeys[i0] & 256u) != 0u);
+    uint code1 = i1 >= 0 ? (hitKeys[i1] & 0xffu) : 255u;
+    float f1 = i1 >= 0 ? hitFracs[i1] : 0.0;
+    bool inParent1 = i1 >= 0 && ((hitKeys[i1] & 256u) != 0u);
+    if (hitCount > 2 && f0 + f1 > 1e-6)
     {
-        code0 = hitKeys[i0] & 0xffu;
-        frac0 = hitFracs[i0];
-        inParent0 = (hitKeys[i0] & 256u) != 0u;
-    }
-    if (i1 >= 0)
-    {
-        code1 = hitKeys[i1] & 0xffu;
-        frac1 = hitFracs[i1];
-        inParent1 = (hitKeys[i1] & 256u) != 0u;
-    }
-    if (hitCount > 2 && frac0 + frac1 > 1e-6)
-    {
-        float rescale = totalHitFrac / (frac0 + frac1);
-        frac0 *= rescale;
-        frac1 *= rescale;
+        float rescale = totalHitFrac / (f0 + f1);
+        f0 *= rescale;
+        f1 *= rescale;
     }
 
-    volume.taps[tapIndex] = packTap(passSum * (1.0 / 16.0), visSides, code0, frac0, inParent0, code1, frac1, inParent1);
+    volume.taps[tapIndex] = packTap(passSum * (1.0 / 16.0), visSides, code0, f0, inParent0, code1, f1, inParent1);
 }

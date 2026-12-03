@@ -165,6 +165,8 @@ internal sealed class ScreenTracePlanPass(ScreenTraceKernel kernel, ScreenTraceI
             barriers.Buffer(volume, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
         barriers.Image(images.HitLight, ImageUse.StorageCompute, discard: true);
+        if (images.IndirectCache is { } indirectCache)
+            barriers.Image(indirectCache, ImageUse.StorageCompute, discard: true);
     }
 
     public override void Dispose() => kernel.Dispose();

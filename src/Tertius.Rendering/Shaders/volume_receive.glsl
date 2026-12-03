@@ -41,9 +41,57 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction)
     return clamp(transmission, 0.0, 1.0);
 }
 
-// Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light.
-void applyLightVolume(
-    ShadingInput s, vec3 view, MaterialFactors factors, bool replaceGlossy, inout vec3 diffuse, inout vec3 specular)
+// Packs six non-negative scene-unit radiance floats (indirectDiffuse, broadSpecular) into rgba32ui using 21-bit
+// truncated IEEE-754 floats (full 8-bit exponent + 13-bit mantissa, zero overflow/underflow).
+uint encodeFloat21(float x)
+{
+    return x > 0.0 ? min(floatBitsToUint(x) >> 10u, 0x1fc000u) : 0u;
+}
+
+float decodeFloat21(uint q)
+{
+    return uintBitsToFloat(q << 10u);
+}
+
+uvec4 packIndirectCache(vec3 diffuse, vec3 specular)
+{
+    uint a0 = encodeFloat21(diffuse.r);
+    uint a1 = encodeFloat21(diffuse.g);
+    uint a2 = encodeFloat21(diffuse.b);
+    uint b0 = encodeFloat21(specular.r);
+    uint b1 = encodeFloat21(specular.g);
+    uint b2 = encodeFloat21(specular.b);
+    return uvec4(
+        a0 | (a1 << 21u),
+        (a1 >> 11u) | (a2 << 10u) | (b0 << 31u),
+        (b0 >> 1u) | (b1 << 20u),
+        (b1 >> 12u) | (b2 << 9u)
+    );
+}
+
+void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
+{
+    uint a0 = packed.x & 0x1fffffu;
+    uint a1 = (packed.x >> 21u) | ((packed.y & 0x3ffu) << 11u);
+    uint a2 = (packed.y >> 10u) & 0x1fffffu;
+    uint b0 = (packed.y >> 31u) | ((packed.z & 0xfffffu) << 1u);
+    uint b1 = (packed.z >> 20u) | ((packed.w & 0x1ffu) << 12u);
+    uint b2 = (packed.w >> 9u) & 0x1fffffu;
+    diffuse = vec3(decodeFloat21(a0), decodeFloat21(a1), decodeFloat21(a2));
+    specular = vec3(decodeFloat21(b0), decodeFloat21(b1), decodeFloat21(b2));
+}
+
+// Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
+// specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels.
+void applyLightVolumeSplit(
+    ShadingInput s,
+    vec3 view,
+    MaterialFactors factors,
+    bool replaceGlossy,
+    inout vec3 diffuse,
+    inout vec3 specular,
+    out vec3 broadSpecular
+)
 {
     vec4 d = vec4(0, 0, 0, 1), g = d;
     vec3 reflected = normalize(reflect(-view, s.normal));
@@ -64,13 +112,22 @@ void applyLightVolume(
         remaining -= weight;
     }
     diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    broadSpecular = specular;
     if (needsSpecular)
     {
         float open = clamp(g.a, 0.0, 1.0);
-        vec3 broad = open * specular + factors.specular * max(g.rgb, vec3(0));
+        broadSpecular = open * specular + factors.specular * max(g.rgb, vec3(0));
         // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
-        specular = replaceGlossy ? broad : mix(broad, open * specular, share);
+        specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
     }
+}
+
+// Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light.
+void applyLightVolume(
+    ShadingInput s, vec3 view, MaterialFactors factors, bool replaceGlossy, inout vec3 diffuse, inout vec3 specular)
+{
+    vec3 unusedBroad;
+    applyLightVolumeSplit(s, view, factors, replaceGlossy, diffuse, specular, unusedBroad);
 }
 
 #endif

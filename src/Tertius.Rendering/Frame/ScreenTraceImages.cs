@@ -58,6 +58,13 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>The format of the block guide: x a block's guided density, y and z its evidence, w unused.</summary>
     public const Format BlockGuideFormat = Format.R32G32B32A32Sfloat;
 
+    /// <summary>
+    /// The format of the packed indirect cache written by the ray plan and read by the composite when the directional
+    /// light volume is on: six 21-bit truncated IEEE-754 non-negative radiance floats (indirect diffuse and broad
+    /// specular) packed into four 32-bit unsigned integers (volume_receive.glsl).
+    /// </summary>
+    public const Format IndirectCacheFormat = Format.R32G32B32A32Uint;
+
     /// <summary>The blocks across a tile of the reflection share, and down it: a tile covers 16 × 16 render pixels.</summary>
     public const int TileBlocks = 8;
 
@@ -109,6 +116,12 @@ internal sealed class ScreenTraceImages : IDisposable
 
     /// <summary>The directional light volume buffer read on off-screen misses and hits, or null when the volume is off.</summary>
     public GpuBuffer? LightVolume { get; }
+
+    /// <summary>
+    /// Packed indirect diffuse and broad specular written by the ray plan and reused by the composite when the
+    /// directional light volume is on, or null when the volume is off.
+    /// </summary>
+    public GpuImage? IndirectCache { get; private set; }
 
     /// <summary>The plan's bits at each pixel.</summary>
     public GpuImage Plan { get; private set; }
@@ -251,6 +264,10 @@ internal sealed class ScreenTraceImages : IDisposable
             name: "screen trace reflection share"
         );
         BlockGuide = CreateImage(extent: blocks, format: BlockGuideFormat, name: "screen trace block guide");
+        IndirectCache =
+            LightVolume is not null
+                ? CreateImage(extent: extent, format: IndirectCacheFormat, name: "screen trace indirect cache")
+                : null;
 
         OwnRays = CreateOwnRayList(extent);
         lightAges = Specular.KeepsLightAge
@@ -322,6 +339,12 @@ internal sealed class ScreenTraceImages : IDisposable
                 binding: DescriptorLayouts.ScreenTraceVolumeBinding,
                 type: DescriptorType.StorageBuffer,
                 buffer: volume
+            );
+        if (IndirectCache is { } indirectCache)
+            layouts.WriteStorageImage(
+                set: set,
+                binding: DescriptorLayouts.ScreenTraceIndirectCacheBinding,
+                image: indirectCache
             );
     }
 
@@ -405,6 +428,8 @@ internal sealed class ScreenTraceImages : IDisposable
             image.Dispose();
         lightAges = [];
         LightPyramidImages.Dispose();
+        IndirectCache?.Dispose();
+        IndirectCache = null;
         LightChangeMask?.Dispose();
         LightChangeMask = null;
         OwnRays.Dispose();

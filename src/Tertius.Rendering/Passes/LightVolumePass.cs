@@ -39,14 +39,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint DirectLightBytes = CellCount * 6 * 32 * 2;
     private const uint VisMaskBytes = CellCount * 6 * 4;
     private const uint TapBytes = CellCount * Taps * 8;
+    private const uint SweepPrepBytes = CellCount * Directions * 16;
     private const uint FieldBytes = CellCount * Directions * 8;
     private const uint BounceBytes = CellCount * 6 * 16;
     private const uint FilteredBytes = CellCount * 12 * 16;
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 28,609,024 (27.28 MiB). Holds grid headers, surfaces, surface places,
+    /// The size of the volume's buffer in bytes: 35,789,312 (34.13 MiB). Holds grid headers, surfaces, surface places,
     /// 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs,
-    /// cell-center field, bounce-1 face radiances and filtered directional lobes.
+    /// packed sweep preparation words, cell-center field, bounce-1 face radiances and filtered directional lobes.
     /// </summary>
     internal const uint BufferBytes =
         OccupancyOffset
@@ -54,6 +55,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         + DirectLightBytes
         + VisMaskBytes
         + TapBytes
+        + SweepPrepBytes
         + FieldBytes
         + BounceBytes
         + FilteredBytes;
@@ -61,10 +63,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The bits of VolumeDrawPushConstants.Flags, as volume_surface.frag and volume_occupancy.vert read them.
     private const uint MirroredFlag = 1;
     private const uint AtRestFlag = 2;
+    private const uint CutoutFlag = 4;
 
     /// <summary>
-    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the sweep of each
-    /// level from the outer grid in, and the filter. Made once, so that a frame without step timings allocates nothing.
+    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the parallel sweep
+    /// prep, the sweep of each level from the outer grid in, and the filter. Made once, so that a frame without step
+    /// timings allocates nothing.
     /// </summary>
     private static readonly string[][] BounceSteps =
     [
@@ -73,6 +77,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             .Select(bounce =>
                 (string[])
                     [
+                        $"bounce {bounce} prep",
                         .. Enumerable
                             .Range(0, Levels)
                             .Reverse()
@@ -99,6 +104,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline restrictSurface;
     private readonly Pipeline visibility;
     private readonly Pipeline source;
+    private readonly Pipeline prep;
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
@@ -137,6 +143,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             restrictSurface = Compute("volume_restrict");
             visibility = Compute("volume_vis");
             source = Compute("volume_source");
+            prep = Compute("volume_prep");
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
             bounce = Compute("volume_bounce");
@@ -254,16 +261,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
             string[] steps = BounceSteps[bouncePass];
+            Dispatch(context: context, pipeline: prep, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
+            context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
             {
-                Dispatch(
-                    context: context,
-                    pipeline: sweep,
-                    index: (bouncePass << 8) | (uint)level,
-                    x: Directions,
-                    y: 1
-                );
-                context.TimeStep(steps[Levels - 1 - level]);
+                Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
+                context.TimeStep(steps[1 + Levels - 1 - level]);
             }
             Dispatch(context: context, pipeline: filter, index: bouncePass, x: WorkGroups(CellCount), y: 6);
             context.TimeStep(steps[^1]);
@@ -344,7 +347,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             Material = p.Material,
             HoldsLight = p.HoldsLight ? 1u : 0u,
-            Flags = (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0) | (p.AtRest ? AtRestFlag : 0),
+            Flags =
+                (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0)
+                | (p.AtRest ? AtRestFlag : 0)
+                | (p.Alpha is CutoutAlpha ? CutoutFlag : 0),
             Indices = indices,
             Vertices = vertices,
         };
@@ -364,6 +370,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Vector4 grid = grids[level];
             if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: SideOf(level)))
                 continue;
+            draw.FinerGrid = level > 0 ? grids[level - 1] : default;
             PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: indexCount);
             float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
             if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
@@ -381,6 +388,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             int side = SideOf(level);
             if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                 continue;
+            draw.FinerGrid = level > 0 ? grids[level - 1] : default;
             PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: quadVertices);
             // Stop early only when the whole bounding sphere (plus CaptureInset) lies strictly inside this grid so
             // volume_restrict.comp OR-downsamples every touched sub-voxel into coarser levels.
@@ -490,6 +498,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, bounce, null);
         device.Vk.DestroyPipeline(device.Device, filter, null);
         device.Vk.DestroyPipeline(device.Device, sweep, null);
+        device.Vk.DestroyPipeline(device.Device, prep, null);
 
         device.Vk.DestroyPipeline(device.Device, source, null);
         device.Vk.DestroyPipeline(device.Device, visibility, null);

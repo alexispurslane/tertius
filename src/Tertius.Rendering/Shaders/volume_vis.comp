@@ -5,6 +5,14 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
+bool interiorBlocked(int level, vec3 p)
+{
+    vec3 f = fract(p);
+    if (any(lessThan(f, vec3(1e-4))) || any(greaterThan(f, vec3(1.0 - 1e-4))))
+        return false;
+    return occupied(level, ivec3(floor(p)));
+}
+
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
@@ -35,7 +43,10 @@ void main()
     vec3 st = 4.0 * (facePos + (0.25 + insetCells) * n);
     vec3 st2 = 4.0 * (facePos + (0.40 + insetCells) * n);
     vec3 stMid = 4.0 * (facePos + (0.125 + insetCells) * n);
-    bool stToSt2Clear = gridSegmentClear(level, st, st2);
+    bool stBlocked = interiorBlocked(level, st);
+    bool st2Blocked = interiorBlocked(level, st2);
+    bool stMidBlocked = interiorBlocked(level, stMid);
+    bool stToSt2Clear = !stBlocked && !st2Blocked && gridSegmentClear(level, st, st2);
 
     uint mask = 0u;
     for (int slot = 0; slot < Taps; ++slot)
@@ -53,10 +64,10 @@ void main()
             continue;
 
         vec3 tgt = 4.0 * centerC;
-        bool vis = gridSegmentClear(level, st, tgt);
+        bool vis = !stBlocked && gridSegmentClear(level, st, tgt);
         if (!vis && stToSt2Clear)
             vis = gridSegmentClear(level, st2, tgt);
-        if (!vis)
+        if (!vis && !stMidBlocked)
             vis = gridSegmentClear(level, stMid, tgt);
         if (!vis && dNorm > 0.0)
         {
@@ -65,7 +76,8 @@ void main()
             if (dist > 0.5)
             {
                 vec3 stopPt = st - (0.5 / dist) * toSt;
-                vis = gridSegmentClear(level, tgt, stopPt);
+                if (!occupied(level, ivec3(floor(tgt + 1e-5 * (stopPt - tgt)))))
+                    vis = gridSegmentClear(level, tgt, stopPt);
             }
             else
                 vis = !occupied(level, ivec3(floor(tgt)));

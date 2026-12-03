@@ -8,16 +8,20 @@ layout(location = 0) flat out vec3 outQ0;
 layout(location = 1) flat out vec3 outQ1;
 layout(location = 2) flat out vec3 outQ2;
 layout(location = 3) flat out uint outAxis;
-layout(location = 4) flat out vec2 outUv0;
-layout(location = 5) flat out vec2 outUv1;
-layout(location = 6) flat out vec2 outUv2;
+layout(location = 4) flat out vec3 outPlane;
+layout(location = 5) flat out vec2 outAMinMax;
+layout(location = 6) flat out vec2 outUv0;
+layout(location = 7) flat out vec2 outUv1;
+layout(location = 8) flat out vec2 outUv2;
 
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshWords { uint words[]; };
 
 const uint VertexWords = 13u;
 const uint DrawMirrored = 1u;
+const uint DrawCutout = 4u;
 const float SatEps = 1e-5;
+const float HalfVox = 0.5 + SatEps;
 const float QuadGuard = 1e-3;
 
 layout(push_constant) uniform VolumeDraw
@@ -29,6 +33,7 @@ layout(push_constant) uniform VolumeDraw
     uvec4 words;
     uvec2 indices;
     uvec2 vertices;
+    vec4 finerGrid;
 }
 draw;
 
@@ -94,10 +99,39 @@ void main()
         return;
     }
 
+    // On coarser levels whose finer grid is sub-voxel-aligned, volume_restrict.comp OR-downsamples every voxel in
+    // [fineLo, fineHi), so triangles wholly inside the finer grid can be culled here.
+    if (level > 0)
+    {
+        vec4 finer = draw.finerGrid;
+        vec3 rel = (finer.xyz - draw.grid.xyz) / finer.w;
+        if (all(lessThan(abs(rel - round(rel)), vec3(1e-3))))
+        {
+            vec3 fineLo = 2.0 * round(rel);
+            vec3 fineHi = fineLo + float(2 * sideOf(level - 1));
+            if (all(greaterThan(qMin, fineLo + SatEps)) && all(lessThan(qMax, fineHi - SatEps)))
+            {
+                gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                return;
+            }
+        }
+    }
+
     precise vec3 face = abs(rawFace);
     uint domAxis = face.x >= max(face.y, face.z) ? 0u : face.y >= face.z ? 1u : 2u;
+    int a = int(domAxis);
     int u = int((domAxis + 1u) % 3u);
     int v = int((domAxis + 2u) % 3u);
+
+    vec3 n = vec3(outward[u], outward[v], outward[a]);
+    if (abs(n.z) <= 1e-12)
+    {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    float rPlane = HalfVox * (abs(n.x) + abs(n.y) + abs(n.z));
+    outPlane = vec3(n.x / n.z, n.y / n.z, rPlane / abs(n.z));
+    outAMinMax = vec2(qMin[a], qMax[a]);
 
     vec2 t0 = vec2(q0[u], q0[v]);
     vec2 t1 = vec2(q1[u], q1[v]);
@@ -156,9 +190,18 @@ void main()
     outQ1 = q1;
     outQ2 = q2;
     outAxis = domAxis;
-    outUv0 = uvAt(w0);
-    outUv1 = uvAt(w1);
-    outUv2 = uvAt(w2);
+    if ((draw.words.w & DrawCutout) != 0u)
+    {
+        outUv0 = uvAt(w0);
+        outUv1 = uvAt(w1);
+        outUv2 = uvAt(w2);
+    }
+    else
+    {
+        outUv0 = vec2(0.0);
+        outUv1 = vec2(0.0);
+        outUv2 = vec2(0.0);
+    }
 
     vec2 ndc = (pos2D / float(MaxSide * 4)) * 2.0 - 1.0;
     gl_Position = vec4(ndc, 0.5, 1.0);

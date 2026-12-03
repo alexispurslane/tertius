@@ -26,6 +26,7 @@ internal sealed unsafe class CompositePass : RenderPass
     private readonly GpuImage emptyGuide;
     private readonly ContactOcclusionPass? contact;
     private readonly GpuImage emptyShare;
+    private readonly GpuImage emptyIndirect;
 
     /// <summary>The open share that the light set binds, as <see cref="Resize"/> wrote it.</summary>
     private GpuImage? boundShare;
@@ -82,6 +83,15 @@ internal sealed unsafe class CompositePass : RenderPass
                 mipLevels: 1,
                 name: "unused open share"
             );
+            emptyIndirect = GpuImage.Create(
+                device: device,
+                allocator: allocator,
+                format: ScreenTraceImages.IndirectCacheFormat,
+                extent: new(1, 1),
+                usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
+                mipLevels: 1,
+                name: "unused indirect cache"
+            );
             Resize(targets);
             string fragmentShader = scatter ? "composite_scatter.frag" : "composite.frag";
             if (volume is not null)
@@ -110,6 +120,7 @@ internal sealed unsafe class CompositePass : RenderPass
         }
         catch
         {
+            emptyIndirect?.Dispose();
             emptyShare?.Dispose();
             emptyGuide?.Dispose();
             emptyHistory.Dispose();
@@ -140,6 +151,12 @@ internal sealed unsafe class CompositePass : RenderPass
             binding: DescriptorLayouts.LightSetOpenShareBinding,
             image: boundShare
         );
+        if (layouts.VolumeSet.Handle != 0)
+            layouts.WriteStorageImage(
+                set: LightSet,
+                binding: DescriptorLayouts.LightSetIndirectCacheBinding,
+                image: tracer?.IndirectCache ?? emptyIndirect
+            );
         Contract.Ensures(BindsOpenShare());
     }
 
@@ -154,6 +171,7 @@ internal sealed unsafe class CompositePass : RenderPass
         PrepareEmpty(context, emptyHistory);
         PrepareEmpty(context, emptyGuide);
         PrepareEmpty(context, emptyShare);
+        PrepareEmpty(context, emptyIndirect);
     }
 
     private static void PrepareEmpty(FrameContext context, GpuImage image)
@@ -196,6 +214,8 @@ internal sealed unsafe class CompositePass : RenderPass
         if (tracer is not null)
         {
             barriers.Image(tracer.Specular.Slow(0), ImageUse.StorageFragment);
+            if (tracer.IndirectCache is { } indirectCache)
+                barriers.Image(indirectCache, ImageUse.StorageFragment);
             if (sharing)
             {
                 barriers.Image(tracer.Specular.Sample(0), ImageUse.StorageFragment);
@@ -239,6 +259,7 @@ internal sealed unsafe class CompositePass : RenderPass
     public override void Dispose()
     {
         device.Vk.DestroyPipeline(device.Device, pipeline, null);
+        emptyIndirect.Dispose();
         emptyShare.Dispose();
         emptyGuide.Dispose();
         emptyHistory.Dispose();
