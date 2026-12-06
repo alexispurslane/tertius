@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Tool code. Tests for local interleaved GPU A/B timing (tools/ab-timing/ab_run.sh and ab_report.py).
+
+    nix develop --command python3 -I tools/test_ab_timing.py
+
+Uses the standard library only.
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+AB_DIR = Path(__file__).resolve().with_name("ab-timing")
+spec = importlib.util.spec_from_file_location("ab_report", AB_DIR / "ab_report.py")
+ab_report = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ab_report)
+
+
+def timings(span: float, passes: dict) -> dict:
+    """A gpu-timings.json of one headless run, as the demo writes it."""
+    return {"frame": {"frames": 119, "medianMs": span},
+            "passes": [{"pass": name, "frames": 119, "medianMs": ms} for name, ms in passes.items()]}
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def run_of(self, tree: str, run: int, span: float, light: float, capture: float = 2.0):
+        folder = self.root / "out" / tree / f"run-{run}"
+        folder.mkdir(parents=True)
+        (folder / "gpu-timings.json").write_text(json.dumps(timings(span, {"direct light": light, "capture": capture})))
+
+    def test_each_tree_holds_the_frame_span_of_each_run_without_the_capture(self):
+        self.run_of("main", 1, 11.0, 2.0, capture=2.5)
+        self.run_of("main", 2, 11.2, 2.1, capture=2.3)
+        runs = ab_report.read(self.root)
+        self.assertEqual(sorted(runs), ["main"])
+        self.assertEqual([round(run.span, 3) for run in runs["main"]], [8.5, 8.9],
+                         "the headless readback is not the renderer's work (ter-fw73)")
+
+    def test_a_variant_whose_runs_all_lie_below_the_bases_runs_is_a_measured_gain(self):
+        for run, (base, variant) in enumerate([(10.0, 9.0), (10.2, 9.1), (10.1, 9.2)], 1):
+            self.run_of("main", run, base + 2.0, 2.0)
+            self.run_of("cut", run, variant + 2.0, 1.0)
+        result = ab_report.compare(ab_report.read(self.root), base="main")["cut"]
+        self.assertAlmostEqual(result.delta_ms, 9.1 - 10.1)
+        self.assertAlmostEqual(result.relative, 9.1 / 10.1 - 1)
+        self.assertTrue(result.separated)
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            self.assertEqual(ab_report.main([str(self.root)]), 0)
+        self.assertIn("cut against main: -1.000 ms", report.getvalue())
+        self.assertNotIn("Mac", report.getvalue())
+
+    def test_a_variant_whose_runs_overlap_the_bases_runs_is_within_the_noise(self):
+        for run, (base, variant) in enumerate([(10.0, 9.9), (10.4, 10.3), (10.2, 10.0)], 1):
+            self.run_of("main", run, base + 2.0, 2.0)
+            self.run_of("same", run, variant + 2.0, 2.0)
+        result = ab_report.compare(ab_report.read(self.root), base="main")["same"]
+        self.assertFalse(result.separated)
+
+    def test_the_passes_that_moved_most_come_first(self):
+        for run in (1, 2):
+            self.run_of("main", run, 12.0, 2.0)
+            self.run_of("cut", run, 11.0, 1.0)
+        moved = ab_report.compare(ab_report.read(self.root), base="main")["cut"].passes
+        self.assertEqual(moved[0], ("direct light", 2.0, 1.0))
+
+
+class Runner(unittest.TestCase):
+    """ab_run.sh interleaves trees across rounds, warms up with the first tree, and works without nvidia-smi."""
+
+    def make_tree(self, root: Path, name: str, span_ms: float, order_log: Path) -> Path:
+        tree = root / name
+        demo = tree / "src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo"
+        demo.parent.mkdir(parents=True)
+        demo.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "out=''\n"
+            "while [[ $# -gt 0 ]]; do\n"
+            "  if [[ \"$1\" == '--out' ]]; then out=\"$2\"; shift 2; else shift; fi\n"
+            "done\n"
+            "mkdir -p \"$out\"\n"
+            f"echo \"{name} $out\" >> \"{order_log}\"\n"
+            f"cat > \"$out/gpu-timings.json\" <<'JSON'\n"
+            + json.dumps(timings(span_ms + 0.3, {"direct light": span_ms, "capture": 0.3}))
+            + "\nJSON\n"
+            f"echo 'GPU frame span: mean {span_ms + 0.3:.3f} ms, median {span_ms + 0.3:.3f} ms, p95 {span_ms + 0.3:.3f} ms over 120 frames'\n"
+        )
+        demo.chmod(0o755)
+        return tree
+
+    def test_interleaved_rounds_warm_up_once_and_reverse_order_on_even_rounds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            order_log = root / "order.txt"
+            base = self.make_tree(root, "base-dir", 5.0, order_log)
+            variant = self.make_tree(root, "var-dir", 4.0, order_log)
+            out_dir = root / "results"
+            env = {
+                **os.environ,
+                "AB_SKIP_BUILD": "1",
+                "AB_NO_LOCK": "1",
+                "AB_NO_CLOCKS": "1",
+            }
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(AB_DIR / "ab_run.sh"),
+                    str(out_dir),
+                    "scripts/fake.json",
+                    "3",
+                    f"main={base}",
+                    f"cut={variant}",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            calls = [line.split()[0] for line in order_log.read_text().splitlines()]
+            self.assertEqual(calls, ["base-dir", "base-dir", "var-dir", "var-dir", "base-dir", "base-dir", "var-dir"])
+            self.assertFalse((out_dir / "out" / "warm-up").exists())
+            self.assertTrue((out_dir / "out" / "clocks.csv").is_file())
+            self.assertTrue((out_dir / "out" / "trees.txt").is_file())
+            change = ab_report.compare(ab_report.read(out_dir), base="main")["cut"]
+            self.assertAlmostEqual(change.delta_ms, -1.0)
+            self.assertTrue(change.separated)
+
+
+if __name__ == "__main__":
+    unittest.main()

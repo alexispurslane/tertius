@@ -1034,11 +1034,11 @@ The response is continuous with a continuous first derivative at 128 and approac
 2. Each downsample applies the same normalized 13-tap filter to the preceding level.
 3. From the smallest level upward, a normalized 3 × 3 tent filter adds each level into the preceding level. Level 0 finishes with every level's contribution.
 
-The prefilter divides by Levels before the additive chain. Each thresholded channel is at most 256. Positive normalized weights preserve the bound. At most 14 levels, with conservative half-float rounding headroom, stay below 267 per channel. No half-float blend relies on saturation at 65,504. The native weighted sum is at most 32,768 in float32 before division. The mapped path costs at most 52 source fetches, compared with 36 on the native path; matched Linux Runpod measurements determine its cost.
+The prefilter divides by Levels before the additive chain. Each thresholded channel is at most 256. Positive normalized weights preserve the bound. At most 14 levels, with conservative half-float rounding headroom, stay below 267 per channel. No half-float blend relies on saturation at 65,504. The native weighted sum is at most 32,768 in float32 before division. The mapped path costs at most 52 source fetches, compared with 36 on the native path; matched Linux GPU measurements determine its cost.
 
 The tone map samples level 0 through the tent filter, multiplies by Strength, adds it to the exposed base image, then applies the tone curve. With `NoBloom`, no bloom images, descriptor sets or pass exist. The tone map then reads only the exposed base image.
 
-[The optical research](docs/research/bloom-optical-reference/README.md) supplies absolute angular human-eye reference equations and finite-square integration. At the measured resolution, the selected normal response approximates part of their radial falloff but has a different amplitude and finite tail. It has no selected observer age, optical acceptance tolerance or claim of resolution-independent angular scaling. [The candidate measurements](docs/research/bloom-optical-reference/candidate-2026-11-27.md) keep normal energy, extreme compression and scene evidence separate. Historical Mac timings do not establish current renderer performance; performance decisions use matched Linux Runpod runs.
+[The optical research](docs/research/bloom-optical-reference/README.md) supplies absolute angular human-eye reference equations and finite-square integration. At the measured resolution, the selected normal response approximates part of their radial falloff but has a different amplitude and finite tail. It has no selected observer age, optical acceptance tolerance or claim of resolution-independent angular scaling. [The candidate measurements](docs/research/bloom-optical-reference/candidate-2026-11-27.md) keep normal energy, extreme compression and scene evidence separate. Historical Mac timings do not establish current renderer performance; performance decisions use matched Linux GPU runs.
 
 `BloomTests` covers soft thresholds, energy, filter levels, transparency, resizing and finite extreme output. `BloomSourceLightTests` covers original source preservation for emission and both reflected components on both direct-light paths, exposure endpoints, distinct extreme halos and stable halo energy during subpixel motion with temporal upscaling. Tests normally disable bloom unless they exercise it.
 
@@ -3282,7 +3282,7 @@ On the Apple M1 Max: Release, `tools/gpu-trace.sh --no-counters --start 1 --fram
 | merged | hall | nine gathers | 4.179 | | 17.441 | |
 | merged | hall | sixteen corner means, by driver | 3.822 | | 17.002 | |
 
-On an RTX 2000 Ada under NVIDIA's Linux driver: the GPU workbench (tools/runpod/WORKBENCH.md), the same two scripts, five runs of each build in one job. The column is the change of the frame's GPU time against the nine gathers, in ms.
+On an RTX 2000 Ada under NVIDIA's Linux driver (historical Runpod job): the same two scripts, five runs of each build in one job. The column is the change of the frame's GPU time against the nine gathers, in ms.
 
 | Scene | Nine bilinear comparisons | Gathers in a row loop | Sixteen corner means |
 |---|---|---|---|

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Tool code (tools/runpod/WORKBENCH.md): the report of an A/B job on the GPU workbench.
+"""Tool code (tools/README.md, "Interleaved GPU A/B timing"): summarize an interleaved local A/B timing run.
 
-    python3 -I tools/runpod/ab_report.py <the job's --out folder> [--base main]
+    python3 -I tools/ab-timing/ab_report.py <out-dir> [--base main] [--passes 8]
 
-tools/runpod/ab_run.sh wrote out/<tree>/run-<n>/gpu-timings.json on the worker, one folder per run of each tree. For
-each tree the report gives the GPU frame span of each run without the `capture` pass, the headless readback that the
-renderer does not do in a window (ter-fw73), and their median. For each tree but the base, it gives the change of the
-median against the base's, relative and in ms, whether every run of one side lies below every run of the other,
-and the passes that moved most. The standard library only.
+tools/ab-timing/ab_run.sh writes out/<tree>/run-<n>/gpu-timings.json, one folder per run of each tree. For each tree
+the report gives the GPU frame span of each run without the `capture` pass, the headless readback that the renderer does
+not do in a window (ter-fw73), and their median. For each tree except the base, it gives the change of the median
+against the base, relative and in ms, whether every run of one side lies below every run of the other, and the passes
+that moved most. Uses the standard library only.
 """
 
 import argparse
@@ -57,7 +57,7 @@ def median_passes(runs: list) -> dict:
 
 
 def compare(trees: dict, base: str) -> dict:
-    """tree -> its Change against the base tree, for every tree but the base."""
+    """tree -> its Change against the base tree, for every tree except the base."""
     base_runs = [run.span for run in trees[base]]
     base_ms = statistics.median(base_runs)
     base_passes = median_passes(trees[base])
@@ -79,7 +79,7 @@ def compare(trees: dict, base: str) -> dict:
 
 def main(argv: list) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("folder", type=Path, help="the --out folder of the job")
+    parser.add_argument("folder", type=Path, help="the output folder passed to ab_run.sh")
     parser.add_argument("--base", default="main", help="the tree that the others are compared with")
     parser.add_argument("--passes", type=int, default=8, help="how many of the passes that moved most to print")
     args = parser.parse_args(argv)

@@ -89,6 +89,12 @@ def start_time(pid: int) -> str:
     return " ".join(out.split())
 
 
+def _default_signals():
+    """Restore SIGHUP/SIGINT/SIGTERM to default before exec so non-interactive bash can trap them even under a nohup/daemon parent."""
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_DFL)
+
+
 class Run:
     """One run of a helper whose command holds the GPU until the test lets it go."""
 
@@ -102,7 +108,7 @@ class Run:
                    "held", str(self.started), str(self.release), str(code)]
         mode = ["--shared"] if shared else []
         self.process = subprocess.Popen(["bash", str(helper), *mode, str(self.log), *command], env={**bench.env, **env},
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=_default_signals)
 
     def holds(self) -> bool:
         return self.started.exists()
@@ -172,7 +178,7 @@ class Bench:
         folder = self.folder / "bin"
         folder.mkdir(exist_ok=True)
         path = folder / name
-        path.write_text(f"#!/bin/bash\nreal={shlex.quote(shutil.which(name))}\n{body}\n")
+        path.write_text(f"#!/usr/bin/env bash\nreal={shlex.quote(shutil.which(name))}\n{body}\n")
         path.chmod(0o755)
         return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
 

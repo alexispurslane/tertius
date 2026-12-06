@@ -44,8 +44,6 @@ jobs:
             src
             tests
             tools
-            docs/research/camera-cut-exposure/fsr-reference-investigation-2026-11-28/bounded-pristine-proposal
-            docs/research/camera-cut-exposure/issue37-linux-proof-2026-11-28
 
       - name: Measure checkout
         run: |
@@ -88,7 +86,6 @@ jobs:
         run: |
           set -euo pipefail
           nix develop --command python3 -I -m unittest discover -s tools -p 'test_*.py'
-          nix develop --command python3 -I -m unittest discover -s tools/runpod -t tools/runpod -p 'test_*.py'
 
       - name: Record test durations
         run: |

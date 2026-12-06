@@ -28,8 +28,7 @@ MAX_TIMEOUT_SHARE of the mutants that ran ended in a timeout. A mutant timed out
 MAX_TIMEOUT_LOAD_PER_CORE times the cores. Stryker marked a test Dubious. A build replaced Stryker's mutated assembly
 during the run (run.py). The exit code is also 1 if Stryker failed.
 
---modules runs only the named modules, for example one module per CPU worker of tools/stryker/cloud.py, which runs
-this script in the cloud and prints the same table over the modules' results.json.
+--modules runs only the named modules.
 
 --head <commit> measures a merged range, for example a ticket's commits from its base: the files must be the same in the
 working tree as at <commit>. --exclude leaves files out by name, for example one that changed since. --concurrency (1 to

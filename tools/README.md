@@ -62,7 +62,7 @@ nix develop --command bash -c 'VK_ICD_FILENAMES=$TERTIUS_KOSMICKRISP_ICD dotnet 
 nix develop --command bash -c 'VK_ICD_FILENAMES=$TERTIUS_KOSMICKRISP_ICD dotnet run --project src/Tertius.Demo -c Release -- --script scripts/lamp-hall-16.json --headless --out <folder>'
 ```
 
-`vulkaninfo --summary` names the driver of a shell. On Linux the shell sets no `VK_ICD_FILENAMES`, so a value from outside the shell stays. If the variable is empty and the host has NVIDIA's driver, the shell's hook sets it to NVIDIA's manifest (see "Linux NVIDIA machines"). [docs/research/kosmickrisp.md](../docs/research/kosmickrisp.md) compares the two drivers, and lists the tests that fail on KosmicKrisp and why.
+`vulkaninfo --summary` names the driver of a shell. On Linux the shell sets no `VK_ICD_FILENAMES`, so a value from outside the shell stays. On aleph, Mesa RADV exposes the discrete AMD Radeon RX 9060 XT directly. If the variable is empty and the host has NVIDIA's driver, the shell's hook sets it to NVIDIA's manifest (see "Linux Vulkan machines"). [docs/research/kosmickrisp.md](../docs/research/kosmickrisp.md) compares the two Mac drivers, and lists the tests that fail on KosmicKrisp and why.
 
 ### The patched MoltenVK
 
@@ -108,56 +108,38 @@ A wrong fence does not fail a test reliably. It shows as a rare flicker, because
 
 A later MoltenVK release holds the fix of issue 2805. After nixpkgs moves to such a release, the first patch fails to apply, and the shell does not build. Remove that patch from `native/moltenvk.nix` then. Upstream's issue 2893 proposes the change of the second patch for MoltenVK itself.
 
-## Linux NVIDIA machines
+## Linux Vulkan machines
 
-The dev shell runs on `x86_64-linux` with NVIDIA's driver, in a container or on a desktop. Ticket ter-libf brought it up on two Runpod pods on 2026-11-12: an RTX 2000 Ada and an L4, both with driver 595.91.07, in Ubuntu 22.04 containers.
+The dev shell runs on Linux (`x86_64-linux` and `aarch64-linux`). On aleph (NixOS, AMD Radeon RX 9060 XT on Mesa RADV), Vulkan works out of the box inside `nix develop`, and `vulkaninfo --summary` lists the discrete RX 9060 XT as `GPU0`.
 
-### What the shell does on Linux
+### What the shell does on Linux for NVIDIA hosts
 
-The Nix-built Vulkan loader does not search `/usr/share/vulkan/icd.d`, and Nix's glibc does not search the system library folders. So the shellHook sources `native/host-nvidia-vulkan.sh`, which does three things:
+The Nix-built Vulkan loader does not search `/usr/share/vulkan/icd.d`, and Nix's glibc does not search the system library folders. On a Linux host with NVIDIA's driver, the shellHook sources `native/host-nvidia-vulkan.sh`, which does three things:
 
 1. It sets `VK_ICD_FILENAMES` to NVIDIA's manifest, `/etc/vulkan/icd.d/nvidia_icd.json` or `/usr/share/vulkan/icd.d/nvidia_icd.json`.
 2. It links only NVIDIA's libraries into `$XDG_RUNTIME_DIR/tertius-nvidia-<uid>` (or `/tmp`) and puts that folder first on `LD_LIBRARY_PATH`. The system library folder itself must stay off the path, because its libstdc++ and other libraries would replace the Nix builds.
 3. It sets `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=65536`. The Vulkan loader loads the driver at each `vkCreateInstance` and unloads it after the last instance. glibc does not take back the static TLS of `libnvidia-tls` after an unload, so with the default reserve the 38th instance of one process fails with `ErrorIncompatibleDriver`. A test process makes hundreds of instances. A reserve of 1 MB broke thread creation in the .NET CLI, because glibc puts the reserve on every thread's stack.
 
-A `VK_ICD_FILENAMES` from outside the shell wins. A host without NVIDIA's manifest gets none of the three. The shell also adds `libglvnd`, `libx11` and `libxext` to the library path, because NVIDIA's `libGLX_nvidia.so.0` needs them and a container lacks them. If `vulkaninfo --summary` names `llvmpipe` or finds no driver, the container lacks the graphics part of the driver: set `NVIDIA_DRIVER_CAPABILITIES=all`, or use another host.
+A `VK_ICD_FILENAMES` from outside the shell wins. A host without NVIDIA's manifest, such as aleph on AMD RADV, gets none of the three.
 
-### A container
+## Interleaved GPU A/B timing
 
-`tools/runpod/provision.sh` makes an Ubuntu container ready, as root. A pod runs it, and `tools/runpod/Dockerfile` runs it for the serverless image:
+Use `tools/ab-timing/ab_run.sh` and `tools/ab-timing/ab_report.py` on aleph to compare renderer frame times across two or more trees (such as `main` and a feature branch):
 
 ```bash
-bash tools/runpod/provision.sh <flake folder> [<source folder>]
+DEMO_ARGS='--size 1920x1080 --video none --gray-box --step-timestamps on' \
+  nix develop --command bash tools/ab-timing/ab_run.sh /tmp/ab-out scripts/temporal-upscale-timing.json 5 \
+  main=/home/alexis/Development/tertius branch=/home/alexis/.t3/worktrees/tertius/<worktree>
+nix develop --command python3 -I tools/ab-timing/ab_report.py /tmp/ab-out --base main
 ```
 
-It installs a pinned single-user Nix (2.34.8), builds or downloads the dev shell and keeps it as the profile `/nix/var/nix/profiles/tertius-dev`. It pins the registry's `nixpkgs` to the flake's lock, so `nix develop /nix/var/nix/profiles/tertius-dev --offline --command <command>` downloads nothing. With a source folder, it also restores the NuGet packages. Two container limits shape it:
+Each tree argument takes `<name>=<path>` or a bare `<path>` (whose basename becomes `<name>`). The script builds each tree's Release demo before taking the exclusive GPU lock through `tools/gpu-lock.sh`. It then runs one discarded warm-up pass with the first tree, followed by `<runs>` rounds whose tree order reverses on even rounds (`A B`, `B A`, `A B`, ...) so thermal or clock drift falls on every side alike.
 
-- A container allows no user namespaces, so Nix builds without a sandbox. Then a build's HOME is the real folder `/homeless-shelter`, which the cargo step of jscpd creates, and Nix refuses the next build. The script removes the folder and runs the step again, at most three times.
-- On the pods, the step took 197 to 216 s, mostly downloads, and joltc and jscpd built from source. The demo's Release build then took 42 to 57 s.
-
-tools/runpod/README.md says how to build the serverless image.
-
-### A pod for a bring-up
-
-1. Create the pod with API v2 (`POST https://api.runpod.io/v2/pods`), with `NVIDIA_DRIVER_CAPABILITIES=all` and `PUBLIC_KEY` in its environment, and `22/tcp` in its ports.
-2. Copy the tracked source: `git ls-files -co --exclude-standard | rsync -az --files-from=- ./ root@<host>:/root/tertius/`.
-3. On the pod, run `bash tools/runpod/provision.sh /root/tertius`.
-4. Make sure that `vulkaninfo --summary` in the shell names the NVIDIA GPU.
-5. Delete the pod with `DELETE /v2/pods/<id>` when it has no work. A stopped pod still bills its disk.
-
-### Timing on a cloud GPU
-
-- `nvidia-smi -lgc` fails in a container: "The current user does not have permission to change clocks" (exit code 4). Read the clock with `nvidia-smi --query-gpu=timestamp,clocks.sm,clocks.mem,temperature.gpu,power.draw --format=csv -lms 500`. `tools/gpu-clock.sh` does not read it yet (ter-az8f).
-- The `capture` pass of a headless run copies each frame over PCIe. It took 2.6 ms per 1920 × 1080 frame on the RTX 2000 Ada, and 0.9 to 4.5 ms on the L4, against 0.03 ms on the Mac. The frame span counts it (ter-fw73). Compare passes, or the span without it.
-- Compare a change with main only inside one job: cards, hosts and the capture time differ between pods.
-
-## GPU jobs on Runpod
-
-An agent runs a cloud job, on a GPU worker or on a CPU worker, through one script, `tools/runpod/gpu_job.py`, which keeps the spending within the caps. [tools/runpod/WORKBENCH.md](runpod/WORKBENCH.md) is the guide for agents: the A/B against main, the quality A/B, local rendering and correctness tests, the tests in the cloud, and the costs. [tools/runpod/README.md](runpod/README.md) describes how the queue works: the jobs, the images and endpoints of each kind, the caps, the audit log and the measurements. It also says how to build the serverless image.
+While the runs execute, `ab_run.sh` logs GPU telemetry every 500 ms to `<out>/out/clocks.csv` from Linux AMD `amdgpu` sysfs (picking the discrete card with the largest VRAM, or `AB_AMD_CARD`) or `nvidia-smi` when available. `ab_report.py` subtracts the headless `capture` readback pass from each run's median GPU frame span (ter-fw73), checks whether the two sides' runs are completely separated, and prints the passes that moved most. `tools/test_ab_timing.py` tests both scripts.
 
 ## The remotes: GitHub and the knot mirror
 
-`https://github.com/alexispurslane/tertius` is the primary home of the repository, and it is public. GitHub Actions builds the GPU image there. The knot, `git@knot.xenolandscapes.com:did:plc:6mfsw4jthsacfcdbfmfetvin`, is a push mirror: it gets every push, but nothing reads from it. Alexis moved the primary from the knot to GitHub on 2026-11-12.
+`https://github.com/alexispurslane/tertius` is the primary home of the repository, and it is public. The knot, `git@knot.xenolandscapes.com:did:plc:6mfsw4jthsacfcdbfmfetvin`, is a push mirror: it gets every push, but nothing reads from it. Alexis moved the primary from the knot to GitHub on 2026-11-12.
 
 The remote `origin` fetches from GitHub. It has two push URLs, GitHub first and the knot second, so every `git push origin <ref>` sends the ref to both. The repository's git configuration holds the URLs, so every worktree uses them. To set them up in a new clone, run these commands:
 
@@ -287,17 +269,13 @@ A mutant of the Rendering GPU tests takes about 40 s: about 10 s of build and 30
 
 ### The official Stryker run: tools/stryker/changed.py
 
-By default, run this one official run in the cloud. Run the command from the branch's checkout on the Mac, with the base branch, a folder for the output and your name:
-
-```bash
-python3 -I tools/stryker/cloud.py main /tmp/<ticket>-stryker --agent <your name>
-```
-
-`cloud.py` runs `changed.py` on each module on its own CPU worker, all at once, and prints the merged table ("A run on another machine" below). Only the official Stryker run goes to the cloud by default. The `tools/mutate.py` list, the pre-commit hook and optional local test runs stay on the Mac. The required suite of the seven CPU-only .NET test projects runs in Checked on ready pull requests, and those projects run in Release on `main` after merges. To run the official run on the Mac, run it in the dev shell on the branch:
+Run the official Stryker check locally in the dev shell on the branch, passing the base branch and an output folder:
 
 ```bash
 nix develop --command python3 -I tools/stryker/changed.py main /tmp/<ticket>-stryker
 ```
+
+The required suite of the seven CPU-only .NET test projects runs in Checked on ready pull requests, and those projects run in Release on `main` after merges. Local Stryker runs, `tools/mutate.py` lists, the pre-commit hook, and GPU tests all run locally on aleph.
 
 For each of Core, Simulation and Physics with changed lines, the script writes `<out>/<module>/stryker-config.json` with `tools/stryker/config.py`. Then it runs Stryker on it with `tools/stryker/run.py`, one module after another. A module's test projects are its own and every other test project whose references reach it, also through `tests/Tertius.Testing`. The script never uses `tests/Tertius.Rendering.Tests` or `tests/Tertius.Host.Tests`, because their GPU tests are slow and depend on the load.
 
@@ -379,21 +357,15 @@ These changes can shorten the capture or the mutants:
 - Faster cores make each test shorter. More cores do not help at concurrency 1.
 - A smaller `additional-timeout` shortens each mutant that makes a test run to the limit. But the capture uses the same setting, and a test such as `DeterminismTests` needs 80 to 90 s alone there.
 
-### A run on another machine
+### Running Stryker on Linux
 
-`tools/stryker/cloud.py` runs the official run on Runpod's CPU workers, one module per worker, through the cloud queue (tools/runpod/WORKBENCH.md, "Tests in the cloud"). Each worker has 2 vCPUs and 4 GB, and runs one module at concurrency 1. The modules run at once, so a full hardening takes the time of its slowest module, not the sum. On 2026-11-12, Core took 2,731 s for $0.056, Simulation 1,866 s for $0.039, and Physics 641 s for $0.0145. tools/runpod/README.md, "Cloud tests", gives the measurements.
+On Linux (such as aleph), `changed.py` runs identically inside `nix develop`:
 
-On a worker, the 1-minute load and `os.cpu_count()` both read the shared host, with 192 processors. So the load rule above allows a load of 3,360 there, and in effect never applies. The timeout share rule still applies. A timeout on a worker counts as a kill, because its limit is 2 times the test's initial time on the same worker plus 300 s.
-
-The official run needs these things on any other machine, and `cloud.py` gives them to each worker:
-
-- A checkout of the commit to measure. The script reads only committed changes: it diffs from the merge base to `--head`, and it refuses a changed file that differs in the working tree.
-- The dev shell. `changed.py` and `run.py` refuse to start without `TERTIUS_VULKAN_DIR`, although the CPU test projects use no GPU.
-- One run at a time on that machine. The lock is a folder in `/tmp`, so it keeps apart only the runs of one machine.
-- Nothing more for the priority and the thread bound. On Linux, `nice -n 20` gives 19, the lowest priority there, and `DOTNET_PROCESSOR_COUNT` works the same way. The process samples use `ps -A -o pid=,pgid=,ni=,pcpu=,command=`, which Linux and macOS both read.
-- No other build of the test projects in that checkout while the run goes on.
-
-Copy the output folder back. It holds `results.json`, each module's reports and its logs. `cloud.py` brings back each module's `results.json`, configuration, console output and process samples, because Stryker's log and report pass the 8 MB that a job's result carries.
+- The script reads only committed changes: it diffs from the merge base to `--head`, and it refuses a changed file that differs in the working tree.
+- `changed.py` and `run.py` require the dev shell (`TERTIUS_VULKAN_DIR`).
+- The lock `/tmp/tertius-stryker.lock` keeps Stryker runs one at a time on the machine.
+- On Linux, `nice -n 20` gives 19, the lowest priority there, and `DOTNET_PROCESSOR_COUNT` works the same way. The process samples use `ps -A -o pid=,pgid=,ni=,pcpu=,command=`, which Linux and macOS both read.
+- Do not build or test Checked test projects in that checkout while the run goes on.
 
 ### Stryker on one module by hand
 
@@ -1188,7 +1160,7 @@ is the worst of them):
 |---|---|---|---|
 | pass | 0 | The register, the limit and the room. A warning when the room is under 2 registers, because one more value at the shader's peak then crosses the limit. For `direct_key_fill.frag`, at register 115 with no room, the warning says that this is the known state since `t2-x53j`, not a new fault. | goes on |
 | fail | 1 | The register, the limit, and what a register above it costs: 384 resident threads in place of 448, 0.10 to 0.36 ms of the direct pass in every view. | stops |
-| does not apply | 3 | The reason: no staged file is in a guarded shader's include closure, or Xcode's Metal toolchain (`metal-tt`) is absent, as on Linux and on the cloud workers. Never a pass. | goes on |
+| does not apply | 3 | The reason: no staged file is in a guarded shader's include closure, or Xcode's Metal toolchain (`metal-tt`) is absent, as on Linux. Never a pass. | goes on |
 
 An error of the tool itself, such as a shader that does not compile, exits with 2. An absent decoder beside `metal-tt` is
 such an error, not a "does not apply": the count applies on that machine, and the guard runs inside the dev shell there,
@@ -1336,33 +1308,17 @@ The probe parts use the probe demo with a fixed exposure (`--exposure`, 4.08 sto
 
 A light that is still outside the tolerance at the last frame of its window has no settle count. The result file then holds `null`, and the report prints "not settled within N draws", with N the window's length. Such a case fails. Before 2026-11-09, the tool gave the window's length as the count. So a value of 100 in the first survey means "not settled within 100 draws".
 
-### The stand and the climb on the GPU workbench
+### Running the stand, climb, and split switch cases locally
 
-The stand and the climb measure light, not time, so they run on the GPU workbench too (`tools/runpod/WORKBENCH.md`). Compare the numbers of two builds inside one job only, because determinism holds per computer. A job sends back at most 8 MB, so it sends back the result files only: the stand's result is about 150 KB, the climb's about 15 KB. The parts render one image at a time. Four 1920 × 1080 renders at once ran out of memory on the workbench's 16 GB card.
-
-The worker's tree is a partial clone without `docs/`, so `probe-build`, which archives `HEAD`, does not suit it. The job applies the probe patch to its throwaway tree in place, builds the probe into `out/probe-bin`, and runs the parts with `TERTIUS_SURVEY_HOLDS_LOCK=1`, because the worker has no GPU lock. Without `ioreg`, the GPU's busy share stays unknown, which the two parts do not read:
+The stand and climb parts run locally under the shared GPU lock:
 
 ```bash
-python3 -I tools/runpod/gpu_job.py submit --agent <your name> --tree t=HEAD \
-    --run 'set -o pipefail; cd t && patch -p1 --forward -i tools/renderer-survey/probe.patch && dotnet build src/Tertius.Demo -c Release -nologo -v:q -p:RunAnalyzers=false -p:TreatWarningsAsErrors=false -o ../out/probe-bin | tail -3' \
-    --run 'cd t && TERTIUS_SURVEY_HOLDS_LOCK=1 python3 -I tools/renderer-survey.py run ../out --parts stand,climb --no-build' \
-    --output 'out/results/*/*.json' --timeout 600 --out /tmp/<your name>/stand-climb
-nix develop --command python3 -I tools/renderer-survey.py report /tmp/<your name>/stand-climb/out
+nix develop --command python3 -I tools/renderer-survey.py probe-build /tmp/tertius-stand
+nix develop --command python3 -I tools/renderer-survey.py run /tmp/tertius-stand --parts stand,climb --no-build
+nix develop --command python3 -I tools/renderer-survey.py report /tmp/tertius-stand
 ```
 
-A switch case does not fit in one job. A GPU job gets at most 840 s, and one switch run renders 460 film frames. So `TERTIUS_SURVEY_SWITCH_RUNS` names the runs of a switch case that one call renders, by label, comma-separated: `switch`, `off` and `on`. Each call keeps the series of its runs in `<out>/series/switch/<case>-<label>.json`, and a run whose series is kept does not render again. Return the series with `--output 'out/series/*/*.json'`. Then copy the series of all three runs into one folder, and run the switch part there on the Mac. That call finds the three series, renders nothing and needs no probe build. It writes the result.
-
-`set -o pipefail` makes a failed build end the job. Without it, the pipe through `tail` hides the failure, and the job renders with no probe. For a candidate and its control in one job, name two trees, give each its own output folder, such as `../out-main`, and run the parts once for each. With `--output` globs for both folders, the job sends back both.
-
-On the Mac, the two parts run as the other probe parts do, under the shared GPU lock:
-
-```bash
-nix develop --command python3 -I tools/renderer-survey.py probe-build /private/tmp/tertius-stand
-nix develop --command python3 -I tools/renderer-survey.py run /private/tmp/tertius-stand --parts stand,climb --no-build
-nix develop --command python3 -I tools/renderer-survey.py report /private/tmp/tertius-stand
-```
-
-The stand and the climb write a series file and no PNG, so their runs take little disk.
+The stand and climb parts write a series file and no PNG, so their runs take little disk. To split a long switch case across separate calls, set `TERTIUS_SURVEY_SWITCH_RUNS` to a comma-separated subset of `switch`, `off`, and `on`. Each call saves its series in `<out>/series/switch/<case>-<label>.json` and skips any run whose series file already exists.
 
 ### The evidence census
 
@@ -1657,7 +1613,7 @@ A worktree owns its hooks path. The repository has `extensions.worktreeConfig` o
 
 A research or export worktree turns its hooks off with `git config --worktree core.hooksPath /dev/null`, and that value stays until the worktree sets `.githooks` again in the same way. Never write `core.hooksPath` without `--worktree`: a plain `git config core.hooksPath` writes the shared file, which changes every worktree that has no value of its own. A worktree that turned its hooks off with a plain `git config` has no value of its own, so its next dev shell turns them on. `tools/test_dev_shell_hooks.py` holds the tests.
 
-The dev shell runs the checkout's own script, not a copy in the Nix store, so the script is no part of the dev shell (#113). The GPU worker's image builds the dev shell from a folder that holds only `flake.nix`, `flake.lock`, `native/` and `provision.sh`, and an edit of the script needs no new image. `tools/runpod/test_image_inputs.py` fails when `flake.nix` or a `native/**/*.nix` file names a repository file by a relative path that the image does not copy, that the image workflow does not watch, or that the worker does not compare as part of the dev shell.
+The dev shell runs the checkout's own script, not a copy in the Nix store, so editing `tools/dev-shell-hooks.sh` takes effect immediately without rebuilding the dev shell (#113).
 
 ### Before a commit
 
