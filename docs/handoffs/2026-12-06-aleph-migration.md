@@ -106,6 +106,11 @@ Additional migrated repository state in `/home/alexis/Development/tertius`:
 
 ## Queued next work and GitHub Project 5 status
 
+- User-directed next work on aleph (added 2026-12-06):
+  1. Continue optimizing Draft PR `#129` (`t3/cell-center-light-field`) on aleph's RX 9060 XT to meet the `<= +0.30 ms` gate over `main` (currently `+0.955 ms`, led by `tap visibility` `+0.485 ms`, `ray plan` `+0.401 ms`, `reflection rays` `+0.156 ms`, and `capture` `+0.138 ms`).
+  2. Investigate and resolve the 9 pre-existing RDNA 4 RADV failures in `Tertius.Rendering.Tests` on `main` (`48770f00d`) listed below, distinguishing real Vulkan spec or shader bugs from overly tight FP16, FP32, bit-exact, or FLIP tolerances.
+  3. Change CI and local test runs so Python tool tests and `Tertius.Slop.Tests` run only when relevant tool, hook, or workflow files change. Also evaluate whether `tools/gpu-lock.sh` (and its 104-second `test_gpu_lock.py` suite) is still needed now that aleph has a much faster GPU and both aleph and the Mac are available (the Mac can still handle untimed renders).
+  4. Explore how to optimize `Tertius.Rendering.Tests` (13m 42s for 4,096 tests on aleph) as much as possible, focusing on per-test Vulkan device creation, repeated pipeline compilation, and validation-layer overhead.
 - Immediate renderer sequence after PR `#129` (`#100`/`#68`) meets the performance gate and merges: `#111` (<https://github.com/alexispurslane/tertius/issues/111>) -> `#112` (<https://github.com/alexispurslane/tertius/issues/112>), plus `#104` (<https://github.com/alexispurslane/tertius/issues/104>).
 - GitHub Project 5 `Todo` items: `#6`, `#7`, `#8`, `#11`, `#46`, `#50`, `#54`, `#56`, `#102`.
 - Stale Project 5 PR entries `#40` and `#85` remain in `Todo`; run `python3 -I .agents/skills/tertius-issues/scripts/board_sync.py` (dry-run, then `--apply`) once `gh` is authenticated on aleph.
