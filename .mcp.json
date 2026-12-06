@@ -3,7 +3,19 @@
     "blender": {
       "type": "stdio",
       "command": "nix",
-      "args": ["develop", ".#assets", "--command", "blender-mcp"]
+      "args": [
+        "develop",
+        ".#assets",
+        "--command",
+        "blender-mcp"
+      ]
+    },
+    "agentmap": {
+      "type": "http",
+      "url": "http://127.0.0.1:7788/mcp",
+      "headers": {
+        "X-T3-Thread": "${T3CODE_THREAD_ID}"
+      }
     }
   }
 }
