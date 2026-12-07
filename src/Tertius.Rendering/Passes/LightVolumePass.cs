@@ -248,9 +248,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 for (int i = 0; i < side * side * side; i++)
                 {
                     (int X, int Y, int Z) c = (i % side, i / side % side, i / (side * side));
-                    bool listed = slot == HandoffSlot
-                        ? level + 1 < Levels && NearFace(c: c, side: side)
-                        : !Inside(c: (c.X - v.X, c.Y - v.Y, c.Z - v.Z), side: side);
+                    bool listed =
+                        slot == HandoffSlot
+                            ? level + 1 < Levels && NearFace(c: c, side: side)
+                            : !Inside(c: (c.X - v.X, c.Y - v.Y, c.Z - v.Z), side: side);
                     if (listed)
                         taps.Add((uint)(first + i) | ((uint)slot << 16));
                 }
