@@ -7,7 +7,10 @@ The standard library only. The file loads parallel_tests.py by its path, because
 out of the import path.
 """
 
+import contextlib
 import importlib.util
+import io
+import json
 import os
 import stat
 import subprocess
@@ -188,14 +191,36 @@ class Concurrency(unittest.TestCase):
         self.assertEqual(parallel_tests.bound(6, 3, sample(busy=10.0), self.limits), "queue")
         self.assertEqual(parallel_tests.bound(6, 6, sample(busy=10.0), self.limits), None)
 
+    def test_without_a_gpu_reading_the_number_does_not_grow(self):
+        # On a machine whose GPU the runner cannot read, such as the Mac, it cannot see an overload coming.
+        unread = Sample(gpu_busy=0.0, vram_used=0.0, cpu_idle=0.9, kernel_faults=0, gpu_read=False)
+
+        self.assertEqual(parallel_tests.bound(1, 1, unread, self.limits), "no gpu reading")
+        self.assertEqual(parallel_tests.next_limit(1, 1, unread, self.limits), 1)
+
+
+class MachineReadings(unittest.TestCase):
+    """Machine: the readings of a machine without the Linux files."""
+
+    def test_a_machine_without_proc_stat_reads_as_idle_cores(self):
+        machine = parallel_tests.Machine(proc_stat=Path("/nonexistent/stat"))
+
+        self.assertEqual(machine.sample().cpu_idle, 1.0)
+
 
 class Memory(unittest.TestCase):
     """operating_limit: the limit at which a run settled, which the next run starts from."""
 
-    def row(self, limit, running, why, base=None):
+    def row(self, limit, running, why, base=None, others=0):
         # A trace row: seconds, limit, running, GPU busy, VRAM, idle CPU, kernel faults, bound, the limit before the
-        # last raise.
-        return (0.0, limit, running, 80.0, 0.1, 0.5, 0, why, base)
+        # last raise, the test processes of the other runners.
+        return (0.0, limit, running, 80.0, 0.1, 0.5, 0, why, base, others)
+
+    def test_intervals_beside_another_runner_do_not_measure_the_knee(self):
+        # Beside another runner, the GPU fills at fewer processes of this one: that is the other's load, not the knee.
+        rows = [self.row(6, 6, "gpu busy", others=10), self.row(12, 12, "gpu busy", 8)]
+
+        self.assertEqual(parallel_tests.operating_limit(rows), 8)
 
     def test_a_raise_without_gain_puts_the_knee_at_the_limit_before_that_raise(self):
         rows = [self.row(4, 4, "warm-up"), self.row(8, 8, "", 4), self.row(12, 12, "no gain", 8),
@@ -213,6 +238,107 @@ class Memory(unittest.TestCase):
         rows = [self.row(8, 5, "queue"), self.row(8, 8, "cpu"), self.row(8, 8, "vram"), self.row(8, 8, "most")]
 
         self.assertIsNone(parallel_tests.operating_limit(rows))
+
+
+class Shares(unittest.TestCase):
+    """fair_cap and updated_knee: how runners at the same time split the knee of the GPU, and when a run changes it."""
+
+    def test_a_lone_runner_may_use_the_whole_knee(self):
+        self.assertEqual(parallel_tests.fair_cap(20, []), 20)
+
+    def test_two_busy_runners_share_the_knee_equally(self):
+        self.assertEqual(parallel_tests.fair_cap(20, [20]), 10)
+
+    def test_a_runner_may_use_what_the_others_leave_unused(self):
+        # A hook that runs one test class needs one process, and the full suite beside it gets the rest.
+        self.assertEqual(parallel_tests.fair_cap(20, [1]), 19)
+
+    def test_the_shares_together_stay_within_the_knee(self):
+        self.assertLessEqual(3 * parallel_tests.fair_cap(20, [20, 20]), 20)
+
+    def test_every_runner_keeps_at_least_one_process(self):
+        self.assertEqual(parallel_tests.fair_cap(2, [5, 5, 5]), 1)
+
+    def test_a_run_alone_starts_a_quarter_below_the_knee(self):
+        self.assertEqual(parallel_tests.first_limits(knee=12, start=4, most=32, others=[], gpu_read=True), (9, 9))
+
+    def test_a_run_without_a_knee_starts_at_the_start_option(self):
+        self.assertEqual(parallel_tests.first_limits(knee=None, start=4, most=32, others=[], gpu_read=True), (4, 4))
+
+    def test_a_run_beside_another_starts_at_its_share_but_plans_for_running_alone(self):
+        # The batches stay the same whoever else runs, so that the plan of a run does not depend on the others.
+        self.assertEqual(parallel_tests.first_limits(knee=12, start=4, most=32, others=[12], gpu_read=True), (9, 6))
+
+    def test_the_most_caps_the_start(self):
+        self.assertEqual(parallel_tests.first_limits(knee=100, start=4, most=8, others=[], gpu_read=True), (8, 8))
+
+    def test_a_run_on_a_machine_without_a_gpu_reading_runs_one_process(self):
+        self.assertEqual(parallel_tests.first_limits(knee=12, start=4, most=32, others=[], gpu_read=False), (1, 1))
+
+    def test_the_first_measured_knee_is_remembered(self):
+        self.assertEqual(parallel_tests.updated_knee(None, 12), 12)
+
+    def test_a_measured_knee_close_to_the_remembered_one_keeps_the_remembered_one(self):
+        # Runs differ by a few processes from noise alone, and a knee that moves with every run moves the start too.
+        self.assertEqual(parallel_tests.updated_knee(20, 18), 20)
+        self.assertEqual(parallel_tests.updated_knee(20, 23), 20)
+        # Exactly a fifth away still counts as close.
+        self.assertEqual(parallel_tests.updated_knee(20, 16), 20)
+        self.assertEqual(parallel_tests.updated_knee(20, 24), 20)
+
+    def test_a_clearly_different_measured_knee_replaces_the_remembered_one(self):
+        # A much heavier suite or a driver change moves the knee for good.
+        self.assertEqual(parallel_tests.updated_knee(20, 15), 15)
+        self.assertEqual(parallel_tests.updated_knee(20, 26), 26)
+
+    def test_a_run_that_measured_no_knee_keeps_the_remembered_one(self):
+        self.assertEqual(parallel_tests.updated_knee(20, None), 20)
+
+
+class Records(unittest.TestCase):
+    """Runners: the record of each runner's running test processes, in a folder next to the GPU lock."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path = Path(self.folder.name) / "runners"
+        self.other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(self.other.wait)
+        self.addCleanup(self.other.kill)
+
+    def test_a_runner_sees_the_counts_that_the_other_live_runners_publish(self):
+        parallel_tests.Runners(self.path, pid=self.other.pid).publish(7)
+
+        self.assertEqual(parallel_tests.Runners(self.path).others(), [7])
+
+    def test_a_runner_does_not_count_itself(self):
+        me = parallel_tests.Runners(self.path)
+        me.publish(7)
+
+        self.assertEqual(me.others(), [])
+
+    def test_the_record_of_a_runner_that_died_without_leaving_drops_out_of_the_count(self):
+        dead = subprocess.Popen(["true"])
+        parallel_tests.Runners(self.path, pid=dead.pid).publish(7)
+        dead.wait()
+
+        self.assertEqual(parallel_tests.Runners(self.path).others(), [])
+        self.assertFalse((self.path / str(dead.pid)).exists())
+
+    def test_a_record_whose_pid_now_belongs_to_another_process_drops_out_of_the_count(self):
+        # The kernel reuses pids, so the record holds its process's start time too.
+        self.path.mkdir()
+        (self.path / str(self.other.pid)).write_text("1 7\n")
+
+        self.assertEqual(parallel_tests.Runners(self.path).others(), [])
+
+    def test_a_runner_that_leaves_takes_its_record_away(self):
+        other = parallel_tests.Runners(self.path, pid=self.other.pid)
+        other.publish(7)
+
+        other.leave()
+
+        self.assertEqual(parallel_tests.Runners(self.path).others(), [])
 
 
 RESULT = textwrap.dedent("""\
@@ -454,16 +580,53 @@ class WholeRun(unittest.TestCase):
         self.assertEqual((self.git / "tertius-tested" / "Checked" / "Fake.Tests").read_text(), "tree1\n")
         self.assertTrue((self.git / "tertius-test-times" / "Checked" / "Fake.Tests.json").exists())
 
-    def test_a_run_starts_a_quarter_below_the_processes_that_filled_the_gpu_in_the_last_full_run(self):
-        # A run cannot see the GPU full at fewer processes than it started with, so it starts below the last count, and
-        # the remembered count can fall as well as rise.
-        memory = self.git / "tertius-test-times" / "Checked" / "Fake.Tests.json"
-        memory.parent.mkdir(parents=True)
-        memory.write_text('{"classes": {"A": 1.0}, "limit": 12}')
+    def test_a_run_starts_a_quarter_below_the_knee_that_the_machine_remembers(self):
+        # A run cannot see the GPU full at fewer processes than it started with, so it starts below the knee, and the
+        # remembered knee can fall as well as rise. The knee belongs to the GPU, so it lies next to the GPU lock and
+        # every worktree uses it.
+        Path(f"{self.lock}.knee").write_text("12\n")
 
         done = self.run_tool("--class", "A")
 
         self.assertIn("starting with 9 at once", done.stdout)
+
+    def test_a_run_beside_another_runner_starts_with_its_share_of_the_knee(self):
+        other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        Path(f"{self.lock}.knee").write_text("12\n")
+        parallel_tests.Runners(Path(f"{self.lock}.runners"), pid=other.pid).publish(12)
+        classes = [f"C{i}" for i in range(40)]
+
+        done = self.run_tool(FAKE_LIST=json.dumps(classes))
+
+        self.assertIn("starting with 6 at once", done.stdout)
+        # The batches follow the start alone, 3 for each of 9 processes, so that the plan does not depend on the others.
+        self.assertIn("40 classes in 27 processes", done.stdout)
+
+    def test_a_damaged_memory_of_class_times_does_not_stop_the_run(self):
+        # A write that a full disk or a signal cut short leaves a file that is not JSON.
+        memory = self.git / "tertius-test-times" / "Checked" / "Fake.Tests.json"
+        memory.parent.mkdir(parents=True)
+        memory.write_text('{"classes": {"A": 1.')
+
+        done = self.run_tool("--class", "A")
+
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_damaged_knee_does_not_stop_the_run(self):
+        Path(f"{self.lock}.knee").write_text("twelve\n")
+
+        done = self.run_tool("--class", "A", "--start", "3")
+
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("starting with 3 at once", done.stdout)
+
+    def test_a_run_leaves_no_record_of_itself(self):
+        self.run_tool("--class", "A")
+
+        runners = Path(f"{self.lock}.runners")
+        self.assertEqual(list(runners.iterdir()) if runners.exists() else [], [])
 
     def test_a_process_that_ends_with_an_error_after_passing_tests_fails_the_run(self):
         # A crash in the shared device's end, for example, comes after every test passed.
@@ -478,7 +641,7 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         rows = (self.out / "trace.csv").read_text().splitlines()[1:]
         self.assertGreaterEqual(len(rows), 3)
-        self.assertTrue(all(len(row.split(",")) == 9 for row in rows))
+        self.assertTrue(all(len(row.split(",")) == 10 for row in rows))
 
     def test_a_filtered_run_keeps_the_class_times_of_the_last_full_run(self):
         # A run of a few classes knows only their times. Its record would make the next full run plan the other
@@ -570,6 +733,10 @@ class ScriptedMachine:
 
     script = [50.0]
 
+    @staticmethod
+    def card_path():
+        return Path("/scripted")
+
     def __init__(self):
         self.left = list(self.script)
 
@@ -579,6 +746,25 @@ class ScriptedMachine:
     def sample(self):
         busy = self.left.pop(0) if len(self.left) > 1 else self.left[0]
         return sample(busy=busy, vram=0.0, idle=0.9)
+
+
+class ScriptedRunners:
+    """A Runners whose other runners follow a script: one list of their process counts per control interval, the last
+    one repeated."""
+
+    def __init__(self, script):
+        self.left_script = list(script)
+        self.published = []
+        self.left = False
+
+    def publish(self, running):
+        self.published.append(running)
+
+    def others(self):
+        return self.left_script.pop(0) if len(self.left_script) > 1 else self.left_script[0]
+
+    def leave(self):
+        self.left = True
 
 
 class ControlLoop(unittest.TestCase):
@@ -593,15 +779,72 @@ class ControlLoop(unittest.TestCase):
         self.machine = parallel_tests.Machine
         self.addCleanup(setattr, parallel_tests, "Machine", self.machine)
         parallel_tests.Machine = ScriptedMachine
-        os.environ["FAKE_SLEEP"] = "1.0"
+        os.environ["FAKE_SLEEP"] = "0.5"
         self.addCleanup(os.environ.pop, "FAKE_SLEEP")
 
-    def run_batches(self, script, settle):
+    def run_batches(self, script, settle, runners=None, knee=None, start=2, count=8):
         ScriptedMachine.script = script
-        batches = [parallel_tests.Batch(["A"], 1.0) for _ in range(8)]
-        _, rows = parallel_tests.run(self.exe, batches, Path(self.folder.name), parallel_tests.Limits(start=2, most=8),
-                                     interval=0.2, settle=settle)
+        batches = [parallel_tests.Batch(["A"], 1.0) for _ in range(count)]
+        _, rows = parallel_tests.run(self.exe, batches, Path(self.folder.name),
+                                     parallel_tests.Limits(start=start, most=8), interval=0.2, settle=settle,
+                                     runners=runners, knee=knee)
         return rows
+
+    def test_a_running_runner_starts_no_process_above_its_share_when_another_runner_comes(self):
+        # Another runner arrives after the third interval with 8 processes: the knee of 8 splits into 4 each.
+        rows = self.run_batches([50.0], settle=0, runners=ScriptedRunners([[]] * 3 + [[8]]), knee=8, start=8,
+                                count=24)
+
+        beside = [row for row in rows if row[9] == 8]
+        self.assertTrue(beside)
+        self.assertLessEqual(max(row[1] for row in beside[1:]), 4)
+        self.assertIn("share", {row[7] for row in beside})
+
+    def test_a_runner_grows_back_when_the_other_runner_leaves(self):
+        rows = self.run_batches([50.0], settle=0, runners=ScriptedRunners([[8]] * 3 + [[]]), knee=8, start=4,
+                                count=24)
+
+        self.assertGreater(max(row[1] for row in rows if row[9] == 0), 4)
+
+    def test_a_full_run_that_measures_a_knee_remembers_it_next_to_the_gpu_lock(self):
+        # The first interval leaves room, the raise after it fills the GPU: the knee is the first limit, 4.
+        ScriptedMachine.script = [10.0, 95.0]
+        lock = Path(self.folder.name) / "lock"
+        os.environ.update(TERTIUS_GPU_LOCK_HELD="shared", TERTIUS_GPU_LOCK=str(lock),
+                          FAKE_LIST=json.dumps([f"C{i}" for i in range(16)]))
+        for name in ("TERTIUS_GPU_LOCK_HELD", "TERTIUS_GPU_LOCK", "FAKE_LIST"):
+            self.addCleanup(os.environ.pop, name)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = parallel_tests.main([str(self.exe), "--out", str(Path(self.folder.name) / "out"), "--interval",
+                                        "0.2", "--settle", "0"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(Path(f"{lock}.knee").read_text(), "4\n")
+
+    def test_a_full_run_with_a_failed_test_remembers_no_knee(self):
+        # A failed test can come from an overloaded GPU, so the run's knee is not trusted.
+        ScriptedMachine.script = [10.0, 95.0]
+        lock = Path(self.folder.name) / "lock"
+        os.environ.update(TERTIUS_GPU_LOCK_HELD="shared", TERTIUS_GPU_LOCK=str(lock),
+                          FAKE_LIST=json.dumps([f"C{i}" for i in range(15)] + ["Fails"]))
+        for name in ("TERTIUS_GPU_LOCK_HELD", "TERTIUS_GPU_LOCK", "FAKE_LIST"):
+            self.addCleanup(os.environ.pop, name)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = parallel_tests.main([str(self.exe), "--out", str(Path(self.folder.name) / "out"), "--interval",
+                                        "0.2", "--settle", "0"])
+
+        self.assertEqual(code, 1)
+        self.assertFalse(Path(f"{lock}.knee").exists())
+
+    def test_a_runner_publishes_its_running_processes_and_leaves_at_the_end(self):
+        runners = ScriptedRunners([[]])
+
+        self.run_batches([50.0], settle=0, runners=runners, knee=8, start=2, count=4)
+
+        self.assertIn(2, runners.published)
+        self.assertTrue(runners.left)
 
     def test_the_knee_is_the_limit_before_the_raise_that_filled_the_gpu(self):
         # The raise from 2 processes filled the GPU, so 2 were enough, and the next run starts from 2, not from the

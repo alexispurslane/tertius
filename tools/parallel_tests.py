@@ -20,17 +20,25 @@ The model:
   to the number of processes that would keep the GPU at its target if each kept it as busy as the running ones do, by
   at least one, at most to twice the limit, and at most to the processes that the free VRAM holds. It lowers the limit by one above the GPU's high mark or VRAM's, and halves it on an amdgpu fault in
   the kernel log. A lower limit stops no process: the runner starts no new one until fewer than the limit run. So the
-  GPU and the cores set the number of processes, not a constant. A run starts a quarter below the knee of the last full
-  run, the limit at which the GPU first stopped the growth (operating_limit()), or with --start before the first one.
+  GPU and the cores set the number of processes, not a constant. On a machine whose GPU it cannot read, such as the
+  Mac, the runner cannot see an overload coming, so it runs one process.
+- The knee is the limit at which the GPU first stopped the growth in a run alone (operating_limit()). It belongs to the
+  GPU, so the machine remembers one knee for every worktree, next to the GPU lock (<lock>.knee). A run starts a quarter
+  below it, or with --start before the first knee. A full run that passes and measures a knee more than a fifth away
+  from the remembered one replaces it (updated_knee()).
+- Runners at the same time share the knee. Each one keeps a record of its running test processes in the folder
+  <lock>.runners (Runners), and starts no process above its share: an equal part of the knee, or more when the others
+  run fewer than theirs (fair_cap()). A record whose process is gone drops out of the count.
 - The run holds the GPU lock in its shared mode once (tools/gpu-lock.sh) and marks it as held for its test processes,
   so that their GpuTestLock fixtures take nothing.
 
 After the run, the runner merges the result files, prints the failed tests and a summary, and writes trace.csv (one
-row per control interval) and each batch's log into --out. A passed run of every class records its class times and
-its settled limit in <git folder>/tertius-test-times/<configuration>/<executable>.json for the next run. It also settles the test record
-of the pre-commit hook (tools/Tertius.TestRecord): a passed run writes the code hash of the build's stamp, and a failed
-test deletes the record. The exit code is 0 when every test passed, 1 when a test failed or a process ended without
-its result file, and 2 for a wrong argument.
+row per control interval) and each batch's log into --out. A passed run of every class records its class times in
+<git folder>/tertius-test-times/<configuration>/<executable>.json for the next run's batches. It also settles the test
+record of the pre-commit hook (tools/Tertius.TestRecord): a passed run writes the code hash of the build's stamp, and a
+failed test deletes the record. The exit code is 0 when every test passed, 1 when a test failed or a process ended
+without its result file, 2 for a wrong argument, and 8 when no class matches the filters, as dotnet test gives when no
+test ran.
 """
 
 import argparse
@@ -68,12 +76,14 @@ class Batch:
 @dataclass(frozen=True)
 class Sample:
     """The machine over one control interval: the GPU's busy share in percent, the used share of VRAM (0 to 1), the
-    idle share of all CPU time (0 to 1) and the number of new GPU faults in the kernel log."""
+    idle share of all CPU time (0 to 1), the number of new GPU faults in the kernel log, and whether the runner could
+    read the GPU at all."""
 
     gpu_busy: float
     vram_used: float
     cpu_idle: float
     kernel_faults: int
+    gpu_read: bool = True
 
 
 @dataclass(frozen=True)
@@ -125,11 +135,13 @@ def plan(classes, times, count):
 
 def bound(limit, running, s, limits, before=None):
     """What keeps the limit from growing now, or None when nothing does: "queue" when a slot is free, "vram", "gpu busy",
-    "no gain", "cpu" or "most". before is the GPU busy share in the interval before the last raise, or None before the
-    first raise. A raise that added less than limits.min_gain points to it shows that the GPU takes no more work: the
-    processes that it added only wait for the GPU, and they slow the others down."""
+    "no gain", "cpu", "most" or "no gpu reading". before is the GPU busy share in the interval before the last raise, or
+    None before the first raise. A raise that added less than limits.min_gain points to it shows that the GPU takes no
+    more work: the processes that it added only wait for the GPU, and they slow the others down."""
     if running < limit:
         return "queue"
+    if not s.gpu_read:
+        return "no gpu reading"
     if vram_room(running, s, limits) < 1:
         return "vram"
     if s.gpu_busy >= limits.busy_target:
@@ -165,6 +177,101 @@ def next_limit(limit, running, s, limits, before=None):
     # The processes that would keep the GPU at its target, if each one keeps it as busy as the running ones do now.
     fill = math.ceil(running * limits.busy_target / max(s.gpu_busy, 1.0))
     return min(limits.most, 2 * limit, running + vram_room(running, s, limits), max(limit + 1, fill))
+
+
+def fair_cap(knee, others):
+    """The most test processes that a runner may run beside other runners with the running counts others: an equal part
+    of the knee, at least one, or what the others leave of the knee when that is more."""
+    return max(max(1, knee // (len(others) + 1)), knee - sum(others))
+
+
+# The part of the remembered knee by which a measured knee must differ to replace it.
+KNEE_CHANGE = 0.2
+
+
+def updated_knee(remembered, measured):
+    """The knee to remember after a full run alone that measured the knee measured, or None: the measured one when no
+    knee is remembered or it differs by more than KNEE_CHANGE of the remembered one, and the remembered one otherwise,
+    so that the noise of a few processes between runs does not move the start of every run."""
+    if measured is None:
+        return remembered
+    if remembered is None or abs(measured - remembered) > KNEE_CHANGE * remembered:
+        return measured
+    return remembered
+
+
+def first_limits(knee, start, most, others, gpu_read):
+    """The first limit of a run alone and the first limit of this run, beside other runners with the running counts
+    others. A run starts a quarter below the knee, because it cannot see the GPU full at fewer processes than it starts
+    with, or at start without a knee. The plan of batches follows the first limit alone, so that it does not depend on
+    who else runs."""
+    if not gpu_read:
+        return 1, 1
+    alone = max(1, min(math.floor(0.75 * knee) if knee else start, most))
+    return alone, max(1, min(alone, fair_cap(knee or most, others)))
+
+
+def start_of(pid):
+    """The start time of the process pid as text, or None when no such process runs. It reads /proc, or asks ps on a
+    machine without it."""
+    try:
+        # The fields after the command's closing parenthesis start at field 3, so field 22, the start time, is the 20th.
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except FileNotFoundError:
+        if Path("/proc/self/stat").exists():
+            return None
+    except (OSError, IndexError):
+        return None
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return "_".join(started.split()) or None
+
+
+class Runners:
+    """The records of the runners that run tests on the GPU now, in one folder next to the GPU lock: one file per runner,
+    named by its pid, with its start time and its count of running test processes. A record whose process is gone, or
+    whose pid now belongs to another process, does not count, so a runner that dies without leaving drops out."""
+
+    def __init__(self, folder, pid=None):
+        self.folder = Path(folder)
+        self.pid = pid or os.getpid()
+        self.start = start_of(self.pid)
+        self.written = None
+
+    def publish(self, running):
+        """Writes this runner's count of running test processes, when it changed."""
+        if running == self.written:
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temporary = self.folder / f".{self.pid}.tmp"
+        temporary.write_text(f"{self.start} {running}\n")
+        temporary.replace(self.folder / str(self.pid))
+        self.written = running
+
+    def others(self):
+        """The counts of running test processes of the other live runners. It deletes the records of dead ones."""
+        try:
+            entries = list(self.folder.iterdir())
+        except OSError:
+            # No runner has written a record yet.
+            return []
+        counts = []
+        for entry in entries:
+            if not entry.name.isdigit() or int(entry.name) == self.pid:
+                continue
+            try:
+                started, running = entry.read_text().split()
+                count = int(running)
+            except (OSError, ValueError):
+                # Another runner removed the record while this one read the folder.
+                continue
+            if start_of(int(entry.name)) != started:
+                entry.unlink(missing_ok=True)
+                continue
+            counts.append(count)
+        return counts
+
+    def leave(self):
+        (self.folder / str(self.pid)).unlink(missing_ok=True)
 
 
 def read_result(path):
@@ -235,6 +342,32 @@ def times_path(executable):
     return record.parent.parent.parent / "tertius-test-times" / record.parent.name / f"{record.name}.json"
 
 
+def read_json(path):
+    """The JSON object in the file path, or an empty one when the file is missing or damaged, for example by a write that
+    a full disk cut short."""
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def read_knee(path):
+    """The knee in the file path, or None when the file is missing or damaged."""
+    try:
+        return max(1, int(Path(path).read_text()))
+    except (OSError, ValueError):
+        return None
+
+
+def write_atomically(path, text):
+    """Writes text to path through a temporary file, so that a reader sees the old text or the new one, never a part."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(text)
+    temporary.replace(path)
+
+
 def wanted(name, include, exclude):
     """True when the class name matches a pattern of include, or include is empty, and no pattern of exclude. A pattern
     also matches the nested classes of the classes that it matches (Outer+Inner)."""
@@ -247,19 +380,13 @@ def wanted(name, include, exclude):
 
 class Machine:
     """Samples the GPU, the CPU and the kernel log. The GPU is the DRM card with the most VRAM that reports its busy
-    share. A machine without one reads as an idle GPU with free VRAM."""
+    share. A machine without one reads as an unread GPU (Sample.gpu_read), and one without /proc/stat as idle cores."""
 
-    def __init__(self):
-        self.card = None
-        cards = []
-        for busy in Path("/sys/class/drm").glob("card*/device/gpu_busy_percent"):
-            try:
-                cards.append((int((busy.parent / "mem_info_vram_total").read_text()), busy.parent))
-            except (OSError, ValueError):
-                # A card that reports a busy share but no VRAM, such as some integrated GPUs, is not the test GPU.
-                pass
-        if cards:
-            self.vram_total, self.card = max(cards)
+    def __init__(self, proc_stat=Path("/proc/stat")):
+        self.card = self.card_path()
+        if self.card is not None:
+            self.vram_total = int((self.card / "mem_info_vram_total").read_text())
+        self.proc_stat = proc_stat
         self.busy = []
         self.last_busy = None
         self.cpu = self._cpu()
@@ -267,8 +394,23 @@ class Machine:
         self.faults_seen = 0
 
     @staticmethod
-    def _cpu():
-        fields = [int(v) for v in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:]]
+    def card_path():
+        """The device folder of the DRM card with the most VRAM that reports its busy share, or None."""
+        cards = []
+        for busy in Path("/sys/class/drm").glob("card*/device/gpu_busy_percent"):
+            try:
+                cards.append((int((busy.parent / "mem_info_vram_total").read_text()), busy.parent))
+            except (OSError, ValueError):
+                # A card that reports a busy share but no VRAM, such as some integrated GPUs, is not the test GPU.
+                pass
+        return max(cards)[1] if cards else None
+
+    def _cpu(self):
+        try:
+            fields = [int(v) for v in self.proc_stat.read_text().split("\n", 1)[0].split()[1:]]
+        except OSError:
+            # A machine without /proc, such as the Mac.
+            return None
         return sum(fields), fields[3] + fields[4]
 
     def _read(self, name):
@@ -297,25 +439,31 @@ class Machine:
 
     def sample(self):
         """The Sample since the last one."""
-        total, idle = self._cpu()
-        cpu_idle = (idle - self.cpu[1]) / max(1, total - self.cpu[0])
-        self.cpu = (total, idle)
+        now = self._cpu()
+        # Without /proc/stat the cores read as idle, so that only the GPU's bounds hold the limit.
+        cpu_idle = 1.0 if now is None or self.cpu is None else (now[1] - self.cpu[1]) / max(1, now[0] - self.cpu[0])
+        self.cpu = now
         # The busy share of the last two intervals, because the tests load the GPU in bursts of a few seconds.
         busy = statistics.fmean(self.busy) if self.busy else 0.0
         self.busy = []
         busy, self.last_busy = (busy if self.last_busy is None else (busy + self.last_busy) / 2), busy
         vram = self._read("mem_info_vram_used") / self.vram_total if self.card is not None else 0.0
-        return Sample(gpu_busy=busy, vram_used=vram, cpu_idle=cpu_idle, kernel_faults=self.faults())
+        return Sample(gpu_busy=busy, vram_used=vram, cpu_idle=cpu_idle, kernel_faults=self.faults(),
+                      gpu_read=self.card is not None)
 
 
-def run(executable, batches, out, limits, interval, settle):
-    """Runs the batches and returns their Results, the trace rows and the bound that held in most control intervals."""
+def run(executable, batches, out, limits, interval, settle, runners=None, knee=None):
+    """Runs the batches and returns their Results and the trace rows. runners holds the records of the runners at the
+    same time (Runners), or is None for a run that shares nothing. knee is the remembered knee that the runners share,
+    or None, and then the most stands in for it."""
     machine = Machine()
     queue = list(enumerate(batches))
     running = {}
     results = [None] * len(batches)
     rows = []
-    limit = limits.start
+    budget = knee or limits.most
+    cap = fair_cap(budget, runners.others() if runners else [])
+    limit = min(limits.start, cap)
     started = time.monotonic()
     last_raise = started
     before = base = None
@@ -328,47 +476,58 @@ def run(executable, batches, out, limits, interval, settle):
 
     signal.signal(signal.SIGTERM, stop_children)
     signal.signal(signal.SIGINT, stop_children)
-    while queue or running:
-        while queue and len(running) < limit:
-            number, batch = queue.pop(0)
-            command = [str(executable), "-noColor", "-noLogo"]
-            for c in batch.classes:
-                command += ["-class", c]
-            command += ["-result-xml", str(out / f"batch-{number}.xml")]
-            log = open(out / f"batch-{number}.log", "w")
-            running[number] = (subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
-                                                stdin=subprocess.DEVNULL), log)
-        for number in list(running):
-            process, log = running[number]
-            if process.poll() is None:
+    try:
+        while queue or running:
+            while queue and len(running) < limit:
+                number, batch = queue.pop(0)
+                command = [str(executable), "-noColor", "-noLogo"]
+                for c in batch.classes:
+                    command += ["-class", c]
+                command += ["-result-xml", str(out / f"batch-{number}.xml")]
+                log = open(out / f"batch-{number}.log", "w")
+                running[number] = (subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+                                                    stdin=subprocess.DEVNULL), log)
+            for number in list(running):
+                process, log = running[number]
+                if process.poll() is None:
+                    continue
+                log.close()
+                del running[number]
+                result = read_result(out / f"batch-{number}.xml")
+                if process.returncode != 0 and result.failed == 0:
+                    result.failed = 1
+                    result.failures.append(f"batch {number} exited with code {process.returncode}")
+                result.log = out / f"batch-{number}.log"
+                results[number] = result
+            if runners:
+                runners.publish(len(running))
+            time.sleep(0.25)
+            machine.tick()
+            now = time.monotonic()
+            if now < next_sample:
                 continue
-            log.close()
-            del running[number]
-            result = read_result(out / f"batch-{number}.xml")
-            if process.returncode != 0 and result.failed == 0:
-                result.failed = 1
-                result.failures.append(f"batch {number} exited with code {process.returncode}")
-            result.log = out / f"batch-{number}.log"
-            results[number] = result
-        time.sleep(0.25)
-        machine.tick()
-        now = time.monotonic()
-        if now < next_sample:
-            continue
-        next_sample = now + interval
-        s = machine.sample()
-        why = bound(limit, len(running), s, limits, before)
-        new = next_limit(limit, len(running), s, limits, before)
-        # A raise waits until the last new process has warmed up, so that its load is in the sample.
-        if new > limit and now - last_raise < settle:
-            new = limit
-            why = why or "warm-up"
-        if new > limit:
-            last_raise = now
-            before, base = s.gpu_busy, limit
-        rows.append((round(now - started, 2), limit, len(running), round(s.gpu_busy, 1), round(s.vram_used, 3),
-                     round(s.cpu_idle, 3), s.kernel_faults, why or "", base))
-        limit = new
+            next_sample = now + interval
+            s = machine.sample()
+            others = runners.others() if runners else []
+            why = bound(limit, len(running), s, limits, before)
+            new = next_limit(limit, len(running), s, limits, before)
+            # A raise waits until the last new process has warmed up, so that its load is in the sample.
+            if new > limit and now - last_raise < settle:
+                new = limit
+                why = why or "warm-up"
+            # Beside other runners, this one starts no process above its share. It stops none.
+            cap = fair_cap(budget, others)
+            if new > cap:
+                new, why = cap, "share"
+            if new > limit:
+                last_raise = now
+                before, base = s.gpu_busy, limit
+            rows.append((round(now - started, 2), limit, len(running), round(s.gpu_busy, 1), round(s.vram_used, 3),
+                         round(s.cpu_idle, 3), s.kernel_faults, why or "", base, sum(others)))
+            limit = new
+    finally:
+        if runners:
+            runners.leave()
     return results, rows
 
 
@@ -390,8 +549,11 @@ def operating_limit(rows):
     taking no more work ("no gain"): the limit before the last raise, because the processes of that raise were more
     than enough, or the first limit when no raise came before. None when the queue, the cores, VRAM or the most stopped
     the growth first. The next run starts below it, so that it does not climb from --start again, and a knee below the
-    start lets the next start fall."""
+    start lets the next start fall. An interval beside another runner measures nothing, because the GPU then fills
+    with the other runner's load too."""
     for r in rows:
+        if r[9]:
+            continue
         if r[7] in ("gpu busy", "no gain"):
             return r[1] if r[8] is None else r[8]
     return None
@@ -481,25 +643,28 @@ def main(argv):
         print_summary(0, 0, 0)
         return 8
     full_run = not args.include and not args.exclude
-    # The memory of the last full run that passed: the time of each class and the limit at which the run settled.
+    # The class times of the last full run that passed, which balance the batches.
     timing = times_path(executable)
-    memory = {}
-    if timing is not None and timing.is_file():
-        memory = json.loads(timing.read_text())
-    most = max(1, args.most)
-    # A run cannot see the GPU full at fewer processes than it starts with, so it starts a quarter below the count of
-    # the last run, and the remembered count can fall as well as rise.
-    start = math.floor(0.75 * memory["limit"]) if memory.get("limit") else args.start
-    limits = Limits(start=max(1, min(start, most)), most=most)
-    batches = plan(classes, memory.get("classes", {}), args.batches * limits.start)
+    memory = read_json(timing) if timing is not None else {}
+    lock = Path(os.environ.get("TERTIUS_GPU_LOCK", "/tmp/tertius-gpu-measure.lock"))
+    knee_file = Path(f"{lock}.knee")
+    knee = read_knee(knee_file)
+    runners = Runners(Path(f"{lock}.runners"))
+    others = runners.others()
+    alone, start = first_limits(knee=knee, start=args.start, most=max(1, args.most), others=others,
+                                gpu_read=Machine.card_path() is not None)
+    limits = Limits(start=start, most=max(1, args.most))
+    batches = plan(classes, memory.get("classes", {}), args.batches * alone)
+    beside = f", beside {sum(others)} test processes of {len(others)} other runners" if others else ""
     print(f"parallel-tests: {executable.name}: {len(classes)} classes in {len(batches)} processes, starting with "
-          f"{limits.start} at once, logs in {out}", flush=True)
+          f"{limits.start} at once{beside}, logs in {out}", flush=True)
     began = time.monotonic()
-    results, rows = run(executable, batches, out, limits, args.interval, args.settle)
+    results, rows = run(executable, batches, out, limits, args.interval, args.settle, runners=runners, knee=knee)
     wall = time.monotonic() - began
 
     with open(out / "trace.csv", "w") as trace:
-        trace.write("seconds,limit,running,gpu_busy,vram_used,cpu_idle,kernel_faults,bound,limit_before_raise\n")
+        trace.write("seconds,limit,running,gpu_busy,vram_used,cpu_idle,kernel_faults,bound,limit_before_raise,"
+                    "other_runners_processes\n")
         for r in rows:
             trace.write(",".join(str(v) for v in r) + "\n")
     passed = sum(r.passed for r in results)
@@ -523,13 +688,15 @@ def main(argv):
         failed += 1
     print_summary(passed, failed, skipped)
 
-    if full_run and failed == 0 and timing is not None:
-        new = {}
-        for r in results:
-            new.update(r.class_times)
-        memory = {"classes": dict(sorted(new.items())), "limit": operating_limit(rows) or memory.get("limit")}
-        timing.parent.mkdir(parents=True, exist_ok=True)
-        timing.write_text(json.dumps(memory, indent=0) + "\n")
+    if full_run and failed == 0:
+        if timing is not None:
+            new = {}
+            for r in results:
+                new.update(r.class_times)
+            write_atomically(timing, json.dumps({"classes": dict(sorted(new.items()))}, indent=0) + "\n")
+        remembered = updated_knee(knee, operating_limit(rows))
+        if remembered != knee:
+            write_atomically(knee_file, f"{remembered}\n")
     found = record_of(executable)
     if full_run and found is not None:
         settle_record(found[1], found[0], passed=passed, failed=failed)
