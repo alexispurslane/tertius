@@ -43,10 +43,7 @@ public sealed class LightVolumeLodChoiceTests
         LightVolumePass
             .CapturedLevelOf(mesh: Mesh, scale: new(1f, -3f, 0.5f), cellWidth: 1f)
             .Should()
-            .Be(
-                1,
-                "three times the second level's error passes the limit of a cell of 1 m, and the first's fits"
-            );
+            .Be(1, "three times the second level's error passes the limit of a cell of 1 m, and the first's fits");
 
     [Fact]
     public void AMeshWithoutLevelsIsReadInFullDetail() =>
