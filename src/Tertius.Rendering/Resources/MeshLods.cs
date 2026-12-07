@@ -9,7 +9,8 @@ namespace Tertius.Rendering;
 /// https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 15 and "LODs". Level k aims at
 /// <see cref="Ratio"/>^k of the full mesh's triangles within an error of <see cref="MaxError"/> of the mesh's size, and
 /// each level is simplified from the full mesh. The chain ends after <see cref="Count"/> levels, or before the first
-/// level that removes less than <see cref="MinReduction"/> of the triangles of the level before it.
+/// level that removes less than <see cref="MinReduction"/> of the triangles of the level before it or that has no
+/// triangle left.
 /// </summary>
 internal static unsafe class MeshLods
 {
@@ -85,7 +86,9 @@ internal static unsafe class MeshLods
                         options: LockBorder,
                         resultError: &error
                     );
-                if (count > before * (1 - MinReduction))
+                // A closed mesh of no thickness can collapse at no error until nothing is left. A level with no triangle
+                // would hide the mesh from every pass that reads it, so the chain ends before it.
+                if (count == 0 || count > before * (1 - MinReduction))
                     break;
                 uint[] lod = simplified[..count];
                 fixed (uint* kept = lod)

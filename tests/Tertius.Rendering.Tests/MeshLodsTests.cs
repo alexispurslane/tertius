@@ -138,6 +138,28 @@ public sealed class MeshLodsTests
     public void ALevelThatRemovesExactlyAQuarterOfTheTrianglesIsKept() =>
         MeshLods.Build(Grid(2)).Select(lod => lod.Indices.Length / 3).Should().Equal(6);
 
+    // A card whose back triangles reuse the front's four vertices is closed, so no vertex is on a border, and each collapse
+    // costs no error. meshoptimizer can then collapse the whole card, but a level with no triangle would hide the mesh from
+    // every pass that reads it, and UploadQueue refuses such a level in a given chain.
+    [Fact]
+    public void EveryLevelHasATriangleEvenWhenTheSimplifierCanRemoveThemAll()
+    {
+        Vertex Corner(float x, float z) =>
+            new()
+            {
+                Position = new(x, 0, z),
+                Normal = Vector3.UnitY,
+                Tangent = new(x: 1, y: 0, z: 0, w: 1),
+                TexCoord = new(x + 0.5f, z + 0.5f),
+            };
+        MeshData card = new(
+            [Corner(-0.5f, -0.5f), Corner(0.5f, -0.5f), Corner(0.5f, 0.5f), Corner(-0.5f, 0.5f)],
+            [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3]
+        );
+
+        MeshLods.Build(card).Should().OnlyContain(lod => lod.Indices.Length >= 3);
+    }
+
     // Each level goes through meshopt_optimizeVertexCache (asset-pipeline, "LODs"), so the GPU's vertex cache serves a
     // level well even when the full mesh's triangles come in a random order.
     [Fact]
