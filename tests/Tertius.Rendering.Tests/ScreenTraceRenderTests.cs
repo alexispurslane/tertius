@@ -667,7 +667,7 @@ public sealed class ScreenTraceRenderTests
                     .LargestChannelDifference(shown, expected)
                     .Should()
                     .BeLessThanOrEqualTo(
-                        0.03f * expected.Y + 1e-3f,
+                        0.03f * expected.Y + 1e-3f + RoughnessFloorDensityStep(expected),
                         "floor pixel ({0}, {1}) reflects the tile of pixel {2}",
                         x,
                         y,
@@ -743,6 +743,16 @@ public sealed class ScreenTraceRenderTests
                 )
             );
     }
+
+    /// <summary>
+    /// How far a reflection sample at the roughness floor can lie above <paramref name="expected"/> through the record of
+    /// its ray's density. The tracer records log2 of the density as a half float, and the sample divides by the decoded
+    /// density. The Vulkan spec lets packHalf2x16 round toward zero, as RADV does (issue #131), so the sample can lie one
+    /// whole step of that half float high. At the roughness floor, log2 of the density is about 17, where a step is 1/64
+    /// stop, 1.09 %, of the largest channel.
+    /// </summary>
+    private static float RoughnessFloorDensityStep(Vector3 expected) =>
+        (MathF.Pow(2, 1f / 64) - 1) * MathF.Max(expected.X, MathF.Max(expected.Y, expected.Z));
 
     /// <summary>Whether the pixels within 2 of <paramref name="pixel"/> all show its color: the inside of a tile.</summary>
     private static bool InsideATile(float[] lit, (int X, int Y) pixel)

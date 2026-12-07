@@ -126,6 +126,15 @@ public sealed class AmbientSkipsTests
         }
     }
 
+    /// <summary>
+    /// The difference that the rounding of the two composites can leave in a channel, in pre-exposed radiance, where white
+    /// is 1. They are different compiled shaders, and the Vulkan spec lets a compiler rearrange float operations, with
+    /// another number of roundings ("Evaluation of Expressions"). On RADV, 9,295 channels differ, by at most 7.5e-9, in
+    /// faint stars, about as many up as down (issue #131). A skipped term that is not 0 would move its channels one way.
+    /// 2^-20 is about a 4,000th of an 8-bit step of the display.
+    /// </summary>
+    private const float ArithmeticRounding = 1f / (1 << 20);
+
     /// <param name="scatter">
     /// True for the skin scatter, whose composite is composite_scatter.frag, false for composite.frag. Both include
     /// composite_pass.glsl, but each is its own compiled shader.
@@ -133,15 +142,15 @@ public sealed class AmbientSkipsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheSkipsKeepEveryBitOfTheImageOfStarsReflectedInSmoothAndRoughMetal(bool scatter)
+    public void TheSkipsKeepTheImageOfStarsReflectedInSmoothAndRoughMetalToTheRoundingOfItsArithmetic(bool scatter)
     {
         float[] skipping = HdrOfStarsInMetal(reference: false, scatter: scatter);
         float[] everyTerm = HdrOfStarsInMetal(reference: true, scatter: scatter);
 
         int differing = Enumerable
             .Range(0, skipping.Length)
-            .Count(i => BitConverter.SingleToInt32Bits(skipping[i]) != BitConverter.SingleToInt32Bits(everyTerm[i]));
-        differing.Should().Be(0, "a skipped term adds nothing, so every channel of every pixel keeps its bits");
+            .Count(i => MathF.Abs(skipping[i] - everyTerm[i]) > ArithmeticRounding * MathF.Max(1, everyTerm[i]));
+        differing.Should().Be(0, "a skipped term adds nothing, so every channel keeps its value but for rounding");
         skipping.Distinct().Count().Should().BeGreaterThan(1000, "the scene shows stars, not one flat color");
     }
 
