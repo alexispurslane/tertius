@@ -70,16 +70,35 @@ Every check of the validation layer still runs, on every shader and every pipeli
 
 ### Measured on aleph (2026-12-07)
 
-The Rendering suite in Checked, 4,107 tests, on the RX 9060 XT (RADV) and 32 CPU threads, each timed run under an exclusive hold of the GPU lock:
+The Rendering suite in Checked, about 4,100 tests, on the RX 9060 XT (RADV) and 32 CPU threads, each timed run under an exclusive hold of the GPU lock:
 
 | Run | Wall time | GPU busy share |
 |---|---|---|
-| Before: one process, a device per test (the brief of #136) | 842 s | 2 to 7 % |
+| Before: one process, a device per test (`main` at c8ff85a1a) | 827.6 s | 6.4 % mean |
 | One process, one shared device | 70.6 s | 39 % mean |
 | The runner, 7 full runs in a row from a knee of 31 | 23.4 to 28.1 s | 78 to 86 % over the middle 70 % of each run |
 | The pre-commit hook of a commit that changed `src/Tertius.Rendering` (build, all Rendering tests, slop metrics) | 67.6 s, against about 14 min | |
 
-The GPU collection's median test fell from 0.404 s to 0.010 s, and its 90th percentile to 0.071 s, in one process. The busy share levels off at about 80 % from about 12 processes: more processes did not raise it, made each test slower and took more VRAM, up to 16.9 GB of 17.1 at 32 processes. So the runner stops at the knee, not at a fixed busy share. Over the seven runs, the start fell from 23 processes to 11 to 15, VRAM peaked at 12.5 GB, and the kernel log had no amdgpu message.
+The GPU collection's median test fell from 0.412 s to 0.010 s, and its 90th percentile from 0.808 s to 0.071 s, both in one process (the xUnit result files of the first two runs). The busy share levels off at about 80 % from about 12 processes: more processes did not raise it, made each test slower and took more VRAM, up to 16.9 GB of 17.1 at 32 processes. So the runner stops at the knee, not at a fixed busy share. Over the seven runs, the start fell from 23 processes to 11 to 15, VRAM peaked at 12.5 GB, and the kernel log had no amdgpu message.
+
+### The CPU test projects
+
+The CPU test projects stay on `dotnet test`. Its xUnit runner already runs the test classes of one process in parallel, one thread per core, and the runner's processes gained nothing on top of that. Each project in Checked, once through `dotnet test` and once through `tools/parallel_tests.py`, under an exclusive hold of the GPU lock:
+
+| Project | `dotnet test` | The runner |
+|---|---|---|
+| Core | 3.3 s | 4.3 s |
+| Simulation | 2.6 s | 4.5 s |
+| Physics | 8.9 s | 7.3 s |
+| Assets | 1.3 s | 1.2 s |
+| Unions | 3.2 s | 4.2 s |
+| Style | 2.7 s | 8.8 s |
+| Slop, before the change of its queries below | 79.7 s | 20.6 s |
+| Host (it also uses the GPU) | 62.4 s | 67.6 s |
+
+The Slop tests were slow because their queries waited for threads, not because they had much work: 80 s of wall time for 7.4 s of CPU time. The Slop tool reads a codebase with PLINQ queries, and a parallel `ToLookup` or `OrderBy` needs all its partitions, one per core, to run at once, because each partition waits for the others. The tests ran many such queries at once, one per test thread, the pool held fewer threads than they needed together, and they waited for it to add threads, about one each second. Thread stacks taken during a stall showed 36 pool threads waiting in the hash repartition of two `ToLookup` calls. Now each query of the tool ends in `ToArray`, which buffers each partition's result apart, and the lookup or the sort runs on that array (`Codebase.Under`). A query then finishes with any number of pool threads. Ten runs in a row of the test executable took 2.45 to 4.0 s at xUnit's default of 32 test threads, and 2.54 to 2.80 s at 4. Before, ten runs at 4 test threads took 2.96 to 29.1 s, and one run at 32 took 48.3 s. The output of `slop measure` did not change.
+
+The slop measure of the pre-commit hook takes 14.6 s of wall time for 65 s of CPU time, and it runs beside the tests already.
 
 ## JetBrains Rider
 

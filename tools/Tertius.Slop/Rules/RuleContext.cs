@@ -27,14 +27,16 @@ public sealed class RuleContext
         this.namesOutside = namesOutside;
     }
 
-    /// <summary>The context of <paramref name="codebase"/>, read in parallel.</summary>
+    /// <summary>The context of <paramref name="codebase"/>, read in parallel. The lookup is made from the finished
+    /// array, as <see cref="Codebase.Under"/> says.</summary>
     public static RuleContext Of(Codebase codebase) =>
         new(
             uses: codebase
                 .Files.AsParallel()
                 .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())
+                .ToArray()
                 .ToLookup(name => name.Identifier.ValueText, StringComparer.Ordinal),
-            namesInStrings: Codebase.NamesIn(string.Join('\n', codebase.Files.AsParallel().SelectMany(StringsIn))),
+            namesInStrings: Codebase.NamesIn(string.Join('\n', codebase.Files.AsParallel().SelectMany(StringsIn).ToArray())),
             namesOutside: codebase.NamesOutside
         );
 

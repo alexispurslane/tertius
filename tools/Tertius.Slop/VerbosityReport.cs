@@ -64,7 +64,7 @@ public sealed record VerbosityReport
         var context = RuleContext.Of(codebase);
         FileVerbosity[] files =
         [
-            .. codebase.Files.AsParallel().AsOrdered().Select(file => FileVerbosity.Of(file, context, clones)),
+            .. codebase.Files.AsParallel().AsOrdered().Select(file => FileVerbosity.Of(file, context, clones)).ToArray(),
         ];
         Finding[] findings = [.. files.SelectMany(file => file.Findings)];
         int sloc = files.Sum(file => file.Sloc);
