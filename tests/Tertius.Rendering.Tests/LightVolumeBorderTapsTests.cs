@@ -75,6 +75,27 @@ public sealed class LightVolumeBorderTapsTests
         Listed().Where(tap => tap.Slot == HandoffSlot && tap.Cell >= outerFirst).Should().BeEmpty();
     }
 
+    // Each listed handoff tap costs an invocation, so the list leaves out the cells more than two cells inside every face,
+    // whose share stays 1 wherever the grid lies.
+    [Fact]
+    public void TheListLeavesOutTheHandoffTapOfEveryCellDeeperThanTheFadingShell()
+    {
+        HashSet<int> handoffs = [.. Listed().Where(tap => tap.Slot == HandoffSlot).Select(tap => tap.Cell)];
+
+        Cells()
+            .Where(cell =>
+                Inside(side: Sides[cell.Level] - 4, x: cell.X - 2, y: cell.Y - 2, z: cell.Z - 2)
+                && handoffs.Contains(cell.Cell)
+            )
+            .Should()
+            .BeEmpty("a cell whose share stays 1 hands nothing to the coarser grid");
+    }
+
+    // The invocations of one wave march alike rays when the entries go slot by slot.
+    [Fact]
+    public void TheEntriesGoSlotBySlotSoAWaveMarchesAlikeRays() =>
+        Listed().Select(tap => tap.Slot).Should().BeInAscendingOrder();
+
     [Fact]
     public void EachTapAppearsOnce() =>
         LightVolumePass.BorderTaps().Should().OnlyHaveUniqueItems("an invocation per entry would compute a tap twice");
