@@ -393,6 +393,9 @@ vec4 volumeLobes(int first, vec3 n)
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
 }
 
+// THE READER'S MARKS (PR #129, package P). The reader, from occBitDirect to volumeSampleLobes, reads readerOccupancy:
+// the thin marks of volume_capture.comp, which leave the start points in front of a thin surface free. The sweep and
+// the faces' visibility read occupancy, the box marks.
 float occBitDirect(int levelFirst, int side, int maxVox, ivec3 vox)
 {
     if (any(lessThan(vox, ivec3(0))) || any(greaterThanEqual(vox, ivec3(maxVox))))
@@ -401,7 +404,7 @@ float occBitDirect(int levelFirst, int side, int maxVox, ivec3 vox)
     ivec3 q = vox & 3;
     int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
     uint bit = uint(q.x + 4 * q.y + 16 * q.z);
-    uint word = volume.occupancy[ob + int(bit >> 5)];
+    uint word = volume.readerOccupancy[ob + int(bit >> 5)];
     return ((word & (1u << (bit & 31u))) != 0u) ? 1.0 : 0.0;
 }
 
@@ -424,8 +427,8 @@ float occTrilinearDirect(int levelFirst, int side, int maxVox, vec3 pVox)
     {
         ivec3 c = p0 >> 2;
         int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
-        uint wLo = volume.occupancy[ob];
-        uint wHi = volume.occupancy[ob + 1];
+        uint wLo = volume.readerOccupancy[ob];
+        uint wHi = volume.readerOccupancy[ob + 1];
         if ((wLo | wHi) == 0u)
             return 0.0;
         ivec3 q = p0 & 3;
@@ -478,8 +481,8 @@ float occBilinearAxis(int levelFirst, int side, int maxVox, int axis, int k, flo
     {
         ivec3 c = p0 >> 2;
         int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
-        uint wLo = volume.occupancy[ob];
-        uint wHi = volume.occupancy[ob + 1];
+        uint wLo = volume.readerOccupancy[ob];
+        uint wHi = volume.readerOccupancy[ob + 1];
         if ((wLo | wHi) == 0u)
             return 0.0;
         ivec3 q = p0 & 3;
@@ -550,6 +553,75 @@ float segVisDirect(
     return max(0.0, 1.0 - maxOcc);
 }
 
+// Binary gate on segVisDirect: whether the segment from `stGrid` to the corner cell center `tgtGrid` (grid sub-voxel
+// coordinates) crosses no marked sub-voxel. Thin marks are 6-separating, so a straight segment cannot cross a captured
+// panel without entering one of its sub-voxels, while segVisDirect's bilinear plane samples can fall below 1 between
+// the steps of the panel's staircase (issue #142). The walk skips only the start's own sub-voxel, which startOcc already
+// weighs: at an inside corner, the start of a point on one wall can stand on the other wall's face, and a walk that
+// skipped the whole run of marks that holds the start crossed that wall. The walk stops where the segment enters the
+// corner's inner 2 x 2 x 2 sub-voxels, which endOcc weighs. A thin surface's back-face marks reach in front of it
+// (issue #144), so a walk into those sub-voxels would drop corners just in front of a thin wall, by the grid's phase.
+// Issue #145 records the light that a corner just behind a wall one sub-voxel thick still passes.
+bool segGateClear(int levelFirst, int side, int maxVox, vec3 stGrid, vec3 tgtGrid)
+{
+    vec3 w = tgtGrid - stGrid;
+    float tEnd = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(w[axis]) > 1e-6)
+        {
+            float tNear = (tgtGrid[axis] - (w[axis] > 0.0 ? 1.0 : -1.0) - stGrid[axis]) / w[axis];
+            tEnd = max(tEnd, tNear);
+        }
+    }
+    if (tEnd <= 1e-6)
+        return true;
+    ivec3 v = ivec3(floor(stGrid + 1e-5 * w));
+    ivec3 stepDir = ivec3(w.x > 0.0 ? 1 : -1, w.y > 0.0 ? 1 : -1, w.z > 0.0 ? 1 : -1);
+    vec3 tDelta;
+    vec3 tMax;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(w[axis]) > 1e-6)
+        {
+            float invW = 1.0 / w[axis];
+            tDelta[axis] = abs(invW);
+            float tm = (float(v[axis] + (w[axis] > 0.0 ? 1 : 0)) - stGrid[axis]) * invW;
+            tMax[axis] = tm > 0.0 ? tm : 1e-5;
+        }
+        else
+        {
+            tDelta[axis] = 1e30;
+            tMax[axis] = 1e30;
+        }
+    }
+    for (int step = 0; step < 24; ++step)
+    {
+        if (step > 0 && occBitDirect(levelFirst, side, maxVox, v) != 0.0)
+            return false;
+        float tMin = min(tMax.x, min(tMax.y, tMax.z));
+        if (tMin >= tEnd - 1e-5)
+            return true;
+        float tie = tMin + 1e-5;
+        if (tMax.x <= tie)
+        {
+            v.x += stepDir.x;
+            tMax.x += tDelta.x;
+        }
+        if (tMax.y <= tie)
+        {
+            v.y += stepDir.y;
+            tMax.y += tDelta.y;
+        }
+        if (tMax.z <= tie)
+        {
+            v.z += stepDir.z;
+            tMax.z += tDelta.z;
+        }
+    }
+    return false;
+}
+
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
 // exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
 // cell boundaries where all four shared corners have vis == 0.
@@ -600,8 +672,8 @@ void volumeSampleLobes(
         if (wt <= 0.0)
             continue;
         int cellIdx = levelFirst + cellIndex(level, cellCoord);
-        uint oLo = volume.occupancy[cellIdx * 2];
-        uint oHi = volume.occupancy[cellIdx * 2 + 1];
+        uint oLo = volume.readerOccupancy[cellIdx * 2];
+        uint oHi = volume.readerOccupancy[cellIdx * 2 + 1];
         float endOcc = ((oLo | oHi) == 0u)
             ? 0.0
             : float(bitCount(oLo & 0x06600000u) + bitCount(oHi & 0x00000660u)) * 0.125;
@@ -609,6 +681,8 @@ void volumeSampleLobes(
             continue;
         vec3 tgtGrid = 4.0 * (vec3(cellCoord) + 0.5);
         float vis = segVisDirect(levelFirst, side, maxVox, stGrid, startOcc, tgtGrid, endOcc);
+        if (vis > 0.0 && !segGateClear(levelFirst, side, maxVox, stGrid, tgtGrid))
+            vis = 0.0;
         float wv = wt * vis;
         if (wv <= 0.0)
             continue;

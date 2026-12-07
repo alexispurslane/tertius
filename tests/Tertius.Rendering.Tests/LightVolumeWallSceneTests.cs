@@ -468,9 +468,9 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.61, 0.66)]
-    [InlineData(0.5f, 0.61, 0.66)]
-    [InlineData(1f, 0.61, 0.66)]
+    [InlineData(0.25f, 0.58, 0.63)]
+    [InlineData(0.5f, 0.58, 0.63)]
+    [InlineData(1f, 0.59, 0.64)]
     public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
@@ -496,7 +496,7 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured under Design P2 (#100): 0.6325 at 0.25 m, 0.6327 at 0.5 m and 0.6352 at 1 m (up from 0.428 to 0.429
-        // under #47). Right: 1.
+        // under #47). Under PR #129's package P with the reader's gate (#142): 0.6071, 0.6060 and 0.6140. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins Design P2's value, closer to 1 than #47");
@@ -556,9 +556,9 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.080, 0.095)]
-    [InlineData(0.5f, 0.090, 0.105)]
-    [InlineData(1f, 0.120, 0.140)]
+    [InlineData(0.25f, 0.070, 0.085)]
+    [InlineData(0.5f, 0.080, 0.095)]
+    [InlineData(1f, 0.110, 0.125)]
     public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell, double low, double high)
     {
         // Behind the wall's plane and past its end, the one-sided emitter gives no light. The share is against the
@@ -575,7 +575,8 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
         // Measured under Design P2 (#100): 0.07305 at 0.25 m, 0.07864 at 0.5 m and 0.07916 at 1 m. Under PR #129's package
-        // P: 0.0874, 0.0971 and 0.129. A rounded tap that passes the wall's end with half its rays passes fully. Right: 0.
+        // P: 0.0874, 0.0971 and 0.129. A rounded tap that passes the wall's end with half its rays passes fully.
+        // With the reader's gate (#142): 0.0787, 0.0872 and 0.117. Right: 0.
         (behind / front)
             .Should()
             .BeInRange(low, high, "the bound pins package P's value, not a right value");
