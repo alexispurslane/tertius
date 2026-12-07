@@ -145,7 +145,7 @@ internal static unsafe class MeshLods
         if (mesh.Rigging is not { } rigging)
             return null;
         // The joint that alone carries each vertex, 0 for a mesh without a skin, or -1 for a vertex moved otherwise.
-        var carriers = new int[mesh.Vertices.Length];
+        int[] carriers = new int[mesh.Vertices.Length];
         if (rigging.Skin is { } skin)
             for (int v = 0; v < carriers.Length; v++)
                 carriers[v] = SoleJointOf(skin.Vertices[v]);
@@ -153,7 +153,7 @@ internal static unsafe class MeshLods
             for (int v = 0; v < target.Positions.Length; v++)
                 if (target.Positions[v] != Vector3.Zero)
                     carriers[v] = -1;
-        var locks = new byte[carriers.Length];
+        byte[] locks = new byte[carriers.Length];
         uint[] indices = mesh.Indices;
         for (int t = 0; t < indices.Length; t += 3)
         {

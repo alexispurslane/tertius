@@ -249,7 +249,7 @@ public sealed class MeshLodsTests
     {
         VertexSkin[] skin = cylinder.Rigging!.Skin!.Vertices;
         var joint = new Vector3(0, length / 2, 0);
-        Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
         var positions = new Vector3[cylinder.Vertices.Length];
         for (int i = 0; i < positions.Length; i++)
         {
@@ -311,7 +311,12 @@ public sealed class MeshLodsTests
                         nearest,
                         Vector3.Distance(
                             point,
-                            Closest(p: point, a: positions[full[f]], b: positions[full[f + 1]], c: positions[full[f + 2]])
+                            Closest(
+                                p: point,
+                                a: positions[full[f]],
+                                b: positions[full[f + 1]],
+                                c: positions[full[f + 2]]
+                            )
                         )
                     );
                 farthest = MathF.Max(farthest, nearest);
