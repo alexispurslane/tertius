@@ -480,7 +480,11 @@ public sealed record MeshData(Vertex[] Vertices, uint[] Indices)
 /// A level of detail of a mesh: a coarser index list over the vertices of the same mesh.
 /// </summary>
 /// <param name="Indices">The level's triangles, three indices each, into the vertices of its mesh.</param>
-/// <param name="Error">How far the level's surface lies from the full mesh's at most, in meters of mesh space.</param>
+/// <param name="Error">
+/// meshoptimizer's estimate of the level's error, in meters of mesh space. It combines how far the surface moves with how
+/// much the weighed normal and texture coordinates change, so it is neither a strict bound nor a pure distance. The
+/// tests find each level's surface within twice this error of the full mesh's.
+/// </param>
 public sealed record MeshLod(uint[] Indices, float Error);
 
 /// <summary>
