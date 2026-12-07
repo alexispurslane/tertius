@@ -395,12 +395,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     continue;
                 if (count == captureJobs.Length)
                     Array.Resize(ref captureJobs, count * 2);
-                (uint firstIndex, uint indexCount) = CapturedLevelOf(mesh: mesh, scale: p.Scale, cellWidth: grid.W);
-                uint triangles = indexCount / 3;
+                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, cellWidth: grid.W);
+                (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
+                uint triangles = mesh.RangeOf(lod).IndexCount / 3;
                 captureJobs[count++] = instance with
                 {
-                    // The mesh's levels follow its own indices, which the instance's address names, in the index buffer.
-                    Indices = instance.Indices + (firstIndex - mesh.FirstIndex) * (ulong)sizeof(uint),
+                    Indices = indices,
                     Triangles = triangles,
                     Grid = grid,
                     FinerGrid = level > 0 ? grids[level - 1] : default,
@@ -424,27 +424,27 @@ internal sealed unsafe class LightVolumePass : RenderPass
         (p.Flags & RenderFlags.Visible) != 0 && p.Alpha is not GlassAlpha && Intersects(p.Position, p.Radius);
 
     /// <summary>
-    /// The indices of the level of detail of <paramref name="mesh"/> that the capture reads on a grid level of cells
-    /// <paramref name="cellWidth"/> meters wide, for an instance of <paramref name="scale"/>: the coarsest level whose error,
-    /// times the largest scale axis, is at most <see cref="LodErrorShare"/> of the grid level's sub-voxel, or the mesh
-    /// itself when no level is.
+    /// The level of detail of <paramref name="mesh"/> (<see cref="MeshInfo.RangeOf"/>) that the capture reads on a grid
+    /// level of cells <paramref name="cellWidth"/> meters wide, for an instance of <paramref name="scale"/>: the coarsest
+    /// level whose error, times the largest scale axis, is at most <see cref="LodErrorShare"/> of the grid level's
+    /// sub-voxel, or 0, the mesh itself, when no level is.
     /// </summary>
-    internal static (uint FirstIndex, uint IndexCount) CapturedLevelOf(in MeshInfo mesh, Vector3 scale, float cellWidth)
+    internal static int CapturedLevelOf(in MeshInfo mesh, Vector3 scale, float cellWidth)
     {
         float limit = LodErrorShare * cellWidth / SubVoxelsPerSide;
         float largest = MathF.Max(MathF.Abs(scale.X), MathF.Max(MathF.Abs(scale.Y), MathF.Abs(scale.Z)));
         ReadOnlySpan<LodRange> lods = mesh.Lods.Span;
-        for (int level = lods.Length - 1; level >= 0; level--)
-            if (lods[level].Error * largest <= limit)
-                return (lods[level].FirstIndex, lods[level].IndexCount);
-        return (mesh.FirstIndex, mesh.IndexCount);
+        for (int level = lods.Length; level >= 1; level--)
+            if (lods[level - 1].Error * largest <= limit)
+                return level;
+        return 0;
     }
 
     // The fields of a job that every level of the instance shares: its mesh, its rows, its material and its facts. Its
     // indices and triangles are the mesh's own, which CaptureJobsOf replaces with the level that it reads.
     private static GpuCaptureJob InstanceJobOf(FrameContext context, in PreparedInstance p, in MeshInfo mesh)
     {
-        (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh);
+        (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: mesh, level: 0);
         var job = new GpuCaptureJob
         {
             Indices = indices,

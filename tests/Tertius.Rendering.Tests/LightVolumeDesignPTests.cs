@@ -1052,7 +1052,7 @@ public sealed class LightVolumeDesignPTests
     private static uint[] CapturedIndices(MeshData mesh, Vector3 scale, float cellWidth)
     {
         ImmutableArray<MeshLod> lods = StagedMesh.Of(mesh).Lods;
-        // The levels follow the mesh's indices, as in the index buffer, so each level's first index names it.
+        // The levels follow the mesh's indices, as in the index buffer.
         var ranges = new LodRange[lods.Length];
         uint first = (uint)mesh.Indices.Length;
         for (int level = 0; level < lods.Length; level++)
@@ -1077,9 +1077,8 @@ public sealed class LightVolumeDesignPTests
         {
             Lods = ranges,
         };
-        (uint captured, _) = LightVolumePass.CapturedLevelOf(mesh: info, scale: scale, cellWidth: cellWidth);
-        int chosen = Array.FindIndex(ranges, range => range.FirstIndex == captured);
-        return chosen < 0 ? mesh.Indices : lods[chosen].Indices;
+        int captured = LightVolumePass.CapturedLevelOf(mesh: info, scale: scale, cellWidth: cellWidth);
+        return captured == 0 ? mesh.Indices : lods[captured - 1].Indices;
     }
 
     /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[], bool)"/>.</summary>

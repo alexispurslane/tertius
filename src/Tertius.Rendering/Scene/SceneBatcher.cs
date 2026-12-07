@@ -27,6 +27,13 @@ internal readonly record struct MeshInfo(
     /// volume's capture reads one level for each grid level (<see cref="LightVolumePass.CapturedLevelOf"/>).
     /// </summary>
     public ReadOnlyMemory<LodRange> Lods { get; init; }
+
+    /// <summary>
+    /// The index range of level <paramref name="level"/> of the mesh: 0 is the mesh itself, and k is its k-th coarser
+    /// level, <see cref="Lods"/>[k - 1].
+    /// </summary>
+    public (uint FirstIndex, uint IndexCount) RangeOf(int level) =>
+        level == 0 ? (FirstIndex, IndexCount) : (Lods.Span[level - 1].FirstIndex, Lods.Span[level - 1].IndexCount);
 }
 
 /// <summary>A level of detail of a mesh in the global index buffer.</summary>

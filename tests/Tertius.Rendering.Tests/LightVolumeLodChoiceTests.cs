@@ -30,20 +30,13 @@ public sealed class LightVolumeLodChoiceTests
     };
 
     [Theory]
-    [InlineData(0.0625f, 30u, 300u)]
-    [InlineData(0.25f, 330u, 150u)]
-    [InlineData(0.5f, 480u, 75u)]
-    [InlineData(1f, 555u, 36u)]
-    [InlineData(4f, 555u, 36u)]
-    public void TheCaptureReadsTheCoarsestLevelWithinTheLimitOfItsGridLevel(
-        float cellWidth,
-        uint firstIndex,
-        uint indexCount
-    ) =>
-        LightVolumePass
-            .CapturedLevelOf(mesh: Mesh, scale: Vector3.One, cellWidth: cellWidth)
-            .Should()
-            .Be((firstIndex, indexCount));
+    [InlineData(0.0625f, 0)]
+    [InlineData(0.25f, 1)]
+    [InlineData(0.5f, 2)]
+    [InlineData(1f, 3)]
+    [InlineData(4f, 3)]
+    public void TheCaptureReadsTheCoarsestLevelWithinTheLimitOfItsGridLevel(float cellWidth, int level) =>
+        LightVolumePass.CapturedLevelOf(mesh: Mesh, scale: Vector3.One, cellWidth: cellWidth).Should().Be(level);
 
     [Fact]
     public void TheInstancesLargestScaleAxisScalesEachLevelsError() =>
@@ -51,7 +44,7 @@ public sealed class LightVolumeLodChoiceTests
             .CapturedLevelOf(mesh: Mesh, scale: new(1f, -3f, 0.5f), cellWidth: 1f)
             .Should()
             .Be(
-                (330u, 150u),
+                1,
                 "three times the second level's error passes the limit of a cell of 1 m, and the first's fits"
             );
 
@@ -60,7 +53,14 @@ public sealed class LightVolumeLodChoiceTests
         LightVolumePass
             .CapturedLevelOf(mesh: Mesh with { Lods = default }, scale: Vector3.One, cellWidth: 4f)
             .Should()
-            .Be((30u, 300u));
+            .Be(0);
+
+    [Theory]
+    [InlineData(0, 30u, 300u)]
+    [InlineData(1, 330u, 150u)]
+    [InlineData(3, 555u, 36u)]
+    public void LevelZeroIsTheMeshItselfAndLevelKItsKthCoarserLevel(int level, uint firstIndex, uint indexCount) =>
+        Mesh.RangeOf(level).Should().Be((firstIndex, indexCount));
 
     private static float Limit(float cellWidth) => LightVolumePass.LodErrorShare * cellWidth / 4;
 }

@@ -119,15 +119,17 @@ internal sealed unsafe class GeometryStore : IDisposable
     }
 
     /// <summary>
-    /// The device addresses of <paramref name="mesh"/>'s first index and first vertex in <see cref="IndexBuffer"/> and
-    /// <see cref="VertexBuffer"/>, after verifying in every build that the mesh lies inside both buffers.
+    /// The device addresses of the first index of level <paramref name="level"/> of <paramref name="mesh"/> in
+    /// <see cref="IndexBuffer"/> (<see cref="MeshInfo.RangeOf"/>, 0 for the mesh itself) and of the mesh's first vertex in
+    /// <see cref="VertexBuffer"/>, after verifying in every build that the mesh and each of its levels lie inside both
+    /// buffers.
     /// </summary>
-    public (ulong Indices, ulong Vertices) AddressesOf(in MeshInfo mesh)
+    public (ulong Indices, ulong Vertices) AddressesOf(in MeshInfo mesh, int level)
     {
         if (AddressProblem(mesh: mesh, indexBytes: IndexBuffer.Size, vertexBytes: VertexBuffer.Size) is { } problem)
             throw new InvalidOperationException($"Mesh lies outside the geometry buffers: {problem}.");
         return (
-            Indices: IndexBuffer.Address + mesh.FirstIndex * (ulong)sizeof(uint),
+            Indices: IndexBuffer.Address + mesh.RangeOf(level).FirstIndex * (ulong)sizeof(uint),
             Vertices: VertexBuffer.Address + (ulong)mesh.VertexOffset * (ulong)Unsafe.SizeOf<GpuVertex>()
         );
     }
