@@ -3336,14 +3336,14 @@ The precise specular history stores 32-bit floats, so `slowHistoryValue` gives i
 
 `StoreRoundingTests` reports how each path that stores a 32-bit float into a half float rounds, from 36 values that lie between two half floats, a quarter, a half and three quarters of the way. It asserts nothing about a driver. A tie shows whether a path rounds ties to even.
 
-| Store path | MoltenVK on the M1 Max | NVIDIA on Linux (RTX 2000 Ada) |
-|---|---|---|
-| A compute shader's `imageStore` into a 16-bit float image | Toward zero | Toward zero |
-| A fragment shader's write into a 16-bit float color attachment, without a blend | Toward zero | Toward zero |
-| An additive blend into a 16-bit float color attachment | Toward zero | To nearest, ties to even |
-| `packHalf2x16` | To nearest, ties to even | Toward zero |
+| Store path | MoltenVK on the M1 Max | NVIDIA on Linux (RTX 2000 Ada) | RADV on Linux (RX 9060 XT) |
+|---|---|---|---|
+| A compute shader's `imageStore` into a 16-bit float image | Toward zero | Toward zero | Not measured |
+| A fragment shader's write into a 16-bit float color attachment, without a blend | Toward zero | Toward zero | Toward zero |
+| An additive blend into a 16-bit float color attachment | Toward zero | To nearest, ties to even | Toward zero |
+| `packHalf2x16` | To nearest, ties to even | Toward zero | Toward zero |
 
-Only the two plain stores round the same way on both drivers, toward zero. The blend and `packHalf2x16` differ. `nearestHalf` relies on none of them: it gives a half float before the store, and every path keeps a half float exactly.
+Only the two plain stores round the same way on the first two drivers, toward zero. The blend and `packHalf2x16` differ. RADV rounds toward zero on every path that it measured (issue #131). Since #4, the probe's sample image and its color attachment hold 32-bit floats, so the measurement keeps no rounding there. The RADV column comes from a run whose color attachment took the motion target's 16-bit format, and the compute store was not measured. `nearestHalf` relies on none of them: it gives a half float before the store, and every path keeps a half float exactly.
 
 The spread of a set of samples. A variance from plain moments, E[x²] − E[x]², cancels to a few ulps of the mean's square where all samples are equal, and that remainder depends on the driver's arithmetic: NVIDIA's left a σ of about 1e-4 of the light, and the clamp's box then stopped above the mean (ticket `tc-8142`). So each shader that measures a spread takes it around one of its own samples: the offsets of equal samples are exactly 0, and so is the spread. Three places do this: the clamp's box in `accumulate_spatial.comp` (around the pixel's own fast history), the young variance in `diffuse_filter_variance.comp` (around the pixel's luminance) and the region test's older window in `region_drift.glsl`. Ticket `tc-l0jm` makes one function of them.
 
