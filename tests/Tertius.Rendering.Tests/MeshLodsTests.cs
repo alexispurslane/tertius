@@ -144,7 +144,7 @@ public sealed class MeshLodsTests
     [Fact]
     public void EveryLevelHasATriangleEvenWhenTheSimplifierCanRemoveThemAll()
     {
-        Vertex Corner(float x, float z) =>
+        static Vertex Corner(float x, float z) =>
             new()
             {
                 Position = new(x, 0, z),
