@@ -161,7 +161,7 @@ internal sealed unsafe class GeometryStore : IDisposable
         foreach ((_, StagedMesh mesh) in pending)
         {
             newVertices += (ulong)mesh.Vertices.Length;
-            newIndices += IndicesOf(mesh.Data);
+            newIndices += IndicesOf(mesh);
         }
 
         Grow(
@@ -235,10 +235,10 @@ internal sealed unsafe class GeometryStore : IDisposable
             // The full mesh's indices, then each level's, coarsest last.
             Copy(indices: data.Indices, indexStage: indexStage, at: indexCursor);
             ulong lodCursor = indexCursor + (ulong)data.Indices.Length;
-            var lods = new LodRange[data.Lods.Length];
+            var lods = new LodRange[staged.Lods.Length];
             for (int level = 0; level < lods.Length; level++)
             {
-                MeshLod lod = data.Lods[level];
+                MeshLod lod = staged.Lods[level];
                 lods[level] = new(
                     FirstIndex: (uint)(IndexCount + lodCursor),
                     IndexCount: (uint)lod.Indices.Length,
@@ -279,9 +279,9 @@ internal sealed unsafe class GeometryStore : IDisposable
     }
 
     /// <summary>How many indices <paramref name="mesh"/> takes in the index buffer: its own and those of each LOD.</summary>
-    private static ulong IndicesOf(MeshData mesh)
+    private static ulong IndicesOf(StagedMesh mesh)
     {
-        ulong indices = (ulong)mesh.Indices.Length;
+        ulong indices = (ulong)mesh.Data.Indices.Length;
         foreach (MeshLod lod in mesh.Lods)
             indices += (ulong)lod.Indices.Length;
         return indices;

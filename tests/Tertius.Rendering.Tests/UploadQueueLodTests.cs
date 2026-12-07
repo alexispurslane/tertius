@@ -18,7 +18,7 @@ public sealed class UploadQueueLodTests
     {
         ImmutableArray<MeshLod> built = MeshLods.Build(Sphere);
 
-        ImmutableArray<MeshLod> staged = Staged(Sphere).Data.Lods;
+        ImmutableArray<MeshLod> staged = Staged(Sphere).Lods;
 
         built.Should().NotBeEmpty("the sphere is dense enough for a chain");
         staged.Select(lod => lod.Error).Should().Equal(built.Select(lod => lod.Error));
@@ -33,12 +33,18 @@ public sealed class UploadQueueLodTests
     {
         ImmutableArray<MeshLod> given = [new([0, 1, 2], 0.01f), new([0, 2, 3], 0.01f)];
 
-        Staged(Square with { Lods = given }).Data.Lods.Should().Equal(given);
+        Staged(Square with { Lods = given }).Lods.Should().Equal(given);
     }
+
+    // An empty chain is an answer, not a request: a cooked mesh whose build found no level must not pay for the build
+    // again at each load, and a test can stage a mesh with no levels.
+    [Fact]
+    public void AMeshCreatedWithNoLevelsIsStagedWithNone() =>
+        Staged(Sphere with { Lods = [] }).Lods.Should().BeEmpty();
 
     [Fact]
     public void AMeshCreatedWithItsLevelsLeftAtDefaultGetsItsBuiltChain() =>
-        Staged(Sphere with { Lods = default }).Data.Lods.Should().HaveCount(MeshLods.Build(Sphere).Length);
+        Staged(Sphere with { Lods = default }).Lods.Should().HaveCount(MeshLods.Build(Sphere).Length);
 
     public static TheoryData<string, MeshLod[]> RefusedLevels =>
         new()

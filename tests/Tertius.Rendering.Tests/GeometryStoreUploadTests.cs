@@ -61,10 +61,10 @@ public sealed class GeometryStoreUploadTests
 
         MeshInfo uploaded = store.Meshes[1];
         uploaded.FirstIndex.Should().Be((uint)box.Data.Indices.Length);
-        sphere.Data.Lods.Should().NotBeEmpty();
+        sphere.Lods.Should().NotBeEmpty();
         uint first = uploaded.FirstIndex + uploaded.IndexCount;
         var expected = new List<LodRange>();
-        foreach (MeshLod lod in sphere.Data.Lods)
+        foreach (MeshLod lod in sphere.Lods)
         {
             expected.Add(new(FirstIndex: first, IndexCount: (uint)lod.Indices.Length, Error: lod.Error));
             first += (uint)lod.Indices.Length;

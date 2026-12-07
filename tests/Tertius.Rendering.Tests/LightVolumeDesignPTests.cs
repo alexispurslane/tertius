@@ -1051,7 +1051,7 @@ public sealed class LightVolumeDesignPTests
     /// </summary>
     private static uint[] CapturedIndices(MeshData mesh, Vector3 scale, float cellWidth)
     {
-        ImmutableArray<MeshLod> lods = StagedMesh.Of(mesh).Data.Lods;
+        ImmutableArray<MeshLod> lods = StagedMesh.Of(mesh).Lods;
         // The levels follow the mesh's indices, as in the index buffer, so each level's first index names it.
         var ranges = new LodRange[lods.Length];
         uint first = (uint)mesh.Indices.Length;

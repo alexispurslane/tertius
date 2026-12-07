@@ -469,11 +469,11 @@ public sealed record MeshData(Vertex[] Vertices, uint[] Indices)
     public MeshRigging? Rigging { get; init; }
 
     /// <summary>
-    /// The mesh's coarser levels of detail, coarsest last. Each one indexes the vertices of this mesh. A renderer builds
-    /// the chain of a mesh that it gets without one (https://github.com/alexispurslane/tertius/wiki/asset-pipeline,
-    /// decision 15).
+    /// The mesh's coarser levels of detail, coarsest last. Each one indexes the vertices of this mesh. Null asks the
+    /// renderer to build the chain when it creates the mesh (https://github.com/alexispurslane/tertius/wiki/asset-pipeline,
+    /// decision 15). An empty chain says that the mesh has no levels, so the renderer builds none.
     /// </summary>
-    public ImmutableArray<MeshLod> Lods { get; init; } = [];
+    public ImmutableArray<MeshLod>? Lods { get; init; }
 }
 
 /// <summary>

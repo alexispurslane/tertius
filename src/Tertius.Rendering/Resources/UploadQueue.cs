@@ -46,8 +46,8 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
         foreach (uint index in mesh.Indices)
             if (index >= vertexCount)
                 throw new ArgumentException($"Index {index} is out of range for {vertexCount} vertices.", nameof(mesh));
-        if (!mesh.Lods.IsDefaultOrEmpty)
-            CheckLods(mesh.Lods, vertexCount);
+        if (mesh.Lods is { } given)
+            CheckLods(given, vertexCount);
         // On the caller's thread, so the render thread never walks a mesh's triangles or builds its LOD chain.
         var staged = StagedMesh.Of(mesh);
         PackedDeform? deform = MeshDeform.Pack(staged);
