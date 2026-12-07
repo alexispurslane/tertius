@@ -5,6 +5,12 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
+// The entries of volume.borderTaps (LightVolumePass.BorderTaps).
+layout(push_constant) uniform Border
+{
+    uint tapCount;
+};
+
 uvec2 loadOcc(int level, ivec3 coord)
 {
     int ob = (firstCellOf(level) + cellIndex(level, coord)) * 2;
@@ -201,14 +207,16 @@ void marchBorderSegment(
     }
 }
 
-// Handles only out-of-grid border taps and parent-handoff slot-13 taps (disjoint from volume_source.comp).
+// Handles only out-of-grid border taps and parent-handoff slot-13 taps (disjoint from volume_source.comp), one
+// invocation per entry of volume.borderTaps, which holds every such tap and some handoff taps that the checks below skip.
 // Uses conservative anyBorderOcc early-out and a symmetric 4x4 (16-ray) clipped bundle.
 void main()
 {
-    int cell = int(gl_GlobalInvocationID.x);
-    int slot = int(gl_WorkGroupID.y);
-    if (cell >= CellCount)
+    if (gl_GlobalInvocationID.x >= tapCount)
         return;
+    uint entry = volume.borderTaps[gl_GlobalInvocationID.x];
+    int cell = int(entry & 0xffffu);
+    int slot = int(entry >> 16u);
 
     int level = levelOfCell(cell);
     int levelFirst = firstCellOf(level);

@@ -77,6 +77,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,160,256
     vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 31,750,400
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,096,704
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 35,789,312
 }
 volume;
 

@@ -44,12 +44,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint BounceBytes = CellCount * 6 * 16;
     private const uint FilteredBytes = CellCount * 12 * 16;
 
-    /// <summary>
-    /// The size of the volume's buffer in bytes: 35,789,312 (34.13 MiB). Holds grid headers, surfaces, surface places,
-    /// 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs,
-    /// packed sweep preparation words, cell-center field, bounce-1 face radiances and filtered directional lobes.
-    /// </summary>
-    internal const uint BufferBytes =
+    // The list of border taps (LightGrid.borderTaps), after the filtered lobes: 35,789,312 bytes in.
+    private const uint BorderTapsOffset =
         OccupancyOffset
         + OccupancyBytes
         + DirectLightBytes
@@ -59,6 +55,27 @@ internal sealed unsafe class LightVolumePass : RenderPass
         + FieldBytes
         + BounceBytes
         + FilteredBytes;
+
+    // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
+    // grid where the cell's share is below 1.
+    private const int HandoffSlot = 13;
+
+    // How near a face, in cells, a cell's share can fall below 1: a grid's corner lies up to half a cell off the camera's
+    // middle (GridOrigin), and the snap switch of #75 (DebugVolumeSnap) moves it by less than one cell more.
+    private const int FadingShell = 2;
+
+    // vkCmdUpdateBuffer copies at most 65,536 bytes per call.
+    private const int UpdateBytes = 65536;
+
+    private static readonly uint[] BorderTapList = BorderTaps();
+
+    /// <summary>
+    /// The size of the volume's buffer in bytes: 35,981,728 (34.32 MiB). Holds grid headers, surfaces, surface places,
+    /// 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs,
+    /// packed sweep preparation words, cell-center field, bounce-1 face radiances, filtered directional lobes and the
+    /// list of border taps.
+    /// </summary>
+    internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
     // The bits of GpuCaptureJob.Flags, as volume_capture.comp reads them: the instance's facts, then what the job
     // captures on its level.
@@ -103,6 +120,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // The frame's capture jobs, reused from frame to frame, which grows when a frame needs more.
     private GpuCaptureJob[] captureJobs = new GpuCaptureJob[64];
+
+    // Whether the buffer holds the list of border taps, which the first frame writes and no frame clears.
+    private bool borderTapsWritten;
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
@@ -210,6 +230,42 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
     /// <summary>
+    /// The taps that volume_source_border.comp computes, one entry each, cell | slot &lt;&lt; 16. The list holds each tap
+    /// whose source cell lies outside its grid, and the handoff tap of each cell within <see cref="FadingShell"/> cells of
+    /// a face of a grid that has a coarser one. The shader still checks each tap's share, so a handoff tap whose share is 1
+    /// in a frame does nothing. The entries go slot by slot, so the invocations of one wave march alike rays.
+    /// </summary>
+    internal static uint[] BorderTaps()
+    {
+        var taps = new List<uint>();
+        for (int slot = 0; slot < Taps; slot++)
+        {
+            (int X, int Y, int Z) v = (slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
+            int first = 0;
+            for (int level = 0; level < Levels; level++)
+            {
+                int side = SideOf(level);
+                for (int i = 0; i < side * side * side; i++)
+                {
+                    (int X, int Y, int Z) c = (i % side, i / side % side, i / (side * side));
+                    bool listed = slot == HandoffSlot
+                        ? level + 1 < Levels && NearFace(c: c, side: side)
+                        : !Inside(c: (c.X - v.X, c.Y - v.Y, c.Z - v.Z), side: side);
+                    if (listed)
+                        taps.Add((uint)(first + i) | ((uint)slot << 16));
+                }
+                first += side * side * side;
+            }
+        }
+        return [.. taps];
+
+        static bool Inside((int X, int Y, int Z) c, int side) =>
+            c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < side && c.Y < side && c.Z < side;
+        static bool NearFace((int X, int Y, int Z) c, int side) =>
+            !Inside(c: (c.X - FadingShell, c.Y - FadingShell, c.Z - FadingShell), side: side - 2 * FadingShell);
+    }
+
+    /// <summary>
     /// The low corner of a grid along one axis, in camera-relative meters: the grid's cells lie on the lattice of
     /// <paramref name="width"/> through the camera frame's origin at <paramref name="anchor"/>, and its middle is the
     /// lattice point nearest the camera, so the grid snaps by one cell when the camera crosses the middle between two
@@ -232,6 +288,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 dataSize: Levels * 16,
                 pData: data
             );
+        if (!borderTapsWritten)
+        {
+            WriteBorderTaps(context);
+            borderTapsWritten = true;
+        }
         context.Vk.CmdFillBuffer(
             commandBuffer: context.CommandBuffer,
             dstBuffer: Buffer.Handle,
@@ -263,7 +324,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: 6);
         context.TimeStep("face visibility");
         Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
-        Dispatch(context: context, pipeline: sourceBorder, index: 0, x: WorkGroups(CellCount), y: Taps);
+        // One invocation per listed tap: most taps lie inside their grid and belong to volume_source.comp, so a dispatch
+        // over every cell and slot would leave most lanes of a wave idle while a few march their rays.
+        uint borderTaps = (uint)BorderTapList.Length;
+        Dispatch(context: context, pipeline: sourceBorder, index: borderTaps, x: WorkGroups((int)borderTaps), y: 1);
         context.TimeStep("tap visibility");
         RecordBounces(context);
     }
@@ -489,6 +553,25 @@ internal sealed unsafe class LightVolumePass : RenderPass
             dynamicOffsetCount: 0,
             pDynamicOffsets: null
         );
+    }
+
+    // Copies the list of border taps into the buffer, in calls of at most UpdateBytes. The buffer must be a transfer
+    // destination.
+    private void WriteBorderTaps(FrameContext context)
+    {
+        const int perCall = UpdateBytes / sizeof(uint);
+        fixed (uint* data = BorderTapList)
+            for (int start = 0; start < BorderTapList.Length; start += perCall)
+            {
+                int count = Math.Min(perCall, BorderTapList.Length - start);
+                context.Vk.CmdUpdateBuffer(
+                    commandBuffer: context.CommandBuffer,
+                    dstBuffer: Buffer.Handle,
+                    dstOffset: BorderTapsOffset + (ulong)start * sizeof(uint),
+                    dataSize: (ulong)count * sizeof(uint),
+                    pData: data + start
+                );
+            }
     }
 
     private void Use(FrameContext context, BufferUse usage)
