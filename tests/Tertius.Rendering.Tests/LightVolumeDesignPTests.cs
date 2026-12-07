@@ -960,7 +960,12 @@ public sealed class LightVolumeDesignPTests
         );
 
     /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[])"/>.</summary>
-    private readonly record struct ReferenceInstance(MeshData Mesh, Vector3 Position, Quaternion Rotation, Vector3 Scale);
+    private readonly record struct ReferenceInstance(
+        MeshData Mesh,
+        Vector3 Position,
+        Quaternion Rotation,
+        Vector3 Scale
+    );
 
     /// <summary>
     /// The occupancy that the capture must write for <paramref name="instances"/>. On each level, a sub-voxel outside

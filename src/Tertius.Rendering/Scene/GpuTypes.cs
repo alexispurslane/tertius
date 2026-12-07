@@ -725,7 +725,6 @@ internal struct VolumeDrawPushConstants
 
     /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
     public ulong Vertices;
-
 }
 
 /// <summary>

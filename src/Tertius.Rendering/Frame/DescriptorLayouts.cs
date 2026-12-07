@@ -1516,12 +1516,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageBuffer(binding: 2, stages: graphicsAndCompute),
             StorageBuffer(binding: 3, stages: graphics),
             StorageBuffer(binding: 4, stages: graphics),
-            new(
-                binding: 5,
-                descriptorType: DescriptorType.Sampler,
-                descriptorCount: 1,
-                stageFlags: graphicsAndCompute
-            ),
+            new(binding: 5, descriptorType: DescriptorType.Sampler, descriptorCount: 1, stageFlags: graphicsAndCompute),
             StorageBuffer(binding: 6, stages: graphics),
             // Only the puff vertex shader fetches a particle's record.
             StorageBuffer(binding: 7, stages: ShaderStageFlags.VertexBit),
