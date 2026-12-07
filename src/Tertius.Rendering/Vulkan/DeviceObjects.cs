@@ -61,7 +61,8 @@ internal sealed unsafe class DeviceObjects(VulkanDevice device) : IDisposable
     {
         if (info.PNext != null)
             throw new ArgumentException("A stored sampler chains no other structure.", nameof(info));
-        string key = $"{name}\n{Convert.ToHexString(MemoryMarshal.AsBytes(new ReadOnlySpan<SamplerCreateInfo>(in info)))}";
+        string key =
+            $"{name}\n{Convert.ToHexString(MemoryMarshal.AsBytes(new ReadOnlySpan<SamplerCreateInfo>(in info)))}";
         lock (gate)
         {
             if (samplers.TryGetValue(key, out Sampler sampler))
@@ -89,7 +90,10 @@ internal sealed unsafe class DeviceObjects(VulkanDevice device) : IDisposable
     )
     {
         if (!bindingFlags.IsEmpty && bindingFlags.Length != bindings.Length)
-            throw new ArgumentException("A set layout has one binding flag per binding, or none.", nameof(bindingFlags));
+            throw new ArgumentException(
+                "A set layout has one binding flag per binding, or none.",
+                nameof(bindingFlags)
+            );
         string key = SetLayoutKey(bindings: bindings, bindingFlags: bindingFlags, flags: flags, name: name);
         lock (gate)
         {
@@ -204,13 +208,11 @@ internal sealed unsafe class DeviceObjects(VulkanDevice device) : IDisposable
         string name
     )
     {
-        var key = new StringBuilder(name).Append($"\nflags {flags}");
+        StringBuilder key = new StringBuilder(name).Append($"\nflags {flags}");
         for (int i = 0; i < bindings.Length; i++)
         {
             DescriptorSetLayoutBinding binding = bindings[i];
-            key.Append(
-                $"\n{binding.Binding} {binding.DescriptorType} {binding.DescriptorCount} {binding.StageFlags}"
-            );
+            key.Append($"\n{binding.Binding} {binding.DescriptorType} {binding.DescriptorCount} {binding.StageFlags}");
             if (!bindingFlags.IsEmpty)
                 key.Append($" {bindingFlags[i]}");
             if (binding.PImmutableSamplers != null)

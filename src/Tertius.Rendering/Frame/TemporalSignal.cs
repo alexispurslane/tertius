@@ -621,10 +621,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
     }
 
     // The pool of the layouts frees the sets.
-    public void Dispose()
-    {
-        DestroyImages();
-    }
+    public void Dispose() => DestroyImages();
 
     /// <summary>The images of one part.</summary>
     private sealed record PartImages(

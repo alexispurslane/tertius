@@ -653,10 +653,5 @@ public sealed class ReflectionSharingTests
             context.Barriers.Image(target, ImageUse.StorageFragment);
             context.Barriers.Flush(context.Vk, context.CommandBuffer);
         }
-
-        public override void Dispose()
-        {
-            base.Dispose();
-        }
     }
 }

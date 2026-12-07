@@ -8,7 +8,7 @@ namespace Tertius.Rendering;
 /// T, where T is what the air between the eye and the surface lets through. A frame whose atmosphere has no haze records
 /// nothing, so it costs nothing.
 /// </summary>
-internal sealed unsafe class HazePass : RenderPass
+internal sealed class HazePass : RenderPass
 {
     private readonly Pipeline pipeline;
 

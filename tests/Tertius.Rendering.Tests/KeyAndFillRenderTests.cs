@@ -23,7 +23,7 @@ public sealed class KeyAndFillRenderTests
     [InlineData(2305843009213693952f)]
     public void ANearRectangleKeepsItsDiffuseFillWithinItsFaceRadiance(float side)
     {
-        var renderer = Gpu.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

@@ -68,10 +68,7 @@ internal sealed unsafe class PyramidBuild : IDisposable
         Dispatch(context: context, pipeline: finest, set: pyramid.FinestSet, extent: image.Extent);
     }
 
-    public void Dispose()
-    {
-        tail.Dispose();
-    }
+    public void Dispose() => tail.Dispose();
 
     private Pipeline Create(ShaderLibrary shaders, string name, string shader) =>
         new ComputePipelineDesc

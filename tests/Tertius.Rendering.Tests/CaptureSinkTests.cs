@@ -17,7 +17,7 @@ public sealed class CaptureSinkTests
     private static VulkanRenderer Offscreen(out TestOutput output, bool bgra = false, bool canCapture = true)
     {
         TestOutput? made = null;
-        var renderer = Gpu.CreateOffscreen(
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
             options: new()
             {
                 Validation = true,

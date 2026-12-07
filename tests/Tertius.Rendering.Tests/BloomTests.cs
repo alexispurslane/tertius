@@ -118,7 +118,7 @@ public sealed class BloomTests
     {
         // The default bloom at 0 stops: under the automatic exposure, the black wall would raise the exposure until
         // the whole image shows white.
-        var renderer = Gpu.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

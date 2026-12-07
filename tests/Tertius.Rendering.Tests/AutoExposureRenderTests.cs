@@ -321,7 +321,7 @@ public sealed class AutoExposureRenderTests
     [Fact]
     public void ANewRendererAdaptsItsExposure()
     {
-        var renderer = Gpu.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

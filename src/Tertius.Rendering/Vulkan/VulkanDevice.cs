@@ -295,7 +295,11 @@ internal sealed unsafe class VulkanDevice : IDisposable
         // The layer reports one message at most ten times by default.
         int settingCount = syncSettings.Length;
         if (everyMessage)
-            settings[settingCount++] = BoolSetting(layer: layer, name: strings.Get("enable_message_limit"), value: &disabled);
+            settings[settingCount++] = BoolSetting(
+                layer: layer,
+                name: strings.Get("enable_message_limit"),
+                value: &disabled
+            );
         var layerSettings = new LayerSettingsCreateInfoEXT
         {
             SType = StructureType.LayerSettingsCreateInfoExt,

@@ -150,8 +150,5 @@ internal sealed unsafe class UpscalePass : RenderPass
         );
     }
 
-    public override void Dispose()
-    {
-        upscaler.Dispose();
-    }
+    public override void Dispose() => upscaler.Dispose();
 }

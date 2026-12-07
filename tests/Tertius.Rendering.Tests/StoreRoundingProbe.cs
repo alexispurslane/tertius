@@ -8,7 +8,7 @@ namespace Tertius.Rendering.Tests;
 /// blend. The second takes each case's base from a draw without a blend, then its step from an additive blend, so that
 /// the blend's sum is the value. Pixel p holds case p.x mod 36 in its red channel.
 /// </summary>
-internal sealed unsafe class StoreRoundingProbe : RenderPass
+internal sealed class StoreRoundingProbe : RenderPass
 {
     private readonly VulkanRenderer renderer;
     private ShaderLibrary? shaders;

@@ -194,8 +194,5 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     }
 
     // The pool of the layouts frees the sets.
-    public override void Dispose()
-    {
-        DestroyImages();
-    }
+    public override void Dispose() => DestroyImages();
 }

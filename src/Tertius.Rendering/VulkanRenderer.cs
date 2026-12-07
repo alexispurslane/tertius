@@ -367,7 +367,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             );
         return new(
             options: options,
-            device: device ?? VulkanDevice.Create(validation: options.Validation, surfaceExtensions: [], createSurface: null),
+            device: device
+                ?? VulkanDevice.Create(validation: options.Validation, surfaceExtensions: [], createSurface: null),
             ownsDevice: device is null,
             createOutput: (d, a) => createOutput(d, a, extent),
             headless: headless

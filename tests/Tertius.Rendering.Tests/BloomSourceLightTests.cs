@@ -263,7 +263,7 @@ public sealed class BloomSourceLightTests
     [InlineData(64)]
     public void TheOriginalSceneRetainsRadianceAtBothExposureEndpoints(float stops)
     {
-        var renderer = Gpu.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

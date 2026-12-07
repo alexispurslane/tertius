@@ -50,16 +50,18 @@ public sealed class BorrowedDeviceTests
     public void ASecondRendererWithTheSameOptionsAddsNoObjectToTheDevicesStore()
     {
         using VulkanDevice device = NewDevice();
-        VulkanRenderer first = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
+        var first = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
         Gpu.DisposeAndAssertClean(first);
         int made = device.Objects.Count;
 
-        VulkanRenderer second = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
+        var second = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
         int afterSecond = device.Objects.Count;
         Gpu.DisposeAndAssertClean(second);
 
         made.Should().BePositive();
-        afterSecond.Should().Be(made, "every pipeline, layout and sampler of the second renderer is one of the first's");
+        afterSecond
+            .Should()
+            .Be(made, "every pipeline, layout and sampler of the second renderer is one of the first's");
     }
 
     [Fact]
@@ -68,7 +70,7 @@ public sealed class BorrowedDeviceTests
         using VulkanDevice device = NewDevice();
         Gpu.DisposeAndAssertClean(VulkanRenderer.CreateHeadless(Options(), borrow: () => device));
 
-        VulkanRenderer next = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
+        var next = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
         try
         {
             Capture image = Gpu.RenderAndCapture(renderer: next, snapshot: Box(next, Vector4.One), name: "next");
@@ -86,7 +88,7 @@ public sealed class BorrowedDeviceTests
     {
         byte[] Render(VulkanDevice device)
         {
-            VulkanRenderer renderer = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
+            var renderer = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
             try
             {
                 return Gpu.RenderAndCapture(
@@ -106,8 +108,12 @@ public sealed class BorrowedDeviceTests
             fresh = Render(device);
         using VulkanDevice used = NewDevice();
         // Another scene first, in other meshes, materials and colors.
-        VulkanRenderer other = VulkanRenderer.CreateHeadless(Options(), borrow: () => used);
-        Gpu.RenderAndCapture(renderer: other, snapshot: Box(other, new(x: 0.1f, y: 0.9f, z: 0.2f, w: 1f)), name: "other");
+        var other = VulkanRenderer.CreateHeadless(Options(), borrow: () => used);
+        Gpu.RenderAndCapture(
+            renderer: other,
+            snapshot: Box(other, new(x: 0.1f, y: 0.9f, z: 0.2f, w: 1f)),
+            name: "other"
+        );
         Gpu.DisposeAndAssertClean(other);
 
         byte[] after = Render(used);
@@ -121,7 +127,7 @@ public sealed class BorrowedDeviceTests
         using VulkanDevice device = NewDevice();
         device.Log.Add("[error] an earlier renderer's message");
 
-        VulkanRenderer renderer = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
+        var renderer = VulkanRenderer.CreateHeadless(Options(), borrow: () => device);
 
         renderer.ValidationMessages.Should().BeEmpty();
         Gpu.DisposeAndAssertClean(renderer);

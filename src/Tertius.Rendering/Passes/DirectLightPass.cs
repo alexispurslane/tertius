@@ -10,7 +10,7 @@ namespace Tertius.Rendering;
 /// pixel takes the key lights and the fill of its tile's record instead, which <see cref="KeyFillPass"/> wrote
 /// (https://github.com/alexispurslane/tertius/wiki/light-pairs, "Key and fill").
 /// </summary>
-internal sealed unsafe class DirectLightPass : RenderPass
+internal sealed class DirectLightPass : RenderPass
 {
     private readonly KeyFillImages? keyFill;
     private readonly Pipeline pipeline;

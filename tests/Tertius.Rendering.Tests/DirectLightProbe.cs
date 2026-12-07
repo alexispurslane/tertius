@@ -6,7 +6,7 @@ namespace Tertius.Rendering.Tests;
 /// A test pass after the composite that writes actual direct scene radiance and emission to its own RGBA32F image.
 /// Sky pixels get zero. The diffuse-only variant writes the direct diffuse image without a material factor or exposure.
 /// </summary>
-internal sealed unsafe class DirectLightProbe : RenderPass
+internal sealed class DirectLightProbe : RenderPass
 {
     private readonly VulkanRenderer renderer;
     private readonly string fragmentShader;

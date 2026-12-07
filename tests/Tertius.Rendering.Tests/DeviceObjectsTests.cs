@@ -178,7 +178,12 @@ public sealed unsafe class DeviceObjectsTests
         for (int i = 0; i < 12; i++)
         {
             device
-                .Vk.CreateSampler(device: device.Device, pCreateInfo: &info, pAllocator: null, pSampler: out Sampler sampler)
+                .Vk.CreateSampler(
+                    device: device.Device,
+                    pCreateInfo: &info,
+                    pAllocator: null,
+                    pSampler: out Sampler sampler
+                )
                 .Check("vkCreateSampler");
             device.Vk.DestroySampler(device.Device, sampler, null);
         }

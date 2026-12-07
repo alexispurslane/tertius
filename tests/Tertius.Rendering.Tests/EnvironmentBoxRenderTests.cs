@@ -641,7 +641,7 @@ public sealed class EnvironmentBoxRenderTests
         }
     }
 
-    private sealed unsafe class DirectionOnlyComposite(DescriptorSet lightSet) : RenderPass
+    private sealed class DirectionOnlyComposite(DescriptorSet lightSet) : RenderPass
     {
         private VulkanDevice? device;
         private Pipeline pipeline;
@@ -688,6 +688,5 @@ public sealed class EnvironmentBoxRenderTests
                 targets: [(context.Targets.Hdr, AttachmentLoadOp.DontCare)]
             );
         }
-
     }
 }

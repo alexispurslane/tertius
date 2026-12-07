@@ -147,7 +147,7 @@ public sealed class DeviceTests
             )
             .Should()
             .ThrowExactly<ArgumentOutOfRangeException>();
-        var renderer = Gpu.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

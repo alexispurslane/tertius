@@ -389,8 +389,5 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
     }
 
-    public override void Dispose()
-    {
-        Buffer.Dispose();
-    }
+    public override void Dispose() => Buffer.Dispose();
 }

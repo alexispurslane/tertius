@@ -1071,7 +1071,12 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
             uint pushConstantBytes
         )
         {
-            DescriptorSetLayout setLayout = CreateSetLayout(device: device, bindings: bindings, sampler: sampler, shader: shader);
+            DescriptorSetLayout setLayout = CreateSetLayout(
+                device: device,
+                bindings: bindings,
+                sampler: sampler,
+                shader: shader
+            );
             var range = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, pushConstantBytes);
             PipelineLayout layout = device.Objects.PipelineLayout(
                 sets: [setLayout],
