@@ -78,16 +78,19 @@ internal sealed unsafe class GeometryStore : IDisposable
 
     /// <summary>
     /// Why a shader cannot read <paramref name="mesh"/> through the geometry buffers' addresses, or null when it can. A
-    /// mesh is readable when its index count is a multiple of 3, its indices lie inside <paramref name="indexBytes"/>,
-    /// and its vertices lie inside <paramref name="vertexBytes"/>.
+    /// mesh is readable when the index count of the mesh and of each of its LODs is a multiple of 3, those indices lie
+    /// inside <paramref name="indexBytes"/>, and its vertices lie inside <paramref name="vertexBytes"/>.
     /// </summary>
     internal static string? AddressProblem(in MeshInfo mesh, ulong indexBytes, ulong vertexBytes)
     {
-        if (mesh.IndexCount % 3 != 0)
-            return $"its {mesh.IndexCount} indices are not whole triangles";
         ulong indexLimit = indexBytes / sizeof(uint);
-        if (mesh.IndexCount > indexLimit || mesh.FirstIndex > indexLimit - mesh.IndexCount)
-            return $"its indices end at {(ulong)mesh.FirstIndex + mesh.IndexCount}, past the {indexLimit} of the index buffer";
+        if (IndexProblem(first: mesh.FirstIndex, count: mesh.IndexCount, indexLimit: indexLimit) is { } problem)
+            return $"its {problem}";
+        ReadOnlySpan<LodRange> lods = mesh.Lods.Span;
+        for (int level = 0; level < lods.Length; level++)
+            if (IndexProblem(first: lods[level].FirstIndex, count: lods[level].IndexCount, indexLimit: indexLimit) is
+                { } lodProblem)
+                return $"its level {level + 1}'s {lodProblem}";
         if (mesh.IndexCount > 0 && mesh.VertexCount == 0)
             return "it has indices without vertices";
         ulong vertexLimit = vertexBytes / (ulong)Unsafe.SizeOf<GpuVertex>();
@@ -97,6 +100,19 @@ internal sealed unsafe class GeometryStore : IDisposable
             || (ulong)mesh.VertexOffset > vertexLimit - mesh.VertexCount
         )
             return $"its {mesh.VertexCount} vertices from {mesh.VertexOffset} pass the {vertexLimit} of the vertex buffer";
+        return null;
+    }
+
+    /// <summary>
+    /// Why <paramref name="count"/> indices from <paramref name="first"/> are no whole triangles inside an index buffer of
+    /// <paramref name="indexLimit"/> indices, or null when they are.
+    /// </summary>
+    private static string? IndexProblem(uint first, uint count, ulong indexLimit)
+    {
+        if (count % 3 != 0)
+            return $"{count} indices are not whole triangles";
+        if (count > indexLimit || first > indexLimit - count)
+            return $"indices end at {(ulong)first + count}, past the {indexLimit} of the index buffer";
         return null;
     }
 
@@ -143,7 +159,7 @@ internal sealed unsafe class GeometryStore : IDisposable
         foreach ((_, StagedMesh mesh) in pending)
         {
             newVertices += (ulong)mesh.Vertices.Length;
-            newIndices += (ulong)mesh.Data.Indices.Length;
+            newIndices += IndicesOf(mesh.Data);
         }
 
         Grow(
@@ -214,9 +230,22 @@ internal sealed unsafe class GeometryStore : IDisposable
             staged
                 .Vertices.AsSpan()
                 .CopyTo(new Span<GpuVertex>((GpuVertex*)vertexStage.Pointer + vertexCursor, staged.Vertices.Length));
-            MemoryMarshal
-                .AsBytes(data.Indices.AsSpan())
-                .CopyTo(new(indexStage.Pointer + indexCursor * sizeof(uint), data.Indices.Length * sizeof(uint)));
+            // The full mesh's indices, then each level's, coarsest last.
+            Copy(indices: data.Indices, indexStage: indexStage, at: indexCursor);
+            ulong lodCursor = indexCursor + (ulong)data.Indices.Length;
+            var lods = new LodRange[data.Lods.Length];
+            for (int level = 0; level < lods.Length; level++)
+            {
+                MeshLod lod = data.Lods[level];
+                lods[level] = new(
+                    FirstIndex: (uint)(IndexCount + lodCursor),
+                    IndexCount: (uint)lod.Indices.Length,
+                    Error: lod.Error
+                );
+                Copy(indices: lod.Indices, indexStage: indexStage, at: lodCursor);
+                lodCursor += (ulong)lod.Indices.Length;
+            }
+
             var info = new MeshInfo(
                 FirstIndex: (uint)(IndexCount + indexCursor),
                 IndexCount: (uint)data.Indices.Length,
@@ -225,7 +254,10 @@ internal sealed unsafe class GeometryStore : IDisposable
                 Radius: Radius(data.Vertices),
                 Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
                 Closed: staged.Closed
-            );
+            )
+            {
+                Lods = lods,
+            };
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every
             // build, because the light volume's capture reads the mesh through the buffers' addresses, unchecked.
@@ -240,9 +272,24 @@ internal sealed unsafe class GeometryStore : IDisposable
                 throw new InvalidOperationException($"Mesh {id.Value} lies outside the geometry buffers: {problem}.");
             meshes.Add(info);
             vertexCursor += (ulong)data.Vertices.Length;
-            indexCursor += (ulong)data.Indices.Length;
+            indexCursor = lodCursor;
         }
     }
+
+    /// <summary>How many indices <paramref name="mesh"/> takes in the index buffer: its own and those of each LOD.</summary>
+    private static ulong IndicesOf(MeshData mesh)
+    {
+        ulong indices = (ulong)mesh.Indices.Length;
+        foreach (MeshLod lod in mesh.Lods)
+            indices += (ulong)lod.Indices.Length;
+        return indices;
+    }
+
+    /// <summary>Writes <paramref name="indices"/> into <paramref name="indexStage"/> from its index <paramref name="at"/>.</summary>
+    private static void Copy(uint[] indices, StagingSlice indexStage, ulong at) =>
+        MemoryMarshal
+            .AsBytes(indices.AsSpan())
+            .CopyTo(new(indexStage.Pointer + at * sizeof(uint), indices.Length * sizeof(uint)));
 
     private void Grow(
         CommandBuffer commandBuffer,

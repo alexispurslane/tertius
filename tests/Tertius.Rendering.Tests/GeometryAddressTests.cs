@@ -28,6 +28,60 @@ public sealed class GeometryAddressTests
         GeometryStore.AddressProblem(mesh: Inside, indexBytes: IndexBytes, vertexBytes: VertexBytes).Should().BeNull();
 
     [Fact]
+    public void AMeshWhoseLevelsLieInsideTheIndexBufferCanBeRead() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with { Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 3, Error: 0.1f) } },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
+            .Should()
+            .BeNull("the level's indices 96 to 98 lie inside the buffer");
+
+    [Fact]
+    public void AMeshWhoseLevelPassesTheIndexBufferCannotBeRead() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with { Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 6, Error: 0.1f) } },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
+            .Should()
+            .Contain("level 1", "the level's indices end at 102, past the 100 of the buffer");
+
+    [Fact]
+    public void AMeshWhoseLevelSpanExceeds32BitRangeCannotWrapPastTheCheck() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with
+                {
+                    Lods = new LodRange[] { new(FirstIndex: uint.MaxValue - 2, IndexCount: 9, Error: 0.1f) },
+                },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
+            .Should()
+            .Contain("level 1");
+
+    [Fact]
+    public void AMeshWhoseLevelIsNotWholeTrianglesCannotBeRead() =>
+        GeometryStore
+            .AddressProblem(
+                mesh: Inside with
+                {
+                    Lods = new LodRange[]
+                    {
+                        new(FirstIndex: 96, IndexCount: 3, Error: 0.1f),
+                        new(FirstIndex: 99, IndexCount: 1, Error: 0.2f),
+                    },
+                },
+                indexBytes: IndexBytes,
+                vertexBytes: VertexBytes
+            )
+            .Should()
+            .Contain("level 2");
+
+    [Fact]
     public void AMeshThatEndsExactlyAtTheEndOfBothBuffersCanBeRead() =>
         GeometryStore
             .AddressProblem(

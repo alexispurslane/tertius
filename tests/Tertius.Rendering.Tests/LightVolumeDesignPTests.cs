@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Tertius.Testing;
 
@@ -834,6 +835,85 @@ public sealed class LightVolumeDesignPTests
         }
     }
 
+    // A dense sphere 5 m wide crosses all three grids, and the capture reads a coarser level of it on each grid level. So
+    // its occupancy differs from the full sphere's, but only in sub-voxels near the full sphere's surface. A sub-voxel
+    // that touches one surface and misses the other has its center within half its diagonal of the one it touches, and
+    // the two surfaces lie at most the level's error apart, which the capture keeps within LodErrorShare of a sub-voxel.
+    // The bound allows twice that error, because meshoptimizer estimates it.
+    [Fact]
+    public void ADenseMeshsOccupancyFromItsLevelsDiffersFromItsFullDetailOnlyNearItsSurface()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            const float radius = 2.5f;
+            MeshData sphereMesh = Primitives.Sphere(1f, segments: 192, rings: 96);
+            MeshId sphere = renderer.CreateMesh(sphereMesh);
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            var placed = new ReferenceInstance(
+                Mesh: sphereMesh,
+                Position: new(0.31f, -0.17f, -2.43f),
+                Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
+                Scale: new(radius)
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                BoxInstance(
+                    box: sphere,
+                    material: matte,
+                    position: placed.Position,
+                    scale: placed.Scale,
+                    rotation: placed.Rotation,
+                    entity: 1
+                )
+            );
+
+            renderer.Render(scene, 1f);
+            Vector4[] grids = renderer.ReadVolumeGrids();
+            uint[] gpuOcc = renderer.ReadVolumeOccupancy();
+            uint[] fullOcc = ReferenceOccupancy(instances: [placed], grids: grids, fullDetail: true);
+
+            int[] differing = new int[3];
+            float[] farthest = new float[3];
+            for (int level = 0; level < 3; level++)
+            {
+                Vector4 grid = grids[level];
+                float subVoxel = grid.W / 4;
+                int maxVox = (level == 2 ? 18 : 16) * 4;
+                for (int vz = 0; vz < maxVox; vz++)
+                for (int vy = 0; vy < maxVox; vy++)
+                for (int vx = 0; vx < maxVox; vx++)
+                {
+                    if (
+                        ReadOccBit(occ: gpuOcc, level: level, vx: vx, vy: vy, vz: vz)
+                        == ReadOccBit(occ: fullOcc, level: level, vx: vx, vy: vy, vz: vz)
+                    )
+                        continue;
+                    Vector3 center = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(vx, vy, vz) + new Vector3(0.5f)) * subVoxel;
+                    float fromSurface = MathF.Abs(Vector3.Distance(center, placed.Position) - radius) / subVoxel;
+                    differing[level]++;
+                    farthest[level] = MathF.Max(farthest[level], fromSurface);
+                }
+            }
+
+            VolumeTestReport.Write(
+                $"Design P occupancy of a dense sphere from its levels against full detail: differing="
+                    + $"{string.Join('/', differing)}, farthest from the surface in sub-voxels={string.Join('/', farthest.Select(f => f.ToString("F3")))}"
+            );
+            differing.Sum().Should().BeGreaterThan(0, "the capture reads coarser levels of the sphere");
+            farthest
+                .Should()
+                .OnlyContain(
+                    distance => distance <= MathF.Sqrt(3) / 2 + 2 * LightVolumePass.LodErrorShare + 0.05f,
+                    "a sub-voxel differs only where the level's surface and the full surface pass on either side of it"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -959,7 +1039,41 @@ public sealed class LightVolumeDesignPTests
             grids: grids
         );
 
-    /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[])"/>.</summary>
+    /// <summary>
+    /// The indices that the capture reads of <paramref name="mesh"/> on a grid level of cells <paramref name="cellWidth"/>
+    /// meters wide, for an instance of <paramref name="scale"/>: those of the level of the mesh's chain, as the upload
+    /// stages it, that <see cref="LightVolumePass.CapturedLevelOf"/> chooses, or the mesh's own.
+    /// </summary>
+    private static uint[] CapturedIndices(MeshData mesh, Vector3 scale, float cellWidth)
+    {
+        ImmutableArray<MeshLod> lods = StagedMesh.Of(mesh).Data.Lods;
+        // The levels follow the mesh's indices, as in the index buffer, so each level's first index names it.
+        var ranges = new LodRange[lods.Length];
+        uint first = (uint)mesh.Indices.Length;
+        for (int level = 0; level < lods.Length; level++)
+        {
+            ranges[level] = new(FirstIndex: first, IndexCount: (uint)lods[level].Indices.Length, Error: lods[level].Error);
+            first += (uint)lods[level].Indices.Length;
+        }
+
+        var info = new MeshInfo(
+            FirstIndex: 0,
+            IndexCount: (uint)mesh.Indices.Length,
+            VertexOffset: 0,
+            VertexCount: (uint)mesh.Vertices.Length,
+            Radius: 1,
+            Deform: null,
+            Closed: true
+        )
+        {
+            Lods = ranges,
+        };
+        (uint captured, _) = LightVolumePass.CapturedLevelOf(mesh: info, scale: scale, cellWidth: cellWidth);
+        int chosen = Array.FindIndex(ranges, range => range.FirstIndex == captured);
+        return chosen < 0 ? mesh.Indices : lods[chosen].Indices;
+    }
+
+    /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[], bool)"/>.</summary>
     private readonly record struct ReferenceInstance(
         MeshData Mesh,
         Vector3 Position,
@@ -970,10 +1084,11 @@ public sealed class LightVolumeDesignPTests
     /// <summary>
     /// The occupancy that the capture must write for <paramref name="instances"/>. On each level, a sub-voxel outside
     /// the finer grid is set when the 13-axis SAT finds that a triangle, moved CaptureInset along its outward normal,
-    /// touches the sub-voxel's box grown by SatEps. A sub-voxel inside the finer grid is the OR of the 8 finer
-    /// sub-voxels in it, as volume_restrict.comp writes it.
+    /// touches the sub-voxel's box grown by SatEps. The triangles are those of the level of detail that the capture reads
+    /// on that grid level (<see cref="CapturedIndices"/>), or the full mesh's under <paramref name="fullDetail"/>. A
+    /// sub-voxel inside the finer grid is the OR of the 8 finer sub-voxels in it, as volume_restrict.comp writes it.
     /// </summary>
-    private static uint[] ReferenceOccupancy(ReferenceInstance[] instances, Vector4[] grids)
+    private static uint[] ReferenceOccupancy(ReferenceInstance[] instances, Vector4[] grids, bool fullDetail = false)
     {
         const float captureInset = 0.001f;
         const float halfVox = 0.5f + 1e-5f;
@@ -1009,6 +1124,7 @@ public sealed class LightVolumeDesignPTests
             foreach (ReferenceInstance instance in instances)
             {
                 MeshData mesh = instance.Mesh;
+                uint[] indices = fullDetail ? mesh.Indices : CapturedIndices(mesh: mesh, scale: instance.Scale, cellWidth: grid.W);
                 bool mirrored = instance.Scale.X * instance.Scale.Y * instance.Scale.Z < 0;
                 (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(
                     instance.Position,
@@ -1021,11 +1137,11 @@ public sealed class LightVolumeDesignPTests
                     return new(Vector4.Dot(row0, p4), Vector4.Dot(row1, p4), Vector4.Dot(row2, p4));
                 }
 
-                for (int idx = 0; idx < mesh.Indices.Length; idx += 3)
+                for (int idx = 0; idx < indices.Length; idx += 3)
                 {
-                    Vector3 v0 = Transform(mesh.Vertices[mesh.Indices[idx]].Position);
-                    Vector3 v1 = Transform(mesh.Vertices[mesh.Indices[idx + 1]].Position);
-                    Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
+                    Vector3 v0 = Transform(mesh.Vertices[indices[idx]].Position);
+                    Vector3 v1 = Transform(mesh.Vertices[indices[idx + 1]].Position);
+                    Vector3 v2 = Transform(mesh.Vertices[indices[idx + 2]].Position);
                     var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
                     float len2 = rawFace.LengthSquared();
                     if (len2 <= 1e-24f)

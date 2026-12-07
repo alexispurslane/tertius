@@ -33,4 +33,45 @@ public sealed class GeometryStoreUploadTests
 
         store.Meshes.ToArray().Select(mesh => mesh.Closed).Should().Equal(true, false);
     }
+
+    // The sphere comes in a second upload, after a box, so its indices and its levels follow those already in the buffer.
+    [Fact]
+    public void AnUploadedMeshsLevelsFollowItsFullDetailIndicesInOrder()
+    {
+        using var plumbing = new RecordingPlumbing();
+        using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
+        using var deforms = new DeformStore(plumbing.Device, plumbing.Allocator, maxBytes: 1 << 20);
+        using var staging = new StagingArena(plumbing.Device, plumbing.Allocator, "upload");
+        var sphere = StagedMesh.Of(Primitives.Sphere(1f, segments: 48, rings: 24));
+        var box = StagedMesh.Of(Primitives.Box(Vector3.One));
+        void Upload(int frame, params (MeshId Id, StagedMesh Mesh)[] batch) =>
+            store.Upload(
+                commandBuffer: plumbing.Commands,
+                pending: [.. batch],
+                deforms: [.. batch.Select(_ => (PackedDeform?)null)],
+                deformStore: deforms,
+                staging: staging,
+                barriers: plumbing.Barriers,
+                releases: plumbing.Releases,
+                frame: frame
+            );
+
+        Upload(0, (new MeshId(0), box));
+        Upload(1, (new MeshId(1), sphere), (new MeshId(2), box));
+
+        MeshInfo uploaded = store.Meshes[1];
+        uploaded.FirstIndex.Should().Be((uint)box.Data.Indices.Length);
+        sphere.Data.Lods.Should().NotBeEmpty();
+        uint first = uploaded.FirstIndex + uploaded.IndexCount;
+        var expected = new List<LodRange>();
+        foreach (MeshLod lod in sphere.Data.Lods)
+        {
+            expected.Add(new(FirstIndex: first, IndexCount: (uint)lod.Indices.Length, Error: lod.Error));
+            first += (uint)lod.Indices.Length;
+        }
+
+        uploaded.Lods.ToArray().Should().Equal(expected);
+        store.Meshes[2].FirstIndex.Should().Be(first, "the next mesh starts after the last level");
+        store.IndexCount.Should().Be(first + (ulong)box.Data.Indices.Length);
+    }
 }

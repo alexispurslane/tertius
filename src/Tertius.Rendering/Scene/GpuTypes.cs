@@ -717,7 +717,10 @@ internal struct GpuCaptureJob
     /// <summary>The next finer level's grid, as <see cref="Grid"/>. Read on a level above 0.</summary>
     public Vector4 FinerGrid;
 
-    /// <summary>The device address of the mesh's first index in the global index buffer.</summary>
+    /// <summary>
+    /// The device address of the first index, in the global index buffer, of the mesh's level of detail that the job reads
+    /// (<see cref="LightVolumePass.CapturedLevelOf"/>).
+    /// </summary>
     public ulong Indices;
 
     /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
@@ -731,7 +734,7 @@ internal struct GpuCaptureJob
         Material,
         Flags;
 
-    /// <summary>The mesh's triangles.</summary>
+    /// <summary>The triangles of the level of detail that the job reads.</summary>
     public uint Triangles;
 
     /// <summary>The job's first workgroup of the frame's dispatch: the workgroups of every job before it.</summary>

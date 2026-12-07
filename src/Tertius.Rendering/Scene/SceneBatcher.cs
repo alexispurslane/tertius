@@ -19,7 +19,21 @@ internal readonly record struct MeshInfo(
     float Radius,
     MeshDeform? Deform,
     bool Closed
-);
+)
+{
+    /// <summary>
+    /// The mesh's coarser levels of detail, coarsest last, which follow its own indices in the index buffer. Each one
+    /// indexes the mesh's vertices, so a deformed copy keeps its mesh's. The camera draws the mesh itself, and the light
+    /// volume's capture reads one level for each grid level (<see cref="LightVolumePass.CapturedLevelOf"/>).
+    /// </summary>
+    public ReadOnlyMemory<LodRange> Lods { get; init; }
+}
+
+/// <summary>A level of detail of a mesh in the global index buffer.</summary>
+/// <param name="FirstIndex">The level's first index in the global index buffer.</param>
+/// <param name="IndexCount">The level's index count, three for each triangle.</param>
+/// <param name="Error">How far the level's surface lies from the mesh's at most, in meters of mesh space.</param>
+internal readonly record struct LodRange(uint FirstIndex, uint IndexCount, float Error);
 
 /// <summary>
 /// Turns a <see cref="RenderSnapshot"/> into GPU-ready arrays on the render thread: interpolates the camera, the

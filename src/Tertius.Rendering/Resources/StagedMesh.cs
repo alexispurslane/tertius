@@ -14,7 +14,10 @@ internal sealed class StagedMesh
         (Data, Vertices, Closed) = (data, vertices, closed);
     }
 
-    /// <summary>The mesh as the caller gave it: its indices, its rigging and its vertices before staging.</summary>
+    /// <summary>
+    /// The mesh as the caller gave it: its indices, its rigging and its vertices before staging, with its LOD chain. A mesh
+    /// given without a chain has the one that <see cref="MeshLods.Build"/> makes.
+    /// </summary>
     public MeshData Data { get; }
 
     /// <summary>The GPU vertex of each vertex of <see cref="Data"/>, in the same order.</summary>
@@ -24,11 +27,13 @@ internal sealed class StagedMesh
     public bool Closed { get; }
 
     /// <summary>
-    /// <paramref name="mesh"/>, staged. It walks the mesh's triangles, so the upload queue calls it on the caller's thread
-    /// and the render thread never does.
+    /// <paramref name="mesh"/>, staged. It walks the mesh's triangles and builds its LOD chain, so the upload queue calls
+    /// it on the caller's thread and the render thread never does.
     /// </summary>
     public static StagedMesh Of(MeshData mesh)
     {
+        if (mesh.Lods.IsDefaultOrEmpty)
+            mesh = mesh with { Lods = MeshLods.Build(mesh) };
         uint[] cards = MeshCards.Number(mesh.Vertices, mesh.Indices);
         var vertices = new GpuVertex[mesh.Vertices.Length];
         for (int i = 0; i < vertices.Length; i++)

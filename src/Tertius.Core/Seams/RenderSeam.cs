@@ -467,7 +467,21 @@ public sealed record MeshData(Vertex[] Vertices, uint[] Indices)
 {
     /// <summary>The mesh's rig, skin and morph targets, or null for a rigid mesh (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs).</summary>
     public MeshRigging? Rigging { get; init; }
+
+    /// <summary>
+    /// The mesh's coarser levels of detail, coarsest last. Each one indexes the vertices of this mesh. A renderer builds
+    /// the chain of a mesh that it gets without one (https://github.com/alexispurslane/tertius/wiki/asset-pipeline,
+    /// decision 15).
+    /// </summary>
+    public ImmutableArray<MeshLod> Lods { get; init; } = [];
 }
+
+/// <summary>
+/// A level of detail of a mesh: a coarser index list over the vertices of the same mesh.
+/// </summary>
+/// <param name="Indices">The level's triangles, three indices each, into the vertices of its mesh.</param>
+/// <param name="Error">How far the level's surface lies from the full mesh's at most, in meters of mesh space.</param>
+public sealed record MeshLod(uint[] Indices, float Error);
 
 /// <summary>
 /// The rig pose of one posed instance of a <see cref="RenderSnapshot"/>: ranges into

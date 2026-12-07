@@ -16,6 +16,9 @@
 // the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
 // a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its occupancy or both,
 // as the job's flags say.
+//
+// A job reads one level of detail of its mesh: an index list over the mesh's vertices, the coarsest whose error fits a
+// share of the level's sub-voxel (LightVolumePass.CapturedLevelOf). The coarse levels so take far fewer triangles.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
@@ -34,12 +37,12 @@ struct Job
     vec4 row2;
     vec4 grid;       // the level's low corner, camera-relative, in xyz and its cell width in w
     vec4 finerGrid;  // the finer level's grid, read on level > 0
-    uvec2 indices;   // the device address of the mesh's first index
+    uvec2 indices;   // the device address of the first index of the mesh's level of detail that the job reads
     uvec2 vertices;  // the device address of the mesh's first vertex
     uint level;
     uint material;
     uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CaptureOccupancy
-    uint triangles;   // the mesh's triangles
+    uint triangles;   // the triangles of that level of detail
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
     uint pad0;

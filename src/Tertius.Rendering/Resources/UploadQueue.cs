@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -45,7 +46,9 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
         foreach (uint index in mesh.Indices)
             if (index >= vertexCount)
                 throw new ArgumentException($"Index {index} is out of range for {vertexCount} vertices.", nameof(mesh));
-        // On the caller's thread, so the render thread never walks a mesh's triangles.
+        if (!mesh.Lods.IsDefaultOrEmpty)
+            CheckLods(mesh.Lods, vertexCount);
+        // On the caller's thread, so the render thread never walks a mesh's triangles or builds its LOD chain.
         var staged = StagedMesh.Of(mesh);
         PackedDeform? deform = MeshDeform.Pack(staged);
         lock (gate)
@@ -156,6 +159,35 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
         foreach (Vector3 delta in deltas)
             if (!ShaderInput.IsFinite(delta) || delta.LengthSquared() > longest * longest)
                 throw new ArgumentException($"The delta {delta} is not finite or longer than {longest}.", "mesh");
+    }
+
+    /// <summary>
+    /// Refuses a given LOD chain that a pass cannot read: a level must be one or more whole triangles of the mesh's
+    /// <paramref name="vertexCount"/> vertices, and its error a finite number at least the error of the level before, and
+    /// at least 0 for the first level. The light volume's capture reads a level through the index buffer's address,
+    /// unchecked (https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 15).
+    /// </summary>
+    private static void CheckLods(ImmutableArray<MeshLod> lods, uint vertexCount)
+    {
+        float before = 0;
+        for (int level = 1; level <= lods.Length; level++)
+        {
+            MeshLod lod = lods[level - 1] ?? throw new ArgumentException($"LOD {level} is null.", "mesh");
+            if (lod.Indices is not { Length: > 0 } indices || indices.Length % 3 != 0)
+                throw new ArgumentException($"LOD {level} needs one or more whole triangles.", "mesh");
+            foreach (uint index in indices)
+                if (index >= vertexCount)
+                    throw new ArgumentException(
+                        $"Index {index} of LOD {level} is out of range for {vertexCount} vertices.",
+                        "mesh"
+                    );
+            if (!float.IsFinite(lod.Error) || lod.Error < before)
+                throw new ArgumentException(
+                    $"The error of LOD {level}, {lod.Error}, must be a finite number of at least {before}.",
+                    "mesh"
+                );
+            before = lod.Error;
+        }
     }
 
     /// <summary>Whether every number of <paramref name="vertex"/> is finite. The shaders read no NaN or infinity (ShaderInput).</summary>

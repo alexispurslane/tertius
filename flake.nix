@@ -140,6 +140,10 @@
             # The Nix-built double-precision Jolt library, which Directory.Build.targets copies next to each output.
             TERTIUS_JOLTC_DIR = "${joltc}/lib";
 
+            # meshoptimizer's shared library, which builds each mesh's LOD chain and which Directory.Build.targets copies
+            # next to each output. The package's first output holds only gltfpack, so the shell names the library's.
+            TERTIUS_MESHOPTIMIZER_DIR = "${pkgs.lib.getLib pkgs.meshoptimizer}/lib";
+
             # The reflection rays' blue-noise mask (native/stbn-mask.nix), which Tertius.Rendering embeds.
             TERTIUS_STBN_MASK = "${stbnMask}/stbn-mask.bin";
 
