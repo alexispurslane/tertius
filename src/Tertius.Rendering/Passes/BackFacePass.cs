@@ -11,8 +11,6 @@ namespace Tertius.Rendering;
 /// </summary>
 internal sealed unsafe class BackFacePass : RenderPass
 {
-    private readonly VulkanDevice device;
-
     /// <summary>The pipelines of the closed one-sided runs, which cull front faces.</summary>
     private readonly RunPipelines closedOneSided;
 
@@ -21,7 +19,6 @@ internal sealed unsafe class BackFacePass : RenderPass
 
     public BackFacePass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts)
     {
-        this.device = device;
         // The main view's mip bias, so that the cutout test keeps the texels that the G-buffer keeps.
         var constants = new ShaderConstants(EnvironmentMap: false) { MainView = true };
         var desc = new GraphicsPipelineDesc
@@ -40,24 +37,16 @@ internal sealed unsafe class BackFacePass : RenderPass
             Constants = constants,
         };
         closedOneSided = RunPipelines.Create(device: device, shaders: shaders, desc: desc);
-        try
-        {
-            bothFaces = RunPipelines.Create(
-                device: device,
-                shaders: shaders,
-                desc: desc with
-                {
-                    Name = "back faces, both faces",
-                    CullMode = CullModeFlags.None,
-                    Constants = constants with { BothFaces = true },
-                }
-            );
-        }
-        catch
-        {
-            closedOneSided.Destroy(device);
-            throw;
-        }
+        bothFaces = RunPipelines.Create(
+            device: device,
+            shaders: shaders,
+            desc: desc with
+            {
+                Name = "back faces, both faces",
+                CullMode = CullModeFlags.None,
+                Constants = constants with { BothFaces = true },
+            }
+        );
     }
 
     public override string Name => "back faces";
@@ -155,25 +144,17 @@ internal sealed unsafe class BackFacePass : RenderPass
         context.Vk.CmdBeginRendering(context.CommandBuffer, &rendering);
     }
 
-    public override void Dispose()
-    {
-        closedOneSided.Destroy(device);
-        bothFaces.Destroy(device);
-    }
-
     /// <summary>The pipelines of one kind of run: its solid run's and its cutout run's, which runs the cutout test.</summary>
     private readonly record struct RunPipelines(Pipeline Solid, Pipeline Cutout)
     {
         /// <summary>
-        /// The solid pipeline of <paramref name="desc"/> and its cutout pipeline: the same, with the texture coordinate
-        /// and the cutout shaders. Destroys the first when the second fails.
+        /// The device's solid pipeline of <paramref name="desc"/> and its cutout pipeline: the same, with the texture
+        /// coordinate and the cutout shaders. The device owns them (<see cref="DeviceObjects"/>).
         /// </summary>
-        public static RunPipelines Create(VulkanDevice device, ShaderLibrary shaders, GraphicsPipelineDesc desc)
-        {
-            Pipeline solid = desc.Create(device, shaders);
-            try
-            {
-                Pipeline cutout = (
+        public static RunPipelines Create(VulkanDevice device, ShaderLibrary shaders, GraphicsPipelineDesc desc) =>
+            new(
+                Solid: desc.Get(device, shaders),
+                Cutout: (
                     desc with
                     {
                         Name = desc.Name + " cutout",
@@ -181,20 +162,7 @@ internal sealed unsafe class BackFacePass : RenderPass
                         FragmentShader = "back_face_cutout.frag",
                         VertexInput = VertexInput.PositionAndTexCoord,
                     }
-                ).Create(device, shaders);
-                return new(Solid: solid, Cutout: cutout);
-            }
-            catch
-            {
-                device.Vk.DestroyPipeline(device.Device, solid, null);
-                throw;
-            }
-        }
-
-        public void Destroy(VulkanDevice device)
-        {
-            device.Vk.DestroyPipeline(device.Device, Solid, null);
-            device.Vk.DestroyPipeline(device.Device, Cutout, null);
-        }
+                ).Get(device, shaders)
+            );
     }
 }

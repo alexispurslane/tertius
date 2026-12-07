@@ -11,7 +11,6 @@ namespace Tertius.Rendering;
 /// </summary>
 internal sealed unsafe class ToneMapPass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly Pipeline pipeline;
     private readonly ToneCurve curve;
@@ -32,7 +31,6 @@ internal sealed unsafe class ToneMapPass : RenderPass
         bool dither
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.curve = curve;
         code = dither ? DitherCodeOf(outputFormat) : 0;
@@ -49,7 +47,7 @@ internal sealed unsafe class ToneMapPass : RenderPass
             Layout = layouts.PostLayout,
             ColorFormats = [outputFormat],
             CullMode = CullModeFlags.None,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "tone map";
@@ -115,6 +113,4 @@ internal sealed unsafe class ToneMapPass : RenderPass
         vk.CmdDraw(commandBuffer: commandBuffer, vertexCount: 3, instanceCount: 1, firstVertex: 0, firstInstance: 0);
         vk.CmdEndRendering(commandBuffer);
     }
-
-    public override void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 }

@@ -71,10 +71,6 @@ internal sealed unsafe class PyramidBuild : IDisposable
     public void Dispose()
     {
         tail.Dispose();
-        device.Vk.DestroyPipeline(device.Device, finest, null);
-        if (first is { } own)
-            device.Vk.DestroyPipeline(device.Device, own, null);
-        device.Vk.DestroyPipeline(device.Device, down, null);
     }
 
     private Pipeline Create(ShaderLibrary shaders, string name, string shader) =>
@@ -83,7 +79,7 @@ internal sealed unsafe class PyramidBuild : IDisposable
             Name = name,
             Shader = shader,
             Layout = layouts.PyramidLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
 
     /// <summary>
     /// Records the dispatch that writes <paramref name="mip"/> of <paramref name="image"/> through

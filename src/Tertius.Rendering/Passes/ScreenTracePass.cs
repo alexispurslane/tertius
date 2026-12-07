@@ -36,7 +36,7 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             Shader = images.Specular.HistoryShader(shader),
             Layout = layouts.ScreenTraceLayout,
             Constants = constants,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public string Name { get; }
@@ -119,7 +119,7 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
         barriers.Image(slow ? slowSpecular : lastFast, ImageUse.StorageCompute);
     }
 
-    public void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
+    public void Dispose() { }
 }
 
 internal sealed class ScreenTracePlanPass(ScreenTraceKernel kernel, ScreenTraceImages images) : RenderPass

@@ -35,10 +35,7 @@ public sealed class CompositeConstructionTests
         public override void Prepare(FrameContext context)
         {
             int live = allocator.LiveAllocations;
-            using var shaders = new ShaderLibrary(
-                context.Device,
-                failGuideAllocation ? ShaderLibrary.EngineShaders : typeof(object).Assembly
-            );
+            ShaderLibrary shaders = context.Device.Objects.Shaders(failGuideAllocation ? ShaderLibrary.EngineShaders : typeof(object).Assembly);
             // One allocation admits the scene-radiance fallback, then refuses the distance-guide fallback.
             // The shaderless assembly instead fails pipeline preparation after both fallbacks have been made.
             allocator.AllocationsBeforeFailure = failGuideAllocation ? 1 : null;

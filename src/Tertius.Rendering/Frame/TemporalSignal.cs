@@ -166,7 +166,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
                         ReflectionSharingPrototype = reflectionDistanceHistory,
                     }
                     : null,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
 
     /// <summary>The signal's name in the images' names and the passes' names, such as "indirect diffuse".</summary>
     public string Name { get; }
@@ -624,8 +624,6 @@ internal sealed unsafe class TemporalSignal : IDisposable
     public void Dispose()
     {
         DestroyImages();
-        device.Vk.DestroyPipeline(device.Device, temporal, null);
-        device.Vk.DestroyPipeline(device.Device, spatial, null);
     }
 
     /// <summary>The images of one part.</summary>

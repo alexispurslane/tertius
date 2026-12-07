@@ -15,7 +15,6 @@ internal sealed unsafe class ExposurePass : RenderPass
     /// <summary>The meter's workgroup: 16 by 16 blocks, one invocation each.</summary>
     private const uint MeterGroupSize = 16;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly AutoExposure setting;
     private readonly Pipeline meter;
@@ -23,7 +22,6 @@ internal sealed unsafe class ExposurePass : RenderPass
 
     public ExposurePass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, AutoExposure setting)
     {
-        this.device = device;
         this.layouts = layouts;
         this.setting = setting;
         meter = new ComputePipelineDesc
@@ -31,13 +29,13 @@ internal sealed unsafe class ExposurePass : RenderPass
             Name = "exposure meter",
             Shader = "exposure_meter.comp",
             Layout = layouts.ExposureLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
         adapt = new ComputePipelineDesc
         {
             Name = "exposure adapt",
             Shader = "exposure_adapt.comp",
             Layout = layouts.ExposureLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "exposure";
@@ -112,12 +110,6 @@ internal sealed unsafe class ExposurePass : RenderPass
             pValues: &push
         );
         vk.CmdDispatch(commandBuffer: commandBuffer, groupCountX: 1, groupCountY: 1, groupCountZ: 1);
-    }
-
-    public override void Dispose()
-    {
-        device.Vk.DestroyPipeline(device.Device, meter, null);
-        device.Vk.DestroyPipeline(device.Device, adapt, null);
     }
 
     /// <summary>

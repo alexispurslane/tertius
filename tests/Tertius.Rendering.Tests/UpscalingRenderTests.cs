@@ -114,7 +114,7 @@ public sealed class UpscalingRenderTests
     [Fact]
     public void AHeadlessResizeToAnOutputWithNoActiveSizeInsideTheScaleLimitsIsRefused()
     {
-        using var renderer = VulkanRenderer.CreateHeadless(
+        using var renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = 64,
@@ -140,7 +140,7 @@ public sealed class UpscalingRenderTests
         int renderHeight
     )
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = width,
@@ -535,7 +535,7 @@ public sealed class UpscalingRenderTests
         FrameTimeTarget? target = null,
         Func<VulkanDevice, DeviceAllocator, Silk.NET.Vulkan.Extent2D, IOutputTarget>? createOutput = null
     ) =>
-        VulkanRenderer.CreateOffscreen(
+        Gpu.CreateOffscreen(
             options: new()
             {
                 Width = width,
@@ -798,7 +798,7 @@ public sealed class UpscalingRenderTests
     {
         HeadlessTarget? output = null;
         VulkanDevice? outputDevice = null;
-        var renderer = VulkanRenderer.CreateOffscreen(
+        var renderer = Gpu.CreateOffscreen(
             options: new()
             {
                 Width = 160,
@@ -875,7 +875,7 @@ public sealed class UpscalingRenderTests
     {
         Action create = () =>
         {
-            using var renderer = VulkanRenderer.CreateHeadless(
+            using var renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Width = 64,
@@ -898,7 +898,7 @@ public sealed class UpscalingRenderTests
     {
         Action create = () =>
         {
-            using var renderer = VulkanRenderer.CreateHeadless(
+            using var renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Width = 64,
@@ -916,7 +916,7 @@ public sealed class UpscalingRenderTests
     {
         Action create = () =>
         {
-            using var renderer = VulkanRenderer.CreateHeadless(
+            using var renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Width = 64,
@@ -1178,7 +1178,7 @@ public sealed class UpscalingRenderTests
     [Fact]
     public void OutputToneMappingReadsTheFsrReconstructionAtEveryOutputPixel()
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = 128,
@@ -1324,7 +1324,7 @@ public sealed class UpscalingRenderTests
     [Fact]
     public void TheHeadlessDefaultUpscalesTheActiveRectangleBeforeTheOutputPasses()
     {
-        using var renderer = VulkanRenderer.CreateHeadless(
+        using var renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = 160,

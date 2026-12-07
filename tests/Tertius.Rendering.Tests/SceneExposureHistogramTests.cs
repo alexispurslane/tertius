@@ -52,7 +52,7 @@ public sealed class SceneExposureHistogramTests
 
     private static float Adapt(uint[] counts)
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

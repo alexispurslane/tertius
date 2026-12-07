@@ -24,7 +24,7 @@ public sealed class LightVolumeWallSceneTests
     private const float Radiance = 8;
 
     private static VulkanRenderer CreateVolumeRenderer(int size, bool lightVolume = true) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new RendererOptions
             {
                 Width = size,

@@ -263,7 +263,7 @@ public sealed class BloomSourceLightTests
     [InlineData(64)]
     public void TheOriginalSceneRetainsRadianceAtBothExposureEndpoints(float stops)
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -413,7 +413,7 @@ public sealed class BloomSourceLightTests
         UpscalingSetting upscaling = default,
         bool exact = false
     ) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

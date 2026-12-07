@@ -3,6 +3,7 @@ namespace Tertius.Rendering.Tests;
 public sealed partial class AccumulatorRenderTests
 {
     /// <summary>Retained light crosses a cut's display exposure change on the following frame.</summary>
+    [Collection(GpuCollection.Name)]
     public sealed class CutHistoryExposure
     {
         [Fact]

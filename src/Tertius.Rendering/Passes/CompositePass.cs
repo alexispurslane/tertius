@@ -15,7 +15,6 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class CompositePass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly bool scatter;
     private readonly bool sharing;
@@ -46,7 +45,6 @@ internal sealed unsafe class CompositePass : RenderPass
         ContactOcclusionPass? contact = null
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.scatter = scatter;
         sharing = constants.ReflectionSharingPrototype;
@@ -106,7 +104,7 @@ internal sealed unsafe class CompositePass : RenderPass
                     : [RenderTargets.HdrFormat],
                 CullMode = CullModeFlags.None,
                 Constants = constants,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
         }
         catch
         {
@@ -238,7 +236,6 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Dispose()
     {
-        device.Vk.DestroyPipeline(device.Device, pipeline, null);
         emptyShare.Dispose();
         emptyGuide.Dispose();
         emptyHistory.Dispose();

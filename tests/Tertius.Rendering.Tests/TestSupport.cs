@@ -77,7 +77,7 @@ internal static class Gpu
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices
     ) =>
-        VulkanRenderer.CreateHeadless(
+        CreateHeadless(
             new()
             {
                 Validation = true,
@@ -105,6 +105,26 @@ internal static class Gpu
                 ContactOcclusion = contactOcclusion,
                 ContactOcclusionSlices = contactOcclusionSlices,
             }
+        );
+
+    /// <summary>A headless renderer of <paramref name="options"/> on the device that the GPU tests of this process share (<see cref="SharedGpuDevice"/>).</summary>
+    public static VulkanRenderer CreateHeadless(RendererOptions options) =>
+        VulkanRenderer.CreateHeadless(options, borrow: () => SharedGpuDevice.Device);
+
+    /// <summary>
+    /// <see cref="VulkanRenderer.CreateOffscreen"/> on the device that the GPU tests of this process share
+    /// (<see cref="SharedGpuDevice"/>).
+    /// </summary>
+    public static VulkanRenderer CreateOffscreen(
+        RendererOptions options,
+        Func<VulkanDevice, DeviceAllocator, Silk.NET.Vulkan.Extent2D, IOutputTarget> createOutput,
+        bool headless = true
+    ) =>
+        VulkanRenderer.CreateOffscreen(
+            options: options,
+            createOutput: createOutput,
+            headless: headless,
+            borrow: () => SharedGpuDevice.Device
         );
 
     public static string CapturePath(string name) => Path.Combine(RepoRoot.Value, "captures", name + ".png");
@@ -248,7 +268,7 @@ internal static class Gpu
     /// when <paramref name="screenTrace"/> asks for it.
     /// </summary>
     public static VulkanRenderer VolumeRenderer(bool screenTrace = false, float exposureStops = 0) =>
-        VulkanRenderer.CreateHeadless(
+        CreateHeadless(
             new RendererOptions
             {
                 Width = 64,

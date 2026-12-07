@@ -588,7 +588,7 @@ public sealed class ReflectionSharingTests
         public override void Prepare(FrameContext context)
         {
             device = context.Device;
-            shaders = new ShaderLibrary(device, typeof(ReflectionSharingTests).Assembly);
+            shaders = device.Objects.Shaders(typeof(ReflectionSharingTests).Assembly);
             pipeline = new GraphicsPipelineDesc
             {
                 Name = Name,
@@ -598,7 +598,7 @@ public sealed class ReflectionSharingTests
                 ColorFormats = [RenderTargets.DistanceFormat, RenderTargets.NormalFormat],
                 CullMode = CullModeFlags.None,
                 Constants = renderer.ShadingConstants,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
             fixtureSet = context.Layouts.AllocateLightSet();
             context.Layouts.WriteStorageImage(set: fixtureSet, binding: 2, image: target);
             context.Layouts.WriteStorageImage(
@@ -656,8 +656,6 @@ public sealed class ReflectionSharingTests
 
         public override void Dispose()
         {
-            shaders?.Dispose();
-            device?.Vk.DestroyPipeline(device.Device, pipeline, null);
             base.Dispose();
         }
     }

@@ -843,7 +843,7 @@ public sealed class EnvironmentLightingTests
     [Fact]
     public void ANewRendererHasTheMapOn()
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -1013,7 +1013,7 @@ public sealed class EnvironmentLightingTests
         private static readonly float PixelAngle = 2 * MathF.Tan(Fov / 2) / Height;
 
         private static VulkanRenderer StarRenderer(float exposureStops, int width = Width) =>
-            VulkanRenderer.CreateHeadless(
+            Gpu.CreateHeadless(
                 new()
                 {
                     Validation = true,

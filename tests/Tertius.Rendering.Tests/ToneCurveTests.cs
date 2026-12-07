@@ -15,7 +15,7 @@ public sealed class ToneCurveTests
     private const float Tolerance = 1.5f / 255;
 
     private static VulkanRenderer Headless(ToneCurve curve) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -35,7 +35,7 @@ public sealed class ToneCurveTests
     [InlineData(ToneCurve.Hable)]
     public void TheLargestSupportedBloomStrengthKeepsAnOverexposedSurfaceWhite(ToneCurve curve)
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -83,7 +83,7 @@ public sealed class ToneCurveTests
         BloomSetting[] settings = [new NoBloom(), Bloom.Default with { Strength = float.Epsilon }];
         for (int i = 0; i < settings.Length; i++)
         {
-            var renderer = VulkanRenderer.CreateHeadless(
+            var renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Validation = true,
@@ -200,7 +200,7 @@ public sealed class ToneCurveTests
     public void TheDefaultCurveIsAcesFittedAndShowsEachEmissionAsHillsFitGives()
     {
         Vector3[] emissions = [new(0.02f, 0.05f, 0.1f), new(0.18f, 0.18f, 0.18f), new(1.5f, 0.6f, 0.2f), new(5.6f)];
-        var renderer = VulkanRenderer.CreateHeadless(
+        var renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -286,7 +286,7 @@ public sealed class ToneCurveTests
     public void AToneCurveOutsideTheEnumIsRefused() =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,

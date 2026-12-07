@@ -38,7 +38,7 @@ public sealed class LightVolumeRestraintTests
     private static Panel Reflector(Vector4 color) => new(new(0.75f, -1, -1.1f), new(0.48f, 0.98f, 0.02f), color);
 
     private static VulkanRenderer CreateRenderer() =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new RendererOptions
             {
                 Width = 64,

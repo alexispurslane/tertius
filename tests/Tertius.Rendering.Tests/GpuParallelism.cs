@@ -7,3 +7,6 @@
 // The whole run of this project holds the GPU lock in its shared mode, so that no timed run, which holds the lock alone,
 // runs beside these tests (GpuTestLock, ticket ter-zoof).
 [assembly: AssemblyFixture(typeof(Tertius.Testing.GpuTestLock))]
+
+// The GPU tests of this process share one device, which the fixture destroys at the end (SharedGpuDevice, issue #136).
+[assembly: AssemblyFixture(typeof(Tertius.Rendering.Tests.SharedGpuDevice))]

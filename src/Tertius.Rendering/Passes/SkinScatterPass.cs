@@ -14,7 +14,6 @@ internal sealed unsafe class SkinScatterPass : RenderPass
     /// <summary>The width and the height of a workgroup, the shaders' local size.</summary>
     private const uint GroupSize = 8;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly ScatterImages images;
     private readonly ScatterAxis axis;
@@ -29,7 +28,6 @@ internal sealed unsafe class SkinScatterPass : RenderPass
         ScatterAxis axis
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.images = images;
         this.axis = axis;
@@ -49,7 +47,7 @@ internal sealed unsafe class SkinScatterPass : RenderPass
             {
                 Subsurface = images.Setting,
             },
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name { get; }
@@ -68,8 +66,6 @@ internal sealed unsafe class SkinScatterPass : RenderPass
             groupCountZ: 1
         );
     }
-
-    public override void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 
     /// <summary>The images and the buffer that the pass reads and writes, and how.</summary>
     private void DeclareUses(FrameContext context)

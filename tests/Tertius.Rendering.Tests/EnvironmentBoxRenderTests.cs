@@ -659,7 +659,7 @@ public sealed class EnvironmentBoxRenderTests
             if (device is not null)
                 return;
             device = context.Device;
-            using var shaders = new ShaderLibrary(context.Device, typeof(DirectionOnlyComposite).Assembly);
+            ShaderLibrary shaders = context.Device.Objects.Shaders(typeof(DirectionOnlyComposite).Assembly);
             pipeline = new GraphicsPipelineDesc
             {
                 Name = Name,
@@ -669,7 +669,7 @@ public sealed class EnvironmentBoxRenderTests
                 ColorFormats = [RenderTargets.HdrFormat],
                 CullMode = CullModeFlags.None,
                 Constants = new ShaderConstants(EnvironmentMap: true),
-            }.Create(device, shaders);
+            }.Get(device, shaders);
         }
 
         public override void Record(FrameContext context)
@@ -689,10 +689,5 @@ public sealed class EnvironmentBoxRenderTests
             );
         }
 
-        public override void Dispose()
-        {
-            device?.Vk.DestroyPipeline(device.Device, pipeline, null);
-            base.Dispose();
-        }
     }
 }

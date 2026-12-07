@@ -50,16 +50,7 @@ internal sealed unsafe class TextureStore : IDisposable
             MinLod = 0f,
             MaxLod = Vk.LodClampNone,
         };
-        device
-            .Vk.CreateSampler(
-                device: device.Device,
-                pCreateInfo: &info,
-                pAllocator: null,
-                pSampler: out Sampler sampler
-            )
-            .Check("vkCreateSampler");
-        device.SetName(ObjectType.Sampler, sampler.Handle, "material sampler");
-        MaterialSampler = sampler;
+        MaterialSampler = device.Objects.Sampler(info, "material sampler");
     }
 
     /// <summary>Linear filtering, repeat addressing, trilinear mips and up to 16x anisotropy.</summary>
@@ -297,6 +288,5 @@ internal sealed unsafe class TextureStore : IDisposable
         foreach (GpuImage image in images)
             image.Dispose();
         images.Clear();
-        device.Vk.DestroySampler(device.Device, MaterialSampler, null);
     }
 }

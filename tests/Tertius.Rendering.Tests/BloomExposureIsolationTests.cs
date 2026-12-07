@@ -86,7 +86,7 @@ public sealed class BloomExposureIsolationTests
 
     /// <summary>The renderer's defaults at the film's size, with validation and the given bloom.</summary>
     private static VulkanRenderer Renderer(BloomSetting bloom) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

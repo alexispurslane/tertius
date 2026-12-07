@@ -72,7 +72,13 @@ namespace Tertius.Rendering;
 public sealed unsafe class VulkanRenderer : IRenderer
 {
     private readonly VulkanDevice device;
+
+    /// <summary>Whether the renderer made <see cref="device"/> and disposes it, or borrowed it from its caller.</summary>
+    private readonly bool ownsDevice;
     private readonly ValidationLog log;
+
+    /// <summary>How many messages <see cref="log"/> held when the renderer was made: the earlier ones are not its own.</summary>
+    private readonly int logStart;
     private readonly bool headless;
     private readonly Stack<IDisposable> owned = new();
     private readonly DeferredReleases releases;
@@ -143,11 +149,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
     private VulkanRenderer(
         RendererOptions options,
         VulkanDevice device,
+        bool ownsDevice,
         Func<VulkanDevice, DeviceAllocator, IOutputTarget> createOutput,
         bool headless
     )
     {
         this.device = device;
+        this.ownsDevice = ownsDevice;
         this.headless = headless;
         upscaling = UpscalingOf(options, headless);
         if (upscaling is Fsr3Upscaling { RenderScale: FrameTimeTarget target })
@@ -160,6 +168,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         deformation = options.Deformation;
         history = new(StillRule.For(options, headless));
         log = device.Log;
+        logStart = log.Count;
         try
         {
             var historyMode = SpecularHistoryMode.Selected();
@@ -167,7 +176,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             CheckOptionsOnDevice(options, device);
             Allocator = Own(new DeviceAllocator(device));
             releases = Own(new DeferredReleases());
-            ShaderLibrary shaders = Own(new ShaderLibrary(device, ShaderLibrary.EngineShaders));
+            ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
 
             layouts = CreateLayouts(options, historyMode, instrumentation);
             output = Own(createOutput(device, Allocator));
@@ -202,13 +211,17 @@ public sealed unsafe class VulkanRenderer : IRenderer
         catch
         {
             ReleaseOwned();
-            device.Dispose();
+            if (ownsDevice)
+                device.Dispose();
             throw;
         }
     }
 
-    /// <summary>Every validation warning and error so far, including those reported during <see cref="Dispose"/>.</summary>
-    public IReadOnlyList<string> ValidationMessages => log.Snapshot();
+    /// <summary>
+    /// Every validation warning and error since the renderer was made, including those reported during <see cref="Dispose"/>.
+    /// On a borrowed device they also hold those of other renderers alive at the same time.
+    /// </summary>
+    public IReadOnlyList<string> ValidationMessages => log.Since(logStart);
 
     /// <summary>The physical device in use.</summary>
     public string DeviceName => device.DeviceName;
@@ -303,20 +316,38 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// </exception>
     public static VulkanRenderer CreateHeadless(RendererOptions options) =>
         CreateOffscreen(
-            options,
-            (device, allocator, extent) =>
+            options: options,
+            createOutput: (device, allocator, extent) =>
                 new HeadlessTarget(device: device, allocator: allocator, extent: extent, bgra: false)
         );
 
     /// <summary>
+    /// <see cref="CreateHeadless(RendererOptions)"/> on the device that <paramref name="borrow"/> gives, which the renderer
+    /// borrows: it leaves the device to its caller when it is disposed. Renderers on one device in turn share its
+    /// immutable objects (<see cref="DeviceObjects"/>), as the GPU tests of one process do. The renderer calls
+    /// <paramref name="borrow"/> only after its options pass their checks, so a refused option never touches a device.
+    /// </summary>
+    /// <exception cref="ArgumentException"><see cref="RendererOptions.Validation"/> is not the device's.</exception>
+    internal static VulkanRenderer CreateHeadless(RendererOptions options, Func<VulkanDevice> borrow) =>
+        CreateOffscreen(
+            options: options,
+            createOutput: (d, allocator, extent) =>
+                new HeadlessTarget(device: d, allocator: allocator, extent: extent, bgra: false),
+            borrow: borrow
+        );
+
+    /// <summary>
     /// Creates a renderer with no window that draws into the output that <paramref name="createOutput"/> makes, at
-    /// <see cref="RendererOptions.Width"/> by <see cref="RendererOptions.Height"/>. <see cref="CreateHeadless"/> makes
+    /// <see cref="RendererOptions.Width"/> by <see cref="RendererOptions.Height"/>. <see cref="CreateHeadless(RendererOptions)"/> makes
     /// a <see cref="HeadlessTarget"/>. A test and tooling hook: a test makes outputs that skip frames or store BGRA.
+    /// The renderer makes its own device, or borrows the device of <paramref name="borrow"/> when one is given, after the
+    /// options pass their checks.
     /// </summary>
     internal static VulkanRenderer CreateOffscreen(
         RendererOptions options,
         Func<VulkanDevice, DeviceAllocator, Extent2D, IOutputTarget> createOutput,
-        bool headless = true
+        bool headless = true,
+        Func<VulkanDevice>? borrow = null
     )
     {
         CheckOptions(options);
@@ -328,10 +359,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
         var extent = new Extent2D((uint)options.Width, (uint)options.Height);
         if (UpscalingOf(options, headless).OutputProblem(extent) is { } problem)
             throw new ArgumentOutOfRangeException(nameof(options), problem);
-        var device = VulkanDevice.Create(options.Validation, [], null);
+        VulkanDevice? device = borrow?.Invoke();
+        if (device is not null && device.Validation != options.Validation)
+            throw new ArgumentException(
+                $"The options ask for Validation = {options.Validation} on a device with Validation = {device.Validation}.",
+                nameof(options)
+            );
         return new(
             options: options,
-            device: device,
+            device: device ?? VulkanDevice.Create(validation: options.Validation, surfaceExtensions: [], createSurface: null),
+            ownsDevice: device is null,
             createOutput: (d, a) => createOutput(d, a, extent),
             headless: headless
         );
@@ -368,9 +405,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
             );
 
         var device = VulkanDevice.Create(
-            options.Validation,
-            extensions,
-            instance => surfaceSource.Create<AllocationCallbacks>(instance.ToHandle(), null).ToSurface()
+            validation: options.Validation,
+            surfaceExtensions: extensions,
+            createSurface: instance => surfaceSource.Create<AllocationCallbacks>(instance.ToHandle(), null).ToSurface()
         );
         UpscalingSetting upscaling = options.Upscaling;
         Extent2D framebuffer = FitWindow(window, upscaling);
@@ -381,6 +418,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         var renderer = new VulkanRenderer(
             options: options,
             device: device,
+            ownsDevice: true,
             createOutput: (d, _) =>
                 new SwapchainTarget(device: d, extent: extent, vsync: options.VSync, upscaling: upscaling),
             headless: false
@@ -1308,7 +1346,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal TemporalSignal CreateSignal(SignalParameters parameters, string name, int parts)
     {
         // The pipelines keep no reference to the shader modules, so the library goes with this call.
-        using var shaders = new ShaderLibrary(device, ShaderLibrary.EngineShaders);
+        ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
         return CreateSignal(shaders: shaders, parameters: parameters, name: name, parts: parts);
     }
 
@@ -2725,6 +2763,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         // Not checked: even after a device loss everything must still be destroyed.
         device.Vk.DeviceWaitIdle(device.Device);
         ReleaseOwned();
-        device.Dispose();
+        if (ownsDevice)
+            device.Dispose();
     }
 }

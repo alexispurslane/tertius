@@ -40,7 +40,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline geometry;
@@ -63,7 +62,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
         ShaderConstants constants
     )
     {
-        this.device = device;
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,
@@ -105,14 +103,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 VertexInput = VertexInput.None,
                 CullMode = CullModeFlags.None,
                 Constants = constants,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
         Pipeline Compute(string name) =>
             new ComputePipelineDesc
             {
                 Name = name,
                 Shader = name + ".comp",
                 Layout = layouts.VolumeSweepLayout,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
     }
 
     public override string Name => "directional light volume";
@@ -393,13 +391,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     public override void Dispose()
     {
-        device.Vk.DestroyPipeline(device.Device, filter, null);
-        device.Vk.DestroyPipeline(device.Device, sweep, null);
-        device.Vk.DestroyPipeline(device.Device, source, null);
-        device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
-        device.Vk.DestroyPipeline(device.Device, outgoing, null);
-        device.Vk.DestroyPipeline(device.Device, shading, null);
-        device.Vk.DestroyPipeline(device.Device, geometry, null);
         Buffer.Dispose();
     }
 }
