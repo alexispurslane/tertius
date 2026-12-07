@@ -491,8 +491,8 @@ FAKE_RUNNER = textwrap.dedent("""\
 
 
 class WholeRun(unittest.TestCase):
-    """main: a whole run of a fake test executable, on a fake GPU that reads idle, so that the run does not depend on the
-    machine's own GPU."""
+    """main: a whole run of a fake test executable, on a fake GPU that reads idle and with the most processes of a
+    4-core machine, so that the run does not depend on the machine's own GPU or cores."""
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -521,8 +521,10 @@ class WholeRun(unittest.TestCase):
         env.update(TERTIUS_GPU_LOCK=str(self.lock), TERTIUS_GPU_QUEUE=str(Path(self.folder.name) / "queue"),
                    TERTIUS_DRM_ROOT=str(self.drm))
         env.update(variables)
+        # The runner's default --most is the machine's core count. The tests give it the 4 cores of a CI runner, and a
+        # test that needs more says so in its own arguments, which come later and win.
         return [sys.executable, "-I", str(Path(__file__).with_name("parallel_tests.py")), str(self.exe),
-                "--out", str(self.out), *args], env
+                "--out", str(self.out), "--most", "4", *args], env
 
     @property
     def lock(self):
@@ -596,7 +598,7 @@ class WholeRun(unittest.TestCase):
         # every worktree uses it.
         Path(f"{self.lock}.knee").write_text("12\n")
 
-        done = self.run_tool("--class", "A")
+        done = self.run_tool("--class", "A", "--most", "16")
 
         self.assertIn("starting with 9 at once", done.stdout)
 
@@ -608,7 +610,7 @@ class WholeRun(unittest.TestCase):
         parallel_tests.Runners(Path(f"{self.lock}.runners"), pid=other.pid).publish(12)
         classes = [f"C{i}" for i in range(40)]
 
-        done = self.run_tool(FAKE_LIST=json.dumps(classes))
+        done = self.run_tool("--most", "16", FAKE_LIST=json.dumps(classes))
 
         self.assertIn("starting with 6 at once", done.stdout)
         # The batches follow the start alone, 3 for each of 9 processes, so that the plan does not depend on the others.
