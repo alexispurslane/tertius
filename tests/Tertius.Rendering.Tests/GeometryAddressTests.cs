@@ -31,7 +31,10 @@ public sealed class GeometryAddressTests
     public void AMeshWhoseLevelsLieInsideTheIndexBufferCanBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 3, Error: 0.1f) } },
+                mesh: Inside with
+                {
+                    Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 3, Error: 0.1f) },
+                },
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
             )
@@ -42,7 +45,10 @@ public sealed class GeometryAddressTests
     public void AMeshWhoseLevelPassesTheIndexBufferCannotBeRead() =>
         GeometryStore
             .AddressProblem(
-                mesh: Inside with { Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 6, Error: 0.1f) } },
+                mesh: Inside with
+                {
+                    Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 6, Error: 0.1f) },
+                },
                 indexBytes: IndexBytes,
                 vertexBytes: VertexBytes
             )

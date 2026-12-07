@@ -22,7 +22,10 @@ public sealed class UploadQueueLodTests
 
         built.Should().NotBeEmpty("the sphere is dense enough for a chain");
         staged.Select(lod => lod.Error).Should().Equal(built.Select(lod => lod.Error));
-        staged.Select(lod => lod.Indices).Should().BeEquivalentTo(built.Select(lod => lod.Indices), o => o.WithStrictOrdering());
+        staged
+            .Select(lod => lod.Indices)
+            .Should()
+            .BeEquivalentTo(built.Select(lod => lod.Indices), o => o.WithStrictOrdering());
     }
 
     [Fact]

@@ -121,7 +121,10 @@ public sealed class BatcherTests
         MeshInfo[] meshes =
         [
             Meshes[0],
-            Meshes[1] with { Lods = new LodRange[] { new(FirstIndex: 642, IndexCount: 300, Error: 0.01f) } },
+            Meshes[1] with
+            {
+                Lods = new LodRange[] { new(FirstIndex: 642, IndexCount: 300, Error: 0.01f) },
+            },
             Meshes[2],
         ];
         RenderSnapshot snapshot = Empty();

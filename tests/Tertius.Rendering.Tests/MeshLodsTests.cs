@@ -115,7 +115,10 @@ public sealed class MeshLodsTests
         MeshData flat = Grid(16);
         MeshData domed = flat with
         {
-            Vertices = [.. flat.Vertices.Select(v => v with { Normal = Vector3.Normalize(new(v.Position.X, 1, v.Position.Z)) })],
+            Vertices =
+            [
+                .. flat.Vertices.Select(v => v with { Normal = Vector3.Normalize(new(v.Position.X, 1, v.Position.Z)) }),
+            ],
         };
 
         ImmutableArray<MeshLod> flatLods = MeshLods.Build(flat);
@@ -153,7 +156,9 @@ public sealed class MeshLodsTests
             .Equal(
                 MeshLods
                     .Build(DenseSphere)
-                    .Select(lod => (lod.Error, lod.Indices.Length, Hash: lod.Indices.Aggregate(17L, (h, i) => h * 31 + i)))
+                    .Select(lod =>
+                        (lod.Error, lod.Indices.Length, Hash: lod.Indices.Aggregate(17L, (h, i) => h * 31 + i))
+                    )
             );
 
     /// <summary>The chain of <see cref="DenseSphere"/>, which must have levels for a test of them to test anything.</summary>
@@ -186,7 +191,14 @@ public sealed class MeshLodsTests
         for (int x = 0; x < cells; x++)
         {
             uint corner = (uint)(z * side + x);
-            indices.AddRange([corner, corner + (uint)side, corner + 1, corner + 1, corner + (uint)side, corner + (uint)side + 1]);
+            indices.AddRange([
+                corner,
+                corner + (uint)side,
+                corner + 1,
+                corner + 1,
+                corner + (uint)side,
+                corner + (uint)side + 1,
+            ]);
         }
 
         return new(vertices, [.. indices]);

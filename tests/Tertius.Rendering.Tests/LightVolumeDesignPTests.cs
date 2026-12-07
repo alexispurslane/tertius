@@ -889,7 +889,8 @@ public sealed class LightVolumeDesignPTests
                         == ReadOccBit(occ: fullOcc, level: level, vx: vx, vy: vy, vz: vz)
                     )
                         continue;
-                    Vector3 center = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(vx, vy, vz) + new Vector3(0.5f)) * subVoxel;
+                    Vector3 center =
+                        new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(vx, vy, vz) + new Vector3(0.5f)) * subVoxel;
                     float fromSurface = MathF.Abs(Vector3.Distance(center, placed.Position) - radius) / subVoxel;
                     differing[level]++;
                     farthest[level] = MathF.Max(farthest[level], fromSurface);
@@ -897,7 +898,7 @@ public sealed class LightVolumeDesignPTests
             }
 
             VolumeTestReport.Write(
-                $"Design P occupancy of a dense sphere from its levels against full detail: differing="
+                "Design P occupancy of a dense sphere from its levels against full detail: differing="
                     + $"{string.Join('/', differing)}, farthest from the surface in sub-voxels={string.Join('/', farthest.Select(f => f.ToString("F3")))}"
             );
             differing.Sum().Should().BeGreaterThan(0, "the capture reads coarser levels of the sphere");
@@ -1052,7 +1053,11 @@ public sealed class LightVolumeDesignPTests
         uint first = (uint)mesh.Indices.Length;
         for (int level = 0; level < lods.Length; level++)
         {
-            ranges[level] = new(FirstIndex: first, IndexCount: (uint)lods[level].Indices.Length, Error: lods[level].Error);
+            ranges[level] = new(
+                FirstIndex: first,
+                IndexCount: (uint)lods[level].Indices.Length,
+                Error: lods[level].Error
+            );
             first += (uint)lods[level].Indices.Length;
         }
 
@@ -1124,7 +1129,9 @@ public sealed class LightVolumeDesignPTests
             foreach (ReferenceInstance instance in instances)
             {
                 MeshData mesh = instance.Mesh;
-                uint[] indices = fullDetail ? mesh.Indices : CapturedIndices(mesh: mesh, scale: instance.Scale, cellWidth: grid.W);
+                uint[] indices = fullDetail
+                    ? mesh.Indices
+                    : CapturedIndices(mesh: mesh, scale: instance.Scale, cellWidth: grid.W);
                 bool mirrored = instance.Scale.X * instance.Scale.Y * instance.Scale.Z < 0;
                 (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(
                     instance.Position,

@@ -47,8 +47,8 @@ internal static unsafe class MeshLods
         float[] attributes = AttributesOf(vertices);
         Span<float> weights = stackalloc float[Attributes];
         weights.Fill(AttributeWeight);
-        var levels = ImmutableArray.CreateBuilder<MeshLod>(Count);
-        var simplified = new uint[full.Length];
+        ImmutableArray<MeshLod>.Builder levels = ImmutableArray.CreateBuilder<MeshLod>(Count);
+        uint[] simplified = new uint[full.Length];
         fixed (Vertex* first = vertices)
         fixed (uint* indices = full)
         fixed (uint* destination = simplified)
@@ -56,7 +56,7 @@ internal static unsafe class MeshLods
         fixed (float* weight = weights)
         {
             float* positions = &first->Position.X;
-            var stride = (nuint)Unsafe.SizeOf<Vertex>();
+            nuint stride = (nuint)Unsafe.SizeOf<Vertex>();
             float meters = Native.SimplifyScale(
                 vertexPositions: positions,
                 vertexCount: (nuint)vertices.Length,
@@ -109,7 +109,7 @@ internal static unsafe class MeshLods
     /// <summary>The weighed attributes of each vertex: its normal at unit length, or zero, and its texture coordinates.</summary>
     private static float[] AttributesOf(Vertex[] vertices)
     {
-        var attributes = new float[vertices.Length * Attributes];
+        float[] attributes = new float[vertices.Length * Attributes];
         for (int i = 0; i < vertices.Length; i++)
         {
             Vertex staged = GeometryStore.Staged(vertices[i]);
@@ -150,9 +150,18 @@ internal static unsafe class MeshLods
         );
 
         [DllImport(Library, EntryPoint = "meshopt_simplifyScale", CallingConvention = CallingConvention.Cdecl)]
-        public static extern float SimplifyScale(float* vertexPositions, nuint vertexCount, nuint vertexPositionsStride);
+        public static extern float SimplifyScale(
+            float* vertexPositions,
+            nuint vertexCount,
+            nuint vertexPositionsStride
+        );
 
         [DllImport(Library, EntryPoint = "meshopt_optimizeVertexCache", CallingConvention = CallingConvention.Cdecl)]
-        public static extern void OptimizeVertexCache(uint* destination, uint* indices, nuint indexCount, nuint vertexCount);
+        public static extern void OptimizeVertexCache(
+            uint* destination,
+            uint* indices,
+            nuint indexCount,
+            nuint vertexCount
+        );
     }
 }

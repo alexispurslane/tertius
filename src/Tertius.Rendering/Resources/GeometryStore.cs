@@ -88,8 +88,10 @@ internal sealed unsafe class GeometryStore : IDisposable
             return $"its {problem}";
         ReadOnlySpan<LodRange> lods = mesh.Lods.Span;
         for (int level = 0; level < lods.Length; level++)
-            if (IndexProblem(first: lods[level].FirstIndex, count: lods[level].IndexCount, indexLimit: indexLimit) is
-                { } lodProblem)
+            if (
+                IndexProblem(first: lods[level].FirstIndex, count: lods[level].IndexCount, indexLimit: indexLimit) is
+                { } lodProblem
+            )
                 return $"its level {level + 1}'s {lodProblem}";
         if (mesh.IndexCount > 0 && mesh.VertexCount == 0)
             return "it has indices without vertices";
