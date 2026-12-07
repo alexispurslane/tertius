@@ -13,7 +13,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import signal
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -70,12 +72,13 @@ class Batches(unittest.TestCase):
         self.assertEqual(sorted(len(b.classes) for b in batches), [2, 2, 3, 3])
 
     def test_the_longest_batch_starts_first(self):
-        times = {"A": 1.0, "B": 30.0, "C": 2.0, "D": 12.0}
+        # The fill gives A, B and C a batch each, then D joins C's batch: that batch is the longest, but it was made last.
+        times = {"A": 5.0, "B": 4.0, "C": 3.0, "D": 3.0}
         batches = parallel_tests.plan(list(times), times, count=3)
 
         estimates = [b.estimate for b in batches]
         self.assertEqual(estimates, sorted(estimates, reverse=True))
-        self.assertEqual(batches[0].classes, ["B"])
+        self.assertEqual(batches[0].classes, ["C", "D"])
 
     def test_a_class_without_a_recorded_time_counts_as_the_median_of_the_recorded_times(self):
         batches = parallel_tests.plan(["New", "A", "B", "C"], {"A": 1.0, "B": 3.0, "C": 50.0}, count=2)
@@ -156,6 +159,9 @@ class Concurrency(unittest.TestCase):
     def test_a_raise_that_raised_the_gpus_busy_share_lets_the_growth_go_on(self):
         self.assertGreater(parallel_tests.next_limit(8, 8, sample(busy=70.0), self.limits, before=55.0), 8)
 
+    def test_a_machine_without_a_vram_reading_grows_by_doubling(self):
+        self.assertEqual(parallel_tests.next_limit(4, 4, sample(busy=0.0, vram=0.0), self.limits), 8)
+
     def test_busy_cores_keep_the_number_of_processes_on_an_idle_gpu(self):
         self.assertEqual(parallel_tests.next_limit(6, 6, sample(busy=10.0, idle=0.02), self.limits), 6)
 
@@ -170,6 +176,12 @@ class Concurrency(unittest.TestCase):
 
     def test_the_bound_names_what_stopped_the_growth(self):
         self.assertEqual(parallel_tests.bound(6, 6, sample(busy=92.0), self.limits), "gpu busy")
+
+    def test_a_gpu_exactly_at_the_target_share_takes_no_more_processes(self):
+        # The target is a share to reach, not one to pass: one more process at the target only waits for the GPU.
+        at_target = sample(busy=self.limits.busy_target)
+
+        self.assertEqual(parallel_tests.bound(6, 6, at_target, self.limits), "gpu busy")
         self.assertEqual(parallel_tests.bound(6, 6, sample(busy=10.0, idle=0.01), self.limits), "cpu")
         self.assertEqual(parallel_tests.bound(6, 6, sample(vram=0.95), self.limits), "vram")
         self.assertEqual(parallel_tests.bound(32, 32, sample(busy=10.0), self.limits), "most")
@@ -305,13 +317,26 @@ class TestRecord(unittest.TestCase):
 
     def test_a_build_without_a_stamp_has_no_record(self):
         self.assertIsNone(parallel_tests.record_of(Path(self.folder.name) / "bin" / "Checked" / "net11.0" / "T"))
+        self.assertIsNone(parallel_tests.times_path(Path(self.folder.name) / "bin" / "Checked" / "net11.0" / "T"))
+
+    def test_a_stamp_without_its_git_folder_has_no_record(self):
+        build = Path(self.folder.name) / "bin" / "Checked" / "net11.0"
+        build.mkdir(parents=True)
+        (build / "code-tree.txt").write_text("abc123\n")
+
+        self.assertIsNone(parallel_tests.record_of(build / "T"))
 
 
 FAKE_RUNNER = textwrap.dedent("""\
     #!/usr/bin/env bash
-    # A fake xUnit v3 test executable: -list classes/json lists A, B, C, Fails. A run writes one passing test per
-    # class named with -class, and a failing one for the class Fails. It logs each run's classes and its variable.
-    if [ "$1" = -list ]; then echo '["A","B","C","Fails"]'; exit 0; fi
+    # A fake xUnit v3 test executable: -list classes/json lists A, B, C, Fails, or FAKE_LIST. A run writes one
+    # passing test per class named with -class, a failing one for the class Fails, and exits with code 134 after a
+    # passing test for the class ExitsBadly. It sleeps FAKE_SLEEP seconds first. It logs each run's classes and its
+    # variable, and its pid.
+    all='["A","B","C","Fails"]'
+    if [ "$1" = -list ]; then echo "${FAKE_LIST-$all}"; exit 0; fi
+    echo $$ >> "$(dirname "$0")/pids.log"
+    sleep "${FAKE_SLEEP-0}"
     out=; classes=()
     while [ $# -gt 0 ]; do
       case $1 in
@@ -334,6 +359,7 @@ FAKE_RUNNER = textwrap.dedent("""\
       done
       echo '</collection></assembly></assemblies>'
     } > "$out"
+    [[ " ${classes[*]} " == *" ExitsBadly "* ]] && exit 134
     exit $fail
     """)
 
@@ -355,15 +381,22 @@ class WholeRun(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
-    def run_tool(self, *args):
+    def command(self, *args, **variables):
         # The runner takes the GPU lock through tools/gpu-lock.sh, here at paths of the test's own.
         env = {k: v for k, v in os.environ.items() if k != "TERTIUS_GPU_LOCK_HELD"}
-        env.update(TERTIUS_GPU_LOCK=str(Path(self.folder.name) / "lock"),
-                   TERTIUS_GPU_QUEUE=str(Path(self.folder.name) / "queue"))
-        return subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("parallel_tests.py")), str(self.exe),
-                               "--out", str(self.out), *args], capture_output=True, text=True, env=env, timeout=60)
+        env.update(TERTIUS_GPU_LOCK=str(self.lock), TERTIUS_GPU_QUEUE=str(Path(self.folder.name) / "queue"), **variables)
+        return [sys.executable, "-I", str(Path(__file__).with_name("parallel_tests.py")), str(self.exe),
+                "--out", str(self.out), *args], env
 
-    def test_a_run_of_passing_classes_passes_and_writes_the_record(self):
+    @property
+    def lock(self):
+        return Path(self.folder.name) / "lock"
+
+    def run_tool(self, *args, **variables):
+        command, env = self.command(*args, **variables)
+        return subprocess.run(command, capture_output=True, text=True, env=env, timeout=60)
+
+    def test_a_run_that_leaves_out_a_class_passes_without_writing_the_record(self):
         done = self.run_tool("--class-", "Fails")
 
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -432,10 +465,157 @@ class WholeRun(unittest.TestCase):
 
         self.assertIn("starting with 9 at once", done.stdout)
 
+    def test_a_process_that_ends_with_an_error_after_passing_tests_fails_the_run(self):
+        # A crash in the shared device's end, for example, comes after every test passed.
+        done = self.run_tool("--class", "A", "--class", "ExitsBadly", FAKE_LIST='["A","ExitsBadly"]')
+
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("exited with code 134", done.stdout)
+
+    def test_a_run_longer_than_a_control_interval_writes_a_trace_row_for_each_interval(self):
+        done = self.run_tool("--class", "A", "--interval", "0.3", "--settle", "0", FAKE_SLEEP="1.5")
+
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        rows = (self.out / "trace.csv").read_text().splitlines()[1:]
+        self.assertGreaterEqual(len(rows), 3)
+        self.assertTrue(all(len(row.split(",")) == 9 for row in rows))
+
+    def test_a_filtered_run_keeps_the_class_times_of_the_last_full_run(self):
+        # A run of a few classes knows only their times. Its record would make the next full run plan the other
+        # classes blind, and its knee comes from a run too small to fill the GPU.
+        memory = self.git / "tertius-test-times" / "Checked" / "Fake.Tests.json"
+        memory.parent.mkdir(parents=True)
+        memory.write_text('{"classes": {"A": 1.0, "B": 2.0, "C": 3.0}, "limit": 12}')
+
+        done = self.run_tool("--class", "A")
+
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(memory.read_text(), '{"classes": {"A": 1.0, "B": 2.0, "C": 3.0}, "limit": 12}')
+
+    def test_the_runner_joins_beside_three_other_shared_runs(self):
+        # The runner takes the cap of GpuTestLock, so it joins beside other test runs as a plain dotnet test does,
+        # not the helper's default cap of three.
+        holder = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        start = " ".join(subprocess.run(["ps", "-o", "lstart=", "-p", str(holder.pid)], capture_output=True, text=True,
+                                        env={**os.environ, "TZ": "UTC0", "LC_ALL": "C"}).stdout.split())
+        (self.lock / "shared").mkdir(parents=True)
+        for i in range(3):
+            (self.lock / "shared" / f"000000000000000{i}-{holder.pid}").write_text(
+                f"pid={holder.pid}\nstart={start}\ntoken=other-{i}\nlabel=another test run\n")
+        command, env = self.command("--class", "A")
+        env.pop("TERTIUS_GPU_SHARED_CAP", None)
+        # The output goes to a file: the lock's waiter runs in a session of its own and would hold a pipe open.
+        with open(Path(self.folder.name) / "runner.log", "w") as log:
+            runner = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                runner.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                # The runner passes the signal on to the lock's waiter.
+                runner.terminate()
+                runner.wait(timeout=10)
+                self.fail("the runner waited behind three shared runs")
+
+        self.assertEqual(runner.returncode, 0, (Path(self.folder.name) / "runner.log").read_text())
+
+    def test_a_signal_ends_the_test_processes_and_frees_the_gpu_lock(self):
+        command, env = self.command("--class", "A", FAKE_SLEEP="30")
+        runner = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pids = self.build / "pids.log"
+        for _ in range(100):
+            if pids.is_file() and pids.read_text().strip():
+                break
+            time.sleep(0.1)
+        child = int(pids.read_text().split()[0])
+
+        runner.send_signal(signal.SIGTERM)
+        runner.wait(timeout=10)
+        for _ in range(50):
+            if not self.alive(child) and not self.lock.exists():
+                break
+            time.sleep(0.1)
+
+        self.assertFalse(self.alive(child), "the test process outlived the runner")
+        self.assertFalse(self.lock.exists(), "the runner left the GPU lock held")
+
+    @staticmethod
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        state = Path(f"/proc/{pid}/stat")
+        return not (state.is_file() and state.read_text().split()[2] == "Z")
+
+    def test_a_program_that_is_not_executable_is_a_wrong_argument(self):
+        self.exe.chmod(0o644)
+
+        self.assertEqual(self.run_tool().returncode, 2)
+
+    def test_a_program_without_a_class_list_fails_the_run(self):
+        done = self.run_tool(FAKE_LIST="no list")
+
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no class list", done.stdout + done.stderr)
+
     def test_a_run_without_a_memory_starts_at_the_start_option(self):
         done = self.run_tool("--class", "A", "--start", "2")
 
         self.assertIn("starting with 2 at once", done.stdout)
+
+
+class ScriptedMachine:
+    """A Machine whose samples are a script of GPU busy shares, the last one repeated, with free VRAM and idle cores."""
+
+    script = [50.0]
+
+    def __init__(self):
+        self.left = list(self.script)
+
+    def tick(self):
+        pass
+
+    def sample(self):
+        busy = self.left.pop(0) if len(self.left) > 1 else self.left[0]
+        return sample(busy=busy, vram=0.0, idle=0.9)
+
+
+class ControlLoop(unittest.TestCase):
+    """run: the limit of test processes over a run, against a scripted GPU."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.exe = Path(self.folder.name) / "Fake.Tests"
+        self.exe.write_text(FAKE_RUNNER)
+        self.exe.chmod(self.exe.stat().st_mode | stat.S_IXUSR)
+        self.machine = parallel_tests.Machine
+        self.addCleanup(setattr, parallel_tests, "Machine", self.machine)
+        parallel_tests.Machine = ScriptedMachine
+        os.environ["FAKE_SLEEP"] = "1.0"
+        self.addCleanup(os.environ.pop, "FAKE_SLEEP")
+
+    def run_batches(self, script, settle):
+        ScriptedMachine.script = script
+        batches = [parallel_tests.Batch(["A"], 1.0) for _ in range(8)]
+        _, rows = parallel_tests.run(self.exe, batches, Path(self.folder.name), parallel_tests.Limits(start=2, most=8),
+                                     interval=0.2, settle=settle)
+        return rows
+
+    def test_the_knee_is_the_limit_before_the_raise_that_filled_the_gpu(self):
+        # The raise from 2 processes filled the GPU, so 2 were enough, and the next run starts from 2, not from the
+        # count that only waited for the GPU.
+        rows = self.run_batches([10.0, 95.0], settle=0)
+
+        self.assertEqual(parallel_tests.operating_limit(rows), 2)
+
+    def test_a_raise_waits_until_the_processes_of_the_last_raise_have_warmed_up(self):
+        # A new process loads the GPU only after its start-up, so a sample before that would ask for still more.
+        rows = self.run_batches([10.0], settle=60)
+
+        self.assertEqual({row[1] for row in rows}, {2})
+        self.assertIn("warm-up", {row[7] for row in rows})
 
 
 if __name__ == "__main__":

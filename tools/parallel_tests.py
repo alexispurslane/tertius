@@ -256,6 +256,7 @@ class Machine:
             try:
                 cards.append((int((busy.parent / "mem_info_vram_total").read_text()), busy.parent))
             except (OSError, ValueError):
+                # A card that reports a busy share but no VRAM, such as some integrated GPUs, is not the test GPU.
                 pass
         if cards:
             self.vram_total, self.card = max(cards)
@@ -274,6 +275,7 @@ class Machine:
         try:
             return int((self.card / name).read_text())
         except (OSError, ValueError, TypeError):
+            # A card that is asleep or gone reads as idle, so the runner goes on with the cores alone.
             return 0
 
     def tick(self):
@@ -286,6 +288,7 @@ class Machine:
             log = subprocess.run(["journalctl", "-k", "-q", "--no-pager", "--since", self.since],
                                  capture_output=True, text=True, timeout=10).stdout
         except (OSError, subprocess.SubprocessError):
+            # A machine without journalctl, or a journal that does not answer, shows no fault.
             return 0
         count = sum(1 for line in log.splitlines() if KERNEL_FAULT.search(line))
         new = count - self.faults_seen

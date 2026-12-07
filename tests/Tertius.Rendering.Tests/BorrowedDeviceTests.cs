@@ -14,10 +14,10 @@ public sealed class BorrowedDeviceTests
     private static VulkanDevice NewDevice() =>
         VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null, everyMessage: true);
 
-    private static RendererOptions Options() =>
+    private static RendererOptions Options(bool validation = true) =>
         new()
         {
-            Validation = true,
+            Validation = validation,
             Width = 96,
             Height = 64,
             Impostors = false,
@@ -131,5 +131,30 @@ public sealed class BorrowedDeviceTests
 
         renderer.ValidationMessages.Should().BeEmpty();
         Gpu.DisposeAndAssertClean(renderer);
+    }
+
+    [Fact]
+    public void ARendererWhoseValidationDiffersFromTheBorrowedDevicesIsRefused()
+    {
+        using VulkanDevice device = NewDevice();
+
+        Action create = () => VulkanRenderer.CreateHeadless(Options(validation: false), borrow: () => device);
+
+        create.Should().ThrowExactly<ArgumentException>();
+    }
+}
+
+/// <summary>
+/// The guard of <see cref="SharedGpuDevice"/>: only the collections that run one test at a time may borrow it. This
+/// class has a collection of its own, as every class without a collection attribute does.
+/// </summary>
+public sealed class SharedGpuDeviceGuardTests
+{
+    [Fact]
+    public void ATestOutsideTheCollectionsThatRunOneTestAtATimeCannotBorrowTheSharedDevice()
+    {
+        Func<VulkanDevice> borrow = () => SharedGpuDevice.Device;
+
+        borrow.Should().ThrowExactly<InvalidOperationException>().WithMessage("*'GPU' and 'Process environment'*");
     }
 }
