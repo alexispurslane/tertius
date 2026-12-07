@@ -20,7 +20,7 @@ struct SurfaceBucket
     // The paint sums of the restraint (capturedPaint), in ReflectanceScale steps per unit of area x reflectance: rgb
     // area times the paints' weighted colored parts, w area times their gray levels.
     uvec4 color;
-    // rgb holds one of two things, by pass. After the capture (volume_surface.frag): area times emission, as integers
+    // rgb holds one of two things, by pass. After the capture (volume_capture.comp): area times emission, as integers
     // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
     // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
     // bucket with nonzero emission words has area, and the restriction, bounce and source passes read only float bits.

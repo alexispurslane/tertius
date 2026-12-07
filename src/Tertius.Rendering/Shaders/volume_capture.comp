@@ -1,14 +1,21 @@
 #version 460
-// The occupancy capture of the light volume (issue #100, Design P2). It sets every sub-voxel that a captured triangle
-// touches: the 13-axis SAT finds an overlap of the triangle, moved CaptureInset along its outward normal, with the
-// sub-voxel's box grown by SatEps. On a coarser level, the sub-voxels inside the finer grid are left to
-// volume_restrict.comp, which ORs the finer grid's bits into them.
+// The capture of the light volume (issue #100, Design P2): one dispatch takes every captured triangle into the grids'
+// occupancy and paint.
 //
-// One dispatch covers every job of the frame. A job is one instance on one level (GpuOccupancyJob), and each of its
-// workgroups takes 64 of its triangles. Each invocation first prepares one triangle and counts its voxel columns: the
+// The occupancy sets every sub-voxel that a triangle touches: the 13-axis SAT finds an overlap of the triangle, moved
+// CaptureInset along its outward normal, with the sub-voxel's box grown by SatEps. On a coarser level, the sub-voxels
+// inside the finer grid are left to volume_restrict.comp, which ORs the finer grid's bits into them.
+//
+// The paint adds the triangle's surface to the cell sides that it faces (volume.glsl, the surface sums). It samples the
+// surface at the centers of the sub-voxel columns along the triangle's axis. A center that the triangle covers adds the
+// area of one column, projected on the surface, at the place CaptureInset in front of the surface there.
+//
+// One dispatch covers every job of the frame. A job is one instance on one level (GpuCaptureJob), and each of its
+// workgroups takes 64 of its triangles. Each invocation first prepares one triangle and counts its columns: the
 // sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the workgroup's invocations share
 // the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
-// a triangle smaller than a sub-voxel costs one column.
+// a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its occupancy or both,
+// as the job's flags say.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
@@ -19,7 +26,7 @@
 const uint GroupSize = 64u;
 layout(local_size_x = 64) in;
 
-// One instance on one level: GpuOccupancyJob, 128 bytes.
+// One instance on one level: GpuCaptureJob, 128 bytes.
 struct Job
 {
     vec4 row0;  // the instance's model rows, camera-relative
@@ -31,19 +38,19 @@ struct Job
     uvec2 vertices;  // the device address of the mesh's first vertex
     uint level;
     uint material;
-    uint flags;       // DrawMirrored | DrawCutout
+    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CaptureOccupancy
     uint triangles;   // the mesh's triangles
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
+    uint holdsLight;  // 1 when the instance holds a light (glowSent)
     uint pad0;
     uint pad1;
-    uint pad2;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer JobTable { Job jobs[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshWords { uint words[]; };
 
-layout(push_constant) uniform OccupancyCapture
+layout(push_constant) uniform Capture
 {
     uvec2 jobs;     // the device address of the frame's job table
     uint jobCount;  // at least 1: a frame without a job records nothing
@@ -52,24 +59,42 @@ layout(push_constant) uniform OccupancyCapture
 capture;
 
 const uint VertexWords = 13u;
+// The bits of Job.flags, as LightVolumePass writes them.
 const uint DrawMirrored = 1u;
+const uint DrawAtRest = 2u;
 const uint DrawCutout = 4u;
+const uint CapturePaint = 8u;
+const uint CaptureOccupancy = 16u;
+// The bits above the axis in triangleAxis: the prepared triangle takes its paint, its occupancy.
+const uint TrianglePaints = 4u;
+const uint TriangleOccupies = 8u;
+// The bit of triangleAxis for a triangle whose paint corners turn clockwise.
+const uint TriangleTurnsClockwise = 16u;
 const float SatEps = 1e-5;
 const float HalfVox = 0.5 + SatEps;
 // How far past its SAT bounds a triangle's column range reaches, in sub-voxels, so that no rounding of the range drops a
 // column that the column's own SAT keeps.
 const float ColumnGuard = 1e-3;
 
-// The prepared triangles of the workgroup, by invocation: the corners in sub-voxels of the level, the dominant axis,
-// the plane terms (n.u / n.a, n.v / n.a, plane radius / |n.a|), the first column and the columns per row.
+// The prepared triangles of the workgroup, by invocation: the occupancy's corners in sub-voxels of the level, moved
+// CaptureInset along the outward normal; the paint's corners in sub-voxels of the level, not moved, in the order
+// (u, v, a) of the triangle's axis a; the axis and the bits TrianglePaints, TriangleOccupies and
+// TriangleTurnsClockwise; the plane terms (n.u / n.a, n.v / n.a, plane radius / |n.a|); the outward normal; the first
+// column and the columns per row; the corners' texture coordinates and the texture coordinate's change per sub-voxel
+// along u (xy) and along v (zw).
 shared vec3 triangleQ0[GroupSize];
 shared vec3 triangleQ1[GroupSize];
 shared vec3 triangleQ2[GroupSize];
+shared vec3 trianglePaint0[GroupSize];
+shared vec3 trianglePaint1[GroupSize];
+shared vec3 trianglePaint2[GroupSize];
 shared uint triangleAxis[GroupSize];
 shared vec3 trianglePlane[GroupSize];
+shared vec3 triangleOutward[GroupSize];
 shared ivec2 triangleFirstColumn[GroupSize];
 shared uint triangleRowColumns[GroupSize];
 shared vec2 triangleUv[GroupSize * 3u];
+shared vec4 triangleUvSlopes[GroupSize];
 // The inclusive sum of the columns of the triangles up to each invocation's.
 shared uint columnsThrough[GroupSize];
 
@@ -116,8 +141,8 @@ vec2 uvAt(Job job, uint v)
     return uintBitsToFloat(uvec2(mesh.words[v + 10u], mesh.words[v + 11u]));
 }
 
-// Prepares triangle `tri` of the job into slot `slot` and returns its columns, or 0 when it can touch no sub-voxel that
-// this level owns.
+// Prepares triangle `tri` of the job into slot `slot` and returns its columns, or 0 when it can touch no sub-voxel and
+// no cell side that this level takes from it.
 uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
 {
     uint first = tri * 3u;
@@ -128,6 +153,8 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     vec4 p1 = positionAt(job, w1);
     vec4 p2 = positionAt(job, w2);
 
+    // `precise` keeps the compiler from fusing the arithmetic differently for each corner, so two triangles that share a
+    // vertex compute the same place for it, and the triangle's axis depends on the geometry alone (#122).
     precise vec3 v0 = vec3(dot(job.row0, p0), dot(job.row1, p0), dot(job.row2, p0));
     precise vec3 v1 = vec3(dot(job.row0, p1), dot(job.row1, p1), dot(job.row2, p1));
     precise vec3 v2 = vec3(dot(job.row0, p2), dot(job.row1, p2), dot(job.row2, p2));
@@ -154,12 +181,15 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     if (any(lessThan(qMax, vec3(-SatEps))) || any(greaterThan(qMin, vec3(float(maxVox) + SatEps))))
         return 0u;
 
-    // A triangle wholly inside the finer grid touches only sub-voxels that volume_restrict.comp writes.
-    if (fineLo.x >= 0)
+    bool occupies = (job.flags & CaptureOccupancy) != 0u;
+    bool paints = (job.flags & CapturePaint) != 0u;
+    // A triangle wholly inside the finer grid touches only sub-voxels that volume_restrict.comp writes. Its paint still
+    // counts here: the hand-over weighs it by the finer level's share, and a surface at rest places the lasting surface.
+    if (occupies && fineLo.x >= 0)
     {
         vec3 fineHi = vec3(fineLo) + float(2 * sideOf(level - 1));
         if (all(greaterThan(qMin, vec3(fineLo) + SatEps)) && all(lessThan(qMax, fineHi - SatEps)))
-            return 0u;
+            occupies = false;
     }
 
     precise vec3 face = abs(rawFace);
@@ -173,26 +203,68 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
         return 0u;
     float rPlane = HalfVox * (abs(n.x) + abs(n.y) + abs(n.z));
 
-    // The columns whose centers lie within HalfVox of the triangle's 2D bounds, clamped to the level.
-    vec2 boundsMin = vec2(qMin[u], qMin[v]);
-    vec2 boundsMax = vec2(qMax[u], qMax[v]);
-    ivec2 lo = max(ivec2(ceil(boundsMin - 0.5 - HalfVox - ColumnGuard)), ivec2(0));
-    ivec2 hi = min(ivec2(floor(boundsMax - 0.5 + HalfVox + ColumnGuard)), ivec2(maxVox - 1));
-    if (any(lessThan(hi, lo)))
+    // The paint's corners. Two triangles that share a vertex compute the same corner for it, so the coverage of a column
+    // center on their shared edge is decided by the same numbers in both (covers).
+    precise vec3 c0 = (v0 - job.grid.xyz) / h;
+    precise vec3 c1 = (v1 - job.grid.xyz) / h;
+    precise vec3 c2 = (v2 - job.grid.xyz) / h;
+    vec3 paint0 = vec3(c0[u], c0[v], c0[a]);
+    vec3 paint1 = vec3(c1[u], c1[v], c1[a]);
+    vec3 paint2 = vec3(c2[u], c2[v], c2[a]);
+    vec2 s1 = paint1.xy - paint0.xy;
+    vec2 s2 = paint2.xy - paint0.xy;
+    float det = s1.x * s2.y - s1.y * s2.x;
+
+    // The occupancy's columns: those whose centers lie within HalfVox of the moved triangle's 2D bounds. The paint's: those
+    // whose centers lie within the triangle's 2D bounds. Both clamped to the level.
+    ivec2 lo = ivec2(maxVox), hi = ivec2(-1);
+    if (occupies)
+    {
+        lo = ivec2(ceil(vec2(qMin[u], qMin[v]) - 0.5 - HalfVox - ColumnGuard));
+        hi = ivec2(floor(vec2(qMax[u], qMax[v]) - 0.5 + HalfVox + ColumnGuard));
+    }
+    if (paints && det != 0.0)
+    {
+        vec2 paintMin = min(paint0.xy, min(paint1.xy, paint2.xy));
+        vec2 paintMax = max(paint0.xy, max(paint1.xy, paint2.xy));
+        lo = min(lo, ivec2(ceil(paintMin - 0.5)));
+        hi = max(hi, ivec2(floor(paintMax - 0.5)));
+    }
+    else
+        paints = false;
+    lo = max(lo, ivec2(0));
+    hi = min(hi, ivec2(maxVox - 1));
+    if (!(occupies || paints) || any(lessThan(hi, lo)))
         return 0u;
 
     triangleQ0[slot] = q0;
     triangleQ1[slot] = q1;
     triangleQ2[slot] = q2;
-    triangleAxis[slot] = domAxis;
+    trianglePaint0[slot] = paint0;
+    trianglePaint1[slot] = paint1;
+    trianglePaint2[slot] = paint2;
+    triangleAxis[slot] = domAxis | (paints ? TrianglePaints : 0u) | (occupies ? TriangleOccupies : 0u)
+                         | (det < 0.0 ? TriangleTurnsClockwise : 0u);
     trianglePlane[slot] = vec3(n.x / n.z, n.y / n.z, rPlane / abs(n.z));
+    triangleOutward[slot] = outward;
     triangleFirstColumn[slot] = lo;
     triangleRowColumns[slot] = uint(hi.x - lo.x + 1);
-    if ((job.flags & DrawCutout) != 0u)
+    if (paints || (job.flags & DrawCutout) != 0u)
     {
-        triangleUv[slot * 3u] = uvAt(job, w0);
-        triangleUv[slot * 3u + 1u] = uvAt(job, w1);
-        triangleUv[slot * 3u + 2u] = uvAt(job, w2);
+        vec2 uv0 = uvAt(job, w0);
+        vec2 uv1 = uvAt(job, w1);
+        vec2 uv2 = uvAt(job, w2);
+        triangleUv[slot * 3u] = uv0;
+        triangleUv[slot * 3u + 1u] = uv1;
+        triangleUv[slot * 3u + 2u] = uv2;
+        vec4 slopes = vec4(0.0);
+        if (abs(det) > 1e-12)
+        {
+            vec2 duv1 = uv1 - uv0;
+            vec2 duv2 = uv2 - uv0;
+            slopes = vec4(s2.y * duv1 - s1.y * duv2, s1.x * duv2 - s2.x * duv1) / det;
+        }
+        triangleUvSlopes[slot] = slopes;
     }
     return uint(hi.x - lo.x + 1) * uint(hi.y - lo.y + 1);
 }
@@ -210,6 +282,24 @@ uint slotOfColumn(uint k)
             low = middle + 1u;
     }
     return low;
+}
+
+// Whether the sample at `at` lies on the inner side of the triangle's edge from `from` to `to`, for a triangle whose
+// corners turn counterclockwise when `turn` is 1 and clockwise when it is -1. Two triangles that share the edge evaluate
+// it from the same two corners in the same order, the lower first, so their edge functions are exact negatives of each
+// other. A sample on the edge goes to the triangle whose counterclockwise edge runs toward +v, or toward -u along u
+// alone, so it lies in exactly one of them.
+bool insideEdge(vec2 from, vec2 to, vec2 at, float turn)
+{
+    bool swap = from.x > to.x || (from.x == to.x && from.y > to.y);
+    vec2 low = swap ? to : from;
+    vec2 high = swap ? from : to;
+    precise float side = (high.x - low.x) * (at.y - low.y) - (high.y - low.y) * (at.x - low.x);
+    float sign = swap ? -turn : turn;
+    if (side != 0.0)
+        return side * sign > 0.0;
+    vec2 direction = (high - low) * sign;
+    return direction.y > 0.0 || (direction.y == 0.0 && direction.x < 0.0);
 }
 
 // Barycentric coordinates of the closest point in 2D triangle (a, b, c) to the origin (Ericson, Section 5.1.5).
@@ -310,8 +400,132 @@ void flushCell(int level, int levelFirst, int a, int u, int v, int cellA, int ce
         atomicOr(volume.occupancy[ob + 1], accHi);
 }
 
+// Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center.
+void paintColumn(Job job, uint slot, int px, int py)
+{
+    vec3 paint0 = trianglePaint0[slot];
+    vec3 paint1 = trianglePaint1[slot];
+    vec3 paint2 = trianglePaint2[slot];
+    vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
+    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
+    if (!insideEdge(paint0.xy, paint1.xy, center, turn) || !insideEdge(paint1.xy, paint2.xy, center, turn)
+        || !insideEdge(paint2.xy, paint0.xy, center, turn))
+        return;
+
+    int level = int(job.level);
+    vec4 g = job.grid;
+    float h = 0.25 * g.w;
+    int a = int(triangleAxis[slot] & 3u);
+    int u = (a + 1) % 3;
+    int v = (a + 2) % 3;
+    vec3 plane = trianglePlane[slot];
+    vec3 n = triangleOutward[slot];
+    bool atRest = (job.flags & DrawAtRest) != 0u;
+
+    // The place by which the capture picks the sample's cells and its place in its cell, CaptureInset in front of the
+    // surface, in sub-voxels of the level.
+    vec3 place;
+    place[u] = center.x;
+    place[v] = center.y;
+    place[a] = paint0.z + plane.x * (paint0.x - center.x) + plane.y * (paint0.y - center.y);
+    place += (CaptureInset / h) * n;
+    vec3 capturePlace = g.xyz + h * place;
+
+    // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
+    // next finer level, taken at the center of the finer cell that holds the sample, and the restriction
+    // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each sample's weights
+    // add up to 1. The owned sums scale with the weighted area. The plain sums of the lasting surface (volume.glsl,
+    // SurfacePlaces) take every sample at rest at its plain area, so a sample that the finer level owns whole still
+    // places it; a mover's such sample adds nothing, to its face's paint nor to its movers' group.
+    float kept = 1.0;
+    if (level > 0)
+    {
+        vec4 finer = job.finerGrid;
+        kept = 1.0 - cellShare(level - 1, finer, floor((capturePlace - finer.xyz) / finer.w) + 0.5);
+    }
+    bool owns = kept > 0.0;
+    if (!owns && !atRest)
+        return;
+    ivec3 c = ivec3(floor(place * 0.25));
+    if (!withinGrid(level, c))
+        return;
+
+    vec4 slopes = triangleUvSlopes[slot];
+    vec2 uv = triangleUv[slot * 3u] + slopes.xy * (center.x - paint0.x) + slopes.zw * (center.y - paint0.y);
+    GpuMaterial m = materials[job.material];
+    // A sample that only places the lasting surface needs the base color's texture only for a material's cutoff.
+    vec4 base = m.baseColor;
+    if (owns || m.alphaCutoff > 0.0)
+        base *= textureGrad(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, slopes.xy,
+                            slopes.zw);
+    if (base.a < m.alphaCutoff)
+        return;
+    // A column's cross-section is 1/16 of a cell side, 256 of the sums' 4096, and the surface in it is larger by
+    // 1 / |n.a|.
+    float plainArea = 256.0 / abs(n[a]);
+    vec3 local = place * 0.25 - vec3(c);
+    int side = a * 2 + int(n[a] < 0.0);
+    int k = bucketIndex(level, c, side);
+    // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
+    if (atRest && level > 0)
+    {
+        float plainWord = round(plainArea);
+        uvec3 placeWords = surfacePlaceWords(plainWord, local);
+        atomicAdd(volume.surfacePlaces[k].plain.w, uint(plainWord));
+        for (int i = 0; i < 3; ++i)
+        {
+            atomicAdd(volume.surfacePlaces[k].plain[i], placeWords[i]);
+            atomicAdd(volume.surfacePlaces[k].plainNormal[i], int(round(plainArea * n[i])));
+        }
+    }
+    if (!owns)
+        return;
+    float metal =
+        m.metallic *
+        textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, slopes.xy,
+                    slopes.zw)
+            .b;
+    vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
+    vec4 paint = capturedPaint(diffuse);
+    vec3 glow = min(glowSent(m.emissive, job.holdsLight), vec3(32256));
+    float area = kept * plainArea;
+    // Each place sum weighs a sample by the area word that its area sum adds, so a group's place, the place sums over the
+    // area sum, is a mean of places in the cell. A sample of the hand-over's band with a capture weight under about 1/500
+    // adds an area word of 0 and paint that is not 0; weighed by its unrounded area, it put its group's place outside the
+    // cell (#93's hardening).
+    float areaWord = round(area);
+    uvec3 placeWords = surfacePlaceWords(areaWord, local);
+    // The face's sums and the movers' sums add the same words, so the lasting group's normal and paint, the face's less
+    // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
+    ivec3 normalWords = ivec3(round(area * n));
+    uvec4 paintWords = uvec4(round(area * paint));
+    atomicAdd(volume.surfaces[k].areaNormal.w, int(areaWord));
+    for (int i = 0; i < 3; ++i)
+    {
+        atomicAdd(volume.surfaces[k].areaNormal[i], normalWords[i]);
+        atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
+    }
+    for (int i = 0; i < 4; ++i)
+        atomicAdd(volume.surfaces[k].color[i], paintWords[i]);
+    // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
+    for (int i = 0; i < 3; ++i)
+        atomicAdd(volume.surfacePlaces[k].owned[i], placeWords[i]);
+    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
+    // paint is exactly its part of the face's paint and its place is where that paint lies.
+    if (atRest)
+        return;
+    atomicAdd(volume.surfacePlaces[k].movers.w, uint(areaWord));
+    for (int i = 0; i < 3; ++i)
+    {
+        atomicAdd(volume.surfacePlaces[k].movers[i], placeWords[i]);
+        atomicAdd(volume.surfacePlaces[k].moversNormal[i], normalWords[i]);
+    }
+    for (int i = 0; i < 4; ++i)
+        atomicAdd(volume.surfacePlaces[k].moversPaint[i], paintWords[i]);
+}
+
 // Sets the sub-voxels of column (px, py) along the dominant axis that the triangle in `slot` touches.
-void captureColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
+void occupyColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
 {
     int level = int(job.level);
     int maxVox = sideOf(level) * 4;
@@ -319,7 +533,7 @@ void captureColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
     vec3 q1 = triangleQ1[slot];
     vec3 q2 = triangleQ2[slot];
     vec3 plane = trianglePlane[slot];
-    int a = int(triangleAxis[slot]);
+    int a = int(triangleAxis[slot] & 3u);
     int u = (a + 1) % 3;
     int v = (a + 2) % 3;
     float cu = float(px) + 0.5;
@@ -378,26 +592,12 @@ void captureColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
         GpuMaterial m = materials[job.material];
         if (m.alphaCutoff > 0.0)
         {
-            vec2 uv0 = triangleUv[slot * 3u];
-            vec2 uv1 = triangleUv[slot * 3u + 1u];
-            vec2 uv2 = triangleUv[slot * 3u + 2u];
-            vec2 s1 = t1 - t0;
-            vec2 s2 = t2 - t0;
-            float det = s1.x * s2.y - s1.y * s2.x;
             vec3 bary = closestBarycentric2D(t0, t1, t2);
-            vec2 uv = bary.x * uv0 + bary.y * uv1 + bary.z * uv2;
-            vec2 duv1 = uv1 - uv0;
-            vec2 duv2 = uv2 - uv0;
-            vec2 duv_du = vec2(0.0);
-            vec2 duv_dv = vec2(0.0);
-            if (abs(det) > 1e-12)
-            {
-                float invDet = 1.0 / det;
-                duv_du = (s2.y * duv1 - s1.y * duv2) * invDet;
-                duv_dv = (-s2.x * duv1 + s1.x * duv2) * invDet;
-            }
+            vec2 uv = bary.x * triangleUv[slot * 3u] + bary.y * triangleUv[slot * 3u + 1u]
+                      + bary.z * triangleUv[slot * 3u + 2u];
+            vec4 slopes = triangleUvSlopes[slot];
             vec4 base = m.baseColor * textureGrad(
-                sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, duv_du, duv_dv);
+                sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, slopes.xy, slopes.zw);
             if (base.a < m.alphaCutoff)
                 return;
         }
@@ -484,6 +684,10 @@ void main()
         uint column = k - (owner == 0u ? 0u : columnsThrough[owner - 1u]);
         uint rowColumns = triangleRowColumns[owner];
         ivec2 pixel = triangleFirstColumn[owner] + ivec2(int(column % rowColumns), int(column / rowColumns));
-        captureColumn(job, owner, pixel.x, pixel.y, fineLo);
+        uint kind = triangleAxis[owner];
+        if ((kind & TrianglePaints) != 0u)
+            paintColumn(job, owner, pixel.x, pixel.y);
+        if ((kind & TriangleOccupies) != 0u)
+            occupyColumn(job, owner, pixel.x, pixel.y, fineLo);
     }
 }

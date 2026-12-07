@@ -328,7 +328,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
-        (VolumeSet, VolumeDrawLayout, VolumeSweepLayout, VolumeOccupancyLayout) = CreateVolumeLayouts(lightVolume);
+        (VolumeSet, VolumeShadeLayout, VolumeSweepLayout, VolumeCaptureLayout) = CreateVolumeLayouts(lightVolume);
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
 
@@ -366,9 +366,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     private (
         DescriptorSetLayout Set,
-        PipelineLayout Draw,
+        PipelineLayout Shade,
         PipelineLayout Sweep,
-        PipelineLayout Occupancy
+        PipelineLayout Capture
     ) CreateVolumeLayouts(bool lightVolume)
     {
         if (!lightVolume)
@@ -377,21 +377,17 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             bindings: [StorageBuffer(0, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit)],
             name: "light volume set"
         );
-        PipelineLayout drawLayout = CreatePipelineLayout(
+        PipelineLayout shadeLayout = CreatePipelineLayout(
             sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
-            push: new(
-                ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                0,
-                (uint)Unsafe.SizeOf<VolumeDrawPushConstants>()
-            ),
-            name: "light volume raster layout"
+            push: null,
+            name: "light volume shading layout"
         );
         PipelineLayout sweepLayout = ComputeLayout<uint>(sets: [volumeSet], name: "light volume sweep layout");
-        PipelineLayout occupancyLayout = ComputeLayout<OccupancyCapturePushConstants>(
+        PipelineLayout captureLayout = ComputeLayout<CapturePushConstants>(
             sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
-            name: "light volume occupancy layout"
+            name: "light volume capture layout"
         );
-        return (volumeSet, drawLayout, sweepLayout, occupancyLayout);
+        return (volumeSet, shadeLayout, sweepLayout, captureLayout);
     }
 
     /// <summary>
@@ -638,19 +634,19 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSetLayout VolumeSet { get; }
 
     /// <summary>
-    /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
-    /// <see cref="VolumeDrawPushConstants"/> for the vertex and fragment stages. Its 96-byte push range differs from
-    /// <see cref="SceneLayout"/>, so the two are incompatible for sets 0 to 2: callers must rebind them.
+    /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and no push range: the layout
+    /// of the cell faces' shading raster (volume_shade.frag). Its push ranges differ from <see cref="SceneLayout"/>, so
+    /// the two are incompatible for sets 0 to 2: callers must rebind them.
     /// </summary>
-    public PipelineLayout VolumeDrawLayout { get; }
+    public PipelineLayout VolumeShadeLayout { get; }
     public PipelineLayout VolumeSweepLayout { get; }
 
     /// <summary>
     /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
-    /// <see cref="OccupancyCapturePushConstants"/> for the compute stage: the occupancy capture's layout, which reads the
-    /// materials and textures for cutout alpha.
+    /// <see cref="CapturePushConstants"/> for the compute stage: the capture's layout (volume_capture.comp), which reads
+    /// the materials and textures for the paint and for cutout alpha.
     /// </summary>
-    public PipelineLayout VolumeOccupancyLayout { get; }
+    public PipelineLayout VolumeCaptureLayout { get; }
 
     public DescriptorSet AllocateVolumeSet() => Allocate(pool, VolumeSet, null);
 

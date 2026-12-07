@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>Rasterizes surface coverage and computes conservative sub-voxel occupancy in camera-centered shells, shades occupied patches and sweeps cell-center light through the grids.</summary>
+/// <summary>Captures surface paint and conservative sub-voxel occupancy in camera-centered shells with one compute dispatch, shades occupied patches and sweeps cell-center light through the grids.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
@@ -60,14 +60,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
         + BounceBytes
         + FilteredBytes;
 
-    // The bits of VolumeDrawPushConstants.Flags and GpuOccupancyJob.Flags, as volume_surface.frag and
-    // volume_occupancy.comp read them.
+    // The bits of GpuCaptureJob.Flags, as volume_capture.comp reads them: the instance's facts, then what the job
+    // captures on its level.
     private const uint MirroredFlag = 1;
     private const uint AtRestFlag = 2;
     private const uint CutoutFlag = 4;
+    private const uint PaintFlag = 8;
+    private const uint OccupancyFlag = 16;
 
-    // The triangles of one workgroup of the occupancy capture (volume_occupancy.comp, GroupSize).
-    private const uint OccupancyGroupSize = 64;
+    // The triangles of one workgroup of the capture (volume_capture.comp, GroupSize).
+    private const uint CaptureGroupSize = 64;
 
     /// <summary>
     /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the parallel sweep
@@ -99,13 +101,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
 
-    // The frame's occupancy jobs, reused from frame to frame, which grows when a frame needs more.
-    private GpuOccupancyJob[] occupancyJobs = new GpuOccupancyJob[64];
+    // The frame's capture jobs, reused from frame to frame, which grows when a frame needs more.
+    private GpuCaptureJob[] captureJobs = new GpuCaptureJob[64];
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
-    private readonly Pipeline geometry;
-    private readonly Pipeline occupancy;
+    private readonly Pipeline capture;
     private readonly Pipeline shading;
     private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
@@ -142,13 +143,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
 
-            // Both captures read each mesh's corners through the geometry buffers' addresses.
-            geometry = Graphics("volume_surface");
-            occupancy = new ComputePipelineDesc
+            // The capture reads each mesh's corners through the geometry buffers' addresses.
+            capture = new ComputePipelineDesc
             {
-                Name = "volume_occupancy",
-                Shader = "volume_occupancy.comp",
-                Layout = layouts.VolumeOccupancyLayout,
+                Name = "volume_capture",
+                Shader = "volume_capture.comp",
+                Layout = layouts.VolumeCaptureLayout,
             }.Create(device, shaders);
             shading = Graphics("volume_shade");
 
@@ -174,7 +174,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 Name = name,
                 VertexShader = name + ".vert",
                 FragmentShader = name + ".frag",
-                Layout = layouts.VolumeDrawLayout,
+                Layout = layouts.VolumeShadeLayout,
                 ColorFormats = [],
                 VertexInput = VertexInput.None,
                 CullMode = CullModeFlags.None,
@@ -240,11 +240,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             data: 0
         );
 
-        context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.ShaderRead);
-        context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.ShaderRead);
-        context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
-        CaptureOccupancy(context, grids);
-        RasterizeSurfaces(context, grids);
+        Capture(context, grids);
         context.TimeStep("capture");
         // Before restriction, each cell face sees only the surface captured in its own cell.
         ShadeFaces(context);
@@ -328,35 +324,23 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
-    private void RasterizeSurfaces(FrameContext context, ReadOnlySpan<Vector4> grids)
+    // Takes the paint and the occupancy of every captured instance with one dispatch of volume_capture.comp over the
+    // frame's job table.
+    private void Capture(FrameContext context, ReadOnlySpan<Vector4> grids)
     {
-        // 4 × 4 pixels per cell, in a 72 × 72 dynamic render pass.
-        BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
-        foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
-        {
-            if (Captures(p))
-                RasterizeSurface(context, p, grids);
-        }
-        context.Vk.CmdEndRendering(context.CommandBuffer);
-    }
-
-    // Sets the occupancy bits of every captured instance with one dispatch of volume_occupancy.comp over the frame's
-    // job table. Its writes and those of the surface capture fall in disjoint parts of the buffer.
-    private void CaptureOccupancy(FrameContext context, ReadOnlySpan<Vector4> grids)
-    {
-        int count = OccupancyJobsOf(context, grids, out uint groups);
+        int count = CaptureJobsOf(context, grids, out uint groups);
         if (groups == 0)
             return;
-        HostArray<GpuOccupancyJob> table = context.Frame.OccupancyJobs;
-        table.Write(occupancyJobs.AsSpan(0, count));
+        HostArray<GpuCaptureJob> table = context.Frame.CaptureJobs;
+        table.Write(captureJobs.AsSpan(0, count));
 
         context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.ComputeRead);
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.ComputeRead);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ComputeRead);
         context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
-        PipelineLayout layout = layouts.VolumeOccupancyLayout;
-        context.BeginComputePass(pipeline: occupancy, layout: layout, passSet: set);
-        var push = new OccupancyCapturePushConstants
+        PipelineLayout layout = layouts.VolumeCaptureLayout;
+        context.BeginComputePass(pipeline: capture, layout: layout, passSet: set);
+        var push = new CapturePushConstants
         {
             Jobs = table.Buffer.Address,
             JobCount = (uint)count,
@@ -367,17 +351,19 @@ internal sealed unsafe class LightVolumePass : RenderPass
             layout: layout,
             stageFlags: ShaderStageFlags.ComputeBit,
             offset: 0,
-            size: (uint)sizeof(OccupancyCapturePushConstants),
+            size: (uint)sizeof(CapturePushConstants),
             pValues: &push
         );
         (uint x, uint y) = ComputeLimits.Grid(groups);
         context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
     }
 
-    // Fills occupancyJobs with one job per captured instance and level, in instance order, and returns their count. An
-    // instance takes each level that it reaches, from the finest, up to the first that holds it whole: volume_restrict.comp
-    // ORs that level's bits into every coarser one.
-    private int OccupancyJobsOf(FrameContext context, ReadOnlySpan<Vector4> grids, out uint groups)
+    // Fills captureJobs with one job per captured instance and level, in instance order, and returns their count. An
+    // instance takes each level that it reaches, from the finest, and each job says what the level takes from it. Its
+    // occupancy stops after the first level that holds it whole: volume_restrict.comp ORs that level's bits into every
+    // coarser one. Its paint stops after the first level whose cells of share 1 hold it whole (FullCellShareReach),
+    // less one cell of the next coarser level for an instance at rest, whose lasting surface that level also places.
+    private int CaptureJobsOf(FrameContext context, ReadOnlySpan<Vector4> grids, out uint groups)
     {
         int count = 0;
         groups = 0;
@@ -385,34 +371,34 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             if (!Captures(p))
                 continue;
-            VolumeDrawPushConstants draw = DrawConstantsOf(context, p, out uint indexCount);
-            uint triangles = indexCount / 3;
-            for (int level = 0; level < Levels; level++)
+            GpuCaptureJob instance = InstanceJobOf(context, p);
+            float fromCamera = MathF.Max(
+                MathF.Abs(p.Position.X),
+                MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
+            );
+            uint takes = PaintFlag | OccupancyFlag;
+            for (int level = 0; level < Levels && takes != 0; level++)
             {
                 Vector4 grid = grids[level];
                 int side = SideOf(level);
                 if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                     continue;
-                if (count == occupancyJobs.Length)
-                    Array.Resize(ref occupancyJobs, count * 2);
-                occupancyJobs[count++] = new GpuOccupancyJob
+                if (count == captureJobs.Length)
+                    Array.Resize(ref captureJobs, count * 2);
+                captureJobs[count++] = instance with
                 {
-                    Row0 = draw.Row0,
-                    Row1 = draw.Row1,
-                    Row2 = draw.Row2,
                     Grid = grid,
                     FinerGrid = level > 0 ? grids[level - 1] : default,
-                    Indices = draw.Indices,
-                    Vertices = draw.Vertices,
                     Level = (uint)level,
-                    Material = draw.Material,
-                    Flags = draw.Flags,
-                    Triangles = triangles,
+                    Flags = instance.Flags | takes,
                     FirstGroup = groups,
                 };
-                groups += (triangles + OccupancyGroupSize - 1) / OccupancyGroupSize;
+                groups += (instance.Triangles + CaptureGroupSize - 1) / CaptureGroupSize;
                 if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
-                    break;
+                    takes &= ~OccupancyFlag;
+                float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
+                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
+                    takes &= ~PaintFlag;
             }
         }
 
@@ -422,75 +408,25 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static bool Captures(in PreparedInstance p) =>
         (p.Flags & RenderFlags.Visible) != 0 && p.Alpha is not GlassAlpha && Intersects(p.Position, p.Radius);
 
-    private static VolumeDrawPushConstants DrawConstantsOf(
-        FrameContext context,
-        in PreparedInstance p,
-        out uint indicesCount
-    )
+    // The fields of a job that every level of the instance shares: its mesh, its rows, its material and its facts.
+    private static GpuCaptureJob InstanceJobOf(FrameContext context, in PreparedInstance p)
     {
         MeshInfo mesh = context.Scene.Meshes[p.Mesh];
-        indicesCount = mesh.IndexCount;
         (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh);
-        var draw = new VolumeDrawPushConstants
+        var job = new GpuCaptureJob
         {
+            Indices = indices,
+            Vertices = vertices,
             Material = p.Material,
-            HoldsLight = p.HoldsLight ? 1u : 0u,
             Flags =
                 (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0)
                 | (p.AtRest ? AtRestFlag : 0)
                 | (OpaqueRuns.InCutoutRun(p.Alpha) ? CutoutFlag : 0),
-            Indices = indices,
-            Vertices = vertices,
+            Triangles = mesh.IndexCount / 3,
+            HoldsLight = p.HoldsLight ? 1u : 0u,
         };
-        (draw.Row0, draw.Row1, draw.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
-        return draw;
-    }
-
-    private void RasterizeSurface(FrameContext context, in PreparedInstance p, ReadOnlySpan<Vector4> grids)
-    {
-        VolumeDrawPushConstants draw = DrawConstantsOf(context, p, out uint indexCount);
-        float fromCamera = MathF.Max(
-            MathF.Abs(p.Position.X),
-            MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
-        );
-        for (int level = 0; level < Levels; level++)
-        {
-            Vector4 grid = grids[level];
-            if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: SideOf(level)))
-                continue;
-            PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: indexCount);
-            float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
-            if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
-                break;
-        }
-    }
-
-    private void PushAndDraw(
-        FrameContext context,
-        ref VolumeDrawPushConstants draw,
-        Vector4 grid,
-        int level,
-        uint vertexCount
-    )
-    {
-        draw.Grid = grid;
-        draw.Level = (uint)level;
-        fixed (VolumeDrawPushConstants* ptr = &draw)
-            context.Vk.CmdPushConstants(
-                commandBuffer: context.CommandBuffer,
-                layout: layouts.VolumeDrawLayout,
-                stageFlags: ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                offset: 0,
-                size: (uint)sizeof(VolumeDrawPushConstants),
-                pValues: ptr
-            );
-        context.Vk.CmdDraw(
-            commandBuffer: context.CommandBuffer,
-            vertexCount: vertexCount,
-            instanceCount: 1,
-            firstVertex: 0,
-            firstInstance: 0
-        );
+        (job.Row0, job.Row1, job.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        return job;
     }
 
     private static bool ReachesGrid(Vector3 position, float radius, Vector4 grid, int side)
@@ -518,8 +454,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         };
         context.Vk.CmdBeginRendering(context.CommandBuffer, &info);
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Graphics, pipeline);
-        context.BindSceneSets(PipelineBindPoint.Graphics, layouts.VolumeDrawLayout);
-        Bind(context: context, point: PipelineBindPoint.Graphics, layout: layouts.VolumeDrawLayout, slot: 3);
+        context.BindSceneSets(PipelineBindPoint.Graphics, layouts.VolumeShadeLayout);
+        Bind(context: context, point: PipelineBindPoint.Graphics, layout: layouts.VolumeShadeLayout, slot: 3);
         context.SetViewport(size);
     }
 
@@ -574,8 +510,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         device.Vk.DestroyPipeline(device.Device, outgoing, null);
 
         device.Vk.DestroyPipeline(device.Device, shading, null);
-        device.Vk.DestroyPipeline(device.Device, occupancy, null);
-        device.Vk.DestroyPipeline(device.Device, geometry, null);
+        device.Vk.DestroyPipeline(device.Device, capture, null);
         Buffer.Dispose();
     }
 }

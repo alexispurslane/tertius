@@ -449,7 +449,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         if (!f12.ShaderSampledImageArrayNonUniformIndexing)
             return "shaderSampledImageArrayNonUniformIndexing";
         // The light volume's capture reads each drawn mesh's corners through the geometry buffers' addresses
-        // (volume_surface.vert). Vulkan 1.3 requires the feature.
+        // (volume_capture.comp). Vulkan 1.3 requires the feature.
         if (!f12.BufferDeviceAddress)
             return "bufferDeviceAddress";
         return null;

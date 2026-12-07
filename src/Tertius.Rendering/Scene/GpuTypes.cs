@@ -700,39 +700,11 @@ internal struct ScatterTapArray
 }
 
 /// <summary>
-/// The push constants of the light volume's capture draw (volume_surface.vert and volume_surface.frag, VolumeDraw):
-/// one instance of one mesh into one grid. 96 bytes.
-/// </summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct VolumeDrawPushConstants
-{
-    /// <summary>The instance's model rows, camera-relative (<see cref="GpuInstance.RowsOf"/>).</summary>
-    public Vector4 Row0,
-        Row1,
-        Row2;
-
-    /// <summary>The grid's low corner, camera-relative, in xyz and its cell width in w.</summary>
-    public Vector4 Grid;
-
-    /// <summary>The grid's level, the instance's material, whether it holds light, and the flags of LightVolumePass.</summary>
-    public uint Level,
-        Material,
-        HoldsLight,
-        Flags;
-
-    /// <summary>The device address of the mesh's first index in the global index buffer.</summary>
-    public ulong Indices;
-
-    /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
-    public ulong Vertices;
-}
-
-/// <summary>
-/// One job of the light volume's occupancy capture (volume_occupancy.comp, Job): one instance of one mesh on one level,
-/// in the frame's job table. 116 bytes of fields, padded to 128, the struct's alignment of 16.
+/// One job of the light volume's capture (volume_capture.comp, Job): one instance of one mesh on one level, in the
+/// frame's job table. 120 bytes of fields, padded to 128, the struct's alignment of 16.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Size = 128)]
-internal struct GpuOccupancyJob
+internal struct GpuCaptureJob
 {
     /// <summary>The instance's model rows, camera-relative (<see cref="GpuInstance.RowsOf"/>).</summary>
     public Vector4 Row0,
@@ -751,7 +723,10 @@ internal struct GpuOccupancyJob
     /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
     public ulong Vertices;
 
-    /// <summary>The level, the instance's material and the flags of LightVolumePass.</summary>
+    /// <summary>
+    /// The level, the instance's material and the flags of LightVolumePass: the instance's facts and what the job
+    /// captures on the level, its paint, its occupancy or both.
+    /// </summary>
     public uint Level,
         Material,
         Flags;
@@ -761,11 +736,14 @@ internal struct GpuOccupancyJob
 
     /// <summary>The job's first workgroup of the frame's dispatch: the workgroups of every job before it.</summary>
     public uint FirstGroup;
+
+    /// <summary>1 when the instance holds a light, so that its surface sends no glow (glowSent in frame.glsl).</summary>
+    public uint HoldsLight;
 }
 
-/// <summary>The push constants of the occupancy capture's one dispatch (volume_occupancy.comp). 16 bytes.</summary>
+/// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 16 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
-internal struct OccupancyCapturePushConstants
+internal struct CapturePushConstants
 {
     /// <summary>The device address of the frame's job table.</summary>
     public ulong Jobs;
