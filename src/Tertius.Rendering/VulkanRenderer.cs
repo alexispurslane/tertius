@@ -1399,7 +1399,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal (Vector4[] AreaNormals, uint[] VisMasks) ReadVolumeFaceVisibility()
     {
         GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        uint[] surfaces = ReadBufferWords(buffer, offset: LightVolumePass.SurfacesOffset, bytes: LightVolumePass.SurfacesLength);
+        uint[] surfaces = ReadBufferWords(
+            buffer,
+            offset: LightVolumePass.SurfacesOffset,
+            bytes: LightVolumePass.SurfacesLength
+        );
         var areaNormals = new Vector4[surfaces.Length / 12];
         for (int k = 0; k < areaNormals.Length; k++)
             areaNormals[k] = new(
@@ -1408,7 +1412,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 z: (int)surfaces[12 * k + 2],
                 w: (int)surfaces[12 * k + 3]
             );
-        return (areaNormals, ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength));
+        return (
+            areaNormals,
+            ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength)
+        );
     }
 
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;

@@ -156,7 +156,7 @@ public sealed class LightVolumeCreaseTests
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
-            var kit = (
+            (MeshId Box, MeshId Plane, MaterialId White, MaterialId Glow) kit = (
                 Box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
                 Plane: renderer.CreateMesh(Primitives.Plane(0.5f)),
                 White: renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0)),
@@ -174,7 +174,7 @@ public sealed class LightVolumeCreaseTests
                 alongFoot: 0,
                 withWall: false
             );
-            var beside = new double[offsets];
+            double[] beside = new double[offsets];
             for (int k = 0; k < offsets; k++)
                 beside[k] = FloorBesideWall(
                     renderer: renderer,
@@ -273,13 +273,16 @@ public sealed class LightVolumeCreaseTests
     [InlineData(0, 2f)]
     [InlineData(1, 1f, Skip = OpenCrease)]
     [InlineData(1, 2f)]
-    public void AWallLeaningOverAnEmittingFloorReadsAtLeastNearlyAsMuchLightAsTheSameWallUpright(int level, float upCells)
+    public void AWallLeaningOverAnEmittingFloorReadsAtLeastNearlyAsMuchLightAsTheSameWallUpright(
+        int level,
+        float upCells
+    )
     {
         const int offsets = 8;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
-            var kit = (
+            (MeshId Box, MeshId Plane, MaterialId White, MaterialId Glow) kit = (
                 Box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
                 Plane: renderer.CreateMesh(Primitives.Plane(0.5f)),
                 White: renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0)),
@@ -288,8 +291,8 @@ public sealed class LightVolumeCreaseTests
                 )
             );
             float cell = CellOf(level);
-            var upright = new double[offsets];
-            var leaning = new double[offsets];
+            double[] upright = new double[offsets];
+            double[] leaning = new double[offsets];
             for (int k = 0; k < offsets; k++)
             {
                 float along = 2 * cell * k / offsets;
@@ -298,14 +301,16 @@ public sealed class LightVolumeCreaseTests
                     kit: kit,
                     level: level,
                     leanDegrees: 0,
-                    up: upCells * cell, alongFoot: along
+                    up: upCells * cell,
+                    alongFoot: along
                 );
                 leaning[k] = WallOverEmittingFloor(
                     renderer: renderer,
                     kit: kit,
                     level: level,
                     leanDegrees: 25,
-                    up: upCells * cell, alongFoot: along
+                    up: upCells * cell,
+                    alongFoot: along
                 );
             }
 
@@ -315,7 +320,10 @@ public sealed class LightVolumeCreaseTests
             upright.Min().Should().BeGreaterThan(0.05, "the emitting floor lights the upright wall");
             (leaning.Min() / upright.Average())
                 .Should()
-                .BeGreaterThan(0.8, "a wall that leans over the floor sees more of it, (1 + sin 25°) / 2 against 1 / 2");
+                .BeGreaterThan(
+                    0.8,
+                    "a wall that leans over the floor sees more of it, (1 + sin 25°) / 2 against 1 / 2"
+                );
         }
         finally
         {
@@ -352,19 +360,26 @@ public sealed class LightVolumeCreaseTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
-            var turn =
+            Quaternion turn =
                 Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180)
                 * Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitchDegrees * MathF.PI / 180);
             var center = new Vector3(0, 0, -distances[level]);
             RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(
-                Box(box: box, material: white, position: center, scale: new(60, 60, thickness), rotation: turn, entity: 1)
+                Box(
+                    box: box,
+                    material: white,
+                    position: center,
+                    scale: new(60, 60, thickness),
+                    rotation: turn,
+                    entity: 1
+                )
             );
             renderer.Render(scene, 1f);
             (Vector4[] areaNormals, uint[] masks) = renderer.ReadVolumeFaceVisibility();
             Vector4 grid = renderer.ReadVolumeGrids()[level];
 
-            Vector3 wallNormal = Vector3.Transform(Vector3.UnitZ, turn);
+            var wallNormal = Vector3.Transform(Vector3.UnitZ, turn);
             int cellCount = masks.Length / 6;
             int side = level == 2 ? 18 : 16;
             int first = level * 4096;
@@ -378,9 +393,10 @@ public sealed class LightVolumeCreaseTests
                 if (areaNormals[k].W < largest / 2)
                     continue;
                 // The face's outward normal, and its plane: the wall's front or back side, thickness / 2 off the center.
-                Vector3 n = Vector3.Dot(new Vector3(areaNormals[k].X, areaNormals[k].Y, areaNormals[k].Z), wallNormal) > 0
-                    ? wallNormal
-                    : -wallNormal;
+                Vector3 n =
+                    Vector3.Dot(new Vector3(areaNormals[k].X, areaNormals[k].Y, areaNormals[k].Z), wallNormal) > 0
+                        ? wallNormal
+                        : -wallNormal;
                 float plane = Vector3.Dot(n, center) + thickness / 2;
                 int local = k / 6 - first;
                 var c = new Vector3(local % side, local / side % side, local / (side * side));
@@ -388,13 +404,20 @@ public sealed class LightVolumeCreaseTests
                 {
                     var delta = new Vector3(slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
                     Vector3 target = c + delta;
-                    if (target.X < 0 || target.Y < 0 || target.Z < 0 || target.X >= side || target.Y >= side || target.Z >= side)
+                    if (
+                        target.X < 0
+                        || target.Y < 0
+                        || target.Z < 0
+                        || target.X >= side
+                        || target.Y >= side
+                        || target.Z >= side
+                    )
                         continue;
                     Vector3 world = new Vector3(grid.X, grid.Y, grid.Z) + (target + new Vector3(0.5f)) * grid.W;
                     if (Vector3.Dot(n, world) - plane <= 0.5f * grid.W)
                         continue;
                     pairs++;
-                    if ((masks[(k % 6) * cellCount + k / 6] & (1u << slot)) == 0)
+                    if ((masks[k % 6 * cellCount + k / 6] & (1u << slot)) == 0)
                         missed++;
                 }
             }
@@ -427,7 +450,14 @@ public sealed class LightVolumeCreaseTests
         );
         RenderSnapshot scene = Gpu.DarkSnapshot();
         scene.Instances.Add(
-            Box(box: box, material: white, position: new(0, 0, wallZ), scale: new(6, 6, 0.10f), rotation: turn, entity: 1)
+            Box(
+                box: box,
+                material: white,
+                position: new(0, 0, wallZ),
+                scale: new(6, 6, 0.10f),
+                rotation: turn,
+                entity: 1
+            )
         );
         scene.Instances.Add(
             Gpu.Instance(
@@ -475,10 +505,16 @@ public sealed class LightVolumeCreaseTests
             oneAxis.Should().BeGreaterThan(0.05, "the emitter lights the wall turned about one axis");
             (twoAxes / oneAxis)
                 .Should()
-                .BeGreaterThan(0.6, "a further pitch of at most 35° turns the wall only a little more from the emitter");
+                .BeGreaterThan(
+                    0.6,
+                    "a further pitch of at most 35° turns the wall only a little more from the emitter"
+                );
             (least / twoAxes)
                 .Should()
-                .BeGreaterThan(0.45, "conservative sub-voxels must not put dark bands on a wall slanted about two axes");
+                .BeGreaterThan(
+                    0.45,
+                    "conservative sub-voxels must not put dark bands on a wall slanted about two axes"
+                );
         }
         finally
         {
