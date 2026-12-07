@@ -464,7 +464,9 @@ public sealed class LightVolumeWallSceneTests
         // Measured under Design P2 (#100) with the regularized trilinear reader: 0.7365 at 0.25 m, 0.7315 at 0.5 m and
         // 0.7334 at 1 m (up from 0.511 to 0.518 under #47). Under PR #129's package P, with the marks behind the surface
         // and the rounded taps: 0.6569, 0.6493 and 0.7767. Right: 1.
-        (measured / exact).Should().BeInRange(low, high, "the bound pins package P's value, closer to 1 than #47");
+        (measured / exact)
+            .Should()
+            .BeInRange(low, high, "the bound pins package P's value, closer to 1 than #47");
     }
 
     [Theory]
@@ -529,7 +531,9 @@ public sealed class LightVolumeWallSceneTests
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured under Design P2 (#100) with the regularized trilinear reader: 0.6241 at 0.25 m, 0.6210 at 0.5 m and
         // 0.6224 at 1 m (up from 0.375 to 0.379 under #47). Under PR #129's package P: 0.6076, 0.6007 and 0.7143. Right: 1.
-        (measured / exact).Should().BeInRange(low, high, "the bound pins package P's value, closer to 1 than #47");
+        (measured / exact)
+            .Should()
+            .BeInRange(low, high, "the bound pins package P's value, closer to 1 than #47");
     }
 
     [Theory]
@@ -612,6 +616,8 @@ public sealed class LightVolumeWallSceneTests
         // Measured under Design P2 (#100) with the regularized trilinear reader: 0.9747 of arithmetic in 0.25 m grid and
         // 0.5084 in 0.5 m grid, change -0.4784 (down from -0.578 under #47). Under PR #129's package P: 0.9744 and 0.7771,
         // change -0.2025. Right: 0.
-        change.Should().BeInRange(-0.23, -0.18, "the bound pins package P's hand-over step, smaller than Design P2's");
+        change
+            .Should()
+            .BeInRange(-0.23, -0.18, "the bound pins package P's hand-over step, smaller than Design P2's");
     }
 }

@@ -75,7 +75,10 @@ public sealed class LightVolumeOuterEdgeTests
                 float centerZ = grid.Z + (z + 0.5f) * grid.W;
                 if (MathF.Abs(centerX) > 4 || MathF.Abs(centerZ) > 4)
                     continue;
-                VolumeSweepLayout.CellShare(Outer, grid, (x, 0, z)).Should().BeLessThan(1, "the bottom layer fades out");
+                VolumeSweepLayout
+                    .CellShare(Outer, grid, (x, 0, z))
+                    .Should()
+                    .BeLessThan(1, "the bottom layer fades out");
                 int local = VolumeSweepLayout.CellIndex(Outer, (x, 0, z));
                 found.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
             }

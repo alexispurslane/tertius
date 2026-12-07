@@ -440,7 +440,13 @@ public sealed class LightVolumeRenderTests
     [InlineData(0.5f, 3.2f, 5.5f, 0f)]
     [InlineData(0.25f, 1.6f, 5.5f, 0f)]
     [InlineData(0.25f, 1.6f, 5.5f, 1.72f)]
-    [InlineData(0.5f, 2.3f, 5.5f, 3.45f, Skip = "Issue #144: PR #129 (package P) moves the marks behind the surface, and a thin surface's back-face marks reach through it.")]
+    [InlineData(
+        0.5f,
+        2.3f,
+        5.5f,
+        3.45f,
+        Skip = "Issue #144: PR #129 (package P) moves the marks behind the surface, and a thin surface's back-face marks reach through it."
+    )]
     [InlineData(1f, 2.3f, 8.0f, 0f)]
     public void AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt(
         float cell,

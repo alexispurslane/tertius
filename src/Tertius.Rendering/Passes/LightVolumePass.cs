@@ -22,6 +22,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // 4,096 pixels: Vulkan guarantees that width (maxFramebufferWidth and maxViewportDimensions[0]) on every device.
     private const int FaceColumns = 4096;
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
+
     // How far past its bounding sphere an instance can reach a level's grid, as a share of the level's cell width. Its
     // marks reach up to one mark width behind its surface (volume_capture.comp, THE MARKS): the triangle moves back half
     // the width, and the boxes that it touches reach half the width further. The width is at most √3 sub-voxels, 0.433

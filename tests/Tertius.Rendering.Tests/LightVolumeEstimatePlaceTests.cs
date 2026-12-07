@@ -175,7 +175,9 @@ public sealed class LightVolumeEstimatePlaceTests
     /// of its own place in the shadow. A place along the normal alone, with the cell's center across the face, as the
     /// one-word place of c54fa78d4 had, would stand outside the shadow and send most of the lit wash.
     /// </summary>
-    [Fact(Skip = "Issue #144: PR #129 (package P) moves the marks behind the surface, and a thin surface's back-face marks reach through it.")]
+    [Fact(
+        Skip = "Issue #144: PR #129 (package P) moves the marks behind the surface, and a thin surface's back-face marks reach through it."
+    )]
     public void AFaceTakesItsLightAtItsSurfacesPlaceAcrossTheFaceNotAtTheCellsCenter()
     {
         float lit = ReceiverRedWash([RedPanel]);

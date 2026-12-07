@@ -21,7 +21,8 @@ internal static class VolumeSweepLayout
     public static int FirstCellOf(int level) => level * 4096;
 
     /// <summary>The index of a cell within its level.</summary>
-    public static int CellIndex(int level, (int X, int Y, int Z) c) => c.X + SideOf(level) * (c.Y + SideOf(level) * c.Z);
+    public static int CellIndex(int level, (int X, int Y, int Z) c) =>
+        c.X + SideOf(level) * (c.Y + SideOf(level) * c.Z);
 
     /// <summary>The index of the field and of the sweep's prepared words of one cell and direction.</summary>
     public static int FieldIndex(int level, int direction, int local) =>
@@ -38,11 +39,7 @@ internal static class VolumeSweepLayout
         int[] v = [1, 1, 1];
         if (major < 3)
             v[major] = 3;
-        return (
-            v[0] * (1 - 2 * (octant & 1)),
-            v[1] * (1 - 2 * ((octant >> 1) & 1)),
-            v[2] * (1 - 2 * (octant >> 2))
-        );
+        return (v[0] * (1 - 2 * (octant & 1)), v[1] * (1 - 2 * ((octant >> 1) & 1)), v[2] * (1 - 2 * (octant >> 2)));
     }
 
     /// <summary>
@@ -75,7 +72,9 @@ internal static class VolumeSweepLayout
     /// <summary>The share of a cell (volume.glsl, cellShare): 1 inside, falling to 0 toward the grid's faces.</summary>
     public static float CellShare(int level, Vector4 grid, (int X, int Y, int Z) c)
     {
-        Vector3 offset = Vector3.Abs(new Vector3(c.X + 0.5f, c.Y + 0.5f, c.Z + 0.5f) + new Vector3(grid.X, grid.Y, grid.Z) / grid.W);
+        var offset = Vector3.Abs(
+            new Vector3(c.X + 0.5f, c.Y + 0.5f, c.Z + 0.5f) + new Vector3(grid.X, grid.Y, grid.Z) / grid.W
+        );
         return Math.Clamp(0.5f * SideOf(level) - MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)), 0, 1);
     }
 

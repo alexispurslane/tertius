@@ -740,12 +740,7 @@ public sealed class LightVolumeDesignPTests
                 $"Design P occupancy yaw={yawDegrees:F0} deg, mirrored={mirrored}, reader={reader}: refBits={totalSetRef}, gpuBits={totalSetGpu}, mismatches={mismatches}"
             );
             totalSetRef.Should().BeGreaterThan(100, "the slab occupies many sub-voxels across all three levels");
-            mismatches
-                .Should()
-                .Be(
-                    0,
-                    "the capture must set exactly the reference's half-back marks"
-                );
+            mismatches.Should().Be(0, "the capture must set exactly the reference's half-back marks");
         }
         finally
         {
@@ -832,7 +827,9 @@ public sealed class LightVolumeDesignPTests
                     + $"refBits={string.Join('/', refBits)}, mismatches={string.Join('/', mismatches)}"
             );
             refBits.Should().OnlyContain(bits => bits > 500, "both meshes reach every level");
-            mismatches.Should().OnlyContain(bits => bits == 0, "the capture must set exactly the reference's half-back marks");
+            mismatches
+                .Should()
+                .OnlyContain(bits => bits == 0, "the capture must set exactly the reference's half-back marks");
         }
         finally
         {

@@ -13,7 +13,13 @@ namespace Tertius.Rendering.Tests;
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeMarksTests
 {
-    private static RenderInstance Slab(MeshId box, MaterialId material, Vector3 position, Vector3 scale, Quaternion turn) =>
+    private static RenderInstance Slab(
+        MeshId box,
+        MaterialId material,
+        Vector3 position,
+        Vector3 scale,
+        Quaternion turn
+    ) =>
         Gpu.Instance(
             mesh: box,
             material: material,
@@ -38,7 +44,7 @@ public sealed class LightVolumeMarksTests
     public void AFloorLeavesEverySubVoxelInFrontOfItsSurfaceUnmarked(int seed, bool reader)
     {
         var random = new Random(seed);
-        Quaternion turn = Quaternion.CreateFromYawPitchRoll(
+        var turn = Quaternion.CreateFromYawPitchRoll(
             yaw: random.NextSingle() * MathF.Tau,
             pitch: (random.NextSingle() - 0.5f) * 0.8f,
             roll: (random.NextSingle() - 0.5f) * 0.8f
@@ -51,17 +57,19 @@ public sealed class LightVolumeMarksTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(Slab(box: box, material: matte, position: center, scale: new(2.4f, 2 * halfThickness, 2.4f), turn: turn));
+            scene.Instances.Add(
+                Slab(box: box, material: matte, position: center, scale: new(2.4f, 2 * halfThickness, 2.4f), turn: turn)
+            );
             renderer.Render(scene, 1f);
             Vector4 grid = renderer.ReadVolumeGrids()[0];
             uint[] occupancy = reader ? renderer.ReadVolumeReaderOccupancy() : renderer.ReadVolumeOccupancy();
 
             // The slab's top surface in sub-voxels of the finest grid: its unit normal and a point on it.
             float h = 0.25f * grid.W;
-            Vector3 normal = Vector3.Transform(Vector3.UnitY, turn);
+            var normal = Vector3.Transform(Vector3.UnitY, turn);
             Vector3 top = (center + halfThickness * normal - new Vector3(grid.X, grid.Y, grid.Z)) / h;
-            Vector3 inPlaneU = Vector3.Transform(Vector3.UnitX, turn);
-            Vector3 inPlaneV = Vector3.Transform(Vector3.UnitZ, turn);
+            var inPlaneU = Vector3.Transform(Vector3.UnitX, turn);
+            var inPlaneV = Vector3.Transform(Vector3.UnitZ, turn);
 
             int columns = 0;
             int marksInFront = 0;
@@ -137,7 +145,7 @@ public sealed class LightVolumeMarksTests
         Vector3 V
     ) ThinWall(int level, Random random)
     {
-        Quaternion turn = Quaternion.CreateFromYawPitchRoll(
+        var turn = Quaternion.CreateFromYawPitchRoll(
             yaw: random.NextSingle() * MathF.Tau,
             pitch: random.NextSingle() * MathF.Tau,
             roll: random.NextSingle() * MathF.Tau
@@ -145,8 +153,11 @@ public sealed class LightVolumeMarksTests
         float scale = 1 << level;
         float halfSpan = 0.5f * scale;
         Vector3 center =
-            new Vector3(0.6f * random.NextSingle() - 0.3f, 0.6f * random.NextSingle() - 0.3f, -0.9f - 0.1f * random.NextSingle())
-            * scale;
+            new Vector3(
+                0.6f * random.NextSingle() - 0.3f,
+                0.6f * random.NextSingle() - 0.3f,
+                -0.9f - 0.1f * random.NextSingle()
+            ) * scale;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
@@ -155,7 +166,15 @@ public sealed class LightVolumeMarksTests
             RenderSnapshot scene = Gpu.DarkSnapshot();
             // A sub-voxel of the level is a quarter of its cell, 0.25 m times 2 to the level.
             float thickness = 0.3f * 0.0625f * scale;
-            scene.Instances.Add(Slab(box: box, material: matte, position: center, scale: new(2 * halfSpan, thickness, 2 * halfSpan), turn: turn));
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: matte,
+                    position: center,
+                    scale: new(2 * halfSpan, thickness, 2 * halfSpan),
+                    turn: turn
+                )
+            );
             renderer.Render(scene, 1f);
             Vector4 grid = renderer.ReadVolumeGrids()[level];
             return (
@@ -187,8 +206,17 @@ public sealed class LightVolumeMarksTests
     public void AWallThinnerThanASubVoxelStopsEveryStraightPathThroughIt(int level, int seed)
     {
         var random = new Random(seed);
-        (uint[] occupancy, uint[] readerOccupancy, Vector3 corner, float h, Vector3 center, float halfSpan, Vector3 normal, Vector3 u, Vector3 v) =
-            ThinWall(level, random);
+        (
+            uint[] occupancy,
+            uint[] readerOccupancy,
+            Vector3 corner,
+            float h,
+            Vector3 center,
+            float halfSpan,
+            Vector3 normal,
+            Vector3 u,
+            Vector3 v
+        ) = ThinWall(level, random);
         int leaks = 0;
         int tested = 0;
         string firstLeak = "";
@@ -199,14 +227,17 @@ public sealed class LightVolumeMarksTests
             // A point on the wall at least 3 sub-voxels inside its edges, and a path through it from 2 sub-voxels in
             // front to 2 sub-voxels behind, tilted up to 60 degrees from the normal.
             float reach = halfSpan - 3 * h;
-            Vector3 through = center + (2 * random.NextSingle() - 1) * reach * u + (2 * random.NextSingle() - 1) * reach * v;
+            Vector3 through =
+                center + (2 * random.NextSingle() - 1) * reach * u + (2 * random.NextSingle() - 1) * reach * v;
             Vector3 tilt = (2 * random.NextSingle() - 1) * u + (2 * random.NextSingle() - 1) * v;
-            Vector3 direction = Vector3.Normalize(normal + 1.7f * tilt * MathF.Min(1, 1 / tilt.Length()));
+            var direction = Vector3.Normalize(normal + 1.7f * tilt * MathF.Min(1, 1 / tilt.Length()));
             float along = 2 * h / MathF.Abs(Vector3.Dot(direction, normal));
             Vector3 a = (through - along * direction - corner) / h;
             Vector3 b = (through + along * direction - corner) / h;
-            if (MathF.Min(Vector3.Min(a, b).X, MathF.Min(Vector3.Min(a, b).Y, Vector3.Min(a, b).Z)) < 1
-                || MathF.Max(Vector3.Max(a, b).X, MathF.Max(Vector3.Max(a, b).Y, Vector3.Max(a, b).Z)) > maxVox - 1)
+            if (
+                MathF.Min(Vector3.Min(a, b).X, MathF.Min(Vector3.Min(a, b).Y, Vector3.Min(a, b).Z)) < 1
+                || MathF.Max(Vector3.Max(a, b).X, MathF.Max(Vector3.Max(a, b).Y, Vector3.Max(a, b).Z)) > maxVox - 1
+            )
                 continue;
             tested++;
             foreach ((uint[] marks, string set) in new[] { (occupancy, "sweep's"), (readerOccupancy, "reader's") })
@@ -220,7 +251,12 @@ public sealed class LightVolumeMarksTests
 
         VolumeTestReport.Write($"Marks, wall L{level} seed {seed}: leaks={leaks} of {tested} {firstLeak}");
         tested.Should().BeGreaterThan(Paths / 2, "most paths stay inside the grid");
-        leaks.Should().Be(0, $"no straight path crosses either set of a thin wall's marks (level {level}, seed {seed}, first leak {firstLeak})");
+        leaks
+            .Should()
+            .Be(
+                0,
+                $"no straight path crosses either set of a thin wall's marks (level {level}, seed {seed}, first leak {firstLeak})"
+            );
     }
 
     /// <summary>
@@ -240,8 +276,17 @@ public sealed class LightVolumeMarksTests
     public void NoStepToAnyOfTheTwentySixNeighborsCrossesAThinWallBetweenTwoFreeSubVoxels(int level, int seed)
     {
         var random = new Random(seed);
-        (uint[] occupancy, _, Vector3 corner, float h, Vector3 center, float halfSpan, Vector3 normal, Vector3 u, Vector3 v) =
-            ThinWall(level, random);
+        (
+            uint[] occupancy,
+            _,
+            Vector3 corner,
+            float h,
+            Vector3 center,
+            float halfSpan,
+            Vector3 normal,
+            Vector3 u,
+            Vector3 v
+        ) = ThinWall(level, random);
         Vector3 middle = (center - corner) / h;
         float reach = (halfSpan - 3 * h) / h;
         int maxVox = VolumeSweepLayout.SideOf(level) * 4;
@@ -255,10 +300,12 @@ public sealed class LightVolumeMarksTests
             Vector3 from = new(x + 0.5f, y + 0.5f, z + 0.5f);
             Vector3 offset = from - middle;
             // A sub-voxel in front of the wall, 3 sub-voxels inside its edges.
-            if (Vector3.Dot(offset, normal) <= 0.3f
+            if (
+                Vector3.Dot(offset, normal) <= 0.3f
                 || Vector3.Dot(offset, normal) > 2
                 || MathF.Abs(Vector3.Dot(offset, u)) > reach
-                || MathF.Abs(Vector3.Dot(offset, v)) > reach)
+                || MathF.Abs(Vector3.Dot(offset, v)) > reach
+            )
                 continue;
             bool fromFree = !VolumeSweepLayout.Marked(occupancy, level, (x, y, z));
             for (int dx = -1; dx <= 1; dx++)
@@ -280,7 +327,9 @@ public sealed class LightVolumeMarksTests
             }
         }
 
-        VolumeTestReport.Write($"Marks, 26-step wall L{level} seed {seed}: crossings={crossings} of {steps} {firstCrossing}");
+        VolumeTestReport.Write(
+            $"Marks, 26-step wall L{level} seed {seed}: crossings={crossings} of {steps} {firstCrossing}"
+        );
         steps.Should().BeGreaterThan(200, "many steps from in front of the wall end behind it");
         crossings
             .Should()

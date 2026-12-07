@@ -105,7 +105,7 @@ public sealed class LightVolumeRoundedTapsTests
     public void ATapThatPassesFewerThanHalfOfItsRaysCarriesNoLight()
     {
         List<Tap> taps = TapsOfSlantedPanels();
-        Tap[] mostlyBlocked = [.. taps.Where(tap => tap.Pass > 0 && tap.Pass < 0.5f)];
+        Tap[] mostlyBlocked = [.. taps.Where(tap => tap.Pass is > 0 and < 0.5f)];
         Tap[] carrying = [.. mostlyBlocked.Where(tap => tap.Weight > 0)];
 
         VolumeTestReport.Write(
