@@ -491,7 +491,8 @@ FAKE_RUNNER = textwrap.dedent("""\
 
 
 class WholeRun(unittest.TestCase):
-    """main: a whole run of a fake test executable, with no GPU to read."""
+    """main: a whole run of a fake test executable, on a fake GPU that reads idle, so that the run does not depend on the
+    machine's own GPU."""
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -503,6 +504,13 @@ class WholeRun(unittest.TestCase):
         self.git = Path(self.folder.name) / "git"
         (self.build / "code-tree.txt").write_text(f"tree1\n{self.git}\n")
         self.out = Path(self.folder.name) / "out"
+        # A DRM card as amdgpu shows it: idle, with 16 GiB of VRAM and none of it used.
+        self.drm = Path(self.folder.name) / "drm"
+        card = self.drm / "card0" / "device"
+        card.mkdir(parents=True)
+        (card / "gpu_busy_percent").write_text("0\n")
+        (card / "mem_info_vram_total").write_text(f"{16 << 30}\n")
+        (card / "mem_info_vram_used").write_text("0\n")
 
     def tearDown(self):
         self.folder.cleanup()
@@ -510,7 +518,9 @@ class WholeRun(unittest.TestCase):
     def command(self, *args, **variables):
         # The runner takes the GPU lock through tools/gpu-lock.sh, here at paths of the test's own.
         env = {k: v for k, v in os.environ.items() if k != "TERTIUS_GPU_LOCK_HELD"}
-        env.update(TERTIUS_GPU_LOCK=str(self.lock), TERTIUS_GPU_QUEUE=str(Path(self.folder.name) / "queue"), **variables)
+        env.update(TERTIUS_GPU_LOCK=str(self.lock), TERTIUS_GPU_QUEUE=str(Path(self.folder.name) / "queue"),
+                   TERTIUS_DRM_ROOT=str(self.drm))
+        env.update(variables)
         return [sys.executable, "-I", str(Path(__file__).with_name("parallel_tests.py")), str(self.exe),
                 "--out", str(self.out), *args], env
 
@@ -613,6 +623,17 @@ class WholeRun(unittest.TestCase):
         done = self.run_tool("--class", "A")
 
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_machine_whose_gpu_it_cannot_read_runs_one_process(self):
+        # The Mac and a CI runner have no DRM card that reports its busy share, so the runner cannot see an overload
+        # coming, whatever knee the machine remembers.
+        Path(f"{self.lock}.knee").write_text("12\n")
+        no_card = Path(self.folder.name) / "no-drm"
+        no_card.mkdir()
+
+        done = self.run_tool("--class", "A", TERTIUS_DRM_ROOT=str(no_card))
+
+        self.assertIn("starting with 1 at once", done.stdout)
 
     def test_a_damaged_knee_does_not_stop_the_run(self):
         Path(f"{self.lock}.knee").write_text("twelve\n")

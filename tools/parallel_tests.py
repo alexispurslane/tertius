@@ -395,9 +395,10 @@ class Machine:
 
     @staticmethod
     def card_path():
-        """The device folder of the DRM card with the most VRAM that reports its busy share, or None."""
+        """The device folder of the DRM card with the most VRAM that reports its busy share, or None. The cards lie in
+        /sys/class/drm, or in TERTIUS_DRM_ROOT, which the tests point at a fake card."""
         cards = []
-        for busy in Path("/sys/class/drm").glob("card*/device/gpu_busy_percent"):
+        for busy in Path(os.environ.get("TERTIUS_DRM_ROOT", "/sys/class/drm")).glob("card*/device/gpu_busy_percent"):
             try:
                 cards.append((int((busy.parent / "mem_info_vram_total").read_text()), busy.parent))
             except (OSError, ValueError):
