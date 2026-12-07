@@ -357,7 +357,7 @@ public sealed class DescriptorLayoutsTests
     /// <summary>
     /// A device whose stages see 15 sampled images, one under the spec's least, makes the scene layout, which needs 14, and
     /// is refused at the impostor layout, which needs 16, before vkCreatePipelineLayout: no validation message reports a layout above the
-    /// limit, and the refusal destroys the samplers and layouts that the constructor made before it.
+    /// limit, and the samplers and layouts that the constructor made before it stay with the device, which destroys them.
     /// </summary>
     [Fact]
     public void ALayoutThatNeedsMoreSampledImagesInAStageThanTheDeviceAllowsIsRefusedBeforeItIsMade()
@@ -384,7 +384,7 @@ public sealed class DescriptorLayoutsTests
         device
             .Log.Snapshot()
             .Should()
-            .BeEmpty("the check runs before the layout exists, and the refusal leaves no object of the device alive");
+            .BeEmpty("the check runs before the layout exists, and the device destroys the objects of its store");
     }
 
     /// <summary>

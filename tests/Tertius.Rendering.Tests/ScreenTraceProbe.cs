@@ -25,7 +25,7 @@ internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader) :
     {
         if (kernel is not null)
             return;
-        using var shaders = new ShaderLibrary(context.Device, typeof(ScreenTraceProbe).Assembly);
+        ShaderLibrary shaders = context.Device.Objects.Shaders(typeof(ScreenTraceProbe).Assembly);
         kernel = new(
             device: context.Device,
             shaders: shaders,

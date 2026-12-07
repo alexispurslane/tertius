@@ -14,7 +14,6 @@ internal sealed unsafe class KeyFillPass : RenderPass
     /// <summary>The width and the height of a workgroup of key_fill_tiles.comp: its local size.</summary>
     private const uint GroupSize = 8;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly KeyFillImages images;
     private readonly Pipeline corners;
@@ -28,7 +27,6 @@ internal sealed unsafe class KeyFillPass : RenderPass
         KeyFillImages images
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.images = images;
         corners = new GraphicsPipelineDesc
@@ -40,21 +38,13 @@ internal sealed unsafe class KeyFillPass : RenderPass
             ColorFormats = [.. images.Candidates.Select(image => image.Format)],
             CullMode = CullModeFlags.None,
             Constants = constants,
-        }.Create(device, shaders);
-        try
+        }.Get(device, shaders);
+        tiles = new ComputePipelineDesc
         {
-            tiles = new ComputePipelineDesc
-            {
-                Name = "key fill tiles",
-                Shader = "key_fill_tiles.comp",
-                Layout = layouts.KeyFillTilesLayout,
-            }.Create(device, shaders);
-        }
-        catch
-        {
-            device.Vk.DestroyPipeline(device.Device, corners, null);
-            throw;
-        }
+            Name = "key fill tiles",
+            Shader = "key_fill_tiles.comp",
+            Layout = layouts.KeyFillTilesLayout,
+        }.Get(device, shaders);
     }
 
     public override string Name => "key and fill";
@@ -143,11 +133,5 @@ internal sealed unsafe class KeyFillPass : RenderPass
             groupCountY: (count.Height + GroupSize - 1) / GroupSize,
             groupCountZ: 1
         );
-    }
-
-    public override void Dispose()
-    {
-        device.Vk.DestroyPipeline(device.Device, corners, null);
-        device.Vk.DestroyPipeline(device.Device, tiles, null);
     }
 }

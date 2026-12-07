@@ -97,6 +97,16 @@ internal sealed record GraphicsPipelineDesc
     public float DepthBiasSlope { get; init; }
 
     /// <summary>
+    /// The description as a key of equal content (<see cref="DeviceObjects"/>): the record's own equality compares the
+    /// array <see cref="ColorFormats"/> by reference, so the key holds the record without it and the formats by value.
+    /// Every other field, also one added later, stays in the record's equality.
+    /// </summary>
+    internal (GraphicsPipelineDesc Others, string ColorFormats) Key =>
+        (this with { ColorFormats = NoFormats }, string.Join(',', ColorFormats));
+
+    private static readonly Format[] NoFormats = [];
+
+    /// <summary>
     /// Throws if the pipeline blends into an integer format, which Vulkan cannot blend. The refusal also keeps true
     /// reports of it out of what <see cref="ValidationLog.IsFalseIntegerBlendReport"/> drops.
     /// </summary>
@@ -166,9 +176,16 @@ internal sealed record GraphicsPipelineDesc
         };
     }
 
-    /// <summary>Creates the pipeline. The caller destroys it.</summary>
+    /// <summary>
+    /// The device's pipeline of this description with the modules of <paramref name="shaders"/>, made at the first
+    /// request. The device owns it and destroys it (<see cref="DeviceObjects"/>).
+    /// </summary>
     /// <exception cref="ArgumentException">The pipeline blends into a color attachment of an integer format.</exception>
-    public unsafe Pipeline Create(VulkanDevice device, ShaderLibrary shaders)
+    public Pipeline Get(VulkanDevice device, ShaderLibrary shaders) => device.Objects.Pipeline(this, shaders);
+
+    /// <summary>Creates the pipeline, for <see cref="DeviceObjects"/> only.</summary>
+    /// <exception cref="ArgumentException">The pipeline blends into a color attachment of an integer format.</exception>
+    internal unsafe Pipeline Create(VulkanDevice device, ShaderLibrary shaders)
     {
         RefuseBlendIntoAnInteger();
         byte* entry = stackalloc byte[] { (byte)'m', (byte)'a', (byte)'i', (byte)'n', 0 };

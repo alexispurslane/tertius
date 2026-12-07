@@ -64,7 +64,7 @@ public sealed class BloomSettingTests
     public void ASettingOutsideItsRangeIsRefusedWhenTheRendererIsMade(string rule, BloomSetting setting) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,

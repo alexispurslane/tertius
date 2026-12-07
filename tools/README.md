@@ -6,7 +6,7 @@ Run every command in the dev shell, from the repository root. The build copies t
 
 ## Every test project in one command
 
-For local feedback, `tools/test-all.sh` builds the solution once per build configuration. Then it runs every test project in every configuration with `--no-build`, all at the same time, one process each. Each process also runs its own test classes in parallel. GitHub Actions runs every test in the seven CPU-only .NET test projects (Core, Simulation, Physics, Assets, Unions, Style and Slop) in Checked and every Python tools test when a pull request becomes ready and after every later push. The same seven projects run in Release on `main` after merges. The required `Tests and metrics` check blocks merging until it passes on the current head. The script works from any folder in the repository:
+For local feedback, `tools/test-all.sh` builds the solution once per build configuration. Then it runs every test project in every configuration with `--no-build`, all at the same time, through `tools/test-run.sh`. A CPU test project runs in one process, which runs its own test classes in parallel. A GPU test project spreads its classes over many test processes ("Parallel test runs" below). GitHub Actions runs every test in the seven CPU-only .NET test projects (Core, Simulation, Physics, Assets, Unions, Style and Slop) in Checked and every Python tools test when a pull request becomes ready and after every later push. The same seven projects run in Release on `main` after merges. The required `Tests and metrics` check blocks merging until it passes on the current head. The script works from any folder in the repository:
 
 ```bash
 nix develop --command bash -c 'bash tools/test-all.sh'
@@ -32,6 +32,85 @@ The options:
   ```
 
 The exit code is 1 when a build fails, a test fails, or a test run ends without its summary. A module in which no test matches the filter is not a failure: its line ends with "(no tests ran)". When a build fails, the script prints the first compiler errors and skips the tests of that configuration. The exit code is 2 when an option is wrong or names a module that has no test project.
+
+## Parallel test runs
+
+`tools/test-run.sh` runs the built tests of one test project. It is the one test command of `tools/test-all.sh` and of the pre-commit hook. A GPU test project, `Tertius.Rendering.Tests`, runs through `tools/parallel_tests.py`. Every other test project runs through `dotnet test` as before. Both end with the summary lines of `dotnet test` (`  total: 12`) and its exit codes: 0 for a pass, 8 when no test ran, and another code when a test failed.
+
+```bash
+nix develop --command bash tools/test-run.sh tests/Tertius.Rendering.Tests Checked
+nix develop --command python3 -I tools/parallel_tests.py tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests --class '*Bloom*'
+```
+
+The model of the runner (issue #136):
+
+- One test process shares one validating Vulkan device among all its GPU tests (`SharedGpuDevice` in `tests/Tertius.Rendering.Tests`). The device keeps every immutable object that a renderer makes, so the validation layer checks each pipeline once per process and not once per test (ARCHITECTURE.md, "Device objects"). The tests of the collections `GPU` and `Process environment` run one at a time, so they take turns on the device's one queue. A test of any other collection that asks for the shared device fails.
+- A batch is a list of test classes that one test process runs with the executable's own xUnit runner (`-class ... -result-xml`). The runner cuts the classes into 3 batches per process of the first limit (`--batches`), balanced by the class times of the last full run: each class, the longest first, joins the batch with the least time so far. The longest batch starts first. The number of batches does not follow the recorded times, because a loaded run records every class slower, and more batches would then load the next run more.
+- The limit is the number of test processes that may run at once. Every 2 s, the runner samples the GPU's busy share (`gpu_busy_percent` of the DRM card with the most VRAM), averaged over the last 4 s, its VRAM use, the idle share of all CPU time and the kernel log. While every slot is in use, it raises the limit to the processes that would keep the GPU 90 % busy if each kept it as busy as the running ones do: by at least one, at most to twice the limit, and at most to the processes that the free VRAM below 85 % holds at the running processes' VRAM each. Then it waits 4 s for the new processes to warm up. It raises no more when the last raise added less than 5 points to the GPU's busy share ("no gain": the new processes only waited for the GPU), when the GPU is 90 % busy, or when the CPU is less than 5 % idle. It lowers the limit by one above 97 % GPU busy or 85 % VRAM, and halves it at each amdgpu timeout, reset or fault in the kernel log. A lower limit stops no process: no new process starts until fewer than the limit run. So the machine sets the number of processes, not a constant. On a machine whose GPU the runner cannot read, such as the Mac or a CI runner, it cannot see an overload coming, so it runs one process. The runner looks for the card in `/sys/class/drm`, or in `TERTIUS_DRM_ROOT`, which `tools/test_parallel_tests.py` points at a fake card so that its runs do not depend on the machine's GPU.
+- The knee is the limit before the raise after which the GPU stopped the growth, full or without gain, because the processes of that raise were more than enough. Only the control intervals in which no other runner ran count. The knee belongs to the GPU, so the machine remembers one knee for every worktree, in `<lock>.knee` next to the GPU lock (`/tmp/tertius-gpu-measure.lock.knee`). A run starts a quarter below it. A run cannot see the GPU full at fewer processes than it starts with, so the start below the knee lets the knee fall as well as rise. A full run that passes and measures a knee more than a fifth away from the remembered one replaces it, so the noise of a few processes does not move every start, but a heavier suite or a driver change does.
+- Runners at the same time share the knee. Each runner keeps a record of its running test processes in the folder `<lock>.runners`: one file per runner, named by its pid, with the process's start time. A runner starts no process above its share: an equal part of the knee, at least one, or what the other runners leave of the knee when that is more. So a commit hook that runs one test class beside a full suite gets its process at once, and two full suites settle at half the knee each. A runner above its share stops no process, but it starts none until it is below. A record whose process is gone, or whose pid now belongs to another process, drops out of the count, so a runner that dies without its cleanup does not hold a share.
+- The runner holds the GPU lock in its shared mode once, with the cap of 16 of the test runs, and its test processes see `TERTIUS_GPU_LOCK_HELD`, so their `GpuTestLock` fixtures take nothing ("The GPU lock" below).
+
+The options:
+
+- `--class <pattern>` and `--class- <pattern>` select the classes by their full names, with `*` as a wildcard. A pattern also selects the nested classes of the classes that it matches. `--filter-class`, `--filter-not-class` and `--minimum-expected-tests` are the same options under the names of `dotnet test`, so `tools/test-all.sh -- <args>` works for both kinds of project.
+- `--out <folder>` keeps each batch's log and result file, `run.log` and `trace.csv`, with one row per control interval: the seconds, the limit, the processes that ran, the GPU busy share, the VRAM share, the idle CPU share, the kernel faults, the bound, which is the reason why the limit did not grow (`queue`, `vram`, `gpu busy`, `no gain`, `cpu`, `most`, `warm-up`, `share` or `no gpu reading`), the limit before the last raise, and the running test processes of the other runners.
+- `--start` (4) gives the first limit before the first full run, and `--most` (the number of CPU threads) the highest limit. `--batches` (3) gives the batches per process of the first limit. `--interval` (2) and `--settle` (4) give the seconds of a control interval and between two raises.
+
+A full run (no class option) that passes writes the test record ("The test record" below), the class times to `tertius-test-times/<configuration>/<project>.json` in the git folder, and a knee that moved to `<lock>.knee`. A damaged file of either kind counts as missing. A failed test deletes the record. A failed test prints `failed <name>`, the first lines of its message and the log of its batch.
+
+`tools/test_parallel_tests.py` tests the batches, the rule of the limit, the merge of the result files, the record and whole runs of a fake test executable, with the standard library only:
+
+```bash
+nix develop --command python3 -I tools/test_parallel_tests.py
+```
+
+### What a shared device keeps and moves
+
+Every check of the validation layer still runs, on every shader and every pipeline that the tests make, at the first creation in each test process. A validation message still fails the test that caused it: each renderer's `ValidationMessages` holds the messages since the renderer was made, and the shared device turns off the layer's limit on repeated messages. One check moves. The layer reports the objects that are still alive only at `vkDestroyDevice`, such as VUID-vkDestroyDevice-device-05137, and the shared device is destroyed once, at the end of its test process. So such a report now fails the run of that process (the fixture's cleanup error, which the runner counts as a failure) and no longer names the test that leaked the object. Leaked device memory still fails its own test, because each renderer checks its allocator's live allocations at its `Dispose`.
+
+### Measured on aleph (2026-12-07)
+
+The Rendering suite in Checked, about 4,100 tests, on the RX 9060 XT (RADV) and 32 CPU threads, each timed run under an exclusive hold of the GPU lock:
+
+| Run | Wall time | GPU busy share |
+|---|---|---|
+| Before: one process, a device per test (`main` at c8ff85a1a) | 827.6 s | 6.4 % mean |
+| One process, one shared device | 70.6 s | 39 % mean |
+| The runner, 7 full runs in a row from a knee of 31 | 23.4 to 28.1 s | 78 to 86 % over the middle 70 % of each run |
+| The pre-commit hook of a commit that changed `src/Tertius.Rendering` (build, all Rendering tests, slop metrics) | 67.6 s, against about 14 min | |
+
+The GPU collection's median test fell from 0.412 s to 0.010 s, and its 90th percentile from 0.808 s to 0.071 s, both in one process (the xUnit result files of the first two runs). The busy share levels off at about 80 % from about 12 processes: more processes did not raise it, made each test slower and took more VRAM, up to 16.9 GB of 17.1 at 32 processes. So the runner stops at the knee, not at a fixed busy share. Over the seven runs, the start fell from 23 processes to 11 to 15, VRAM peaked at 12.5 GB, and the kernel log had no amdgpu message.
+
+Runs at the same time, with the shared knee of 8 processes, in one exclusive hold of the GPU lock:
+
+| Runs | Wall time | Peak VRAM |
+|---|---|---|
+| One full run alone | 24.7 and 28.2 s | |
+| Two full runs at once, before the shared knee | 47.1 and 43.1 s | 17.0 GB of 17.1 |
+| Two full runs at once, with the shared knee | 44.8 and 49.1 s | 6.5 GB |
+| One test class, as in a commit hook, beside a full run | 4.9 s (the full run: 30.7 s) | 7.5 GB |
+
+Before the shared knee, each of two runs grew to the whole GPU, so together they filled the VRAM. With it, the second run started with 4 processes beside the first run's 8, and each run kept to its share. The kernel log had no amdgpu message.
+
+### The CPU test projects
+
+The CPU test projects stay on `dotnet test`. Its xUnit runner already runs the test classes of one process in parallel, one thread per core, and the runner's processes gained nothing on top of that. Each project in Checked, once through `dotnet test` and once through `tools/parallel_tests.py`, under an exclusive hold of the GPU lock:
+
+| Project | `dotnet test` | The runner |
+|---|---|---|
+| Core | 3.3 s | 4.3 s |
+| Simulation | 2.6 s | 4.5 s |
+| Physics | 8.9 s | 7.3 s |
+| Assets | 1.3 s | 1.2 s |
+| Unions | 3.2 s | 4.2 s |
+| Style | 2.7 s | 8.8 s |
+| Slop, before the change of its queries below | 79.7 s | 20.6 s |
+| Host (it also uses the GPU) | 62.4 s | 67.6 s |
+
+The Slop tests were slow because their queries waited for threads, not because they had much work: 80 s of wall time for 7.4 s of CPU time. The Slop tool reads a codebase with PLINQ queries, and a parallel `ToLookup` or `OrderBy` needs all its partitions, one per core, to run at once, because each partition waits for the others. The tests ran many such queries at once, one per test thread, the pool held fewer threads than they needed together, and they waited for it to add threads, about one each second. Thread stacks taken during a stall showed 36 pool threads waiting in the hash repartition of two `ToLookup` calls. Now each query of the tool ends in `ToArray`, which buffers each partition's result apart, and the lookup or the sort runs on that array (`Codebase.Under`). A query then finishes with any number of pool threads. Ten runs in a row of the test executable took 2.45 to 4.0 s at xUnit's default of 32 test threads, and 2.54 to 2.80 s at 4. Before, ten runs at 4 test threads took 2.96 to 29.1 s, and one run at 32 took 48.3 s. The output of `slop measure` did not change.
+
+The slop measure of the pre-commit hook takes 14.6 s of wall time for 65 s of CPU time, and it runs beside the tests already.
 
 ## JetBrains Rider
 
@@ -776,7 +855,7 @@ To close the gap and to get the shared mode, call the main checkout's helper by 
 
 ### GPU test runs
 
-Every run of a GPU test project, `Tertius.Rendering.Tests` or `Tertius.Host.Tests`, holds the GPU lock in its shared mode from its first test to its last (ticket ter-zoof). So no timed run, which holds the lock alone, runs beside the GPU tests, wherever they start: the pre-commit hook, `tools/test-all.sh`, `tools/mutate.py` or a plain `dotnet test` in a worktree. Before, on 2026-11-12, other agents' suites loaded the Mac to 44 to 53 beside a timed run, and three of its eight traces were lost.
+Every run of a GPU test project, `Tertius.Rendering.Tests` or `Tertius.Host.Tests`, holds the GPU lock in its shared mode from its first test to its last (ticket ter-zoof). `tools/parallel_tests.py` holds it once for all its test processes ("Parallel test runs" above). So no timed run, which holds the lock alone, runs beside the GPU tests, wherever they start: the pre-commit hook, `tools/test-all.sh`, `tools/mutate.py` or a plain `dotnet test` in a worktree. Before, on 2026-11-12, other agents' suites loaded the Mac to 44 to 53 beside a timed run, and three of its eight traces were lost.
 
 `GpuTestLock` in `tests/Tertius.Testing` does it. Each GPU test project names it as an xunit assembly fixture. It runs the main checkout's helper with `--shared`, and the helper's command marks the take with a file. The command holds the lock until the fixture's `Dispose` or until the test process is gone, so a killed test run frees the lock within 0.2 s. The log of each take goes to `/tmp/tertius-gpu-test-lock/` and keeps its `waited:` line. The fixture prints `Waiting for the GPU lock` once the take waits for more than 2 s.
 
@@ -1664,7 +1743,7 @@ The dev shell runs the checkout's own script, not a copy in the Nix store, so th
 The pre-commit hook runs on every commit. Its first step, the register guard of the direct shaders, runs on every commit and needs only git and a `python3`: it passes every staged path to `tools/shader_registers.py guard`, and every result but a pass and "does not apply" stops the commit ("The registers of the direct shaders" above). The other steps run on every commit that stages C# files or projects. A commit with no such file, such as a ticket note, skips them. The hook changes no file in the working tree. Those steps do four things:
 
 1. It builds the projects that the commit changes and the test projects that test them, incrementally. The build runs every analyzer, and an error stops the commit.
-2. It runs the tests of the changed code in Checked, one process per test project, in parallel. A failed test stops the commit, after the length part of the commit report (step 4). The hook skips a test project that has a test record for the staged code ("The test record" below).
+2. It runs the tests of the changed code in Checked, one run per test project, in parallel, through `tools/test-run.sh`. The run of a GPU test project spreads its classes over many test processes under the shared GPU lock ("Parallel test runs" above). A failed test stops the commit, after the length part of the commit report (step 4). The hook skips a test project that has a test record for the staged code ("The test record" below).
 3. It measures the slop metrics of the staged tree with `tools/Tertius.Slop measure --details`, in parallel with the tests. After the tests pass, it leaves the note in the file `slop-pending` of the worktree's git folder. The metrics never stop the commit.
 4. After the measure ends, it prints the commit report (`tools/commit_report.py`). The report never stops the commit. Findings come first and name only code touched by the commit:
    - Length: methods over the length limit (MA0051), in `src` and `tests`.
@@ -1702,7 +1781,7 @@ A test record says that every test of one test project passed on one exact versi
 
 1. The code hash. `tools/code-tree.sh` prints the git tree hash of the code, then the git folder of the worktree. The code is every file under `src`, `tests`, `analyzers`, `tools`, `benchmarks`, `scripts`, `native` and `.config`, plus the build files at the root. Untracked files count, but Markdown files and ignored files do not. With `--staged`, the script hashes the staged code. It works on a copy of the index, so it never changes what is staged.
 2. The stamp. After each build of a test project, the target `StampCodeTree` in `Directory.Build.targets` writes the code hash to `code-tree.txt` next to the test assembly. A run with `--no-build` tests the binaries of the last build, and the stamp holds the code hash of that build.
-3. The record. Every test project loads the test platform extension in `tools/Tertius.TestRecord` (`Directory.Build.props`). After a full run with at least one passed test and no failed test, the extension copies the hash from the stamp to `tertius-tested/<configuration>/<test project>` in the git folder. A full run with a failed test deletes the record. A run with a `--filter-*`, `--treenode-filter`, `--list-tests` or `--explicit` option, or with a response file, is not full and leaves the record as it was.
+3. The record. Every test project loads the test platform extension in `tools/Tertius.TestRecord` (`Directory.Build.props`). After a full run with at least one passed test and no failed test, the extension copies the hash from the stamp to `tertius-tested/<configuration>/<test project>` in the git folder. A full run with a failed test deletes the record. A run with a `--filter-*`, `--treenode-filter`, `--list-tests` or `--explicit` option, or with a response file, is not full and leaves the record as it was. `tools/parallel_tests.py` runs its test processes with the executable's own xUnit runner, which loads no test platform extension, so the runner settles the record itself by the same rule ("Parallel test runs" above).
 
 The pre-commit hook computes the staged code hash. For each test project that it must run, it reads the Checked record. If the record holds the staged code hash, the hook prints a line and skips that project. The build, the slop metrics and the commit report still run.
 

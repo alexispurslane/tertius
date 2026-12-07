@@ -55,7 +55,7 @@ public sealed class ScreenTraceSettingTests
     public void ASettingOutsideItsRangeIsRefusedWhenTheRendererIsMade(string rule, ScreenTraceSetting setting) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,
@@ -91,7 +91,7 @@ public sealed class ScreenTraceSettingTests
     public void AWarmUpCountOutsideZeroTo1024IsRefusedWhenTheRendererIsMade(int warmUpFrames) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,

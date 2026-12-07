@@ -819,7 +819,7 @@ public sealed class ContactOcclusionRenderTests
     public void ASliceCountOutsideOneToFourIsRefusedWhenTheRendererIsMade(int slices) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,

@@ -23,7 +23,7 @@ public sealed class DirectLightRenderTests
     /// direct light.
     /// </summary>
     private static VulkanRenderer DefaultDirectLight(float stops = 0) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

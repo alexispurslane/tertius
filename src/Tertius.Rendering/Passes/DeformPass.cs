@@ -11,7 +11,6 @@ namespace Tertius.Rendering;
 /// </summary>
 internal sealed unsafe class DeformPass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DeformStore deforms;
     private readonly KeptPositions kept;
@@ -25,7 +24,6 @@ internal sealed unsafe class DeformPass : RenderPass
         KeptPositions kept
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.deforms = deforms;
         this.kept = kept;
@@ -34,7 +32,7 @@ internal sealed unsafe class DeformPass : RenderPass
             Name = "deform",
             Shader = "deform.comp",
             Layout = layouts.DeformLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "deformation";
@@ -109,8 +107,6 @@ internal sealed unsafe class DeformPass : RenderPass
         barriers.Buffer(vertices, BufferUse.VertexInput);
         barriers.Flush(vk, commandBuffer);
     }
-
-    public override void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 
     /// <summary>The groups of one job of <paramref name="count"/> vertices, one invocation per vertex.</summary>
     internal static uint Groups(uint count) =>

@@ -3578,6 +3578,18 @@ The formats, and their uses:
 
 The Mac's driver carries a patch (ticket `ter-2zga`). The Mac's dev shell runs MoltenVK 1.4.2 with two patches (tools/README.md, "The patched MoltenVK"). One of them keeps a compute encoder open across a pipeline barrier to the compute stage. On the station deck it saves 0.93 ms of a 24.0 ms frame. The renderer does not depend on the patch. It records every barrier that the Vulkan spec asks for, and no pass assumes that two dispatches share a Metal encoder. Stock MoltenVK renders the same images byte for byte, and a Linux driver never sees the patch.
 
+### Device objects
+
+A Vulkan device holds two kinds of objects. Mutable objects, such as images, buffers and descriptor sets, belong to one renderer. Immutable objects are shader modules, samplers, descriptor set layouts, pipeline layouts and pipelines. Each one is a pure function of its description: everything that its creation reads, its debug name included. `DeviceObjects` (`Vulkan/DeviceObjects.cs`) is the device's store of the immutable objects. At the first request for a description, it makes the object. Every later request for an equal description gets that object. The device destroys every object of its store when it is disposed, and no pass or renderer destroys one.
+
+- A pass asks for a pipeline through `GraphicsPipelineDesc.Get` or `ComputePipelineDesc.Get`, for a sampler, a set layout or a pipeline layout through `device.Objects`, and for its shaders through `device.Objects.Shaders(assembly)`, one `ShaderLibrary` per assembly.
+- A handle inside a description, such as an immutable sampler of a set layout or a set layout of a pipeline layout, comes from the same store. So equal handles mean equal objects, and the key of a description can hold the handle.
+- The store is thread-safe, because renderers may be made on any thread.
+
+The reason is the validation layer (issue #136). At each pipeline creation, the layer specializes the SPIR-V of every stage with spirv-opt and runs spirv-val on the result. Its shader cache covers only `vkCreateShaderModule`. A second renderer on the same device made each of its pipelines again, and the layer checked each one again, at about 17 ms per graphics pipeline on aleph. With the store, the layer checks each pipeline once per device.
+
+The renderer that makes a device owns it (`VulkanRenderer.CreateHeadless(options)`, `CreateOffscreen`, `CreateForWindow`). A renderer can also borrow a device (`CreateHeadless(options, borrow)`, or `CreateOffscreen` with `borrow`), where `borrow` is a `Func<VulkanDevice>` that gives the device. The renderer calls `borrow` only after its options pass their checks, so a refused option never touches the device, and it refuses options whose `Validation` differs from the device's. Its `Dispose` frees its own mutable objects and leaves the device and its store to the next renderer. A borrowed renderer's `ValidationMessages` holds the messages that came after the renderer was made, of every renderer that uses the device at that time. The GPU tests borrow one validating device per test process (`SharedGpuDevice` in `tests/Tertius.Rendering.Tests`, see tools/README.md, "Parallel test runs"). Such a device turns off the layer's limit on repeated messages (`VulkanDevice.Create(everyMessage: true)`), so the tenth renderer still hears a message that the first one caused too.
+
 ### Switches
 
 `RendererOptions` holds the switches of the renderer.

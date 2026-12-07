@@ -12,7 +12,7 @@ public sealed class IntegerTargetBlendTests
     public void APipelineThatBlendsIntoAnIntegerTargetIsRefusedBeforeItIsBuilt()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
-        using var shaders = new ShaderLibrary(device, ShaderLibrary.EngineShaders);
+        ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
         foreach (
             (BlendMode blend, Format integerFormat) in new[]
             {
@@ -32,7 +32,7 @@ public sealed class IntegerTargetBlendTests
                 Blend = blend,
             };
 
-            Action create = () => desc.Create(device, shaders);
+            Action create = () => desc.Get(device, shaders);
 
             create.Should().Throw<ArgumentException>().WithMessage($"*{integerFormat}*", $"{blend} cannot blend");
         }

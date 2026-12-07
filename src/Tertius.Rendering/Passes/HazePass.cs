@@ -8,14 +8,12 @@ namespace Tertius.Rendering;
 /// T, where T is what the air between the eye and the surface lets through. A frame whose atmosphere has no haze records
 /// nothing, so it costs nothing.
 /// </summary>
-internal sealed unsafe class HazePass : RenderPass
+internal sealed class HazePass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly Pipeline pipeline;
 
     public HazePass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts)
     {
-        this.device = device;
         pipeline = new GraphicsPipelineDesc
         {
             Name = "haze",
@@ -25,7 +23,7 @@ internal sealed unsafe class HazePass : RenderPass
             ColorFormats = [RenderTargets.HdrFormat],
             Blend = BlendMode.Transmittance,
             CullMode = CullModeFlags.None,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "haze";
@@ -43,6 +41,4 @@ internal sealed unsafe class HazePass : RenderPass
         barriers.Flush(context.Vk, context.CommandBuffer);
         context.DrawSceneFullScreen(pipeline, [(targets.Hdr, AttachmentLoadOp.Load)]);
     }
-
-    public override void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 }

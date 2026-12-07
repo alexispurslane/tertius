@@ -58,7 +58,7 @@ public sealed class LightVolumeEstimatePlaceTests
     );
 
     private static VulkanRenderer CreateRenderer() =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new RendererOptions
             {
                 Width = 64,

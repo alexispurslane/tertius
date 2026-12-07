@@ -42,7 +42,7 @@ public sealed class SubsurfaceSettingTests
     public void TheRendererRefusesASettingWithAProblem()
     {
         Action create = () =>
-            VulkanRenderer.CreateHeadless(
+            Gpu.CreateHeadless(
                 new()
                 {
                     Width = 16,
