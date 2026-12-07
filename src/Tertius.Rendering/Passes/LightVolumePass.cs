@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>Rasterizes surface coverage and conservative sub-voxel occupancy into camera-centered shells, shades occupied patches and sweeps cell-center light through the grids.</summary>
+/// <summary>Rasterizes surface coverage and computes conservative sub-voxel occupancy in camera-centered shells, shades occupied patches and sweeps cell-center light through the grids.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
@@ -60,10 +60,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
         + BounceBytes
         + FilteredBytes;
 
-    // The bits of VolumeDrawPushConstants.Flags, as volume_surface.frag and volume_occupancy.vert read them.
+    // The bits of VolumeDrawPushConstants.Flags and GpuOccupancyJob.Flags, as volume_surface.frag and
+    // volume_occupancy.comp read them.
     private const uint MirroredFlag = 1;
     private const uint AtRestFlag = 2;
     private const uint CutoutFlag = 4;
+
+    // The triangles of one workgroup of the occupancy capture (volume_occupancy.comp, GroupSize).
+    private const uint OccupancyGroupSize = 64;
 
     /// <summary>
     /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the parallel sweep
@@ -94,6 +98,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
+
+    // The frame's occupancy jobs, reused from frame to frame, which grows when a frame needs more.
+    private GpuOccupancyJob[] occupancyJobs = new GpuOccupancyJob[64];
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
@@ -135,9 +142,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
 
-            // Both capture pipelines read each mesh's corners through the geometry buffers' addresses.
+            // Both captures read each mesh's corners through the geometry buffers' addresses.
             geometry = Graphics("volume_surface");
-            occupancy = Graphics("volume_occupancy");
+            occupancy = new ComputePipelineDesc
+            {
+                Name = "volume_occupancy",
+                Shader = "volume_occupancy.comp",
+                Layout = layouts.VolumeOccupancyLayout,
+            }.Create(device, shaders);
             shading = Graphics("volume_shade");
 
             outgoing = Compute("volume_outgoing");
@@ -231,7 +243,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.ShaderRead);
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.ShaderRead);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
-        Rasterize(context, grids);
+        CaptureOccupancy(context, grids);
+        RasterizeSurfaces(context, grids);
         context.TimeStep("capture");
         // Before restriction, each cell face sees only the surface captured in its own cell.
         ShadeFaces(context);
@@ -315,23 +328,95 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
-    private void Rasterize(FrameContext context, ReadOnlySpan<Vector4> grids)
+    private void RasterizeSurfaces(FrameContext context, ReadOnlySpan<Vector4> grids)
     {
-        // 4 × 4 pixels per cell. Both volume_surface (paint/places) and volume_occupancy (conservative sub-voxel
-        // bitmasks) write disjoint buffer slices and share one 72 × 72 dynamic render pass.
+        // 4 × 4 pixels per cell, in a 72 × 72 dynamic render pass.
         BeginRaster(context, geometry, new(OuterSide * 4, OuterSide * 4));
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
             if (Captures(p))
                 RasterizeSurface(context, p, grids);
         }
-        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Graphics, occupancy);
+        context.Vk.CmdEndRendering(context.CommandBuffer);
+    }
+
+    // Sets the occupancy bits of every captured instance with one dispatch of volume_occupancy.comp over the frame's
+    // job table. Its writes and those of the surface capture fall in disjoint parts of the buffer.
+    private void CaptureOccupancy(FrameContext context, ReadOnlySpan<Vector4> grids)
+    {
+        int count = OccupancyJobsOf(context, grids, out uint groups);
+        if (groups == 0)
+            return;
+        HostArray<GpuOccupancyJob> table = context.Frame.OccupancyJobs;
+        table.Write(occupancyJobs.AsSpan(0, count));
+
+        context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.ComputeRead);
+        context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.ComputeRead);
+        context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ComputeRead);
+        context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
+        PipelineLayout layout = layouts.VolumeOccupancyLayout;
+        context.BeginComputePass(pipeline: occupancy, layout: layout, passSet: set);
+        var push = new OccupancyCapturePushConstants
+        {
+            Jobs = table.Buffer.Address,
+            JobCount = (uint)count,
+            Groups = groups,
+        };
+        context.Vk.CmdPushConstants(
+            commandBuffer: context.CommandBuffer,
+            layout: layout,
+            stageFlags: ShaderStageFlags.ComputeBit,
+            offset: 0,
+            size: (uint)sizeof(OccupancyCapturePushConstants),
+            pValues: &push
+        );
+        (uint x, uint y) = ComputeLimits.Grid(groups);
+        context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
+    }
+
+    // Fills occupancyJobs with one job per captured instance and level, in instance order, and returns their count. An
+    // instance takes each level that it reaches, from the finest, up to the first that holds it whole: volume_restrict.comp
+    // ORs that level's bits into every coarser one.
+    private int OccupancyJobsOf(FrameContext context, ReadOnlySpan<Vector4> grids, out uint groups)
+    {
+        int count = 0;
+        groups = 0;
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
-            if (Captures(p))
-                RasterizeOccupancy(context, p, grids);
+            if (!Captures(p))
+                continue;
+            VolumeDrawPushConstants draw = DrawConstantsOf(context, p, out uint indexCount);
+            uint triangles = indexCount / 3;
+            for (int level = 0; level < Levels; level++)
+            {
+                Vector4 grid = grids[level];
+                int side = SideOf(level);
+                if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
+                    continue;
+                if (count == occupancyJobs.Length)
+                    Array.Resize(ref occupancyJobs, count * 2);
+                occupancyJobs[count++] = new GpuOccupancyJob
+                {
+                    Row0 = draw.Row0,
+                    Row1 = draw.Row1,
+                    Row2 = draw.Row2,
+                    Grid = grid,
+                    FinerGrid = level > 0 ? grids[level - 1] : default,
+                    Indices = draw.Indices,
+                    Vertices = draw.Vertices,
+                    Level = (uint)level,
+                    Material = draw.Material,
+                    Flags = draw.Flags,
+                    Triangles = triangles,
+                    FirstGroup = groups,
+                };
+                groups += (triangles + OccupancyGroupSize - 1) / OccupancyGroupSize;
+                if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
+                    break;
+            }
         }
-        context.Vk.CmdEndRendering(context.CommandBuffer);
+
+        return count;
     }
 
     private static bool Captures(in PreparedInstance p) =>
@@ -373,29 +458,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Vector4 grid = grids[level];
             if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: SideOf(level)))
                 continue;
-            draw.FinerGrid = level > 0 ? grids[level - 1] : default;
             PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: indexCount);
             float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
             if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
-                break;
-        }
-    }
-
-    private void RasterizeOccupancy(FrameContext context, in PreparedInstance p, ReadOnlySpan<Vector4> grids)
-    {
-        VolumeDrawPushConstants draw = DrawConstantsOf(context, p, out uint indexCount);
-        uint quadVertices = checked(indexCount * 2);
-        for (int level = 0; level < Levels; level++)
-        {
-            Vector4 grid = grids[level];
-            int side = SideOf(level);
-            if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
-                continue;
-            draw.FinerGrid = level > 0 ? grids[level - 1] : default;
-            PushAndDraw(context: context, draw: ref draw, grid: grid, level: level, vertexCount: quadVertices);
-            // Stop early only when the whole bounding sphere (plus CaptureInset) lies strictly inside this grid so
-            // volume_restrict.comp OR-downsamples every touched sub-voxel into coarser levels.
-            if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                 break;
         }
     }

@@ -726,8 +726,56 @@ internal struct VolumeDrawPushConstants
     /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
     public ulong Vertices;
 
-    /// <summary>The next finer grid's low corner in xyz and cell width in w (used on level &gt; 0 to skip voxels restricted from level - 1).</summary>
+}
+
+/// <summary>
+/// One job of the light volume's occupancy capture (volume_occupancy.comp, Job): one instance of one mesh on one level,
+/// in the frame's job table. 116 bytes of fields, padded to 128, the struct's alignment of 16.
+/// </summary>
+[StructLayout(LayoutKind.Sequential, Size = 128)]
+internal struct GpuOccupancyJob
+{
+    /// <summary>The instance's model rows, camera-relative (<see cref="GpuInstance.RowsOf"/>).</summary>
+    public Vector4 Row0,
+        Row1,
+        Row2;
+
+    /// <summary>The level's low corner, camera-relative, in xyz and its cell width in w.</summary>
+    public Vector4 Grid;
+
+    /// <summary>The next finer level's grid, as <see cref="Grid"/>. Read on a level above 0.</summary>
     public Vector4 FinerGrid;
+
+    /// <summary>The device address of the mesh's first index in the global index buffer.</summary>
+    public ulong Indices;
+
+    /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
+    public ulong Vertices;
+
+    /// <summary>The level, the instance's material and the flags of LightVolumePass.</summary>
+    public uint Level,
+        Material,
+        Flags;
+
+    /// <summary>The mesh's triangles.</summary>
+    public uint Triangles;
+
+    /// <summary>The job's first workgroup of the frame's dispatch: the workgroups of every job before it.</summary>
+    public uint FirstGroup;
+}
+
+/// <summary>The push constants of the occupancy capture's one dispatch (volume_occupancy.comp). 16 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct OccupancyCapturePushConstants
+{
+    /// <summary>The device address of the frame's job table.</summary>
+    public ulong Jobs;
+
+    /// <summary>The records of the job table, at least 1.</summary>
+    public uint JobCount;
+
+    /// <summary>The frame's workgroups: those of the grid past them return at once.</summary>
+    public uint Groups;
 }
 
 /// <summary>The push constants of every mesh pass (Shaders/draw.glsl). 80 bytes.</summary>

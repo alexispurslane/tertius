@@ -15,7 +15,7 @@ const int CellCount = 14024;
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
 const int FaceColumns = 4096;
 // THE CELL OF A FRAGMENT (#101): how far in front of its surface, along the surface's outward normal, in meters, the
-// capture (volume_surface.frag and volume_occupancy.vert) shifts a surface point before picking its cell or sub-voxel.
+// capture (volume_surface.frag and volume_occupancy.comp) shifts a surface point before picking its cell or sub-voxel.
 const float CaptureInset = 0.001;
 
 // The cells per axis that a level stores.

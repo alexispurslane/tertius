@@ -1,0 +1,489 @@
+#version 460
+// The occupancy capture of the light volume (issue #100, Design P2). It sets every sub-voxel that a captured triangle
+// touches: the 13-axis SAT finds an overlap of the triangle, moved CaptureInset along its outward normal, with the
+// sub-voxel's box grown by SatEps. On a coarser level, the sub-voxels inside the finer grid are left to
+// volume_restrict.comp, which ORs the finer grid's bits into them.
+//
+// One dispatch covers every job of the frame. A job is one instance on one level (GpuOccupancyJob), and each of its
+// workgroups takes 64 of its triangles. Each invocation first prepares one triangle and counts its voxel columns: the
+// sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the workgroup's invocations share
+// the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
+// a triangle smaller than a sub-voxel costs one column.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "frame.glsl"
+#define VOLUME_ACCESS
+#include "volume.glsl"
+
+const uint GroupSize = 64u;
+layout(local_size_x = 64) in;
+
+// One instance on one level: GpuOccupancyJob, 128 bytes.
+struct Job
+{
+    vec4 row0;  // the instance's model rows, camera-relative
+    vec4 row1;
+    vec4 row2;
+    vec4 grid;       // the level's low corner, camera-relative, in xyz and its cell width in w
+    vec4 finerGrid;  // the finer level's grid, read on level > 0
+    uvec2 indices;   // the device address of the mesh's first index
+    uvec2 vertices;  // the device address of the mesh's first vertex
+    uint level;
+    uint material;
+    uint flags;       // DrawMirrored | DrawCutout
+    uint triangles;   // the mesh's triangles
+    uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer JobTable { Job jobs[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshIndices { uint indices[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshWords { uint words[]; };
+
+layout(push_constant) uniform OccupancyCapture
+{
+    uvec2 jobs;     // the device address of the frame's job table
+    uint jobCount;  // at least 1: a frame without a job records nothing
+    uint groups;    // the workgroups of every job
+}
+capture;
+
+const uint VertexWords = 13u;
+const uint DrawMirrored = 1u;
+const uint DrawCutout = 4u;
+const float SatEps = 1e-5;
+const float HalfVox = 0.5 + SatEps;
+// How far past its SAT bounds a triangle's column range reaches, in sub-voxels, so that no rounding of the range drops a
+// column that the column's own SAT keeps.
+const float ColumnGuard = 1e-3;
+
+// The prepared triangles of the workgroup, by invocation: the corners in sub-voxels of the level, the dominant axis,
+// the plane terms (n.u / n.a, n.v / n.a, plane radius / |n.a|), the first column and the columns per row.
+shared vec3 triangleQ0[GroupSize];
+shared vec3 triangleQ1[GroupSize];
+shared vec3 triangleQ2[GroupSize];
+shared uint triangleAxis[GroupSize];
+shared vec3 trianglePlane[GroupSize];
+shared ivec2 triangleFirstColumn[GroupSize];
+shared uint triangleRowColumns[GroupSize];
+shared vec2 triangleUv[GroupSize * 3u];
+// The inclusive sum of the columns of the triangles up to each invocation's.
+shared uint columnsThrough[GroupSize];
+
+// The job of workgroup g: the last job whose first workgroup is at most g.
+uint jobOf(JobTable table, uint g)
+{
+    uint low = 0u, high = capture.jobCount - 1u;
+    while (low < high)
+    {
+        uint middle = (low + high + 1u) / 2u;
+        if (table.jobs[middle].firstGroup <= g)
+            low = middle;
+        else
+            high = middle - 1u;
+    }
+    return low;
+}
+
+// The finer grid's first sub-voxel on this level, or -1 when the level is the finest or the finer grid is not
+// sub-voxel-aligned. Only then does volume_restrict.comp OR-downsample every sub-voxel in [fineLo, fineLo + 2 × side).
+ivec3 fineLoOf(Job job)
+{
+    int level = int(job.level);
+    if (level == 0)
+        return ivec3(-1);
+    vec3 rel = (job.finerGrid.xyz - job.grid.xyz) / job.finerGrid.w;
+    vec3 rounded = round(rel);
+    if (all(lessThan(abs(rel - rounded), vec3(1e-3))) && all(greaterThanEqual(rounded, vec3(0.0))))
+        return 2 * ivec3(rounded);
+    return ivec3(-1);
+}
+
+uint vertexWord(Job job, uint slot) { return MeshIndices(job.indices).indices[slot] * VertexWords; }
+
+vec4 positionAt(Job job, uint v)
+{
+    MeshWords mesh = MeshWords(job.vertices);
+    return vec4(uintBitsToFloat(uvec3(mesh.words[v], mesh.words[v + 1u], mesh.words[v + 2u])), 1.0);
+}
+
+vec2 uvAt(Job job, uint v)
+{
+    MeshWords mesh = MeshWords(job.vertices);
+    return uintBitsToFloat(uvec2(mesh.words[v + 10u], mesh.words[v + 11u]));
+}
+
+// Prepares triangle `tri` of the job into slot `slot` and returns its columns, or 0 when it can touch no sub-voxel that
+// this level owns.
+uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
+{
+    uint first = tri * 3u;
+    uint w0 = vertexWord(job, first);
+    uint w1 = vertexWord(job, first + 1u);
+    uint w2 = vertexWord(job, first + 2u);
+    vec4 p0 = positionAt(job, w0);
+    vec4 p1 = positionAt(job, w1);
+    vec4 p2 = positionAt(job, w2);
+
+    precise vec3 v0 = vec3(dot(job.row0, p0), dot(job.row1, p0), dot(job.row2, p0));
+    precise vec3 v1 = vec3(dot(job.row0, p1), dot(job.row1, p1), dot(job.row2, p1));
+    precise vec3 v2 = vec3(dot(job.row0, p2), dot(job.row1, p2), dot(job.row2, p2));
+
+    precise vec3 rawFace = cross(v1 - v0, v2 - v0);
+    float rawLen2 = dot(rawFace, rawFace);
+    if (rawLen2 <= 1e-24)
+        return 0u;
+
+    vec3 outward = rawFace * inversesqrt(rawLen2);
+    if ((job.flags & DrawMirrored) != 0u)
+        outward = -outward;
+
+    float h = 0.25 * job.grid.w;
+    vec3 shift = CaptureInset * outward - job.grid.xyz;
+    vec3 q0 = (v0 + shift) / h;
+    vec3 q1 = (v1 + shift) / h;
+    vec3 q2 = (v2 + shift) / h;
+
+    int level = int(job.level);
+    int maxVox = sideOf(level) * 4;
+    vec3 qMin = min(q0, min(q1, q2));
+    vec3 qMax = max(q0, max(q1, q2));
+    if (any(lessThan(qMax, vec3(-SatEps))) || any(greaterThan(qMin, vec3(float(maxVox) + SatEps))))
+        return 0u;
+
+    // A triangle wholly inside the finer grid touches only sub-voxels that volume_restrict.comp writes.
+    if (fineLo.x >= 0)
+    {
+        vec3 fineHi = vec3(fineLo) + float(2 * sideOf(level - 1));
+        if (all(greaterThan(qMin, vec3(fineLo) + SatEps)) && all(lessThan(qMax, fineHi - SatEps)))
+            return 0u;
+    }
+
+    precise vec3 face = abs(rawFace);
+    uint domAxis = face.x >= max(face.y, face.z) ? 0u : face.y >= face.z ? 1u : 2u;
+    int a = int(domAxis);
+    int u = int((domAxis + 1u) % 3u);
+    int v = int((domAxis + 2u) % 3u);
+
+    vec3 n = vec3(outward[u], outward[v], outward[a]);
+    if (abs(n.z) <= 1e-12)
+        return 0u;
+    float rPlane = HalfVox * (abs(n.x) + abs(n.y) + abs(n.z));
+
+    // The columns whose centers lie within HalfVox of the triangle's 2D bounds, clamped to the level.
+    vec2 boundsMin = vec2(qMin[u], qMin[v]);
+    vec2 boundsMax = vec2(qMax[u], qMax[v]);
+    ivec2 lo = max(ivec2(ceil(boundsMin - 0.5 - HalfVox - ColumnGuard)), ivec2(0));
+    ivec2 hi = min(ivec2(floor(boundsMax - 0.5 + HalfVox + ColumnGuard)), ivec2(maxVox - 1));
+    if (any(lessThan(hi, lo)))
+        return 0u;
+
+    triangleQ0[slot] = q0;
+    triangleQ1[slot] = q1;
+    triangleQ2[slot] = q2;
+    triangleAxis[slot] = domAxis;
+    trianglePlane[slot] = vec3(n.x / n.z, n.y / n.z, rPlane / abs(n.z));
+    triangleFirstColumn[slot] = lo;
+    triangleRowColumns[slot] = uint(hi.x - lo.x + 1);
+    if ((job.flags & DrawCutout) != 0u)
+    {
+        triangleUv[slot * 3u] = uvAt(job, w0);
+        triangleUv[slot * 3u + 1u] = uvAt(job, w1);
+        triangleUv[slot * 3u + 2u] = uvAt(job, w2);
+    }
+    return uint(hi.x - lo.x + 1) * uint(hi.y - lo.y + 1);
+}
+
+// The slot of the triangle that owns column k of the workgroup: the first slot whose inclusive sum passes k.
+uint slotOfColumn(uint k)
+{
+    uint low = 0u, high = GroupSize - 1u;
+    while (low < high)
+    {
+        uint middle = (low + high) / 2u;
+        if (columnsThrough[middle] > k)
+            high = middle;
+        else
+            low = middle + 1u;
+    }
+    return low;
+}
+
+// Barycentric coordinates of the closest point in 2D triangle (a, b, c) to the origin (Ericson, Section 5.1.5).
+vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
+{
+    vec2 ab = b - a;
+    vec2 ac = c - a;
+    vec2 ap = -a;
+    float d1 = dot(ab, ap);
+    float d2 = dot(ac, ap);
+    if (d1 <= 0.0 && d2 <= 0.0)
+        return vec3(1.0, 0.0, 0.0);
+
+    vec2 bp = -b;
+    float d3 = dot(ab, bp);
+    float d4 = dot(ac, bp);
+    if (d3 >= 0.0 && d4 <= d3)
+        return vec3(0.0, 1.0, 0.0);
+
+    float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0)
+    {
+        float denom = d1 - d3;
+        float v = denom > 0.0 ? d1 / denom : 0.0;
+        return vec3(1.0 - v, v, 0.0);
+    }
+
+    vec2 cp = -c;
+    float d5 = dot(ab, cp);
+    float d6 = dot(ac, cp);
+    if (d6 >= 0.0 && d5 <= d6)
+        return vec3(0.0, 0.0, 1.0);
+
+    float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0)
+    {
+        float denom = d2 - d6;
+        float w = denom > 0.0 ? d2 / denom : 0.0;
+        return vec3(1.0 - w, 0.0, w);
+    }
+
+    float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0)
+    {
+        float denom = (d4 - d3) + (d5 - d6);
+        float w = denom > 0.0 ? (d4 - d3) / denom : 0.0;
+        return vec3(0.0, 1.0 - w, w);
+    }
+
+    float denom = va + vb + vc;
+    if (denom <= 0.0)
+        return vec3(1.0 / 3.0);
+    float inv = 1.0 / denom;
+    float v = vb * inv;
+    float w = vc * inv;
+    return vec3(1.0 - v - w, v, w);
+}
+
+bool separated2D(vec2 e, vec2 t0, vec2 t1, vec2 t2)
+{
+    float r = HalfVox * (abs(e.x) + abs(e.y));
+    float d0 = -e.y * t0.x + e.x * t0.y;
+    float d1 = -e.y * t1.x + e.x * t1.y;
+    float d2 = -e.y * t2.x + e.x * t2.y;
+    return min(d0, min(d1, d2)) > r || max(d0, max(d1, d2)) < -r;
+}
+
+bool separatedCross(vec3 e, vec3 p0, vec3 p1, vec3 p2)
+{
+    // U x e = (0, -e.z, e.y)
+    float rU = HalfVox * (abs(e.z) + abs(e.y));
+    float u0 = -e.z * p0.y + e.y * p0.z;
+    float u1 = -e.z * p1.y + e.y * p1.z;
+    float u2 = -e.z * p2.y + e.y * p2.z;
+    if (min(u0, min(u1, u2)) > rU || max(u0, max(u1, u2)) < -rU)
+        return true;
+
+    // V x e = (e.z, 0, -e.x)
+    float rV = HalfVox * (abs(e.z) + abs(e.x));
+    float v0 = e.z * p0.x - e.x * p0.z;
+    float v1 = e.z * p1.x - e.x * p1.z;
+    float v2 = e.z * p2.x - e.x * p2.z;
+    return min(v0, min(v1, v2)) > rV || max(v0, max(v1, v2)) < -rV;
+}
+
+void flushCell(int level, int levelFirst, int a, int u, int v, int cellA, int cellU, int cellV, uint accLo, uint accHi)
+{
+    if ((accLo | accHi) == 0u)
+        return;
+    ivec3 cell;
+    cell[a] = cellA;
+    cell[u] = cellU;
+    cell[v] = cellV;
+    int ob = (levelFirst + cellIndex(level, cell)) * 2;
+    if (accLo != 0u)
+        atomicOr(volume.occupancy[ob], accLo);
+    if (accHi != 0u)
+        atomicOr(volume.occupancy[ob + 1], accHi);
+}
+
+// Sets the sub-voxels of column (px, py) along the dominant axis that the triangle in `slot` touches.
+void captureColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
+{
+    int level = int(job.level);
+    int maxVox = sideOf(level) * 4;
+    vec3 q0 = triangleQ0[slot];
+    vec3 q1 = triangleQ1[slot];
+    vec3 q2 = triangleQ2[slot];
+    vec3 plane = trianglePlane[slot];
+    int a = int(triangleAxis[slot]);
+    int u = (a + 1) % 3;
+    int v = (a + 2) % 3;
+    float cu = float(px) + 0.5;
+    float cv = float(py) + 0.5;
+
+    vec2 t0 = vec2(q0[u] - cu, q0[v] - cv);
+    vec2 t1 = vec2(q1[u] - cu, q1[v] - cv);
+    vec2 t2 = vec2(q2[u] - cu, q2[v] - cv);
+
+    // 2D AABB SAT axes (U and V).
+    vec2 tMin = min(t0, min(t1, t2));
+    vec2 tMax = max(t0, max(t1, t2));
+    if (tMin.x > HalfVox || tMax.x < -HalfVox || tMin.y > HalfVox || tMax.y < -HalfVox)
+        return;
+
+    vec3 e0 = vec3(q1[u] - q0[u], q1[v] - q0[v], q1[a] - q0[a]);
+    vec3 e1 = vec3(q2[u] - q1[u], q2[v] - q1[v], q2[a] - q1[a]);
+    vec3 e2 = vec3(q0[u] - q2[u], q0[v] - q2[v], q0[a] - q2[a]);
+
+    // 3 in-plane cross-edge SAT axes (A x e0, A x e1, A x e2).
+    if (separated2D(e0.xy, t0, t1, t2) || separated2D(e1.xy, t0, t1, t2) || separated2D(e2.xy, t0, t1, t2))
+        return;
+
+    float a0 = q0[a], a1 = q1[a], a2 = q2[a];
+    float aMin = min(a0, min(a1, a2));
+    float aMax = max(a0, max(a1, a2));
+    float aCenter = a0 + plane.x * t0.x + plane.y * t0.y;
+    float aRadius = plane.z;
+
+    float caLo = max(aMin - HalfVox, aCenter - aRadius);
+    float caHi = min(aMax + HalfVox, aCenter + aRadius);
+    if (!(caLo <= float(maxVox) && caHi >= 0.0 && caLo <= caHi))
+        return;
+    int qaLo = int(floor(clamp(caLo - 0.5, 0.0, float(maxVox - 1))));
+    int qaHi = int(ceil(clamp(caHi - 0.5, 0.0, float(maxVox - 1))));
+
+    bool inFineUV = false;
+    int fineLoA = 0, fineHiA = 0;
+    if (fineLo.x >= 0)
+    {
+        ivec3 fineHi = fineLo + 2 * sideOf(level - 1);
+        if (px >= fineLo[u] && px < fineHi[u] && py >= fineLo[v] && py < fineHi[v])
+        {
+            inFineUV = true;
+            fineLoA = fineLo[a];
+            fineHiA = fineHi[a];
+            if (qaLo >= fineLoA && qaHi < fineHiA)
+                return;
+        }
+    }
+
+    // Cutout alpha test at the triangle's point closest to the column's center. Opaque jobs skip the material and the
+    // texture.
+    if ((job.flags & DrawCutout) != 0u)
+    {
+        GpuMaterial m = materials[job.material];
+        if (m.alphaCutoff > 0.0)
+        {
+            vec2 uv0 = triangleUv[slot * 3u];
+            vec2 uv1 = triangleUv[slot * 3u + 1u];
+            vec2 uv2 = triangleUv[slot * 3u + 2u];
+            vec2 s1 = t1 - t0;
+            vec2 s2 = t2 - t0;
+            float det = s1.x * s2.y - s1.y * s2.x;
+            vec3 bary = closestBarycentric2D(t0, t1, t2);
+            vec2 uv = bary.x * uv0 + bary.y * uv1 + bary.z * uv2;
+            vec2 duv1 = uv1 - uv0;
+            vec2 duv2 = uv2 - uv0;
+            vec2 duv_du = vec2(0.0);
+            vec2 duv_dv = vec2(0.0);
+            if (abs(det) > 1e-12)
+            {
+                float invDet = 1.0 / det;
+                duv_du = (s2.y * duv1 - s1.y * duv2) * invDet;
+                duv_dv = (-s2.x * duv1 + s1.x * duv2) * invDet;
+            }
+            vec4 base = m.baseColor * textureGrad(
+                sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, duv_du, duv_dv);
+            if (base.a < m.alphaCutoff)
+                return;
+        }
+    }
+
+    int levelFirst = firstCellOf(level);
+    int cellU = px >> 2;
+    int cellV = py >> 2;
+    int qU = px & 3;
+    int qV = py & 3;
+    int curCellA = -1;
+    uint accLo = 0u;
+    uint accHi = 0u;
+
+    for (int qa = qaLo; qa <= qaHi; ++qa)
+    {
+        if (inFineUV && qa >= fineLoA && qa < fineHiA)
+        {
+            qa = fineHiA - 1;
+            continue;
+        }
+        float ca = float(qa) + 0.5;
+        // 3rd AABB axis (A) and precomputed triangle plane axis.
+        if (aMin - ca > HalfVox || aMax - ca < -HalfVox || abs(aCenter - ca) > aRadius)
+            continue;
+
+        vec3 p0 = vec3(t0, a0 - ca);
+        vec3 p1 = vec3(t1, a1 - ca);
+        vec3 p2 = vec3(t2, a2 - ca);
+        // Remaining 6 cross-edge SAT axes (U x e_i, V x e_i).
+        if (separatedCross(e0, p0, p1, p2) || separatedCross(e1, p0, p1, p2) || separatedCross(e2, p0, p1, p2))
+            continue;
+
+        int cellA = qa >> 2;
+        if (cellA != curCellA)
+        {
+            if (curCellA >= 0)
+                flushCell(level, levelFirst, a, u, v, curCellA, cellU, cellV, accLo, accHi);
+            curCellA = cellA;
+            accLo = 0u;
+            accHi = 0u;
+        }
+        ivec3 q;
+        q[a] = qa & 3;
+        q[u] = qU;
+        q[v] = qV;
+        uint bit = uint(q.x + 4 * q.y + 16 * q.z);
+        if (bit < 32u)
+            accLo |= 1u << bit;
+        else
+            accHi |= 1u << (bit - 32u);
+    }
+    if (curCellA >= 0)
+        flushCell(level, levelFirst, a, u, v, curCellA, cellU, cellV, accLo, accHi);
+}
+
+void main()
+{
+    // The grid stays within the least maxComputeWorkGroupCount of the specification (ComputeLimits.Grid), and the
+    // workgroups past the frame's return at once. The test is uniform over the workgroup, so every barrier below is too.
+    uint g = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    if (g >= capture.groups)
+        return;
+    JobTable table = JobTable(capture.jobs);
+    Job job = table.jobs[jobOf(table, g)];
+    ivec3 fineLo = fineLoOf(job);
+    uint slot = gl_LocalInvocationID.x;
+    uint tri = (g - job.firstGroup) * GroupSize + slot;
+
+    columnsThrough[slot] = tri < job.triangles ? prepare(job, tri, slot, fineLo) : 0u;
+    barrier();
+    for (uint step = 1u; step < GroupSize; step <<= 1u)
+    {
+        uint before = slot >= step ? columnsThrough[slot - step] : 0u;
+        barrier();
+        columnsThrough[slot] += before;
+        barrier();
+    }
+
+    uint columns = columnsThrough[GroupSize - 1u];
+    for (uint k = slot; k < columns; k += GroupSize)
+    {
+        uint owner = slotOfColumn(k);
+        uint column = k - (owner == 0u ? 0u : columnsThrough[owner - 1u]);
+        uint rowColumns = triangleRowColumns[owner];
+        ivec2 pixel = triangleFirstColumn[owner] + ivec2(int(column % rowColumns), int(column / rowColumns));
+        captureColumn(job, owner, pixel.x, pixel.y, fineLo);
+    }
+}

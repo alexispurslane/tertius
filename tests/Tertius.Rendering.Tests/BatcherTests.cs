@@ -2256,16 +2256,18 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Layer))).Should().Be(64);
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Near))).Should().Be(72);
         Unsafe.SizeOf<DrawPushConstants>().Should().Be(80);
-        Unsafe.SizeOf<VolumeDrawPushConstants>().Should().Be(112);
+        Unsafe.SizeOf<GpuOccupancyJob>().Should().Be(128, "std430 rounds 116 bytes of members up to the vec4's 16");
+        ((int)Marshal.OffsetOf<GpuOccupancyJob>(nameof(GpuOccupancyJob.Indices))).Should().Be(80);
+        ((int)Marshal.OffsetOf<GpuOccupancyJob>(nameof(GpuOccupancyJob.Level))).Should().Be(96);
+        ((int)Marshal.OffsetOf<GpuOccupancyJob>(nameof(GpuOccupancyJob.FirstGroup))).Should().Be(112);
+        Unsafe.SizeOf<OccupancyCapturePushConstants>().Should().Be(16);
+        Unsafe.SizeOf<VolumeDrawPushConstants>().Should().Be(96);
         ((int)Marshal.OffsetOf<VolumeDrawPushConstants>(nameof(VolumeDrawPushConstants.Indices)))
             .Should()
             .Be(80, "volume_surface.vert reads the index buffer address as uvec2 at offset 80");
         ((int)Marshal.OffsetOf<VolumeDrawPushConstants>(nameof(VolumeDrawPushConstants.Vertices)))
             .Should()
             .Be(88, "volume_surface.vert reads the vertex buffer address as uvec2 at offset 88");
-        ((int)Marshal.OffsetOf<VolumeDrawPushConstants>(nameof(VolumeDrawPushConstants.FinerGrid)))
-            .Should()
-            .Be(96, "volume_occupancy.vert and volume_occupancy.frag read the finer grid bounds as vec4 at offset 96");
         Unsafe.SizeOf<FaceLightPushConstants>().Should().Be(52);
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Map))).Should().Be(48);
         Unsafe.SizeOf<EnvironmentPrefilterLevel>().Should().Be(16);

@@ -328,7 +328,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
-        (VolumeSet, VolumeDrawLayout, VolumeSweepLayout) = CreateVolumeLayouts(lightVolume);
+        (VolumeSet, VolumeDrawLayout, VolumeSweepLayout, VolumeOccupancyLayout) = CreateVolumeLayouts(lightVolume);
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
 
@@ -364,7 +364,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>
     /// The directional light volume's descriptor set layout and pipeline layouts, or default handles when the volume is off.
     /// </summary>
-    private (DescriptorSetLayout Set, PipelineLayout Draw, PipelineLayout Sweep) CreateVolumeLayouts(bool lightVolume)
+    private (
+        DescriptorSetLayout Set,
+        PipelineLayout Draw,
+        PipelineLayout Sweep,
+        PipelineLayout Occupancy
+    ) CreateVolumeLayouts(bool lightVolume)
     {
         if (!lightVolume)
             return default;
@@ -382,7 +387,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             name: "light volume raster layout"
         );
         PipelineLayout sweepLayout = ComputeLayout<uint>(sets: [volumeSet], name: "light volume sweep layout");
-        return (volumeSet, drawLayout, sweepLayout);
+        PipelineLayout occupancyLayout = ComputeLayout<OccupancyCapturePushConstants>(
+            sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
+            name: "light volume occupancy layout"
+        );
+        return (volumeSet, drawLayout, sweepLayout, occupancyLayout);
     }
 
     /// <summary>
@@ -630,11 +639,18 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
-    /// <see cref="VolumeDrawPushConstants"/> for the vertex and fragment stages. Its 112-byte push range differs from
+    /// <see cref="VolumeDrawPushConstants"/> for the vertex and fragment stages. Its 96-byte push range differs from
     /// <see cref="SceneLayout"/>, so the two are incompatible for sets 0 to 2: callers must rebind them.
     /// </summary>
     public PipelineLayout VolumeDrawLayout { get; }
     public PipelineLayout VolumeSweepLayout { get; }
+
+    /// <summary>
+    /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
+    /// <see cref="OccupancyCapturePushConstants"/> for the compute stage: the occupancy capture's layout, which reads the
+    /// materials and textures for cutout alpha.
+    /// </summary>
+    public PipelineLayout VolumeOccupancyLayout { get; }
 
     public DescriptorSet AllocateVolumeSet() => Allocate(pool, VolumeSet, null);
 
@@ -894,7 +910,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: 0,
                 descriptorType: DescriptorType.SampledImage,
                 descriptorCount: TextureStore.Capacity,
-                stageFlags: ShaderStageFlags.FragmentBit
+                // The light volume's occupancy capture samples base color maps for cutout alpha.
+                stageFlags: ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit
             ),
         ];
         DescriptorBindingFlags textureFlags =
@@ -1483,7 +1500,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     {
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         // Compute shaders read these bindings: the depth pyramid's builds, the screen tracer and the accumulator read the
-        // frame constants, the tables and the exposure.
+        // frame constants, the tables and the exposure, and the light volume's occupancy capture reads the materials and
+        // the material sampler for cutout alpha.
         const ShaderStageFlags graphicsAndCompute = graphics | ShaderStageFlags.ComputeBit;
         const ShaderStageFlags shading = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;
         Span<DescriptorSetLayoutBinding> frame =
@@ -1495,10 +1513,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 stageFlags: graphicsAndCompute
             ),
             StorageBuffer(binding: 1, stages: graphics),
-            StorageBuffer(binding: 2, stages: graphics),
+            StorageBuffer(binding: 2, stages: graphicsAndCompute),
             StorageBuffer(binding: 3, stages: graphics),
             StorageBuffer(binding: 4, stages: graphics),
-            new(binding: 5, descriptorType: DescriptorType.Sampler, descriptorCount: 1, stageFlags: graphics),
+            new(
+                binding: 5,
+                descriptorType: DescriptorType.Sampler,
+                descriptorCount: 1,
+                stageFlags: graphicsAndCompute
+            ),
             StorageBuffer(binding: 6, stages: graphics),
             // Only the puff vertex shader fetches a particle's record.
             StorageBuffer(binding: 7, stages: ShaderStageFlags.VertexBit),

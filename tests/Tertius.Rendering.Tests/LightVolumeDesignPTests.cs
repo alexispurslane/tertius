@@ -749,6 +749,91 @@ public sealed class LightVolumeDesignPTests
         }
     }
 
+    // A dense sphere, whose triangles are smaller than a fine sub-voxel, crosses from the fine grid into the middle
+    // grid, and a large slab crosses all three grids. Both share one frame, so the capture holds many triangles of
+    // both sizes, several meshes, and every level with the finer grid's region left to restriction.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OccupancyOfSmallAndLargeTrianglesOnEveryLevelMatchesTheThirteenAxisSatReference(bool mirrored)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MeshData sphereMesh = Primitives.Sphere(1f, segments: 192, rings: 96);
+            MeshData boxMesh = Primitives.Box(new(0.5f));
+            MeshId sphere = renderer.CreateMesh(sphereMesh);
+            MeshId box = renderer.CreateMesh(boxMesh);
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            ReferenceInstance[] placed =
+            [
+                new(
+                    Mesh: sphereMesh,
+                    Position: new(0.31f, -0.17f, -1.43f),
+                    Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
+                    Scale: new(1.1f, mirrored ? -0.9f : 0.9f, 1.0f)
+                ),
+                new(
+                    Mesh: boxMesh,
+                    Position: new(0.41f, -1.33f, -2.07f),
+                    Rotation: Quaternion.CreateFromYawPitchRoll(0.4f, 0.3f, 0.11f),
+                    Scale: new(15f, 0.12f, 13f)
+                ),
+            ];
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                BoxInstance(
+                    box: sphere,
+                    material: matte,
+                    position: placed[0].Position,
+                    scale: placed[0].Scale,
+                    rotation: placed[0].Rotation,
+                    entity: 1
+                )
+            );
+            scene.Instances.Add(
+                BoxInstance(
+                    box: box,
+                    material: matte,
+                    position: placed[1].Position,
+                    scale: placed[1].Scale,
+                    rotation: placed[1].Rotation,
+                    entity: 2
+                )
+            );
+
+            renderer.Render(scene, 1f);
+            Vector4[] grids = renderer.ReadVolumeGrids();
+            uint[] gpuOcc = renderer.ReadVolumeOccupancy();
+            uint[] refOcc = ReferenceOccupancy(instances: placed, grids: grids);
+
+            int[] refBits = new int[3];
+            int[] mismatches = new int[3];
+            for (int i = 0; i < gpuOcc.Length; i++)
+            {
+                int level = (i / 2) switch
+                {
+                    < 4096 => 0,
+                    < 8192 => 1,
+                    _ => 2,
+                };
+                refBits[level] += BitOperations.PopCount(refOcc[i]);
+                mismatches[level] += BitOperations.PopCount(gpuOcc[i] ^ refOcc[i]);
+            }
+
+            VolumeTestReport.Write(
+                $"Design P SAT occupancy of small and large triangles, mirrored={mirrored}: "
+                    + $"refBits={string.Join('/', refBits)}, mismatches={string.Join('/', mismatches)}"
+            );
+            refBits.Should().OnlyContain(bits => bits > 500, "both meshes reach every level");
+            mismatches.Should().OnlyContain(bits => bits == 0, "the capture must set exactly the SAT's sub-voxels");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -868,53 +953,108 @@ public sealed class LightVolumeDesignPTests
         Quaternion rotation,
         Vector3 scale,
         Vector4[] grids
-    )
+    ) =>
+        ReferenceOccupancy(
+            instances: [new(Mesh: mesh, Position: position, Rotation: rotation, Scale: scale)],
+            grids: grids
+        );
+
+    /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[])"/>.</summary>
+    private readonly record struct ReferenceInstance(MeshData Mesh, Vector3 Position, Quaternion Rotation, Vector3 Scale);
+
+    /// <summary>
+    /// The occupancy that the capture must write for <paramref name="instances"/>. On each level, a sub-voxel outside
+    /// the finer grid is set when the 13-axis SAT finds that a triangle, moved CaptureInset along its outward normal,
+    /// touches the sub-voxel's box grown by SatEps. A sub-voxel inside the finer grid is the OR of the 8 finer
+    /// sub-voxels in it, as volume_restrict.comp writes it.
+    /// </summary>
+    private static uint[] ReferenceOccupancy(ReferenceInstance[] instances, Vector4[] grids)
     {
         const float captureInset = 0.001f;
         const float halfVox = 0.5f + 1e-5f;
         uint[] occ = new uint[14024 * 2];
-        bool mirrored = scale.X * scale.Y * scale.Z < 0;
-        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(position, rotation, scale);
-        Vector3 Transform(Vector3 p)
+        for (int level = 0; level < 3; level++)
         {
-            var p4 = new Vector4(p, 1);
-            return new(Vector4.Dot(row0, p4), Vector4.Dot(row1, p4), Vector4.Dot(row2, p4));
-        }
-
-        // Rasterize into L0 (mesh is strictly inside L0), matching LightVolumePass.InsideGrid early stop.
-        Vector4 g0 = grids[0];
-        float h0 = 0.25f * g0.W;
-        const int maxVox0 = 64;
-        for (int idx = 0; idx < mesh.Indices.Length; idx += 3)
-        {
-            Vector3 v0 = Transform(mesh.Vertices[mesh.Indices[idx]].Position);
-            Vector3 v1 = Transform(mesh.Vertices[mesh.Indices[idx + 1]].Position);
-            Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
-            var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
-            float len2 = rawFace.LengthSquared();
-            if (len2 <= 1e-24f)
-                continue;
-            Vector3 outward = rawFace / MathF.Sqrt(len2);
-            if (mirrored)
-                outward = -outward;
-            Vector3 shift = captureInset * outward - new Vector3(g0.X, g0.Y, g0.Z);
-            Vector3 q0 = (v0 + shift) / h0;
-            Vector3 q1 = (v1 + shift) / h0;
-            Vector3 q2 = (v2 + shift) / h0;
-            var qMin = Vector3.Min(q0, Vector3.Min(q1, q2));
-            var qMax = Vector3.Max(q0, Vector3.Max(q1, q2));
-            int xLo = Math.Max(0, (int)MathF.Floor(qMin.X - halfVox));
-            int xHi = Math.Min(maxVox0 - 1, (int)MathF.Ceiling(qMax.X + halfVox));
-            int yLo = Math.Max(0, (int)MathF.Floor(qMin.Y - halfVox));
-            int yHi = Math.Min(maxVox0 - 1, (int)MathF.Ceiling(qMax.Y + halfVox));
-            int zLo = Math.Max(0, (int)MathF.Floor(qMin.Z - halfVox));
-            int zHi = Math.Min(maxVox0 - 1, (int)MathF.Ceiling(qMax.Z + halfVox));
-            for (int vz = zLo; vz <= zHi; vz++)
-            for (int vy = yLo; vy <= yHi; vy++)
-            for (int vx = xLo; vx <= xHi; vx++)
+            Vector4 grid = grids[level];
+            float h = 0.25f * grid.W;
+            int maxVox = (level == 2 ? 18 : 16) * 4;
+            // The finer grid's sub-voxels of this level: [fineLo, fineLo + 32) on each axis, or none on level 0.
+            Vector3 fineLo = new(-1);
+            if (level > 0)
             {
-                if (TriAabbOverlap(tri: (q0, q1, q2), center: new(vx + 0.5f, vy + 0.5f, vz + 0.5f), half: halfVox))
-                    SetOccBit(occ: occ, level: 0, vx: vx, vy: vy, vz: vz);
+                Vector4 finer = grids[level - 1];
+                fineLo =
+                    2
+                    * new Vector3(
+                        MathF.Round((finer.X - grid.X) / finer.W),
+                        MathF.Round((finer.Y - grid.Y) / finer.W),
+                        MathF.Round((finer.Z - grid.Z) / finer.W)
+                    );
+            }
+
+            bool InFiner(int vx, int vy, int vz) =>
+                level > 0
+                && vx >= fineLo.X
+                && vx < fineLo.X + 32
+                && vy >= fineLo.Y
+                && vy < fineLo.Y + 32
+                && vz >= fineLo.Z
+                && vz < fineLo.Z + 32;
+
+            foreach (ReferenceInstance instance in instances)
+            {
+                MeshData mesh = instance.Mesh;
+                bool mirrored = instance.Scale.X * instance.Scale.Y * instance.Scale.Z < 0;
+                (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(
+                    instance.Position,
+                    instance.Rotation,
+                    instance.Scale
+                );
+                Vector3 Transform(Vector3 p)
+                {
+                    var p4 = new Vector4(p, 1);
+                    return new(Vector4.Dot(row0, p4), Vector4.Dot(row1, p4), Vector4.Dot(row2, p4));
+                }
+
+                for (int idx = 0; idx < mesh.Indices.Length; idx += 3)
+                {
+                    Vector3 v0 = Transform(mesh.Vertices[mesh.Indices[idx]].Position);
+                    Vector3 v1 = Transform(mesh.Vertices[mesh.Indices[idx + 1]].Position);
+                    Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
+                    var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
+                    float len2 = rawFace.LengthSquared();
+                    if (len2 <= 1e-24f)
+                        continue;
+                    Vector3 outward = rawFace / MathF.Sqrt(len2);
+                    if (mirrored)
+                        outward = -outward;
+                    Vector3 shift = captureInset * outward - new Vector3(grid.X, grid.Y, grid.Z);
+                    Vector3 q0 = (v0 + shift) / h;
+                    Vector3 q1 = (v1 + shift) / h;
+                    Vector3 q2 = (v2 + shift) / h;
+                    var qMin = Vector3.Min(q0, Vector3.Min(q1, q2));
+                    var qMax = Vector3.Max(q0, Vector3.Max(q1, q2));
+                    int xLo = Math.Max(0, (int)MathF.Floor(qMin.X - halfVox));
+                    int xHi = Math.Min(maxVox - 1, (int)MathF.Ceiling(qMax.X + halfVox));
+                    int yLo = Math.Max(0, (int)MathF.Floor(qMin.Y - halfVox));
+                    int yHi = Math.Min(maxVox - 1, (int)MathF.Ceiling(qMax.Y + halfVox));
+                    int zLo = Math.Max(0, (int)MathF.Floor(qMin.Z - halfVox));
+                    int zHi = Math.Min(maxVox - 1, (int)MathF.Ceiling(qMax.Z + halfVox));
+                    for (int vz = zLo; vz <= zHi; vz++)
+                    for (int vy = yLo; vy <= yHi; vy++)
+                    for (int vx = xLo; vx <= xHi; vx++)
+                    {
+                        if (
+                            !InFiner(vx, vy, vz)
+                            && TriAabbOverlap(
+                                tri: (q0, q1, q2),
+                                center: new(vx + 0.5f, vy + 0.5f, vz + 0.5f),
+                                half: halfVox
+                            )
+                        )
+                            SetOccBit(occ: occ, level: level, vx: vx, vy: vy, vz: vz);
+                    }
+                }
             }
         }
 

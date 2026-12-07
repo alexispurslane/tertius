@@ -8,9 +8,9 @@ namespace Tertius.Rendering;
 /// <summary>
 /// What one frame in flight owns: its command buffer, fence and acquire semaphore, the host-visible buffers the CPU
 /// fills each frame (frame constants, instances, indirect commands, lights, occluders, frame outlines, puffs, the motion
-/// rows, the deform pass's pose rows and job table and, with the local shadow atlas, the tile views), its descriptor
-/// sets and its staging memory. The CPU touches these only after waiting on <see cref="Fence"/>, so no other
-/// synchronization is needed for them.
+/// rows, the deform pass's pose rows and job table, the occupancy capture's job table and, with the local shadow atlas,
+/// the tile views), its descriptor sets and its staging memory. The CPU touches these only after waiting on
+/// <see cref="Fence"/>, so no other synchronization is needed for them.
 /// </summary>
 internal sealed unsafe class FrameResources : IDisposable
 {
@@ -85,6 +85,14 @@ internal sealed unsafe class FrameResources : IDisposable
 
         Poses = StorageArray<Vector4>(allocator, "pose rows", 256);
         DeformJobs = StorageArray<GpuDeformJob>(allocator, "deform jobs", 16);
+        // The occupancy capture reads its job table through the table's device address.
+        OccupancyJobs = new(
+            device: device,
+            allocator: allocator,
+            usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            name: $"frame {index} occupancy jobs",
+            capacity: 64
+        );
         // Without the atlas the binding stays empty: it is partially bound.
         ShadowTiles = shadowAtlas is null ? null : StorageArray<GpuShadowTile>(allocator, "tile views", 64);
         Staging = new(device, allocator, $"frame {index}");
@@ -127,6 +135,9 @@ internal sealed unsafe class FrameResources : IDisposable
 
     /// <summary>The workgroups of the deform pass's dispatch, which the records in <see cref="DeformJobs"/> divide among them.</summary>
     public uint DeformGroups { get; private set; }
+
+    /// <summary>The job table of the light volume's occupancy capture, which LightVolumePass writes as it records.</summary>
+    public HostArray<GpuOccupancyJob> OccupancyJobs { get; }
 
     /// <summary>The tile views of the local shadows, or null without the atlas.</summary>
     public HostArray<GpuShadowTile>? ShadowTiles { get; }
@@ -448,6 +459,7 @@ internal sealed unsafe class FrameResources : IDisposable
 
         Poses.Dispose();
         DeformJobs.Dispose();
+        OccupancyJobs.Dispose();
         ShadowTiles?.Dispose();
         Constants.Dispose();
         Staging.Dispose();
