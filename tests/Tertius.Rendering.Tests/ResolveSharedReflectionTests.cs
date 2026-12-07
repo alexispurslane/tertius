@@ -13,6 +13,14 @@ public sealed class ResolveSharedReflectionTests
     /// <summary>A roughness of about 0.2 that 8 bits hold, below the hand-over band: the specular sample is the reflection ray's alone.</summary>
     private const float Roughness = 51 / 255f;
 
+    /// <summary>
+    /// How far the own ray's sample can lie from the shared ray's, as a share of it. The own ray's record holds log2 of the
+    /// pixel's density as a half float, whose step is 1/128 stop at the floor's log2 densities, from 8 to 16. The Vulkan
+    /// spec lets packHalf2x16 round toward zero, as RADV does (issue #131), so the record can lie one whole step, 0.54 %,
+    /// from the density. The rest is room for the float rounding of the weights.
+    /// </summary>
+    private const float RecordedDensityShare = 0.006f;
+
     [Theory]
     [InlineData("shared_reflection_setup_low.comp")]
     [InlineData("shared_reflection_setup_high.comp")]
@@ -31,8 +39,8 @@ public sealed class ResolveSharedReflectionTests
                     .Should()
                     .BeApproximately(
                         own[at + channel],
-                        0.005f * own[at + channel],
-                        "the shared ray counts with the pixel's own density, which the own ray records to 1/256 stop"
+                        RecordedDensityShare * own[at + channel],
+                        "the shared ray counts with the pixel's own density, which the own ray records to 1/128 stop"
                     );
             compared++;
         }
@@ -54,7 +62,7 @@ public sealed class ResolveSharedReflectionTests
                 .Should()
                 .BeApproximately(
                     own[at],
-                    0.005f * own[at],
+                    RecordedDensityShare * own[at],
                     "the block's ray was drawn at a share of 1/8, which the pixel's mixture takes from the block guide, "
                         + "though the pixel's own share is 0 in this unlit scene"
                 );

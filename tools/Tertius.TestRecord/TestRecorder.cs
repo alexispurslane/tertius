@@ -89,12 +89,28 @@ public sealed class TestRecorder(bool fullRun) : IDataConsumer, ITestSessionLife
     /// <inheritdoc/>
     public Task OnTestSessionFinishingAsync(ITestSessionContext testSessionContext)
     {
-        if (fullRun && RecordPath() is { } record)
-            if (failed > 0)
-                File.Delete(record);
-            else if (passed > 0)
-                Record(record);
+        if (fullRun && Stamp() is [string tree, string gitDir, ..] && RecordPath(gitDir) is { } record)
+            Settle(record: record, tree: tree, passed: passed, failed: failed);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Settles the record file <paramref name="record"/> after a full run with <paramref name="passed"/> passed and
+    /// <paramref name="failed"/> failed tests. A failed test deletes the record, so that a flaky failure never hides behind
+    /// an old pass. A record that does not exist needs no deletion, also where its folder does not exist yet, before the
+    /// worktree's first recorded pass (issue #31). A run with a passed test and no failed one writes the code hash
+    /// <paramref name="tree"/> into it. A run with no test leaves it as it was.
+    /// </summary>
+    public static void Settle(string record, string tree, int passed, int failed)
+    {
+        if (failed > 0)
+        {
+            // File.Delete throws where the folder is missing. File.Exists gives false there.
+            if (File.Exists(record))
+                File.Delete(record);
+        }
+        else if (passed > 0)
+            Record(record, tree);
     }
 
     // The build's stamp: the code hash, then the git folder. A build outside a git checkout writes no stamp.
@@ -104,11 +120,10 @@ public sealed class TestRecorder(bool fullRun) : IDataConsumer, ITestSessionLife
         return File.Exists(stamp) ? File.ReadAllLines(stamp) : null;
     }
 
-    // The record file of this test assembly and configuration, or null without a stamp, so that nothing is recorded and
-    // the hook runs the tests. A failed full run deletes the record, so that a flaky failure never hides behind an old pass.
-    private static string? RecordPath()
+    // The record file of this test assembly and configuration in the git folder gitDir, or null without an entry assembly.
+    private static string? RecordPath(string gitDir)
     {
-        if (Stamp() is not [_, string gitDir, ..] || Assembly.GetEntryAssembly() is not { } entry)
+        if (Assembly.GetEntryAssembly() is not { } entry)
             return null;
         string configuration = entry.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "unknown";
         return Path.Combine(
@@ -120,10 +135,8 @@ public sealed class TestRecorder(bool fullRun) : IDataConsumer, ITestSessionLife
     }
 
     // Writes the stamp's code hash to the record file, through a temporary file, so that the hook never reads half of it.
-    private static void Record(string record)
+    private static void Record(string record, string tree)
     {
-        if (Stamp() is not [string tree, ..])
-            return;
         Directory.CreateDirectory(Path.GetDirectoryName(record) ?? ".");
         string temporary = $"{record}.{Environment.ProcessId}.tmp";
         File.WriteAllText(temporary, tree + "\n");
