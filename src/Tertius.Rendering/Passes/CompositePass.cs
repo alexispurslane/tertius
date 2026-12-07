@@ -56,12 +56,32 @@ internal sealed unsafe class CompositePass : RenderPass
         this.tracer = tracer;
         this.contact = contact;
         LightSet = layouts.AllocateLightSet();
-        emptyHistory = CreateEmpty(device: device, allocator: allocator, format: TemporalSignal.SceneSignalFormat, name: "unused indirect history");
+        emptyHistory = CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: TemporalSignal.SceneSignalFormat,
+            name: "unused indirect history"
+        );
         try
         {
-            emptyGuide = CreateEmpty(device: device, allocator: allocator, format: TemporalSignal.SignalFormat, name: "unused reflection distance guide");
-            emptyShare = CreateEmpty(device: device, allocator: allocator, format: ContactOcclusionPass.ShareFormat, name: "unused open share");
-            emptyIndirect = CreateEmpty(device: device, allocator: allocator, format: ScreenTraceImages.IndirectCacheFormat, name: "unused indirect cache");
+            emptyGuide = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: TemporalSignal.SignalFormat,
+                name: "unused reflection distance guide"
+            );
+            emptyShare = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: ContactOcclusionPass.ShareFormat,
+                name: "unused open share"
+            );
+            emptyIndirect = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: ScreenTraceImages.IndirectCacheFormat,
+                name: "unused indirect cache"
+            );
             Resize(targets);
             string fragmentShader = scatter ? "composite_scatter.frag" : "composite.frag";
             if (volume is not null)
