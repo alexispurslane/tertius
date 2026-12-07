@@ -8,10 +8,9 @@ namespace Tertius.Rendering.Tests;
 /// blend. The second takes each case's base from a draw without a blend, then its step from an additive blend, so that
 /// the blend's sum is the value. Pixel p holds case p.x mod 36 in its red channel.
 /// </summary>
-internal sealed unsafe class StoreRoundingProbe : RenderPass
+internal sealed class StoreRoundingProbe : RenderPass
 {
     private readonly VulkanRenderer renderer;
-    private VulkanDevice? device;
     private ShaderLibrary? shaders;
     private Pipeline value;
     private Pipeline baseValue;
@@ -46,8 +45,7 @@ internal sealed unsafe class StoreRoundingProbe : RenderPass
     {
         if (written is not null)
             return;
-        device = context.Device;
-        shaders = new ShaderLibrary(context.Device, typeof(StoreRoundingProbe).Assembly);
+        shaders = context.Device.Objects.Shaders(typeof(StoreRoundingProbe).Assembly);
         value = Pipeline(context, "store_rounding_value.frag", BlendMode.None);
         baseValue = Pipeline(context, "store_rounding_base.frag", BlendMode.None);
         step = Pipeline(context, "store_rounding_step.frag", BlendMode.Additive);
@@ -80,10 +78,6 @@ internal sealed unsafe class StoreRoundingProbe : RenderPass
     {
         written?.Dispose();
         blended?.Dispose();
-        if (device is not null)
-            foreach (Pipeline pipeline in (Pipeline[])[value, baseValue, step])
-                device.Vk.DestroyPipeline(device.Device, pipeline, null);
-        shaders?.Dispose();
         base.Dispose();
     }
 
@@ -98,7 +92,7 @@ internal sealed unsafe class StoreRoundingProbe : RenderPass
             CullMode = CullModeFlags.None,
             Blend = blend,
             Constants = renderer.ShadingConstants,
-        }.Create(context.Device, shaders!);
+        }.Get(context.Device, shaders!);
 
     private GpuImage Image(FrameContext context, string name) =>
         GpuImage.Create(

@@ -65,6 +65,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             QueueFamilies(vk, physicalDevice)[queueFamily].TimestampValidBits,
             properties.Limits.TimestampPeriod
         );
+        Objects = new(this);
     }
 
     public Vk Vk { get; }
@@ -76,6 +77,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
     public PhysicalDeviceProperties Properties { get; }
     public PhysicalDeviceMemoryProperties MemoryProperties { get; }
     public ValidationLog Log { get; }
+
+    /// <summary>The device's immutable objects, made once per description and destroyed with the device.</summary>
+    public DeviceObjects Objects { get; }
+
     public bool Validation { get; }
     public string DeviceName { get; }
 
@@ -94,11 +99,14 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>
     /// Creates the instance and device. <paramref name="surfaceExtensions"/> and <paramref name="createSurface"/> are
     /// given for a window; the chosen queue family must then be able to present to that surface.
+    /// <paramref name="everyMessage"/> turns off the layer's limit of ten reports of one message, for a device that
+    /// serves many renderers in turn: each must see its own faults, however often earlier ones made the same.
     /// </summary>
     public static VulkanDevice Create(
         bool validation,
         IReadOnlyList<string> surfaceExtensions,
-        Func<Instance, SurfaceKHR>? createSurface
+        Func<Instance, SurfaceKHR>? createSurface,
+        bool everyMessage = false
     )
     {
         var vk = Vk.GetApi();
@@ -109,6 +117,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         {
             CreateInstanceAndMessenger(
                 validation: validation,
+                everyMessage: everyMessage,
                 surfaceExtensions: surfaceExtensions,
                 strings: strings,
                 handles: ref handles
@@ -159,6 +168,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// </summary>
     private static void CreateInstanceAndMessenger(
         bool validation,
+        bool everyMessage,
         IReadOnlyList<string> surfaceExtensions,
         NativeStrings strings,
         ref DeviceHandles handles
@@ -174,6 +184,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         CreateInstance(
             vk: vk,
             validation: validation,
+            everyMessage: everyMessage,
             extensions: extensions,
             portability: portability,
             strings: strings,
@@ -241,10 +252,12 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>
     /// Creates the instance with <paramref name="extensions"/>, and with validation the validation layer, its
     /// synchronization checks and the messenger of <paramref name="messengerInfo"/>, into <paramref name="instance"/>.
+    /// <paramref name="everyMessage"/> also turns off the layer's limit of reports of one message.
     /// </summary>
     private static void CreateInstance(
         Vk vk,
         bool validation,
+        bool everyMessage,
         List<string> extensions,
         bool portability,
         NativeStrings strings,
@@ -275,21 +288,23 @@ internal sealed unsafe class VulkanDevice : IDisposable
             "syncval_load_op_after_store_op_validation",
             "syncval_shader_accesses_heuristic",
         ];
-        LayerSettingEXT* settings = stackalloc LayerSettingEXT[syncSettings.Length];
+        uint disabled = Vk.False;
+        LayerSettingEXT* settings = stackalloc LayerSettingEXT[syncSettings.Length + 1];
         for (int i = 0; i < syncSettings.Length; i++)
-            settings[i] = new()
-            {
-                PLayerName = layer,
-                PSettingName = strings.Get(syncSettings[i]),
-                Type = LayerSettingTypeEXT.Bool32Ext,
-                ValueCount = 1,
-                PValues = &enabled,
-            };
+            settings[i] = BoolSetting(layer: layer, name: strings.Get(syncSettings[i]), value: &enabled);
+        // The layer reports one message at most ten times by default.
+        int settingCount = syncSettings.Length;
+        if (everyMessage)
+            settings[settingCount++] = BoolSetting(
+                layer: layer,
+                name: strings.Get("enable_message_limit"),
+                value: &disabled
+            );
         var layerSettings = new LayerSettingsCreateInfoEXT
         {
             SType = StructureType.LayerSettingsCreateInfoExt,
             PNext = messengerInfo,
-            SettingCount = (uint)syncSettings.Length,
+            SettingCount = (uint)settingCount,
             PSettings = settings,
         };
 
@@ -308,6 +323,17 @@ internal sealed unsafe class VulkanDevice : IDisposable
         };
         vk.CreateInstance(&instanceInfo, null, out instance).Check("vkCreateInstance");
     }
+
+    /// <summary>A setting of the validation layer that holds one boolean at <paramref name="value"/>.</summary>
+    private static LayerSettingEXT BoolSetting(byte* layer, byte* name, uint* value) =>
+        new()
+        {
+            PLayerName = layer,
+            PSettingName = name,
+            Type = LayerSettingTypeEXT.Bool32Ext,
+            ValueCount = 1,
+            PValues = value,
+        };
 
     private static (PhysicalDevice Device, uint QueueFamily) ChoosePhysicalDevice(
         Vk vk,
@@ -726,6 +752,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
         if (disposed)
             return;
         disposed = true;
+        // The store's objects are children of the device.
+        Objects.Dispose();
         // The handles' own teardown is the one copy of the order, for a failed Create and a disposed device alike.
         new DeviceHandles
         {

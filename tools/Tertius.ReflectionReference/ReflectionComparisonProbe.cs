@@ -6,7 +6,7 @@ namespace Tertius.ReflectionReference;
 
 internal readonly record struct ProbeOutputGroup(string Shader, int First, int Count);
 
-internal sealed unsafe class ReflectionComparisonProbe : Rendering.RenderPass
+internal sealed class ReflectionComparisonProbe : Rendering.RenderPass
 {
     public static IReadOnlyList<ProbeOutputGroup> OutputGroups { get; } =
     [
@@ -54,7 +54,7 @@ internal sealed unsafe class ReflectionComparisonProbe : Rendering.RenderPass
         if (device is not null)
             return;
         device = context.Device;
-        shaders = new ShaderLibrary(device, typeof(ReflectionComparisonProbe).Assembly);
+        shaders = device.Objects.Shaders(typeof(ReflectionComparisonProbe).Assembly);
         foreach (ProbeOutputGroup group in groups)
             pipelines.Add(
                 new GraphicsPipelineDesc
@@ -66,7 +66,7 @@ internal sealed unsafe class ReflectionComparisonProbe : Rendering.RenderPass
                     ColorFormats = [.. Enumerable.Repeat(Format.R32G32Sfloat, group.Count)],
                     CullMode = CullModeFlags.None,
                     Constants = renderer.ShadingConstants,
-                }.Create(device, shaders)
+                }.Get(device, shaders)
             );
         for (int attachment = 0; attachment < images.Length; attachment++)
             images[attachment] = GpuImage.Create(
@@ -112,9 +112,6 @@ internal sealed unsafe class ReflectionComparisonProbe : Rendering.RenderPass
     {
         foreach (GpuImage? image in images)
             image?.Dispose();
-        foreach (Pipeline pipeline in pipelines)
-            device?.Vk.DestroyPipeline(device.Device, pipeline, null);
-        shaders?.Dispose();
         base.Dispose();
     }
 }

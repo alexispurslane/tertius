@@ -13,23 +13,14 @@ internal readonly record struct SidedPipeline(Pipeline OneSided, Pipeline TwoSid
     public Pipeline For(bool twoSided) => twoSided ? TwoSided : OneSided;
 
     /// <summary>
-    /// Creates both variants of <paramref name="desc"/>, whose own cull mode the one-sided variant keeps. Destroys the
-    /// first when the second fails.
+    /// The device's pipelines of both variants of <paramref name="desc"/>, whose own cull mode the one-sided variant
+    /// keeps. The device owns them (<see cref="DeviceObjects"/>).
     /// </summary>
-    public static unsafe SidedPipeline Create(VulkanDevice device, ShaderLibrary shaders, GraphicsPipelineDesc desc)
-    {
-        Pipeline oneSided = VariantOf(desc, twoSided: false).Create(device, shaders);
-        try
-        {
-            Pipeline twoSided = VariantOf(desc, twoSided: true).Create(device, shaders);
-            return new(OneSided: oneSided, TwoSided: twoSided);
-        }
-        catch
-        {
-            device.Vk.DestroyPipeline(device.Device, oneSided, null);
-            throw;
-        }
-    }
+    public static SidedPipeline Create(VulkanDevice device, ShaderLibrary shaders, GraphicsPipelineDesc desc) =>
+        new(
+            OneSided: VariantOf(desc, twoSided: false).Get(device, shaders),
+            TwoSided: VariantOf(desc, twoSided: true).Get(device, shaders)
+        );
 
     /// <summary>
     /// The desc of the variant of <paramref name="desc"/> that draws the materials of <paramref name="twoSided"/>. The
@@ -48,11 +39,4 @@ internal readonly record struct SidedPipeline(Pipeline OneSided, Pipeline TwoSid
             {
                 Constants = (desc.Constants ?? new ShaderConstants(EnvironmentMap: false)) with { DropsFibers = true },
             };
-
-    /// <summary>Destroys both variants.</summary>
-    public unsafe void Destroy(VulkanDevice device)
-    {
-        device.Vk.DestroyPipeline(device.Device, OneSided, null);
-        device.Vk.DestroyPipeline(device.Device, TwoSided, null);
-    }
 }

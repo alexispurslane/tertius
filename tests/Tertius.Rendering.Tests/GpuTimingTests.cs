@@ -450,7 +450,7 @@ public sealed class GpuTimingTests
     {
         // Every pass that a setting adds, each with the most passes it can add: FSR and the tracer's
         // six among them.
-        using var renderer = VulkanRenderer.CreateHeadless(
+        using VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -679,8 +679,8 @@ public sealed class GpuTimingTests
     public void AFrameThatTheOutputSkipsStillReportsTheTimingsOfTheFrameThatItsWaitFoundFinished()
     {
         TestOutput? made = null;
-        var renderer = VulkanRenderer.CreateOffscreen(
-            new()
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
+            options: new()
             {
                 Validation = true,
                 Width = Width,
@@ -692,7 +692,8 @@ public sealed class GpuTimingTests
                 ScreenTrace = new NoScreenTrace(),
                 Upscaling = new NoUpscaling(),
             },
-            (device, allocator, extent) => made = new(device: device, allocator: allocator, extent: extent, bgra: false)
+            createOutput: (device, allocator, extent) =>
+                made = new(device: device, allocator: allocator, extent: extent, bgra: false)
         );
         try
         {

@@ -59,8 +59,9 @@ cd "$root"
 echo "Logs: $out"
 status=0
 # First every build, one configuration after another, because the builds share the restore of each project. Then every
-# test run at once, one process per configuration and module: each run already spreads its test classes over the cores,
-# but a module waits for its slowest class, and the runs of other modules fill those cores meanwhile.
+# test run at once, one run per configuration and module (tools/test-run.sh): each run already spreads its test classes
+# over the cores, but a module waits for its slowest class, and the runs of other modules fill those cores meanwhile. A
+# GPU module's run spreads its classes over many test processes under the shared GPU lock.
 built=()
 for configuration in "${configurations[@]}"; do
   rm -rf "${out:?}/$configuration"
@@ -85,7 +86,7 @@ for configuration in ${built[@]+"${built[@]}"}; do
     log="$out/$configuration/$module.log"
     (
       code=0
-      dotnet test --project "tests/Tertius.$module.Tests" -c "$configuration" --no-build \
+      bash tools/test-run.sh "tests/Tertius.$module.Tests" "$configuration" \
         ${passthrough[@]+"${passthrough[@]}"} > "$log" 2>&1 || code=$?
       echo "$code" > "$log.exit"
     ) &

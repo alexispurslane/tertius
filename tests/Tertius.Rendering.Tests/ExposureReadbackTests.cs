@@ -129,8 +129,8 @@ public sealed class ExposureReadbackTests
     public void AFrameThatTheOutputSkipsKeepsTheLastReading()
     {
         TestOutput? made = null;
-        var renderer = VulkanRenderer.CreateOffscreen(
-            new()
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
+            options: new()
             {
                 Validation = true,
                 Width = Width,
@@ -141,7 +141,8 @@ public sealed class ExposureReadbackTests
                 ScreenTrace = new NoScreenTrace(),
                 Upscaling = new NoUpscaling(),
             },
-            (device, allocator, extent) => made = new(device: device, allocator: allocator, extent: extent, bgra: false)
+            createOutput: (device, allocator, extent) =>
+                made = new(device: device, allocator: allocator, extent: extent, bgra: false)
         );
         try
         {

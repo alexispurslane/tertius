@@ -208,7 +208,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
     {
         Device = VulkanDevice.Create(validation: validation, surfaceExtensions: [], createSurface: null);
         allocator = new DeviceAllocator(Device);
-        shaders = new ShaderLibrary(Device, typeof(CalibrationBench).Assembly);
+        shaders = Device.Objects.Shaders(typeof(CalibrationBench).Assembly);
         Vk vk = Device.Vk;
         var poolInfo = new CommandPoolCreateInfo
         {
@@ -488,7 +488,6 @@ internal sealed unsafe class CalibrationBench : IDisposable
         Vk vk = Device.Vk;
         foreach (CalibrationProbe probe in probes)
         {
-            vk.DestroyPipeline(Device.Device, probe.Pipeline, null);
             probe.Results.Dispose();
             probe.Image?.Dispose();
             probe.Source?.Dispose();
@@ -501,7 +500,6 @@ internal sealed unsafe class CalibrationBench : IDisposable
         vk.DestroySampler(Device.Device, sampler, null);
         vk.DestroyFence(Device.Device, fence, null);
         vk.DestroyCommandPool(Device.Device, pool, null);
-        shaders.Dispose();
         allocator.Dispose();
         Device.Dispose();
     }
@@ -748,7 +746,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
             Name = shader,
             Shader = shader,
             Layout = layout,
-        }.Create(Device, shaders);
+        }.Get(Device, shaders);
 
     private DescriptorSet CreateSet(GpuBuffer results, GpuBuffer? source, GpuImage? image)
     {

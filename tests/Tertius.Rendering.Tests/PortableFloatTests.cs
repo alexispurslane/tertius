@@ -31,7 +31,7 @@ public sealed class PortableFloatTests
     private static readonly Quaternion Facing = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
 
     private static VulkanRenderer Headless(float stops = 0, BloomSetting bloom = default) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

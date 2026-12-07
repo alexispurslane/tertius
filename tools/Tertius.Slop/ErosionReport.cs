@@ -74,7 +74,8 @@ public sealed record ErosionReport
                 .. codebase
                     .Files.AsParallel()
                     .AsOrdered()
-                    .SelectMany(file => file.Functions.Select(function => function.Measure(file.Path))),
+                    .SelectMany(file => file.Functions.Select(function => function.Measure(file.Path)))
+                    .ToArray(),
             ],
             sloc: codebase.Files.AsParallel().Sum(file => file.Sloc),
             fileCount: codebase.Files.Count

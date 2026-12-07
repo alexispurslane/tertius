@@ -15,7 +15,6 @@ internal sealed unsafe class PyramidTail : IDisposable
     /// <summary>The most mips of a tail, from 512 texels in a row to 1 × 1: the storage images that its set binds.</summary>
     public const int Mips = 10;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly Pipeline pipeline;
 
@@ -23,14 +22,13 @@ internal sealed unsafe class PyramidTail : IDisposable
     /// <param name="name">The pyramid's shaders' common name, such as <c>depth_pyramid</c>.</param>
     public PyramidTail(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, string name)
     {
-        this.device = device;
         this.layouts = layouts;
         pipeline = new ComputePipelineDesc
         {
             Name = name + " tail",
             Shader = name + "_tail.comp",
             Layout = layouts.PyramidTailLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     /// <summary>
@@ -93,5 +91,5 @@ internal sealed unsafe class PyramidTail : IDisposable
         vk.CmdDispatch(commandBuffer: commandBuffer, groupCountX: 1, groupCountY: 1, groupCountZ: 1);
     }
 
-    public void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
+    public void Dispose() { }
 }

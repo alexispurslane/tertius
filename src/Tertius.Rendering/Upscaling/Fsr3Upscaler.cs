@@ -358,12 +358,7 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
 
     public void Dispose()
     {
-        exposurePipeline.Dispose(device);
-        clearPipeline.Dispose(device);
-        foreach (FsrPipeline pipeline in pipelines)
-            pipeline.Dispose(device);
         device.Vk.DestroyDescriptorPool(device.Device, pool, null);
-        device.Vk.DestroySampler(device.Device, linearClamp, null);
         reactiveConstants.Dispose();
         rcasConstants.Dispose();
         spdConstants.Dispose();
@@ -562,16 +557,7 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
             MaxLod = Vk.LodClampNone,
             BorderColor = BorderColor.IntTransparentBlack,
         };
-        device
-            .Vk.CreateSampler(
-                device: device.Device,
-                pCreateInfo: &info,
-                pAllocator: null,
-                pSampler: out Sampler sampler
-            )
-            .Check("vkCreateSampler");
-        device.SetName(ObjectType.Sampler, sampler.Handle, "FSR3UPSCALER linear clamp");
-        return sampler;
+        return device.Objects.Sampler(info, "FSR3UPSCALER linear clamp");
     }
 
     /// <summary>A pool of one set per pass and per frame in flight, with the descriptors that their bindings hold.</summary>
@@ -1065,7 +1051,6 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
     /// </summary>
     private sealed class FsrPipeline(
         Fsr3Binding[] bindings,
-        DescriptorSetLayout setLayout,
         PipelineLayout layout,
         Pipeline pipeline,
         DescriptorSet[] sets
@@ -1086,30 +1071,24 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
             uint pushConstantBytes
         )
         {
-            DescriptorSetLayout setLayout = CreateSetLayout(device, bindings, sampler);
+            DescriptorSetLayout setLayout = CreateSetLayout(
+                device: device,
+                bindings: bindings,
+                sampler: sampler,
+                shader: shader
+            );
             var range = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, pushConstantBytes);
-            var layoutInfo = new PipelineLayoutCreateInfo
-            {
-                SType = StructureType.PipelineLayoutCreateInfo,
-                SetLayoutCount = 1,
-                PSetLayouts = &setLayout,
-                PushConstantRangeCount = pushConstantBytes == 0 ? 0u : 1u,
-                PPushConstantRanges = &range,
-            };
-            device
-                .Vk.CreatePipelineLayout(
-                    device: device.Device,
-                    pCreateInfo: &layoutInfo,
-                    pAllocator: null,
-                    pPipelineLayout: out PipelineLayout layout
-                )
-                .Check("vkCreatePipelineLayout");
+            PipelineLayout layout = device.Objects.PipelineLayout(
+                sets: [setLayout],
+                ranges: pushConstantBytes == 0 ? [] : [range],
+                name: $"{shader} layout"
+            );
             Pipeline pipeline = new ComputePipelineDesc
             {
                 Name = shader,
                 Shader = shader,
                 Layout = layout,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
             var allocated = new DescriptorSet[sets];
             for (int index = 0; index < sets; index++)
             {
@@ -1125,7 +1104,7 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
                     .Check("vkAllocateDescriptorSets");
             }
 
-            return new(bindings: bindings, setLayout: setLayout, layout: layout, pipeline: pipeline, sets: allocated);
+            return new(bindings: bindings, layout: layout, pipeline: pipeline, sets: allocated);
         }
 
         public void Bind(Vk vk, CommandBuffer commandBuffer, int set)
@@ -1144,33 +1123,23 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
             );
         }
 
-        public void Dispose(VulkanDevice device)
-        {
-            device.Vk.DestroyPipeline(device.Device, pipeline, null);
-            device.Vk.DestroyPipelineLayout(device.Device, Layout, null);
-            device.Vk.DestroyDescriptorSetLayout(device.Device, setLayout, null);
-        }
-
-        private static DescriptorSetLayout CreateSetLayout(VulkanDevice device, Fsr3Binding[] bindings, Sampler sampler)
+        /// <summary>The device's set layout of <paramref name="bindings"/> for the pass of <paramref name="shader"/>.</summary>
+        private static DescriptorSetLayout CreateSetLayout(
+            VulkanDevice device,
+            Fsr3Binding[] bindings,
+            Sampler sampler,
+            string shader
+        )
         {
             DescriptorSetLayoutBinding* layoutBindings = stackalloc DescriptorSetLayoutBinding[bindings.Length];
             for (int index = 0; index < bindings.Length; index++)
                 layoutBindings[index] = LayoutBinding(bindings[index], &sampler);
-            var info = new DescriptorSetLayoutCreateInfo
-            {
-                SType = StructureType.DescriptorSetLayoutCreateInfo,
-                BindingCount = (uint)bindings.Length,
-                PBindings = layoutBindings,
-            };
-            device
-                .Vk.CreateDescriptorSetLayout(
-                    device: device.Device,
-                    pCreateInfo: &info,
-                    pAllocator: null,
-                    pSetLayout: out DescriptorSetLayout setLayout
-                )
-                .Check("vkCreateDescriptorSetLayout");
-            return setLayout;
+            return device.Objects.SetLayout(
+                bindings: new ReadOnlySpan<DescriptorSetLayoutBinding>(layoutBindings, bindings.Length),
+                bindingFlags: [],
+                flags: 0,
+                name: $"{shader} set"
+            );
         }
     }
 }

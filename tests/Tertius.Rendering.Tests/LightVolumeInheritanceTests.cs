@@ -47,7 +47,7 @@ public sealed class LightVolumeInheritanceTests
         bool star = true
     )
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new RendererOptions
             {
                 Width = 64,

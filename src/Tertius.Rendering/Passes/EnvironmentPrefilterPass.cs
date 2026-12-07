@@ -20,7 +20,6 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     /// <summary>The downsample's workgroup: 8 by 8 texels of one face of the first level of its run.</summary>
     private const uint GroupSize = 8;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly EnvironmentMap map;
     private readonly Pipeline downsample;
@@ -35,21 +34,12 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         EnvironmentMap map
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.map = map;
-        try
-        {
-            downsample = Create(name: "environment downsample", shader: "environment_downsample.comp");
-            prefilter = Create(name: "environment prefilter", shader: "environment_prefilter.comp");
-            irradiance = Create(name: "environment irradiance", shader: "environment_irradiance.comp");
-            combine = Create(name: "environment irradiance combine", shader: "environment_irradiance_combine.comp");
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
+        downsample = Create(name: "environment downsample", shader: "environment_downsample.comp");
+        prefilter = Create(name: "environment prefilter", shader: "environment_prefilter.comp");
+        irradiance = Create(name: "environment irradiance", shader: "environment_irradiance.comp");
+        combine = Create(name: "environment irradiance combine", shader: "environment_irradiance_combine.comp");
 
         Pipeline Create(string name, string shader) =>
             new ComputePipelineDesc
@@ -57,7 +47,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
                 Name = name,
                 Shader = shader,
                 Layout = layouts.EnvironmentPrefilterLayout,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
     }
 
     public override string Name => "environment prefilter";
@@ -391,15 +381,6 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
 
     /// <summary>The first layer of map <paramref name="index"/> in both cube arrays.</summary>
     private static uint FirstLayer(int index) => (uint)(CubeFaces.Count * index);
-
-    public override void Dispose()
-    {
-        // A pipeline that the constructor did not make is a null handle, which vkDestroyPipeline ignores.
-        device.Vk.DestroyPipeline(device.Device, downsample, null);
-        device.Vk.DestroyPipeline(device.Device, prefilter, null);
-        device.Vk.DestroyPipeline(device.Device, combine, null);
-        device.Vk.DestroyPipeline(device.Device, irradiance, null);
-    }
 
     /// <summary>
     /// Makes some levels of some layers of <paramref name="image"/> storage images, after their last use in

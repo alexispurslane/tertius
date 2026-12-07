@@ -129,7 +129,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // Whether the buffer holds the list of border taps, which the first frame writes and no frame clears.
     private bool borderTapsWritten;
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline capture;
@@ -152,7 +151,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
         ShaderConstants constants
     )
     {
-        this.device = device;
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,
@@ -175,7 +173,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 Name = "volume_capture",
                 Shader = "volume_capture.comp",
                 Layout = layouts.VolumeCaptureLayout,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
             shading = Graphics("volume_shade");
 
             outgoing = Compute("volume_outgoing");
@@ -205,14 +203,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 VertexInput = VertexInput.None,
                 CullMode = CullModeFlags.None,
                 Constants = constants,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
         Pipeline Compute(string name) =>
             new ComputePipelineDesc
             {
                 Name = name,
                 Shader = name + ".comp",
                 Layout = layouts.VolumeSweepLayout,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
     }
 
     public override string Name => "directional light volume";
@@ -587,20 +585,5 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
     }
 
-    public override void Dispose()
-    {
-        device.Vk.DestroyPipeline(device.Device, bounce, null);
-        device.Vk.DestroyPipeline(device.Device, filter, null);
-        device.Vk.DestroyPipeline(device.Device, sweep, null);
-        device.Vk.DestroyPipeline(device.Device, prep, null);
-        device.Vk.DestroyPipeline(device.Device, sourceBorder, null);
-        device.Vk.DestroyPipeline(device.Device, source, null);
-        device.Vk.DestroyPipeline(device.Device, visibility, null);
-        device.Vk.DestroyPipeline(device.Device, restrictSurface, null);
-        device.Vk.DestroyPipeline(device.Device, outgoing, null);
-
-        device.Vk.DestroyPipeline(device.Device, shading, null);
-        device.Vk.DestroyPipeline(device.Device, capture, null);
-        Buffer.Dispose();
-    }
+    public override void Dispose() => Buffer.Dispose();
 }

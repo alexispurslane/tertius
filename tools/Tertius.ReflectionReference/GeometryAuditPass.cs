@@ -53,7 +53,7 @@ internal sealed unsafe class GeometryAuditPass : Rendering.RenderPass
             SHA256.HashData(ShaderLibrary.LoadSpirv(typeof(GeometryAuditPass).Assembly, "geometry_audit.frag"))
         );
         device = context.Device;
-        shaders = new ShaderLibrary(device, typeof(GeometryAuditPass).Assembly);
+        shaders = device.Objects.Shaders(typeof(GeometryAuditPass).Assembly);
         ShaderConstants constants = renderer.ShadingConstants with { MainView = true };
         var desc = new GraphicsPipelineDesc
         {
@@ -333,12 +333,6 @@ internal sealed unsafe class GeometryAuditPass : Rendering.RenderPass
             before?.Dispose();
             after?.Dispose();
         }
-        if (device is { } active)
-        {
-            solid.Destroy(active);
-            cutout.Destroy(active);
-        }
-        shaders?.Dispose();
         base.Dispose();
     }
 }

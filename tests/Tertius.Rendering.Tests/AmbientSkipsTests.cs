@@ -31,7 +31,7 @@ public sealed class AmbientSkipsTests
 
     /// <param name="scatter">True for <see cref="SeparableSubsurface.Default"/>, false for <see cref="NoSubsurface"/>.</param>
     private static VulkanRenderer Renderer(bool scatter) =>
-        VulkanRenderer.CreateHeadless(
+        Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -170,7 +170,7 @@ public sealed class AmbientSkipsTests
         {
             if (pass is not null)
                 return;
-            shaders = new ShaderLibrary(context.Device, typeof(EveryTermCompositePass).Assembly);
+            shaders = context.Device.Objects.Shaders(typeof(EveryTermCompositePass).Assembly);
             pass = new CompositePass(
                 device: context.Device,
                 allocator: allocator,
@@ -188,7 +188,6 @@ public sealed class AmbientSkipsTests
         public override void Dispose()
         {
             pass?.Dispose();
-            shaders?.Dispose();
             base.Dispose();
         }
     }

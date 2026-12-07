@@ -28,7 +28,6 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
 {
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly ImpostorAtlas atlas;
     private readonly ImpostorManager manager;
@@ -47,7 +46,6 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
         ShaderConstants constants
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.atlas = atlas;
         this.manager = manager;
@@ -66,34 +64,16 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
             Constants = constants,
         };
         capturePipeline = SidedPipeline.Create(device: device, shaders: shaders, desc: capture);
-        try
-        {
-            cutoutCapturePipeline = SidedPipeline.Create(
-                device: device,
-                shaders: shaders,
-                desc: capture with
-                {
-                    Name = "impostor capture cutout",
-                    Constants = constants with { CutoutAlpha = true },
-                }
-            );
-        }
-        catch
-        {
-            capturePipeline.Destroy(device);
-            throw;
-        }
-
-        try
-        {
-            billboardPipeline = CreateBillboardPipeline(device: device, shaders: shaders, layouts: layouts);
-        }
-        catch
-        {
-            capturePipeline.Destroy(device);
-            cutoutCapturePipeline.Destroy(device);
-            throw;
-        }
+        cutoutCapturePipeline = SidedPipeline.Create(
+            device: device,
+            shaders: shaders,
+            desc: capture with
+            {
+                Name = "impostor capture cutout",
+                Constants = constants with { CutoutAlpha = true },
+            }
+        );
+        billboardPipeline = CreateBillboardPipeline(device: device, shaders: shaders, layouts: layouts);
     }
 
     public override string Name => "impostor captures";
@@ -117,7 +97,7 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
             DepthWrite = true,
             DepthCompare = CompareOp.Greater,
             CullMode = CullModeFlags.None,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
 
     public override void Prepare(FrameContext context)
     {
@@ -567,13 +547,6 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
             firstVertex: 0,
             firstInstance: (uint)instances.First
         );
-    }
-
-    public override void Dispose()
-    {
-        capturePipeline.Destroy(device);
-        cutoutCapturePipeline.Destroy(device);
-        device.Vk.DestroyPipeline(device.Device, billboardPipeline, null);
     }
 
     /// <summary>
