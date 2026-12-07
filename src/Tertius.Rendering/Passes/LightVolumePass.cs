@@ -38,6 +38,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes + OccupancyBytes;
     private const uint DirectLightBytes = CellCount * 6 * 32 * 2;
     private const uint VisMaskBytes = CellCount * 6 * 4;
+
+    // The cell faces' records and visibility masks, for the test hook VulkanRenderer.ReadVolumeFaceVisibility.
+    internal const uint SurfacesOffset = HeaderBytes;
+    internal const uint SurfacesLength = SurfaceBytes;
+    internal const uint VisMaskOffset = OccupancyOffset + OccupancyBytes + DirectLightBytes;
+    internal const uint VisMaskLength = VisMaskBytes;
     private const uint TapBytes = CellCount * Taps * 8;
     private const uint SweepPrepBytes = CellCount * Directions * 16;
     private const uint FieldBytes = CellCount * Directions * 8;

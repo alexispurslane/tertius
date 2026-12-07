@@ -41,9 +41,13 @@ void main()
     vec3 facePos = faceCentroid(k, c, an.w);
     bool selfCenterOcc = centerOccupied(cell);
 
-    vec3 st = 4.0 * (facePos + (0.25 + insetCells) * n);
-    vec3 st2 = 4.0 * (facePos + (0.40 + insetCells) * n);
-    vec3 stMid = 4.0 * (facePos + (0.125 + insetCells) * n);
+    // The capture marks every sub-voxel that the face's plane touches, and such a box reaches up to |n|₁ sub-voxels off
+    // the plane: 1 for an axis-aligned face, up to √3 for a face slanted about two axes. The starts stand off in that
+    // unit, so a slanted face's start clears its own marks as an axis-aligned face's start does.
+    float reach = abs(n.x) + abs(n.y) + abs(n.z);
+    vec3 st = 4.0 * (facePos + (0.25 * reach + insetCells) * n);
+    vec3 st2 = 4.0 * (facePos + (0.40 * reach + insetCells) * n);
+    vec3 stMid = 4.0 * (facePos + (0.125 * reach + insetCells) * n);
     bool stBlocked = interiorBlocked(level, st);
     bool st2Blocked = interiorBlocked(level, st2);
     bool stMidBlocked = interiorBlocked(level, stMid);

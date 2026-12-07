@@ -1391,6 +1391,26 @@ public sealed unsafe class VulkanRenderer : IRenderer
             bytes: LightVolumePass.OccupancyBytes
         );
 
+    /// <summary>
+    /// Each cell face's captured oriented area (<c>areaNormal</c>: xyz the area vector, w the area, indexed
+    /// <c>cell * 6 + side</c>) and its visibility mask of the 27 neighbor cell centers (<c>visMask</c>, indexed
+    /// <c>side * CellCount + cell</c>) of the last frame. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal (Vector4[] AreaNormals, uint[] VisMasks) ReadVolumeFaceVisibility()
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        uint[] surfaces = ReadBufferWords(buffer, offset: LightVolumePass.SurfacesOffset, bytes: LightVolumePass.SurfacesLength);
+        var areaNormals = new Vector4[surfaces.Length / 12];
+        for (int k = 0; k < areaNormals.Length; k++)
+            areaNormals[k] = new(
+                x: (int)surfaces[12 * k],
+                y: (int)surfaces[12 * k + 1],
+                z: (int)surfaces[12 * k + 2],
+                w: (int)surfaces[12 * k + 3]
+            );
+        return (areaNormals, ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength));
+    }
+
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 
     /// <summary>
