@@ -68,16 +68,17 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec4 stats;                                // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];      // 48 B each, offset 64
     SurfacePlaces surfacePlaces[CellCount * 6]; // 96 B each, offset 4,038,976
-    uint occupancy[CellCount * 2];              // 64-bit 4x4x4 sub-voxel bitmask per cell, offset 12,116,800
-    FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,228,992
-    FaceLight moversLight[CellCount * 6];       // 32 B each, offset 14,921,600
-    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 17,614,208
-    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 17,950,784
-    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 20,979,968
-    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,160,256
-    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 31,750,400
-    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,096,704
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 35,789,312
+    uint occupancy[CellCount * 2];              // the sweep's marks: 64-bit 4x4x4 sub-voxel bitmask per cell, offset 12,116,800
+    uint readerOccupancy[CellCount * 2];        // the reader's marks, the same layout, offset 12,228,992
+    FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,341,184
+    FaceLight moversLight[CellCount * 6];       // 32 B each, offset 15,033,792
+    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 17,726,400
+    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 18,062,976
+    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 21,092,160
+    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,272,448
+    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 31,862,592
+    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,208,896
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 35,901,504| slot << 16 of each tap of volume_source_border.comp, offset 35,789,312
 }
 volume;
 
@@ -140,8 +141,9 @@ vec3 faceRadiance(int k, int area, uint bounceNumber)
     return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
 }
 
-// Zero-division Amanatides-Woo 3D DDA segment visibility test in `level` sub-voxel coordinates against `occupancy`.
-bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
+// Zero-division Amanatides-Woo 3D DDA segment visibility test in `level` sub-voxel coordinates against `occupancy`. A
+// segment that needs more than `maxSteps` steps counts as blocked.
+bool gridSegmentClearWithin(int level, vec3 aVox, vec3 bVox, int maxSteps)
 {
     vec3 w = bVox - aVox;
     if (dot(w, w) <= 1e-12)
@@ -168,7 +170,7 @@ bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
             tMax[axis] = 1e30;
         }
     }
-    for (int step = 0; step < 24; ++step)
+    for (int step = 0; step < maxSteps; ++step)
     {
         if (occupied(level, v))
             return false;
@@ -193,6 +195,12 @@ bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
         }
     }
     return false;
+}
+
+// gridSegmentClearWithin for the short segments of the faces' visibility (volume_vis.comp), within a few cells.
+bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
+{
+    return gridSegmentClearWithin(level, aVox, bVox, 24);
 }
 
 // Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:

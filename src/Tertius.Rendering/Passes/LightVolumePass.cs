@@ -22,7 +22,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // 4,096 pixels: Vulkan guarantees that width (maxFramebufferWidth and maxViewportDimensions[0]) on every device.
     private const int FaceColumns = 4096;
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
-    private const float CaptureInset = 0.001f;
+    // How far past its bounding sphere an instance can reach a level's grid, as a share of the level's cell width. Its
+    // marks reach up to one mark width behind its surface (volume_capture.comp, THE MARKS): the triangle moves back half
+    // the width, and the boxes that it touches reach half the width further. The width is at most √3 sub-voxels, 0.433
+    // of a cell. Its paint lies 1 mm in front of it (CaptureInset), less than that.
+    private const float CaptureReach = 0.4375f;
 
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
@@ -32,28 +36,40 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // (LightGrid.surfacePlaces), right after the records.
     private const uint PlaceBytes = CellCount * 6 * 96;
 
-    // 64-bit (4 x 4 x 4) sub-voxel occupancy mask per cell, cleared together with stats, surfaces and surfacePlaces.
+    // Two sets of marks, each a 64-bit (4 x 4 x 4) sub-voxel occupancy mask per cell, cleared together with stats,
+    // surfaces and surfacePlaces: the sweep's box marks, then the reader's thin marks (volume_capture.comp, THE MARKS).
     internal const uint OccupancyOffset = HeaderBytes + SurfaceBytes + PlaceBytes;
     internal const uint OccupancyBytes = CellCount * 2 * 4;
-    private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes + OccupancyBytes;
+    internal const uint ReaderOccupancyOffset = OccupancyOffset + OccupancyBytes;
+    private const uint MarkBytes = 2 * OccupancyBytes;
+    private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes + MarkBytes;
     private const uint DirectLightBytes = CellCount * 6 * 32 * 2;
     private const uint VisMaskBytes = CellCount * 6 * 4;
 
     // The cell faces' records and visibility masks, for the test hook VulkanRenderer.ReadVolumeFaceVisibility.
     internal const uint SurfacesOffset = HeaderBytes;
     internal const uint SurfacesLength = SurfaceBytes;
-    internal const uint VisMaskOffset = OccupancyOffset + OccupancyBytes + DirectLightBytes;
+    internal const uint VisMaskOffset = OccupancyOffset + MarkBytes + DirectLightBytes;
     internal const uint VisMaskLength = VisMaskBytes;
     private const uint TapBytes = CellCount * Taps * 8;
     private const uint SweepPrepBytes = CellCount * Directions * 16;
     private const uint FieldBytes = CellCount * Directions * 8;
+
+    // The taps, the sweep's prepared words and the field, for the test hooks VulkanRenderer.ReadVolumeTaps,
+    // ReadVolumeSweepPrep and ReadVolumeField.
+    internal const uint TapsOffset = VisMaskOffset + VisMaskBytes;
+    internal const uint TapsLength = TapBytes;
+    internal const uint SweepPrepOffset = TapsOffset + TapBytes;
+    internal const uint SweepPrepLength = SweepPrepBytes;
+    internal const uint FieldOffset = SweepPrepOffset + SweepPrepBytes;
+    internal const uint FieldLength = FieldBytes;
     private const uint BounceBytes = CellCount * 6 * 16;
     private const uint FilteredBytes = CellCount * 12 * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the filtered lobes: 35,789,312 bytes in.
+    // The list of border taps (LightGrid.borderTaps), after the filtered lobes: 35,901,504 bytes in.
     private const uint BorderTapsOffset =
         OccupancyOffset
-        + OccupancyBytes
+        + MarkBytes
         + DirectLightBytes
         + VisMaskBytes
         + TapBytes
@@ -76,10 +92,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 35,981,728 (34.32 MiB). Holds grid headers, surfaces, surface places,
-    /// 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs,
-    /// packed sweep preparation words, cell-center field, bounce-1 face radiances, filtered directional lobes and the
-    /// list of border taps.
+    /// The size of the volume's buffer in bytes: 36,093,920 (34.42 MiB). Holds grid headers, surfaces, surface places,
+    /// two sets of 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap
+    /// transfer packs, packed sweep preparation words, cell-center field, bounce-1 face radiances, filtered directional
+    /// lobes and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -502,14 +518,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         float half = side * 0.5f * grid.W;
         var offset = Vector3.Abs(position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
-        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= half + radius + CaptureInset;
+        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= half + radius + CaptureReach * grid.W;
     }
 
     private static bool InsideGrid(Vector3 position, float radius, Vector4 grid, int side)
     {
         float half = side * 0.5f * grid.W;
         var offset = Vector3.Abs(position - new Vector3(grid.X + half, grid.Y + half, grid.Z + half));
-        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) + radius + CaptureInset <= half;
+        return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) + radius + CaptureReach * grid.W <= half;
     }
 
     private void BeginRaster(FrameContext context, Pipeline pipeline, Extent2D size)

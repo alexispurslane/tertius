@@ -81,8 +81,8 @@ public sealed class LightVolumeWallTests
         Grille,
 
         /// <summary>
-        /// A one-sided black card of 0.85 c × 0.85 c at x = 0.5 c, its front toward the emitter (+x). It covers 0.72 of
-        /// its cells' cross-section, under WallAcross, so its cells are no wall cells.
+        /// A one-sided black card of 1.2 c × 1.2 c at x = 0.5 c, its front toward the emitter (+x). It lies across four
+        /// cells and covers 0.36 of the cross-section of each, under WallAcross, so its cells are no wall cells.
         /// </summary>
         CardFacingTheEmitter,
 
@@ -138,7 +138,7 @@ public sealed class LightVolumeWallTests
                         mesh: plane,
                         material: black,
                         position: new Vector3(0.5f, 0, -4) * cell,
-                        scale: new Vector3(0.85f, 1, 0.85f) * cell,
+                        scale: new Vector3(1.2f, 1, 1.2f) * cell,
                         chainDepth: TestChains.CamerasFrame,
                         rotation: Quaternion.CreateFromAxisAngle(
                             Vector3.UnitZ,
@@ -231,6 +231,12 @@ public sealed class LightVolumeWallTests
         // The clear share of a cell takes the larger of the area that faces a direction and the area that turns away
         // from it, so a one-sided surface stops light from behind as from the front. The layer rule leaves that alone
         // outside wall cells.
+        //
+        // The card was 0.85 c wide until PR #129 (package P). Its edges then stopped 0.075 c short of the lines through
+        // the cell centers, along which the sweep's taps run, and its marks ended exactly on those lines, so half of
+        // each tap's bundle met them. The rounded taps pass such a tap fully, and the card facing the emitter then
+        // stopped 0.024 of the light at 0.25 m, the card facing away 0.44. A card that crosses the lines tests the facing
+        // as before: at 1.2 c both stop 0.95 of the light at 0.25 m (19.8 of 417.8 left either way).
         double open = ReceiverLight(layout: Across, cell: cell, wall: WallKind.None);
         double front = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheEmitter);
         double back = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheReceiver);

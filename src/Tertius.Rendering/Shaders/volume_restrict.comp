@@ -9,6 +9,10 @@ layout(push_constant) uniform RestrictSurface
     uint level;
 }
 pass;
+
+// Word i of the sweep's marks, or of the reader's when `reader` is set.
+uint markWord(bool reader, int i) { return reader ? volume.readerOccupancy[i] : volume.occupancy[i]; }
+
 void main()
 {
     int level = int(pass.level);
@@ -55,12 +59,14 @@ void main()
     volume.surfaces[target].source.rgb = floatBitsToUint(uintBitsToFloat(volume.surfaces[target].source.rgb) + source);
     volume.surfacePlaces[target].owned.xyz += uvec3(round(ownedPlace));
 
-    // OR-downsample the 8 child cells' 4x4x4 occupancy masks (2x2x2 sub-voxels -> 1 parent sub-voxel) once per cell.
-    if (side == 0)
+    // OR-downsample the 8 child cells' 4x4x4 occupancy masks (2x2x2 sub-voxels -> 1 parent sub-voxel) once per cell and
+    // set of marks: side 0 takes the sweep's marks, side 1 the reader's.
+    if (side < 2)
     {
+        bool reader = side == 1;
         int parentCell = firstCellOf(level) + cell;
-        uint occLo = volume.occupancy[parentCell * 2];
-        uint occHi = volume.occupancy[parentCell * 2 + 1];
+        uint occLo = markWord(reader, parentCell * 2);
+        uint occHi = markWord(reader, parentCell * 2 + 1);
         for (int i = 0; i < 8; ++i)
         {
             ivec3 oct = ivec3(i & 1, (i >> 1) & 1, i >> 2);
@@ -68,8 +74,8 @@ void main()
             if (!withinGrid(level - 1, c))
                 continue;
             int childBase = (firstCellOf(level - 1) + cellIndex(level - 1, c)) * 2;
-            uint cLo = volume.occupancy[childBase];
-            uint cHi = volume.occupancy[childBase + 1];
+            uint cLo = markWord(reader, childBase);
+            uint cHi = markWord(reader, childBase + 1);
             if ((cLo | cHi) == 0u)
                 continue;
             for (int s = 0; s < 8; ++s)
@@ -88,7 +94,15 @@ void main()
                 }
             }
         }
-        volume.occupancy[parentCell * 2] = occLo;
-        volume.occupancy[parentCell * 2 + 1] = occHi;
+        if (reader)
+        {
+            volume.readerOccupancy[parentCell * 2] = occLo;
+            volume.readerOccupancy[parentCell * 2 + 1] = occHi;
+        }
+        else
+        {
+            volume.occupancy[parentCell * 2] = occLo;
+            volume.occupancy[parentCell * 2 + 1] = occHi;
+        }
     }
 }

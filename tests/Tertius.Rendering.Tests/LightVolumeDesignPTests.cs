@@ -686,16 +686,19 @@ public sealed class LightVolumeDesignPTests
     }
 
     [Theory]
-    [InlineData(0f, false)]
-    [InlineData(20f, false)]
-    [InlineData(30f, false)]
-    [InlineData(45f, false)]
-    [InlineData(30f, true)]
-    [InlineData(45f, true)]
-    public void ConservativeOccupancyMatchesExactThirteenAxisSatReferencePlainAndMirrored(
-        float yawDegrees,
-        bool mirrored
-    )
+    [InlineData(0f, false, false)]
+    [InlineData(20f, false, false)]
+    [InlineData(30f, false, false)]
+    [InlineData(45f, false, false)]
+    [InlineData(30f, true, false)]
+    [InlineData(45f, true, false)]
+    [InlineData(0f, false, true)]
+    [InlineData(20f, false, true)]
+    [InlineData(30f, false, true)]
+    [InlineData(45f, false, true)]
+    [InlineData(30f, true, true)]
+    [InlineData(45f, true, true)]
+    public void OccupancyMatchesTheHalfBackMarkReferencePlainAndMirrored(float yawDegrees, bool mirrored, bool reader)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -713,13 +716,14 @@ public sealed class LightVolumeDesignPTests
 
             renderer.Render(scene, 1f);
             Vector4[] grids = renderer.ReadVolumeGrids();
-            uint[] gpuOcc = renderer.ReadVolumeOccupancy();
+            uint[] gpuOcc = reader ? renderer.ReadVolumeReaderOccupancy() : renderer.ReadVolumeOccupancy();
             uint[] refOcc = ReferenceOccupancy(
                 mesh: meshData,
                 position: position,
                 rotation: turn,
                 scale: scale,
-                grids: grids
+                grids: grids,
+                thin: reader
             );
 
             int mismatches = 0;
@@ -733,14 +737,14 @@ public sealed class LightVolumeDesignPTests
             }
 
             VolumeTestReport.Write(
-                $"Design P SAT occupancy yaw={yawDegrees:F0} deg, mirrored={mirrored}: refBits={totalSetRef}, gpuBits={totalSetGpu}, mismatches={mismatches}"
+                $"Design P occupancy yaw={yawDegrees:F0} deg, mirrored={mirrored}, reader={reader}: refBits={totalSetRef}, gpuBits={totalSetGpu}, mismatches={mismatches}"
             );
             totalSetRef.Should().BeGreaterThan(100, "the slab occupies many sub-voxels across all three levels");
             mismatches
                 .Should()
                 .Be(
                     0,
-                    "GPU conservative touched-voxel occupancy must match the C# 13-axis SAT reference with 0 mismatches"
+                    "the capture must set exactly the reference's half-back marks"
                 );
         }
         finally
@@ -753,9 +757,11 @@ public sealed class LightVolumeDesignPTests
     // grid, and a large slab crosses all three grids. Both share one frame, so the capture holds many triangles of
     // both sizes, several meshes, and every level with the finer grid's region left to restriction.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OccupancyOfSmallAndLargeTrianglesOnEveryLevelMatchesTheThirteenAxisSatReference(bool mirrored)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void OccupancyOfSmallAndLargeTrianglesOnEveryLevelMatchesTheHalfBackMarkReference(bool mirrored, bool reader)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -804,8 +810,8 @@ public sealed class LightVolumeDesignPTests
 
             renderer.Render(scene, 1f);
             Vector4[] grids = renderer.ReadVolumeGrids();
-            uint[] gpuOcc = renderer.ReadVolumeOccupancy();
-            uint[] refOcc = ReferenceOccupancy(instances: placed, grids: grids);
+            uint[] gpuOcc = reader ? renderer.ReadVolumeReaderOccupancy() : renderer.ReadVolumeOccupancy();
+            uint[] refOcc = ReferenceOccupancy(instances: placed, grids: grids, thin: reader);
 
             int[] refBits = new int[3];
             int[] mismatches = new int[3];
@@ -822,11 +828,11 @@ public sealed class LightVolumeDesignPTests
             }
 
             VolumeTestReport.Write(
-                $"Design P SAT occupancy of small and large triangles, mirrored={mirrored}: "
+                $"Design P occupancy of small and large triangles, mirrored={mirrored}, reader={reader}: "
                     + $"refBits={string.Join('/', refBits)}, mismatches={string.Join('/', mismatches)}"
             );
             refBits.Should().OnlyContain(bits => bits > 500, "both meshes reach every level");
-            mismatches.Should().OnlyContain(bits => bits == 0, "the capture must set exactly the SAT's sub-voxels");
+            mismatches.Should().OnlyContain(bits => bits == 0, "the capture must set exactly the reference's half-back marks");
         }
         finally
         {
@@ -880,7 +886,8 @@ public sealed class LightVolumeDesignPTests
 
             int leftClearSet = 0;
             int rightOpaqueSet = 0;
-            int vz = (int)MathF.Floor((-1.0f + 0.001f - g0.Z) / h0);
+            // The marks lie behind the plane (volume_capture.comp, THE MARKS): the layer of sub-voxels just behind it.
+            int vz = (int)MathF.Floor((-1.0f - 0.001f - g0.Z) / h0);
             for (int vy = 0; vy < 64; vy++)
             {
                 float wy = g0.Y + (vy + 0.5f) * h0;
@@ -952,14 +959,16 @@ public sealed class LightVolumeDesignPTests
         Vector3 position,
         Quaternion rotation,
         Vector3 scale,
-        Vector4[] grids
+        Vector4[] grids,
+        bool thin
     ) =>
         ReferenceOccupancy(
             instances: [new(Mesh: mesh, Position: position, Rotation: rotation, Scale: scale)],
-            grids: grids
+            grids: grids,
+            thin: thin
         );
 
-    /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[])"/>.</summary>
+    /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[], bool)"/>.</summary>
     private readonly record struct ReferenceInstance(
         MeshData Mesh,
         Vector3 Position,
@@ -969,13 +978,13 @@ public sealed class LightVolumeDesignPTests
 
     /// <summary>
     /// The occupancy that the capture must write for <paramref name="instances"/>. On each level, a sub-voxel outside
-    /// the finer grid is set when the 13-axis SAT finds that a triangle, moved CaptureInset along its outward normal,
-    /// touches the sub-voxel's box grown by SatEps. A sub-voxel inside the finer grid is the OR of the 8 finer
-    /// sub-voxels in it, as volume_restrict.comp writes it.
+    /// the finer grid is set when a triangle, moved half its plane's mark width behind it, overlaps the sub-voxel's box
+    /// grown by SatEps (<see cref="TriMarks"/>): the sweep's marks, or the reader's thin marks when
+    /// <paramref name="thin"/> is set. A sub-voxel inside the finer grid is the OR of the 8 finer sub-voxels in it, as
+    /// volume_restrict.comp writes it.
     /// </summary>
-    private static uint[] ReferenceOccupancy(ReferenceInstance[] instances, Vector4[] grids)
+    private static uint[] ReferenceOccupancy(ReferenceInstance[] instances, Vector4[] grids, bool thin)
     {
-        const float captureInset = 0.001f;
         const float halfVox = 0.5f + 1e-5f;
         uint[] occ = new uint[14024 * 2];
         for (int level = 0; level < 3; level++)
@@ -1033,10 +1042,13 @@ public sealed class LightVolumeDesignPTests
                     Vector3 outward = rawFace / MathF.Sqrt(len2);
                     if (mirrored)
                         outward = -outward;
-                    Vector3 shift = captureInset * outward - new Vector3(grid.X, grid.Y, grid.Z);
-                    Vector3 q0 = (v0 + shift) / h;
-                    Vector3 q1 = (v1 + shift) / h;
-                    Vector3 q2 = (v2 + shift) / h;
+                    // The marks lie behind the surface: the triangle moves back by half the plane's mark width,
+                    // 0.5 (|n.x| + |n.y| + |n.z|) sub-voxels, or 0.5 max(|n.x|, |n.y|, |n.z|) for the thin marks.
+                    var corner = new Vector3(grid.X, grid.Y, grid.Z);
+                    Vector3 back = 0.5f * Width(outward, thin) * outward;
+                    Vector3 q0 = (v0 - corner) / h - back;
+                    Vector3 q1 = (v1 - corner) / h - back;
+                    Vector3 q2 = (v2 - corner) / h - back;
                     var qMin = Vector3.Min(q0, Vector3.Min(q1, q2));
                     var qMax = Vector3.Max(q0, Vector3.Max(q1, q2));
                     int xLo = Math.Max(0, (int)MathF.Floor(qMin.X - halfVox));
@@ -1051,10 +1063,11 @@ public sealed class LightVolumeDesignPTests
                     {
                         if (
                             !InFiner(vx, vy, vz)
-                            && TriAabbOverlap(
+                            && TriMarks(
                                 tri: (q0, q1, q2),
                                 center: new(vx + 0.5f, vy + 0.5f, vz + 0.5f),
-                                half: halfVox
+                                half: halfVox,
+                                thin: thin
                             )
                         )
                             SetOccBit(occ: occ, level: level, vx: vx, vy: vy, vz: vz);
@@ -1096,7 +1109,20 @@ public sealed class LightVolumeDesignPTests
         return occ;
     }
 
-    private static bool TriAabbOverlap((Vector3 V0, Vector3 V1, Vector3 V2) tri, Vector3 center, float half)
+    // A box's support along v in units of its half-width: the sum of the components, or the largest one for the thin
+    // (6-separating) marks.
+    private static float Width(Vector3 v, bool thin) =>
+        thin
+            ? MathF.Max(MathF.Abs(v.X), MathF.Max(MathF.Abs(v.Y), MathF.Abs(v.Z)))
+            : MathF.Abs(v.X) + MathF.Abs(v.Y) + MathF.Abs(v.Z);
+
+    /// <summary>
+    /// Whether the triangle marks the sub-voxel at <paramref name="center"/>: the sub-voxel's box of half-width
+    /// <paramref name="half"/> meets the triangle's bounds, its plane and its nine edge axes (the 13-axis SAT,
+    /// 26-separating). For the <paramref name="thin"/> marks (Schwarz and Seidel 2010, 6-separating), the support of
+    /// the box along the plane's and the edges' axes is the largest component instead of the sum.
+    /// </summary>
+    private static bool TriMarks((Vector3 V0, Vector3 V1, Vector3 V2) tri, Vector3 center, float half, bool thin)
     {
         Vector3 p0 = tri.V0 - center,
             p1 = tri.V1 - center,
@@ -1109,25 +1135,24 @@ public sealed class LightVolumeDesignPTests
             e1 = tri.V2 - tri.V1,
             e2 = tri.V0 - tri.V2;
         var n = Vector3.Normalize(Vector3.Cross(e0, tri.V2 - tri.V0));
-        float rPlane = half * (MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z));
-        if (MathF.Abs(Vector3.Dot(n, p0)) > rPlane)
+        if (MathF.Abs(Vector3.Dot(n, p0)) > half * Width(n, thin))
             return false;
         (Vector3 P0, Vector3 P1, Vector3 P2) shifted = (p0, p1, p2);
         foreach (Vector3 e in new[] { e0, e1, e2 })
         {
-            if (SeparatedAxis(new(0, -e.Z, e.Y), shifted, half))
+            if (SeparatedAxis(axis: new(0, -e.Z, e.Y), tri: shifted, half: half, thin: thin))
                 return false;
-            if (SeparatedAxis(new(e.Z, 0, -e.X), shifted, half))
+            if (SeparatedAxis(axis: new(e.Z, 0, -e.X), tri: shifted, half: half, thin: thin))
                 return false;
-            if (SeparatedAxis(new(-e.Y, e.X, 0), shifted, half))
+            if (SeparatedAxis(axis: new(-e.Y, e.X, 0), tri: shifted, half: half, thin: thin))
                 return false;
         }
         return true;
     }
 
-    private static bool SeparatedAxis(Vector3 axis, (Vector3 P0, Vector3 P1, Vector3 P2) tri, float half)
+    private static bool SeparatedAxis(Vector3 axis, (Vector3 P0, Vector3 P1, Vector3 P2) tri, float half, bool thin)
     {
-        float r = half * (MathF.Abs(axis.X) + MathF.Abs(axis.Y) + MathF.Abs(axis.Z));
+        float r = half * Width(axis, thin);
         float d0 = Vector3.Dot(axis, tri.P0);
         float d1 = Vector3.Dot(axis, tri.P1);
         float d2 = Vector3.Dot(axis, tri.P2);

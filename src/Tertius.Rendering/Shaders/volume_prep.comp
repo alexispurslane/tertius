@@ -10,6 +10,34 @@ layout(push_constant) uniform Prep
 }
 pass;
 
+// THE ROUNDED TAP (PR #129, package P). A tap's pass is the share of its 16 parallel rays that cross no mark. The sweep
+// passes a tap whole when at least half of them pass, and closes it otherwise. A mark that a bundle only grazes, such as
+// the edge of a panel or the first sub-voxel of a floor beside a wall, so does not dim the light behind it step after
+// step, and a bundle that mostly meets a wall lets no light through it. A cover (the light of a surface that the
+// tap's rays meet) still takes its part of the tap's weight.
+float roundedPass(float passShare)
+{
+    return passShare >= 0.5 ? 1.0 : 0.0;
+}
+
+// THE EDGE BY RAYS (PR #129, package P). The outer grid knows nothing beyond its box, so a cell of it whose share is
+// below 1 hands the rest of its light to the open sky (parentOutgoing). It hands it over only along a direction whose
+// straight ray from the cell's center, against the light's travel `step`, leaves the box without crossing a mark: a cell
+// under a roof gets no sky through the roof. The cells whose share is below 1 lie in the box's outer two layers, outside
+// the finer grids, so the ray crosses only the outer grid's sub-voxels.
+bool rayLeavesOuterGrid(ivec3 c, ivec3 step)
+{
+    const int outer = Levels - 1;
+    const float maxVox = float(4 * MaxSide);
+    vec3 from = (vec3(c) + 0.5) * 4.0;
+    vec3 toward = -vec3(step);
+    float exit = 1e30;
+    for (int axis = 0; axis < 3; ++axis)
+        exit = min(exit, ((toward[axis] > 0.0 ? maxVox : 0.0) - from[axis]) / toward[axis]);
+    // A DDA takes at most one step per sub-voxel boundary that it crosses on each axis.
+    return gridSegmentClearWithin(outer, from, from + exit * toward, 3 * 4 * MaxSide + 3);
+}
+
 ivec3 parentCellOf(ivec3 c, int level)
 {
     vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
@@ -240,7 +268,7 @@ void main()
             tapEmit /= tapCov;
             tapCov = 1.0;
         }
-        float tapPass = min(passShare, 1.0 - tapCov);
+        float tapPass = min(roundedPass(passShare), 1.0 - tapCov);
         sumEmit += fraction * tapEmit;
         passTotal += fraction * (tapPass + tapCov);
         if (i == 0) tp0 = fraction * tapPass;
@@ -282,7 +310,7 @@ void main()
     float wParent = 0.0;
     if (share < 1.0)
     {
-        float hPass = tapPassShare(selfTap);
+        float hPass = hasParent ? tapPassShare(selfTap) : (rayLeavesOuterGrid(c, step) ? 1.0 : 0.0);
         float hCov = 0.0;
         if (hasParent && tapHitCode(selfTap, 0) < 162u)
         {
