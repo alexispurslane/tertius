@@ -36,7 +36,9 @@ public sealed class RuleContext
                 .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())
                 .ToArray()
                 .ToLookup(name => name.Identifier.ValueText, StringComparer.Ordinal),
-            namesInStrings: Codebase.NamesIn(string.Join('\n', codebase.Files.AsParallel().SelectMany(StringsIn).ToArray())),
+            namesInStrings: Codebase.NamesIn(
+                string.Join('\n', codebase.Files.AsParallel().SelectMany(StringsIn).ToArray())
+            ),
             namesOutside: codebase.NamesOutside
         );
 
