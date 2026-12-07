@@ -14,12 +14,8 @@ public sealed class TestRecorderTests : IDisposable
     public void Dispose() => Directory.Delete(root, recursive: true);
 
     /// <summary>The record file of a project in a worktree's git folder whose tertius-tested folder does not exist yet.</summary>
-    private string RecordWithoutFolder => Path.Combine(
-        path1: root,
-        path2: "tertius-tested",
-        path3: "Checked",
-        path4: "Tertius.Rendering.Tests"
-    );
+    private string RecordWithoutFolder =>
+        Path.Combine(path1: root, path2: "tertius-tested", path3: "Checked", path4: "Tertius.Rendering.Tests");
 
     [Fact]
     public void AFailedRunWithNoRecordFolderEndsWithoutAnErrorAndRecordsNothing()
