@@ -39,8 +39,7 @@ public sealed class UploadQueueLodTests
     // An empty chain is an answer, not a request: a cooked mesh whose build found no level must not pay for the build
     // again at each load, and a test can stage a mesh with no levels.
     [Fact]
-    public void AMeshCreatedWithNoLevelsIsStagedWithNone() =>
-        Staged(Sphere with { Lods = [] }).Lods.Should().BeEmpty();
+    public void AMeshCreatedWithNoLevelsIsStagedWithNone() => Staged(Sphere with { Lods = [] }).Lods.Should().BeEmpty();
 
     [Fact]
     public void AMeshCreatedWithItsLevelsLeftAtDefaultGetsItsBuiltChain() =>
