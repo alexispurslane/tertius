@@ -131,6 +131,27 @@ public sealed class MeshLodsTests
         domedLods.Should().OnlyContain(lod => lod.Error > 0, "a collapse that bends the shading has an error");
     }
 
+    // Decision 15 keeps a level that removes at least a quarter of the triangles of the level before. A grid of 2 by 2
+    // squares has one inner vertex, and removing it removes exactly 2 of the 8 triangles. Every other vertex is on the
+    // locked border, so no level can remove more.
+    [Fact]
+    public void ALevelThatRemovesExactlyAQuarterOfTheTrianglesIsKept() =>
+        MeshLods.Build(Grid(2)).Select(lod => lod.Indices.Length / 3).Should().Equal(6);
+
+    // Each level goes through meshopt_optimizeVertexCache (asset-pipeline, "LODs"), so the GPU's vertex cache serves a
+    // level well even when the full mesh's triangles come in a random order.
+    [Fact]
+    public void EachLevelOrdersItsTrianglesForTheVertexCacheEvenWhenTheFullMeshDoesNot()
+    {
+        MeshData shuffled = DenseSphere with { Indices = ShuffledTriangles(DenseSphere.Indices, seed: 130) };
+        ImmutableArray<MeshLod> lods = MeshLods.Build(shuffled);
+
+        lods.Should().NotBeEmpty("a dense sphere loses many triangles at a small error");
+        CacheMissesPerTriangle(shuffled.Indices).Should().BeGreaterThan(2f, "the shuffle leaves no order to reuse");
+        foreach (MeshLod lod in lods)
+            CacheMissesPerTriangle(lod.Indices).Should().BeLessThan(1f, "the level's triangles share vertices in turn");
+    }
+
     [Fact]
     public void ABoxGetsNoLevelsBecauseEachFaceIsTwoTrianglesOfItsOwn() =>
         MeshLods.Build(Primitives.Box(Vector3.One)).Should().BeEmpty("each face of a box is two triangles of its own");
@@ -167,6 +188,35 @@ public sealed class MeshLodsTests
         ImmutableArray<MeshLod> lods = MeshLods.Build(DenseSphere);
         lods.Should().NotBeEmpty("a dense sphere loses many triangles at a small error");
         return lods;
+    }
+
+    /// <summary>The triangles of <paramref name="indices"/> in an order that <paramref name="seed"/> picks at random.</summary>
+    private static uint[] ShuffledTriangles(uint[] indices, int seed)
+    {
+        uint[][] triangles = [.. indices.Chunk(3)];
+        new Random(seed).Shuffle(triangles);
+        return [.. triangles.SelectMany(triangle => triangle)];
+    }
+
+    /// <summary>
+    /// The vertices per triangle that a vertex cache of 16 entries, first in and first out, does not hold when
+    /// <paramref name="indices"/> draw: at most 3, and below 1 when neighboring triangles come together.
+    /// </summary>
+    private static float CacheMissesPerTriangle(uint[] indices)
+    {
+        var cache = new Queue<uint>();
+        int misses = 0;
+        foreach (uint index in indices)
+        {
+            if (cache.Contains(index))
+                continue;
+            misses++;
+            cache.Enqueue(index);
+            if (cache.Count > 16)
+                cache.Dequeue();
+        }
+
+        return misses / (indices.Length / 3f);
     }
 
     private static bool OnBorder(int vertex, int side) =>

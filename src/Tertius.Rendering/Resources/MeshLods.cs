@@ -97,6 +97,7 @@ internal static unsafe class MeshLods
                     );
                 // Each level is simplified from the full mesh on its own, so meshoptimizer does not promise that its
                 // error grows with the level. The maximum keeps the chain's errors in order, as a given chain must be.
+                // No test reaches it: in 316 seeded spheres, cylinders and bumpy grids, no error fell (#130).
                 errorBefore = MathF.Max(errorBefore, error * meters);
                 levels.Add(new(lod, errorBefore));
                 before = count;

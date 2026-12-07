@@ -849,6 +849,10 @@ public sealed class LightVolumeDesignPTests
             const float radius = 2.5f;
             MeshData sphereMesh = Primitives.Sphere(1f, segments: 192, rings: 96);
             MeshId sphere = renderer.CreateMesh(sphereMesh);
+            // A second mesh follows the sphere's levels in the index buffer. It has as many vertices as the sphere, and
+            // its triangles name vertices 97 apart, which on the sphere lie on opposite sides of a ring. So a capture
+            // that read past a level would cut chords through the sphere's axis, far from its surface.
+            renderer.CreateMesh(Primitives.Sphere(1f, segments: 96, rings: 192));
             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             var placed = new ReferenceInstance(
                 Mesh: sphereMesh,
