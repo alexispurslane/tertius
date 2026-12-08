@@ -1071,7 +1071,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         if (clusters is null)
         {
             AddJob(
-                job: job with { ClusterWorkgroups = 1 },
+                job: job with
+                {
+                    ClusterWorkgroups = 1,
+                },
                 first: 0,
                 end: triangles,
                 count: ref count,
