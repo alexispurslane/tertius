@@ -117,7 +117,9 @@ public sealed class LightVolumePlanesTests
                 + $"mask mismatches={string.Join('/', maskMismatches)}, sum mismatches={string.Join('/', sumMismatches)} {first}"
         );
         usedBins.Should().OnlyContain(n => n > 200, "both meshes reach every level");
-        maskMismatches.Should().OnlyContain(n => n == 0, $"the capture sets exactly the reference's mask bits ({first})");
+        maskMismatches
+            .Should()
+            .OnlyContain(n => n == 0, $"the capture sets exactly the reference's mask bits ({first})");
         sumMismatches
             .Should()
             .OnlyContain(n => n == 0, $"the capture adds the reference's sums up to rounding ({first})");
@@ -171,16 +173,9 @@ public sealed class LightVolumePlanesTests
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180)
             * Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitchDegrees * MathF.PI / 180);
         var wallNormal = Vector3.Transform(Vector3.UnitZ, turn);
-        (uint[] planes, _, Vector4[] grids) = Capture(
-            [
-                new(
-                    Mesh: Primitives.Box(new(0.5f)),
-                    Position: center,
-                    Rotation: turn,
-                    Scale: new(60, 60, Thickness)
-                ),
-            ]
-        );
+        (uint[] planes, _, Vector4[] grids) = Capture([
+            new(Mesh: Primitives.Box(new(0.5f)), Position: center, Rotation: turn, Scale: new(60, 60, Thickness)),
+        ]);
 
         int[] counted = new int[3];
         float[] worst = new float[3];
@@ -209,25 +204,32 @@ public sealed class LightVolumePlanesTests
                 + $"farthest off a face={string.Join('/', worst.Select(w => w.ToString("G3")))} cells"
         );
         counted.Should().OnlyContain(n => n > 50, "the slab crosses every level");
-        worst
-            .Should()
-            .OnlyContain(w => w < 0.01f, "each plane is fitted to samples on a face, 1 mm in front of it");
+        worst.Should().OnlyContain(w => w < 0.01f, "each plane is fitted to samples on a face, 1 mm in front of it");
     }
 
     /// <summary>
     /// A white box on <paramref name="level"/>: its middle, its size, its turn. The level's planes come back with the
     /// grid's corner and cell width.
     /// </summary>
-    private static (uint[] Planes, Vector4 Grid) PlanesOfBoxes(int level, params (Vector3 Center, Vector3 Size, Quaternion Turn)[] boxes)
+    private static (uint[] Planes, Vector4 Grid) PlanesOfBoxes(
+        int level,
+        params (Vector3 Center, Vector3 Size, Quaternion Turn)[] boxes
+    )
     {
         MeshData box = Primitives.Box(new(0.5f));
-        (uint[] planes, _, Vector4[] grids) = Capture(
-            [.. boxes.Select(b => new VolumePlanes.Placed(Mesh: box, Position: b.Center, Rotation: b.Turn, Scale: b.Size))]
-        );
+        (uint[] planes, _, Vector4[] grids) = Capture([
+            .. boxes.Select(b => new VolumePlanes.Placed(
+                Mesh: box,
+                Position: b.Center,
+                Rotation: b.Turn,
+                Scale: b.Size
+            )),
+        ]);
         return (planes, grids[level]);
     }
 
-    private static Vector3 ToCells(Vector3 world, Vector4 grid) => (world - new Vector3(grid.X, grid.Y, grid.Z)) / grid.W;
+    private static Vector3 ToCells(Vector3 world, Vector4 grid) =>
+        (world - new Vector3(grid.X, grid.Y, grid.Z)) / grid.W;
 
     [Theory]
     [InlineData(0, 11)]
@@ -248,10 +250,16 @@ public sealed class LightVolumePlanesTests
         float scale = 1 << level;
         float halfSpan = 0.5f * scale;
         Vector3 center =
-            new Vector3(0.6f * random.NextSingle() - 0.3f, 0.6f * random.NextSingle() - 0.3f, -0.9f - 0.1f * random.NextSingle())
-            * scale;
+            new Vector3(
+                0.6f * random.NextSingle() - 0.3f,
+                0.6f * random.NextSingle() - 0.3f,
+                -0.9f - 0.1f * random.NextSingle()
+            ) * scale;
         float thickness = 0.3f * 0.0625f * scale;
-        (uint[] planes, Vector4 grid) = PlanesOfBoxes(level, (center, new(2 * halfSpan, thickness, 2 * halfSpan), turn));
+        (uint[] planes, Vector4 grid) = PlanesOfBoxes(
+            level,
+            (center, new(2 * halfSpan, thickness, 2 * halfSpan), turn)
+        );
         var normal = Vector3.Transform(Vector3.UnitY, turn);
         var u = Vector3.Transform(Vector3.UnitX, turn);
         var v = Vector3.Transform(Vector3.UnitZ, turn);
@@ -277,7 +285,9 @@ public sealed class LightVolumePlanesTests
         }
 
         VolumeTestReport.Write($"Planes, thin wall L{level} seed {seed}: leaks={leaks} of {Segments} {firstLeak}");
-        leaks.Should().Be(0, $"no straight segment crosses a thin wall's planes (level {level}, first leak {firstLeak})");
+        leaks
+            .Should()
+            .Be(0, $"no straight segment crosses a thin wall's planes (level {level}, first leak {firstLeak})");
     }
 
     [Theory]
@@ -392,8 +402,18 @@ public sealed class LightVolumePlanesTests
         // The cell spans z -6 to -5 m: the wall's front lies at z -5.85 m and the panel at -5.49 m.
         VolumePlanes.Placed[] placed =
         [
-            new(Mesh: Primitives.Box(new(0.5f)), Position: new(0.1f, 0.2f, -5.9f), Rotation: Quaternion.Identity, Scale: new(4, 4, 0.1f)),
-            new(Mesh: Primitives.Plane(0.5f), Position: new(0.1f, 0.2f, -5.49f), Rotation: FacingPlusZ, Scale: new(4, 1, 4)),
+            new(
+                Mesh: Primitives.Box(new(0.5f)),
+                Position: new(0.1f, 0.2f, -5.9f),
+                Rotation: Quaternion.Identity,
+                Scale: new(4, 4, 0.1f)
+            ),
+            new(
+                Mesh: Primitives.Plane(0.5f),
+                Position: new(0.1f, 0.2f, -5.49f),
+                Rotation: FacingPlusZ,
+                Scale: new(4, 1, 4)
+            ),
         ];
         (uint[] planes, _, Vector4[] grids) = Capture(placed);
         Vector4 grid = grids[2];
@@ -405,7 +425,13 @@ public sealed class LightVolumePlanesTests
         {
             // From a reader's start a quarter cell in front of the wall to a point 0.2 to 0.6 m beyond the panel.
             Vector3 from = new(random.NextSingle() - 0.4f, random.NextSingle() - 0.3f, -5.85f + 0.25f);
-            Vector3 to = from + new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, 0.56f + 0.4f * random.NextSingle());
+            Vector3 to =
+                from
+                + new Vector3(
+                    random.NextSingle() - 0.5f,
+                    random.NextSingle() - 0.5f,
+                    0.56f + 0.4f * random.NextSingle()
+                );
             if (!VolumePlanes.Blocked(planes: planes, level: 2, a: ToCells(from, grid), b: ToCells(to, grid)))
                 leaks++;
         }
@@ -568,7 +594,9 @@ public sealed class LightVolumePlanesTests
             int slot = VolumeSweepLayout.TapSlot((-1, 0, 0));
             double share = (taps[2 * (slot * 14024 + cell)] & 0xffff) / 65535.0;
 
-            VolumeTestReport.Write($"Planes, tap past a panel's edge {edgeAboveTheLine:F4} m above the line: pass={share:G4}");
+            VolumeTestReport.Write(
+                $"Planes, tap past a panel's edge {edgeAboveTheLine:F4} m above the line: pass={share:G4}"
+            );
             share.Should().Be(pass, "the tap passes exactly when the line between the centers misses the panel");
         }
         finally

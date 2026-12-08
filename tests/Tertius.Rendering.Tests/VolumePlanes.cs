@@ -73,10 +73,7 @@ internal static class VolumePlanes
         float l1 = MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
         Vector2 p = new(n.X / l1, n.Y / l1);
         if (n.Z < 0)
-            p = new(
-                (1 - MathF.Abs(p.Y)) * (p.X >= 0 ? 1 : -1),
-                (1 - MathF.Abs(p.X)) * (p.Y >= 0 ? 1 : -1)
-            );
+            p = new((1 - MathF.Abs(p.Y)) * (p.X >= 0 ? 1 : -1), (1 - MathF.Abs(p.X)) * (p.Y >= 0 ? 1 : -1));
         return p;
     }
 
@@ -177,7 +174,10 @@ internal static class VolumePlanes
             Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
             var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
             float len2 = rawFace.LengthSquared();
-            float longest = MathF.Max((v1 - v0).LengthSquared(), MathF.Max((v2 - v1).LengthSquared(), (v0 - v2).LengthSquared()));
+            float longest = MathF.Max(
+                (v1 - v0).LengthSquared(),
+                MathF.Max((v2 - v1).LengthSquared(), (v0 - v2).LengthSquared())
+            );
             if (len2 <= SliverShare * longest * longest)
                 continue;
             Vector3 outward = rawFace * (1 / MathF.Sqrt(len2));
@@ -368,7 +368,13 @@ internal static class VolumePlanes
             int at = (cell * BinsPerCell + bin) * BinWords;
             bins[at + 7] |= bit;
             if (!inside || ca != mainA)
-                AddSample(bins: bins, at: at, area: 1, normal: t.Outward, local: place * 0.25f - CellCorner(a: a, ca: ca, cu: cu, cv: cv));
+                AddSample(
+                    bins: bins,
+                    at: at,
+                    area: 1,
+                    normal: t.Outward,
+                    local: place * 0.25f - CellCorner(a: a, ca: ca, cu: cu, cv: cv)
+                );
         }
         if (!inside || mainA < 0 || mainA >= side)
             return;
@@ -397,8 +403,7 @@ internal static class VolumePlanes
     // The third of the cell, along the triangle's axis, in which the triangle's plane crosses the cell's middle line.
     private static int HeightBin(Triangle t, int ca, int cu, int cv)
     {
-        float middle =
-            t.P0.Z + t.Slope.X * (t.P0.X - (4f * cu + 2f)) + t.Slope.Y * (t.P0.Y - (4f * cv + 2f));
+        float middle = t.P0.Z + t.Slope.X * (t.P0.X - (4f * cu + 2f)) + t.Slope.Y * (t.P0.Y - (4f * cv + 2f));
         return Math.Clamp((int)MathF.Floor((middle * 0.25f - ca) * HeightBins), 0, HeightBins - 1);
     }
 
@@ -448,14 +453,21 @@ internal static class VolumePlanes
     {
         (int X, int Y, int Z) first = (2 * pc.X + offset.X, 2 * pc.Y + offset.Y, 2 * pc.Z + offset.Z);
         int childSide = SideOf(level - 1);
-        if (first.X < -1 || first.Y < -1 || first.Z < -1 || first.X >= childSide || first.Y >= childSide || first.Z >= childSide)
+        if (
+            first.X < -1
+            || first.Y < -1
+            || first.Z < -1
+            || first.X >= childSide
+            || first.Y >= childSide
+            || first.Z >= childSide
+        )
             return;
         int a = facing / 2;
         int u = (a + 1) % 3;
         int v = (a + 2) % 3;
         float[] area = new float[HeightBins];
-        Vector3[] normal = new Vector3[HeightBins];
-        Vector3[] place = new Vector3[HeightBins];
+        var normal = new Vector3[HeightBins];
+        var place = new Vector3[HeightBins];
         uint[] mask = new uint[HeightBins];
         for (int i = 0; i < 8; i++)
         {
@@ -564,9 +576,15 @@ internal static class VolumePlanes
                         ? Vector3.Normalize(sums)
                         : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1);
                 Vector3 local =
-                    new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6])
-                    / (bestArea * PlaceScale);
-                (uint x, uint y) = Pack(new(Normal: n, Offset: Vector3.Dot(n, local - new Vector3(0.5f)), Facing: facing, Mask: bins[at + 7]));
+                    new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bestArea * PlaceScale);
+                (uint x, uint y) = Pack(
+                    new(
+                        Normal: n,
+                        Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
+                        Facing: facing,
+                        Mask: bins[at + 7]
+                    )
+                );
                 planes[2 * (cell * PlanesPerCell + s)] = x;
                 planes[2 * (cell * PlanesPerCell + s) + 1] = y;
             }
@@ -623,7 +641,17 @@ internal static class VolumePlanes
         for (int n = 0; n < 4 * 3 * side; n++)
         {
             float tOut = MathF.Min(MathF.Min(tMax[0], tMax[1]), MathF.Min(tMax[2], t1));
-            if (CellBlocks(planes: planes, level: level, c: (c[0], c[1], c[2]), a: a, w: w, tFrom: tIn - margin, tTo: tOut + margin))
+            if (
+                CellBlocks(
+                    planes: planes,
+                    level: level,
+                    c: (c[0], c[1], c[2]),
+                    a: a,
+                    w: w,
+                    tFrom: tIn - margin,
+                    tTo: tOut + margin
+                )
+            )
                 return true;
             if (tOut >= t1)
                 return false;
@@ -640,7 +668,15 @@ internal static class VolumePlanes
                 );
                 if (
                     Within(side3, side)
-                    && CellBlocks(planes: planes, level: level, c: side3, a: a, w: w, tFrom: tOut - margin, tTo: tOut + margin)
+                    && CellBlocks(
+                        planes: planes,
+                        level: level,
+                        c: side3,
+                        a: a,
+                        w: w,
+                        tFrom: tOut - margin,
+                        tTo: tOut + margin
+                    )
                 )
                     return true;
             }

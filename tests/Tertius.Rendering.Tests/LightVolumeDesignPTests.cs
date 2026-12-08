@@ -734,21 +734,21 @@ public sealed class LightVolumeDesignPTests
             int cz = (int)MathF.Floor((-1.0f + 0.001f - g0.Z) / g0.W);
             for (int cy = 0; cy < 16; cy++)
             for (int cx = 0; cx < 16; cx++)
-            foreach (VolumePlanes.Plane p in VolumePlanes.PlanesOf(planes, VolumePlanes.CellOf(0, (cx, cy, cz))))
-            for (int bit = 0; bit < 16; bit++)
-            {
-                if ((p.Mask >> bit & 1) == 0)
-                    continue;
-                // A plane facing +z: its mask's u is x and its v is y.
-                float wx = g0.X + (cx + ((bit & 3) + 0.5f) * 0.25f) * g0.W;
-                float wy = g0.Y + (cy + ((bit >> 2) + 0.5f) * 0.25f) * g0.W;
-                if (MathF.Abs(wy) > 0.35f)
-                    continue;
-                if (wx > -0.40f && wx < -0.10f)
-                    leftClearSet++;
-                if (wx > 0.10f && wx < 0.40f)
-                    rightOpaqueSet++;
-            }
+                foreach (VolumePlanes.Plane p in VolumePlanes.PlanesOf(planes, VolumePlanes.CellOf(0, (cx, cy, cz))))
+                    for (int bit = 0; bit < 16; bit++)
+                    {
+                        if ((p.Mask >> bit & 1) == 0)
+                            continue;
+                        // A plane facing +z: its mask's u is x and its v is y.
+                        float wx = g0.X + (cx + ((bit & 3) + 0.5f) * 0.25f) * g0.W;
+                        float wy = g0.Y + (cy + ((bit >> 2) + 0.5f) * 0.25f) * g0.W;
+                        if (MathF.Abs(wy) > 0.35f)
+                            continue;
+                        if (wx is > -0.40f and < -0.10f)
+                            leftClearSet++;
+                        if (wx is > 0.10f and < 0.40f)
+                            rightOpaqueSet++;
+                    }
 
             VolumeTestReport.Write($"Planes, cutout: leftClearSet={leftClearSet}, rightOpaqueSet={rightOpaqueSet}");
             leftClearSet.Should().Be(0, "columns with alpha 0.2 < cutoff 0.5 leave the planes' masks clear");
