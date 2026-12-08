@@ -71,6 +71,19 @@ public sealed class UploadQueueLodTests
         queue.Drain().Meshes.Should().BeEmpty("a refused mesh gets no id");
     }
 
+    // A default ImmutableArray inside the nullable is neither a chain nor the null that asks for one, so the queue refuses it
+    // as it refuses unset morph targets.
+    [Fact]
+    public void AMeshWhoseLevelsAreADefaultArrayIsRefused()
+    {
+        var queue = new UploadQueue(maxTextureSize: 64, deformBytesLimit: 1L << 27);
+
+        Action add = () => queue.AddMesh(Square with { Lods = default(ImmutableArray<MeshLod>) });
+
+        add.Should().Throw<ArgumentException>().WithMessage("*not set*");
+        queue.Drain().Meshes.Should().BeEmpty("a refused mesh gets no id");
+    }
+
     private static StagedMesh Staged(MeshData mesh)
     {
         var queue = new UploadQueue(maxTextureSize: 64, deformBytesLimit: 1L << 27);

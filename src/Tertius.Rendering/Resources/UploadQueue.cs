@@ -169,6 +169,8 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     /// </summary>
     private static void CheckLods(ImmutableArray<MeshLod> lods, uint vertexCount)
     {
+        if (lods.IsDefault)
+            throw new ArgumentException("The mesh's levels of detail are not set. Leave them null to build them.", "mesh");
         float before = 0;
         for (int level = 1; level <= lods.Length; level++)
         {
