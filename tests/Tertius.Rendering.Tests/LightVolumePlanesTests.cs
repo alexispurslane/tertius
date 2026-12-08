@@ -1198,6 +1198,64 @@ public sealed class LightVolumePlanesTests
     }
 
     /// <summary>
+    /// The shader's antialiased walk (volume.glsl, planeSegmentTransmission) gives a segment that crosses a plane's edge
+    /// the same share as the C# copy. The segment probe (volume_segment_probe.comp) walks its 2,048 segments around a box
+    /// 0.85 m wide in place of the sphere: the segments lie 0.6 m from its center, as far as the middles of its edges, so
+    /// many cross the edges, where the masks are partly set and the share lies between 0 and 1.
+    /// </summary>
+    [Fact]
+    public void TheShadersAntialiasedWalkGivesASegmentAcrossABoxsEdgeTheCSharpCopysShare()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_segment_probe.comp");
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: matte,
+                    position: new(0.07f, -0.11f, -1.3f),
+                    scale: new(0.85f),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            renderer.ReadVolumeGrids()[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f));
+            float[] image = probe.Read();
+            uint[] planes = renderer.ReadVolumePlanes();
+
+            int segments = image.Length / 8;
+            int partial = 0;
+            float largestGap = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                var a = new Vector3(image[8 * i], image[8 * i + 1], image[8 * i + 2]);
+                var b = new Vector3(image[8 * i + 4], image[8 * i + 5], image[8 * i + 6]);
+                float share = VolumePlanes.SegmentTransmission(planes: planes, level: 0, a: a, b: b);
+                if (share > 0 && share < 1)
+                    partial++;
+                largestGap = MathF.Max(largestGap, MathF.Abs(image[8 * i + 7] - share));
+            }
+
+            VolumeTestReport.Write(
+                $"Planes, the shader's antialiased walk across a box's edges: segments={segments}, partial={partial}, "
+                    + $"largest gap={largestGap}"
+            );
+            // The band is a tenth of a column wide, 6 mm at 0.25 m, so few segments end with a share between 0 and 1: 2 on
+            // aleph's RX 9060 XT.
+            partial.Should().BeGreaterThan(0, "the segments cross the box's edges, where a share lies between 0 and 1");
+            largestGap.Should().BeLessThan(1e-3f, "the shader's antialiased walk and the C# copy's agree");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// THE TAPS (volume_source.comp) take the walk of the line between the two cells' centers, which also tests the cells
     /// beside an edge or a corner that the line crosses. A diagonal tap's line crosses such an edge or corner at its
     /// middle, where a plane of a cell beside it can block it within the seam margin. On the 0.25 m grid around a sphere
