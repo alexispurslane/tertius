@@ -1115,9 +1115,8 @@ def probe_stills(work: Path, prefix: str) -> list:
 
 
 # The environment variable that limits a call of run_switch to some of a case's runs, by label, comma-separated, such
-# as "switch" or "off,on". One switch run is 460 film frames, so the three runs of a case do not fit in one workbench
-# job of 840 s. Each run's series is kept in <out>/series/switch/<case>-<label>.json, and a run whose series is kept does
-# not render again. The call that finds all three series measures them; one that does not returns None.
+# as "switch" or "off,on". Each run's series is kept in <out>/series/switch/<case>-<label>.json, and a run whose series
+# is kept does not render again. The call that finds all three series measures them; one that does not returns None.
 SWITCH_RUNS = "TERTIUS_SURVEY_SWITCH_RUNS"
 
 
@@ -1246,8 +1245,8 @@ def run_stand(out: Path, case: dict, args):
 
 
 def run_climb(out: Path, case: dict, args):
-    """The climb's two probe runs, one after the other: four 1920 x 1080 renders at once ran out of memory on the
-    workbench's 16 GB card (t0-f7zv)."""
+    """The climb's two probe runs, one after the other: four 1920 x 1080 renders at once ran out of memory on a 16 GB
+    card (t0-f7zv)."""
     runs = {}
     for label, env in climb_runs(case, probe_exposure(case, args)).items():
         work = out / "work" / "climb" / f"{case['name']}-{label}"

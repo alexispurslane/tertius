@@ -123,9 +123,8 @@
             # The repository's git hooks (.githooks/): cleanup, duplicates and build on commit, docs on push.
             # On Linux, the hook also finds the host's NVIDIA Vulkan driver (tools/README.md, "Vulkan drivers").
             # The script gives only this worktree a hooks path, and only when it has none of its own (#105). The hook
-            # runs the script of the checkout that the shell starts in, not a copy in the store, so the script is no
-            # part of the dev shell: the GPU worker's image builds the shell without it, and an edit of it needs no new
-            # image (#113). Outside a repository, or in a tree without the script, the hook does nothing.
+            # runs the script of the checkout that the shell starts in, not a copy in the store, so editing it needs no
+            # dev-shell rebuild (#113). Outside a repository, or in a tree without the script, the hook does nothing.
             shellHook = ''
               hooks_root="$(git rev-parse --show-toplevel 2> /dev/null || true)"
               if [ -n "$hooks_root" ] && [ -f "$hooks_root/tools/dev-shell-hooks.sh" ]; then
