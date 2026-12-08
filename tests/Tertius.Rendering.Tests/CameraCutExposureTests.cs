@@ -269,7 +269,7 @@ public sealed class CameraCutExposureTests
     {
         FilmFrame expected = Destination(destination);
         PresentationOutput? made = null;
-        var renderer = VulkanRenderer.CreateOffscreen(
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
             options: new()
             {
                 Validation = true,

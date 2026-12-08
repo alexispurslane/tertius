@@ -1,0 +1,791 @@
+using System.Collections.Immutable;
+using System.Numerics;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// The C# copy of the light volume's planes (issue #146; volume.glsl, THE BINS and THE PLANES): the bins that the capture
+/// (volume_capture.comp) and the restriction (volume_restrict.comp) must write for a set of placed meshes, the planes that
+/// the reduce pass (volume_planes.comp) keeps from bins, the packing of a plane in 64 bits, and the segment test. Each
+/// method does its arithmetic in the order of the shader, in single floats, so that a test can compare the GPU's words
+/// with these.
+/// </summary>
+internal static class VolumePlanes
+{
+    public const int PlanesPerCell = 6;
+    public const int BinsPerCell = 18;
+    public const int BinWords = 8;
+    public const int HeightBins = 3;
+
+    /// <summary>How far past its cell's faces a plane still blocks a segment, in cells (THE PLANES, the seam margin).</summary>
+    public const float SeamMargin = 0.125f;
+
+    // The fixed-point steps of a bin's sums (THE BINS): area times normal at 256 steps per unit of area, area times place
+    // at 256 steps per cell.
+    private const float NormalScale = 256;
+    private const float PlaceScale = 256;
+    private const float CaptureInset = 0.001f;
+
+    /// <summary>One placed mesh, as the scene of a test places it.</summary>
+    public readonly record struct Placed(MeshData Mesh, Vector3 Position, Quaternion Rotation, Vector3 Scale);
+
+    /// <summary>
+    /// A plane of a cell: its unit normal, its offset from the cell's center along the normal in cells (the plane is
+    /// n · (x − center) = offset), its signed facing (2 × axis + 1 when the normal points down that axis) and its 4 × 4
+    /// mask over the cell's face across the facing's axis. An empty mask marks an empty slot.
+    /// </summary>
+    public readonly record struct Plane(Vector3 Normal, float Offset, int Facing, uint Mask);
+
+    public static int SideOf(int level) => level == 2 ? 18 : 16;
+
+    public static int FirstCellOf(int level) => level * 4096;
+
+    public static int CellOf(int level, (int X, int Y, int Z) c) =>
+        FirstCellOf(level) + c.X + SideOf(level) * (c.Y + SideOf(level) * c.Z);
+
+    public static int LevelOfCell(int cell) =>
+        cell switch
+        {
+            < 4096 => 0,
+            < 8192 => 1,
+            _ => 2,
+        };
+
+    // THE PACKING: the normal as two octahedral coordinates of 12 bits, the offset as 16 bits over [-2, 2) cells, the
+    // facing as 3 bits, and the mask as 16 bits.
+    public static (uint X, uint Y) Pack(Plane p)
+    {
+        Vector2 o = OctEncode(p.Normal);
+        uint qu = (uint)MathF.Round((o.X * 0.5f + 0.5f) * 4095f);
+        uint qv = (uint)MathF.Round((o.Y * 0.5f + 0.5f) * 4095f);
+        uint qd = (uint)MathF.Round((Math.Clamp(p.Offset, -2f, 2f) + 2f) * 0.25f * 65535f);
+        return (qu | (qv << 12) | ((uint)p.Facing << 24), qd | (p.Mask << 16));
+    }
+
+    public static Plane Unpack(uint x, uint y)
+    {
+        Vector2 o = new((x & 0xfff) / 4095f * 2f - 1f, ((x >> 12) & 0xfff) / 4095f * 2f - 1f);
+        float offset = (y & 0xffff) / 65535f * 4f - 2f;
+        return new(Normal: OctDecode(o), Offset: offset, Facing: (int)((x >> 24) & 7), Mask: y >> 16);
+    }
+
+    private static Vector2 OctEncode(Vector3 n)
+    {
+        float l1 = MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
+        Vector2 p = new(n.X / l1, n.Y / l1);
+        if (n.Z < 0)
+            p = new((1 - MathF.Abs(p.Y)) * (p.X >= 0 ? 1 : -1), (1 - MathF.Abs(p.X)) * (p.Y >= 0 ? 1 : -1));
+        return p;
+    }
+
+    private static Vector3 OctDecode(Vector2 p)
+    {
+        Vector3 n = new(p.X, p.Y, 1 - MathF.Abs(p.X) - MathF.Abs(p.Y));
+        float t = MathF.Max(-n.Z, 0);
+        n.X += n.X >= 0 ? -t : t;
+        n.Y += n.Y >= 0 ? -t : t;
+        return Vector3.Normalize(n);
+    }
+
+    /// <summary>The planes of a cell that the GPU or <see cref="Reduce"/> wrote, empty slots left out.</summary>
+    public static Plane[] PlanesOf(uint[] planes, int cell)
+    {
+        var kept = new List<Plane>();
+        for (int s = 0; s < PlanesPerCell; s++)
+        {
+            int i = 2 * (cell * PlanesPerCell + s);
+            if (planes[i + 1] >> 16 != 0)
+                kept.Add(Unpack(planes[i], planes[i + 1]));
+        }
+        return [.. kept];
+    }
+
+    private static float Axis(Vector3 v, int axis) =>
+        axis switch
+        {
+            0 => v.X,
+            1 => v.Y,
+            _ => v.Z,
+        };
+
+    private static Vector3 WithAxis(Vector3 v, int axis, float value)
+    {
+        if (axis == 0)
+            v.X = value;
+        else if (axis == 1)
+            v.Y = value;
+        else
+            v.Z = value;
+        return v;
+    }
+
+    /// <summary>
+    /// The bins that the capture and the restriction write for <paramref name="instances"/> under <paramref name="grids"/>
+    /// (THE BINS). Each level captures every triangle outside its finer grid, and a level's bins inside the finer grid
+    /// come from the finer grid's bins by the restriction. On each level, an instance gives the triangles of the level of
+    /// detail that the capture reads there (<see cref="CapturedIndices"/>), or its mesh's own under
+    /// <paramref name="fullDetail"/>.
+    /// </summary>
+    public static uint[] Bins(Placed[] instances, Vector4[] grids, bool fullDetail = false)
+    {
+        ImmutableArray<MeshLod>[] chains = [.. instances.Select(i => fullDetail ? [] : StagedMesh.Of(i.Mesh).Lods)];
+        uint[] bins = new uint[14024 * BinsPerCell * BinWords];
+        for (int level = 0; level < 3; level++)
+        {
+            Vector4 grid = grids[level];
+            Vector3 fineLo = new(-1);
+            if (level > 0)
+            {
+                Vector4 finer = grids[level - 1];
+                fineLo =
+                    2
+                    * new Vector3(
+                        MathF.Round((finer.X - grid.X) / finer.W),
+                        MathF.Round((finer.Y - grid.Y) / finer.W),
+                        MathF.Round((finer.Z - grid.Z) / finer.W)
+                    );
+            }
+            for (int i = 0; i < instances.Length; i++)
+                CaptureInstance(
+                    bins: bins,
+                    level: level,
+                    grid: grid,
+                    fineLo: fineLo,
+                    instance: instances[i],
+                    indices: CapturedIndices(
+                        mesh: instances[i].Mesh,
+                        lods: chains[i],
+                        scale: instances[i].Scale,
+                        cellWidth: grid.W
+                    )
+                );
+            if (level > 0)
+                Restrict(bins, level, grids);
+        }
+        return bins;
+    }
+
+    /// <summary>
+    /// The indices that the capture reads of <paramref name="mesh"/>, whose chain is <paramref name="lods"/>, on a grid
+    /// level of cells <paramref name="cellWidth"/> meters wide, for an instance of <paramref name="scale"/>: those of the
+    /// level that <see cref="LightVolumePass.CapturedLevelOf"/> chooses, or the mesh's own.
+    /// </summary>
+    public static uint[] CapturedIndices(MeshData mesh, ImmutableArray<MeshLod> lods, Vector3 scale, float cellWidth)
+    {
+        // The levels follow the mesh's indices, as in the index buffer.
+        var ranges = new LodRange[lods.Length];
+        uint first = (uint)mesh.Indices.Length;
+        for (int level = 0; level < lods.Length; level++)
+        {
+            ranges[level] = new(
+                FirstIndex: first,
+                IndexCount: (uint)lods[level].Indices.Length,
+                Error: lods[level].Error
+            );
+            first += (uint)lods[level].Indices.Length;
+        }
+
+        var info = new MeshInfo(
+            FirstIndex: 0,
+            IndexCount: (uint)mesh.Indices.Length,
+            VertexOffset: 0,
+            VertexCount: (uint)mesh.Vertices.Length,
+            Radius: 1,
+            Deform: null,
+            Closed: true
+        )
+        {
+            Lods = ranges,
+        };
+        int captured = LightVolumePass.CapturedLevelOf(mesh: info, scale: scale, cellWidth: cellWidth);
+        return captured == 0 ? mesh.Indices : lods[captured - 1].Indices;
+    }
+
+    private static void CaptureInstance(
+        uint[] bins,
+        int level,
+        Vector4 grid,
+        Vector3 fineLo,
+        Placed instance,
+        uint[] indices
+    )
+    {
+        MeshData mesh = instance.Mesh;
+        bool mirrored = instance.Scale.X * instance.Scale.Y * instance.Scale.Z < 0;
+        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(
+            instance.Position,
+            instance.Rotation,
+            instance.Scale
+        );
+        Vector3 Transform(Vector3 p)
+        {
+            var p4 = new Vector4(p, 1);
+            return new(Vector4.Dot(row0, p4), Vector4.Dot(row1, p4), Vector4.Dot(row2, p4));
+        }
+
+        var corner = new Vector3(grid.X, grid.Y, grid.Z);
+        float h = 0.25f * grid.W;
+        int maxVox = SideOf(level) * 4;
+        for (int idx = 0; idx < indices.Length; idx += 3)
+        {
+            Vector3 v0 = Transform(mesh.Vertices[indices[idx]].Position);
+            Vector3 v1 = Transform(mesh.Vertices[indices[idx + 1]].Position);
+            Vector3 v2 = Transform(mesh.Vertices[indices[idx + 2]].Position);
+            var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
+            float len2 = rawFace.LengthSquared();
+            float longest = MathF.Max(
+                (v1 - v0).LengthSquared(),
+                MathF.Max((v2 - v1).LengthSquared(), (v0 - v2).LengthSquared())
+            );
+            if (len2 <= SliverShare * longest * longest)
+                continue;
+            Vector3 outward = rawFace * (1 / MathF.Sqrt(len2));
+            if (mirrored)
+                outward = -outward;
+            Vector3 c0 = (v0 - corner) / h;
+            Vector3 c1 = (v1 - corner) / h;
+            Vector3 c2 = (v2 - corner) / h;
+            var face = Vector3.Abs(rawFace);
+            int a = 2;
+            if (face.X >= MathF.Max(face.Y, face.Z))
+                a = 0;
+            else if (face.Y >= face.Z)
+                a = 1;
+            int u = (a + 1) % 3;
+            int v = (a + 2) % 3;
+            Vector3 n = new(Axis(outward, u), Axis(outward, v), Axis(outward, a));
+            if (MathF.Abs(n.Z) <= 1e-12f)
+                continue;
+            Vector3 p0 = new(Axis(c0, u), Axis(c0, v), Axis(c0, a));
+            Vector3 p1 = new(Axis(c1, u), Axis(c1, v), Axis(c1, a));
+            Vector3 p2 = new(Axis(c2, u), Axis(c2, v), Axis(c2, a));
+            Vector2 s1 = new(p1.X - p0.X, p1.Y - p0.Y);
+            Vector2 s2 = new(p2.X - p0.X, p2.Y - p0.Y);
+            float det = s1.X * s2.Y - s1.Y * s2.X;
+            if (det == 0)
+                continue;
+            var tri = new Triangle(
+                P0: p0,
+                P1: p1,
+                P2: p2,
+                N: n,
+                Outward: outward,
+                Axis: a,
+                Turn: det < 0 ? -1 : 1,
+                Slope: new(n.X / n.Z, n.Y / n.Z),
+                AMin: MathF.Min(p0.Z, MathF.Min(p1.Z, p2.Z)),
+                AMax: MathF.Max(p0.Z, MathF.Max(p1.Z, p2.Z)),
+                SpanA: 0.5f * (MathF.Abs(n.X) + MathF.Abs(n.Y)) / MathF.Abs(n.Z)
+            );
+            if (fineLo.X >= 0)
+            {
+                var lo = Vector3.Min(c0, Vector3.Min(c1, c2));
+                var hi = Vector3.Max(c0, Vector3.Max(c1, c2));
+                Vector3 fineHi = fineLo + new Vector3(2 * SideOf(level - 1));
+                if (
+                    lo.X > fineLo.X + FineGuard
+                    && lo.Y > fineLo.Y + FineGuard
+                    && lo.Z > fineLo.Z + FineGuard
+                    && hi.X < fineHi.X - FineGuard
+                    && hi.Y < fineHi.Y - FineGuard
+                    && hi.Z < fineHi.Z - FineGuard
+                )
+                    continue;
+            }
+            int loU = Math.Max(0, (int)MathF.Floor(MathF.Min(p0.X, MathF.Min(p1.X, p2.X))));
+            int hiU = Math.Min(maxVox - 1, (int)MathF.Floor(MathF.Max(p0.X, MathF.Max(p1.X, p2.X))));
+            int loV = Math.Max(0, (int)MathF.Floor(MathF.Min(p0.Y, MathF.Min(p1.Y, p2.Y))));
+            int hiV = Math.Min(maxVox - 1, (int)MathF.Floor(MathF.Max(p0.Y, MathF.Max(p1.Y, p2.Y))));
+            for (int py = loV; py <= hiV; py++)
+            for (int px = loU; px <= hiU; px++)
+                CaptureColumn(bins: bins, level: level, h: h, fineLo: fineLo, t: tri, px: px, py: py);
+        }
+    }
+
+    // How far inside the finer grid's sub-voxels a triangle's bounds must lie for a coarser level to leave it to the
+    // restriction: more than the sample's 1 mm in front of the surface in sub-voxels of any level.
+    private const float FineGuard = 0.05f;
+
+    // The least squared share of a triangle's cross product in its longest edge squared (volume_capture.comp).
+    private const float SliverShare = 1e-8f;
+
+    private readonly record struct Triangle(
+        Vector3 P0,
+        Vector3 P1,
+        Vector3 P2,
+        Vector3 N,
+        Vector3 Outward,
+        int Axis,
+        float Turn,
+        Vector2 Slope,
+        float AMin,
+        float AMax,
+        float SpanA
+    );
+
+    // Whether the triangle (in u, v) overlaps the column's square [px, px + 1] x [py, py + 1]: its bounds and its three
+    // edge lines (the separating axes of a triangle and a square).
+    private static bool OverlapsSquare(Triangle t, int px, int py)
+    {
+        Vector2[] q = [new(t.P0.X, t.P0.Y), new(t.P1.X, t.P1.Y), new(t.P2.X, t.P2.Y)];
+        float mnu = MathF.Min(q[0].X, MathF.Min(q[1].X, q[2].X));
+        float mxu = MathF.Max(q[0].X, MathF.Max(q[1].X, q[2].X));
+        float mnv = MathF.Min(q[0].Y, MathF.Min(q[1].Y, q[2].Y));
+        float mxv = MathF.Max(q[0].Y, MathF.Max(q[1].Y, q[2].Y));
+        if (mxu < px || mnu > px + 1 || mxv < py || mnv > py + 1)
+            return false;
+        for (int e = 0; e < 3; e++)
+        {
+            Vector2 from = q[e];
+            Vector2 to = q[(e + 1) % 3];
+            Vector2 other = q[(e + 2) % 3];
+            float nu = from.Y - to.Y;
+            float nv = to.X - from.X;
+            float reference = nu * from.X + nv * from.Y;
+            float third = nu * other.X + nv * other.Y - reference;
+            float mn = float.MaxValue;
+            float mx = float.MinValue;
+            for (int k = 0; k < 4; k++)
+            {
+                float s = nu * (px + (k & 1)) + nv * (py + (k >> 1)) - reference;
+                mn = MathF.Min(mn, s);
+                mx = MathF.Max(mx, s);
+            }
+            if (third > 0 ? mx < 0 : mn > 0)
+                return false;
+        }
+        return true;
+    }
+
+    // The paint's edge rule (volume_capture.comp, insideEdge): a center on an edge that two triangles share lies in one.
+    private static bool InsideEdge(Vector2 from, Vector2 to, Vector2 at, float turn)
+    {
+        bool swap = from.X > to.X || (from.X == to.X && from.Y > to.Y);
+        Vector2 low = swap ? to : from;
+        Vector2 high = swap ? from : to;
+        float side = (high.X - low.X) * (at.Y - low.Y) - (high.Y - low.Y) * (at.X - low.X);
+        float sign = swap ? -turn : turn;
+        if (side != 0)
+            return side * sign > 0;
+        Vector2 direction = (high - low) * sign;
+        return direction.Y > 0 || (direction.Y == 0 && direction.X < 0);
+    }
+
+    private static void CaptureColumn(uint[] bins, int level, float h, Vector3 fineLo, Triangle t, int px, int py)
+    {
+        if (!OverlapsSquare(t, px, py))
+            return;
+        int a = t.Axis;
+        int u = (a + 1) % 3;
+        int v = (a + 2) % 3;
+        int side = SideOf(level);
+        Vector2 center = new(px + 0.5f, py + 0.5f);
+        Vector2 q0 = new(t.P0.X, t.P0.Y);
+        Vector2 q1 = new(t.P1.X, t.P1.Y);
+        Vector2 q2 = new(t.P2.X, t.P2.Y);
+        bool inside =
+            InsideEdge(from: q0, to: q1, at: center, turn: t.Turn)
+            && InsideEdge(from: q1, to: q2, at: center, turn: t.Turn)
+            && InsideEdge(from: q2, to: q0, at: center, turn: t.Turn);
+        float height = t.P0.Z + t.Slope.X * (t.P0.X - center.X) + t.Slope.Y * (t.P0.Y - center.Y);
+        Vector3 place = WithAxis(WithAxis(WithAxis(default, u, center.X), v, center.Y), a, height);
+        place += CaptureInset / h * t.Outward;
+        float pa = Axis(place, a);
+        float lo = MathF.Max(pa - t.SpanA, t.AMin);
+        float hi = MathF.Min(pa + t.SpanA, t.AMax);
+        if (lo > hi)
+        {
+            lo = pa;
+            hi = pa;
+        }
+        if (inside)
+        {
+            lo = MathF.Min(lo, pa);
+            hi = MathF.Max(hi, pa);
+        }
+        bool inFineUV =
+            fineLo.X >= 0
+            && px >= Axis(fineLo, u)
+            && px < Axis(fineLo, u) + 2 * SideOf(level - 1)
+            && py >= Axis(fineLo, v)
+            && py < Axis(fineLo, v) + 2 * SideOf(level - 1);
+        float fineLoA = fineLo.X >= 0 ? Axis(fineLo, a) : 0;
+        float fineHiA = fineLoA + (level > 0 ? 2 * SideOf(level - 1) : 0);
+        int cu = px >> 2;
+        int cv = py >> 2;
+        int mainA = (int)MathF.Floor(pa * 0.25f);
+        int facing = 2 * a + (t.N.Z < 0 ? 1 : 0);
+        uint bit = 1u << ((px & 3) + 4 * (py & 3));
+        int caLo = Math.Max(0, (int)MathF.Floor(lo * 0.25f));
+        int caHi = Math.Min(side - 1, (int)MathF.Floor(hi * 0.25f));
+        for (int ca = caLo; ca <= caHi; ca++)
+        {
+            if (inFineUV && MathF.Max(lo, 4f * ca) >= fineLoA && MathF.Min(hi, 4f * ca + 4f) <= fineHiA)
+                continue;
+            int cell = CellAt(level: level, a: a, ca: ca, cu: cu, cv: cv);
+            int bin = facing * HeightBins + HeightBin(t: t, ca: ca, cu: cu, cv: cv);
+            int at = (cell * BinsPerCell + bin) * BinWords;
+            bins[at + 7] |= bit;
+            if (!inside || ca != mainA)
+                AddSample(
+                    bins: bins,
+                    at: at,
+                    area: 1,
+                    normal: t.Outward,
+                    local: place * 0.25f - CellCorner(a: a, ca: ca, cu: cu, cv: cv)
+                );
+        }
+        if (!inside || mainA < 0 || mainA >= side)
+            return;
+        if (inFineUV && pa >= fineLoA && pa < fineHiA)
+            return;
+        int mainCell = CellAt(level: level, a: a, ca: mainA, cu: cu, cv: cv);
+        int mainBin = facing * HeightBins + HeightBin(t: t, ca: mainA, cu: cu, cv: cv);
+        AddSample(
+            bins: bins,
+            at: (mainCell * BinsPerCell + mainBin) * BinWords,
+            area: MathF.Round(256f / MathF.Abs(t.N.Z)),
+            normal: t.Outward,
+            local: place * 0.25f - CellCorner(a: a, ca: mainA, cu: cu, cv: cv)
+        );
+    }
+
+    private static Vector3 CellCorner(int a, int ca, int cu, int cv) =>
+        WithAxis(WithAxis(WithAxis(default, (a + 1) % 3, cu), (a + 2) % 3, cv), a, ca);
+
+    private static int CellAt(int level, int a, int ca, int cu, int cv)
+    {
+        Vector3 c = CellCorner(a: a, ca: ca, cu: cu, cv: cv);
+        return CellOf(level, ((int)c.X, (int)c.Y, (int)c.Z));
+    }
+
+    // The third of the cell, along the triangle's axis, in which the triangle's plane crosses the cell's middle line.
+    private static int HeightBin(Triangle t, int ca, int cu, int cv)
+    {
+        float middle = t.P0.Z + t.Slope.X * (t.P0.X - (4f * cu + 2f)) + t.Slope.Y * (t.P0.Y - (4f * cv + 2f));
+        return Math.Clamp((int)MathF.Floor((middle * 0.25f - ca) * HeightBins), 0, HeightBins - 1);
+    }
+
+    private static void AddSample(uint[] bins, int at, float area, Vector3 normal, Vector3 local)
+    {
+        unchecked
+        {
+            bins[at] += (uint)area;
+            bins[at + 1] += (uint)(int)MathF.Round(area * NormalScale * normal.X);
+            bins[at + 2] += (uint)(int)MathF.Round(area * NormalScale * normal.Y);
+            bins[at + 3] += (uint)(int)MathF.Round(area * NormalScale * normal.Z);
+            bins[at + 4] += (uint)(int)MathF.Round(area * local.X * PlaceScale);
+            bins[at + 5] += (uint)(int)MathF.Round(area * local.Y * PlaceScale);
+            bins[at + 6] += (uint)(int)MathF.Round(area * local.Z * PlaceScale);
+        }
+    }
+
+    /// <summary>
+    /// The restriction of <paramref name="level"/>'s bins from the finer level (volume_restrict.comp): each child bin
+    /// adds its sums to the parent's bin of the same facing and of the third where the child's plane crosses the
+    /// parent's middle line, and ORs each 2 × 2 block of its mask into one parent bit.
+    /// </summary>
+    private static void Restrict(uint[] bins, int level, Vector4[] grids)
+    {
+        Vector4 parent = grids[level];
+        Vector4 finer = grids[level - 1];
+        (int X, int Y, int Z) offset = (
+            (int)MathF.Round((parent.X - finer.X) / finer.W),
+            (int)MathF.Round((parent.Y - finer.Y) / finer.W),
+            (int)MathF.Round((parent.Z - finer.Z) / finer.W)
+        );
+        int side = SideOf(level);
+        for (int pz = 0; pz < side; pz++)
+        for (int py = 0; py < side; py++)
+        for (int px = 0; px < side; px++)
+        for (int facing = 0; facing < 6; facing++)
+            RestrictCell(bins: bins, level: level, pc: (px, py, pz), offset: offset, facing: facing);
+    }
+
+    private static void RestrictCell(
+        uint[] bins,
+        int level,
+        (int X, int Y, int Z) pc,
+        (int X, int Y, int Z) offset,
+        int facing
+    )
+    {
+        (int X, int Y, int Z) first = (2 * pc.X + offset.X, 2 * pc.Y + offset.Y, 2 * pc.Z + offset.Z);
+        int childSide = SideOf(level - 1);
+        if (
+            first.X < -1
+            || first.Y < -1
+            || first.Z < -1
+            || first.X >= childSide
+            || first.Y >= childSide
+            || first.Z >= childSide
+        )
+            return;
+        int a = facing / 2;
+        int u = (a + 1) % 3;
+        int v = (a + 2) % 3;
+        float[] area = new float[HeightBins];
+        var normal = new Vector3[HeightBins];
+        var place = new Vector3[HeightBins];
+        uint[] mask = new uint[HeightBins];
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 oct = new(i & 1, (i >> 1) & 1, i >> 2);
+            (int X, int Y, int Z) c = (first.X + (i & 1), first.Y + ((i >> 1) & 1), first.Z + (i >> 2));
+            if (c.X < 0 || c.Y < 0 || c.Z < 0 || c.X >= childSide || c.Y >= childSide || c.Z >= childSide)
+                continue;
+            int childCell = CellOf(level - 1, c);
+            for (int hb = 0; hb < HeightBins; hb++)
+            {
+                int at = (childCell * BinsPerCell + facing * HeightBins + hb) * BinWords;
+                if (bins[at] == 0)
+                    continue;
+                float childArea = bins[at];
+                Vector3 childNormal = new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]);
+                Vector3 childPlace =
+                    new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (childArea * PlaceScale);
+                Vector3 local = (oct + childPlace) * 0.5f;
+                int parentBin = RestrictedHeightBin(childNormal, local, a);
+                float share = childArea * 0.25f;
+                area[parentBin] += share;
+                normal[parentBin] += childNormal * 0.25f;
+                place[parentBin] += share * PlaceScale * local;
+                mask[parentBin] |= RestrictedMask(bins[at + 7], (int)Axis(oct, u), (int)Axis(oct, v));
+            }
+        }
+        int parentCell = CellOf(level, pc);
+        for (int hb = 0; hb < HeightBins; hb++)
+        {
+            if (area[hb] <= 0)
+                continue;
+            int at = (parentCell * BinsPerCell + facing * HeightBins + hb) * BinWords;
+            float areaWord = MathF.Max(1, MathF.Round(area[hb]));
+            Vector3 placeWords = place[hb] * (areaWord / area[hb]);
+            unchecked
+            {
+                bins[at] += (uint)areaWord;
+                bins[at + 1] += (uint)(int)MathF.Round(normal[hb].X);
+                bins[at + 2] += (uint)(int)MathF.Round(normal[hb].Y);
+                bins[at + 3] += (uint)(int)MathF.Round(normal[hb].Z);
+                bins[at + 4] += (uint)(int)MathF.Round(placeWords.X);
+                bins[at + 5] += (uint)(int)MathF.Round(placeWords.Y);
+                bins[at + 6] += (uint)(int)MathF.Round(placeWords.Z);
+            }
+            bins[at + 7] |= mask[hb];
+        }
+    }
+
+    // The parent's third where a child's plane, through `local` (parent cells) with the summed normal, crosses the
+    // parent's middle line along the axis a.
+    private static int RestrictedHeightBin(Vector3 normalSums, Vector3 local, int a)
+    {
+        int u = (a + 1) % 3;
+        int v = (a + 2) % 3;
+        float na = Axis(normalSums, a);
+        float rise =
+            MathF.Abs(na) > 1e-6f
+                ? (Axis(normalSums, u) * (0.5f - Axis(local, u)) + Axis(normalSums, v) * (0.5f - Axis(local, v))) / na
+                : 0f;
+        float middle = Axis(local, a) - rise;
+        return Math.Clamp((int)MathF.Floor(middle * HeightBins), 0, HeightBins - 1);
+    }
+
+    // A child's 4 × 4 mask ORed in 2 × 2 blocks into the parent's quarter of the face at the child's place (ou, ov).
+    private static uint RestrictedMask(uint childMask, int ou, int ov)
+    {
+        uint parent = 0;
+        for (int j = 0; j < 16; j++)
+            if ((childMask >> j & 1) != 0)
+                parent |= 1u << (2 * ou + ((j & 3) >> 1) + 4 * (2 * ov + (j >> 3)));
+        return parent;
+    }
+
+    /// <summary>
+    /// The packed planes that the reduce pass keeps from <paramref name="bins"/> (volume_planes.comp): each cell keeps
+    /// its 6 bins of largest area, ties to the lower bin, largest first. A kept bin's plane has the normalized summed
+    /// normal and passes through the area-weighted mean place.
+    /// </summary>
+    public static uint[] Reduce(uint[] bins)
+    {
+        uint[] planes = new uint[14024 * PlanesPerCell * 2];
+        for (int cell = 0; cell < 14024; cell++)
+        {
+            uint taken = 0;
+            for (int s = 0; s < PlanesPerCell; s++)
+            {
+                int best = -1;
+                uint bestArea = 0;
+                for (int b = 0; b < BinsPerCell; b++)
+                {
+                    uint area = bins[(cell * BinsPerCell + b) * BinWords];
+                    if ((taken >> b & 1) == 0 && area > bestArea)
+                    {
+                        best = b;
+                        bestArea = area;
+                    }
+                }
+                if (best < 0)
+                    break;
+                taken |= 1u << best;
+                int at = (cell * BinsPerCell + best) * BinWords;
+                Vector3 sums = new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]);
+                int facing = best / HeightBins;
+                Vector3 n =
+                    sums.LengthSquared() > 0
+                        ? Vector3.Normalize(sums)
+                        : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1);
+                Vector3 local =
+                    new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bestArea * PlaceScale);
+                (uint x, uint y) = Pack(
+                    new(
+                        Normal: n,
+                        Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
+                        Facing: facing,
+                        Mask: bins[at + 7]
+                    )
+                );
+                planes[2 * (cell * PlanesPerCell + s)] = x;
+                planes[2 * (cell * PlanesPerCell + s) + 1] = y;
+            }
+        }
+        return planes;
+    }
+
+    /// <summary>
+    /// Whether the segment from <paramref name="a"/> to <paramref name="b"/>, in cells of <paramref name="level"/> from
+    /// its low corner, crosses a plane of a cell that it touches, inside that cell's box grown by
+    /// <see cref="SeamMargin"/>, at a column of the plane's mask (volume.glsl, planeSegmentBlocked). Where the segment
+    /// crosses an edge or a corner of cells, it also touches the cells that share that edge or corner.
+    /// </summary>
+    public static bool Blocked(uint[] planes, int level, Vector3 a, Vector3 b)
+    {
+        Vector3 w = b - a;
+        float length = w.Length();
+        if (length < 1e-6f)
+            return false;
+        int side = SideOf(level);
+        float t0 = 0;
+        float t1 = 1;
+        for (int k = 0; k < 3; k++)
+        {
+            float wk = Axis(w, k);
+            float ak = Axis(a, k);
+            if (MathF.Abs(wk) > 1e-9f)
+            {
+                float ta = (0 - ak) / wk;
+                float tb = (side - ak) / wk;
+                t0 = MathF.Max(t0, MathF.Min(ta, tb));
+                t1 = MathF.Min(t1, MathF.Max(ta, tb));
+            }
+            else if (ak < 0 || ak > side)
+                return false;
+        }
+        if (t0 >= t1)
+            return false;
+        Vector3 start = a + w * (t0 + 1e-6f);
+        int[] c = new int[3];
+        int[] step = new int[3];
+        float[] tDelta = new float[3];
+        float[] tMax = new float[3];
+        for (int k = 0; k < 3; k++)
+        {
+            float wk = Axis(w, k);
+            c[k] = Math.Clamp((int)MathF.Floor(Axis(start, k)), 0, side - 1);
+            step[k] = wk > 0 ? 1 : -1;
+            tDelta[k] = MathF.Abs(wk) > 1e-9f ? MathF.Abs(1 / wk) : 1e30f;
+            tMax[k] = MathF.Abs(wk) > 1e-9f ? (c[k] + (wk > 0 ? 1 : 0) - Axis(a, k)) / wk : 1e30f;
+        }
+        float margin = SeamMargin / length;
+        float tIn = t0;
+        for (int n = 0; n < 4 * 3 * side; n++)
+        {
+            float tOut = MathF.Min(MathF.Min(tMax[0], tMax[1]), MathF.Min(tMax[2], t1));
+            if (
+                CellBlocks(
+                    planes: planes,
+                    level: level,
+                    c: (c[0], c[1], c[2]),
+                    a: a,
+                    w: w,
+                    tFrom: tIn - margin,
+                    tTo: tOut + margin
+                )
+            )
+                return true;
+            if (tOut >= t1)
+                return false;
+            int moving = 0;
+            for (int k = 0; k < 3; k++)
+                if (tMax[k] <= tOut + 1e-6f)
+                    moving |= 1 << k;
+            for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
+            {
+                (int X, int Y, int Z) side3 = (
+                    c[0] + ((subset & 1) != 0 ? step[0] : 0),
+                    c[1] + ((subset & 2) != 0 ? step[1] : 0),
+                    c[2] + ((subset & 4) != 0 ? step[2] : 0)
+                );
+                if (
+                    Within(side3, side)
+                    && CellBlocks(
+                        planes: planes,
+                        level: level,
+                        c: side3,
+                        a: a,
+                        w: w,
+                        tFrom: tOut - margin,
+                        tTo: tOut + margin
+                    )
+                )
+                    return true;
+            }
+            for (int k = 0; k < 3; k++)
+                if ((moving >> k & 1) != 0)
+                {
+                    c[k] += step[k];
+                    tMax[k] += tDelta[k];
+                }
+            if (!Within((c[0], c[1], c[2]), side))
+                return false;
+            tIn = tOut;
+        }
+        return true;
+    }
+
+    private static bool Within((int X, int Y, int Z) c, int side) =>
+        c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < side && c.Y < side && c.Z < side;
+
+    private static bool CellBlocks(
+        uint[] planes,
+        int level,
+        (int X, int Y, int Z) c,
+        Vector3 a,
+        Vector3 w,
+        float tFrom,
+        float tTo
+    )
+    {
+        Vector3 cell = new(c.X, c.Y, c.Z);
+        foreach (Plane p in PlanesOf(planes, CellOf(level, c)))
+        {
+            float den = Vector3.Dot(p.Normal, w);
+            if (MathF.Abs(den) < 1e-9f)
+                continue;
+            float t = (p.Offset - Vector3.Dot(p.Normal, a - cell - new Vector3(0.5f))) / den;
+            if (t < 0 || t > 1 || t < tFrom || t > tTo)
+                continue;
+            Vector3 x = a + w * t - cell;
+            if (
+                MathF.Min(x.X, MathF.Min(x.Y, x.Z)) < -SeamMargin
+                || MathF.Max(x.X, MathF.Max(x.Y, x.Z)) > 1 + SeamMargin
+            )
+                continue;
+            int axis = p.Facing / 2;
+            int mu = Math.Clamp((int)MathF.Floor(Axis(x, (axis + 1) % 3) * 4), 0, 3);
+            int mv = Math.Clamp((int)MathF.Floor(Axis(x, (axis + 2) % 3) * 4), 0, 3);
+            if ((p.Mask >> (mu + 4 * mv) & 1) != 0)
+                return true;
+        }
+        return false;
+    }
+}

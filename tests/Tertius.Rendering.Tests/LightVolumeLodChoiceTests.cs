@@ -5,7 +5,7 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The level of detail that the light volume's capture reads for a mesh on one grid level: the coarsest level whose
 /// error, times the instance's largest scale axis, is at most <see cref="LightVolumePass.LodErrorShare"/> of the grid
-/// level's sub-voxel, a quarter of its cell. No GPU needed.
+/// level's column width, a quarter of its cell. No GPU needed.
 /// </summary>
 public sealed class LightVolumeLodChoiceTests
 {

@@ -72,7 +72,13 @@ namespace Tertius.Rendering;
 public sealed unsafe class VulkanRenderer : IRenderer
 {
     private readonly VulkanDevice device;
+
+    /// <summary>Whether the renderer made <see cref="device"/> and disposes it, or borrowed it from its caller.</summary>
+    private readonly bool ownsDevice;
     private readonly ValidationLog log;
+
+    /// <summary>How many messages <see cref="log"/> held when the renderer was made: the earlier ones are not its own.</summary>
+    private readonly int logStart;
     private readonly bool headless;
     private readonly Stack<IDisposable> owned = new();
     private readonly DeferredReleases releases;
@@ -143,11 +149,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
     private VulkanRenderer(
         RendererOptions options,
         VulkanDevice device,
+        bool ownsDevice,
         Func<VulkanDevice, DeviceAllocator, IOutputTarget> createOutput,
         bool headless
     )
     {
         this.device = device;
+        this.ownsDevice = ownsDevice;
         this.headless = headless;
         upscaling = UpscalingOf(options, headless);
         if (upscaling is Fsr3Upscaling { RenderScale: FrameTimeTarget target })
@@ -160,6 +168,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         deformation = options.Deformation;
         history = new(StillRule.For(options, headless));
         log = device.Log;
+        logStart = log.Count;
         try
         {
             var historyMode = SpecularHistoryMode.Selected();
@@ -167,7 +176,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             CheckOptionsOnDevice(options, device);
             Allocator = Own(new DeviceAllocator(device));
             releases = Own(new DeferredReleases());
-            ShaderLibrary shaders = Own(new ShaderLibrary(device, ShaderLibrary.EngineShaders));
+            ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
 
             layouts = CreateLayouts(options, historyMode, instrumentation);
             output = Own(createOutput(device, Allocator));
@@ -202,13 +211,17 @@ public sealed unsafe class VulkanRenderer : IRenderer
         catch
         {
             ReleaseOwned();
-            device.Dispose();
+            if (ownsDevice)
+                device.Dispose();
             throw;
         }
     }
 
-    /// <summary>Every validation warning and error so far, including those reported during <see cref="Dispose"/>.</summary>
-    public IReadOnlyList<string> ValidationMessages => log.Snapshot();
+    /// <summary>
+    /// Every validation warning and error since the renderer was made, including those reported during <see cref="Dispose"/>.
+    /// On a borrowed device they also hold those of other renderers alive at the same time.
+    /// </summary>
+    public IReadOnlyList<string> ValidationMessages => log.Since(logStart);
 
     /// <summary>The physical device in use.</summary>
     public string DeviceName => device.DeviceName;
@@ -303,20 +316,38 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// </exception>
     public static VulkanRenderer CreateHeadless(RendererOptions options) =>
         CreateOffscreen(
-            options,
-            (device, allocator, extent) =>
+            options: options,
+            createOutput: (device, allocator, extent) =>
                 new HeadlessTarget(device: device, allocator: allocator, extent: extent, bgra: false)
         );
 
     /// <summary>
+    /// <see cref="CreateHeadless(RendererOptions)"/> on the device that <paramref name="borrow"/> gives, which the renderer
+    /// borrows: it leaves the device to its caller when it is disposed. Renderers on one device in turn share its
+    /// immutable objects (<see cref="DeviceObjects"/>), as the GPU tests of one process do. The renderer calls
+    /// <paramref name="borrow"/> only after its options pass their checks, so a refused option never touches a device.
+    /// </summary>
+    /// <exception cref="ArgumentException"><see cref="RendererOptions.Validation"/> is not the device's.</exception>
+    internal static VulkanRenderer CreateHeadless(RendererOptions options, Func<VulkanDevice> borrow) =>
+        CreateOffscreen(
+            options: options,
+            createOutput: (d, allocator, extent) =>
+                new HeadlessTarget(device: d, allocator: allocator, extent: extent, bgra: false),
+            borrow: borrow
+        );
+
+    /// <summary>
     /// Creates a renderer with no window that draws into the output that <paramref name="createOutput"/> makes, at
-    /// <see cref="RendererOptions.Width"/> by <see cref="RendererOptions.Height"/>. <see cref="CreateHeadless"/> makes
+    /// <see cref="RendererOptions.Width"/> by <see cref="RendererOptions.Height"/>. <see cref="CreateHeadless(RendererOptions)"/> makes
     /// a <see cref="HeadlessTarget"/>. A test and tooling hook: a test makes outputs that skip frames or store BGRA.
+    /// The renderer makes its own device, or borrows the device of <paramref name="borrow"/> when one is given, after the
+    /// options pass their checks.
     /// </summary>
     internal static VulkanRenderer CreateOffscreen(
         RendererOptions options,
         Func<VulkanDevice, DeviceAllocator, Extent2D, IOutputTarget> createOutput,
-        bool headless = true
+        bool headless = true,
+        Func<VulkanDevice>? borrow = null
     )
     {
         CheckOptions(options);
@@ -328,10 +359,17 @@ public sealed unsafe class VulkanRenderer : IRenderer
         var extent = new Extent2D((uint)options.Width, (uint)options.Height);
         if (UpscalingOf(options, headless).OutputProblem(extent) is { } problem)
             throw new ArgumentOutOfRangeException(nameof(options), problem);
-        var device = VulkanDevice.Create(options.Validation, [], null);
+        VulkanDevice? device = borrow?.Invoke();
+        if (device is not null && device.Validation != options.Validation)
+            throw new ArgumentException(
+                $"The options ask for Validation = {options.Validation} on a device with Validation = {device.Validation}.",
+                nameof(options)
+            );
         return new(
             options: options,
-            device: device,
+            device: device
+                ?? VulkanDevice.Create(validation: options.Validation, surfaceExtensions: [], createSurface: null),
+            ownsDevice: device is null,
             createOutput: (d, a) => createOutput(d, a, extent),
             headless: headless
         );
@@ -368,9 +406,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
             );
 
         var device = VulkanDevice.Create(
-            options.Validation,
-            extensions,
-            instance => surfaceSource.Create<AllocationCallbacks>(instance.ToHandle(), null).ToSurface()
+            validation: options.Validation,
+            surfaceExtensions: extensions,
+            createSurface: instance => surfaceSource.Create<AllocationCallbacks>(instance.ToHandle(), null).ToSurface()
         );
         UpscalingSetting upscaling = options.Upscaling;
         Extent2D framebuffer = FitWindow(window, upscaling);
@@ -381,6 +419,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         var renderer = new VulkanRenderer(
             options: options,
             device: device,
+            ownsDevice: true,
             createOutput: (d, _) =>
                 new SwapchainTarget(device: d, extent: extent, vsync: options.VSync, upscaling: upscaling),
             headless: false
@@ -1308,7 +1347,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal TemporalSignal CreateSignal(SignalParameters parameters, string name, int parts)
     {
         // The pipelines keep no reference to the shader modules, so the library goes with this call.
-        using var shaders = new ShaderLibrary(device, ShaderLibrary.EngineShaders);
+        ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
         return CreateSignal(shaders: shaders, parameters: parameters, name: name, parts: parts);
     }
 
@@ -1381,15 +1420,113 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .ToArray();
 
     /// <summary>
-    /// The light volume's 64-bit sub-voxel occupancy masks (two uint words per cell, <c>CellCount * 2</c> words)
-    /// written by the last frame. A test hook: it waits for the device to be idle.
+    /// The light volume's planes of the last frame (volume.glsl, THE PLANES): two uint words per plane,
+    /// <see cref="LightVolumePass.PlanesPerCell"/> planes per cell, indexed <c>cell * PlanesPerCell + slot</c>. A test
+    /// hook: it waits for the device to be idle.
     /// </summary>
-    internal uint[] ReadVolumeOccupancy() =>
+    internal uint[] ReadVolumePlanes() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.OccupancyOffset,
-            bytes: LightVolumePass.OccupancyBytes
+            offset: LightVolumePass.PlanesOffset,
+            bytes: LightVolumePass.PlanesBytes
         );
+
+    /// <summary>
+    /// Whether the light volume stops after its reduce pass, so that the bins of the last frame stay in the memory that
+    /// the sweep's prepared words share with them (<see cref="ReadVolumeBins"/>). A test hook: a frame with it set
+    /// leaves the volume's light unswept.
+    /// </summary>
+    internal bool KeepVolumeBins
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins = value;
+    }
+
+    /// <summary>
+    /// The light volume's bins of the last frame (volume.glsl, THE BINS), after the restriction:
+    /// <see cref="LightVolumePass.BinWords"/> uint words per bin, <see cref="LightVolumePass.BinsPerCell"/> bins per cell,
+    /// indexed <c>(cell * BinsPerCell + bin) * BinWords + word</c>. Only a frame drawn with <see cref="KeepVolumeBins"/>
+    /// leaves them. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeBins() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.BinsOffset,
+            bytes: LightVolumePass.BinsBytes
+        );
+
+    /// <summary>
+    /// Each cell face's captured oriented area (<c>areaNormal</c>: xyz the area vector, w the area, indexed
+    /// <c>cell * 6 + side</c>) and its visibility mask of the 27 neighbor cell centers (<c>visMask</c>, indexed
+    /// <c>side * CellCount + cell</c>) of the last frame. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal (Vector4[] AreaNormals, uint[] VisMasks) ReadVolumeFaceVisibility()
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        uint[] surfaces = ReadBufferWords(
+            buffer,
+            offset: LightVolumePass.SurfacesOffset,
+            bytes: LightVolumePass.SurfacesLength
+        );
+        var areaNormals = new Vector4[surfaces.Length / 12];
+        for (int k = 0; k < areaNormals.Length; k++)
+            areaNormals[k] = new(
+                x: (int)surfaces[12 * k],
+                y: (int)surfaces[12 * k + 1],
+                z: (int)surfaces[12 * k + 2],
+                w: (int)surfaces[12 * k + 3]
+            );
+        return (
+            areaNormals,
+            ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength)
+        );
+    }
+
+    /// <summary>
+    /// The light volume's tap packs of the last frame (volume.glsl, packTap): two uint words per tap, indexed
+    /// <c>slot * CellCount + cell</c>. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeTaps() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.TapsOffset,
+            bytes: LightVolumePass.TapsLength
+        );
+
+    /// <summary>
+    /// The light volume's sweep preparation words of the last frame (volume_prep.comp): four uint words per cell and
+    /// direction, indexed as the field. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeSweepPrep() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.SweepPrepOffset,
+            bytes: LightVolumePass.SweepPrepLength
+        );
+
+    /// <summary>
+    /// The light volume's cell-center field of the last frame (volume_sweep.comp): rgb the light and w the transmission
+    /// of each cell and direction, indexed <c>Directions * firstCellOf(level) + direction * cellsOf(level) + cell</c>
+    /// (volume_layout.glsl, fieldIndex). A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector4[] ReadVolumeField()
+    {
+        uint[] words = ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.FieldOffset,
+            bytes: LightVolumePass.FieldLength
+        );
+        ReadOnlySpan<Half> halves = MemoryMarshal.Cast<uint, Half>(words);
+        var field = new Vector4[halves.Length / 4];
+        for (int i = 0; i < field.Length; i++)
+            field[i] = new(
+                x: (float)halves[4 * i],
+                y: (float)halves[4 * i + 1],
+                z: (float)halves[4 * i + 2],
+                w: (float)halves[4 * i + 3]
+            );
+        return field;
+    }
 
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 
@@ -2736,6 +2873,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         // Not checked: even after a device loss everything must still be destroyed.
         device.Vk.DeviceWaitIdle(device.Device);
         ReleaseOwned();
-        device.Dispose();
+        if (ownsDevice)
+            device.Dispose();
     }
 }

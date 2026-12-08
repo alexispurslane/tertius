@@ -135,7 +135,7 @@ public sealed class DeviceTests
     {
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,
@@ -147,7 +147,7 @@ public sealed class DeviceTests
             )
             .Should()
             .ThrowExactly<ArgumentOutOfRangeException>();
-        var renderer = VulkanRenderer.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,

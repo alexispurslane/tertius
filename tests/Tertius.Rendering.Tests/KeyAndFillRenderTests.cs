@@ -23,7 +23,7 @@ public sealed class KeyAndFillRenderTests
     [InlineData(2305843009213693952f)]
     public void ANearRectangleKeepsItsDiffuseFillWithinItsFaceRadiance(float side)
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Validation = true,
@@ -614,7 +614,7 @@ public sealed class KeyAndFillRenderTests
     /// size can fall below the window's.
     /// </summary>
     private static VulkanRenderer WindowRenderer(LightPairSetting lightPairs) =>
-        VulkanRenderer.CreateOffscreen(
+        Gpu.CreateOffscreen(
             options: new()
             {
                 Width = Width,

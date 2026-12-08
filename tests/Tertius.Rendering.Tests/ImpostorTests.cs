@@ -934,7 +934,7 @@ public sealed class ImpostorTests(ITestOutputHelper output)
     {
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,
@@ -948,7 +948,7 @@ public sealed class ImpostorTests(ITestOutputHelper output)
             .ThrowExactly<ArgumentOutOfRangeException>();
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Validation = true,

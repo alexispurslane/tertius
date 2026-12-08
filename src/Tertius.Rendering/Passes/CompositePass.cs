@@ -16,7 +16,6 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class CompositePass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly bool scatter;
     private readonly bool sharing;
@@ -51,19 +50,38 @@ internal sealed unsafe class CompositePass : RenderPass
         ContactOcclusionPass? contact = null
     )
     {
-        this.device = device;
         this.layouts = layouts;
         this.scatter = scatter;
         sharing = constants.ReflectionSharingPrototype;
         this.tracer = tracer;
         this.contact = contact;
         LightSet = layouts.AllocateLightSet();
-        emptyHistory = CreateEmpty(allocator, TemporalSignal.SceneSignalFormat, "unused indirect history");
+        emptyHistory = CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: TemporalSignal.SceneSignalFormat,
+            name: "unused indirect history"
+        );
         try
         {
-            emptyGuide = CreateEmpty(allocator, TemporalSignal.SignalFormat, "unused reflection distance guide");
-            emptyShare = CreateEmpty(allocator, ContactOcclusionPass.ShareFormat, "unused open share");
-            emptyIndirect = CreateEmpty(allocator, ScreenTraceImages.IndirectCacheFormat, "unused indirect cache");
+            emptyGuide = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: TemporalSignal.SignalFormat,
+                name: "unused reflection distance guide"
+            );
+            emptyShare = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: ContactOcclusionPass.ShareFormat,
+                name: "unused open share"
+            );
+            emptyIndirect = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: ScreenTraceImages.IndirectCacheFormat,
+                name: "unused indirect cache"
+            );
             Resize(targets);
             string fragmentShader = scatter ? "composite_scatter.frag" : "composite.frag";
             if (volume is not null)
@@ -88,7 +106,7 @@ internal sealed unsafe class CompositePass : RenderPass
                     : [RenderTargets.HdrFormat],
                 CullMode = CullModeFlags.None,
                 Constants = constants,
-            }.Create(device, shaders);
+            }.Get(device, shaders);
         }
         catch
         {
@@ -100,7 +118,7 @@ internal sealed unsafe class CompositePass : RenderPass
         }
     }
 
-    private GpuImage CreateEmpty(DeviceAllocator allocator, Format format, string name) =>
+    private static GpuImage CreateEmpty(VulkanDevice device, DeviceAllocator allocator, Format format, string name) =>
         GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -246,7 +264,6 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Dispose()
     {
-        device.Vk.DestroyPipeline(device.Device, pipeline, null);
         emptyIndirect.Dispose();
         emptyShare.Dispose();
         emptyGuide.Dispose();

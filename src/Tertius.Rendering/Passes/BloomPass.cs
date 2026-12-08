@@ -161,12 +161,5 @@ internal sealed unsafe class BloomPass : RenderPass
             ColorFormats = [RenderTargets.GlowFormat],
             Blend = blend,
             CullMode = CullModeFlags.None,
-        }.Create(device, shaders);
-
-    public override void Dispose()
-    {
-        device.Vk.DestroyPipeline(device.Device, prefilter, null);
-        device.Vk.DestroyPipeline(device.Device, down, null);
-        device.Vk.DestroyPipeline(device.Device, up, null);
-    }
+        }.Get(device, shaders);
 }

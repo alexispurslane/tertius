@@ -6,7 +6,8 @@ namespace Tertius.Rendering;
 /// <summary>
 /// Loads the SPIR-V modules that a build compiled and embedded in <paramref name="source"/> as resources named
 /// <c>Tertius.Rendering.Shaders.&lt;file&gt;.spv</c>: the engine's from Shaders/*.vert, Shaders/*.frag and Shaders/*.comp
-/// in <see cref="EngineShaders"/>. Modules are created once and cached.
+/// in <see cref="EngineShaders"/>. Modules are created once and cached. The device keeps one library per assembly
+/// (<see cref="DeviceObjects.Shaders"/>) and disposes it, and nothing else makes one.
 /// </summary>
 internal sealed unsafe class ShaderLibrary(VulkanDevice device, Assembly source) : IDisposable
 {

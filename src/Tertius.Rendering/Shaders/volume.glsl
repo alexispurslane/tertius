@@ -56,6 +56,8 @@ struct FaceLight
     vec4 total;
     vec4 grayKept;
 };
+// The planes that each cell keeps (THE PLANES).
+const int PlanesPerCell = 6;
 #ifndef VOLUME_SET
 #define VOLUME_SET 3
 #endif
@@ -68,17 +70,39 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec4 stats;                                // x lighting evaluations
     SurfaceBucket surfaces[CellCount * 6];      // 48 B each, offset 64
     SurfacePlaces surfacePlaces[CellCount * 6]; // 96 B each, offset 4,038,976
-    uint occupancy[CellCount * 2];              // 64-bit 4x4x4 sub-voxel bitmask per cell, offset 12,116,800
-    FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,228,992
-    FaceLight moversLight[CellCount * 6];       // 32 B each, offset 14,921,600
-    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 17,614,208
-    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 17,950,784
-    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 20,979,968
-    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,160,256
-    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 31,750,400
-    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,096,704
+    uvec2 planes[CellCount * PlanesPerCell];    // six packed planes per cell (THE PLANES), offset 12,116,800
+    FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,789,952
+    FaceLight moversLight[CellCount * 6];       // 32 B each, offset 15,482,560
+    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 18,175,168
+    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 18,511,744
+    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 21,540,928
+    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,721,216
+    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 32,311,360
+    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,350,272
 }
 volume;
+
+// THE BINS (#146): the capture (volume_capture.comp) and the restriction (volume_restrict.comp) sum each cell's surfaces
+// into 18 bins, 6 signed facings times 3 thirds of the cell along the facing's axis, from which the reduce pass
+// (volume_planes.comp) fits the cell's planes (THE PLANES). A bin is BinWords words at ((cell × 18 + bin) × 8): [0] the
+// area, in 256 steps per column of 1/16 of a cell face; [1..3] the sums of area times the outward normal, at
+// BinNormalScale steps per unit of area; [4..6] the sums of area times the place in the cell from its low corner, at
+// BinPlaceScale steps per cell; [7] the 4 × 4 mask of the columns across the facing's axis that the surfaces cross. The
+// bins live from the capture to the reduce pass, and they share the memory of the sweep's prepared words and the field,
+// which only later passes of the same frame write (LightVolumePass.BinsOffset).
+const int BinsPerCell = 18;
+const int BinWords = 8;
+const int HeightBins = 3;
+const float BinNormalScale = 256.0;
+const float BinPlaceScale = 256.0;
+#ifdef VOLUME_BINS
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightBins
+{
+    layout(offset = 21540928) uint binWords[];
+}
+volumeBins;
+#endif
 
 uvec2 packHalf4(vec4 v)
 {
@@ -106,25 +130,6 @@ int tapIndexOf(int slot, int globalCell)
     return slot * CellCount + globalCell;
 }
 
-bool occupied(int level, ivec3 voxel)
-{
-    int maxVox = sideOf(level) * 4;
-    if (any(lessThan(voxel, ivec3(0))) || any(greaterThanEqual(voxel, ivec3(maxVox))))
-        return false;
-    ivec3 cell = voxel >> 2;
-    ivec3 q = voxel & 3;
-    uint bit = uint(q.x + 4 * q.y + 16 * q.z);
-    int base = (firstCellOf(level) + cellIndex(level, cell)) * 2;
-    return (volume.occupancy[base + int(bit >> 5)] & (1u << (bit & 31u))) != 0u;
-}
-
-// Whether any of the 8 inner sub-voxels {1, 2}^3 around the cell center is occupied.
-bool centerOccupied(int globalCell)
-{
-    int base = globalCell * 2;
-    return ((volume.occupancy[base] & 0x06600000u) | (volume.occupancy[base + 1] & 0x00000660u)) != 0u;
-}
-
 // Captured centroid of cell face `k` in its grid's cell coordinates.
 vec3 faceCentroid(int k, ivec3 c, int area)
 {
@@ -137,61 +142,6 @@ vec3 faceRadiance(int k, int area, uint bounceNumber)
 {
     vec3 rad = bounceNumber != 0u ? volume.bounce[k].rgb : uintBitsToFloat(volume.surfaces[k].source.rgb) / max(float(area), 1.0);
     return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
-}
-
-// Zero-division Amanatides-Woo 3D DDA segment visibility test in `level` sub-voxel coordinates against `occupancy`.
-bool gridSegmentClear(int level, vec3 aVox, vec3 bVox)
-{
-    vec3 w = bVox - aVox;
-    if (dot(w, w) <= 1e-12)
-        return !occupied(level, ivec3(floor(aVox)));
-    vec3 p0 = aVox + 1e-5 * w;
-    ivec3 v = ivec3(floor(p0));
-    ivec3 endV = ivec3(floor(bVox - 1e-5 * w));
-    ivec3 stepDir = ivec3(w.x > 0.0 ? 1 : -1, w.y > 0.0 ? 1 : -1, w.z > 0.0 ? 1 : -1);
-    vec3 tDelta;
-    vec3 tMax;
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        if (abs(w[axis]) > 1e-6)
-        {
-            float invW = 1.0 / w[axis];
-            tDelta[axis] = abs(invW);
-            float bound = float(v[axis] + (w[axis] > 0.0 ? 1 : 0));
-            float tm = (bound - aVox[axis]) * invW;
-            tMax[axis] = tm > 0.0 ? tm : 1e-5;
-        }
-        else
-        {
-            tDelta[axis] = 1e30;
-            tMax[axis] = 1e30;
-        }
-    }
-    for (int step = 0; step < 24; ++step)
-    {
-        if (occupied(level, v))
-            return false;
-        float tMin = min(tMax.x, min(tMax.y, tMax.z));
-        if (all(equal(v, endV)) || tMin >= 1.0 - 1e-5)
-            return true;
-        float tie = tMin + 1e-5;
-        if (tMax.x <= tie)
-        {
-            v.x += stepDir.x;
-            tMax.x += tDelta.x;
-        }
-        if (tMax.y <= tie)
-        {
-            v.y += stepDir.y;
-            tMax.y += tDelta.y;
-        }
-        if (tMax.z <= tie)
-        {
-            v.z += stepDir.z;
-            tMax.z += tDelta.z;
-        }
-    }
-    return false;
 }
 
 // Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:
@@ -384,162 +334,157 @@ vec4 volumeLobes(int first, vec3 n)
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
 }
 
-float occBitDirect(int levelFirst, int side, int maxVox, ivec3 vox)
-{
-    if (any(lessThan(vox, ivec3(0))) || any(greaterThanEqual(vox, ivec3(maxVox))))
-        return 0.0;
-    ivec3 c = vox >> 2;
-    ivec3 q = vox & 3;
-    int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
-    uint bit = uint(q.x + 4 * q.y + 16 * q.z);
-    uint word = volume.occupancy[ob + int(bit >> 5)];
-    return ((word & (1u << (bit & 31u))) != 0u) ? 1.0 : 0.0;
-}
+// THE PLANES (#146). Each cell keeps up to PlanesPerCell planes of the surfaces in it, the largest first: the reduce pass
+// (volume_planes.comp) fits one plane to each of the cell's bins with area (THE BINS) and keeps the largest. A plane is
+// n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and its 4 × 4
+// mask over the cell's face across the facing's axis: a bit is set where a captured column of the surface crosses the
+// cell. A straight segment is blocked where it crosses a plane at a set bit of its mask, within the cell's box grown by
+// PlaneSeamMargin on every side, so that two planes of a fold or a wall across a cell face leave no gap at the seam.
+// A plane blocks from both sides. An empty mask marks an empty slot, and the empty slots come last.
+//
+// The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
+// offset as 16 bits over [-2, 2) cells and the mask in bits 16 to 31.
+const float PlaneSeamMargin = 0.125;
 
-float cellBit(uint wLo, uint wHi, int qx, int qy, int qz)
+vec3 planeNormalOf(uvec2 packed)
 {
-    uint bit = uint(qx + 4 * qy + 16 * qz);
-    uint word = bit < 32u ? wLo : wHi;
-    return ((word & (1u << (bit & 31u))) != 0u) ? 1.0 : 0.0;
+    vec2 o = vec2(float(packed.x & 0xfffu), float((packed.x >> 12u) & 0xfffu)) / 4095.0 * 2.0 - 1.0;
+    vec3 n = vec3(o.x, o.y, 1.0 - abs(o.x) - abs(o.y));
+    float t = max(-n.z, 0.0);
+    n.x += n.x >= 0.0 ? -t : t;
+    n.y += n.y >= 0.0 ? -t : t;
+    return normalize(n);
 }
+float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
+int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
+uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 
-// Trilinear sample of `level`'s sub-voxel occupancy grid at continuous grid sub-voxel position `pVox`
-// (voxel centers at k + 0.5), with a single-cell fast path when all 8 bits stay inside one cell.
-float occTrilinearDirect(int levelFirst, int side, int maxVox, vec3 pVox)
+// Whether the cell `globalCell` holds a plane.
+bool cellHasPlanes(int globalCell) { return planeMaskOf(volume.planes[globalCell * PlanesPerCell]) != 0u; }
+
+// Where a segment met a plane: the cell (in its level), the plane's facing and the place, in cells of the level.
+struct PlaneHit
 {
-    vec3 u = pVox - 0.5;
-    ivec3 p0 = ivec3(floor(u));
-    vec3 f = u - vec3(p0);
-    if (all(greaterThanEqual(p0, ivec3(0))) && all(lessThan(p0 + 1, ivec3(maxVox))) &&
-        ((p0.x & 3) != 3) && ((p0.y & 3) != 3) && ((p0.z & 3) != 3))
+    ivec3 cell;
+    int facing;
+    vec3 place;
+};
+
+// Whether a plane of cell `c` of `level` blocks the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of the
+// level. The planes of the cell `skipCell` (a global cell, or -1) whose facing is `skipFacing` are left out.
+bool cellPlanesBlock(
+    int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipFacing, inout PlaneHit hit)
+{
+    int globalCell = firstCellOf(level) + cellIndex(level, c);
+    vec3 cell = vec3(c);
+    for (int s = 0; s < PlanesPerCell; ++s)
     {
-        ivec3 c = p0 >> 2;
-        int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
-        uint wLo = volume.occupancy[ob];
-        uint wHi = volume.occupancy[ob + 1];
-        if ((wLo | wHi) == 0u)
-            return 0.0;
-        ivec3 q = p0 & 3;
-        float c00 = mix(cellBit(wLo, wHi, q.x, q.y, q.z), cellBit(wLo, wHi, q.x + 1, q.y, q.z), f.x);
-        float c10 = mix(cellBit(wLo, wHi, q.x, q.y + 1, q.z), cellBit(wLo, wHi, q.x + 1, q.y + 1, q.z), f.x);
-        float c01 = mix(cellBit(wLo, wHi, q.x, q.y, q.z + 1), cellBit(wLo, wHi, q.x + 1, q.y, q.z + 1), f.x);
-        float c11 = mix(cellBit(wLo, wHi, q.x, q.y + 1, q.z + 1), cellBit(wLo, wHi, q.x + 1, q.y + 1, q.z + 1), f.x);
-        return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
-    }
-    float c00 = mix(
-        occBitDirect(levelFirst, side, maxVox, p0),
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 0, 0)),
-        f.x
-    );
-    float c10 = mix(
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(0, 1, 0)),
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 1, 0)),
-        f.x
-    );
-    float c01 = mix(
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(0, 0, 1)),
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 0, 1)),
-        f.x
-    );
-    float c11 = mix(
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(0, 1, 1)),
-        occBitDirect(levelFirst, side, maxVox, p0 + ivec3(1, 1, 1)),
-        f.x
-    );
-    return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
-}
-
-// 4-bit bilinear sample on exact voxel-center plane `axis = k + 0.5` with single-cell fast path.
-float occBilinearAxis(int levelFirst, int side, int maxVox, int axis, int k, float uCoord, float vCoord)
-{
-    int uAx = (axis + 1) % 3;
-    int vAx = (axis + 2) % 3;
-    float uu = uCoord - 0.5;
-    float uv = vCoord - 0.5;
-    int u0 = int(floor(uu));
-    int v0 = int(floor(uv));
-    float fu = uu - float(u0);
-    float fv = uv - float(v0);
-
-    ivec3 p0;
-    p0[axis] = k;
-    p0[uAx] = u0;
-    p0[vAx] = v0;
-    if (u0 >= 0 && u0 + 1 < maxVox && v0 >= 0 && v0 + 1 < maxVox && ((u0 & 3) != 3) && ((v0 & 3) != 3))
-    {
-        ivec3 c = p0 >> 2;
-        int ob = (levelFirst + c.x + side * (c.y + side * c.z)) * 2;
-        uint wLo = volume.occupancy[ob];
-        uint wHi = volume.occupancy[ob + 1];
-        if ((wLo | wHi) == 0u)
-            return 0.0;
-        ivec3 q = p0 & 3;
-        ivec3 qU = q;
-        qU[uAx] += 1;
-        ivec3 qV = q;
-        qV[vAx] += 1;
-        ivec3 qUV = qU;
-        qUV[vAx] += 1;
-        float c0 = mix(cellBit(wLo, wHi, q.x, q.y, q.z), cellBit(wLo, wHi, qU.x, qU.y, qU.z), fu);
-        float c1 = mix(cellBit(wLo, wHi, qV.x, qV.y, qV.z), cellBit(wLo, wHi, qUV.x, qUV.y, qUV.z), fu);
-        return mix(c0, c1, fv);
-    }
-
-    ivec3 pU = p0;
-    pU[uAx] += 1;
-    ivec3 pV = p0;
-    pV[vAx] += 1;
-    ivec3 pUV = pU;
-    pUV[vAx] += 1;
-    float c0 = mix(occBitDirect(levelFirst, side, maxVox, p0), occBitDirect(levelFirst, side, maxVox, pU), fu);
-    float c1 = mix(occBitDirect(levelFirst, side, maxVox, pV), occBitDirect(levelFirst, side, maxVox, pUV), fu);
-    return mix(c0, c1, fv);
-}
-
-// Smooth segment visibility in [0, 1] from `stGrid` to `tgtGrid` (grid sub-voxel coordinates): 1 - max trilinear
-// occupancy over the endpoints and every crossed half-integer voxel-center plane k + 0.5 along X, Y and Z.
-float segVisDirect(
-    int levelFirst,
-    int side,
-    int maxVox,
-    vec3 stGrid,
-    float startOcc,
-    vec3 tgtGrid,
-    float endOcc
-)
-{
-    float maxOcc = max(startOcc, endOcc);
-    if (maxOcc >= 1.0)
-        return 0.0;
-    vec3 d = tgtGrid - stGrid;
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        float da = d[axis];
-        if (abs(da) <= 1e-6)
+        uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+        uint mask = planeMaskOf(packed);
+        if (mask == 0u)
+            return false;
+        int facing = planeFacingOf(packed);
+        if (globalCell == skipCell && facing == skipFacing)
             continue;
-        int uAx = (axis + 1) % 3;
-        int vAx = (axis + 2) % 3;
-        float inv = 1.0 / da;
-        float aAx = stGrid[axis];
-        float bAx = tgtGrid[axis];
-        int kLo = da > 0.0 ? int(floor(aAx - 0.5)) + 1 : int(ceil(bAx - 0.5));
-        int kHi = da > 0.0 ? int(floor(bAx - 0.5)) : int(ceil(aAx - 0.5)) - 1;
-        kLo = max(0, kLo);
-        kHi = min(maxVox - 1, kHi);
-        for (int k = kLo; k <= kHi; ++k)
+        vec3 n = planeNormalOf(packed);
+        float den = dot(n, w);
+        if (abs(den) < 1e-9)
+            continue;
+        float t = (planeOffsetOf(packed) - dot(n, a - cell - vec3(0.5))) / den;
+        if (t < 0.0 || t > 1.0 || t < tFrom || t > tTo)
+            continue;
+        vec3 x = a + w * t - cell;
+        if (min(x.x, min(x.y, x.z)) < -PlaneSeamMargin || max(x.x, max(x.y, x.z)) > 1.0 + PlaneSeamMargin)
+            continue;
+        int axis = facing / 2;
+        int mu = clamp(int(floor(x[(axis + 1) % 3] * 4.0)), 0, 3);
+        int mv = clamp(int(floor(x[(axis + 2) % 3] * 4.0)), 0, 3);
+        if (((mask >> uint(mu + 4 * mv)) & 1u) != 0u)
         {
-            float t = (float(k) + 0.5 - aAx) * inv;
-            if (t > 0.0 && t < 1.0)
-            {
-                float o = occBilinearAxis(levelFirst, side, maxVox, axis, k, stGrid[uAx] + t * d[uAx], stGrid[vAx] + t * d[vAx]);
-                maxOcc = max(maxOcc, o);
-                if (maxOcc >= 1.0)
-                    return 0.0;
-            }
+            hit = PlaneHit(c, facing, a + w * t);
+            return true;
         }
     }
-    return max(0.0, 1.0 - maxOcc);
+    return false;
 }
+
+// Whether the segment from `a` to `b`, in cells of `level` from its low corner, crosses a plane of a cell that it touches
+// (THE PLANES). The test walks the cells along the segment from `a` (Amanatides and Woo). Where the segment crosses an
+// edge or a corner of cells, it also tests the cells that share that edge or corner near the crossing. The part of the
+// segment outside the level's box passes. A walk that needs more than `maxSteps` cells counts as blocked. `hit` gets the
+// first plane that blocks, in the order of the walk.
+bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, out PlaneHit hit)
+{
+    hit = PlaneHit(ivec3(0), -1, a);
+    vec3 w = b - a;
+    float len = length(w);
+    if (len < 1e-6)
+        return false;
+    int side = sideOf(level);
+    float t0 = 0.0;
+    float t1 = 1.0;
+    for (int k = 0; k < 3; ++k)
+    {
+        if (abs(w[k]) > 1e-9)
+        {
+            float ta = (0.0 - a[k]) / w[k];
+            float tb = (float(side) - a[k]) / w[k];
+            t0 = max(t0, min(ta, tb));
+            t1 = min(t1, max(ta, tb));
+        }
+        else if (a[k] < 0.0 || a[k] > float(side))
+            return false;
+    }
+    if (t0 >= t1)
+        return false;
+    vec3 start = a + w * (t0 + 1e-6);
+    ivec3 c;
+    ivec3 stepDir;
+    vec3 tDelta;
+    vec3 tMax;
+    for (int k = 0; k < 3; ++k)
+    {
+        c[k] = clamp(int(floor(start[k])), 0, side - 1);
+        stepDir[k] = w[k] > 0.0 ? 1 : -1;
+        tDelta[k] = abs(w[k]) > 1e-9 ? abs(1.0 / w[k]) : 1e30;
+        tMax[k] = abs(w[k]) > 1e-9 ? (float(c[k] + (w[k] > 0.0 ? 1 : 0)) - a[k]) / w[k] : 1e30;
+    }
+    float margin = PlaneSeamMargin / len;
+    float tIn = t0;
+    for (int n = 0; n < maxSteps; ++n)
+    {
+        float tOut = min(min(tMax.x, tMax.y), min(tMax.z, t1));
+        if (cellPlanesBlock(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipFacing, hit))
+            return true;
+        if (tOut >= t1)
+            return false;
+        int moving = 0;
+        for (int k = 0; k < 3; ++k)
+            if (tMax[k] <= tOut + 1e-6)
+                moving |= 1 << k;
+        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once.
+        for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
+        {
+            ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
+            if (withinGrid(level, beside)
+                && cellPlanesBlock(level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipFacing, hit))
+                return true;
+        }
+        for (int k = 0; k < 3; ++k)
+            if (((moving >> k) & 1) != 0)
+            {
+                c[k] += stepDir[k];
+                tMax[k] += tDelta[k];
+            }
+        if (!withinGrid(level, c))
+            return false;
+        tIn = tOut;
+    }
+    return true;
+}
+
+// The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
+const int NearPlaneSteps = 24;
 
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
 // exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
@@ -547,8 +492,9 @@ float segVisDirect(
 const float VisRegularization = 0.25;
 
 // Reads smooth regularized trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
-// along `geometricNormal`. Uses direct L1-cached occupancy reads (zero register-resident 8-cell preload) and 3-axis
-// half-integer plane sampling. Callers pass compile-time booleans so unused lobe lookups fold away.
+// along `geometricNormal`. THE READER (#146): each of the eight corner cells in front of the surface counts when the
+// straight line to its center from the start, 0.25 cell in front of the surface, crosses no plane (THE PLANES). Callers
+// pass compile-time booleans so unused lobe lookups fold away.
 void volumeSampleLobes(
     int level,
     vec3 p,
@@ -565,17 +511,13 @@ void volumeSampleLobes(
     glossy = vec4(0.0);
     int side = sideOf(level);
     int last = side - 1;
-    int maxVox = side * 4;
     int levelFirst = firstCellOf(level);
     vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
     ivec3 base = ivec3(floor(local));
     vec3 f = fract(local);
 
     float insetCells = CaptureInset / volume.grids[level].w;
-    vec3 stGrid = 4.0 * (p + (0.25 + insetCells) * geometricNormal);
-    float startOcc = occTrilinearDirect(levelFirst, side, maxVox, stGrid);
-    if (startOcc >= 1.0)
-        return;
+    vec3 start = p + (0.25 + insetCells) * geometricNormal;
 
     float wFront = 0.0;
     float wVis = 0.0;
@@ -590,25 +532,15 @@ void volumeSampleLobes(
         wFront += wt;
         if (wt <= 0.0)
             continue;
-        int cellIdx = levelFirst + cellIndex(level, cellCoord);
-        uint oLo = volume.occupancy[cellIdx * 2];
-        uint oHi = volume.occupancy[cellIdx * 2 + 1];
-        float endOcc = ((oLo | oHi) == 0u)
-            ? 0.0
-            : float(bitCount(oLo & 0x06600000u) + bitCount(oHi & 0x00000660u)) * 0.125;
-        if (endOcc >= 1.0)
+        PlaneHit hit;
+        if (planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
             continue;
-        vec3 tgtGrid = 4.0 * (vec3(cellCoord) + 0.5);
-        float vis = segVisDirect(levelFirst, side, maxVox, stGrid, startOcc, tgtGrid, endOcc);
-        float wv = wt * vis;
-        if (wv <= 0.0)
-            continue;
-        wVis += wv;
-        int first = cellIdx * 12;
+        wVis += wt;
+        int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
         if (wantDiffuse)
-            diffuse += wv * volumeLobes(first, diffuseDir);
+            diffuse += wt * volumeLobes(first, diffuseDir);
         if (wantGlossy)
-            glossy += wv * volumeLobes(first + 6, glossyDir);
+            glossy += wt * volumeLobes(first + 6, glossyDir);
     }
     float denom = max(wVis, VisRegularization * wFront);
     if (denom > 1e-6)

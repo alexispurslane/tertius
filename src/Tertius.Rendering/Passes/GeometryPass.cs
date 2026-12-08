@@ -23,7 +23,6 @@ internal interface IRangeDrawer
 /// </summary>
 internal sealed unsafe class GeometryPass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly KeptPositions? kept;
     private readonly SidedPipeline pipeline;
     private readonly SidedPipeline cutoutPipeline;
@@ -37,7 +36,6 @@ internal sealed unsafe class GeometryPass : RenderPass
         KeptPositions? kept
     )
     {
-        this.device = device;
         this.kept = kept;
         ShaderConstants commonConstants = constants with { MainView = true };
         var desc = new GraphicsPipelineDesc
@@ -55,23 +53,15 @@ internal sealed unsafe class GeometryPass : RenderPass
             Constants = commonConstants,
         };
         pipeline = SidedPipeline.Create(device: device, shaders: shaders, desc: desc);
-        try
-        {
-            cutoutPipeline = SidedPipeline.Create(
-                device: device,
-                shaders: shaders,
-                desc: desc with
-                {
-                    Name = "g-buffer cutout",
-                    Constants = commonConstants with { CutoutAlpha = true },
-                }
-            );
-        }
-        catch
-        {
-            pipeline.Destroy(device);
-            throw;
-        }
+        cutoutPipeline = SidedPipeline.Create(
+            device: device,
+            shaders: shaders,
+            desc: desc with
+            {
+                Name = "g-buffer cutout",
+                Constants = commonConstants with { CutoutAlpha = true },
+            }
+        );
     }
 
     public override string Name => "G-buffer";
@@ -282,11 +272,5 @@ internal sealed unsafe class GeometryPass : RenderPass
             stride: stride
         );
         context.IndirectDrawCalls++;
-    }
-
-    public override void Dispose()
-    {
-        pipeline.Destroy(device);
-        cutoutPipeline.Destroy(device);
     }
 }

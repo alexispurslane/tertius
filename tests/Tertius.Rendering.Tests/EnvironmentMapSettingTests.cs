@@ -73,7 +73,7 @@ public sealed class EnvironmentMapSettingTests
     public void TheRendererRefusesAMapSettingWithAProblemAndGivesTheProblem() =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,

@@ -728,7 +728,7 @@ internal struct GpuCaptureJob
 
     /// <summary>
     /// The level, the instance's material and the flags of LightVolumePass: the instance's facts and what the job
-    /// captures on the level, its paint, its occupancy or both.
+    /// captures on the level, its paint, its bins or both.
     /// </summary>
     public uint Level,
         Material,

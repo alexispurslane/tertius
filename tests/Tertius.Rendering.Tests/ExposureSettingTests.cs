@@ -76,7 +76,7 @@ public sealed class ExposureSettingTests
     public void ASettingOutsideItsRangeIsRefusedWhenTheRendererIsMade(string rule, ExposureSetting setting) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 64,

@@ -11,8 +11,7 @@ namespace Tertius.Rendering;
 internal sealed unsafe class OwnRayDispatch(VulkanDevice device, ShaderLibrary shaders, ComputePipelineDesc pipeline)
     : IDisposable
 {
-    private readonly VulkanDevice device = device;
-    private readonly Pipeline pipeline = pipeline.Create(device, shaders);
+    private readonly Pipeline pipeline = pipeline.Get(device, shaders);
 
     /// <summary>Sets the header of <paramref name="list"/> to <see cref="OwnRayList.EmptyHeader"/>, before a dispatch appends to it.</summary>
     public static void Clear(FrameContext context, GpuBuffer list)
@@ -42,5 +41,5 @@ internal sealed unsafe class OwnRayDispatch(VulkanDevice device, ShaderLibrary s
         context.Vk.CmdDispatchIndirect(commandBuffer: context.CommandBuffer, buffer: list.Handle, offset: 0);
     }
 
-    public void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
+    public void Dispose() { }
 }

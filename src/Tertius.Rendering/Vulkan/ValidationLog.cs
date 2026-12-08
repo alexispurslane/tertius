@@ -28,6 +28,25 @@ internal sealed unsafe class ValidationLog
         }
     }
 
+    /// <summary>How many messages the log holds.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (gate)
+                return messages.Count;
+        }
+    }
+
+    /// <summary>The messages after the first <paramref name="start"/>.</summary>
+    public IReadOnlyList<string> Since(int start)
+    {
+        lock (gate)
+        {
+            return messages[start..];
+        }
+    }
+
     /// <summary>
     /// Whether <paramref name="text"/> is MoltenVK's false report of blending on an attachment of an unsigned integer
     /// format, which the log leaves out.

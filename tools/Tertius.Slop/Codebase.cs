@@ -30,6 +30,14 @@ public sealed partial class Codebase(IReadOnlyList<SourceFile> files, IReadOnlyS
     public IReadOnlySet<string> NamesOutside { get; } = namesOutside;
 
     /// <summary>The source under <c>src</c> in the repository at <paramref name="root"/>, parsed in parallel.</summary>
+    /// <remarks>
+    /// Each parallel query of the tool ends in <c>ToArray</c>, and any sort, grouping or lookup runs on that array
+    /// afterwards. ToArray buffers the result of each partition apart, so no partition waits for another one, and a
+    /// query finishes with as many pool threads as it gets, down to one. A parallel <c>OrderBy</c> or <c>ToLookup</c>
+    /// needs all its partitions, one per core, to run at once. When the tests ran several such queries at once, the
+    /// pool held fewer threads than that, and the queries waited for it to add threads, about one each second: the
+    /// Slop tests took up to 48 s for 7 s of CPU time on 32 cores (issue #136).
+    /// </remarks>
     public static Codebase Under(string root) =>
         new(
             files:
@@ -40,6 +48,7 @@ public sealed partial class Codebase(IReadOnlyList<SourceFile> files, IReadOnlyS
                         SourceFile.Parse(Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path))
                     )
                     .Where(file => !file.IsGenerated)
+                    .ToArray()
                     .OrderBy(file => file.Path, StringComparer.Ordinal),
             ],
             namesOutside: NamesIn(
@@ -51,6 +60,7 @@ public sealed partial class Codebase(IReadOnlyList<SourceFile> files, IReadOnlyS
                         .SelectMany(folder => PathsUnder(folder: folder, extensions: [".cs", ".json"]))
                         .AsParallel()
                         .Select(File.ReadAllText)
+                        .ToArray()
                 )
             )
         );

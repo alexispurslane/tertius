@@ -9,7 +9,7 @@ namespace Tertius.Rendering.Tests;
 /// </summary>
 public sealed class MeshLodsTests
 {
-    // 96 segments and 48 rings: 9,024 triangles, smaller than any sub-voxel of a unit sphere.
+    // 96 segments and 48 rings: 9,024 triangles, smaller than any column of the capture on a unit sphere.
     private static readonly MeshData DenseSphere = Primitives.Sphere(1f, segments: 96, rings: 48);
 
     [Fact]

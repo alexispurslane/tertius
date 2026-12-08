@@ -29,7 +29,6 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class EnvironmentFacePass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly EnvironmentMap map;
     private readonly SidedPipeline surfaces;
     private readonly SidedPipeline cutoutSurfaces;
@@ -43,7 +42,6 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         ShaderConstants constants
     )
     {
-        this.device = device;
         this.map = map;
         var desc = new GraphicsPipelineDesc
         {
@@ -60,26 +58,17 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             DepthCompare = CompareOp.Greater,
             FrontFace = FrontFace.Clockwise,
         };
-        try
-        {
-            surfaces = SidedPipeline.Create(device: device, shaders: shaders, desc: desc);
-            cutoutSurfaces = SidedPipeline.Create(
-                device: device,
-                shaders: shaders,
-                desc: desc with
-                {
-                    Name = "environment face surfaces cutout",
-                    Constants = constants with { CutoutAlpha = true },
-                }
-            );
-            light = LightDesc(layouts: layouts, map: map, constants: constants).Create(device, shaders);
-        }
-        catch
-        {
-            // A pipeline that the constructor did not reach is a null handle, which vkDestroyPipeline ignores.
-            Dispose();
-            throw;
-        }
+        surfaces = SidedPipeline.Create(device: device, shaders: shaders, desc: desc);
+        cutoutSurfaces = SidedPipeline.Create(
+            device: device,
+            shaders: shaders,
+            desc: desc with
+            {
+                Name = "environment face surfaces cutout",
+                Constants = constants with { CutoutAlpha = true },
+            }
+        );
+        light = LightDesc(layouts: layouts, map: map, constants: constants).Get(device, shaders);
     }
 
     /// <summary>The desc of the light pipeline: one color output per drawn cube, in the order of the light shader's outputs.</summary>
@@ -138,13 +127,6 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         // image stayed in that use since the last frame's prefilter.
         foreach (DrawnCube cube in map.DrawnCubes)
             cube.ReturnToReaders();
-    }
-
-    public override void Dispose()
-    {
-        surfaces.Destroy(device);
-        cutoutSurfaces.Destroy(device);
-        device.Vk.DestroyPipeline(device.Device, light, null);
     }
 
     /// <summary>

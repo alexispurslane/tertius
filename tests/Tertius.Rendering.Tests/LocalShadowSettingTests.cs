@@ -124,7 +124,7 @@ public sealed class LocalShadowSettingTests
     ) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 0,
@@ -143,7 +143,7 @@ public sealed class LocalShadowSettingTests
     public void CascadedLightsOutsideZeroToFourAreRefused(int cascadedLights) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 0,
@@ -163,7 +163,7 @@ public sealed class LocalShadowSettingTests
     public void CascadedLightsFromZeroToFourAreTaken(int cascadedLights) =>
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 0,

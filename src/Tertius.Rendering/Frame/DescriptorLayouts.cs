@@ -906,7 +906,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: 0,
                 descriptorType: DescriptorType.SampledImage,
                 descriptorCount: TextureStore.Capacity,
-                // The light volume's occupancy capture samples base color maps for cutout alpha.
+                // The light volume's capture of the bins samples base color maps for cutout alpha.
                 stageFlags: ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit
             ),
         ];
@@ -914,16 +914,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             DescriptorBindingFlags.PartiallyBoundBit
             | DescriptorBindingFlags.VariableDescriptorCountBit
             | DescriptorBindingFlags.UpdateAfterBindBit;
-        var bindingFlags = new DescriptorSetLayoutBindingFlagsCreateInfo
-        {
-            SType = StructureType.DescriptorSetLayoutBindingFlagsCreateInfo,
-            BindingCount = 1,
-            PBindingFlags = &textureFlags,
-        };
         return CreateLayout(
             bindings: textures,
             name: "texture set",
-            next: &bindingFlags,
+            bindingFlags: [textureFlags],
             flags: DescriptorSetLayoutCreateFlags.UpdateAfterBindPoolBit
         );
     }
@@ -1473,16 +1467,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             MinLod = 0f,
             MaxLod = 0f,
         };
-        device
-            .Vk.CreateSampler(
-                device: device.Device,
-                pCreateInfo: &info,
-                pAllocator: null,
-                pSampler: out Sampler sampler
-            )
-            .Check("vkCreateSampler");
-        device.SetName(ObjectType.Sampler, sampler.Handle, "shadow comparison sampler");
-        return sampler;
+        return device.Objects.Sampler(info, "shadow comparison sampler");
     }
 
     /// <summary>
@@ -1496,7 +1481,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     {
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         // Compute shaders read these bindings: the depth pyramid's builds, the screen tracer and the accumulator read the
-        // frame constants, the tables and the exposure, and the light volume's occupancy capture reads the materials and
+        // frame constants, the tables and the exposure, and the light volume's capture of the bins reads the materials and
         // the material sampler for cutout alpha.
         const ShaderStageFlags graphicsAndCompute = graphics | ShaderStageFlags.ComputeBit;
         const ShaderStageFlags shading = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;
@@ -1571,16 +1556,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             MinLod = 0f,
             MaxLod = Vk.LodClampNone,
         };
-        device
-            .Vk.CreateSampler(
-                device: device.Device,
-                pCreateInfo: &info,
-                pAllocator: null,
-                pSampler: out Sampler sampler
-            )
-            .Check("vkCreateSampler");
-        device.SetName(ObjectType.Sampler, sampler.Handle, name);
-        return sampler;
+        return device.Objects.Sampler(info, name);
     }
 
     /// <summary>A sampler of level 0 only, clamped to the edge, with no anisotropy.</summary>
@@ -1598,75 +1574,36 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             MinLod = 0f,
             MaxLod = 0f,
         };
-        device
-            .Vk.CreateSampler(
-                device: device.Device,
-                pCreateInfo: &info,
-                pAllocator: null,
-                pSampler: out Sampler sampler
-            )
-            .Check("vkCreateSampler");
-        device.SetName(ObjectType.Sampler, sampler.Handle, name);
-        return sampler;
+        return device.Objects.Sampler(info, name);
     }
 
-    /// <summary>A layout whose bindings carry <paramref name="bindingFlags"/>, one per binding, such as partially bound.</summary>
+    /// <summary>
+    /// The device's layout of <paramref name="bindings"/> (<see cref="DeviceObjects"/>), whose bindings carry
+    /// <paramref name="bindingFlags"/>, one per binding such as partially bound, or none, made with <paramref name="flags"/>.
+    /// </summary>
     private DescriptorSetLayout CreateLayout(
-        Span<DescriptorSetLayoutBinding> bindings,
+        ReadOnlySpan<DescriptorSetLayoutBinding> bindings,
         string name,
-        ReadOnlySpan<DescriptorBindingFlags> bindingFlags
-    )
-    {
-        fixed (DescriptorBindingFlags* p = bindingFlags)
-        {
-            var info = new DescriptorSetLayoutBindingFlagsCreateInfo
-            {
-                SType = StructureType.DescriptorSetLayoutBindingFlagsCreateInfo,
-                BindingCount = (uint)bindingFlags.Length,
-                PBindingFlags = p,
-            };
-            return CreateLayout(bindings: bindings, name: name, next: &info);
-        }
-    }
-
-    private DescriptorSetLayout CreateLayout(
-        Span<DescriptorSetLayoutBinding> bindings,
-        string name,
-        void* next = null,
+        ReadOnlySpan<DescriptorBindingFlags> bindingFlags = default,
         DescriptorSetLayoutCreateFlags flags = 0
     )
     {
-        fixed (DescriptorSetLayoutBinding* p = bindings)
-        {
-            var info = new DescriptorSetLayoutCreateInfo
-            {
-                SType = StructureType.DescriptorSetLayoutCreateInfo,
-                PNext = next,
-                Flags = flags,
-                BindingCount = (uint)bindings.Length,
-                PBindings = p,
-            };
-            device
-                .Vk.CreateDescriptorSetLayout(
-                    device: device.Device,
-                    pCreateInfo: &info,
-                    pAllocator: null,
-                    pSetLayout: out DescriptorSetLayout layout
-                )
-                .Check("vkCreateDescriptorSetLayout");
-            device.SetName(ObjectType.DescriptorSetLayout, layout.Handle, name);
-            bool updatedAfterBind = (flags & DescriptorSetLayoutCreateFlags.UpdateAfterBindPoolBit) != 0;
-            var counts = default(LimitedDescriptors);
-            foreach (DescriptorSetLayoutBinding binding in bindings)
-                counts = counts.With(binding: binding, updatedAfterBind: updatedAfterBind);
-            setDescriptors[layout.Handle] = counts;
-            Dictionary<DescriptorType, uint> sizes = [];
-            foreach (DescriptorSetLayoutBinding binding in bindings)
-                sizes[binding.DescriptorType] =
-                    sizes.GetValueOrDefault(binding.DescriptorType) + binding.DescriptorCount;
-            setSizes[layout.Handle] = sizes;
-            return layout;
-        }
+        DescriptorSetLayout layout = device.Objects.SetLayout(
+            bindings: bindings,
+            bindingFlags: bindingFlags,
+            flags: flags,
+            name: name
+        );
+        bool updatedAfterBind = (flags & DescriptorSetLayoutCreateFlags.UpdateAfterBindPoolBit) != 0;
+        var counts = default(LimitedDescriptors);
+        foreach (DescriptorSetLayoutBinding binding in bindings)
+            counts = counts.With(binding: binding, updatedAfterBind: updatedAfterBind);
+        setDescriptors[layout.Handle] = counts;
+        Dictionary<DescriptorType, uint> sizes = [];
+        foreach (DescriptorSetLayoutBinding binding in bindings)
+            sizes[binding.DescriptorType] = sizes.GetValueOrDefault(binding.DescriptorType) + binding.DescriptorCount;
+        setSizes[layout.Handle] = sizes;
+        return layout;
     }
 
     /// <param name="push">The one push constant range, or null for a layout without push constants.</param>
@@ -1685,28 +1622,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Dispose();
             throw new NotSupportedException($"The {name}: {problem} ({device.DeviceName})");
         }
-        PipelineLayout layout;
         PushConstantRange range = push ?? default;
-        fixed (DescriptorSetLayout* setLayouts = sets)
-        {
-            var info = new PipelineLayoutCreateInfo
-            {
-                SType = StructureType.PipelineLayoutCreateInfo,
-                SetLayoutCount = (uint)sets.Length,
-                PSetLayouts = setLayouts,
-                PushConstantRangeCount = push is null ? 0u : 1u,
-                PPushConstantRanges = &range,
-            };
-            device
-                .Vk.CreatePipelineLayout(
-                    device: device.Device,
-                    pCreateInfo: &info,
-                    pAllocator: null,
-                    pPipelineLayout: out layout
-                )
-                .Check("vkCreatePipelineLayout");
-        }
-        device.SetName(ObjectType.PipelineLayout, layout.Handle, name);
+        PipelineLayout layout = device.Objects.PipelineLayout(
+            sets: sets,
+            ranges: push is null ? [] : new ReadOnlySpan<PushConstantRange>(in range),
+            name: name
+        );
         layoutDescriptors[layout.Handle] = counts;
         return layout;
     }
@@ -1793,16 +1714,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         vk.DestroyDescriptorPool(device.Device, pool.Handle, null);
         vk.DestroyDescriptorPool(device.Device, texturePool.Handle, null);
 
-        // The tables hold every layout that this object made, also while a refused device stops the constructor.
-        foreach (ulong layout in layoutDescriptors.Keys)
-            vk.DestroyPipelineLayout(device.Device, new PipelineLayout(layout), null);
-        foreach (ulong set in setDescriptors.Keys)
-            vk.DestroyDescriptorSetLayout(device.Device, new DescriptorSetLayout(set), null);
-
-        vk.DestroySampler(device.Device, ShadowSampler, null);
-        vk.DestroySampler(device.Device, AtlasSampler, null);
-        vk.DestroySampler(device.Device, LinearClampSampler, null);
-        vk.DestroySampler(device.Device, EnvironmentSampler, null);
+        // The device owns the layouts and the samplers (DeviceObjects).
     }
 }
 

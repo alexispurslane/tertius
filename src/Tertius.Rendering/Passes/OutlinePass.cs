@@ -62,13 +62,11 @@ internal sealed class OutlinePass : RenderPass
     /// </summary>
     public const int VerticesPerOutline = Rings * SegmentsPerRing * 6;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly Pipeline pipeline;
 
     public OutlinePass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, Format outputFormat)
     {
-        this.device = device;
         this.layouts = layouts;
         pipeline = new GraphicsPipelineDesc
         {
@@ -83,7 +81,7 @@ internal sealed class OutlinePass : RenderPass
             CullMode = CullModeFlags.None,
             // The vertex shader cuts each segment at the near plane, so no clipping is wanted there. No depth buffer is bound.
             DepthClamp = true,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "outlines";
@@ -211,6 +209,4 @@ internal sealed class OutlinePass : RenderPass
         );
         vk.CmdEndRendering(commandBuffer);
     }
-
-    public override unsafe void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 }

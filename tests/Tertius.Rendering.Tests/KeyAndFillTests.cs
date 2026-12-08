@@ -57,7 +57,7 @@ public sealed class KeyAndFillTests
         // that the setting's refusal comes before that.
         FluentActions
             .Invoking(() =>
-                VulkanRenderer.CreateHeadless(
+                Gpu.CreateHeadless(
                     new()
                     {
                         Width = 0,
