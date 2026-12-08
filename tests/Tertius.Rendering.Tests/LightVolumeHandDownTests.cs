@@ -169,7 +169,7 @@ public sealed class LightVolumeHandDownTests
         // fine stand-off passes beside the plate's edge, about 1.5 cm clear, to the emitter's light.
         Place[] places = UnderAnOccluder(SmallPlate);
         double open = MeanLight(places, -0.4f, -0.3f);
-        Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
+        Place[] pocket = [.. places.Where(p => p.FinestSeen == 0)];
 
         VolumeTestReport.Write(
             $"Hand-down, pocket beside a small plate: open light {open:G4}, {pocket.Length} places that the finest level "
@@ -178,7 +178,10 @@ public sealed class LightVolumeHandDownTests
         );
         open.Should().BeGreaterThan(0.01, "the emitter lights the open receiver");
         pocket.Length.Should().BeGreaterThan(5, "the plate closes every line of the 0.25 m grid near x = 0.1 m");
-        pocket.Min(p => (double)p.Light).Should().BeGreaterThan(0.25 * open, "the 0.5 m grid's line passes around the plate");
+        pocket
+            .Min(p => (double)p.Light)
+            .Should()
+            .BeGreaterThan(0.25 * open, "the 0.5 m grid's line passes around the plate");
     }
 
     [Fact]
@@ -201,7 +204,7 @@ public sealed class LightVolumeHandDownTests
             firstHalf: true
         );
         double open = places.Where(p => p.Position.X <= -0.3f).Average(p => (double)p.Open);
-        Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
+        Place[] pocket = [.. places.Where(p => p.FinestSeen == 0)];
 
         VolumeTestReport.Write(
             $"Hand-down, pocket beside a small plate under the sky: open share {open:G4}, {pocket.Length} places that the "
@@ -223,7 +226,7 @@ public sealed class LightVolumeHandDownTests
         // a few corners, and draw a dark ring around the pocket.
         Place[] places = UnderAnOccluder(SmallPlate);
         double open = MeanLight(places, -0.4f, -0.3f);
-        Place[] edge = places.Where(p => p.FinestSeen > 0 && p.FinestSeen < 1).ToArray();
+        Place[] edge = [.. places.Where(p => p.FinestSeen is > 0 and < 1)];
         double darkest = places.Min(p => (double)p.Light);
 
         VolumeTestReport.Write(
@@ -231,7 +234,9 @@ public sealed class LightVolumeHandDownTests
                 + $"sees in part, darkest place on the line {darkest:G4}"
         );
         edge.Length.Should().BeGreaterThan(3, "the plate's edge closes some lines of the 0.25 m grid");
-        darkest.Should().BeGreaterThan(0.5 * open, "the part that the finest level does not see goes to the next level");
+        darkest
+            .Should()
+            .BeGreaterThan(0.5 * open, "the part that the finest level does not see goes to the next level");
     }
 
     [Fact]
@@ -260,8 +265,8 @@ public sealed class LightVolumeHandDownTests
             },
             firstHalf: true
         );
-        Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
-        Place[] inPart = pocket.Where(p => p.HandedSky > 0.05f && p.HandedSky < 0.95f).ToArray();
+        Place[] pocket = [.. places.Where(p => p.FinestSeen == 0)];
+        Place[] inPart = [.. pocket.Where(p => p.HandedSky is > 0.05f and < 0.95f)];
         double shortfall = pocket.Max(p => (double)p.HandedSky - p.Open);
 
         VolumeTestReport.Write(
@@ -286,7 +291,7 @@ public sealed class LightVolumeHandDownTests
         // stand-off would begin above the lid and read the emitter's light under it.
         Place[] places = UnderAnOccluder((new(-0.2f, -0.75f, Face + 0.075f), new(1, 0.75f, Face + 0.11f)));
         double open = MeanLight(places, -0.4f, -0.32f);
-        Place[] covered = places.Where(p => p.Position.X >= 0).ToArray();
+        Place[] covered = [.. places.Where(p => p.Position.X >= 0)];
         double brightest = covered.Max(p => (double)p.Light);
 
         VolumeTestReport.Write(
