@@ -16,8 +16,10 @@
 // surface at the centers of the sub-voxel columns along the triangle's axis. A center that the triangle covers adds the
 // area of one column, projected on the surface, at the place CaptureInset in front of the surface there.
 //
-// One dispatch covers every job of the frame. A job is one instance on one level (GpuCaptureJob), and each of its
-// workgroups takes 64 of its triangles. Each invocation first prepares one triangle and counts its columns: the
+// One dispatch covers every job of the frame. A job is a run of one instance's triangles on one level (GpuCaptureJob):
+// the clusters of 64 triangles, in the order of the mesh's indices, whose boxes reach the level's grid
+// (LightVolumePass.NextReachingRun), so the triangles of a large mesh far from a grid cost that grid nothing. Each of its
+// workgroups takes one cluster. Each invocation first prepares one triangle and counts its columns: the
 // sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the workgroup's invocations share
 // the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
 // a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its bins or both, as the
@@ -33,7 +35,7 @@
 const uint GroupSize = 64u;
 layout(local_size_x = 64) in;
 
-// One instance on one level: GpuCaptureJob, 128 bytes.
+// One run of an instance's triangles on one level: GpuCaptureJob, 128 bytes.
 struct Job
 {
     vec4 row0;  // the instance's model rows, camera-relative
@@ -46,10 +48,10 @@ struct Job
     uint level;
     uint material;
     uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CapturePlanes
-    uint triangles;   // the mesh's triangles
+    uint endTriangle; // the triangle after the job's last
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
-    uint pad0;
+    uint firstTriangle;  // the job's first triangle: a job takes a run of whole clusters of 64 triangles
     uint pad1;
 };
 
@@ -77,7 +79,8 @@ const uint TrianglePaints = 4u;
 const uint TriangleBins = 8u;
 // The bit of triangleAxis for a triangle whose paint corners turn clockwise.
 const uint TriangleTurnsClockwise = 16u;
-// How far past the level's box a triangle may lie and still count, in sub-voxels.
+// How far past the level's box a triangle may lie and still count, in sub-voxels, beyond the 1 mm in front of the
+// surface where its samples lie (CaptureInset).
 const float ReachEps = 1e-5;
 // How far inside the finer grid's sub-voxels a triangle's bounds must lie for a coarser level to leave its bins to the
 // restriction: more than the sample's 1 mm in front of the surface in sub-voxels of any level.
@@ -104,6 +107,18 @@ shared vec2 triangleUv[GroupSize * 3u];
 shared vec4 triangleUvSlopes[GroupSize];
 // The inclusive sum of the columns of the triangles up to each invocation's.
 shared uint columnsThrough[GroupSize];
+// THE WORKGROUP'S BINS (#146). The samples of one workgroup often add to few bins: the small triangles of a character
+// land in a few bins of one cell, and each atomic add to a word of the volume waits for the adds to that word before it.
+// So a workgroup first sums its samples into GroupBins slots in shared memory, each of which holds one bin, found by a
+// hash of the bin and up to GroupBinProbes probes. After its columns, it adds each slot's sums to the volume with one
+// atomic operation per word. Integer sums and masks do not depend on their order, so the volume's bins hold the same
+// words as with one atomic add per sample, on every run.
+const uint GroupBinBits = 5u;
+const uint GroupBins = 1u << GroupBinBits;
+const uint GroupBinProbes = 4u;
+// The first word of the bin that each slot holds, or -1 for a free slot, and the slot's sums, as a bin's words.
+shared int groupBin[GroupBins];
+shared uint groupBinWords[GroupBins * uint(BinWords)];
 
 // The job of workgroup g: the last job whose first workgroup is at most g.
 uint jobOf(JobTable table, uint g)
@@ -120,18 +135,14 @@ uint jobOf(JobTable table, uint g)
     return low;
 }
 
-// The finer grid's first sub-voxel on this level, or -1 when the level is the finest or the finer grid is not
-// sub-voxel-aligned. Only then does volume_restrict.comp add the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
+// The finer grid's first sub-voxel on this level, or -1 on the finest level. GridOrigin puts every grid's origin on
+// its level's lattice, so the finer grid starts on a whole cell of its own, 2 sub-voxels of this level, and
+// volume_restrict.comp adds the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
 ivec3 fineLoOf(Job job)
 {
-    int level = int(job.level);
-    if (level == 0)
+    if (job.level == 0u)
         return ivec3(-1);
-    vec3 rel = (job.finerGrid.xyz - job.grid.xyz) / job.finerGrid.w;
-    vec3 rounded = round(rel);
-    if (all(lessThan(abs(rel - rounded), vec3(1e-3))) && all(greaterThanEqual(rounded, vec3(0.0))))
-        return 2 * ivec3(rounded);
-    return ivec3(-1);
+    return 2 * ivec3(round((job.finerGrid.xyz - job.grid.xyz) / job.finerGrid.w));
 }
 
 uint vertexWord(Job job, uint slot) { return MeshIndices(job.indices).indices[slot] * VertexWords; }
@@ -190,7 +201,9 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     int maxVox = sideOf(level) * 4;
     vec3 cMin = min(c0, min(c1, c2));
     vec3 cMax = max(c0, max(c1, c2));
-    if (any(lessThan(cMax, vec3(-ReachEps))) || any(greaterThan(cMin, vec3(float(maxVox) + ReachEps))))
+    // A triangle just outside the box still counts when its samples, CaptureInset in front of it, lie inside.
+    float reach = ReachEps + CaptureInset / h;
+    if (any(lessThan(cMax, vec3(-reach))) || any(greaterThan(cMin, vec3(float(maxVox) + reach))))
         return 0u;
 
     bool binned = (job.flags & CapturePlanes) != 0u;
@@ -305,6 +318,17 @@ bool insideEdge(vec2 from, vec2 to, vec2 at, float turn)
     return direction.y > 0.0 || (direction.y == 0.0 && direction.x < 0.0);
 }
 
+// Whether the triangle in `slot` covers the center of column (px, py), by the tie rule of insideEdge.
+bool coversCenter(uint slot, int px, int py)
+{
+    vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
+    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
+    vec2 p0 = trianglePaint0[slot].xy;
+    vec2 p1 = trianglePaint1[slot].xy;
+    vec2 p2 = trianglePaint2[slot].xy;
+    return insideEdge(p0, p1, center, turn) && insideEdge(p1, p2, center, turn) && insideEdge(p2, p0, center, turn);
+}
+
 // Barycentric coordinates of the closest point in 2D triangle (a, b, c) to the origin (Ericson, Section 5.1.5).
 vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
 {
@@ -368,10 +392,6 @@ void paintColumn(Job job, uint slot, int px, int py)
     vec3 paint1 = trianglePaint1[slot];
     vec3 paint2 = trianglePaint2[slot];
     vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
-    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
-    if (!insideEdge(paint0.xy, paint1.xy, center, turn) || !insideEdge(paint1.xy, paint2.xy, center, turn)
-        || !insideEdge(paint2.xy, paint0.xy, center, turn))
-        return;
 
     int level = int(job.level);
     vec4 g = job.grid;
@@ -414,6 +434,14 @@ void paintColumn(Job job, uint slot, int px, int py)
     vec4 slopes = triangleUvSlopes[slot];
     vec2 uv = triangleUv[slot * 3u] + slopes.xy * (center.x - paint0.x) + slopes.zw * (center.y - paint0.y);
     GpuMaterial m = materials[job.material];
+    // The metal's read goes out beside the base color's, so that their waits overlap. A material whose metallic factor is 0
+    // holds no metal, so it reads no map.
+    float metal = 0.0;
+    if (owns && m.metallic != 0.0)
+        metal = m.metallic
+                * textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, slopes.xy,
+                              slopes.zw)
+                      .b;
     // A sample that only places the lasting surface needs the base color's texture only for a material's cutoff.
     vec4 base = m.baseColor;
     if (owns || m.alphaCutoff > 0.0)
@@ -441,11 +469,6 @@ void paintColumn(Job job, uint slot, int px, int py)
     }
     if (!owns)
         return;
-    float metal =
-        m.metallic *
-        textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, slopes.xy,
-                    slopes.zw)
-            .b;
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
     vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, job.holdsLight), vec3(32256));
@@ -526,20 +549,69 @@ int heightBin(vec3 paint0, vec4 plane, int ca, int cu, int cv)
     return clamp(int(floor((middle * 0.25 - float(ca)) * float(HeightBins))), 0, HeightBins - 1);
 }
 
-// Adds a sample of `area` (THE BINS' area units) with the outward normal `n` at `local`, its place in the cell from the
-// cell's low corner, to the bin whose first word is `at`.
-void addBinSample(int at, float area, vec3 n, vec3 local)
+// The words that a sample of `area` (THE BINS' area units) with the outward normal `n` at `local`, its place in the cell
+// from the cell's low corner, adds to a bin: the area, and the area times the normal and times the place, rounded to
+// integers.
+void binSampleWords(float area, vec3 n, vec3 local, out uint areaWord, out ivec3 normalWords, out ivec3 placeWords)
 {
-    atomicAdd(volumeBins.binWords[at], uint(area));
+    areaWord = uint(area);
     for (int i = 0; i < 3; ++i)
     {
-        atomicAdd(volumeBins.binWords[at + 1 + i], uint(int(roundEven(area * BinNormalScale * n[i]))));
-        atomicAdd(volumeBins.binWords[at + 4 + i], uint(int(roundEven(area * local[i] * BinPlaceScale))));
+        normalWords[i] = int(roundEven(area * BinNormalScale * n[i]));
+        placeWords[i] = int(roundEven(area * local[i] * BinPlaceScale));
     }
 }
 
+// Adds the mask bits `bit` and the sums of a sample to the volume's bin whose first word is `at`, one atomic operation
+// per word that is not 0.
+void addToVolumeBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+{
+    if (bit != 0u)
+        atomicOr(volumeBins.binWords[at + 7], bit);
+    if (areaWord != 0u)
+    {
+        atomicAdd(volumeBins.binWords[at], areaWord);
+        for (int i = 0; i < 3; ++i)
+        {
+            atomicAdd(volumeBins.binWords[at + 1 + i], uint(normalWords[i]));
+            atomicAdd(volumeBins.binWords[at + 4 + i], uint(placeWords[i]));
+        }
+    }
+}
+
+// Adds the mask bits `bit` and the sums of a sample to the bin whose first word is `at`, through the workgroup's bins
+// (THE WORKGROUP'S BINS): to the slot that holds the bin, or to a free slot that it then takes. A sample whose probes
+// find every slot held by other bins adds to the volume at once.
+void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+{
+    // Fibonacci hashing of the bin's number to the top bits of 32.
+    uint first = (uint(at) / uint(BinWords)) * 2654435769u >> (32u - GroupBinBits);
+    for (uint probe = 0u; probe < GroupBinProbes; ++probe)
+    {
+        uint s = (first + probe) & (GroupBins - 1u);
+        int held = atomicCompSwap(groupBin[s], -1, at);
+        if (held == -1 || held == at)
+        {
+            uint word = s * uint(BinWords);
+            if (bit != 0u)
+                atomicOr(groupBinWords[word + 7u], bit);
+            if (areaWord != 0u)
+            {
+                atomicAdd(groupBinWords[word], areaWord);
+                for (int i = 0; i < 3; ++i)
+                {
+                    atomicAdd(groupBinWords[word + 1u + uint(i)], uint(normalWords[i]));
+                    atomicAdd(groupBinWords[word + 4u + uint(i)], uint(placeWords[i]));
+                }
+            }
+            return;
+        }
+    }
+    addToVolumeBin(at, bit, areaWord, normalWords, placeWords);
+}
+
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
-void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
+void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
 {
     if (!overlapsSquare(slot, px, py))
         return;
@@ -574,9 +646,6 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
         }
     }
 
-    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
-    bool inside = insideEdge(paint0.xy, paint1.xy, center, turn) && insideEdge(paint1.xy, paint2.xy, center, turn)
-                  && insideEdge(paint2.xy, paint0.xy, center, turn);
     precise float height = paint0.z + plane.x * (paint0.x - center.x) + plane.y * (paint0.y - center.y);
     vec3 place;
     place[u] = center.x;
@@ -618,6 +687,12 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
     ivec3 cell;
     cell[u] = cu;
     cell[v] = cv;
+    // The main sample, the column's area at the sample's place, counts when the triangle covers the column's center, the
+    // place lies in the level and the finer grid does not hold it. It goes to the main cell's bin with the mask bit of
+    // that cell, in the place of the cell's sample of weight 1.
+    bool mainKept = inside && mainA >= 0 && mainA < side && !(inFineUV && pa >= fineLoA && pa < fineHiA);
+    float mainArea = roundEven(256.0 / abs(n[a]));
+    bool mainDone = false;
     for (int ca = caLo; ca <= caHi; ++ca)
     {
         if (inFineUV && max(lo, 4.0 * float(ca)) >= fineLoA && min(hi, 4.0 * float(ca) + 4.0) <= fineHiA)
@@ -625,18 +700,23 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
         cell[a] = ca;
         int bin = facing * HeightBins + heightBin(paint0, plane, ca, cu, cv);
         int at = ((levelFirst + cellIndex(level, cell)) * BinsPerCell + bin) * BinWords;
-        atomicOr(volumeBins.binWords[at + 7], bit);
-        if (!inside || ca != mainA)
-            addBinSample(at, 1.0, n, place * 0.25 - vec3(cell));
+        bool mainCell = inside && ca == mainA;
+        float area = !mainCell ? 1.0 : mainKept ? mainArea : 0.0;
+        mainDone = mainDone || (mainCell && mainKept);
+        uint areaWord;
+        ivec3 normalWords, placeWords;
+        binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
+        addToBin(at, bit, areaWord, normalWords, placeWords);
     }
-    if (!inside || mainA < 0 || mainA >= side)
-        return;
-    if (inFineUV && pa >= fineLoA && pa < fineHiA)
+    if (!mainKept || mainDone)
         return;
     cell[a] = mainA;
     int mainBin = facing * HeightBins + heightBin(paint0, plane, mainA, cu, cv);
-    addBinSample(((levelFirst + cellIndex(level, cell)) * BinsPerCell + mainBin) * BinWords, roundEven(256.0 / abs(n[a])),
-                 n, place * 0.25 - vec3(cell));
+    uint areaWord;
+    ivec3 normalWords, placeWords;
+    binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
+    addToBin(((levelFirst + cellIndex(level, cell)) * BinsPerCell + mainBin) * BinWords, 0u, areaWord, normalWords,
+             placeWords);
 }
 
 void main()
@@ -650,9 +730,15 @@ void main()
     Job job = table.jobs[jobOf(table, g)];
     ivec3 fineLo = fineLoOf(job);
     uint slot = gl_LocalInvocationID.x;
-    uint tri = (g - job.firstGroup) * GroupSize + slot;
+    uint tri = job.firstTriangle + (g - job.firstGroup) * GroupSize + slot;
 
-    columnsThrough[slot] = tri < job.triangles ? prepare(job, tri, slot, fineLo) : 0u;
+    if (slot < GroupBins)
+    {
+        groupBin[slot] = -1;
+        for (uint w = 0u; w < uint(BinWords); ++w)
+            groupBinWords[slot * uint(BinWords) + w] = 0u;
+    }
+    columnsThrough[slot] = tri < job.endTriangle ? prepare(job, tri, slot, fineLo) : 0u;
     barrier();
     for (uint step = 1u; step < GroupSize; step <<= 1u)
     {
@@ -670,9 +756,19 @@ void main()
         uint rowColumns = triangleRowColumns[owner];
         ivec2 pixel = triangleFirstColumn[owner] + ivec2(int(column % rowColumns), int(column / rowColumns));
         uint kind = triangleAxis[owner];
-        if ((kind & TrianglePaints) != 0u)
+        bool covers = coversCenter(owner, pixel.x, pixel.y);
+        if ((kind & TrianglePaints) != 0u && covers)
             paintColumn(job, owner, pixel.x, pixel.y);
         if ((kind & TriangleBins) != 0u)
-            binColumn(job, owner, pixel.x, pixel.y, fineLo);
+            binColumn(job, owner, pixel.x, pixel.y, fineLo, covers);
+    }
+    // The workgroup's bins go to the volume once every column has added to them.
+    barrier();
+    if (slot < GroupBins && groupBin[slot] >= 0)
+    {
+        uint word = slot * uint(BinWords);
+        addToVolumeBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
+                       ivec3(uvec3(groupBinWords[word + 1u], groupBinWords[word + 2u], groupBinWords[word + 3u])),
+                       ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])));
     }
 }

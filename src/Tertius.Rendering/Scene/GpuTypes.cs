@@ -700,8 +700,8 @@ internal struct ScatterTapArray
 }
 
 /// <summary>
-/// One job of the light volume's capture (volume_capture.comp, Job): one instance of one mesh on one level, in the
-/// frame's job table. 120 bytes of fields, padded to 128, the struct's alignment of 16.
+/// One job of the light volume's capture (volume_capture.comp, Job): one run of an instance's triangles on one level, in
+/// the frame's job table. 124 bytes of fields, padded to 128, the struct's alignment of 16.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Size = 128)]
 internal struct GpuCaptureJob
@@ -731,14 +731,20 @@ internal struct GpuCaptureJob
         Material,
         Flags;
 
-    /// <summary>The mesh's triangles.</summary>
-    public uint Triangles;
+    /// <summary>The triangle after the job's last, in the order of the mesh's indices.</summary>
+    public uint EndTriangle;
 
     /// <summary>The job's first workgroup of the frame's dispatch: the workgroups of every job before it.</summary>
     public uint FirstGroup;
 
     /// <summary>1 when the instance holds a light, so that its surface sends no glow (glowSent in frame.glsl).</summary>
     public uint HoldsLight;
+
+    /// <summary>
+    /// The job's first triangle. A job takes a run of whole clusters of the mesh (<see cref="MeshClusters"/>), those that
+    /// reach its level's grid.
+    /// </summary>
+    public uint FirstTriangle;
 }
 
 /// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 16 bytes.</summary>

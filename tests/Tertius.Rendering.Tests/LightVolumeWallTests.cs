@@ -228,15 +228,9 @@ public sealed class LightVolumeWallTests
     [InlineData(0.5f)]
     public void AOneSidedCardStopsTheSameLightWhicheverWayItFaces(float cell)
     {
-        // The clear share of a cell takes the larger of the area that faces a direction and the area that turns away
-        // from it, so a one-sided surface stops light from behind as from the front. The layer rule leaves that alone
-        // outside wall cells.
-        //
-        // The card was 0.85 c wide until PR #129 (package P). Its edges then stopped 0.075 c short of the lines through
-        // the cell centers, along which the sweep's taps run, and its marks ended exactly on those lines, so half of
-        // each tap's bundle met them. The rounded taps pass such a tap fully, and the card facing the emitter then
-        // stopped 0.024 of the light at 0.25 m, the card facing away 0.44. A card that crosses the lines tests the facing
-        // as before: at 1.2 c both stop 0.95 of the light at 0.25 m (19.8 of 417.8 left either way).
+        // A plane blocks from both sides (volume.glsl, THE PLANES), so a one-sided surface stops light from behind as
+        // from the front. The card is 1.2 c wide, so it crosses the lines through the cell centers along which the
+        // sweep's taps run.
         double open = ReceiverLight(layout: Across, cell: cell, wall: WallKind.None);
         double front = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheEmitter);
         double back = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheReceiver);

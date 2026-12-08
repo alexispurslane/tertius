@@ -227,9 +227,9 @@ public sealed class LightVolumeInheritanceTests
     /// THE LEAK BELONGS TO #77, and this bound is no target. The receiver at 3 m lies in the 0.5 m grid's read ramp, where
     /// a screen pixel's share falls from 1 at 2.75 m to 0 at 3.25 m (#75), so it reads part of its light from the 1 m
     /// grid. In the 1 m grid the sheet (z = -1.9) and the red strips (z = -1.1) share the same cell (z in [-2, -1]), so
-    /// their -Z surfaces mix into one bucket (#77). Under Design P (#100) the wide sheet covers 100% of that cell's front
-    /// sub-voxels while the narrow strips cover only part of the cell when open, so the sheet lets 0.76 of the open tint
-    /// through (Mac: 0.0567 against 0.0746; #75 left 0.46). #77's repair lowers the share, and then this bound tightens.
+    /// their -Z surfaces mix into one bucket (#77). Their planes stay apart: the sheet lies in the cell's first third
+    /// along z and the strips in its last, so they fill two bins (volume.glsl, THE BINS). Measured with the planes
+    /// (#146): the sheet lets 0.0212 of the open tint through (0.001998 against 0.09426), far below the bound of 0.85.
     /// </remarks>
     [Fact]
     public void AnOpaqueSheetInsideTheFineGridStillBlocksAReflectorFromACoarseReceiver()
@@ -243,8 +243,10 @@ public sealed class LightVolumeInheritanceTests
         float open = CenterRedTint(red);
         float blocked = CenterRedTint(red.Append(sheet));
 
+        VolumeTestReport.Write(
+            $"Sheet before the strips: open={open:G4}, blocked={blocked:G4}, ratio={blocked / open:G4}"
+        );
         open.Should().BeGreaterThan(1e-4f);
-        // Pinned at 0.85 under Design P (#100): L1 separates sheet and strips, while L2 still shares one -Z bucket (#77).
         blocked.Should().BeLessThan(open * 0.85f, "the coarse grid keeps the fine surfaces' area for occlusion (#77)");
     }
 

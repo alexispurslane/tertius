@@ -11,6 +11,11 @@ namespace Tertius.Rendering;
 /// Whether the mesh bounds a volume (<see cref="MeshClosure.IsClosed"/>), which its upload computes once. A deformed copy
 /// keeps its mesh's.
 /// </param>
+/// <param name="Clusters">
+/// The boxes of the mesh's clusters of triangles (<see cref="MeshClusters"/>), from which the light volume's capture
+/// takes only those that reach a level's grid, or null when every cluster counts: for a deformed copy, whose vertices
+/// move with its pose.
+/// </param>
 internal readonly record struct MeshInfo(
     uint FirstIndex,
     uint IndexCount,
@@ -18,7 +23,8 @@ internal readonly record struct MeshInfo(
     uint VertexCount,
     float Radius,
     MeshDeform? Deform,
-    bool Closed
+    bool Closed,
+    ClusterBox[]? Clusters = null
 );
 
 /// <summary>

@@ -9,9 +9,9 @@ namespace Tertius.Rendering;
 /// </summary>
 internal sealed class StagedMesh
 {
-    private StagedMesh(MeshData data, GpuVertex[] vertices, bool closed)
+    private StagedMesh(MeshData data, GpuVertex[] vertices, bool closed, ClusterBox[] clusters)
     {
-        (Data, Vertices, Closed) = (data, vertices, closed);
+        (Data, Vertices, Closed, Clusters) = (data, vertices, closed, clusters);
     }
 
     /// <summary>The mesh as the caller gave it: its indices, its rigging and its vertices before staging.</summary>
@@ -22,6 +22,9 @@ internal sealed class StagedMesh
 
     /// <summary>Whether the mesh bounds a volume (<see cref="MeshClosure.IsClosed"/>).</summary>
     public bool Closed { get; }
+
+    /// <summary>The boxes of the mesh's clusters of triangles (<see cref="MeshClusters"/>), in its own space.</summary>
+    public ClusterBox[] Clusters { get; }
 
     /// <summary>
     /// <paramref name="mesh"/>, staged. It walks the mesh's triangles, so the upload queue calls it on the caller's thread
@@ -36,6 +39,11 @@ internal sealed class StagedMesh
         var positions = new Vector3[mesh.Vertices.Length];
         for (int i = 0; i < positions.Length; i++)
             positions[i] = mesh.Vertices[i].Position;
-        return new(data: mesh, vertices: vertices, closed: MeshClosure.IsClosed(mesh.Indices, positions));
+        return new(
+            data: mesh,
+            vertices: vertices,
+            closed: MeshClosure.IsClosed(mesh.Indices, positions),
+            clusters: MeshClusters.Of(vertices, mesh.Indices)
+        );
     }
 }

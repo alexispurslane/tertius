@@ -37,11 +37,13 @@ public sealed class LightVolumePlanesTests
 
     /// <summary>
     /// Renders one frame of <paramref name="placed"/> in white, and gives the planes, the grids and, when
-    /// <paramref name="keepBins"/> is set, the bins (the volume then stops after its reduce pass).
+    /// <paramref name="keepBins"/> is set, the bins (the volume then stops after its reduce pass). The camera stands at
+    /// <paramref name="camera"/> in the camera's frame, and each mesh at its place from the camera.
     /// </summary>
     private static (uint[] Planes, uint[] Bins, Vector4[] Grids) Capture(
         IReadOnlyList<VolumePlanes.Placed> placed,
-        bool keepBins = false
+        bool keepBins = false,
+        Vector3 camera = default
     )
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
@@ -49,13 +51,15 @@ public sealed class LightVolumePlanesTests
         {
             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Camera.Position = camera;
+            scene.Camera.PreviousPosition = camera;
             uint entity = 1;
             foreach (VolumePlanes.Placed p in placed)
                 scene.Instances.Add(
                     Gpu.Instance(
                         mesh: renderer.CreateMesh(p.Mesh),
                         material: matte,
-                        position: p.Position,
+                        position: p.Position + camera,
                         scale: p.Scale,
                         chainDepth: TestChains.CamerasFrame,
                         rotation: p.Rotation,
@@ -75,10 +79,44 @@ public sealed class LightVolumePlanesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored)
+    public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored) =>
+        BinsMatchTheReference(SphereAndSlab(mirrored), $"small and large triangles, mirrored={mirrored}")
+            .Should()
+            .OnlyContain(n => n > 200, "both meshes reach every level");
+
+    // A dense sphere 16 m across, turned and stretched, passes 0.2 m from the camera and reaches past every grid. The
+    // capture leaves out the clusters of its triangles that miss a level's grid (LightVolumePass.NextReachingRun), and
+    // every level still holds the bins of the whole mesh.
+    [Fact]
+    public void ALargeMeshThatReachesPastTheGridsWritesTheReferencesBinsOnEveryLevel() =>
+        BinsMatchTheReference(
+                [
+                    new(
+                        Mesh: Primitives.Sphere(8f, segments: 256, rings: 128),
+                        Position: new(5.3f, -1.1f, -6.2f),
+                        Rotation: Quaternion.CreateFromYawPitchRoll(0.5f, 0.2f, 0.1f),
+                        Scale: new(1f, 0.97f, 1.02f)
+                    ),
+                ],
+                "a large sphere past the grids"
+            )
+            .Should()
+            .OnlyContain(n => n > 200, "the sphere's surface crosses every grid");
+
+    // Captures `placed` with the camera at `camera` and asserts that every bin holds the reference's mask and, up to
+    // rounding, its sums, on every level. Gives the bins of each level that the reference fills.
+    private static int[] BinsMatchTheReference(VolumePlanes.Placed[] placed, string label, Vector3 camera = default)
     {
-        VolumePlanes.Placed[] placed = SphereAndSlab(mirrored);
-        (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
+        (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true, camera: camera);
+        // The batcher places each mesh at its place in the camera's frame less the camera's, as Capture gave it.
+        VolumePlanes.Placed[] fromCamera = [.. placed.Select(p => p with { Position = p.Position + camera - camera })];
+        return BinsMatchTheReference(gpu: gpu, grids: grids, placed: fromCamera, label: label);
+    }
+
+    // Asserts that every bin of `gpu` holds the reference's mask and, up to rounding, its sums, on every level. Gives the
+    // bins of each level that the reference fills.
+    private static int[] BinsMatchTheReference(uint[] gpu, Vector4[] grids, VolumePlanes.Placed[] placed, string label)
+    {
         uint[] reference = VolumePlanes.Bins(placed, grids);
 
         int[] usedBins = new int[3];
@@ -113,16 +151,16 @@ public sealed class LightVolumePlanesTests
         }
 
         VolumeTestReport.Write(
-            $"Planes, bins of small and large triangles, mirrored={mirrored}: used={string.Join('/', usedBins)}, "
+            $"Planes, bins of {label}: used={string.Join('/', usedBins)}, "
                 + $"mask mismatches={string.Join('/', maskMismatches)}, sum mismatches={string.Join('/', sumMismatches)} {first}"
         );
-        usedBins.Should().OnlyContain(n => n > 200, "both meshes reach every level");
         maskMismatches
             .Should()
             .OnlyContain(n => n == 0, $"the capture sets exactly the reference's mask bits ({first})");
         sumMismatches
             .Should()
             .OnlyContain(n => n == 0, $"the capture adds the reference's sums up to rounding ({first})");
+        return usedBins;
     }
 
     [Fact]
@@ -527,7 +565,7 @@ public sealed class LightVolumePlanesTests
     /// A panel thinner than a column keeps its bounce light on its lit side and passes none to its dark side. Turned so
     /// that its lit face looks toward the receiver, it washes the receiver red. Turned the other way, its lit face looks
     /// toward the camera and its dark face toward the receiver, and the receiver gets almost no red: only the panel's lit
-    /// edge, 2 mm wide, still faces it. The marks of its back face reached through it and took its light (#144).
+    /// edge, 2 mm wide, still faces it (#144).
     /// </summary>
     [Fact]
     public void AThinPanelLitFromEitherSideWashesTheReceiverOnlyFromItsLitSide()
@@ -546,8 +584,7 @@ public sealed class LightVolumePlanesTests
 
     /// <summary>
     /// The tap check takes the line between the two cell centers: a panel whose edge lies just beyond the line closes the
-    /// tap, and a panel whose edge stops a column short of it leaves the tap open. The 16-ray bundle passed a share of
-    /// such a tap.
+    /// tap, and a panel whose edge stops a column short of it leaves the tap open.
     /// </summary>
     [Theory]
     [InlineData(-0.0125f, 0.0)]
@@ -598,6 +635,656 @@ public sealed class LightVolumePlanesTests
                 $"Planes, tap past a panel's edge {edgeAboveTheLine:F4} m above the line: pass={share:G4}"
             );
             share.Should().Be(pass, "the tap passes exactly when the line between the centers misses the panel");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The sliver rule (volume_capture.comp, SliverShare): a triangle whose width is under 1/10,000 of its longest edge
+    /// adds nothing to the bins. Its normal is mostly the rounding of its corners, which differs from one machine to the
+    /// next.
+    /// </summary>
+    [Fact]
+    public void ASliverAddsNothingToTheBins()
+    {
+        (_, uint[] bins, _) = Capture([ThinTriangles(widthShare: 1e-5f)], keepBins: true);
+
+        int words = bins.Count(w => w != 0);
+        VolumeTestReport.Write($"Planes, bins of 48 slivers 1/100,000 as wide as long: words not 0={words}");
+        words.Should().Be(0, "a triangle under 1/10,000 as wide as it is long adds no sample and no mask bit");
+    }
+
+    /// <summary>
+    /// A triangle 1/2,000 as wide as its longest edge is thin, but it is no sliver (SliverShare): its samples reach the
+    /// bins on every level, as the reference has them.
+    /// </summary>
+    [Fact]
+    public void ATriangleOneTwoThousandthAsWideAsItIsLongReachesTheBins() =>
+        BinsMatchTheReference([ThinTriangles(widthShare: 5e-4f)], "48 triangles 1/2,000 as wide as long")
+            .Should()
+            .OnlyContain(n => n > 50, "the thin triangles cross many cells of every level");
+
+    // 48 triangles 1.5 m long in the 0.25 m grid, each with its longest edge along its own direction and its third
+    // corner widthShare of that edge's length to one side of the edge's middle, from a fixed seed.
+    private static VolumePlanes.Placed ThinTriangles(float widthShare)
+    {
+        const float Length = 1.5f;
+        var random = new Random(146);
+        var vertices = new List<Vertex>();
+        var indices = new List<uint>();
+        Vector3 Unit() =>
+            Vector3.Normalize(
+                new(random.NextSingle() * 2 - 1, random.NextSingle() * 2 - 1, random.NextSingle() * 2 - 1)
+            );
+        for (int i = 0; i < 48; i++)
+        {
+            Vector3 middle = new(
+                random.NextSingle() * 2.4f - 1.2f,
+                random.NextSingle() * 2.4f - 1.2f,
+                random.NextSingle() * 2.4f - 1.2f
+            );
+            Vector3 along = Unit();
+            var aside = Vector3.Normalize(Vector3.Cross(along, Unit()));
+            foreach (
+                Vector3 corner in new[]
+                {
+                    middle - along * Length / 2,
+                    middle + along * Length / 2,
+                    middle + aside * widthShare * Length,
+                }
+            )
+            {
+                indices.Add((uint)vertices.Count);
+                vertices.Add(
+                    new()
+                    {
+                        Position = corner,
+                        Normal = aside,
+                        Tangent = new(along, 1),
+                    }
+                );
+            }
+        }
+        return new(
+            Mesh: new([.. vertices], [.. indices]),
+            Position: Vector3.Zero,
+            Rotation: Quaternion.Identity,
+            Scale: Vector3.One
+        );
+    }
+
+    /// <summary>
+    /// Ties go to the lower bin (volume_planes.comp). A cube half a cell wide in the middle of one cell of the 0.25 m grid
+    /// has its faces on the lines between the columns. The faces whose two triangles split them alike give their bins the
+    /// same area, and the cell keeps the planes of such bins in the order of the bins, on every machine.
+    /// </summary>
+    [Fact]
+    public void BinsOfEqualAreaBecomePlanesInTheOrderOfTheBins()
+    {
+        // The cell from (0.25, 0.25, -0.5) m to (0.5, 0.5, -0.25) m.
+        var middle = new Vector3(0.375f, 0.375f, -0.375f);
+        (uint[] planes, uint[] bins, Vector4[] grids) = Capture(
+            [
+                new(
+                    Mesh: Primitives.Box(new(0.0625f)),
+                    Position: middle,
+                    Rotation: Quaternion.Identity,
+                    Scale: Vector3.One
+                ),
+            ],
+            keepBins: true
+        );
+        int cell = CellAt(level: 0, middle, grids[0]);
+        uint[] areas = AreasOf(bins, cell);
+        int[] filled = [.. Enumerable.Range(0, VolumePlanes.BinsPerCell).Where(b => areas[b] > 0)];
+        int[] facings = [.. VolumePlanes.PlanesOf(planes, cell).Select(p => p.Facing)];
+
+        VolumeTestReport.Write(
+            $"Planes, a cube in one cell: bins {string.Join(' ', filled.Select(b => $"{b}:{areas[b]}"))}, "
+                + $"plane facings {string.Join(' ', facings)}"
+        );
+        filled.Should().HaveCount(6, "each face of the cube fills one bin of its facing");
+        filled
+            .GroupBy(b => areas[b])
+            .Should()
+            .Contain(tie => tie.Count() > 1, "faces that lie alike on the columns fill bins of the same area");
+        facings
+            .Should()
+            .Equal(
+                filled.OrderByDescending(b => areas[b]).ThenBy(b => b).Select(b => b / VolumePlanes.HeightBins),
+                "of bins of equal area, the lower bin comes first"
+            );
+    }
+
+    /// <summary>
+    /// A cell keeps the planes of its six bins of largest area, the largest first (volume_planes.comp). Two boxes in one
+    /// cell of the 1 m grid, outside the finer grids, fill twelve bins: the larger box's six faces in the low third of
+    /// each facing, and the smaller box's in the high third. Each plane passes through the mean place of the bin of its
+    /// rank, so the cell keeps the larger box's faces alone.
+    /// </summary>
+    [Fact]
+    public void ACellWithMoreThanSixBinsKeepsThePlanesOfItsSixLargestLargestFirst()
+    {
+        // The cell from (0, 0, -7) m to (1, 1, -6) m: a box 0.24 m wide near its low corner and a box 0.2 m wide near
+        // its high corner.
+        MeshData box = Primitives.Box(new(0.5f));
+        (uint[] planes, uint[] bins, Vector4[] grids) = Capture(
+            [
+                new(Mesh: box, Position: new(0.2f, 0.2f, -6.8f), Rotation: Quaternion.Identity, Scale: new(0.24f)),
+                new(Mesh: box, Position: new(0.85f, 0.82f, -6.15f), Rotation: Quaternion.Identity, Scale: new(0.2f)),
+            ],
+            keepBins: true
+        );
+        int cell = CellAt(level: 2, new(0.5f, 0.5f, -6.5f), grids[2]);
+        uint[] areas = AreasOf(bins, cell);
+        int[] ranked =
+        [
+            .. Enumerable.Range(0, VolumePlanes.BinsPerCell).Where(b => areas[b] > 0).OrderByDescending(b => areas[b]),
+        ];
+        VolumePlanes.Plane[] kept = VolumePlanes.PlanesOf(planes, cell);
+
+        VolumeTestReport.Write(
+            $"Planes, a sphere in one cell: bins by area {string.Join(' ', ranked.Select(b => $"{b}:{areas[b]}"))}, "
+                + $"plane facings {string.Join(' ', kept.Select(p => p.Facing))}"
+        );
+        ranked.Should().HaveCount(12, "each box fills one bin of each facing");
+        areas[ranked[5]].Should().BeGreaterThan(areas[ranked[6]], "the test needs no tie at the sixth place");
+        kept.Should().HaveCount(6);
+        for (int rank = 0; rank < 6; rank++)
+        {
+            int at = (cell * VolumePlanes.BinsPerCell + ranked[rank]) * VolumePlanes.BinWords;
+            var normal = Vector3.Normalize(new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]));
+            Vector3 place = new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bins[at] * 256f);
+            kept[rank]
+                .Facing.Should()
+                .Be(ranked[rank] / VolumePlanes.HeightBins, $"plane {rank} is bin {ranked[rank]}");
+            kept[rank]
+                .Offset.Should()
+                .BeApproximately(
+                    Vector3.Dot(normal, place - new Vector3(0.5f)),
+                    2e-4f,
+                    $"plane {rank} is bin {ranked[rank]}"
+                );
+        }
+    }
+
+    /// <summary>
+    /// FineGuard (volume_capture.comp): a coarser grid leaves a triangle's bins to the restriction only when the triangle
+    /// lies inside the finer grid by more than its samples' 1 mm in front of it. A wall 0.5 mm inside each x face of the
+    /// 0.25 m grid, facing out of that grid, has its samples outside it, so the 0.5 m grid takes them itself.
+    /// </summary>
+    [Fact]
+    public void AWallHalfAMillimetreInsideTheFineGridThatFacesOutKeepsItsBinsInTheCoarserGrid()
+    {
+        // The 0.25 m grid reaches from -2 m to 2 m on each axis. Each slab is 0.1 m thick, and its outer face lies
+        // 0.5 mm inside the grid.
+        MeshData box = Primitives.Box(new(0.5f));
+        VolumePlanes.Placed[] placed =
+        [
+            new(Mesh: box, Position: new(1.9495f, -0.4f, -0.6f), Rotation: Quaternion.Identity, Scale: new(0.1f, 2, 2)),
+            new(
+                Mesh: box,
+                Position: new(-1.9495f, -0.4f, -0.6f),
+                Rotation: Quaternion.Identity,
+                Scale: new(0.1f, 2, 2)
+            ),
+        ];
+        (_, uint[] bins, Vector4[] grids) = Capture(placed, keepBins: true);
+        grids[0]
+            .Should()
+            .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the walls lie 0.5 mm inside this grid's x faces");
+
+        BinsMatchTheReference(
+            gpu: bins,
+            grids: grids,
+            placed: placed,
+            label: "two walls 0.5 mm inside the 0.25 m grid, facing out"
+        );
+        // The outer faces' samples, 1 mm in front of them, in the 0.5 m grid's cells just outside the 0.25 m grid.
+        uint plusX = AreasOf(bins, CellAt(level: 1, new(2.0005f, -0.4f, -0.6f), grids[1]))
+            .Take(3)
+            .Aggregate((a, b) => a + b);
+        uint minusX = AreasOf(bins, CellAt(level: 1, new(-2.0005f, -0.4f, -0.6f), grids[1]))
+            .Skip(3)
+            .Take(3)
+            .Aggregate((a, b) => a + b);
+        plusX.Should().BeGreaterThan(0, "the 0.5 m grid takes the +x face that the 0.25 m grid cannot hold");
+        minusX.Should().BeGreaterThan(0, "the 0.5 m grid takes the -x face that the 0.25 m grid cannot hold");
+    }
+
+    /// <summary>
+    /// A surface belongs to the cell that holds its samples, 1 mm in front of it (CaptureInset). A wall 0.5 mm outside
+    /// each x face of the 0.25 m grid, facing into that grid, has its samples inside the grid, so the grid's border cells
+    /// hold its bins, and the coarser grids take them by the restriction.
+    /// </summary>
+    [Fact]
+    public void AWallHalfAMillimetreOutsideTheFineGridThatFacesIntoItKeepsItsBins()
+    {
+        // Each slab is 0.1 m thick, and its inner face lies 0.5 mm outside the 0.25 m grid, which reaches from -2 m to
+        // 2 m on each axis.
+        MeshData box = Primitives.Box(new(0.5f));
+        VolumePlanes.Placed[] placed =
+        [
+            new(Mesh: box, Position: new(2.0505f, -0.4f, -0.6f), Rotation: Quaternion.Identity, Scale: new(0.1f, 2, 2)),
+            new(
+                Mesh: box,
+                Position: new(-2.0505f, -0.4f, -0.6f),
+                Rotation: Quaternion.Identity,
+                Scale: new(0.1f, 2, 2)
+            ),
+        ];
+        (_, uint[] bins, Vector4[] grids) = Capture(placed, keepBins: true);
+        grids[0]
+            .Should()
+            .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the walls lie 0.5 mm outside this grid's x faces");
+
+        uint minusX = AreasOf(bins, CellAt(level: 0, new(1.9995f, -0.4f, -0.6f), grids[0]))
+            .Skip(3)
+            .Take(3)
+            .Aggregate((a, b) => a + b);
+        uint plusX = AreasOf(bins, CellAt(level: 0, new(-1.9995f, -0.4f, -0.6f), grids[0]))
+            .Take(3)
+            .Aggregate((a, b) => a + b);
+        VolumeTestReport.Write($"Planes, walls 0.5 mm outside the 0.25 m grid: border bins -x={minusX} +x={plusX}");
+        BinsMatchTheReference(
+            gpu: bins,
+            grids: grids,
+            placed: placed,
+            label: "two walls 0.5 mm outside the 0.25 m grid, facing in"
+        );
+        minusX.Should().BeGreaterThan(0, "the -x face's samples lie in the grid's last cell along x");
+        plusX.Should().BeGreaterThan(0, "the +x face's samples lie in the grid's first cell along x");
+    }
+
+    /// <summary>
+    /// THE WORKGROUP'S BINS (volume_capture.comp): a workgroup sums its samples in 32 slots of shared memory, and a sample
+    /// whose probes find every slot held by other bins adds to the volume at once. One cluster of 64 triangles, each in
+    /// its own cell of the 0.25 m grid, fills more bins than the slots, and every bin still holds the reference's words.
+    /// The first triangle lies in the grid's first cell, whose first bin starts at word 0 of the bins.
+    /// </summary>
+    [Fact]
+    public void ACaptureWorkgroupWithMoreBinsThanSharedSlotsWritesTheReferencesBins()
+    {
+        // Triangle i faces +x in the low third of the cell (3 (i mod 4), 3 (i / 4 mod 4), 3 (i / 16)) of the grid, whose
+        // low corner lies at -2 m on each axis.
+        var vertices = new List<Vertex>();
+        var indices = new List<uint>();
+        for (int i = 0; i < MeshClusters.Triangles; i++)
+        {
+            Vector3 low = new Vector3(-2) + 0.25f * 3 * new Vector3(i % 4, i / 4 % 4, i / 16);
+            foreach (
+                Vector3 corner in new[]
+                {
+                    low + new Vector3(0.03f, 0.04f, 0.04f),
+                    low + new Vector3(0.03f, 0.19f, 0.04f),
+                    low + new Vector3(0.03f, 0.04f, 0.19f),
+                }
+            )
+            {
+                indices.Add((uint)vertices.Count);
+                vertices.Add(
+                    new()
+                    {
+                        Position = corner,
+                        Normal = Vector3.UnitX,
+                        Tangent = new(Vector3.UnitY, 1),
+                    }
+                );
+            }
+        }
+        VolumePlanes.Placed[] placed =
+        [
+            new(
+                Mesh: new([.. vertices], [.. indices]),
+                Position: Vector3.Zero,
+                Rotation: Quaternion.Identity,
+                Scale: Vector3.One
+            ),
+        ];
+        (_, uint[] bins, Vector4[] grids) = Capture(placed, keepBins: true);
+        grids[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the triangles lie in the cells of this grid");
+
+        BinsMatchTheReference(
+            gpu: bins,
+            grids: grids,
+            placed: placed,
+            label: "64 triangles in 64 cells of one workgroup"
+        )[0]
+            .Should()
+            .Be(64, "each triangle fills one bin of its own cell");
+        bins[0].Should().BeGreaterThan(0, "the first cell's first bin holds the first triangle");
+    }
+
+    /// <summary>
+    /// The bins are integer sums and masks, which do not depend on the order of the adds. So two runs of one frame write
+    /// the same words, also where the workgroups sum in shared memory first and fall back to the volume (determinism on
+    /// one machine).
+    /// </summary>
+    [Fact]
+    public void TwoRunsOfOneFrameWriteTheSameBinsAndPlanes()
+    {
+        (uint[] planes, uint[] bins, _) = Capture(SphereAndSlab(mirrored: false), keepBins: true);
+        (uint[] planesAgain, uint[] binsAgain, _) = Capture(SphereAndSlab(mirrored: false), keepBins: true);
+
+        int binWords = Enumerable.Range(0, bins.Length).Count(i => bins[i] != binsAgain[i]);
+        int planeWords = Enumerable.Range(0, planes.Length).Count(i => planes[i] != planesAgain[i]);
+        VolumeTestReport.Write(
+            $"Planes, two runs: bin words that differ={binWords}, plane words that differ={planeWords}"
+        );
+        bins.Count(w => w != 0).Should().BeGreaterThan(10_000, "the sphere and the slab fill many bins");
+        binWords.Should().Be(0, "integer sums do not depend on the order of the adds");
+        planeWords.Should().Be(0, "the same bins give the same planes");
+    }
+
+    /// <summary>
+    /// The paint's edge rule (volume_capture.comp, insideEdge) decides the bins' main samples too (coversCenter). Two
+    /// triangles of a floor share an edge along the columns through four column centers, and each center counts in one
+    /// of the two triangles alone, as the reference has it.
+    /// </summary>
+    [Fact]
+    public void AColumnCenterOnAnEdgeAlongTheColumnsThatTwoTrianglesShareCountsInOneOfThem()
+    {
+        // A floor facing +y at y -0.49 m, in the 0.25 m grid, whose columns along y are 1/16 m wide and start at -2 m.
+        // In the columns' units, from (x, z) = (-1, -1) m: the triangles share the edge from (2.5, 0) to (2.5, 4), along
+        // z, the first axis of the columns across y, which runs through the centers of four columns.
+        const float Column = 0.0625f;
+        static Vector3 At(float x, float z) => new(-1 + x * Column, -0.49f, -1 + z * Column);
+        Vector3[] corners = [At(2.5f, 0), At(0, 2), At(2.5f, 4), At(2.5f, 0), At(2.5f, 4), At(5, 2)];
+        uint[] indices = [0, 1, 2, 3, 4, 5];
+        VolumePlanes.Placed[] placed =
+        [
+            new(
+                Mesh: new(
+                    [
+                        .. corners.Select(c => new Vertex
+                        {
+                            Position = c,
+                            Normal = Vector3.UnitY,
+                            Tangent = new(Vector3.UnitX, 1),
+                        }),
+                    ],
+                    indices
+                ),
+                Position: Vector3.Zero,
+                Rotation: Quaternion.Identity,
+                Scale: Vector3.One
+            ),
+        ];
+        (_, uint[] bins, Vector4[] grids) = Capture(placed, keepBins: true);
+        grids[0]
+            .Should()
+            .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the shared edge runs through column centers of this grid");
+
+        BinsMatchTheReference(
+            gpu: bins,
+            grids: grids,
+            placed: placed,
+            label: "two triangles that share an edge through column centers"
+        )[0]
+            .Should()
+            .BeGreaterThan(0);
+    }
+
+    /// <summary>
+    /// The capture and the restriction write the reference's bins also where the finer grid lies half a cell of the
+    /// coarser grid off the coarser grid's cells. The camera at 5/16 m on each axis puts the 0.25 m grid's corner 14
+    /// columns of the 0.5 m grid in from that grid's corner, so a cell of the 0.5 m grid straddles the finer grid's face.
+    /// </summary>
+    [Fact]
+    public void TheBinsMatchTheReferenceWhereACoarseCellStraddlesTheFinerGridsFace() =>
+        BinsMatchTheReference(
+                SphereAndSlab(mirrored: false),
+                "small and large triangles, camera at 5/16 m",
+                new(0.3125f)
+            )
+            .Should()
+            .OnlyContain(n => n > 200, "both meshes reach every level");
+
+    // The cell of `level` that holds the camera-relative place `at`.
+    private static int CellAt(int level, Vector3 at, Vector4 grid)
+    {
+        Vector3 c = ToCells(at, grid);
+        return VolumePlanes.CellOf(level, ((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y), (int)MathF.Floor(c.Z)));
+    }
+
+    // The area words of the cell's bins.
+    private static uint[] AreasOf(uint[] bins, int cell) =>
+        [
+            .. Enumerable
+                .Range(0, VolumePlanes.BinsPerCell)
+                .Select(b => bins[(cell * VolumePlanes.BinsPerCell + b) * VolumePlanes.BinWords]),
+        ];
+
+    /// <summary>
+    /// A capture job ends at its mesh's last triangle, also inside the mesh's last cluster. The slab's box has 12
+    /// triangles, so its one cluster has 52 places past its end, and the sphere's indices follow it in the index buffer.
+    /// The bins hold the slab's triangles and the sphere's, and no triangle made of the sphere's indices on the slab's
+    /// vertices.
+    /// </summary>
+    [Fact]
+    public void AMeshThatEndsInsideItsLastClusterAddsNoTrianglePastItsEnd() =>
+        BinsMatchTheReference([.. SphereAndSlab(mirrored: false).Reverse()], "the slab before the sphere")
+            .Should()
+            .OnlyContain(n => n > 200, "both meshes reach every level");
+
+    /// <summary>
+    /// The shader's walk (volume.glsl, planeSegmentBlocked) closes the seams between the planes of a curved surface. Each
+    /// cell of the 0.25 m grid fits its own plane to its piece of a sphere 1.2 m across, so the planes of two neighbor
+    /// cells do not meet at the face between them, and the seam margin lets each plane block 1/8 cell past its cell. A
+    /// probe (volume_segment_probe.comp) walks 2,048 segments through the sphere's surface, each within about 27° of the
+    /// surface's normal, and each is blocked, as the C# copy has it. Without the margin, the C# copy passed 268 of 20,000
+    /// such segments.
+    /// </summary>
+    [Fact]
+    public void TheShadersWalkBlocksEverySegmentThroughASphereAlsoAtTheSeamsBetweenItsCells()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_segment_probe.comp");
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Sphere(0.6f, segments: 96, rings: 48)),
+                    material: matte,
+                    position: new(0.07f, -0.11f, -1.3f),
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            renderer
+                .ReadVolumeGrids()[0]
+                .Should()
+                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the probe takes this grid as given");
+            float[] image = probe.Read();
+            uint[] planes = renderer.ReadVolumePlanes();
+
+            int segments = image.Length / 8;
+            int leaks = 0;
+            int disagreements = 0;
+            string firstLeak = "";
+            for (int i = 0; i < segments; i++)
+            {
+                var a = new Vector3(image[8 * i], image[8 * i + 1], image[8 * i + 2]);
+                var b = new Vector3(image[8 * i + 4], image[8 * i + 5], image[8 * i + 6]);
+                bool blocked = image[8 * i + 3] > 0.5f;
+                if (!blocked && leaks++ == 0)
+                    firstLeak = $"{a} to {b}";
+                if (blocked != VolumePlanes.Blocked(planes: planes, level: 0, a: a, b: b))
+                    disagreements++;
+            }
+
+            VolumeTestReport.Write(
+                $"Planes, the shader's walk through a sphere: segments={segments}, leaks={leaks}, "
+                    + $"disagreements with the C# copy={disagreements} {firstLeak}"
+            );
+            segments.Should().Be(2048);
+            leaks
+                .Should()
+                .Be(0, $"the planes of neighbor cells block across the seam between them (first leak {firstLeak})");
+            disagreements.Should().Be(0, "the shader's walk and the C# copy's agree");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// THE TAPS (volume_source.comp) take the walk of the line between the two cells' centers, which also tests the cells
+    /// beside an edge or a corner that the line crosses. A diagonal tap's line crosses such an edge or corner at its
+    /// middle, where a plane of a cell beside it can block it within the seam margin. On the 0.25 m grid around a sphere
+    /// 1.2 m across, each tap whose source cell lies in the grid passes whole exactly when the C# copy's walk of its line
+    /// meets no plane, and else passes nothing.
+    /// </summary>
+    [Fact]
+    public void EachTapInsideTheFineGridPassesExactlyWhenItsLineMeetsNoPlane()
+    {
+        (uint[] planes, uint[] taps) = TapsAroundASphere();
+
+        int closed = 0;
+        int disagreements = 0;
+        string first = "";
+        foreach ((int cell, int slot, Vector3 from, Vector3 to) in TapsInsideTheFineGrid())
+        {
+            bool blocked = VolumePlanes.Blocked(planes: planes, level: 0, a: from, b: to);
+            uint pass = taps[2 * (slot * 14024 + cell)] & 0xffff;
+            if (blocked)
+                closed++;
+            if (pass != (blocked ? 0u : 0xffffu) && disagreements++ == 0)
+                first = $"cell {cell} slot {slot}: pass {pass}, the C# walk {(blocked ? "blocked" : "open")}";
+        }
+
+        VolumeTestReport.Write(
+            $"Planes, the taps around a sphere: closed by the C# walk={closed}, disagreements={disagreements} {first}"
+        );
+        closed.Should().BeGreaterThan(1000, "the sphere crosses many taps' lines");
+        disagreements.Should().Be(0, $"the tap passes exactly when its line meets no plane ({first})");
+    }
+
+    /// <summary>
+    /// A tap takes a cover only from a plane in a cell beside its line's two ends (volume_source.comp): a plane in its own
+    /// cell or in its source cell closes it without a cover. The line of a tap along an axis touches only those two cells,
+    /// so on the 0.25 m grid around a sphere 1.2 m across, each such tap that a plane closes has no cover.
+    /// </summary>
+    [Fact]
+    public void ATapAlongAnAxisThatAPlaneClosesTakesNoCover()
+    {
+        (_, uint[] taps) = TapsAroundASphere();
+
+        int closed = 0;
+        int covered = 0;
+        foreach ((int cell, int slot, _, _) in TapsInsideTheFineGrid())
+        {
+            int steps = Math.Abs(slot % 3 - 1) + Math.Abs(slot / 3 % 3 - 1) + Math.Abs(slot / 9 - 1);
+            int at = 2 * (slot * 14024 + cell);
+            if (steps != 1 || (taps[at] & 0xffff) != 0)
+                continue;
+            closed++;
+            if ((taps[at + 1] & 0xff) != 0xff || taps[at] >> 24 != 0)
+                covered++;
+        }
+
+        VolumeTestReport.Write(
+            $"Planes, the taps along an axis around a sphere: closed={closed}, with a cover={covered}"
+        );
+        closed.Should().BeGreaterThan(100, "the sphere crosses many taps' lines along the axes");
+        covered.Should().Be(0, "a plane in the tap's own two cells gives no cover");
+    }
+
+    // Renders a sphere 1.2 m across in the 0.25 m grid, whose low corner lies at -2 m on each axis, and gives the planes
+    // and the taps.
+    private static (uint[] Planes, uint[] Taps) TapsAroundASphere()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Sphere(0.6f, segments: 96, rings: 48)),
+                    material: matte,
+                    position: new(0.07f, -0.11f, -1.3f),
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            return (renderer.ReadVolumePlanes(), renderer.ReadVolumeTaps());
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // Each tap of the 0.25 m grid but slot 13 whose source cell lies in the grid: the cell, the slot, and the line from
+    // the cell's center to the source cell's center, in the grid's cells.
+    private static IEnumerable<(int Cell, int Slot, Vector3 From, Vector3 To)> TapsInsideTheFineGrid()
+    {
+        const int Side = 16;
+        for (int cell = 0; cell < Side * Side * Side; cell++)
+        {
+            var c = new Vector3(cell % Side, cell / Side % Side, cell / (Side * Side));
+            for (int slot = 0; slot < 27; slot++)
+            {
+                Vector3 source = c - new Vector3(slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
+                if (
+                    slot != 13
+                    && Vector3.Min(source, Vector3.Zero) == Vector3.Zero
+                    && Vector3.Max(source, new(Side - 1)) == new Vector3(Side - 1)
+                )
+                    yield return (cell, slot, c + new Vector3(0.5f), source + new Vector3(0.5f));
+            }
+        }
+    }
+
+    /// <summary>
+    /// THE FACES' VISIBILITY (volume_vis.comp): the line from a face to a cell near it leaves out the planes of the face's
+    /// own cell with the face's facing, which stand for the face's own surface. A one-sided floor tile in one cell of the
+    /// 0.25 m grid, 0.52 of the cell up, sees the centers of the four cells beside it, which lie just below its plane.
+    /// </summary>
+    [Fact]
+    public void AFloorTileSeesTheCentersOfTheCellsBesideItJustBelowItsOwnPlane()
+    {
+        // The cell from (0, -0.5, -1) m to (0.25, -0.25, -0.75) m, and a tile 0.24 m wide in its middle, facing +y.
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Plane(0.5f)),
+                    material: matte,
+                    position: new(0.125f, -0.5f + 0.52f * 0.25f, -0.875f),
+                    scale: new(0.24f, 1, 0.24f),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            int cell = CellAt(level: 0, new(0.125f, -0.37f, -0.875f), renderer.ReadVolumeGrids()[0]);
+            (Vector4[] areaNormals, uint[] visMasks) = renderer.ReadVolumeFaceVisibility();
+            const int Up = 2;
+            uint mask = visMasks[Up * 14024 + cell];
+            (int X, int Y, int Z)[] beside = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)];
+            int[] seen = [.. beside.Select(v => (int)(mask >> VolumeSweepLayout.TapSlot(v)) & 1)];
+
+            VolumeTestReport.Write(
+                $"Planes, a floor tile's sight of the cells beside it: area={areaNormals[6 * cell + Up].W}, "
+                    + $"mask={mask:x7}, +x -x +z -z={string.Join(' ', seen)}"
+            );
+            areaNormals[6 * cell + Up].W.Should().BeGreaterThan(0, "the tile paints its cell's +y face");
+            seen.Should().OnlyContain(s => s == 1, "the tile's own plane does not hide the cells beside it");
         }
         finally
         {

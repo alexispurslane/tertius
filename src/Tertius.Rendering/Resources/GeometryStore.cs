@@ -224,7 +224,8 @@ internal sealed unsafe class GeometryStore : IDisposable
                 VertexCount: (uint)data.Vertices.Length,
                 Radius: Radius(data.Vertices),
                 Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
-                Closed: staged.Closed
+                Closed: staged.Closed,
+                Clusters: staged.Clusters
             );
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every

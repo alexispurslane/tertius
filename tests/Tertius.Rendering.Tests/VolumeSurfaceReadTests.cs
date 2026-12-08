@@ -255,11 +255,10 @@ public sealed class VolumeSurfaceReadTests
                 exact: p => SquareIrradiance(point: p, radiance: 8, side: cell, center: Vector2.Zero, h: h)
             );
 
-            // Under Design P2's cell-center reader (cornerSeenMask), the receiver slab [-4.48 c, -4.32 c] places cell
-            // center -4.50 c strictly behind the slab, so the receiver reads 100% of cell center -3.50 c (7 sweep steps
-            // from the emitter's +3.50 c center: exact 32-direction identity 1.2290, measured 1.2293) instead of #49's
-            // 37%/63% across-face blend (1.0943). The companion test at front = 4.55 c checks the in-front phase in
-            // [0.95, 1.15].
+            // The receiver slab [-4.48 c, -4.32 c] places cell center -4.50 c strictly behind the slab, so the reader
+            // skips it, and the receiver reads 100% of cell center -3.50 c (7 sweep steps from the emitter's +3.50 c
+            // center: exact 32-direction identity 1.2290). The companion test at front = 4.55 c checks the in-front
+            // phase in [0.95, 1.15].
             ratio
                 .Should()
                 .BeInRange(0.95, 1.26, "the cell-center read excludes the cell center behind the receiver's slab");
