@@ -1479,6 +1479,19 @@ public sealed unsafe class VulkanRenderer : IRenderer
         set => Graph.Passes.OfType<LightVolumePass>().Single().CheckRestCache = value;
     }
 
+    /// <summary>
+    /// Whether the light volume's capture spreads a cluster's columns over several workgroups (#162): on by default. Off,
+    /// each cluster takes one workgroup. A test hook.
+    /// </summary>
+    internal bool SpreadCaptureColumns
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().SpreadCaptureColumns;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().SpreadCaptureColumns = value;
+    }
+
+    /// <summary>The workgroups of the last frame's capture of its jobs into the volume. A test hook.</summary>
+    internal uint FrameCaptureWorkgroups => Graph.Passes.OfType<LightVolumePass>().Single().FrameCaptureWorkgroups;
+
     /// <summary>The slots of the rest cache that the last frame cleared and captured again. A test hook.</summary>
     internal int RestCacheUpdatedSlots => Graph.Passes.OfType<LightVolumePass>().Single().RestCacheUpdatedSlots;
 
