@@ -851,9 +851,17 @@ void main()
     Job job = table.jobs[jobOf(table, g)];
     ivec3 fineLo = fineLoOf(job);
     uint slot = gl_LocalInvocationID.x;
-    // THE SPREAD: the job's clusterGroups consecutive workgroups take one cluster, and this workgroup is its part-th.
-    uint part = (g - job.firstGroup) % job.clusterGroups;
-    uint tri = job.firstTriangle + (g - job.firstGroup) / job.clusterGroups * GroupSize + slot;
+    // THE SPREAD: the job's clusterGroups consecutive workgroups take one cluster, and this workgroup is its part-th. A
+    // job whose clusters take one workgroup each skips the integer divisions: in the crowd, whose 8,685 workgroups of
+    // movers take one each, they added about 0.4 µs to the capture.
+    uint cluster = g - job.firstGroup;
+    uint part = 0u;
+    if (job.clusterGroups > 1u)
+    {
+        part = cluster % job.clusterGroups;
+        cluster /= job.clusterGroups;
+    }
+    uint tri = job.firstTriangle + cluster * GroupSize + slot;
 
     if (slot < GroupBins)
     {
