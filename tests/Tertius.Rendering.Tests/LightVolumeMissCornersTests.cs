@@ -104,7 +104,7 @@ public sealed class LightVolumeMissCornersTests
 
             VolumeTestReport.Write(
                 $"Miss corners: {traced} traced pixels, {differing} differ from their own lines, {changedByLines} "
-                    + $"change by more than 0.05 with every corner open, closed corners on levels 0, 1 and 2 at "
+                    + "change by more than 0.05 with every corner open, closed corners on levels 0, 1 and 2 at "
                     + $"{closedPixels[0]}, {closedPixels[1]} and {closedPixels[2]} pixels, "
                     + $"miss light per transmission from {leastLightShare:G5} to {mostLightShare:G5}"
             );
