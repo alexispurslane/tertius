@@ -855,7 +855,6 @@ public sealed class LightVolumePlanesTests
         minusX.Should().BeGreaterThan(0, "the 0.5 m grid takes the -x face that the 0.25 m grid cannot hold");
     }
 
-
     /// <summary>
     /// A surface belongs to the cell that holds its samples, 1 mm in front of it (CaptureInset). A wall 0.5 mm outside
     /// each x face of the 0.25 m grid, facing into that grid, has its samples inside the grid, so the grid's border cells
@@ -870,15 +869,32 @@ public sealed class LightVolumePlanesTests
         VolumePlanes.Placed[] placed =
         [
             new(Mesh: box, Position: new(2.0505f, -0.4f, -0.6f), Rotation: Quaternion.Identity, Scale: new(0.1f, 2, 2)),
-            new(Mesh: box, Position: new(-2.0505f, -0.4f, -0.6f), Rotation: Quaternion.Identity, Scale: new(0.1f, 2, 2)),
+            new(
+                Mesh: box,
+                Position: new(-2.0505f, -0.4f, -0.6f),
+                Rotation: Quaternion.Identity,
+                Scale: new(0.1f, 2, 2)
+            ),
         ];
         (_, uint[] bins, Vector4[] grids) = Capture(placed, keepBins: true);
-        grids[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the walls lie 0.5 mm outside this grid's x faces");
+        grids[0]
+            .Should()
+            .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the walls lie 0.5 mm outside this grid's x faces");
 
-        uint minusX = AreasOf(bins, CellAt(level: 0, new(1.9995f, -0.4f, -0.6f), grids[0])).Skip(3).Take(3).Aggregate((a, b) => a + b);
-        uint plusX = AreasOf(bins, CellAt(level: 0, new(-1.9995f, -0.4f, -0.6f), grids[0])).Take(3).Aggregate((a, b) => a + b);
+        uint minusX = AreasOf(bins, CellAt(level: 0, new(1.9995f, -0.4f, -0.6f), grids[0]))
+            .Skip(3)
+            .Take(3)
+            .Aggregate((a, b) => a + b);
+        uint plusX = AreasOf(bins, CellAt(level: 0, new(-1.9995f, -0.4f, -0.6f), grids[0]))
+            .Take(3)
+            .Aggregate((a, b) => a + b);
         VolumeTestReport.Write($"Planes, walls 0.5 mm outside the 0.25 m grid: border bins -x={minusX} +x={plusX}");
-        BinsMatchTheReference(gpu: bins, grids: grids, placed: placed, label: "two walls 0.5 mm outside the 0.25 m grid, facing in");
+        BinsMatchTheReference(
+            gpu: bins,
+            grids: grids,
+            placed: placed,
+            label: "two walls 0.5 mm outside the 0.25 m grid, facing in"
+        );
         minusX.Should().BeGreaterThan(0, "the -x face's samples lie in the grid's last cell along x");
         plusX.Should().BeGreaterThan(0, "the +x face's samples lie in the grid's first cell along x");
     }
