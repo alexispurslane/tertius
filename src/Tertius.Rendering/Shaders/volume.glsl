@@ -685,14 +685,33 @@ ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
     return ivec3(floor(local));
 }
 
-// The shares of the corners of `p`: share i for the corner ivec3(i & 1, (i >> 1) & 1, i >> 2) from readerBase, 0 for a
-// corner behind the surface or of weight 0. `handedDown` picks the lines of handed-down weight, which meet the finest
-// planes, over the level's own lines (THE READER).
-void volumeCornerShares(int level, vec3 p, vec3 geometricNormal, bool handedDown, out float shares[8])
+// The eight corners that a place `p` reads on one level (THE READER): the cell of corner 0 and the trilinear fraction
+// from readerBase, and the field point of corner i, the cell ivec3(i & 1, (i >> 1) & 1, i >> 2) from the base (THE
+// FIELD POINT). A caller builds them once per place and level, and the shares and the blend read them, so each corner's
+// field point loads once.
+struct VolumeCorners
 {
-    int last = sideOf(level) - 1;
+    ivec3 base;
     vec3 f;
-    ivec3 base = readerBase(level, p, geometricNormal, f);
+    vec3 points[8];
+};
+
+VolumeCorners volumeCornersOf(int level, vec3 p, vec3 geometricNormal)
+{
+    VolumeCorners corners;
+    corners.base = readerBase(level, p, geometricNormal, corners.f);
+    int last = sideOf(level) - 1;
+    for (int i = 0; i < 8; ++i)
+        corners.points[i] = fieldPointOf(level, min(corners.base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(last)));
+    return corners;
+}
+
+// The shares of the corners `corners` of `p`: share i for corner i, 0 for a corner behind the surface or of weight 0.
+// `handedDown` picks the lines of handed-down weight, which meet the finest planes, over the level's own lines (THE
+// READER).
+void volumeCornerShares(
+    int level, vec3 p, vec3 geometricNormal, VolumeCorners corners, bool handedDown, out float shares[8])
+{
     vec4 grid = volume.grids[level];
     vec3 world = grid.xyz + p * grid.w;
     int startGrid = handedDown ? finestGridAt(world, level) : level;
@@ -700,12 +719,10 @@ void volumeCornerShares(int level, vec3 p, vec3 geometricNormal, bool handedDown
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        vec3 point = fieldPointOf(level, cellCoord);
+        vec3 point = corners.points[i];
         if (dot(point - p, geometricNormal) <= 0.0)
             continue;
-        vec3 w = mix(1.0 - f, f, vec3(corner));
+        vec3 w = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
         if (w.x * w.y * w.z <= 0.0)
             continue;
         vec3 end = grid.xyz + point * grid.w;
@@ -731,7 +748,8 @@ void volumeSharesOfBits(uint bits, out float shares[8])
         shares[i] = float((bits >> uint(i)) & 1u);
 }
 
-// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners of `p` by their shares `shares`
+// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners `corners` of `p` by their shares
+// `shares`
 // (volumeCornerShares), and returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
 // volume_receive.glsl): min(1, wVis / (VisRegularization × wFront)), so 1 where the regularization floor does not act.
 // The lobes are that part times the mean of the seen corners' lobes. Callers pass compile-time booleans so unused lobe
@@ -740,6 +758,7 @@ float volumeBlendLobes(
     int level,
     vec3 p,
     vec3 geometricNormal,
+    VolumeCorners corners,
     float shares[8],
     bool wantDiffuse,
     vec3 diffuseDir,
@@ -753,23 +772,21 @@ float volumeBlendLobes(
     glossy = vec4(0.0);
     int last = sideOf(level) - 1;
     int levelFirst = firstCellOf(level);
-    vec3 f;
-    ivec3 base = readerBase(level, p, geometricNormal, f);
     float wFront = 0.0;
     float wVis = 0.0;
     for (int i = 0; i < 8; ++i)
     {
         ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        if (dot(fieldPointOf(level, cellCoord) - p, geometricNormal) <= 0.0)
+        if (dot(corners.points[i] - p, geometricNormal) <= 0.0)
             continue;
-        vec3 w = mix(1.0 - f, f, vec3(corner));
+        vec3 w = mix(1.0 - corners.f, corners.f, vec3(corner));
         float wt = w.x * w.y * w.z;
         wFront += wt;
         float seen = wt * shares[i];
         if (seen <= 0.0)
             continue;
         wVis += seen;
+        ivec3 cellCoord = min(corners.base + corner, ivec3(last));
         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
         if (wantDiffuse)
             diffuse += seen * volumeLobes(first, diffuseDir);
@@ -802,10 +819,11 @@ float volumeSampleLobes(
     out vec4 glossy
 )
 {
+    VolumeCorners corners = volumeCornersOf(level, p, geometricNormal);
     float shares[8];
-    volumeCornerShares(level, p, geometricNormal, false, shares);
+    volumeCornerShares(level, p, geometricNormal, corners, false, shares);
     return volumeBlendLobes(
-        level, p, geometricNormal, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.

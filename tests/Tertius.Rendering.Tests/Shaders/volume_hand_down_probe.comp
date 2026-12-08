@@ -55,9 +55,10 @@ void main()
         vec4 coarser = volume.grids[1];
         vec3 p1 = (position - coarser.xyz) / coarser.w;
         float shares[8];
-        volumeCornerShares(1, p1, n, true, shares);
+        VolumeCorners corners = volumeCornersOf(1, p1, n);
+        volumeCornerShares(1, p1, n, corners, true, shares);
         vec4 handedSky;
-        volumeBlendLobes(1, p1, n, shares, true, n, false, n, handedSky, unusedGlossy);
+        volumeBlendLobes(1, p1, n, corners, shares, true, n, false, n, handedSky, unusedGlossy);
         imageStore(specularSample, pixel, vec4(open.r, seen, glossyOpen.r, handedSky.a));
     }
 }
