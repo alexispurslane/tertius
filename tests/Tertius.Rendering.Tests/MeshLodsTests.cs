@@ -240,7 +240,10 @@ public sealed class MeshLodsTests
             .Build(slotted)
             .Select(lod => lod.Indices)
             .Should()
-            .BeEquivalentTo(MeshLods.Build(cylinder).Select(lod => lod.Indices), options => options.WithStrictOrdering());
+            .BeEquivalentTo(
+                MeshLods.Build(cylinder).Select(lod => lod.Indices),
+                options => options.WithStrictOrdering()
+            );
     }
 
     // Moves the joint and weight of a vertex that one joint carries alone into slot `slot`, and leaves a shared vertex as it is.
