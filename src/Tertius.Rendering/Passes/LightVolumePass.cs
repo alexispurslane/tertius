@@ -139,6 +139,17 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint CaptureGroupSize = 64;
 
     /// <summary>
+    /// The largest error of the level of detail that the capture reads on a grid level, times the instance's largest
+    /// scale axis, as a share of the width of that grid level's columns (<see cref="CapturedLevelOf"/>). The capture
+    /// samples a cell's surface in ColumnsPerSide × ColumnsPerSide columns along each triangle's axis
+    /// (volume_capture.comp).
+    /// </summary>
+    internal const float LodErrorShare = 0.5f;
+
+    /// <summary>The capture's columns along each side of a cell: the paint's samples and the planes' mask bits.</summary>
+    private const int ColumnsPerSide = 4;
+
+    /// <summary>
     /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the parallel sweep
     /// prep, the sweep of each level from the outer grid in, and the filter. Made once, so that a frame without step
     /// timings allocates nothing.
@@ -505,8 +516,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         {
             if (!Captures(p))
                 continue;
-            GpuCaptureJob instance = InstanceJobOf(context, p);
-            ClusterBox[]? clusters = context.Scene.Meshes[p.Mesh].Clusters;
+            MeshInfo mesh = context.Scene.Meshes[p.Mesh];
+            GpuCaptureJob instance = InstanceJobOf(context, p, mesh);
             float fromCamera = MathF.Max(
                 MathF.Abs(p.Position.X),
                 MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
@@ -518,44 +529,24 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 int side = SideOf(level);
                 if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                     continue;
+                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, gridLevel: level, cellWidth: grid.W);
+                (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
                 GpuCaptureJob job = instance with
                 {
+                    Indices = indices,
                     Grid = grid,
                     FinerGrid = level > 0 ? grids[level - 1] : default,
                     Level = (uint)level,
                     Flags = instance.Flags | takes,
                 };
-                if (clusters is null)
-                    AddJob(job: job, first: 0, end: instance.EndTriangle, count: ref count, groups: ref groups);
-                else
-                {
-                    // The grid's box, grown by the reach of a triangle's samples past it.
-                    Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
-                    Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
-                    (int First, int End) run = (0, 0);
-                    while (true)
-                    {
-                        run = NextReachingRun(
-                            clusters: clusters,
-                            row0: instance.Row0,
-                            row1: instance.Row1,
-                            row2: instance.Row2,
-                            low: low,
-                            high: high,
-                            from: run.End
-                        );
-                        if (run.First == clusters.Length)
-                            break;
-                        AddJob(
-                            job: job,
-                            first: (uint)(run.First * MeshClusters.Triangles),
-                            end: Math.Min(instance.EndTriangle, (uint)(run.End * MeshClusters.Triangles)),
-                            count: ref count,
-                            groups: ref groups
-                        );
-                    }
-                }
-
+                AddLevelJobs(
+                    job: job,
+                    clusters: mesh.ClustersOf(lod),
+                    triangles: mesh.RangeOf(lod).IndexCount / 3,
+                    side: side,
+                    count: ref count,
+                    groups: ref groups
+                );
                 if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                     takes &= ~PlanesFlag;
                 float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
@@ -565,6 +556,51 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
 
         return count;
+    }
+
+    // Adds the jobs of `job` on its level: one job per run of the `clusters` of the level of detail that it reads that
+    // reach the level's grid, or one job of all its `triangles` when the clusters are null.
+    private void AddLevelJobs(
+        in GpuCaptureJob job,
+        ClusterBox[]? clusters,
+        uint triangles,
+        int side,
+        ref int count,
+        ref uint groups
+    )
+    {
+        if (clusters is null)
+        {
+            AddJob(job: job, first: 0, end: triangles, count: ref count, groups: ref groups);
+            return;
+        }
+
+        // The grid's box, grown by the reach of a triangle's samples past it.
+        Vector4 grid = job.Grid;
+        Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
+        Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
+        (int First, int End) run = (0, 0);
+        while (true)
+        {
+            run = NextReachingRun(
+                clusters: clusters,
+                row0: job.Row0,
+                row1: job.Row1,
+                row2: job.Row2,
+                low: low,
+                high: high,
+                from: run.End
+            );
+            if (run.First == clusters.Length)
+                break;
+            AddJob(
+                job: job,
+                first: (uint)(run.First * MeshClusters.Triangles),
+                end: Math.Min(triangles, (uint)(run.End * MeshClusters.Triangles)),
+                count: ref count,
+                groups: ref groups
+            );
+        }
     }
 
     // Adds `job` for its triangles from `first` to before `end` to the frame's jobs, from the frame's next workgroup.
@@ -579,21 +615,43 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static bool Captures(in PreparedInstance p) =>
         (p.Flags & RenderFlags.Visible) != 0 && p.Alpha is not GlassAlpha && Intersects(p.Position, p.Radius);
 
-    // The fields of a job that every level of the instance shares: its mesh, its rows, its material and its facts.
-    private static GpuCaptureJob InstanceJobOf(FrameContext context, in PreparedInstance p)
+    /// <summary>
+    /// The level of detail of <paramref name="mesh"/> (<see cref="MeshInfo.RangeOf"/>) that the capture reads on grid
+    /// level <paramref name="gridLevel"/>, of cells <paramref name="cellWidth"/> meters wide, for an instance of
+    /// <paramref name="scale"/>. The finest grid reads 0, the mesh itself. A coarser grid reads the coarsest level whose
+    /// error, times the largest scale axis, is at most <see cref="LodErrorShare"/> of the grid level's column width, or 0
+    /// when no level is.
+    /// </summary>
+    internal static int CapturedLevelOf(in MeshInfo mesh, Vector3 scale, int gridLevel, float cellWidth)
     {
-        MeshInfo mesh = context.Scene.Meshes[p.Mesh];
-        (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh);
+        // The bins depend on the triangulation as well as the surface: a triangle's normal picks its facing bin, and its
+        // plane picks its height third. So a level within its error can still change which 6 bins a cell keeps, and the
+        // reader then opens or closes whole corners. On the finest grid, next to the camera, that showed as hard dark
+        // patches that moved on the cabin's seated person (#130).
+        if (gridLevel == 0)
+            return 0;
+        float limit = LodErrorShare * cellWidth / ColumnsPerSide;
+        float largest = MathF.Max(MathF.Abs(scale.X), MathF.Max(MathF.Abs(scale.Y), MathF.Abs(scale.Z)));
+        ReadOnlySpan<LodRange> lods = mesh.Lods.Span;
+        for (int level = lods.Length; level >= 1; level--)
+            if (lods[level - 1].Error * largest <= limit)
+                return level;
+        return 0;
+    }
+
+    // The fields of a job that every level of the instance shares: its vertices, its rows, its material and its facts.
+    // CaptureJobsOf adds the indices of the level of detail that a job reads, and AddJob its run of triangles.
+    private static GpuCaptureJob InstanceJobOf(FrameContext context, in PreparedInstance p, in MeshInfo mesh)
+    {
+        (_, ulong vertices) = context.Geometry.AddressesOf(mesh: mesh, level: 0);
         var job = new GpuCaptureJob
         {
-            Indices = indices,
             Vertices = vertices,
             Material = p.Material,
             Flags =
                 (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0)
                 | (p.AtRest ? AtRestFlag : 0)
                 | (OpaqueRuns.InCutoutRun(p.Alpha) ? CutoutFlag : 0),
-            EndTriangle = mesh.IndexCount / 3,
             HoldsLight = p.HoldsLight ? 1u : 0u,
         };
         (job.Row0, job.Row1, job.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);

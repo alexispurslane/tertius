@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!-- glslc comes from shaderc in the Nix dev shell. Override with -p:Glslc=/path/to/glslc. -->
+    <!-- meshoptimizer builds each mesh's LOD chain (Resources/MeshLods.cs). Directory.Build.targets copies it. -->
+    <UsesMeshoptimizer>true</UsesMeshoptimizer>
     <Glslc Condition="'$(Glslc)' == ''">glslc</Glslc>
     <!-- glslang and spirv-val come from the dev shell too. They build AMD's FSR 3.1 passes (ThirdParty/Fsr3/README.md). -->
     <Glslang Condition="'$(Glslang)' == ''">glslangValidator</Glslang>

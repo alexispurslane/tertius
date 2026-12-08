@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 
 namespace Tertius.Rendering.Tests;
@@ -121,10 +122,13 @@ internal static class VolumePlanes
     /// <summary>
     /// The bins that the capture and the restriction write for <paramref name="instances"/> under <paramref name="grids"/>
     /// (THE BINS). Each level captures every triangle outside its finer grid, and a level's bins inside the finer grid
-    /// come from the finer grid's bins by the restriction.
+    /// come from the finer grid's bins by the restriction. On each level, an instance gives the triangles of the level of
+    /// detail that the capture reads there (<see cref="CapturedIndices"/>), or its mesh's own under
+    /// <paramref name="fullDetail"/>.
     /// </summary>
-    public static uint[] Bins(Placed[] instances, Vector4[] grids)
+    public static uint[] Bins(Placed[] instances, Vector4[] grids, bool fullDetail = false)
     {
+        ImmutableArray<MeshLod>[] chains = [.. instances.Select(i => fullDetail ? [] : StagedMesh.Of(i.Mesh).Lods)];
         uint[] bins = new uint[14024 * BinsPerCell * BinWords];
         for (int level = 0; level < 3; level++)
         {
@@ -141,15 +145,82 @@ internal static class VolumePlanes
                         MathF.Round((finer.Z - grid.Z) / finer.W)
                     );
             }
-            foreach (Placed instance in instances)
-                CaptureInstance(bins: bins, level: level, grid: grid, fineLo: fineLo, instance: instance);
+            for (int i = 0; i < instances.Length; i++)
+                CaptureInstance(
+                    bins: bins,
+                    level: level,
+                    grid: grid,
+                    fineLo: fineLo,
+                    instance: instances[i],
+                    indices: CapturedIndices(
+                        mesh: instances[i].Mesh,
+                        lods: chains[i],
+                        scale: instances[i].Scale,
+                        gridLevel: level,
+                        cellWidth: grid.W
+                    )
+                );
             if (level > 0)
                 Restrict(bins, level, grids);
         }
         return bins;
     }
 
-    private static void CaptureInstance(uint[] bins, int level, Vector4 grid, Vector3 fineLo, Placed instance)
+    /// <summary>
+    /// The indices that the capture reads of <paramref name="mesh"/>, whose chain is <paramref name="lods"/>, on a grid
+    /// level of cells <paramref name="cellWidth"/> meters wide, for an instance of <paramref name="scale"/>: those of the
+    /// level that <see cref="LightVolumePass.CapturedLevelOf"/> chooses, or the mesh's own.
+    /// </summary>
+    public static uint[] CapturedIndices(
+        MeshData mesh,
+        ImmutableArray<MeshLod> lods,
+        Vector3 scale,
+        int gridLevel,
+        float cellWidth
+    )
+    {
+        // The levels follow the mesh's indices, as in the index buffer.
+        var ranges = new LodRange[lods.Length];
+        uint first = (uint)mesh.Indices.Length;
+        for (int level = 0; level < lods.Length; level++)
+        {
+            ranges[level] = new(
+                FirstIndex: first,
+                IndexCount: (uint)lods[level].Indices.Length,
+                Error: lods[level].Error
+            );
+            first += (uint)lods[level].Indices.Length;
+        }
+
+        var info = new MeshInfo(
+            FirstIndex: 0,
+            IndexCount: (uint)mesh.Indices.Length,
+            VertexOffset: 0,
+            VertexCount: (uint)mesh.Vertices.Length,
+            Radius: 1,
+            Deform: null,
+            Closed: true
+        )
+        {
+            Lods = ranges,
+        };
+        int captured = LightVolumePass.CapturedLevelOf(
+            mesh: info,
+            scale: scale,
+            gridLevel: gridLevel,
+            cellWidth: cellWidth
+        );
+        return captured == 0 ? mesh.Indices : lods[captured - 1].Indices;
+    }
+
+    private static void CaptureInstance(
+        uint[] bins,
+        int level,
+        Vector4 grid,
+        Vector3 fineLo,
+        Placed instance,
+        uint[] indices
+    )
     {
         MeshData mesh = instance.Mesh;
         bool mirrored = instance.Scale.X * instance.Scale.Y * instance.Scale.Z < 0;
@@ -167,11 +238,11 @@ internal static class VolumePlanes
         var corner = new Vector3(grid.X, grid.Y, grid.Z);
         float h = 0.25f * grid.W;
         int maxVox = SideOf(level) * 4;
-        for (int idx = 0; idx < mesh.Indices.Length; idx += 3)
+        for (int idx = 0; idx < indices.Length; idx += 3)
         {
-            Vector3 v0 = Transform(mesh.Vertices[mesh.Indices[idx]].Position);
-            Vector3 v1 = Transform(mesh.Vertices[mesh.Indices[idx + 1]].Position);
-            Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
+            Vector3 v0 = Transform(mesh.Vertices[indices[idx]].Position);
+            Vector3 v1 = Transform(mesh.Vertices[indices[idx + 1]].Position);
+            Vector3 v2 = Transform(mesh.Vertices[indices[idx + 2]].Position);
             var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
             float len2 = rawFace.LengthSquared();
             float longest = MathF.Max(

@@ -172,4 +172,50 @@ public sealed class LightVolumeCaptureClusterTests
             .Should()
             .Be((1, 1), "the unmoved cluster lies 8 m short of the box");
     }
+
+    // A level of detail is an index list of its own, so a capture job that reads it takes the runs of its own clusters.
+    // The full mesh's boxes cover other triangles: a run of them can start past the level's last triangle.
+    [Fact]
+    public void EachLevelOfDetailHasTheClusterBoxesOfItsOwnTriangles()
+    {
+        var staged = StagedMesh.Of(Primitives.Sphere(1f, segments: 96, rings: 48));
+
+        staged.Lods.Should().NotBeEmpty("a dense sphere gets levels");
+        staged.LodClusters.Length.Should().Be(staged.Lods.Length);
+        for (int level = 0; level < staged.Lods.Length; level++)
+            staged
+                .LodClusters[level]
+                .Should()
+                .Equal(
+                    MeshClusters.Of(staged.Vertices, staged.Lods[level].Indices),
+                    $"level {level + 1} has its own boxes"
+                );
+    }
+
+    [Fact]
+    public void ALevelGivesTheCaptureItsOwnClustersAndADeformedCopyGivesNone()
+    {
+        ClusterBox[] full = [Box(low: 0, high: 1)];
+        ClusterBox[] coarse = [Box(low: 2, high: 3)];
+        var mesh = new MeshInfo(
+            FirstIndex: 0,
+            IndexCount: 192,
+            VertexOffset: 0,
+            VertexCount: 100,
+            Radius: 1,
+            Deform: null,
+            Closed: true,
+            Clusters: full
+        )
+        {
+            Lods = new LodRange[] { new(FirstIndex: 192, IndexCount: 96, Error: 0.01f, Clusters: coarse) },
+        };
+
+        mesh.ClustersOf(0).Should().BeSameAs(full);
+        mesh.ClustersOf(1).Should().BeSameAs(coarse);
+        (mesh with { Clusters = null })
+            .ClustersOf(1)
+            .Should()
+            .BeNull("a deformed copy's vertices move with its pose, so no level's boxes hold them");
+    }
 }
