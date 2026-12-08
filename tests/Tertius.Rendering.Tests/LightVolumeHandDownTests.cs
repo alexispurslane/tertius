@@ -29,9 +29,17 @@ public sealed class LightVolumeHandDownTests
     /// <summary>
     /// A place of the probe in m, the volume's light on a white surface there, the share of the environment's light that
     /// the volume lets through there on a matte surface, the part of its weight that the 0.25 m grid's corners see, and
-    /// the share of the environment's specular light that the volume lets through there on a glossy surface.
+    /// the share of the environment's specular light that the volume lets through there on a glossy surface, and the
+    /// environment's share in the 0.5 m grid's read of handed-down weight there.
     /// </summary>
-    private readonly record struct Place(Vector3 Position, float Light, float Open, float FinestSeen, float GlossyOpen);
+    private readonly record struct Place(
+        Vector3 Position,
+        float Light,
+        float Open,
+        float FinestSeen,
+        float GlossyOpen,
+        float HandedSky
+    );
 
     /// <summary>The scene of one test, its box mesh and its two materials.</summary>
     private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
@@ -91,7 +99,8 @@ public sealed class LightVolumeHandDownTests
                     Light: image[even + 3],
                     Open: image[even + 4],
                     FinestSeen: image[even + 5],
-                    GlossyOpen: image[even + 6]
+                    GlossyOpen: image[even + 6],
+                    HandedSky: image[even + 7]
                 );
             }
             return places;
@@ -204,6 +213,69 @@ public sealed class LightVolumeHandDownTests
             .Min(p => (double)p.Open)
             .Should()
             .BeGreaterThan(0.25 * open, "the 0.5 m grid sees the sky around the plate for the weight handed to it");
+    }
+
+    [Fact]
+    public void TheLightStaysUpAcrossThePocketsEdgeWhereTheFinestLevelSeesInPart()
+    {
+        // Where the plate closes only some lines of the 0.25 m grid, that grid keeps the part that it sees and hands the
+        // rest down. A seen part that jumped to 1 at the first open corner would keep the whole weight with the light of
+        // a few corners, and draw a dark ring around the pocket.
+        Place[] places = UnderAnOccluder(SmallPlate);
+        double open = MeanLight(places, -0.4f, -0.3f);
+        Place[] edge = places.Where(p => p.FinestSeen > 0 && p.FinestSeen < 1).ToArray();
+        double darkest = places.Min(p => (double)p.Light);
+
+        VolumeTestReport.Write(
+            $"Hand-down, the small plate's pocket edge: open light {open:G4}, {edge.Length} places that the finest level "
+                + $"sees in part, darkest place on the line {darkest:G4}"
+        );
+        edge.Length.Should().BeGreaterThan(3, "the plate's edge closes some lines of the 0.25 m grid");
+        darkest.Should().BeGreaterThan(0.5 * open, "the part that the finest level does not see goes to the next level");
+    }
+
+    [Fact]
+    public void WhereTheNextLevelSeesTheHandedDownWeightInPartTheLevelAfterItGivesTheRestItsSky()
+    {
+        // A plate 0.26 m wide over the receiver, under an open white sky. It closes every line of the 0.25 m grid near its
+        // middle, and the 0.5 m grid's lines from there pass its edge only in part. The 0.5 m grid keeps the part that it
+        // sees with its sky, and hands the rest on to the 1 m grid, whose lines pass the plate to the open sky. The read
+        // is a sum of each level's kept weight times the sky of its seen corners, so no place's open share falls below
+        // the 0.5 m grid's read of the weight handed to it either.
+        const float width = 0.26f;
+        Place[] places = Probe(
+            kit =>
+            {
+                kit.Scene.Ambient = new()
+                {
+                    SkyColor = new(1),
+                    GroundColor = new(1),
+                    Intensity = 1,
+                };
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.White(
+                    new(0.01f - width / 2, 0.11f - width / 2, Face + 0.1585f),
+                    new(0.01f + width / 2, 0.11f + width / 2, Face + 0.1685f)
+                );
+            },
+            firstHalf: true
+        );
+        Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
+        Place[] inPart = pocket.Where(p => p.HandedSky > 0.05f && p.HandedSky < 0.95f).ToArray();
+        double shortfall = pocket.Max(p => (double)p.HandedSky - p.Open);
+
+        VolumeTestReport.Write(
+            $"Hand-down, pocket under a plate {width} m wide under the sky: {pocket.Length} places that the finest level "
+                + $"does not see, {inPart.Length} where the 0.5 m grid sees the sky in part, largest shortfall of the open "
+                + $"share under that grid's read {shortfall:G4}"
+        );
+        // The mask's cover makes the plate's edge soft over a few millimeters: 4 places on aleph's RX 9060 XT.
+        inPart.Length.Should().BeGreaterThanOrEqualTo(2, "the 0.5 m grid's lines pass the plate's edge in part");
+        inPart
+            .Min(p => p.Open)
+            .Should()
+            .BeGreaterThan(0.95f, "the 1 m grid gives the open sky to the part that the 0.5 m grid does not see");
+        shortfall.Should().BeLessThan(1e-4, "each level's kept weight adds its own sky");
     }
 
     [Fact]

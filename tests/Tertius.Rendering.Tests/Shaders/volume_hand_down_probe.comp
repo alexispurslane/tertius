@@ -3,8 +3,9 @@
 // LightVolumeHandDownTests, for a camera at the origin. Two pixels per place. The first holds the place in xyz, in meters
 // from the camera, and in w the volume's light on a white surface there (red). The second holds in x the share of the
 // environment's diffuse light that the volume lets through there, in y the part of its weight that the 0.25 m
-// grid's corners see (volumeSampleLobes), and in z the share of the environment's specular light that the volume lets
-// through there on a glossy surface. The first half of the image walks the line y = 0.1 m, z = -1.08 m from x = -0.4 m to
+// grid's corners see (volumeSampleLobes), in z the share of the environment's specular light that the volume lets
+// through there on a glossy surface, and in w the environment's share in the 0.5 m grid's read of handed-down weight
+// there (THE HAND-DOWN). The first half of the image walks the line y = 0.1 m, z = -1.08 m from x = -0.4 m to
 // 0.15 m on a surface that faces +z. The second half holds places on the inner face of the far wall of the closed pocket,
 // at z = -1.37 m, which faces +z.
 #extension GL_GOOGLE_include_directive : require
@@ -51,6 +52,12 @@ void main()
         vec4 unusedDiffuse, unusedGlossy;
         float seen = volumeSampleLobes(
             0, (position - grid.xyz) / grid.w, n, true, n, false, n, unusedDiffuse, unusedGlossy);
-        imageStore(specularSample, pixel, vec4(open.r, seen, glossyOpen.r, 0.0));
+        vec4 coarser = volume.grids[1];
+        vec3 p1 = (position - coarser.xyz) / coarser.w;
+        float shares[8];
+        volumeCornerShares(1, p1, n, true, shares);
+        vec4 handedSky;
+        volumeBlendLobes(1, p1, n, shares, true, n, false, n, handedSky, unusedGlossy);
+        imageStore(specularSample, pixel, vec4(open.r, seen, glossyOpen.r, handedSky.a));
     }
 }
