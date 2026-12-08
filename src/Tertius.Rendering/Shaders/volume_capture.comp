@@ -79,7 +79,8 @@ const uint TrianglePaints = 4u;
 const uint TriangleBins = 8u;
 // The bit of triangleAxis for a triangle whose paint corners turn clockwise.
 const uint TriangleTurnsClockwise = 16u;
-// How far past the level's box a triangle may lie and still count, in sub-voxels.
+// How far past the level's box a triangle may lie and still count, in sub-voxels, beyond the 1 mm in front of the
+// surface where its samples lie (CaptureInset).
 const float ReachEps = 1e-5;
 // How far inside the finer grid's sub-voxels a triangle's bounds must lie for a coarser level to leave its bins to the
 // restriction: more than the sample's 1 mm in front of the surface in sub-voxels of any level.
@@ -204,7 +205,9 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     int maxVox = sideOf(level) * 4;
     vec3 cMin = min(c0, min(c1, c2));
     vec3 cMax = max(c0, max(c1, c2));
-    if (any(lessThan(cMax, vec3(-ReachEps))) || any(greaterThan(cMin, vec3(float(maxVox) + ReachEps))))
+    // A triangle just outside the box still counts when its samples, CaptureInset in front of it, lie inside.
+    float reach = ReachEps + CaptureInset / h;
+    if (any(lessThan(cMax, vec3(-reach))) || any(greaterThan(cMin, vec3(float(maxVox) + reach))))
         return 0u;
 
     bool binned = (job.flags & CapturePlanes) != 0u;
