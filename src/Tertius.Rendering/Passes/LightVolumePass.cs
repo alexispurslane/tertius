@@ -135,6 +135,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint CutoutFlag = 4;
     private const uint PaintFlag = 8;
     private const uint PlanesFlag = 16;
+
     // A job of a surface at rest in a frame that starts from the rest cache: it writes only the cells that the cache does
     // not give (volume_rest_cache.glsl, restCacheGives).
     private const uint BandFlag = 32;
@@ -666,9 +667,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 context.Barriers.Buffer(restCache.Buffer, BufferUse.ComputeWrite);
                 DispatchJobs(context: context, push: RestTargets(push, restCache.Buffer), range: fill, table: table);
             }
-                context.Barriers.Buffer(restCache.Buffer, BufferUse.ComputeRead);
+            context.Barriers.Buffer(restCache.Buffer, BufferUse.ComputeRead);
             DispatchCells(context: context, pipeline: cacheStart, push: VolumeTargets(push));
-                context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
+            context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
         }
 
         DispatchJobs(context: context, push: VolumeTargets(push), range: frame, table: table);
@@ -679,7 +680,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             context.Barriers.Buffer(scratch, BufferUse.ComputeWrite);
             DispatchJobs(
                 context: context,
-                push: RestTargets(push, scratch) with { Cache = scratch.Address },
+                push: RestTargets(push, scratch) with
+                {
+                    Cache = scratch.Address,
+                },
                 range: check,
                 table: table
             );
@@ -708,7 +712,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // Records one dispatch of volume_capture.comp over the jobs of `range` in the frame's job table, or nothing when the
     // range has no workgroup.
-    private void DispatchJobs(FrameContext context, CapturePushConstants push, JobRange range, HostArray<GpuCaptureJob> table)
+    private void DispatchJobs(
+        FrameContext context,
+        CapturePushConstants push,
+        JobRange range,
+        HostArray<GpuCaptureJob> table
+    )
     {
         if (range.Groups == 0)
             return;
@@ -749,7 +758,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // A captured surface at rest of the frame (THE REST CACHE): its job before it names a level, its mesh, its scale, its
     // radius and its place from the anchor.
-    private readonly record struct RestSurface(GpuCaptureJob Job, int Mesh, Vector3 Scale, float Radius, Vector3 FromAnchor);
+    private readonly record struct RestSurface(
+        GpuCaptureJob Job,
+        int Mesh,
+        Vector3 Scale,
+        float Radius,
+        Vector3 FromAnchor
+    );
 
     // Adds the jobs of a rest capture to captureJobs and returns their range: each captured surface at rest on every level
     // whose cells it can write into, with its paint and its bins, for the cells of the level's dirty slots, or for the
@@ -913,7 +928,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
             float radius = MathF.Max(p.Radius, SceneBatcher.MeshExtent(scale: p.Scale, mesh: mesh));
             if (band)
             {
-                restSurfaces.Add(new(Job: instance, Mesh: p.Mesh, Scale: p.Scale, Radius: radius, FromAnchor: fromAnchor));
+                restSurfaces.Add(
+                    new(Job: instance, Mesh: p.Mesh, Scale: p.Scale, Radius: radius, FromAnchor: fromAnchor)
+                );
                 restKeys.Add(RestKey.Of(job: instance, mesh: p.Mesh, scale: p.Scale, radius: radius));
             }
             float fromCamera = MathF.Max(
@@ -1002,12 +1019,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         int lod = CapturedLevelOf(mesh: mesh, scale: scale, gridLevel: level, cellWidth: width);
         (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
-        GpuCaptureJob job = instance with
-        {
-            Indices = indices,
-            Level = (uint)level,
-            Flags = instance.Flags | takes,
-        };
+        GpuCaptureJob job = instance with { Indices = indices, Level = (uint)level, Flags = instance.Flags | takes };
         ClusterBox[]? clusters = mesh.ClustersOf(lod);
         uint triangles = mesh.RangeOf(lod).IndexCount / 3;
         if (clusters is null)
@@ -1137,8 +1149,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         int first = from;
         while (
-            first < clusters.Length
-            && !Reaches(cluster: clusters[first], row0: row0, row1: row1, row2: row2, box: box)
+            first < clusters.Length && !Reaches(cluster: clusters[first], row0: row0, row1: row1, row2: row2, box: box)
         )
             first++;
         int end = first;

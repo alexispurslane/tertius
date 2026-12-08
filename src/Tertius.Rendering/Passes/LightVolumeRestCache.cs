@@ -307,14 +307,17 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
     private void MarkSurface(in RestKey key, ReadOnlySpan<GpuGridCells> cells)
     {
         for (int level = 0; level < Levels; level++)
-            MarkCells(level, cells[level], SurfaceBoxOf(level: level, fromAnchor: key.FromAnchor, radius: key.RadiusOf, reach: reach));
+            MarkCells(
+                level,
+                cells[level],
+                SurfaceBoxOf(level: level, fromAnchor: key.FromAnchor, radius: key.RadiusOf, reach: reach)
+            );
     }
 
     private void MarkCell(int level, int x, int y, int z)
     {
         int side = SideOf(level);
-        int slot =
-            FirstCellOf(level) + SlotAlong(x, side) + side * (SlotAlong(y, side) + side * SlotAlong(z, side));
+        int slot = FirstCellOf(level) + SlotAlong(x, side) + side * (SlotAlong(y, side) + side * SlotAlong(z, side));
         dirty[slot >> 5] |= 1u << (slot & 31);
         dirtyBoxes[level] = dirtyBoxes[level].Including(x, y, z);
     }
@@ -387,7 +390,13 @@ internal readonly record struct CellBox(int X0, int Y0, int Z0, int X1, int Y1, 
 
     /// <summary>Whether this box holds a cell and lies wholly inside <paramref name="other"/>.</summary>
     public bool LiesIn(CellBox other) =>
-        !IsEmpty && X0 >= other.X0 && Y0 >= other.Y0 && Z0 >= other.Z0 && X1 <= other.X1 && Y1 <= other.Y1 && Z1 <= other.Z1;
+        !IsEmpty
+        && X0 >= other.X0
+        && Y0 >= other.Y0
+        && Z0 >= other.Z0
+        && X1 <= other.X1
+        && Y1 <= other.Y1
+        && Z1 <= other.Z1;
 
     /// <summary>The part of this box inside <paramref name="other"/>.</summary>
     public CellBox Within(CellBox other) =>

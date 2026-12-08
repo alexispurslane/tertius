@@ -113,7 +113,10 @@ public sealed class LightVolumeRestCacheTests
     {
         Vector3 eye = new(0.31f, 0.07f, -0.19f);
 
-        int[] updated = UpdatedSlots(new Frame(Eye: eye, Scene: StillScene(0)), new Frame(Eye: eye, Scene: StillScene(1)));
+        int[] updated = UpdatedSlots(
+            new Frame(Eye: eye, Scene: StillScene(0)),
+            new Frame(Eye: eye, Scene: StillScene(1))
+        );
 
         updated[0].Should().Be(CellCount, "the first frame fills every slot");
         updated[1].Should().Be(0);
@@ -307,25 +310,21 @@ public sealed class LightVolumeRestCacheTests
         ];
         Scene scene = StillScene(0) with { Props = props };
 
-        List<string> differences = CompareWithFullCapture(
-            [
-                new(Eye: new(15.98f, 0.07f, -0.19f), Scene: scene),
-                new(Eye: new(16.004f, 0.07f, -0.19f), Scene: scene with { Tick = 1 }),
-                new(Eye: new(16.012f, 0.07f, -0.19f), Scene: scene with { Tick = 2 }),
-            ]
-        );
+        List<string> differences = CompareWithFullCapture([
+            new(Eye: new(15.98f, 0.07f, -0.19f), Scene: scene),
+            new(Eye: new(16.004f, 0.07f, -0.19f), Scene: scene with { Tick = 1 }),
+            new(Eye: new(16.012f, 0.07f, -0.19f), Scene: scene with { Tick = 2 }),
+        ]);
 
         differences.Should().BeEmpty();
     }
 
     // Renders two frames, the first with `before` and the second with `after`, at `eye`, with the cache and without it.
     private static List<string> ChangeOneProp(Prop before, Prop after, Vector3 eye) =>
-        CompareWithFullCapture(
-            [
-                new(Eye: eye, Scene: StillScene(0) with { Props = [before] }),
-                new(Eye: eye, Scene: StillScene(1) with { Props = [after] }),
-            ]
-        );
+        CompareWithFullCapture([
+            new(Eye: eye, Scene: StillScene(0) with { Props = [before] }),
+            new(Eye: eye, Scene: StillScene(1) with { Props = [after] }),
+        ]);
 
     /// <summary>
     /// Two equal surfaces at rest stand in one place, and one of them leaves. The ledger counts equal surfaces, so the
@@ -603,7 +602,7 @@ public sealed class LightVolumeRestCacheTests
             )
             {
                 Double3 inHome = sceneInHome + place;
-                RenderInstance instance = RenderInstance.Create(
+                var instance = RenderInstance.Create(
                     mesh: mesh,
                     material: material,
                     position: (inHome - origin).ToVector3(),
