@@ -414,6 +414,7 @@ public sealed class SurfaceShareTests
                         panel.PreviousPosition = center;
                         center.X += 0.09f;
                         panel.Position = center;
+                        panel.PositionInHome = center;
                         scene.Instances[^1] = panel;
                         Draw(renderer, scene, draws: 1);
                     }

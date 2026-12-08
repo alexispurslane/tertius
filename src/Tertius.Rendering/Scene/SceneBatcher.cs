@@ -547,9 +547,9 @@ internal sealed class SceneBatcher(
             {
                 PlacedIndex = scene.PlacedCount - 1,
                 AtRest = !scene.IsDeformed(mesh) && AtRest(instance),
-                PositionInHome = PositionInHomeOf(instance: instance, home: snapshot.Home, alpha: alpha),
+                PositionInHome = PositionInHomeOf(instance: instance, alpha: alpha),
             };
-            Contract.Assert(snapshot.Home.Id == 0 || NamesOnePlace(instance, snapshot.Home.Origin));
+            Contract.Assert(NamesOnePlace(instance, snapshot.Home.Origin));
             if (fitsMaps && DrawsInMaps(placed))
                 EncloseInMap(placed, scene);
             bool visible = (instance.Flags & RenderFlags.Visible) != 0;
@@ -572,13 +572,9 @@ internal sealed class SceneBatcher(
     /// The place of <paramref name="instance"/> in the camera's home at <paramref name="alpha"/>: its snapshot's place in
     /// the home, moved back by the part of its move since the tick before that the interpolation has not yet made. The
     /// move of an instance at rest is exactly 0, so its place is exactly its snapshot's, whatever the eye and the alpha.
-    /// A snapshot that names no home (<paramref name="home"/> has the id 0, as a snapshot that a test builds by hand)
-    /// gives its places from the render origin alone, which is then the home's origin: the place is
-    /// <see cref="RenderInstance.Position"/>.
     /// </summary>
-    internal static Double3 PositionInHomeOf(in RenderInstance instance, in RenderHome home, float alpha) =>
-        (home.Id == 0 ? (Double3)instance.Position : instance.PositionInHome)
-        + (instance.Position - instance.PreviousPosition) * (alpha - 1);
+    internal static Double3 PositionInHomeOf(in RenderInstance instance, float alpha) =>
+        instance.PositionInHome + (instance.Position - instance.PreviousPosition) * (alpha - 1);
 
     /// <summary>
     /// Whether the instance's two places name one place: its place in the home less the render origin at

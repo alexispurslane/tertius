@@ -471,6 +471,7 @@ public sealed class UpscalingRenderTests
             RenderInstance panel = scene.Instances[1];
             panel.PreviousPosition = panel.Position;
             panel.Position += new Vector3(4, 0, 0);
+            panel.PositionInHome = panel.Position;
             scene.Instances[1] = panel;
 
             // 20 draws: the model needs about 9 to forget the slow frames, and a step of 640 × 360 is 16 × 9 px.
@@ -739,6 +740,7 @@ public sealed class UpscalingRenderTests
             RenderInstance box = scene.Instances[0];
             box.PreviousPosition = box.Position;
             box.Position += new Vector3(0.2f, 0, 0);
+            box.PositionInHome = box.Position;
             scene.Instances[0] = box;
             scene.Time += 1.0 / 60;
             renderer.Render(scene, 1);

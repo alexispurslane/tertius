@@ -66,6 +66,7 @@ public sealed class EnvironmentMotionTests
             {
                 RenderInstance instance = snapshot.Instances[i];
                 instance.Position -= 1.2f * Vector3.UnitX;
+                instance.PositionInHome = instance.Position;
                 instance.PreviousPosition = instance.Position;
                 snapshot.Instances[i] = instance;
             }
