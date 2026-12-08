@@ -1127,7 +1127,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
             // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
             // plus open share (and indirect cache when the light volume is on) for the light set, and the screen
-            // tracer's storage images (including age, hit light, share/guide and indirect cache) per tracer set.
+            // tracer's storage images (including age, hit light, share/guide, indirect cache and the light volume's
+            // corners) per tracer set.
             new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
 
