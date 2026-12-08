@@ -159,7 +159,7 @@ public sealed class LightVolumeCaptureClusterTests
     [Fact]
     public void EachLevelOfDetailHasTheClusterBoxesOfItsOwnTriangles()
     {
-        StagedMesh staged = StagedMesh.Of(Primitives.Sphere(1f, segments: 96, rings: 48));
+        var staged = StagedMesh.Of(Primitives.Sphere(1f, segments: 96, rings: 48));
 
         staged.Lods.Should().NotBeEmpty("a dense sphere gets levels");
         staged.LodClusters.Length.Should().Be(staged.Lods.Length);
@@ -167,7 +167,10 @@ public sealed class LightVolumeCaptureClusterTests
             staged
                 .LodClusters[level]
                 .Should()
-                .Equal(MeshClusters.Of(staged.Vertices, staged.Lods[level].Indices), $"level {level + 1} has its own boxes");
+                .Equal(
+                    MeshClusters.Of(staged.Vertices, staged.Lods[level].Indices),
+                    $"level {level + 1} has its own boxes"
+                );
     }
 
     [Fact]

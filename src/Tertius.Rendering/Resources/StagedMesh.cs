@@ -52,11 +52,6 @@ internal sealed class StagedMesh
         var positions = new Vector3[mesh.Vertices.Length];
         for (int i = 0; i < positions.Length; i++)
             positions[i] = mesh.Vertices[i].Position;
-        return new(
-            data: mesh,
-            lods: lods,
-            vertices: vertices,
-            closed: MeshClosure.IsClosed(mesh.Indices, positions)
-        );
+        return new(data: mesh, lods: lods, vertices: vertices, closed: MeshClosure.IsClosed(mesh.Indices, positions));
     }
 }
