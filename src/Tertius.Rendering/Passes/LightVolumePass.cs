@@ -478,10 +478,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // Fills captureJobs with the jobs of each captured instance and level, in instance order, and returns their count: one
     // job per run of the mesh's clusters that reach the level's grid (NextReachingRun), or one job of all its triangles
     // for a mesh without cluster boxes. An instance takes each level that it reaches, from the finest, and each job says
-    // what the level takes from it. Its
-    // bins stop after the first level that holds it whole: volume_restrict.comp adds that level's bins into every
-    // coarser one. Its paint stops after the first level whose cells of share 1 hold it whole (FullCellShareReach),
-    // less one cell of the next coarser level for an instance at rest, whose lasting surface that level also places.
+    // what the level takes from it. Its bins stop after the first level that holds it whole: volume_restrict.comp adds
+    // that level's bins into every coarser one. Its paint stops after the first level whose cells of share 1 hold it
+    // whole (FullCellShareReach), less one cell of the next coarser level for an instance at rest, whose lasting surface
+    // that level also places.
     private int CaptureJobsOf(FrameContext context, ReadOnlySpan<Vector4> grids, out uint groups)
     {
         int count = 0;

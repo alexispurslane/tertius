@@ -135,18 +135,14 @@ uint jobOf(JobTable table, uint g)
     return low;
 }
 
-// The finer grid's first sub-voxel on this level, or -1 when the level is the finest or the finer grid is not
-// sub-voxel-aligned. Only then does volume_restrict.comp add the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
+// The finer grid's first sub-voxel on this level, or -1 on the finest level. GridOrigin puts every grid's origin on
+// its level's lattice, so the finer grid starts on a whole cell of its own, 2 sub-voxels of this level, and
+// volume_restrict.comp adds the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
 ivec3 fineLoOf(Job job)
 {
-    int level = int(job.level);
-    if (level == 0)
+    if (job.level == 0u)
         return ivec3(-1);
-    vec3 rel = (job.finerGrid.xyz - job.grid.xyz) / job.finerGrid.w;
-    vec3 rounded = round(rel);
-    if (all(lessThan(abs(rel - rounded), vec3(1e-3))) && all(greaterThanEqual(rounded, vec3(0.0))))
-        return 2 * ivec3(rounded);
-    return ivec3(-1);
+    return 2 * ivec3(round((job.finerGrid.xyz - job.grid.xyz) / job.finerGrid.w));
 }
 
 uint vertexWord(Job job, uint slot) { return MeshIndices(job.indices).indices[slot] * VertexWords; }
