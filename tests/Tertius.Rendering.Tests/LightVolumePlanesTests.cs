@@ -75,9 +75,30 @@ public sealed class LightVolumePlanesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored)
+    public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored) =>
+        BinsMatchTheReference(SphereAndSlab(mirrored), $"small and large triangles, mirrored={mirrored}", "both meshes reach every level");
+
+    // A dense sphere 16 m across, turned and stretched, passes 0.2 m from the camera and reaches past every grid. The
+    // capture leaves out the clusters of its triangles that miss a level's grid (LightVolumePass.NextReachingRun), and
+    // every level still holds the bins of the whole mesh.
+    [Fact]
+    public void ALargeMeshThatReachesPastTheGridsWritesTheReferencesBinsOnEveryLevel() =>
+        BinsMatchTheReference(
+            [
+                new(
+                    Mesh: Primitives.Sphere(8f, segments: 256, rings: 128),
+                    Position: new(5.3f, -1.1f, -6.2f),
+                    Rotation: Quaternion.CreateFromYawPitchRoll(0.5f, 0.2f, 0.1f),
+                    Scale: new(1f, 0.97f, 1.02f)
+                ),
+            ],
+            "a large sphere past the grids",
+            "the sphere's surface crosses every grid"
+        );
+
+    // Captures `placed` and asserts that every bin holds the reference's mask and, up to rounding, its sums, on every level.
+    private static void BinsMatchTheReference(VolumePlanes.Placed[] placed, string label, string everyLevel)
     {
-        VolumePlanes.Placed[] placed = SphereAndSlab(mirrored);
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
         uint[] reference = VolumePlanes.Bins(placed, grids);
 
@@ -113,10 +134,10 @@ public sealed class LightVolumePlanesTests
         }
 
         VolumeTestReport.Write(
-            $"Planes, bins of small and large triangles, mirrored={mirrored}: used={string.Join('/', usedBins)}, "
+            $"Planes, bins of {label}: used={string.Join('/', usedBins)}, "
                 + $"mask mismatches={string.Join('/', maskMismatches)}, sum mismatches={string.Join('/', sumMismatches)} {first}"
         );
-        usedBins.Should().OnlyContain(n => n > 200, "both meshes reach every level");
+        usedBins.Should().OnlyContain(n => n > 200, everyLevel);
         maskMismatches
             .Should()
             .OnlyContain(n => n == 0, $"the capture sets exactly the reference's mask bits ({first})");

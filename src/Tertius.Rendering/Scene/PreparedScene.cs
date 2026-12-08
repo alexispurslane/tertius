@@ -738,7 +738,14 @@ internal sealed class PreparedScene
         deforms[deformCount++] = new(Mesh: source, Target: target, Pose: poseCount);
         poseCount += deform.PoseRows;
         EnsureRoom(ref meshes, meshCount + 1);
-        meshes[meshCount] = meshes[source] with { VertexOffset = region.Base + target, Radius = bound, Deform = null };
+        // The copy's vertices move with the pose, so the static mesh's cluster boxes do not hold them.
+        meshes[meshCount] = meshes[source] with
+        {
+            VertexOffset = region.Base + target,
+            Radius = bound,
+            Deform = null,
+            Clusters = null,
+        };
         DeformedInstances++;
         DeformedVertices += deform.VertexCount;
         return meshCount++;

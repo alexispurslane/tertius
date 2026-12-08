@@ -16,8 +16,10 @@
 // surface at the centers of the sub-voxel columns along the triangle's axis. A center that the triangle covers adds the
 // area of one column, projected on the surface, at the place CaptureInset in front of the surface there.
 //
-// One dispatch covers every job of the frame. A job is one instance on one level (GpuCaptureJob), and each of its
-// workgroups takes 64 of its triangles. Each invocation first prepares one triangle and counts its columns: the
+// One dispatch covers every job of the frame. A job is a run of one instance's triangles on one level (GpuCaptureJob):
+// the clusters of 64 triangles, in the order of the mesh's indices, whose boxes reach the level's grid
+// (LightVolumePass.NextReachingRun), so the triangles of a large mesh far from a grid cost that grid nothing. Each of its
+// workgroups takes one cluster. Each invocation first prepares one triangle and counts its columns: the
 // sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the workgroup's invocations share
 // the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
 // a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its bins or both, as the
@@ -33,7 +35,7 @@
 const uint GroupSize = 64u;
 layout(local_size_x = 64) in;
 
-// One instance on one level: GpuCaptureJob, 128 bytes.
+// One run of an instance's triangles on one level: GpuCaptureJob, 128 bytes.
 struct Job
 {
     vec4 row0;  // the instance's model rows, camera-relative
@@ -46,10 +48,10 @@ struct Job
     uint level;
     uint material;
     uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CapturePlanes
-    uint triangles;   // the mesh's triangles
+    uint endTriangle; // the triangle after the job's last
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
-    uint pad0;
+    uint firstTriangle;  // the job's first triangle: a job takes a run of whole clusters of 64 triangles
     uint pad1;
 };
 
@@ -722,7 +724,7 @@ void main()
     Job job = table.jobs[jobOf(table, g)];
     ivec3 fineLo = fineLoOf(job);
     uint slot = gl_LocalInvocationID.x;
-    uint tri = (g - job.firstGroup) * GroupSize + slot;
+    uint tri = job.firstTriangle + (g - job.firstGroup) * GroupSize + slot;
 
     if (slot < GroupBins)
     {
@@ -730,7 +732,7 @@ void main()
         for (uint w = 0u; w < uint(BinWords); ++w)
             groupBinWords[slot * uint(BinWords) + w] = 0u;
     }
-    columnsThrough[slot] = tri < job.triangles ? prepare(job, tri, slot, fineLo) : 0u;
+    columnsThrough[slot] = tri < job.endTriangle ? prepare(job, tri, slot, fineLo) : 0u;
     barrier();
     for (uint step = 1u; step < GroupSize; step <<= 1u)
     {
