@@ -280,8 +280,13 @@ public sealed class LightVolumePlanesTests
         Vector3 lo = new Vector3(-1.3f, -1.3f, -6.4f) * cell,
             hi = new Vector3(1.86f, 1.86f, -4.14f) * cell,
             inner = new(0.16f * cell);
-        VolumePlanes.Placed Slab(Vector3 min, Vector3 max) =>
-            new(Mesh: Primitives.Box(new(0.5f)), Position: (min + max) / 2, Rotation: Quaternion.Identity, Scale: max - min);
+        static VolumePlanes.Placed Slab(Vector3 min, Vector3 max) =>
+            new(
+                Mesh: Primitives.Box(new(0.5f)),
+                Position: (min + max) / 2,
+                Rotation: Quaternion.Identity,
+                Scale: max - min
+            );
         return
         [
             Slab(lo, hi with { X = lo.X + inner.X }),
@@ -315,7 +320,9 @@ public sealed class LightVolumePlanesTests
                 first = $"cell {cell}: {withArea} bins with area, flag {VolumePlanes.DroppedBins(gpu, cell)}";
         }
 
-        VolumeTestReport.Write($"Planes, dropped bins: overfull cells={overfull}, mismatching cells={mismatches} {first}");
+        VolumeTestReport.Write(
+            $"Planes, dropped bins: overfull cells={overfull}, mismatching cells={mismatches} {first}"
+        );
         overfull.Should().BeGreaterThan(0, "the sphere gives some cells more bins than planes");
         mismatches.Should().Be(0, $"a cell flags dropped bins exactly when it had more bins than planes ({first})");
     }

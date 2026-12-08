@@ -727,7 +727,10 @@ internal static class VolumePlanes
                 planes[2 * (cell * PlanesPerCell + s)] = x;
                 planes[2 * (cell * PlanesPerCell + s) + 1] = y;
             }
-            if (Enumerable.Range(0, BinsPerCell).Count(b => bins[(cell * BinsPerCell + b) * BinWords] != 0) > PlanesPerCell)
+            if (
+                Enumerable.Range(0, BinsPerCell).Count(b => bins[(cell * BinsPerCell + b) * BinWords] != 0)
+                > PlanesPerCell
+            )
                 planes[2 * cell * PlanesPerCell] |= DroppedBinsBit;
         }
         return planes;
