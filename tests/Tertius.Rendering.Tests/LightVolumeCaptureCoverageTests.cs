@@ -66,7 +66,9 @@ public sealed class LightVolumeCaptureCoverageTests
         total.Should().Be(256f * CentersAcross * CentersAcross, "each covered column center counts once");
     }
 
-    // The unit square of Primitives.Plane, cut into four triangles that meet at its middle and face +y.
+    // The unit square of Primitives.Plane, cut into four triangles that meet at its middle and face +y. The chain that the
+    // renderer builds would give the capture the flat square as two triangles without the middle, at no error. So the
+    // mesh says that it has no levels, and the capture reads its four triangles on every grid level.
     private static MeshData FourTriangles()
     {
         static Vertex V(float x, float z) =>
@@ -78,10 +80,14 @@ public sealed class LightVolumeCaptureCoverageTests
                 TexCoord = new(x + 0.5f, z + 0.5f),
             };
 
+        uint[] indices = [4, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0];
         return new(
             [V(x: -0.5f, z: 0.5f), V(x: 0.5f, z: 0.5f), V(x: 0.5f, z: -0.5f), V(x: -0.5f, z: -0.5f), V(x: 0, z: 0)],
-            [4, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0]
-        );
+            indices
+        )
+        {
+            Lods = [],
+        };
     }
 
     // Renders one frame of the mesh scaled to the square and gives the probe's faces and the finest grid.
