@@ -491,14 +491,52 @@ const int NearPlaneSteps = 24;
 // cell boundaries where all four shared corners have vis == 0.
 const float VisRegularization = 0.25;
 
-// Reads smooth regularized trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
-// along `geometricNormal`. THE READER (#146): each of the eight corner cells in front of the surface counts when the
-// straight line to its center from the start, 0.25 cell in front of the surface, crosses no plane (THE PLANES). Callers
-// pass compile-time booleans so unused lobe lookups fold away.
-void volumeSampleLobes(
+// THE READER (#146): a place `p` (in `level` cells) reads the eight cells around the point 0.45 cells in front of it
+// along `geometricNormal`, with trilinear weights. A corner cell counts when its center lies in front of the surface,
+// its weight is above 0, and the straight line to its center from the start, 0.25 cell in front of the surface, crosses
+// no plane (THE PLANES). volumeVisibleCorners tests the lines, and volumeBlendLobes blends the lobes of the corners that
+// count. The two split so that a caller can keep a place's corners and blend them again in another direction (#137).
+
+// The lowest of the eight corner cells that `p` reads, and its trilinear weights' fractions.
+ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
+{
+    vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(sideOf(level) - 1));
+    f = fract(local);
+    return ivec3(floor(local));
+}
+
+// The corners of `p` that count: bit i for the corner ivec3(i & 1, (i >> 1) & 1, i >> 2) from readerBase.
+uint volumeVisibleCorners(int level, vec3 p, vec3 geometricNormal)
+{
+    int last = sideOf(level) - 1;
+    vec3 f;
+    ivec3 base = readerBase(level, p, geometricNormal, f);
+    float insetCells = CaptureInset / volume.grids[level].w;
+    vec3 start = p + (0.25 + insetCells) * geometricNormal;
+    uint visible = 0u;
+    for (int i = 0; i < 8; ++i)
+    {
+        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        ivec3 cellCoord = min(base + corner, ivec3(last));
+        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
+            continue;
+        vec3 w = mix(1.0 - f, f, vec3(corner));
+        if (w.x * w.y * w.z <= 0.0)
+            continue;
+        PlaneHit hit;
+        if (!planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
+            visible |= 1u << uint(i);
+    }
+    return visible;
+}
+
+// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners `visible` of `p`
+// (volumeVisibleCorners). Callers pass compile-time booleans so unused lobe lookups fold away.
+void volumeBlendLobes(
     int level,
     vec3 p,
     vec3 geometricNormal,
+    uint visible,
     bool wantDiffuse,
     vec3 diffuseDir,
     bool wantGlossy,
@@ -509,16 +547,10 @@ void volumeSampleLobes(
 {
     diffuse = vec4(0.0);
     glossy = vec4(0.0);
-    int side = sideOf(level);
-    int last = side - 1;
+    int last = sideOf(level) - 1;
     int levelFirst = firstCellOf(level);
-    vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
-    ivec3 base = ivec3(floor(local));
-    vec3 f = fract(local);
-
-    float insetCells = CaptureInset / volume.grids[level].w;
-    vec3 start = p + (0.25 + insetCells) * geometricNormal;
-
+    vec3 f;
+    ivec3 base = readerBase(level, p, geometricNormal, f);
     float wFront = 0.0;
     float wVis = 0.0;
     for (int i = 0; i < 8; ++i)
@@ -530,10 +562,7 @@ void volumeSampleLobes(
         vec3 w = mix(1.0 - f, f, vec3(corner));
         float wt = w.x * w.y * w.z;
         wFront += wt;
-        if (wt <= 0.0)
-            continue;
-        PlaneHit hit;
-        if (planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
+        if (((visible >> uint(i)) & 1u) == 0u)
             continue;
         wVis += wt;
         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
@@ -551,6 +580,23 @@ void volumeSampleLobes(
         if (wantGlossy)
             glossy *= invDenom;
     }
+}
+
+// Reads the lobes at `p` through its own corners (THE READER).
+void volumeSampleLobes(
+    int level,
+    vec3 p,
+    vec3 geometricNormal,
+    bool wantDiffuse,
+    vec3 diffuseDir,
+    bool wantGlossy,
+    vec3 glossyDir,
+    out vec4 diffuse,
+    out vec4 glossy
+)
+{
+    uint visible = volumeVisibleCorners(level, p, geometricNormal);
+    volumeBlendLobes(level, p, geometricNormal, visible, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.

@@ -165,6 +165,14 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private const uint ScreenTraceIndirectCacheImages = 1;
 
     /// <summary>
+    /// The binding of the light volume's corners at each traced pixel in a screen tracer set
+    /// (<see cref="ScreenTraceImages.VolumeCorners"/>), after the indirect cache.
+    /// </summary>
+    public const uint ScreenTraceVolumeCornersBinding = ScreenTraceIndirectCacheBinding + 1;
+
+    private const uint ScreenTraceVolumeCornersImages = 1;
+
+    /// <summary>
     /// The storage images that the light-change age of a precise specular history adds to a screen tracer set after its
     /// list at bindings 15 to 18: the last and this frame's light-age records, the specular sample's age, FSR's
     /// light-change mask, and at binding 19 the uncovered-surface diagnostic
@@ -1142,6 +1150,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             + ScreenTraceHitLightImages
             + ScreenTraceShareImages
             + ScreenTraceIndirectCacheImages
+            + ScreenTraceVolumeCornersImages
         ) * ScreenTraceSets;
 
     /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
@@ -1376,6 +1385,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                         + ScreenTraceShareImages
                         + ScreenTraceVolumeBuffers
                         + ScreenTraceIndirectCacheImages
+                        + ScreenTraceVolumeCornersImages
                     )
             ];
         for (uint binding = 0; binding < ScreenTraceSampledImages; binding++)
@@ -1396,12 +1406,14 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: ScreenTraceLightBinding + image,
                 stages: ShaderStageFlags.ComputeBit
             );
-        bindings[^5] = StorageImage(ScreenTraceHitLightBinding);
-        bindings[^4] = StorageImage(ScreenTraceShareBinding);
-        bindings[^3] = StorageImage(ScreenTraceBlockGuideBinding);
-        bindings[^2] = StorageBuffer(ScreenTraceVolumeBinding, ShaderStageFlags.ComputeBit);
-        bindings[^1] = StorageImage(ScreenTraceIndirectCacheBinding);
+        bindings[^6] = StorageImage(ScreenTraceHitLightBinding);
+        bindings[^5] = StorageImage(ScreenTraceShareBinding);
+        bindings[^4] = StorageImage(ScreenTraceBlockGuideBinding);
+        bindings[^3] = StorageBuffer(ScreenTraceVolumeBinding, ShaderStageFlags.ComputeBit);
+        bindings[^2] = StorageImage(ScreenTraceIndirectCacheBinding);
+        bindings[^1] = StorageImage(ScreenTraceVolumeCornersBinding);
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[bindings.Length];
+        flags[^3] = DescriptorBindingFlags.PartiallyBoundBit;
         flags[^2] = DescriptorBindingFlags.PartiallyBoundBit;
         flags[^1] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: bindings, name: "screen trace set", bindingFlags: flags);

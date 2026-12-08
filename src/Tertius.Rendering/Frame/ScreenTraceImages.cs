@@ -65,6 +65,12 @@ internal sealed class ScreenTraceImages : IDisposable
     /// </summary>
     public const Format IndirectCacheFormat = Format.R32G32B32A32Uint;
 
+    /// <summary>
+    /// The format of the light volume's corners at each traced pixel (<see cref="VolumeCorners"/>): 8 bits per level of
+    /// the volume, bit i of level l at bit 8 l + i (volume_receive.glsl, CornersPerLevel).
+    /// </summary>
+    public const Format VolumeCornersFormat = Format.R32Uint;
+
     /// <summary>The blocks across a tile of the reflection share, and down it: a tile covers 16 × 16 render pixels.</summary>
     public const int TileBlocks = 8;
 
@@ -122,6 +128,13 @@ internal sealed class ScreenTraceImages : IDisposable
     /// directional light volume is on, or null when the volume is off.
     /// </summary>
     public GpuImage? IndirectCache { get; private set; }
+
+    /// <summary>
+    /// The light volume's corners that count at each traced pixel's place, which the ray plan writes with
+    /// <see cref="IndirectCache"/> and a miss of the pixel's rays reads for its transmission, or null when the volume is off
+    /// (#137).
+    /// </summary>
+    public GpuImage? VolumeCorners { get; private set; }
 
     /// <summary>The plan's bits at each pixel.</summary>
     public GpuImage Plan { get; private set; }
@@ -267,6 +280,9 @@ internal sealed class ScreenTraceImages : IDisposable
         IndirectCache = LightVolume is not null
             ? CreateImage(extent: extent, format: IndirectCacheFormat, name: "screen trace indirect cache")
             : null;
+        VolumeCorners = LightVolume is not null
+            ? CreateImage(extent: extent, format: VolumeCornersFormat, name: "screen trace volume corners")
+            : null;
 
         OwnRays = CreateOwnRayList(extent);
         lightAges = Specular.KeepsLightAge
@@ -344,6 +360,12 @@ internal sealed class ScreenTraceImages : IDisposable
                 set: set,
                 binding: DescriptorLayouts.ScreenTraceIndirectCacheBinding,
                 image: indirectCache
+            );
+        if (VolumeCorners is { } volumeCorners)
+            layouts.WriteStorageImage(
+                set: set,
+                binding: DescriptorLayouts.ScreenTraceVolumeCornersBinding,
+                image: volumeCorners
             );
     }
 
@@ -429,6 +451,8 @@ internal sealed class ScreenTraceImages : IDisposable
         LightPyramidImages.Dispose();
         IndirectCache?.Dispose();
         IndirectCache = null;
+        VolumeCorners?.Dispose();
+        VolumeCorners = null;
         LightChangeMask?.Dispose();
         LightChangeMask = null;
         OwnRays.Dispose();
