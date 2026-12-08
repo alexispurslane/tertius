@@ -39,14 +39,12 @@
 const uint GroupSize = 64u;
 layout(local_size_x = 64) in;
 
-// One run of an instance's triangles on one level: GpuCaptureJob, 128 bytes.
+// One run of an instance's triangles on one level: GpuCaptureJob, 96 bytes.
 struct Job
 {
-    vec4 row0;  // the instance's model rows, camera-relative
+    vec4 row0;  // the instance's model rows, which place it at its place from the anchor (THE ANCHOR)
     vec4 row1;
     vec4 row2;
-    vec4 grid;       // the level's low corner, camera-relative, in xyz and its cell width in w
-    vec4 finerGrid;  // the finer level's grid, read on level > 0
     uvec2 indices;   // the device address of the first index of the mesh's level of detail that the job reads
     uvec2 vertices;  // the device address of the mesh's first vertex
     uint level;
@@ -68,6 +66,9 @@ layout(push_constant) uniform Capture
     uvec2 jobs;     // the device address of the frame's job table
     uint jobCount;  // at least 1: a frame without a job records nothing
     uint groups;    // the workgroups of every job
+    // Each level's low cell, counted in its cells from the anchor, in xyz, and in w its first inner cell as the next
+    // coarser level sees it: every cell from w to sideOf(level) - 1 - w along each axis has a share of 1 (GpuGridCells).
+    ivec4 cells[Levels];
 }
 capture;
 
@@ -139,14 +140,34 @@ uint jobOf(JobTable table, uint g)
     return low;
 }
 
-// The finer grid's first sub-voxel on this level, or -1 on the finest level. GridOrigin puts every grid's origin on
-// its level's lattice, so the finer grid starts on a whole cell of its own, 2 sub-voxels of this level, and
-// volume_restrict.comp adds the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
+// THE ANCHOR (#151; LightVolumePass, MoveAnchor). The capture computes every coordinate from a point in the camera's
+// physics home that the light volume holds from frame to frame, never from the eye, and every grid's lattice runs
+// through it. A job's rows place its instance at its place from the anchor, rounded to floats once from doubles, and a
+// grid enters only as its low cell from the anchor, an integer (capture.cells). A sub-voxel is a power of two of
+// meters, so the scaling of a corner into sub-voxels is exact. So the words that a still surface writes into a cell depend on the surface, the cell and the
+// grids' placement alone, and stay the same while the camera moves inside one placement. The hand-over's share is the
+// one exception: it follows the camera, so the paint of the band cells changes with it.
+
+// The width of a sub-voxel of the level in meters, a quarter of its cells: a power of two.
+float subVoxelOf(int level)
+{
+    return 0.0625 * float(1 << level);
+}
+
+// The level's first sub-voxel along each axis, counted from the anchor.
+ivec3 gridLoOf(int level)
+{
+    return 4 * capture.cells[level].xyz;
+}
+
+// The finer grid's first sub-voxel on this level, counted from the anchor, on a level above 0. GridOrigin puts every
+// grid's origin on its level's lattice, so the finer grid starts on a whole cell of its own, 2 sub-voxels of this level,
+// and volume_restrict.comp adds the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
 ivec3 fineLoOf(Job job)
 {
     if (job.level == 0u)
-        return ivec3(-1);
-    return 2 * ivec3(round((job.finerGrid.xyz - job.grid.xyz) / job.finerGrid.w));
+        return ivec3(0);
+    return 2 * capture.cells[job.level - 1u].xyz;
 }
 
 uint vertexWord(Job job, uint slot) { return MeshIndices(job.indices).indices[slot] * VertexWords; }
@@ -194,27 +215,29 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     if ((job.flags & DrawMirrored) != 0u)
         outward = -outward;
 
-    float h = 0.25 * job.grid.w;
-    // The corners, in sub-voxels of the level. Two triangles that share a vertex compute the same corner for it, so the
-    // coverage of a column center on their shared edge is decided by the same numbers in both (insideEdge).
-    precise vec3 c0 = (v0 - job.grid.xyz) / h;
-    precise vec3 c1 = (v1 - job.grid.xyz) / h;
-    precise vec3 c2 = (v2 - job.grid.xyz) / h;
-
     int level = int(job.level);
+    float h = subVoxelOf(level);
+    // The corners, in sub-voxels of the level from the anchor (THE ANCHOR): 1 / h is a power of two, so the scaling is
+    // exact. Two triangles that share a vertex compute the same corner for it, so the coverage of a column center on
+    // their shared edge is decided by the same numbers in both (insideEdge).
+    precise vec3 c0 = v0 * (1.0 / h);
+    precise vec3 c1 = v1 * (1.0 / h);
+    precise vec3 c2 = v2 * (1.0 / h);
+
     int maxVox = sideOf(level) * 4;
+    ivec3 gridLo = gridLoOf(level);
     vec3 cMin = min(c0, min(c1, c2));
     vec3 cMax = max(c0, max(c1, c2));
     // A triangle just outside the box still counts when its samples, CaptureInset in front of it, lie inside.
     float reach = ReachEps + CaptureInset / h;
-    if (any(lessThan(cMax, vec3(-reach))) || any(greaterThan(cMin, vec3(float(maxVox) + reach))))
+    if (any(lessThan(cMax, vec3(gridLo) - reach)) || any(greaterThan(cMin, vec3(gridLo + maxVox) + reach)))
         return 0u;
 
     bool binned = (job.flags & CapturePlanes) != 0u;
     bool paints = (job.flags & CapturePaint) != 0u;
     // A triangle wholly inside the finer grid touches only bins that volume_restrict.comp writes. Its paint still counts
     // here: the hand-over weighs it by the finer level's share, and a surface at rest places the lasting surface.
-    if (binned && fineLo.x >= 0)
+    if (binned && level > 0)
     {
         vec3 fineHi = vec3(fineLo) + float(2 * sideOf(level - 1));
         if (all(greaterThan(cMin, vec3(fineLo) + FineGuard)) && all(lessThan(cMax, fineHi - FineGuard)))
@@ -244,7 +267,8 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     // the triangle's 2D bounds, a part of the bins'. Both clamped to the level.
     vec2 paintMin = min(paint0.xy, min(paint1.xy, paint2.xy));
     vec2 paintMax = max(paint0.xy, max(paint1.xy, paint2.xy));
-    ivec2 lo = ivec2(maxVox), hi = ivec2(-1);
+    ivec2 levelLo = ivec2(gridLo[u], gridLo[v]);
+    ivec2 lo = levelLo + maxVox, hi = levelLo - 1;
     if (binned)
     {
         lo = ivec2(floor(paintMin));
@@ -255,8 +279,8 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
         lo = min(lo, ivec2(ceil(paintMin - 0.5)));
         hi = max(hi, ivec2(floor(paintMax - 0.5)));
     }
-    lo = max(lo, ivec2(0));
-    hi = min(hi, ivec2(maxVox - 1));
+    lo = max(lo, levelLo);
+    hi = min(hi, levelLo + maxVox - 1);
     if (!(binned || paints) || any(lessThan(hi, lo)))
         return 0u;
 
@@ -398,8 +422,7 @@ void paintColumn(Job job, uint slot, int px, int py)
     vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
 
     int level = int(job.level);
-    vec4 g = job.grid;
-    float h = 0.25 * g.w;
+    float h = subVoxelOf(level);
     int a = int(triangleAxis[slot] & 3u);
     int u = (a + 1) % 3;
     int v = (a + 2) % 3;
@@ -408,31 +431,43 @@ void paintColumn(Job job, uint slot, int px, int py)
     bool atRest = (job.flags & DrawAtRest) != 0u;
 
     // The place by which the capture picks the sample's cells and its place in its cell, CaptureInset in front of the
-    // surface, in sub-voxels of the level.
+    // surface, in sub-voxels of the level from the anchor.
     vec3 place;
     place[u] = center.x;
     place[v] = center.y;
     place[a] = paint0.z + plane.x * (paint0.x - center.x) + plane.y * (paint0.y - center.y);
     place += (CaptureInset / h) * n;
-    vec3 capturePlace = g.xyz + h * place;
+    // The sample's cell from the anchor, and in the grid.
+    ivec3 anchored = ivec3(floor(place * 0.25));
+    ivec3 c = anchored - capture.cells[level].xyz;
+    if (!withinGrid(level, c))
+        return;
 
     // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
     // next finer level, taken at the center of the finer cell that holds the sample, and the restriction
     // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each sample's weights
     // add up to 1. The owned sums scale with the weighted area. The plain sums of the lasting surface (volume.glsl,
     // SurfacePlaces) take every sample at rest at its plain area, so a sample that the finer level owns whole still
-    // places it; a mover's such sample adds nothing, to its face's paint nor to its movers' group.
+    // places it; a mover's such sample adds nothing, to its face's paint nor to its movers' group. A finer cell is 2
+    // sub-voxels of this level, and the integer tests decide the two weights that do not follow the camera (#151): a
+    // sample outside the finer grid has the weight 1, and a cell inside the finer grid's inner cells, whose share is 1,
+    // takes nothing, not even the plain sums, which no pass reads in a face without paint of its own.
     float kept = 1.0;
     if (level > 0)
     {
-        vec4 finer = job.finerGrid;
-        kept = 1.0 - cellShare(level - 1, finer, floor((capturePlace - finer.xyz) / finer.w) + 0.5);
+        ivec4 finer = capture.cells[level - 1];
+        ivec3 fine = ivec3(floor(place * 0.5)) - finer.xyz;
+        if (withinGrid(level - 1, fine))
+        {
+            ivec3 firstChild = 2 * anchored - finer.xyz;
+            if (all(greaterThanEqual(firstChild, ivec3(finer.w)))
+                && all(lessThanEqual(firstChild + 1, ivec3(sideOf(level - 1) - 1 - finer.w))))
+                return;
+            kept = 1.0 - cellShare(level - 1, volume.grids[level - 1], vec3(fine) + 0.5);
+        }
     }
     bool owns = kept > 0.0;
     if (!owns && !atRest)
-        return;
-    ivec3 c = ivec3(floor(place * 0.25));
-    if (!withinGrid(level, c))
         return;
 
     vec4 slopes = triangleUvSlopes[slot];
@@ -456,7 +491,7 @@ void paintColumn(Job job, uint slot, int px, int py)
     // A column's cross-section is 1/16 of a cell side, 256 of the sums' 4096, and the surface in it is larger by
     // 1 / |n.a|.
     float plainArea = 256.0 / abs(n[a]);
-    vec3 local = place * 0.25 - vec3(c);
+    vec3 local = place * 0.25 - vec3(anchored);
     int side = a * 2 + int(n[a] < 0.0);
     int k = bucketIndex(level, c, side);
     // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
@@ -629,7 +664,9 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     int v = (a + 2) % 3;
     int level = int(job.level);
     int side = sideOf(level);
-    float h = 0.25 * job.grid.w;
+    float h = subVoxelOf(level);
+    // The grid's low cell from the anchor: px, py and every cell below count from the anchor (THE ANCHOR).
+    ivec3 gridCell = capture.cells[level].xyz;
     vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
 
     // A cutout surface counts where its alpha at the triangle's point nearest the column's center meets the cutoff.
@@ -673,7 +710,7 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     }
     bool inFineUV = false;
     float fineLoA = 0.0, fineHiA = 0.0;
-    if (fineLo.x >= 0)
+    if (level > 0)
     {
         int fineSpan = 2 * sideOf(level - 1);
         inFineUV = px >= fineLo[u] && px < fineLo[u] + fineSpan && py >= fineLo[v] && py < fineLo[v] + fineSpan;
@@ -686,15 +723,15 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     int mainA = int(floor(pa * 0.25));
     int facing = 2 * a + int(n[a] < 0.0);
     uint bit = 1u << uint((px & 3) + 4 * (py & 3));
-    int caLo = max(0, int(floor(lo * 0.25)));
-    int caHi = min(side - 1, int(floor(hi * 0.25)));
+    int caLo = max(gridCell[a], int(floor(lo * 0.25)));
+    int caHi = min(gridCell[a] + side - 1, int(floor(hi * 0.25)));
     ivec3 cell;
     cell[u] = cu;
     cell[v] = cv;
     // The main sample, the column's area at the sample's place, counts when the triangle covers the column's center, the
     // place lies in the level and the finer grid does not hold it. It goes to the main cell's bin with the mask bit of
     // that cell, in the place of the cell's sample of weight 1.
-    bool mainKept = inside && mainA >= 0 && mainA < side && !(inFineUV && pa >= fineLoA && pa < fineHiA);
+    bool mainKept = inside && mainA >= gridCell[a] && mainA < gridCell[a] + side && !(inFineUV && pa >= fineLoA && pa < fineHiA);
     float mainArea = roundEven(256.0 / abs(n[a]));
     bool mainDone = false;
     for (int ca = caLo; ca <= caHi; ++ca)
@@ -703,7 +740,7 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
             continue;
         cell[a] = ca;
         int bin = facing * HeightBins + heightBin(paint0, plane, ca, cu, cv);
-        int at = ((levelFirst + cellIndex(level, cell)) * BinsPerCell + bin) * BinWords;
+        int at = ((levelFirst + cellIndex(level, cell - gridCell)) * BinsPerCell + bin) * BinWords;
         bool mainCell = inside && ca == mainA;
         float area = !mainCell ? 1.0 : mainKept ? mainArea : 0.0;
         mainDone = mainDone || (mainCell && mainKept);
@@ -719,8 +756,8 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     uint areaWord;
     ivec3 normalWords, placeWords;
     binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
-    addToBin(((levelFirst + cellIndex(level, cell)) * BinsPerCell + mainBin) * BinWords, 0u, areaWord, normalWords,
-             placeWords);
+    addToBin(((levelFirst + cellIndex(level, cell - gridCell)) * BinsPerCell + mainBin) * BinWords, 0u, areaWord,
+             normalWords, placeWords);
 }
 
 void main()

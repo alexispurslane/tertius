@@ -56,8 +56,8 @@ public sealed class DebugVolumeSnapTests
     public void WithNoMoveAGridSnapsWhereTheCameraCrossesTheMiddleBetweenTwoCellCorners()
     {
         // A 0.25 m grid of 16 cells: the anchor's coordinate crosses 0.125 m, half a cell, at the snap.
-        float before = LightVolumePass.GridOrigin(anchor: 0.124, width: 0.25f, side: 16, snap: 0);
-        float after = LightVolumePass.GridOrigin(anchor: 0.126, width: 0.25f, side: 16, snap: 0);
+        float before = LightVolumePass.GridOrigin(latticeOrigin: 0.124, width: 0.25f, side: 16, snap: 0);
+        float after = LightVolumePass.GridOrigin(latticeOrigin: 0.126, width: 0.25f, side: 16, snap: 0);
 
         before.Should().BeApproximately((float)Math.IEEERemainder(0.124, 0.25) - 2, 1e-6f);
         (before - after).Should().BeApproximately(0.25f - 0.002f, 1e-6f, "the grid moves by one cell at the snap");
@@ -67,9 +67,9 @@ public sealed class DebugVolumeSnapTests
     public void AMovedSnapKeepsTheOldPlacementForThatFractionOfACell()
     {
         // The move of 0.05 cells puts the snap 0.0125 m later, at 0.1375 m.
-        float before = LightVolumePass.GridOrigin(anchor: 0.124, width: 0.25f, side: 16, snap: 0.05);
-        float kept = LightVolumePass.GridOrigin(anchor: 0.130, width: 0.25f, side: 16, snap: 0.05);
-        float after = LightVolumePass.GridOrigin(anchor: 0.140, width: 0.25f, side: 16, snap: 0.05);
+        float before = LightVolumePass.GridOrigin(latticeOrigin: 0.124, width: 0.25f, side: 16, snap: 0.05);
+        float kept = LightVolumePass.GridOrigin(latticeOrigin: 0.130, width: 0.25f, side: 16, snap: 0.05);
+        float after = LightVolumePass.GridOrigin(latticeOrigin: 0.140, width: 0.25f, side: 16, snap: 0.05);
 
         (kept - before).Should().BeApproximately(0.006f, 1e-6f, "the grid keeps its place in the camera's lattice");
         (kept - after).Should().BeApproximately(0.25f - 0.010f, 1e-6f, "the grid moves by one cell at the moved snap");
@@ -79,8 +79,8 @@ public sealed class DebugVolumeSnapTests
     public void AMovedSnapLeavesAPlacementAwayFromTheSnapAsItWas()
     {
         // The anchor lies a fifth of a cell from the lattice point 0 of a 0.25 m grid, far from the snaps at ±0.125 m.
-        float moved = LightVolumePass.GridOrigin(anchor: 0.05, width: 0.25f, side: 16, snap: 0.05);
-        float kept = LightVolumePass.GridOrigin(anchor: 0.05, width: 0.25f, side: 16, snap: 0);
+        float moved = LightVolumePass.GridOrigin(latticeOrigin: 0.05, width: 0.25f, side: 16, snap: 0.05);
+        float kept = LightVolumePass.GridOrigin(latticeOrigin: 0.05, width: 0.25f, side: 16, snap: 0);
 
         moved.Should().BeApproximately(kept, 1e-6f);
     }

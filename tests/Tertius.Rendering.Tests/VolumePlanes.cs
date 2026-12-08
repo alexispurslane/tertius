@@ -120,8 +120,40 @@ internal static class VolumePlanes
     }
 
     /// <summary>
+    /// The light volume's anchor on the first frame with the eye at <paramref name="eye"/> in the camera's home: the
+    /// lattice point of whole meters nearest it (LightVolumePass, THE ANCHOR).
+    /// </summary>
+    public static Double3 AnchorOf(Vector3 eye) => new(Math.Round((double)eye.X), Math.Round((double)eye.Y), Math.Round((double)eye.Z));
+
+    /// <summary>
+    /// <paramref name="placed"/>, each at its place from the eye at <paramref name="eye"/> in the camera's home, placed
+    /// instead at its place from the anchor, as the capture's rows place it: the place in the home less the anchor,
+    /// rounded to floats once.
+    /// </summary>
+    public static Placed[] FromAnchor(Placed[] placed, Vector3 eye) =>
+        [.. placed.Select(p => p with { Position = ((Double3)(p.Position + eye) - AnchorOf(eye)).ToVector3() })];
+
+    /// <summary>
+    /// The grids of a frame as <see cref="VulkanRenderer.ReadVolumeGrids"/> gives them, each one's low corner from the
+    /// eye at <paramref name="eye"/>, with each one's low corner from the anchor instead: whole cells of its lattice.
+    /// </summary>
+    public static Vector4[] GridsFromAnchor(Vector4[] grids, Vector3 eye)
+    {
+        Double3 anchor = AnchorOf(eye);
+        return
+        [
+            .. grids.Select(g => new Vector4(
+                x: (float)((Math.Round((g.X + eye.X) / (double)g.W) - anchor.X / g.W) * g.W),
+                y: (float)((Math.Round((g.Y + eye.Y) / (double)g.W) - anchor.Y / g.W) * g.W),
+                z: (float)((Math.Round((g.Z + eye.Z) / (double)g.W) - anchor.Z / g.W) * g.W),
+                w: g.W
+            )),
+        ];
+    }
+
+    /// <summary>
     /// The bins that the capture and the restriction write for <paramref name="instances"/> under <paramref name="grids"/>
-    /// (THE BINS). Each level captures every triangle outside its finer grid, and a level's bins inside the finer grid
+    /// (THE BINS), both from the light volume's anchor (<see cref="FromAnchor"/> and <see cref="GridsFromAnchor"/>). Each level captures every triangle outside its finer grid, and a level's bins inside the finer grid
     /// come from the finer grid's bins by the restriction. On each level, an instance gives the triangles of the level of
     /// detail that the capture reads there (<see cref="CapturedIndices"/>), or its mesh's own under
     /// <paramref name="fullDetail"/>.
@@ -133,16 +165,17 @@ internal static class VolumePlanes
         for (int level = 0; level < 3; level++)
         {
             Vector4 grid = grids[level];
-            Vector3 fineLo = new(-1);
+            // The finer grid's first sub-voxel of this level from the anchor: a finer cell is 2 of them.
+            Vector3 fineLo = default;
             if (level > 0)
             {
                 Vector4 finer = grids[level - 1];
                 fineLo =
                     2
                     * new Vector3(
-                        MathF.Round((finer.X - grid.X) / finer.W),
-                        MathF.Round((finer.Y - grid.Y) / finer.W),
-                        MathF.Round((finer.Z - grid.Z) / finer.W)
+                        MathF.Round(finer.X / finer.W),
+                        MathF.Round(finer.Y / finer.W),
+                        MathF.Round(finer.Z / finer.W)
                     );
             }
             for (int i = 0; i < instances.Length; i++)
@@ -235,7 +268,12 @@ internal static class VolumePlanes
             return new(Vector4.Dot(row0, p4), Vector4.Dot(row1, p4), Vector4.Dot(row2, p4));
         }
 
-        var corner = new Vector3(grid.X, grid.Y, grid.Z);
+        // The grid's first sub-voxel from the anchor, and the sub-voxel's width, a power of two.
+        var gridLo = new Vector3(
+            4 * MathF.Round(grid.X / grid.W),
+            4 * MathF.Round(grid.Y / grid.W),
+            4 * MathF.Round(grid.Z / grid.W)
+        );
         float h = 0.25f * grid.W;
         int maxVox = SideOf(level) * 4;
         for (int idx = 0; idx < indices.Length; idx += 3)
@@ -254,9 +292,9 @@ internal static class VolumePlanes
             Vector3 outward = rawFace * (1 / MathF.Sqrt(len2));
             if (mirrored)
                 outward = -outward;
-            Vector3 c0 = (v0 - corner) / h;
-            Vector3 c1 = (v1 - corner) / h;
-            Vector3 c2 = (v2 - corner) / h;
+            Vector3 c0 = v0 * (1 / h);
+            Vector3 c1 = v1 * (1 / h);
+            Vector3 c2 = v2 * (1 / h);
             var face = Vector3.Abs(rawFace);
             int a = 2;
             if (face.X >= MathF.Max(face.Y, face.Z))
@@ -289,7 +327,7 @@ internal static class VolumePlanes
                 AMax: MathF.Max(p0.Z, MathF.Max(p1.Z, p2.Z)),
                 SpanA: 0.5f * (MathF.Abs(n.X) + MathF.Abs(n.Y)) / MathF.Abs(n.Z)
             );
-            if (fineLo.X >= 0)
+            if (level > 0)
             {
                 var lo = Vector3.Min(c0, Vector3.Min(c1, c2));
                 var hi = Vector3.Max(c0, Vector3.Max(c1, c2));
@@ -304,13 +342,22 @@ internal static class VolumePlanes
                 )
                     continue;
             }
-            int loU = Math.Max(0, (int)MathF.Floor(MathF.Min(p0.X, MathF.Min(p1.X, p2.X))));
-            int hiU = Math.Min(maxVox - 1, (int)MathF.Floor(MathF.Max(p0.X, MathF.Max(p1.X, p2.X))));
-            int loV = Math.Max(0, (int)MathF.Floor(MathF.Min(p0.Y, MathF.Min(p1.Y, p2.Y))));
-            int hiV = Math.Min(maxVox - 1, (int)MathF.Floor(MathF.Max(p0.Y, MathF.Max(p1.Y, p2.Y))));
+            int loU = Math.Max((int)Axis(gridLo, u), (int)MathF.Floor(MathF.Min(p0.X, MathF.Min(p1.X, p2.X))));
+            int hiU = Math.Min((int)Axis(gridLo, u) + maxVox - 1, (int)MathF.Floor(MathF.Max(p0.X, MathF.Max(p1.X, p2.X))));
+            int loV = Math.Max((int)Axis(gridLo, v), (int)MathF.Floor(MathF.Min(p0.Y, MathF.Min(p1.Y, p2.Y))));
+            int hiV = Math.Min((int)Axis(gridLo, v) + maxVox - 1, (int)MathF.Floor(MathF.Max(p0.Y, MathF.Max(p1.Y, p2.Y))));
             for (int py = loV; py <= hiV; py++)
             for (int px = loU; px <= hiU; px++)
-                CaptureColumn(bins: bins, level: level, h: h, fineLo: fineLo, t: tri, px: px, py: py);
+                CaptureColumn(
+                    bins: bins,
+                    level: level,
+                    h: h,
+                    gridLo: gridLo,
+                    fineLo: fineLo,
+                    t: tri,
+                    px: px,
+                    py: py
+                );
         }
     }
 
@@ -383,7 +430,18 @@ internal static class VolumePlanes
         return direction.Y > 0 || (direction.Y == 0 && direction.X < 0);
     }
 
-    private static void CaptureColumn(uint[] bins, int level, float h, Vector3 fineLo, Triangle t, int px, int py)
+    // Adds the triangle `t` to the bins of the cells that it crosses in column (px, py), counted from the anchor, on a
+    // level whose first sub-voxel from the anchor is `gridLo` (volume_capture.comp, binColumn).
+    private static void CaptureColumn(
+        uint[] bins,
+        int level,
+        float h,
+        Vector3 gridLo,
+        Vector3 fineLo,
+        Triangle t,
+        int px,
+        int py
+    )
     {
         if (!OverlapsSquare(t, px, py))
             return;
@@ -416,25 +474,26 @@ internal static class VolumePlanes
             hi = MathF.Max(hi, pa);
         }
         bool inFineUV =
-            fineLo.X >= 0
+            level > 0
             && px >= Axis(fineLo, u)
             && px < Axis(fineLo, u) + 2 * SideOf(level - 1)
             && py >= Axis(fineLo, v)
             && py < Axis(fineLo, v) + 2 * SideOf(level - 1);
-        float fineLoA = fineLo.X >= 0 ? Axis(fineLo, a) : 0;
+        float fineLoA = level > 0 ? Axis(fineLo, a) : 0;
         float fineHiA = fineLoA + (level > 0 ? 2 * SideOf(level - 1) : 0);
         int cu = px >> 2;
         int cv = py >> 2;
         int mainA = (int)MathF.Floor(pa * 0.25f);
         int facing = 2 * a + (t.N.Z < 0 ? 1 : 0);
         uint bit = 1u << ((px & 3) + 4 * (py & 3));
-        int caLo = Math.Max(0, (int)MathF.Floor(lo * 0.25f));
-        int caHi = Math.Min(side - 1, (int)MathF.Floor(hi * 0.25f));
+        int gridA = (int)Axis(gridLo, a) / 4;
+        int caLo = Math.Max(gridA, (int)MathF.Floor(lo * 0.25f));
+        int caHi = Math.Min(gridA + side - 1, (int)MathF.Floor(hi * 0.25f));
         for (int ca = caLo; ca <= caHi; ca++)
         {
             if (inFineUV && MathF.Max(lo, 4f * ca) >= fineLoA && MathF.Min(hi, 4f * ca + 4f) <= fineHiA)
                 continue;
-            int cell = CellAt(level: level, a: a, ca: ca, cu: cu, cv: cv);
+            int cell = CellAt(level: level, gridLo: gridLo, a: a, ca: ca, cu: cu, cv: cv);
             int bin = facing * HeightBins + HeightBin(t: t, ca: ca, cu: cu, cv: cv);
             int at = (cell * BinsPerCell + bin) * BinWords;
             bins[at + 7] |= bit;
@@ -447,11 +506,11 @@ internal static class VolumePlanes
                     local: place * 0.25f - CellCorner(a: a, ca: ca, cu: cu, cv: cv)
                 );
         }
-        if (!inside || mainA < 0 || mainA >= side)
+        if (!inside || mainA < gridA || mainA >= gridA + side)
             return;
         if (inFineUV && pa >= fineLoA && pa < fineHiA)
             return;
-        int mainCell = CellAt(level: level, a: a, ca: mainA, cu: cu, cv: cv);
+        int mainCell = CellAt(level: level, gridLo: gridLo, a: a, ca: mainA, cu: cu, cv: cv);
         int mainBin = facing * HeightBins + HeightBin(t: t, ca: mainA, cu: cu, cv: cv);
         AddSample(
             bins: bins,
@@ -465,9 +524,10 @@ internal static class VolumePlanes
     private static Vector3 CellCorner(int a, int ca, int cu, int cv) =>
         WithAxis(WithAxis(WithAxis(default, (a + 1) % 3, cu), (a + 2) % 3, cv), a, ca);
 
-    private static int CellAt(int level, int a, int ca, int cu, int cv)
+    // The index of the cell (ca, cu, cv) from the anchor, in the level whose first sub-voxel from the anchor is gridLo.
+    private static int CellAt(int level, Vector3 gridLo, int a, int ca, int cu, int cv)
     {
-        Vector3 c = CellCorner(a: a, ca: ca, cu: cu, cv: cv);
+        Vector3 c = CellCorner(a: a, ca: ca, cu: cu, cv: cv) - gridLo / 4;
         return CellOf(level, ((int)c.X, (int)c.Y, (int)c.Z));
     }
 

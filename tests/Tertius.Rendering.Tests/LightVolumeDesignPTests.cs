@@ -793,7 +793,10 @@ public sealed class LightVolumeDesignPTests
             double[] ratios = new double[shifts];
             for (int k = 0; k < shifts; k++)
             {
-                float offset = (k + 0.5f) / shifts * cell - 0.5f * cell;
+                // A 32nd of a cell keeps the lamp's edges off the capture's column centers, which lie on odd 16ths of a
+                // cell on the level below. An edge on a center counts it or not by the last bit of the corners' rounding,
+                // and a 0.25 m lamp would then measure 4 or 6 columns (#151).
+                float offset = (k + 0.5f) / shifts * cell - 0.5f * cell + cell / 32;
                 RenderSnapshot scene = Gpu.DarkSnapshot();
                 scene.CameraCuts++;
                 scene.Instances.Add(

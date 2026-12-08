@@ -110,12 +110,15 @@ public sealed class LightVolumeRenderTests
                 new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
+            // The camera's home is its frame here, and its origin is the render origin until the rebase.
+            scene.Home.Id = 1;
             scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2), new(4, 4, 0.08f), 1)));
             scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, 1.5f), new(2, 2, 0.08f), 2)));
 
             float beforeCut = RenderCenterRed(renderer, scene);
             Vector3 shift = new(0.19f, -0.1f, 0.31f);
             scene.OriginInFrame += (Double3)shift;
+            scene.Home.Origin += (Double3)shift;
             scene.Camera.Position -= shift;
             scene.Camera.PreviousPosition -= shift;
             for (int i = 0; i < scene.Instances.Count; i++)

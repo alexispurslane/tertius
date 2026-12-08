@@ -53,7 +53,7 @@ public sealed class LightVolumeBorderTapsTests
                 float width = 0.25f * (1 << level);
                 // The share's offset is the grid's corner in cells (volume.glsl, shareAt); one axis is enough, because
                 // every axis gets the same kind of offset.
-                float corner = LightVolumePass.GridOrigin(anchor: anchor, width: width, side: side, snap: snap) / width;
+                float corner = LightVolumePass.GridOrigin(latticeOrigin: anchor, width: width, side: side, snap: snap) / width;
                 float reach = MathF.Max(
                     MathF.Abs(x + 0.5f + corner),
                     MathF.Max(MathF.Abs(y + 0.5f + corner), MathF.Abs(z + 0.5f + corner))

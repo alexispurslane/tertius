@@ -39,7 +39,7 @@ public sealed class LightVolumePlanesTests
     /// <summary>
     /// Renders one frame of <paramref name="placed"/> in white, and gives the planes, the grids and, when
     /// <paramref name="keepBins"/> is set, the bins (the volume then stops after its reduce pass). The camera stands at
-    /// <paramref name="camera"/> in the camera's frame, and each mesh at its place from the camera.
+    /// <paramref name="camera"/> in the camera's home, and each mesh at its place from the camera.
     /// </summary>
     private static (uint[] Planes, uint[] Bins, Vector4[] Grids) Capture(
         IReadOnlyList<VolumePlanes.Placed> placed,
@@ -159,9 +159,7 @@ public sealed class LightVolumePlanesTests
     private static int[] BinsMatchTheReference(VolumePlanes.Placed[] placed, string label, Vector3 camera = default)
     {
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true, camera: camera);
-        // The batcher places each mesh at its place in the camera's frame less the camera's, as Capture gave it.
-        VolumePlanes.Placed[] fromCamera = [.. placed.Select(p => p with { Position = p.Position + camera - camera })];
-        return BinsMatchTheReference(gpu: gpu, grids: grids, placed: fromCamera, label: label);
+        return BinsMatchTheReference(gpu: gpu, grids: grids, placed: placed, label: label, camera: camera);
     }
 
     // The triangles of `placed`'s mesh that the capture and the reference read on each grid level of `grids`: a coarser
@@ -182,11 +180,20 @@ public sealed class LightVolumePlanesTests
             ),
         ];
 
-    // Asserts that every bin of `gpu` holds the reference's mask and, up to rounding, its sums, on every level. Gives the
-    // bins of each level that the reference fills.
-    private static int[] BinsMatchTheReference(uint[] gpu, Vector4[] grids, VolumePlanes.Placed[] placed, string label)
+    // Asserts that every bin of `gpu` holds the reference's mask and, up to rounding, its sums, on every level, for `placed`
+    // and `grids` from the camera at `camera` in the camera's home. Gives the bins of each level that the reference fills.
+    private static int[] BinsMatchTheReference(
+        uint[] gpu,
+        Vector4[] grids,
+        VolumePlanes.Placed[] placed,
+        string label,
+        Vector3 camera = default
+    )
     {
-        uint[] reference = VolumePlanes.Bins(placed, grids);
+        uint[] reference = VolumePlanes.Bins(
+            VolumePlanes.FromAnchor(placed, camera),
+            VolumePlanes.GridsFromAnchor(grids, camera)
+        );
 
         int[] usedBins = new int[3];
         int[] maskMismatches = new int[3];
@@ -294,7 +301,7 @@ public sealed class LightVolumePlanesTests
             Scale: Vector3.One
         );
         (uint[] planes, _, Vector4[] grids) = Capture([sphere, follower]);
-        uint[] fullPlanes = VolumePlanes.Reduce(VolumePlanes.Bins([sphere], grids, fullDetail: true));
+        uint[] fullPlanes = VolumePlanes.Reduce(VolumePlanes.Bins([sphere], VolumePlanes.GridsFromAnchor(grids, default), fullDetail: true));
 
         int[] differing = new int[3];
         float[] farthest = new float[3];
