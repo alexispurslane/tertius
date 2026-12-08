@@ -33,7 +33,6 @@ uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
 vec3 fieldPointOffset(int cell)
 {
     vec3 point = vec3(0.5);
-    vec3 chooser = vec3(0.0);
     for (int s = 0; s < PlanesPerCell; ++s)
     {
         uvec2 packed = volume.planes[cell * PlanesPerCell + s];
@@ -42,13 +41,11 @@ vec3 fieldPointOffset(int cell)
             break;
         vec3 n = planeNormalOf(packed);
         float height = dot(n, point - vec3(0.5)) - planeOffsetOf(packed);
-        if (abs(height) >= FieldPointClearance || dot(n, chooser) < -0.5)
+        if (abs(height) >= FieldPointClearance)
             continue;
         int axis = planeFacingOf(packed) / 2;
         if (planeMaskCover(mask, vec2(point[(axis + 1) % 3], point[(axis + 2) % 3])) < PlaneCoverEdge)
             continue;
-        if (dot(chooser, chooser) == 0.0)
-            chooser = n;
         point += (FieldPointClearance - height) * n;
     }
     return point - vec3(0.5);

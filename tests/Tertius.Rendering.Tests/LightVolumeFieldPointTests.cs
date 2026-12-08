@@ -300,8 +300,8 @@ public sealed class LightVolumeFieldPointTests
     [InlineData(2)]
     public void AThinWallThroughACenterMovesItsFieldPointPastOneFaceOnly(int level)
     {
-        // The slab's two faces lie 1 cm from the center, on either side. The larger plane chooses the side, and the
-        // other face, which faces against it, moves nothing.
+        // The slab's two faces lie 1 cm from the center, on either side. The larger plane moves the field point past
+        // itself, and the other face then lies an eighth of a cell and the slab's thickness from it and moves nothing.
         float width = 0.25f * (1 << level);
         float middle = 0.125f * (1 << level);
         Frame frame = SlabThroughCenters(level, emitterAbove: true).Frame;
@@ -362,5 +362,79 @@ public sealed class LightVolumeFieldPointTests
         );
         lit.Should().BeGreaterThan(0.01f, "the emitter lights its side of the slab");
         dark.Should().BeLessThan(0.02f * lit, "no light passes the slab");
+    }
+
+    /// <summary>
+    /// Renders a white floor whose top face lies at <paramref name="top"/> m, 1 m thick and 24 m across, without a sky,
+    /// and gives the taps, the field and the grids.
+    /// </summary>
+    private static (uint[] Taps, Vector4[] Field, Vector4[] Grids) VolumeOverAFloor(float top)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: matte,
+                    position: new(0, top - 0.5f, 0),
+                    scale: new(24, 1, 24),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            return (renderer.ReadVolumeTaps(), renderer.ReadVolumeField(), renderer.ReadVolumeGrids());
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AHandOverTapOfACellWhoseCenterLiesOnAFloorTakesTheCoarserLightAboveIt()
+    {
+        // The 0.25 m grid's centers at y = -0.375 m lie on the floor's top. The cells of the grid's -x face (x = 0, share
+        // 0.5) take the rest of their light from the 0.5 m cell that holds their field point, whose center lies 0.125 m
+        // up, by a hand-over tap (slot 13, volume_source_border.comp). Its line starts at the field point above the
+        // floor, so it meets no plane.
+        (uint[] taps, _, _) = VolumeOverAFloor(top: -0.375f);
+
+        var passes = new List<uint>();
+        for (int z = 4; z < 12; z++)
+            passes.Add(taps[2 * (13 * 14024 + 16 * (6 + 16 * z))] & 0xffff);
+
+        VolumeTestReport.Write($"Field point, hand-over taps of the cells on a floor: {string.Join(", ", passes)}");
+        passes.Should().OnlyContain(pass => pass == 0xffff, "the line from the field point above the floor passes whole");
+    }
+
+    [Fact]
+    public void TheOuterGridsBottomLayerOnAFloorKeepsTheSkyAboveIt()
+    {
+        // The 1 m grid's bottom layer of centers, at y = -8.5 m, lies on the floor's top. Those cells take the light
+        // beyond the grid (share 0.5) along a direction whose straight ray from the field point leaves the grid's box
+        // without crossing a plane (volume_prep.comp, THE EDGE BY RAYS). Every ray up from above the floor leaves through
+        // the open top face.
+        (_, Vector4[] field, Vector4[] grids) = VolumeOverAFloor(top: -8.5f);
+        Vector4 grid = grids[2];
+
+        var fromAbove = new List<float>();
+        for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+        {
+            if (VolumeSweepLayout.DirectionStep(d).Y >= 0)
+                continue;
+            for (int z = 5; z < 13; z++)
+            for (int x = 5; x < 13; x++)
+                fromAbove.Add(field[VolumeSweepLayout.FieldIndex(2, d, VolumeSweepLayout.CellIndex(2, (x, 0, z)))].W);
+        }
+
+        VolumeTestReport.Write(
+            $"Field point, outer grid's bottom layer on a floor, light from above: least transmission {fromAbove.Min():G4}"
+        );
+        VolumeSweepLayout.CellShare(2, grid, (9, 0, 9)).Should().BeLessThan(1, "the bottom layer fades out");
+        fromAbove.Should().OnlyContain(w => w > 0.95f, "every ray up from the field points leaves through the open sky");
     }
 }
