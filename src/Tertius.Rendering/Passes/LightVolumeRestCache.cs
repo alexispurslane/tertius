@@ -88,9 +88,6 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
     /// <summary>The slots that the last <see cref="Mark"/> marked dirty.</summary>
     public int UpdatedSlots { get; private set; }
 
-    /// <summary>The cache's dirty bits of the last <see cref="Mark"/>, one bit per slot in the order of the volume's cells.</summary>
-    public ReadOnlySpan<uint> DirtyBits => dirty;
-
     /// <summary>
     /// The cells of <paramref name="level"/> whose slots the last <see cref="Mark"/> marked dirty, as the least box that
     /// holds them, in the level's cells from the anchor. Empty when none is.
