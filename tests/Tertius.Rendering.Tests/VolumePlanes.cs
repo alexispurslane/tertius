@@ -494,7 +494,7 @@ internal static class VolumePlanes
             int cell = CellAt(level: level, gridLo: gridLo, a: a, ca: ca, cu: cu, cv: cv);
             int bin = facing * HeightBins + HeightBin(t: t, ca: ca, cu: cu, cv: cv);
             int at = (cell * BinsPerCell + bin) * BinWords;
-            bins[at + 7] |= bit;
+            bins[at + 7] |= inside ? bit | bit << 16 : bit;
             if (!inside || ca != mainA)
                 AddSample(
                     bins: bins,
@@ -660,26 +660,49 @@ internal static class VolumePlanes
         return Math.Clamp((int)MathF.Floor(middle * HeightBins), 0, HeightBins - 1);
     }
 
-    // A child's 4 × 4 mask ORed in 2 × 2 blocks into the parent's quarter of the face at the child's place (ou, ov).
+    // A child's two masks restricted into the parent's quarter of the face at the child's place (ou, ov): each 2 × 2
+    // block of child columns sets the parent column's touch bit when any of its touch bits is set, and its center bit
+    // when at least two of its center bits are set (volume_restrict.comp, restrictedMask).
     private static uint RestrictedMask(uint childMask, int ou, int ov)
     {
         uint parent = 0;
-        for (int j = 0; j < 16; j++)
-            if ((childMask >> j & 1) != 0)
-                parent |= 1u << (2 * ou + ((j & 3) >> 1) + 4 * (2 * ov + (j >> 3)));
+        for (int b = 0; b < 4; b++)
+        {
+            int shift = 2 * (b & 1) + 8 * (b >> 1);
+            uint bit = 1u << (2 * ou + (b & 1) + 4 * (2 * ov + (b >> 1)));
+            if ((childMask >> shift & 0x33u) != 0)
+                parent |= bit;
+            if (BitOperations.PopCount(childMask >> (16 + shift) & 0x33u) >= 2)
+                parent |= bit << 16;
+        }
         return parent;
     }
 
     /// <summary>
+    /// The mask of the plane of a bin whose mask word is <paramref name="binMask"/> (volume_planes.comp, THE PLANE'S
+    /// MASK): the center columns, and the touched columns that no center column borders.
+    /// </summary>
+    public static uint PlaneMask(uint binMask)
+    {
+        uint touch = binMask & 0xffffu;
+        uint center = binMask >> 16;
+        uint across = center | (center << 1 & 0xeeeeu) | (center >> 1 & 0x7777u);
+        uint near = (across | across << 4 | across >> 4) & 0xffffu;
+        return center | (touch & ~near);
+    }
+
+    /// <summary>
     /// The packed planes that the reduce pass keeps from <paramref name="bins"/> (volume_planes.comp): each cell keeps
-    /// its 6 bins of largest area, ties to the lower bin, largest first. A kept bin's plane has the normalized summed
-    /// normal and passes through the area-weighted mean place.
+    /// its 6 bins of largest area whose <see cref="PlaneMask"/> is not empty, ties to the lower bin, largest first. A
+    /// kept bin's plane has the normalized summed normal, passes through the area-weighted mean place and has the
+    /// bin's <see cref="PlaneMask"/>.
     /// </summary>
     public static uint[] Reduce(uint[] bins)
     {
         uint[] planes = new uint[14024 * PlanesPerCell * 2];
         for (int cell = 0; cell < 14024; cell++)
         {
+            var kept = new List<Plane>();
             uint taken = 0;
             for (int s = 0; s < PlanesPerCell; s++)
             {
@@ -687,7 +710,8 @@ internal static class VolumePlanes
                 uint bestArea = 0;
                 for (int b = 0; b < BinsPerCell; b++)
                 {
-                    uint area = bins[(cell * BinsPerCell + b) * BinWords];
+                    int bat = (cell * BinsPerCell + b) * BinWords;
+                    uint area = PlaneMask(bins[bat + 7]) != 0 ? bins[bat] : 0;
                     if ((taken >> b & 1) == 0 && area > bestArea)
                     {
                         best = b;
@@ -706,14 +730,18 @@ internal static class VolumePlanes
                         : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1);
                 Vector3 local =
                     new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bestArea * PlaceScale);
-                (uint x, uint y) = Pack(
+                kept.Add(
                     new(
                         Normal: n,
                         Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
                         Facing: facing,
-                        Mask: bins[at + 7]
+                        Mask: PlaneMask(bins[at + 7])
                     )
                 );
+            }
+            for (int s = 0; s < kept.Count; s++)
+            {
+                (uint x, uint y) = Pack(kept[s]);
                 planes[2 * (cell * PlanesPerCell + s)] = x;
                 planes[2 * (cell * PlanesPerCell + s) + 1] = y;
             }
@@ -790,7 +818,7 @@ internal static class VolumePlanes
     }
 
     /// <summary>The cover from which a plane blocks a line (THE PLANES).</summary>
-    public const float CoverEdge = 0.25f;
+    public const float CoverEdge = 0.5f;
 
     /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
     public const float CoverBand = 0.05f;

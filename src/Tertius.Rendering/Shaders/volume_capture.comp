@@ -5,12 +5,14 @@
 // THE BINS (#146; volume.glsl). A triangle adds samples to the bins of the cells that it crosses. It samples itself at
 // the sub-voxel columns along its dominant axis whose squares it overlaps, so a triangle smaller than a column still
 // reaches the bins. In each column, the triangle's plane crosses a range of the axis: the plane's span across the column,
-// cut to the triangle's own range along the axis. Each cell of that range gets the column's bit in the mask of the bin of
-// the triangle's facing, in the third of the cell where the triangle's plane crosses the cell's middle line, and a sample
-// of weight 1 at the column's center on the plane. A column whose center the triangle covers adds the column's projected
-// area to the bin of the cell at the sample's place instead. So a bin's place and normal are a mean over the surface in
-// the cell, and its mask is conservative: it holds every column that the surface crosses in the cell. On a coarser level,
-// the bins inside the finer grid are left to volume_restrict.comp, which adds the finer grid's bins into them.
+// cut to the triangle's own range along the axis. Each cell of that range gets the column's touch bit in the mask word
+// of the bin of the triangle's facing, in the third of the cell where the triangle's plane crosses the cell's middle
+// line, and its center bit too when the triangle covers the column's center (#155, #156), and a sample of weight 1 at
+// the column's center on the plane. A column whose center the triangle covers adds the column's projected area to the
+// bin of the cell at the sample's place instead. So a bin's place and normal are a mean over the surface in the cell,
+// its touch bits hold every column that the surface crosses in the cell, and its center bits the columns whose centers
+// it covers. On a coarser level, the bins inside the finer grid are left to volume_restrict.comp, which adds the finer
+// grid's bins into them.
 //
 // The paint adds the triangle's surface to the cell sides that it faces (volume.glsl, the surface sums). It samples the
 // surface at the centers of the sub-voxel columns along the triangle's axis. A center that the triangle covers adds the
@@ -816,7 +818,7 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
         uint areaWord;
         ivec3 normalWords, placeWords;
         binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
-        addToBin(at, bit, areaWord, normalWords, placeWords);
+        addToBin(at, inside ? bit | (bit << 16u) : bit, areaWord, normalWords, placeWords);
     }
     if (!mainKept || mainDone)
         return;

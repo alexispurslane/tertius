@@ -89,9 +89,11 @@ volume;
 // (volume_planes.comp) fits the cell's planes (THE PLANES). A bin is BinWords words at ((cell × 18 + bin) × 8): [0] the
 // area, in 256 steps per column of 1/16 of a cell face; [1..3] the sums of area times the outward normal, at
 // BinNormalScale steps per unit of area; [4..6] the sums of area times the place in the cell from its low corner, at
-// BinPlaceScale steps per cell; [7] the 4 × 4 mask of the columns across the facing's axis that the surfaces cross. The
-// bins live from the capture to the reduce pass, and they share the memory of the sweep's prepared words and the field,
-// which only later passes of the same frame write (LightVolumePass.BinsOffset).
+// BinPlaceScale steps per cell; [7] two 4 × 4 masks of the columns across the facing's axis: in bits 0 to 15 the touch
+// mask, the columns that the surfaces cross, and in bits 16 to 31 the center mask, the columns whose centers they cover
+// (THE PLANE'S MASK in volume_planes.comp). The bins live from the capture to the reduce pass, and they share the
+// memory of the sweep's prepared words and the field, which only later passes of the same frame write
+// (LightVolumePass.BinsOffset).
 const int BinsPerCell = 18;
 const int BinWords = 8;
 const int HeightBins = 3;
@@ -338,10 +340,11 @@ vec4 volumeLobes(int first, vec3 n)
 // THE PLANES (#146). Each cell keeps up to PlanesPerCell planes of the surfaces in it, the largest first: the reduce pass
 // (volume_planes.comp) fits one plane to each of the cell's bins with area (THE BINS) and keeps the largest. A plane is
 // n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and its 4 × 4
-// mask over the cell's face across the facing's axis: a bit is set where a captured column of the surface crosses the
-// cell. A straight segment is blocked where it crosses a plane inside the plane's mask (THE MASK'S COVER), within the
-// cell's box grown by PlaneSeamMargin on every side, so that two planes of a fold or a wall across a cell face leave no
-// gap at the seam.
+// mask over the cell's face across the facing's axis: a bit is set where the surface covers the column's center, and
+// where a part too thin to cover a center crosses the column, and along the line where two planes of the cell meet
+// (THE PLANE'S MASK and THE FOLD in volume_planes.comp). A straight segment is blocked where it crosses a plane inside
+// the plane's mask (THE MASK'S COVER), within the cell's box grown by PlaneSeamMargin on every side, so that two planes
+// of a fold or a wall across a cell face leave no gap at the seam.
 // A plane blocks from both sides. An empty mask marks an empty slot, and the empty slots come last.
 //
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
@@ -374,17 +377,18 @@ struct PlaneHit
 
 // THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
 // field, with the place clamped to the outermost centers, so that a surface that goes on into the next cell stays
-// covered to the cell's face. The plane blocks a line where the cover is at least PlaneCoverEdge. For one set column,
-// the cover is (1 − |du|)(1 − |dv|) in columns from its center, and its contour of 1/4 runs through the square's corners
-// and a quarter column past the middle of each edge: it holds every set square, two squares that touch at a corner join
-// there (a cover of 1/2), and a concave corner fills with a curve. So the edge of a plane's shadow is a smooth curve,
+// covered to the cell's face. The plane blocks a line where the cover is at least PlaneCoverEdge, 1/2. A set bit means
+// that the surface covers the column's center (THE PLANES), so the surface's edge lies on average half a column past
+// the last set center, and the contour of 1/2 runs there: along a straight row of set columns it is the row's edge.
+// For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center, and the contour of 1/2 runs
+// through the middle of each edge of its square and cuts its corners. Two squares that touch at a corner meet at that
+// corner (a cover of 1/2), and a concave corner fills with a curve. So the edge of a plane's shadow is a smooth curve,
 // not the columns' stairs. The reader lets the line through with a smoothstep over PlaneCoverBand on each side of the
 // contour, about a tenth of a column, to antialias that edge. The binary tests (the taps, the face visibility and the
 // outer edge's rays) take the bit of the column that holds the crossing: they test lines between cell centers and
-// faces, which draw no stairs on a pixel, and the cover's quarter column past each set column there darkened a floor
-// beside a leaning wall below its bound (LightVolumeCreaseTests) and lost a reflector's tint on a coarse receiver
-// (LightVolumeInheritanceTests).
-const float PlaneCoverEdge = 0.25;
+// faces, which draw no stairs on a pixel, and the bit holds exactly the set squares, which the contour of 1/2 follows
+// along every straight edge.
+const float PlaneCoverEdge = 0.5;
 const float PlaneCoverBand = 0.05;
 
 // Whether the column of `mask` that holds `x`, in cells on the mask's two axes, is set (THE MASK'S COVER, the binary

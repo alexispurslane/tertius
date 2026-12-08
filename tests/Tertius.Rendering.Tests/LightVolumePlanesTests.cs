@@ -41,7 +41,7 @@ public sealed class LightVolumePlanesTests
     /// <paramref name="keepBins"/> is set, the bins (the volume then stops after its reduce pass). The camera stands at
     /// <paramref name="camera"/> in the camera's home, and each mesh at its place from the camera.
     /// </summary>
-    private static (uint[] Planes, uint[] Bins, Vector4[] Grids) Capture(
+    internal static (uint[] Planes, uint[] Bins, Vector4[] Grids) Capture(
         IReadOnlyList<VolumePlanes.Placed> placed,
         bool keepBins = false,
         Vector3 camera = default
