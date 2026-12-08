@@ -320,10 +320,10 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.5f, 0.0005, 0.0035)]
-    [InlineData(0.5f, 0.5f, 0.0005, 0.0035)]
+    [InlineData(0.25f, 0.5f, 0.008, 0.016)]
+    [InlineData(0.5f, 0.5f, 0.008, 0.016)]
     [InlineData(1f, 0.5f, 0.0005, 0.0035)]
-    [InlineData(0.25f, 1.6f, 0.0003, 0.0015)]
+    [InlineData(0.25f, 1.6f, 0.0018, 0.0040)]
     [InlineData(0.5f, 1.6f, 0.0003, 0.0015)]
     [InlineData(1f, 1.6f, 0.0003, 0.0015)]
     public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
@@ -334,7 +334,12 @@ public sealed class LightVolumeWallSceneTests
     )
     {
         // Measured with the planes (#146): 0.003144 at 0.25 m and 0.5 m and 0.0006895 at 1 m for the 0.5-cell gap, and
-        // 0.0007526 at all three cell sizes for the 1.6-cell gap. Right: 0.
+        // 0.0007526 at all three cell sizes for the 1.6-cell gap. With the hand-down and the lines' occluders
+        // (volume_receive.glsl, THE HAND-DOWN; volume.glsl, THE LINES' OCCLUDERS): 0.01183 at 0.25 m and 0.5 m for the
+        // 0.5-cell gap and 0.002754 at 0.25 m for the 1.6-cell gap, the rest as before. Under the box the finest grid's
+        // lines close, and the next grid's corners that take that share lie in cells that hold the box's walls, whose
+        // light holds the box's inner faces (field mixing): with those corners left out, the red under the box was gone.
+        // Right: 0.
         double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap);
 
         Report($"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4}");
@@ -559,8 +564,8 @@ public sealed class LightVolumeWallSceneTests
 
     [Theory]
     [InlineData(0.25f, 0.055, 0.070)]
-    [InlineData(0.5f, 0.060, 0.075)]
-    [InlineData(1f, 0.060, 0.075)]
+    [InlineData(0.5f, 0.085, 0.105)]
+    [InlineData(1f, 0.085, 0.105)]
     public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell, double low, double high)
     {
         // Behind the wall's plane and past its end, the one-sided emitter gives no light. The share is against the
@@ -578,7 +583,9 @@ public sealed class LightVolumeWallSceneTests
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
         // Measured with the planes (#146), whose taps pass whole or not at all: 0.0696 at 0.25 m, 0.0769 at 0.5 m and
         // 0.0780 at 1 m. With the mask's cover in the reader (volume.glsl, THE MASK'S COVER), whose shadow of the
-        // wall's end column reaches a quarter column further: 0.0601, 0.0665 and 0.0673. Right: 0.
+        // wall's end column reaches a quarter column further: 0.0601, 0.0665 and 0.0673. With the lines' occluders
+        // (volume.glsl, THE LINES' OCCLUDERS), the lines of the 0.5 m and 1 m grids meet the planes of the finer grid
+        // where they enter its box, and more of them pass the wall's end: 0.0965 at 0.5 m and 0.0974 at 1 m. Right: 0.
         (behind / front)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, not a right value");

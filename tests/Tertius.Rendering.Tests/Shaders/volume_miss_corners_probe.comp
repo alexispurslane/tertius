@@ -13,7 +13,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // The flag of a pixel with a share strictly between 0 and 1, above the bits of the levels and of every corner open.
 const uint PartShareFlag = 16u;
 
-// The transmission along `direction` at `position`, by the levels and weights of volumeTransmissionAt, with each
+// The transmission along `direction` at `position`, by the levels and the hand-down of volumeTransmissionAt, with each
 // level's corners by the place's own shares (volumeSampleLobes) or, with `open`, every corner open. `flags` gets bit l
 // where the own lines change level l's transmission, and PartShareFlag where a share lies strictly between 0 and 1.
 float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction, bool open, out uint flags)
@@ -21,28 +21,32 @@ float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction,
     flags = 0u;
     float transmission = 1.0;
     float remaining = 1.0;
+    float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
     {
         vec4 grid = volume.grids[level];
         vec3 p = (position - grid.xyz) / grid.w;
-        float weight = remaining * readShare(level, grid, p);
-        if (weight == 0.0)
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
             continue;
         vec4 unusedDiffuse, own, everyOpen;
-        volumeSampleLobes(level, p, geometricNormal, false, direction, true, direction, unusedDiffuse, own);
+        float ownSeen =
+            volumeSampleLobes(level, p, geometricNormal, false, direction, true, direction, unusedDiffuse, own);
         float shares[8];
         volumeSharesOfBits(0xffu, shares);
-        volumeBlendLobes(level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, everyOpen);
+        float openSeen = volumeBlendLobes(
+            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, everyOpen);
         if (abs(own.a - everyOpen.a) > 0.01)
             flags |= 1u << uint(level);
         volumeCornerShares(level, p, geometricNormal, shares);
         for (int i = 0; i < 8; ++i)
             if (shares[i] > 0.0 && shares[i] < 1.0)
                 flags |= PartShareFlag;
-        transmission += weight * ((open ? everyOpen.a : own.a) - 1.0);
-        remaining -= weight;
+        float seen = open ? openSeen : ownSeen;
+        float weight = handDown(share, seen, remaining, blind);
+        transmission += weight * ((open ? everyOpen.a : own.a) - seen);
     }
-    return clamp(transmission, 0.0, 1.0);
+    return clamp(transmission - blind, 0.0, 1.0);
 }
 
 void main()

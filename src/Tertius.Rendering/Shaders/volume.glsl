@@ -551,6 +551,81 @@ float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
 // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
 const int NearPlaneSteps = 24;
 
+// THE LINES' OCCLUDERS (#146): a reader's line meets, at each of its points, the planes of the finest grid that holds
+// that point, and it starts at the stand-off of the finest grid that holds the place. Occlusion is a property of the
+// world, and the finest planes are its best record, so a coarser level never sees through a wall that a finer grid's
+// planes hold: neither from a start that its own stand-off puts past a thin occluder, nor through planes that its own
+// cells drop. A line of a level is one walk that switches grids where it leaves a finer grid's box.
+
+// The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,
+// as the span of t from 0 at `a` to 1 at `b`; x > y when the line misses the box.
+vec2 gridSpan(int level, vec3 a, vec3 b)
+{
+    vec4 grid = volume.grids[level];
+    vec3 low = grid.xyz;
+    vec3 high = grid.xyz + float(sideOf(level)) * grid.w;
+    vec3 w = b - a;
+    vec2 span = vec2(0.0, 1.0);
+    for (int k = 0; k < 3; ++k)
+    {
+        if (abs(w[k]) > 1e-9)
+        {
+            float ta = (low[k] - a[k]) / w[k];
+            float tb = (high[k] - a[k]) / w[k];
+            span = vec2(max(span.x, min(ta, tb)), min(span.y, max(ta, tb)));
+        }
+        else if (a[k] < low[k] || a[k] > high[k])
+            return vec2(1.0, 0.0);
+    }
+    return span;
+}
+
+// The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
+// (planeSegmentTransmission).
+float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1)
+{
+    if (t1 <= t0)
+        return 1.0;
+    vec4 grid = volume.grids[level];
+    return planeSegmentTransmission(
+        level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w, NearPlaneSteps);
+}
+
+// The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
+// OCCLUDERS): each piece of it meets the planes of the finest grid that holds it, from the finest grid up to `coarsest`,
+// whose box holds the whole line. The grids nest, so the pieces of a grid that no finer grid holds lie before and after
+// the span of the next finer grid.
+float lineTransmission(int coarsest, vec3 a, vec3 b)
+{
+    float pass = 1.0;
+    vec2 inner = vec2(1.0, 0.0);
+    for (int level = 0; level <= coarsest && pass > 0.0; ++level)
+    {
+        vec2 span = gridSpan(level, a, b);
+        if (span.x >= span.y)
+            continue;
+        if (inner.x >= inner.y)
+            pass *= linePiecePass(level, a, b, span.x, span.y);
+        else
+            pass *= linePiecePass(level, a, b, span.x, inner.x) * linePiecePass(level, a, b, inner.y, span.y);
+        inner = span;
+    }
+    return pass;
+}
+
+// The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
+int finestGridAt(vec3 world, int level)
+{
+    for (int finer = 0; finer < level; ++finer)
+    {
+        vec4 grid = volume.grids[finer];
+        vec3 local = (world - grid.xyz) / grid.w;
+        if (all(greaterThanEqual(local, vec3(0.0))) && all(lessThanEqual(local, vec3(float(sideOf(finer))))))
+            return finer;
+    }
+    return level;
+}
+
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
 // exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
 // cell boundaries where all four shared corners have vis == 0.
@@ -558,9 +633,10 @@ const float VisRegularization = 0.25;
 
 // THE READER (#146): a place `p` (in `level` cells) reads the eight cells around the point 0.45 cells in front of it
 // along `geometricNormal`, with trilinear weights. A corner cell counts when its center lies in front of the surface and
-// its weight is above 0, by its share: the share of the straight line to its center from the start, 0.25 cell in front
-// of the surface, that passes the planes (planeSegmentTransmission). The share is 1 or 0 except within about a tenth of
-// a column of a plane's edge (THE MASK'S COVER). volumeCornerShares tests the lines, and volumeBlendLobes blends the
+// its weight is above 0, by its share: the share of the straight line to its center from the start that passes the
+// planes (lineTransmission, THE LINES' OCCLUDERS). The start stands 0.25 cell of the finest grid that holds the place in
+// front of the surface. The share is 1 or 0 except within about a tenth of a column of a plane's edge (THE MASK'S
+// COVER). volumeCornerShares tests the lines, and volumeBlendLobes blends the
 // lobes of the corners by their shares. The two split so that a caller can keep a place's corners and blend them again
 // in another direction (#137).
 
@@ -579,8 +655,9 @@ void volumeCornerShares(int level, vec3 p, vec3 geometricNormal, out float share
     int last = sideOf(level) - 1;
     vec3 f;
     ivec3 base = readerBase(level, p, geometricNormal, f);
-    float insetCells = CaptureInset / volume.grids[level].w;
-    vec3 start = p + (0.25 + insetCells) * geometricNormal;
+    vec4 grid = volume.grids[level];
+    vec3 world = grid.xyz + p * grid.w;
+    vec3 start = world + (0.25 * volume.grids[finestGridAt(world, level)].w + CaptureInset) * geometricNormal;
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
@@ -591,7 +668,7 @@ void volumeCornerShares(int level, vec3 p, vec3 geometricNormal, out float share
         vec3 w = mix(1.0 - f, f, vec3(corner));
         if (w.x * w.y * w.z <= 0.0)
             continue;
-        shares[i] = planeSegmentTransmission(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps);
+        shares[i] = lineTransmission(level, start, grid.xyz + (vec3(cellCoord) + 0.5) * grid.w);
     }
 }
 
@@ -614,8 +691,11 @@ void volumeSharesOfBits(uint bits, out float shares[8])
 }
 
 // Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners of `p` by their shares `shares`
-// (volumeCornerShares). Callers pass compile-time booleans so unused lobe lookups fold away.
-void volumeBlendLobes(
+// (volumeCornerShares), and returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
+// volume_receive.glsl): min(1, wVis / (VisRegularization × wFront)), so 1 where the regularization floor does not act.
+// The lobes are that part times the mean of the seen corners' lobes. Callers pass compile-time booleans so unused lobe
+// lookups fold away.
+float volumeBlendLobes(
     int level,
     vec3 p,
     vec3 geometricNormal,
@@ -664,10 +744,12 @@ void volumeBlendLobes(
         if (wantGlossy)
             glossy *= invDenom;
     }
+    return wFront > 0.0 ? min(1.0, wVis / (VisRegularization * wFront)) : 0.0;
 }
 
-// Reads the lobes at `p` through its own corners' shares (THE READER).
-void volumeSampleLobes(
+// Reads the lobes at `p` through its own corners' shares (THE READER), and returns the part of the level's weight that
+// its corners see (volumeBlendLobes).
+float volumeSampleLobes(
     int level,
     vec3 p,
     vec3 geometricNormal,
@@ -681,7 +763,8 @@ void volumeSampleLobes(
 {
     float shares[8];
     volumeCornerShares(level, p, geometricNormal, shares);
-    volumeBlendLobes(level, p, geometricNormal, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
+    return volumeBlendLobes(
+        level, p, geometricNormal, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.

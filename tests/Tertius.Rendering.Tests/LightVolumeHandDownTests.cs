@@ -1,0 +1,197 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// THE HAND-DOWN (#146): a level of the light volume keeps the part of its weight at a place that its corners see, and
+/// hands the rest to the next coarser level. A share that no level sees stays dark: it never goes to the environment's
+/// light. THE LINES' OCCLUDERS (#146): a corner's line starts at the stand-off of the finest grid that holds the place,
+/// and each point of it meets the planes of the finest grid that holds that point, so that a coarser level never sees
+/// through a wall that a finer grid's planes hold. A probe (volume_hand_down_probe.comp) reads the volume at a surface as
+/// the per-pixel read does (applyLightVolume), at places of three scenes with the camera at the origin, where the
+/// 0.25 m grid's low corner lies at −2 m on each axis.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class LightVolumeHandDownTests
+{
+    private const float Radiance = 8;
+
+    // The receiver's face in the pocket scene: 4.32 cells of the 0.25 m grid ahead of the camera, inside a cell.
+    private const float Face = -1.08f;
+
+    /// <summary>
+    /// A place of the probe in m, the volume's light on a white surface there, the share of the environment's light that
+    /// the volume lets through there, and the part of its weight that the 0.25 m grid's corners see.
+    /// </summary>
+    private readonly record struct Place(Vector3 Position, float Light, float Open, float FinestSeen);
+
+    /// <summary>The scene of one test, its box mesh and its two materials.</summary>
+    private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
+    {
+        public RenderSnapshot Scene => scene;
+
+        /// <summary>Adds a white box from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
+        public void White(Vector3 min, Vector3 max) => Add(material: white, min: min, max: max);
+
+        /// <summary>Adds a box of the red emitter from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
+        public void Glow(Vector3 min, Vector3 max) => Add(material: glow, min: min, max: max);
+
+        private void Add(MaterialId material, Vector3 min, Vector3 max) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: material,
+                    position: (min + max) / 2,
+                    scale: max - min,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+    }
+
+    /// <summary>
+    /// Renders <paramref name="build"/>'s scene and returns the probe's places of the image's first half (the line under
+    /// the receiver) or second half (the closed pocket's far wall).
+    /// </summary>
+    private static Place[] Probe(Action<Kit> build, bool firstHalf)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_hand_down_probe.comp");
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            build(new Kit(scene: scene, box: box, white: white, glow: glow));
+            renderer.Render(scene, 1f);
+            renderer
+                .ReadVolumeGrids()[0]
+                .Should()
+                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the probe's places are given for this grid");
+            float[] image = probe.Read();
+            int pixels = image.Length / 4;
+            int from = firstHalf ? 0 : pixels / 2;
+            var places = new Place[pixels / 4];
+            for (int i = 0; i < places.Length; i++)
+            {
+                int even = 4 * (from + 2 * i);
+                places[i] = new(
+                    Position: new(image[even], image[even + 1], image[even + 2]),
+                    Light: image[even + 3],
+                    Open: image[even + 4],
+                    FinestSeen: image[even + 5]
+                );
+            }
+            return places;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A white receiver whose face at z = <see cref="Face"/> faces +z, a red emitter slab 2.5 fine cells above it, and
+    /// <paramref name="occluder"/>, a white box from its first corner to its second (m).
+    /// </summary>
+    private static Place[] UnderAnOccluder((Vector3 Min, Vector3 Max) occluder) =>
+        Probe(
+            kit =>
+            {
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.White(occluder.Min, occluder.Max);
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+
+    /// <summary>
+    /// A pocket closed on all six sides, from x = −0.49 to −0.385 m, y = 0.51 to 0.615 m and z = −1.37 to −1.005 m, between
+    /// thick white slabs whose outer faces lie outside the 1 m grid's cell that holds the pocket, so that every grid's cell
+    /// there holds the pocket's six inner faces and no other. No grid has a cell center inside the pocket, so every line
+    /// of every level from its far wall crosses a wall. Outside, a red emitter lights the slabs, and a green environment
+    /// lights everything that it reaches.
+    /// </summary>
+    private static Place[] ClosedPocket() =>
+        Probe(
+            kit =>
+            {
+                kit.Scene.Ambient = new()
+                {
+                    SkyColor = new(0, 1, 0),
+                    GroundColor = new(0, 1, 0),
+                    Intensity = 1,
+                };
+                Vector3 lo = new(-1.2f, -0.2f, -2.2f),
+                    hi = new(0.2f, 1.2f, -0.8f),
+                    innerLo = new(-0.49f, 0.51f, -1.37f),
+                    innerHi = new(-0.385f, 0.615f, -1.005f);
+                kit.White(lo, hi with { X = innerLo.X });
+                kit.White(lo with { X = innerHi.X }, hi);
+                kit.White(lo, hi with { Y = innerLo.Y });
+                kit.White(lo with { Y = innerHi.Y }, hi);
+                kit.White(lo, hi with { Z = innerLo.Z });
+                kit.White(lo with { Z = innerHi.Z }, hi);
+                kit.Glow(new(-1.2f, 1.4f, -2.2f), new(0.2f, 1.45f, -0.8f));
+            },
+            firstHalf: false
+        );
+
+    private static double MeanLight(Place[] places, float x0, float x1) =>
+        places.Where(p => p.Position.X >= x0 && p.Position.X <= x1).Average(p => (double)p.Light);
+
+    [Fact]
+    public void APocketThatNoCornerOfTheFinestLevelSeesReadsTheNextLevelsLightAroundASmallOccluder()
+    {
+        // A plate 0.22 m wide hovers 0.16 m over the receiver, like a helmet over a seat. Near x = y = 0.1 m every line of
+        // the 0.25 m grid crosses it. The 0.5 m grid's corner at (0.25, 0.25) m lies farther out, so its line from the
+        // fine stand-off passes beside the plate's edge, about 1.5 cm clear, to the emitter's light.
+        Place[] places = UnderAnOccluder((new(-0.1f, -0.1f, Face + 0.1585f), new(0.12f, 0.12f, Face + 0.1685f)));
+        double open = MeanLight(places, -0.4f, -0.3f);
+        Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
+
+        VolumeTestReport.Write(
+            $"Hand-down, pocket beside a small plate: open light {open:G4}, {pocket.Length} places that the finest level "
+                + $"does not see, from x = {pocket.FirstOrDefault().Position.X} to {pocket.LastOrDefault().Position.X} m, "
+                + $"darkest {(pocket.Length > 0 ? pocket.Min(p => p.Light) : -1):G4}"
+        );
+        open.Should().BeGreaterThan(0.01, "the emitter lights the open receiver");
+        pocket.Length.Should().BeGreaterThan(5, "the plate closes every line of the 0.25 m grid near x = 0.1 m");
+        pocket.Min(p => (double)p.Light).Should().BeGreaterThan(0.25 * open, "the 0.5 m grid's line passes around the plate");
+    }
+
+    [Fact]
+    public void ACoarserLevelDoesNotSeeThroughALidThatTheFinestPlanesHold()
+    {
+        // A lid from x = -0.2 m covers the receiver between 0.075 and 0.11 m over it: above the 0.25 m grid's stand-off
+        // (0.0635 m) and below the 0.5 m grid's own stand-off (0.126 m). Lines that started at the 0.5 m grid's own
+        // stand-off would begin above the lid and read the emitter's light under it.
+        Place[] places = UnderAnOccluder((new(-0.2f, -0.75f, Face + 0.075f), new(1, 0.75f, Face + 0.11f)));
+        double open = MeanLight(places, -0.4f, -0.32f);
+        Place[] covered = places.Where(p => p.Position.X >= 0).ToArray();
+        double brightest = covered.Max(p => (double)p.Light);
+
+        VolumeTestReport.Write(
+            $"Hand-down, under a wide lid: open light {open:G4}, brightest under the lid {brightest:G4}, finest level sees "
+                + $"at most {covered.Max(p => p.FinestSeen):G4}"
+        );
+        covered.Max(p => p.FinestSeen).Should().Be(0f, "every line of the 0.25 m grid crosses the lid");
+        brightest.Should().BeLessThan(0.02 * open, "the 0.25 m grid's planes hold the lid for every level's lines");
+    }
+
+    [Fact]
+    public void APlaceThatNoLevelSeesStaysDarkAndTakesNoEnvironmentLight()
+    {
+        Place[] places = ClosedPocket();
+        float light = places.Max(p => p.Light);
+        float open = places.Max(p => p.Open);
+
+        VolumeTestReport.Write($"Hand-down, closed pocket: largest light {light:G4}, largest open share {open:G4}");
+        light.Should().BeLessThan(1e-4f, "no level sees out of the closed pocket");
+        open.Should().BeLessThan(1e-4f, "a share that no level sees never goes to the environment (#100)");
+    }
+}

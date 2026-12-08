@@ -24,6 +24,21 @@ void volumeAt(
     volumeSampleLobes(level, p, geometricNormal, true, n, specular, reflection, diffuse, glossy);
 }
 
+// THE HAND-DOWN (#146): the levels read a place from the finest out. A level reads the part `share` (readShare) of the
+// weight that the finer levels left, `remaining`, and keeps the part `seen` of what it reads that its corners see
+// (volumeBlendLobes). The rest goes on in `remaining` to the next coarser level, whose corners lie farther out, so
+// that some of their lines can pass around a small occluder that closes every line of the finer level. `blind` is the
+// part of `remaining` that a level handed on because its corners did not see it: past the last level it stays dark,
+// and never takes the environment's light, which would open a closed room (#100). Returns the weight of the level's
+// read, and its caller adds weight × (lobes − seen × the empty read).
+float handDown(float share, float seen, inout float remaining, inout float blind)
+{
+    float weight = remaining * share;
+    blind += weight * (1.0 - seen) - blind * share;
+    remaining -= weight * seen;
+    return weight;
+}
+
 // Remaining environment transmission along `direction` at `position`, offset along `geometricNormal`, through the
 // corners `corners` that applyLightVolumeSplit kept at the same place (#137): a corner's line does not depend on the
 // direction, so the transmission tests no line of its own. A kept corner counts whole, so the transmission differs from
@@ -32,21 +47,23 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, 
 {
     float transmission = 1.0;
     float remaining = 1.0;
+    float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
     {
         vec4 grid = volume.grids[level];
         vec3 p = (position - grid.xyz) / grid.w;
-        float weight = remaining * readShare(level, grid, p);
-        if (weight == 0.0)
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
             continue;
         vec4 unusedDiffuse, glossy;
         float shares[8];
         volumeSharesOfBits((corners >> (CornersPerLevel * uint(level))) & 0xffu, shares);
-        volumeBlendLobes(level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, glossy);
-        transmission += weight * (glossy.a - 1.0);
-        remaining -= weight;
+        float seen = volumeBlendLobes(
+            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, glossy);
+        float weight = handDown(share, seen, remaining, blind);
+        transmission += weight * (glossy.a - seen);
     }
-    return clamp(transmission, 0.0, 1.0);
+    return clamp(transmission - blind, 0.0, 1.0);
 }
 
 // Packs six non-negative scene-unit radiance floats (indirectDiffuse, broadSpecular) into rgba32ui using 21-bit
@@ -110,22 +127,26 @@ void applyLightVolumeSplit(
     float share = glossyShare(s.roughness);
     bool needsSpecular = share < 1.0 || !replaceGlossy;
     float remaining = 1.0;
+    float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
     {
         vec4 grid = volume.grids[level];
         vec3 p = (s.position - grid.xyz) / grid.w;
-        float weight = remaining * readShare(level, grid, p);
-        if (weight == 0.0)
+        float levelShare = readShare(level, grid, p);
+        if (remaining * levelShare == 0.0)
             continue;
         vec4 ld, lg;
         float shares[8];
         volumeCornerShares(level, p, s.geometricNormal, shares);
-        volumeBlendLobes(level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
+        float seen = volumeBlendLobes(
+            level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
         corners |= volumeCornerBits(shares) << (CornersPerLevel * uint(level));
-        d += weight * (ld - vec4(0, 0, 0, 1));
-        g += weight * (lg - vec4(0, 0, 0, 1));
-        remaining -= weight;
+        float weight = handDown(levelShare, seen, remaining, blind);
+        d += weight * (ld - vec4(0, 0, 0, seen));
+        g += weight * (lg - vec4(0, 0, 0, seen));
     }
+    d.a -= blind;
+    g.a -= blind;
     diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     broadSpecular = specular;
     if (needsSpecular)
