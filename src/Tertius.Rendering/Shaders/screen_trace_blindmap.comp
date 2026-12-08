@@ -1,0 +1,46 @@
+#version 460
+// Diagnostic (not for main): each pixel's final blind weight, as applyLightVolumeSplit's hand-down gives it. The pixel
+// holds (blind, 1, viewport width, viewport height) where the tracer has a surface and (0, 0, width, height) elsewhere.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main()
+{
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(q), frame.viewport.xy)))
+        return;
+    if (!tracedSurface(q))
+    {
+        imageStore(specularSample, q, vec4(0.0, 0.0, frame.viewport.xy));
+        return;
+    }
+    TracingPixel t = tracingPixelAt(q);
+    vec3 position = t.s.position;
+    vec3 n = t.s.geometricNormal;
+    float remaining = 1.0, blind = 0.0;
+    for (int level = 0; level < Levels && remaining > 0.0; ++level)
+    {
+        vec4 grid = volume.grids[level];
+        vec3 p = (position - grid.xyz) / grid.w;
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
+            continue;
+        float shares[8];
+        vec4 d, g;
+        float seenOwn = 0.0, seenBlind = 0.0;
+        VolumeCorners corners = volumeCornersOf(level, p, n);
+        if (remaining > blind)
+        {
+            volumeCornerShares(level, p, n, corners, false, shares);
+            seenOwn = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, d, g);
+        }
+        if (blind > 0.0)
+        {
+            volumeCornerShares(level, p, n, corners, true, shares);
+            seenBlind = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, d, g);
+        }
+        handDown(share, seenOwn, seenBlind, remaining, blind);
+    }
+    imageStore(specularSample, q, vec4(blind, 1.0, frame.viewport.xy));
+}

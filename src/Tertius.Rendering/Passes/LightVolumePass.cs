@@ -209,6 +209,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly List<RestKey> restKeys = [];
     private readonly GpuGridCells[] lastCells = new GpuGridCells[Levels];
 
+    // RESEARCH (#155, #156), never for merge: the frame's capture jobs with each mesh's full index list, and the grids' cells.
+    internal static readonly List<(GpuCaptureJob Job, ulong FullIndices, uint FullTriangles)> DiagJobs = new();
+    internal GpuGridCells[] DiagCells => lastCells;
+
     // Whether the buffer holds the list of border taps, which the first frame writes and no frame clears.
     private bool borderTapsWritten;
     private readonly DescriptorLayouts layouts;
@@ -628,6 +632,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         bool renamed
     )
     {
+        DiagJobs.Clear();
         bool cached = UseRestCache;
         restSurfaces.Clear();
         restKeys.Clear();
@@ -1020,6 +1025,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         int lod = CapturedLevelOf(mesh: mesh, scale: scale, gridLevel: level, cellWidth: width);
         (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
         GpuCaptureJob job = instance with { Indices = indices, Level = (uint)level, Flags = instance.Flags | takes };
+        DiagJobs.Add((job, context.Geometry.AddressesOf(mesh: mesh, level: 0).Indices, mesh.RangeOf(0).IndexCount / 3));
         ClusterBox[]? clusters = mesh.ClustersOf(lod);
         uint triangles = mesh.RangeOf(lod).IndexCount / 3;
         if (clusters is null)

@@ -1,0 +1,249 @@
+#version 460
+// RESEARCH (#155, #156), never for merge: the blocker readout. For each sample pixel (diag_samples.glsl), every corner
+// line of every level of the per-pixel read, own and handed-down, with the plane that blocks it.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+#include "diag_samples.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int Rec = 9;          // vec4 per corner record
+const int Head = 6;         // vec4 per sample header
+const int CornerRecords = Samples * 3 * 8 * 2 * Rec;
+
+// The first plane that blocks the soft walk of the segment a..b (cells of `level`), as planeSegmentPass's hit.
+bool softHit(int level, vec3 a, vec3 b, out PlaneHit hit)
+{
+    return planeSegmentPass(level, a, b, NearPlaneSteps, -1, -1, true, hit) == 0.0;
+}
+
+// The handed-down line's first soft hit, finest grid first, as lineTransmission walks it.
+bool lineHit(int coarsest, vec3 a, vec3 b, out int hitLevel, out PlaneHit hit)
+{
+    hitLevel = -1;
+    vec2 inner = vec2(1.0, 0.0);
+    for (int level = 0; level <= coarsest; ++level)
+    {
+        vec2 span = gridSpan(level, a, b);
+        if (span.x >= span.y)
+            continue;
+        vec4 grid = volume.grids[level];
+        vec2 pieces[2];
+        int count = 0;
+        if (inner.x >= inner.y)
+            pieces[count++] = span;
+        else
+        {
+            pieces[count++] = vec2(span.x, inner.x);
+            pieces[count++] = vec2(inner.y, span.y);
+        }
+        for (int k = 0; k < count; ++k)
+        {
+            if (pieces[k].y <= pieces[k].x)
+                continue;
+            vec3 pa = (mix(a, b, pieces[k].x) - grid.xyz) / grid.w;
+            vec3 pb = (mix(a, b, pieces[k].y) - grid.xyz) / grid.w;
+            if (softHit(level, pa, pb, hit))
+            {
+                hitLevel = level;
+                return true;
+            }
+        }
+        inner = span;
+    }
+    return false;
+}
+
+void readLevels(vec3 position, vec3 n, out vec3 shareOf, out vec3 seenOwnOf, out vec3 seenBlindOf, out vec3 wOwn,
+                out vec3 wBlind, out float blindOut)
+{
+    float remaining = 1.0, blind = 0.0;
+    shareOf = vec3(0); seenOwnOf = vec3(0); seenBlindOf = vec3(0); wOwn = vec3(0); wBlind = vec3(0);
+    for (int level = 0; level < Levels && remaining > 0.0; ++level)
+    {
+        vec4 grid = volume.grids[level];
+        vec3 p = (position - grid.xyz) / grid.w;
+        float share = readShare(level, grid, p);
+        shareOf[level] = share;
+        if (remaining * share == 0.0)
+            continue;
+        float shares[8];
+        vec4 d, g;
+        float so = 0.0, sb = 0.0;
+        VolumeCorners corners = volumeCornersOf(level, p, n);
+        volumeCornerShares(level, p, n, corners, false, shares);
+        so = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, d, g);
+        volumeCornerShares(level, p, n, corners, true, shares);
+        sb = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, d, g);
+        seenOwnOf[level] = so;
+        seenBlindOf[level] = sb;
+        float sbUsed = blind > 0.0 ? sb : 0.0;
+        float soUsed = remaining > blind ? so : 0.0;
+        vec2 weight = handDown(share, soUsed, sbUsed, remaining, blind);
+        wOwn[level] = weight.x;
+        wBlind[level] = weight.y;
+    }
+    blindOut = blind;
+}
+
+void main()
+{
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pix), frame.viewport.xy)))
+        return;
+    int width = int(frame.viewport.x);
+    int idx = pix.x + width * pix.y;
+    if (idx >= CornerRecords + Samples * Head)
+        return;
+    bool header = idx >= CornerRecords;
+    int i, l = 0, c = 0, kind = 0, rec;
+    if (!header)
+    {
+        rec = idx % Rec;
+        kind = (idx / Rec) % 2;
+        c = (idx / (Rec * 2)) % 8;
+        l = (idx / (Rec * 16)) % 3;
+        i = idx / (Rec * 48);
+    }
+    else
+    {
+        int j = idx - CornerRecords;
+        rec = j % Head;
+        i = j / Head;
+    }
+    ivec2 q = ivec2((SamplePixel[i] + 0.5) / SampleSize[i] * frame.viewport.xy);
+    if (!tracedSurface(q))
+    {
+        imageStore(specularSample, pix, vec4(-1.0));
+        return;
+    }
+    TracingPixel t = tracingPixelAt(q);
+    vec3 position = t.s.position;
+    vec3 n = t.s.geometricNormal;
+    if (header)
+    {
+        vec3 shareOf, so, sb, wo, wb;
+        float blind;
+        readLevels(position, n, shareOf, so, sb, wo, wb, blind);
+        vec4 v = vec4(0);
+        if (rec == 0)
+            v = vec4(position, texelFetch(gbufferDistance, q, 0).r);
+        else if (rec == 1)
+            v = vec4(n, blind);
+        else if (rec == 2)
+            v = vec4(shareOf, q.x);
+        else if (rec == 3)
+            v = vec4(so, q.y);
+        else if (rec == 4)
+            v = vec4(sb, frame.viewport.x);
+        else
+            v = vec4(wo.x, wb.x, wo.y, wb.y) + vec4(0) * wo.z;
+        if (rec == 5)
+            v = vec4(wo.x + 10.0 * wb.x, wo.y + 10.0 * wb.y, wo.z + 10.0 * wb.z, frame.viewport.y);
+        imageStore(specularSample, pix, v);
+        return;
+    }
+    bool handed = kind == 1;
+    vec4 grid = volume.grids[l];
+    vec3 pc = (position - grid.xyz) / grid.w;
+    VolumeCorners corners = volumeCornersOf(l, pc, n);
+    vec3 point = corners.points[c];
+    bool front = dot(point - pc, n) > 0.0;
+    vec3 w3 = mix(1.0 - corners.f, corners.f, vec3(c & 1, (c >> 1) & 1, c >> 2));
+    float weight = w3.x * w3.y * w3.z;
+    int startGrid = handed ? finestGridAt(position, l) : l;
+    vec3 start = position + (0.25 * volume.grids[startGrid].w + CaptureInset) * n;
+    vec3 end = grid.xyz + point * grid.w;
+    float share = handed ? lineTransmission(l, start, end) : linePiecePass(l, start, end, 0.0, 1.0);
+    int hitLevel = -1;
+    PlaneHit hit;
+    bool blocked;
+    if (handed)
+        blocked = lineHit(l, start, end, hitLevel, hit);
+    else
+    {
+        blocked = softHit(l, (start - grid.xyz) / grid.w, (end - grid.xyz) / grid.w, hit);
+        hitLevel = blocked ? l : -1;
+    }
+    vec3 hitW = vec3(0);
+    vec3 planeN = vec3(0);
+    float bitSet = -1.0, cover = -1.0, slotOf = -1.0;
+    int globalCell = -1;
+    if (blocked)
+    {
+        vec4 hg = volume.grids[hitLevel];
+        hitW = hg.xyz + hit.place * hg.w;
+        globalCell = firstCellOf(hitLevel) + cellIndex(hitLevel, hit.cell);
+        float best = 1e9;
+        for (int s = 0; s < PlanesPerCell; ++s)
+        {
+            uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+            uint mask = planeMaskOf(packed);
+            if (mask == 0u)
+                break;
+            if (planeFacingOf(packed) != hit.facing)
+                continue;
+            vec3 pn = planeNormalOf(packed);
+            float off = abs(dot(pn, hit.place - vec3(hit.cell) - 0.5) - planeOffsetOf(packed));
+            if (off < best)
+            {
+                best = off;
+                planeN = pn;
+                slotOf = float(s);
+                vec3 x = hit.place - vec3(hit.cell);
+                int axis = hit.facing / 2;
+                vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
+                bitSet = planeMaskHolds(mask, across) ? 1.0 : 0.0;
+                cover = planeMaskCover(mask, across);
+            }
+        }
+    }
+    vec4 v = vec4(0);
+    if (rec == 0)
+        v = vec4(front ? 1.0 : 0.0, weight, share, blocked ? float(hitLevel) : -10.0);
+    else if (rec == 1)
+        v = vec4(hitW, blocked ? length(hitW - start) : -1.0);
+    else if (rec == 2)
+        v = vec4(planeN, blocked ? dot(hitW - position, n) : 0.0);
+    else if (rec == 3)
+        v = vec4(bitSet, cover, slotOf, float(globalCell));
+    else if (rec == 4)
+    {
+        int visible = 0, counted = 0;
+        float most = -1e9;
+        for (int k = 1; k < 32; ++k)
+        {
+            vec3 x = mix(start, end, float(k) / 32.0);
+            vec2 xp = pixelOf(x);
+            if (dot(x, frame.cameraForward.xyz) <= 0.0 || any(lessThan(xp, vec2(0))) ||
+                any(greaterThanEqual(xp, frame.viewport.xy)))
+                continue;
+            ++counted;
+            float behind = length(x) - texelFetch(gbufferDistance, ivec2(xp), 0).r;
+            most = max(most, behind);
+            if (behind < -0.01)
+                ++visible;
+        }
+        float hitBehind = 999.0;
+        if (blocked)
+        {
+            vec2 hp = pixelOf(hitW);
+            if (dot(hitW, frame.cameraForward.xyz) > 0.0 && all(greaterThanEqual(hp, vec2(0))) &&
+                all(lessThan(hp, frame.viewport.xy)))
+                hitBehind = length(hitW) - texelFetch(gbufferDistance, ivec2(hp), 0).r;
+        }
+        v = vec4(float(visible), float(counted), most, hitBehind);
+    }
+    else if (rec == 5)
+        v = vec4(pixelOf(start), pixelOf(end));
+    else if (rec == 6)
+        v = vec4(start, float(startGrid));
+    else if (rec == 7)
+        v = vec4(end, float(l));
+    else
+    {
+        ivec3 cellCoord = min(corners.base + ivec3(c & 1, (c >> 1) & 1, c >> 2), ivec3(sideOf(l) - 1));
+        int first = (firstCellOf(l) + cellIndex(l, cellCoord)) * 12;
+        v = volumeLobes(first, t.s.normal);
+    }
+    imageStore(specularSample, pix, v);
+}

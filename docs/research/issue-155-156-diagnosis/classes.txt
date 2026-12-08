@@ -1,0 +1,193 @@
+('cabin', 6, 0, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 6, 0, 'own') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 6, 1, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 6, 1, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 6, 2, 'handed') {'blocked, clear (false)': 0.22, 'blocked, crosses mesh (right)': 0.69, 'open, clear (right)': 0.09} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(14.1, 'set', 0.84, 2, 6, 8)]
+('cabin', 6, 2, 'own') {'blocked, clear (false)': 0.22, 'blocked, crosses mesh (right)': 0.69, 'open, clear (right)': 0.09} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(14.1, 'set', 0.84, 2, 6, 8)]
+('cabin', 7, 0, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 7, 0, 'own') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 7, 1, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 7, 1, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 7, 2, 'handed') {'blocked, clear (false)': 0.4, 'blocked, crosses mesh (right)': 0.55, 'open, clear (right)': 0.04} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(12.5, 'set', 0.84, 2, 6, 8)]
+('cabin', 7, 2, 'own') {'blocked, clear (false)': 0.4, 'blocked, crosses mesh (right)': 0.55, 'open, clear (right)': 0.04} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(12.5, 'set', 0.84, 2, 6, 8)]
+('cabin', 8, 0, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 8, 0, 'own') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 8, 1, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 8, 1, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 8, 2, 'handed') {'blocked, clear (false)': 0.12, 'blocked, crosses mesh (right)': 0.79, 'open, clear (right)': 0.09} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(14.7, 'set', 0.84, 2, 6, 8)]
+('cabin', 8, 2, 'own') {'blocked, clear (false)': 0.12, 'blocked, crosses mesh (right)': 0.79, 'open, clear (right)': 0.09} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(14.7, 'set', 0.84, 2, 6, 8)]
+('cabin', 9, 0, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 9, 0, 'own') {'blocked, crosses mesh (right)': 0.59, 'open, crosses mesh (leak)': 0.41} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 9, 1, 'handed') {'blocked, clear (false)': 0.61, 'open, clear (right)': 0.39} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.8, 'set', 0.85, 1, 1, 4)]
+('cabin', 9, 1, 'own') {'blocked, clear (false)': 0.61, 'open, clear (right)': 0.39} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.8, 'set', 0.85, 1, 1, 4)]
+('cabin', 9, 2, 'handed') {'blocked, clear (false)': 0.07, 'blocked, crosses mesh (right)': 0.61, 'open, clear (right)': 0.32} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(3.7, 'set', 0.85, 1, 1, 4), (11.3, 'set', 0.81, 2, 2, 9)]
+('cabin', 9, 2, 'own') {'blocked, clear (false)': 0.07, 'blocked, crosses mesh (right)': 0.61, 'open, clear (right)': 0.32} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.2, 'set', 0.81, 2, 2, 9), (11.3, 'set', 0.81, 2, 2, 9)]
+('cabin', 10, 0, 'handed') {'blocked, crosses mesh (right)': 0.59, 'open, clear (right)': 0.41} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 10, 0, 'own') {'blocked, crosses mesh (right)': 0.59, 'open, clear (right)': 0.41} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 10, 1, 'handed') {'blocked, clear (false)': 0.97, 'open, clear (right)': 0.03} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(5.6, 'set', 0.85, 1, 1, 4)]
+('cabin', 10, 1, 'own') {'blocked, clear (false)': 0.97, 'open, clear (right)': 0.03} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(5.6, 'set', 0.85, 1, 1, 4)]
+('cabin', 10, 2, 'handed') {'blocked, crosses mesh (right)': 0.28, 'open, clear (right)': 0.72} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 10, 2, 'own') {'blocked, clear (false)': 0.64, 'open, clear (right)': 0.36} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(16.9, 'set', 0.86, 2, 4, 9), (22.8, 'set', 0.86, 2, 4, 9), (14.2, 'set', 0.86, 2, 4, 9), (3.1, 'set', 0.86, 2, 4, 9)]
+('cabin', 11, 0, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 11, 0, 'own') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 11, 1, 'handed') {'blocked, crosses mesh (right)': 0.69, 'open, clear (right)': 0.31} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 11, 1, 'own') {'blocked, crosses mesh (right)': 0.69, 'open, clear (right)': 0.31} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cabin', 11, 2, 'handed') {'blocked, clear (false)': 0.16, 'blocked, crosses mesh (right)': 0.38, 'open, clear (right)': 0.47} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.6, 'set', 1.0, 2, 6, 8)]
+('cabin', 11, 2, 'own') {'blocked, clear (false)': 0.16, 'blocked, crosses mesh (right)': 0.38, 'open, clear (right)': 0.47} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.6, 'set', 1.0, 2, 6, 8)]
+('cockpit', 12, 0, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 12, 0, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 12, 1, 'handed') {'blocked, crosses mesh (right)': 0.77, 'open, clear (right)': 0.23} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 12, 1, 'own') {'blocked, crosses mesh (right)': 0.77, 'open, clear (right)': 0.23} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 12, 2, 'handed') {'blocked, crosses mesh (right)': 0.97, 'open, clear (right)': 0.03} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 12, 2, 'own') {'blocked, clear (false)': 0.92, 'blocked, crosses mesh (right)': 0.05, 'open, crosses mesh (leak)': 0.03} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(7.1, 'set', 0.72, 2, 6, 23), (7.1, 'set', 0.72, 2, 6, 23), (7.7, 'set', 0.72, 2, 6, 23)]
+('cockpit', 13, 0, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 13, 0, 'own') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 13, 1, 'handed') {'blocked, crosses mesh (right)': 0.44, 'open, clear (right)': 0.56} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 13, 1, 'own') {'blocked, crosses mesh (right)': 0.44, 'open, clear (right)': 0.56} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 13, 2, 'handed') {'blocked, crosses mesh (right)': 0.79, 'open, crosses mesh (leak)': 0.21} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 13, 2, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 14, 0, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 14, 0, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 14, 1, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 14, 1, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 14, 2, 'handed') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 14, 2, 'own') {'open, crosses mesh (leak)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 15, 0, 'handed') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 15, 0, 'own') {'open, clear (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('cockpit', 15, 1, 'handed') {'blocked, clear (false)': 0.12, 'blocked, crosses mesh (right)': 0.03, 'open, clear (right)': 0.86} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(17.1, 'cover', 0.08, 1, 6, 8)]
+('cockpit', 15, 1, 'own') {'blocked, clear (false)': 0.12, 'blocked, crosses mesh (right)': 0.03, 'open, clear (right)': 0.86} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(17.1, 'cover', 0.08, 1, 6, 8)]
+('cockpit', 15, 2, 'handed') {'blocked, clear (false)': 0.64, 'open, clear (right)': 0.36} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(14.6, 'set', -0.84, 2, 6, 16), (3.0, 'set', -0.84, 1, 6, 15), (13.2, 'cover', 0.08, 1, 6, 15)]
+('cockpit', 15, 2, 'own') {'blocked, clear (false)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(8.3, 'set', 0.12, 2, 6, 19), (0.9, 'set', -0.84, 2, 6, 19), (21.0, 'set', 0.12, 2, 6, 19), (13.7, 'set', 0.44, 2, 6, 12)]
+('seat', 0, 0, 'handed') {'blocked, clear (false)': 0.67, 'blocked, crosses mesh (right)': 0.33} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.7, 'set', 0.12, 0, 6, 9), (2.8, 'set', 0.12, 0, 6, 9)]
+('seat', 0, 0, 'own') {'blocked, clear (false)': 0.67, 'blocked, crosses mesh (right)': 0.33} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.7, 'set', 0.12, 0, 6, 9), (2.8, 'set', 0.12, 0, 6, 9)]
+('seat', 0, 1, 'handed') {'blocked, clear (false)': 0.74, 'blocked, crosses mesh (right)': 0.26} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.1, 'set', 0.12, 0, 6, 9), (0.9, 'set', 0.2, 0, 6, 9), (4.3, 'set', 0.12, 0, 6, 9), (3.1, 'set', 0.12, 0, 6, 9)]
+('seat', 0, 1, 'own') {'blocked, clear (false)': 0.09, 'blocked, crosses mesh (right)': 0.91} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.6, 'set', 0.04, 1, 6, 10)]
+('seat', 0, 2, 'handed') {'blocked, clear (false)': 0.03, 'blocked, crosses mesh (right)': 0.97} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.5, 'set', 0.12, 0, 6, 9)]
+('seat', 0, 2, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 1, 0, 'handed') {'blocked, clear (false)': 0.6, 'blocked, crosses mesh (right)': 0.4} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.5, 'set', 0.12, 0, 6, 9)]
+('seat', 1, 0, 'own') {'blocked, clear (false)': 0.6, 'blocked, crosses mesh (right)': 0.4} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.5, 'set', 0.12, 0, 6, 9)]
+('seat', 1, 1, 'handed') {'blocked, clear (false)': 0.55, 'blocked, crosses mesh (right)': 0.45} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.9, 'set', 0.12, 0, 6, 9), (2.8, 'set', 0.11, 0, 6, 9), (3.6, 'set', 0.12, 0, 6, 9)]
+('seat', 1, 1, 'own') {'blocked, clear (false)': 0.26, 'blocked, crosses mesh (right)': 0.74} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.0, 'set', 0.12, 1, 6, 10)]
+('seat', 1, 2, 'handed') {'blocked, clear (false)': 0.03, 'blocked, crosses mesh (right)': 0.97} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(3.4, 'set', 0.12, 0, 6, 9)]
+('seat', 1, 2, 'own') {'blocked, clear (false)': 0.97, 'blocked, crosses mesh (right)': 0.03} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(3.2, 'set', 0.04, 2, 6, 14), (8.8, 'set', -0.06, 2, 6, 14), (11.6, 'set', -0.06, 2, 6, 14)]
+('seat', 2, 0, 'handed') {'blocked, clear (false)': 0.82, 'blocked, crosses mesh (right)': 0.18} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.1, 'set', -0.0, 0, 6, 11), (2.7, 'set', 0.12, 0, 6, 9)]
+('seat', 2, 0, 'own') {'blocked, clear (false)': 0.82, 'blocked, crosses mesh (right)': 0.18} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.1, 'set', -0.0, 0, 6, 11), (2.7, 'set', 0.12, 0, 6, 9)]
+('seat', 2, 1, 'handed') {'blocked, clear (false)': 0.43, 'blocked, crosses mesh (right)': 0.57} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(3.7, 'set', -0.0, 0, 6, 11), (4.8, 'set', 0.12, 0, 6, 9)]
+('seat', 2, 1, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 2, 2, 'handed') {'blocked, clear (false)': 0.04, 'blocked, crosses mesh (right)': 0.96} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(3.4, 'set', 0.12, 0, 6, 9)]
+('seat', 2, 2, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 3, 0, 'handed') {'blocked, clear (false)': 0.45, 'blocked, crosses mesh (right)': 0.55} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.7, 'set', 0.12, 0, 6, 9)]
+('seat', 3, 0, 'own') {'blocked, clear (false)': 0.45, 'blocked, crosses mesh (right)': 0.55} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.7, 'set', 0.12, 0, 6, 9)]
+('seat', 3, 1, 'handed') {'blocked, clear (false)': 0.36, 'blocked, crosses mesh (right)': 0.64} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(1.9, 'set', -0.09, 0, 6, 9), (3.0, 'set', 0.12, 0, 6, 9)]
+('seat', 3, 1, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 3, 2, 'handed') {'blocked, clear (false)': 0.01, 'blocked, crosses mesh (right)': 0.99} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.1, 'set', 0.12, 0, 6, 9)]
+('seat', 3, 2, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 4, 0, 'handed') {'blocked, clear (false)': 0.59, 'blocked, crosses mesh (right)': 0.41} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.9, 'set', 0.12, 0, 6, 9), (2.7, 'set', 0.12, 0, 6, 9)]
+('seat', 4, 0, 'own') {'blocked, clear (false)': 0.59, 'blocked, crosses mesh (right)': 0.41} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.9, 'set', 0.12, 0, 6, 9), (2.7, 'set', 0.12, 0, 6, 9)]
+('seat', 4, 1, 'handed') {'blocked, clear (false)': 0.74, 'blocked, crosses mesh (right)': 0.26} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(0.4, 'set', 0.12, 0, 6, 9), (2.8, 'set', 0.08, 0, 6, 14), (1.1, 'set', 0.2, 0, 6, 9), (3.3, 'set', 0.12, 0, 6, 9)]
+('seat', 4, 1, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 4, 2, 'handed') {'blocked, clear (false)': 0.01, 'blocked, crosses mesh (right)': 0.99} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.2, 'set', 0.12, 0, 6, 9)]
+('seat', 4, 2, 'own') {'blocked, crosses mesh (right)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): []
+('seat', 5, 0, 'handed') {'blocked, clear (false)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.9, 'set', 0.42, 0, 6, 9), (1.6, 'set', 0.42, 0, 6, 9), (2.1, 'set', 0.27, 0, 6, 9), (3.4, 'set', 0.41, 0, 6, 9)]
+('seat', 5, 0, 'own') {'blocked, clear (false)': 1.0} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.9, 'set', 0.42, 0, 6, 9), (1.6, 'set', 0.42, 0, 6, 9), (2.1, 'set', 0.27, 0, 6, 9), (3.4, 'set', 0.41, 0, 6, 9)]
+('seat', 5, 1, 'handed') {'blocked, clear (false)': 0.8, 'blocked, crosses mesh (right)': 0.2} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(2.9, 'set', 0.42, 0, 6, 9), (2.0, 'set', 0.27, 0, 6, 9), (3.4, 'set', 0.41, 0, 6, 9)]
+('seat', 5, 1, 'own') {'blocked, clear (false)': 0.8, 'blocked, crosses mesh (right)': 0.2} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(6.8, 'set', -0.47, 1, 6, 18), (7.6, 'cover', 0.51, 1, 6, 18), (12.0, 'set', 0.68, 1, 6, 18)]
+('seat', 5, 2, 'handed') {'blocked, clear (false)': 0.94, 'blocked, crosses mesh (right)': 0.06} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(3.4, 'set', 0.19, 0, 6, 9), (3.4, 'set', 0.41, 0, 6, 9), (3.4, 'set', 0.41, 0, 6, 9)]
+('seat', 5, 2, 'own') {'blocked, clear (false)': 0.33, 'open, clear (right)': 0.67} false hits (cm from mesh, square, cos, grid, planes, surfaces): [(16.6, 'set', 0.39, 2, 6, 14), (16.3, 'set', 0.39, 2, 6, 14)]
+
+('cabin', 6, 0, 'handed') planes: seen 1.00 light 0.000112   true mesh: seen 0.00 light 0
+('cabin', 6, 0, 'own') planes: seen 1.00 light 0.000112   true mesh: seen 0.00 light 0
+('cabin', 6, 1, 'handed') planes: seen 1.00 light 8.65e-05   true mesh: seen 1.00 light 8.65e-05
+('cabin', 6, 1, 'own') planes: seen 1.00 light 8.65e-05   true mesh: seen 1.00 light 8.65e-05
+('cabin', 6, 2, 'handed') planes: seen 0.34 light 2.43e-05   true mesh: seen 1.00 light 8.12e-05
+('cabin', 6, 2, 'own') planes: seen 0.34 light 2.43e-05   true mesh: seen 1.00 light 8.12e-05
+('cabin', 7, 0, 'handed') planes: seen 1.00 light 0.000225   true mesh: seen 0.00 light 0
+('cabin', 7, 0, 'own') planes: seen 1.00 light 0.000225   true mesh: seen 0.00 light 0
+('cabin', 7, 1, 'handed') planes: seen 1.00 light 8.49e-05   true mesh: seen 1.00 light 8.49e-05
+('cabin', 7, 1, 'own') planes: seen 1.00 light 8.49e-05   true mesh: seen 1.00 light 8.49e-05
+('cabin', 7, 2, 'handed') planes: seen 0.16 light 1.19e-05   true mesh: seen 1.00 light 8.34e-05
+('cabin', 7, 2, 'own') planes: seen 0.16 light 1.19e-05   true mesh: seen 1.00 light 8.34e-05
+('cabin', 8, 0, 'handed') planes: seen 1.00 light 4.27e-05   true mesh: seen 0.00 light 0
+('cabin', 8, 0, 'own') planes: seen 1.00 light 4.27e-05   true mesh: seen 0.00 light 0
+('cabin', 8, 1, 'handed') planes: seen 1.00 light 8.46e-05   true mesh: seen 1.00 light 8.46e-05
+('cabin', 8, 1, 'own') planes: seen 1.00 light 8.46e-05   true mesh: seen 1.00 light 8.46e-05
+('cabin', 8, 2, 'handed') planes: seen 0.37 light 2.72e-05   true mesh: seen 0.84 light 6.66e-05
+('cabin', 8, 2, 'own') planes: seen 0.37 light 2.72e-05   true mesh: seen 0.84 light 6.66e-05
+('cabin', 9, 0, 'handed') planes: seen 1.00 light 5.75e-05   true mesh: seen 0.00 light 0
+('cabin', 9, 0, 'own') planes: seen 1.00 light 0.000119   true mesh: seen 0.00 light 0
+('cabin', 9, 1, 'handed') planes: seen 1.00 light 6.01e-05   true mesh: seen 1.00 light 0.000529
+('cabin', 9, 1, 'own') planes: seen 1.00 light 6.01e-05   true mesh: seen 1.00 light 0.000529
+('cabin', 9, 2, 'handed') planes: seen 1.00 light 9.27e-05   true mesh: seen 1.00 light 0.000255
+('cabin', 9, 2, 'own') planes: seen 1.00 light 9.27e-05   true mesh: seen 1.00 light 0.000255
+('cabin', 10, 0, 'handed') planes: seen 1.00 light 0.000352   true mesh: seen 1.00 light 0.000352
+('cabin', 10, 0, 'own') planes: seen 1.00 light 0.000352   true mesh: seen 1.00 light 0.000352
+('cabin', 10, 1, 'handed') planes: seen 0.12 light 0.000161   true mesh: seen 1.00 light 0.000848
+('cabin', 10, 1, 'own') planes: seen 0.12 light 0.000161   true mesh: seen 1.00 light 0.000848
+('cabin', 10, 2, 'handed') planes: seen 1.00 light 0.000631   true mesh: seen 1.00 light 0.000631
+('cabin', 10, 2, 'own') planes: seen 1.00 light 9.25e-05   true mesh: seen 1.00 light 0.000898
+('cabin', 11, 0, 'handed') planes: seen 1.00 light 0.000118   true mesh: seen 0.00 light 0
+('cabin', 11, 0, 'own') planes: seen 1.00 light 0.000118   true mesh: seen 0.00 light 0
+('cabin', 11, 1, 'handed') planes: seen 1.00 light 1.19e-05   true mesh: seen 1.00 light 1.19e-05
+('cabin', 11, 1, 'own') planes: seen 1.00 light 1.19e-05   true mesh: seen 1.00 light 1.19e-05
+('cabin', 11, 2, 'handed') planes: seen 1.00 light 5.95e-05   true mesh: seen 1.00 light 6.77e-05
+('cabin', 11, 2, 'own') planes: seen 1.00 light 5.95e-05   true mesh: seen 1.00 light 6.77e-05
+('cockpit', 12, 0, 'handed') planes: seen 1.00 light 0.00381   true mesh: seen 1.00 light 0.00381
+('cockpit', 12, 0, 'own') planes: seen 1.00 light 0.00381   true mesh: seen 1.00 light 0.00381
+('cockpit', 12, 1, 'handed') planes: seen 0.92 light 3.71e-06   true mesh: seen 0.92 light 3.71e-06
+('cockpit', 12, 1, 'own') planes: seen 0.92 light 3.71e-06   true mesh: seen 0.92 light 3.71e-06
+('cockpit', 12, 2, 'handed') planes: seen 0.14 light 5.07e-05   true mesh: seen 0.14 light 5.07e-05
+('cockpit', 12, 2, 'own') planes: seen 0.14 light 5.07e-05   true mesh: seen 1.00 light 0.000887
+('cockpit', 13, 0, 'handed') planes: seen 1.00 light 0.00969   true mesh: seen 0.00 light 0
+('cockpit', 13, 0, 'own') planes: seen 1.00 light 0.00969   true mesh: seen 0.00 light 0
+('cockpit', 13, 1, 'handed') planes: seen 1.00 light 0.000173   true mesh: seen 1.00 light 0.000173
+('cockpit', 13, 1, 'own') planes: seen 1.00 light 0.000173   true mesh: seen 1.00 light 0.000173
+('cockpit', 13, 2, 'handed') planes: seen 0.84 light 6.64e-05   true mesh: seen 0.00 light 0
+('cockpit', 13, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('cockpit', 14, 0, 'handed') planes: seen 1.00 light 3.19e-06   true mesh: seen 1.00 light 3.19e-06
+('cockpit', 14, 0, 'own') planes: seen 1.00 light 3.19e-06   true mesh: seen 1.00 light 3.19e-06
+('cockpit', 14, 1, 'handed') planes: seen 1.00 light 3.97e-05   true mesh: seen 1.00 light 3.97e-05
+('cockpit', 14, 1, 'own') planes: seen 1.00 light 3.97e-05   true mesh: seen 1.00 light 3.97e-05
+('cockpit', 14, 2, 'handed') planes: seen 1.00 light 2.31e-05   true mesh: seen 0.00 light 0
+('cockpit', 14, 2, 'own') planes: seen 1.00 light 2.31e-05   true mesh: seen 0.00 light 0
+('cockpit', 15, 0, 'handed') planes: seen 1.00 light 0.0276   true mesh: seen 1.00 light 0.0276
+('cockpit', 15, 0, 'own') planes: seen 1.00 light 0.0276   true mesh: seen 1.00 light 0.0276
+('cockpit', 15, 1, 'handed') planes: seen 1.00 light 0.00551   true mesh: seen 1.00 light 0.00498
+('cockpit', 15, 1, 'own') planes: seen 1.00 light 0.00551   true mesh: seen 1.00 light 0.00498
+('cockpit', 15, 2, 'handed') planes: seen 1.00 light 0.0335   true mesh: seen 1.00 light 0.0156
+('cockpit', 15, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.0156
+('seat', 0, 0, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00339
+('seat', 0, 0, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00339
+('seat', 0, 1, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000405
+('seat', 0, 1, 'own') planes: seen 0.00 light 0   true mesh: seen 0.37 light 0.000586
+('seat', 0, 2, 'handed') planes: seen 0.00 light 0   true mesh: seen 0.11 light 8.43e-06
+('seat', 0, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 1, 0, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00366
+('seat', 1, 0, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00366
+('seat', 1, 1, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000753
+('seat', 1, 1, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000438
+('seat', 1, 2, 'handed') planes: seen 0.00 light 0   true mesh: seen 0.14 light 1.08e-05
+('seat', 1, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000184
+('seat', 2, 0, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.0032
+('seat', 2, 0, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.0032
+('seat', 2, 1, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00104
+('seat', 2, 1, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 2, 2, 'handed') planes: seen 0.00 light 0   true mesh: seen 0.16 light 1.55e-05
+('seat', 2, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 3, 0, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00345
+('seat', 3, 0, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00345
+('seat', 3, 1, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000894
+('seat', 3, 1, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 3, 2, 'handed') planes: seen 0.00 light 0   true mesh: seen 0.06 light 4.07e-06
+('seat', 3, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 4, 0, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00341
+('seat', 4, 0, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00341
+('seat', 4, 1, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000369
+('seat', 4, 1, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 4, 2, 'handed') planes: seen 0.00 light 0   true mesh: seen 0.06 light 4.44e-06
+('seat', 4, 2, 'own') planes: seen 0.00 light 0   true mesh: seen 0.00 light 0
+('seat', 5, 0, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00144
+('seat', 5, 0, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.00144
+('seat', 5, 1, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 8.34e-05
+('seat', 5, 1, 'own') planes: seen 0.00 light 0   true mesh: seen 1.00 light 8.34e-05
+('seat', 5, 2, 'handed') planes: seen 0.00 light 0   true mesh: seen 1.00 light 0.000116
+('seat', 5, 2, 'own') planes: seen 1.00 light 0.000123   true mesh: seen 1.00 light 0.000113
