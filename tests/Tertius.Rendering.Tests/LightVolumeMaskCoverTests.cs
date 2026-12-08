@@ -55,7 +55,9 @@ public sealed class LightVolumeMaskCoverTests
         VolumePlanes
             .Covers(mask, corner + 0.1f * Column, corner - 0.1f * Column)
             .Should()
-            .BeTrue("the field is about 1/2 beside the shared corner, so a line there cannot slip between the two columns");
+            .BeTrue(
+                "the field is about 1/2 beside the shared corner, so a line there cannot slip between the two columns"
+            );
     }
 
     [Fact]

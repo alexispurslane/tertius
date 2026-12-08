@@ -1177,7 +1177,7 @@ public sealed class LightVolumePlanesTests
                 largestPassGap = MathF.Max(largestPassGap, MathF.Abs(image[8 * i + 5] - pass));
                 if ((image[8 * i + 6] > 0.5f) != VolumePlanes.Holds(mask, u, v))
                     holdsDisagreements++;
-                if (pass > 0 && pass < 1)
+                if (pass is > 0 and < 1)
                     partial++;
             }
 
@@ -1235,7 +1235,7 @@ public sealed class LightVolumePlanesTests
                 var a = new Vector3(image[8 * i], image[8 * i + 1], image[8 * i + 2]);
                 var b = new Vector3(image[8 * i + 4], image[8 * i + 5], image[8 * i + 6]);
                 float share = VolumePlanes.SegmentTransmission(planes: planes, level: 0, a: a, b: b);
-                if (share > 0 && share < 1)
+                if (share is > 0 and < 1)
                     partial++;
                 largestGap = MathF.Max(largestGap, MathF.Abs(image[8 * i + 7] - share));
             }
@@ -1246,7 +1246,9 @@ public sealed class LightVolumePlanesTests
             );
             // The band is a tenth of a column wide, 6 mm at 0.25 m, so few segments end with a share between 0 and 1: 2 on
             // aleph's RX 9060 XT.
-            partial.Should().BeGreaterThan(0, "the segments cross the box's edges, where a share lies between 0 and 1");
+            partial
+                .Should()
+                .BeGreaterThan(0, "the segments cross the box's edges, where a share lies between 0 and 1");
             largestGap.Should().BeLessThan(1e-3f, "the shader's antialiased walk and the C# copy's agree");
         }
         finally
