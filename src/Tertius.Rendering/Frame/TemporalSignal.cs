@@ -311,8 +311,9 @@ internal sealed unsafe class TemporalSignal : IDisposable
     /// <summary>
     /// The images of <paramref name="part"/> that the screen tracer binds in a frame of <paramref name="parity"/>: the
     /// sample, which its resolve writes, the fast history that the last drawn frame wrote, which its hits read, and the
-    /// slow history, whose length its ray plan reads before this frame's accumulation. Each pass binds one set of its own,
-    /// because a pipeline gets at most four sets on every driver, so the tracer's set binds these images.
+    /// slow history, whose length its leaving light pass reads before this frame's accumulation. Each pass binds one
+    /// set of its own, because a pipeline gets at most four sets on every driver, so the tracer's set binds these
+    /// images.
     /// </summary>
     public (GpuImage Sample, GpuImage LastFast, GpuImage Slow) HitImages(int part, int parity) =>
         (parts[part].Sample, parts[part].LastFast(parity), parts[part].Slow);

@@ -1,9 +1,9 @@
 namespace Tertius.Rendering;
 
 /// <summary>
-/// No screen tracer: the renderer records no ray plan, no rays and no resolve, and accumulates no indirect signal. Every
-/// surface takes the environment's closed forms with every direction open (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 8,
-/// "The zero cases").
+/// No screen tracer: the renderer records no leaving light pass, no rays and no resolve, and accumulates no indirect
+/// signal. Every surface takes the environment's closed forms with every direction open
+/// (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 8, "The zero cases").
 /// </summary>
 public readonly record struct NoScreenTrace;
 

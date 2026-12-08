@@ -5,10 +5,10 @@ using static Tertius.Rendering.Tests.ReflectionTesting;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The hit light image (ticket ter-67y3, <see cref="ScreenTraceImages.HitLight"/>): the ray plan writes the light that
-/// leaves each pixel toward a ray of each kind, and a ray's hit reads it there instead of computing it again. The scene is
-/// a sunlit glossy metal floor before a white wall with a glowing panel, under the camera of <see cref="Gpu.Snapshot"/>, which
-/// stands still, and each frame steps one tick.
+/// The hit light image (ticket ter-67y3, <see cref="ScreenTraceImages.HitLight"/>): the leaving light pass writes the
+/// light that leaves each pixel toward a ray of each kind, and a ray's hit reads it there instead of computing it
+/// again. The scene is a sunlit glossy metal floor before a white wall with a glowing panel, under the camera of <see
+/// cref="Gpu.Snapshot"/>, which stands still, and each frame steps one tick.
 /// </summary>
 [Collection(ProcessEnvironmentCollection.Name)]
 public sealed class HitLightImageTests
@@ -27,7 +27,7 @@ public sealed class HitLightImageTests
     /// <summary>
     /// After <paramref name="frames"/> frames, with the guided rays' switch at <paramref name="guided"/> and with or without
     /// an environment map: the first frame takes the closed form everywhere, and without the guided rays no light pyramid
-    /// reads the direct light before the plan.
+    /// reads the direct light before the leaving light pass.
     /// </summary>
     [Theory]
     [InlineData(1, null, false)]
@@ -41,7 +41,7 @@ public sealed class HitLightImageTests
     )
     {
         // Without the filter, a hit reads the last fast history, which no pass of the frame writes again, so the probe after
-        // the tracer's stage computes the light from the same images as the plan.
+        // the tracer's stage computes the light from the same images as the leaving light pass.
         string? previousGuided = Environment.GetEnvironmentVariable(GuidedSwitch);
         Environment.SetEnvironmentVariable(GuidedSwitch, guided);
         (VulkanRenderer renderer, RenderSnapshot scene) = GlossyFloorBeforeAWall(environmentMap: environmentMap);

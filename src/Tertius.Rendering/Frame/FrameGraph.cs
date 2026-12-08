@@ -356,9 +356,9 @@ internal sealed class FrameGraph : IDisposable
 
         /// <summary>
         /// The screen tracer's four passes and the two indirect accumulations, under <see cref="ScreenTrace"/>: after the
-        /// direct pass, whose images a hit reads, and after the surface test, whose pass bits the plan and a hit's history
-        /// read. Each accumulation follows the resolve, which writes its sample (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The
-        /// frame's order").
+        /// direct pass, whose images a hit reads, and after the surface test, whose pass bits the leaving light pass
+        /// and a hit's history read. Each accumulation follows the resolve, which writes its sample
+        /// (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The frame's order").
         /// </summary>
         ScreenTrace,
 

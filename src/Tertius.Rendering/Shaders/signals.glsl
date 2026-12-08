@@ -17,8 +17,8 @@ const float NormalCosine = 0.906307787;
 const float RoughnessStep = 0.1;
 
 // The surface test image's motion facts above its pass bits, which the surface test pass writes beside them because it
-// already holds each pixel's surface point and motion target (ticket t0-89zi). The ray plan's moved mark and the
-// resolve's motion bit read them.
+// already holds each pixel's surface point and motion target (ticket t0-89zi). The leaving light pass's moved mark and
+// the resolve's motion bit read them.
 const uint SurfaceMoved = 0x100u;          // the pixel's surface moved since the last draw (motion.glsl, movedSurface)
 const uint SurfaceMovesOnScreen = 0x200u;  // its point moves on screen by LeastMotion or more (movesOnScreen)
 
@@ -144,7 +144,8 @@ ivec2 tapTexel(Reprojection r, uint tap)
 }
 
 // The history length at a place, from the last slow history's lengths at its four taps: their weighted mean, or 0 where
-// the reprojection holds no history. The ray plan reads a signal's length through it, as the accumulation does.
+// the reprojection holds no history. The leaving light pass reads a signal's length through it, as the accumulation
+// does.
 float reprojectedLength(Reprojection r, vec4 tapLengths)
 {
     return holdsHistory(r) ? dot(r.weights, tapLengths) / dot(r.weights, vec4(1.0)) : 0.0;

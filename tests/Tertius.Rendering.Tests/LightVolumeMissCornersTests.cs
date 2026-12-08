@@ -4,9 +4,9 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// A missed reflection ray takes its environment transmission through the light volume's corners that the ray plan
-/// stored at its pixel, instead of testing the corner lines again (#137, ARCHITECTURE.md, "Cell-center light field",
-/// step 8).
+/// A missed reflection ray takes its environment transmission through the light volume's corners that the leaving light
+/// pass stored at its pixel, instead of testing the corner lines again (#137, ARCHITECTURE.md, "Cell-center light
+/// field", step 8).
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeMissCornersTests
@@ -43,13 +43,13 @@ public sealed class LightVolumeMissCornersTests
 
     /// <summary>
     /// The probe's flag of a pixel where a level reads both its own weight and handed-down weight, by lines that keep
-    /// different corners (THE HAND-DOWN, volume_miss_corners_probe.comp): the plan keeps the handed-down lines' corners
-    /// for both reads, and the miss may differ from the read.
+    /// different corners (THE HAND-DOWN, volume_miss_corners_probe.comp): the leaving light pass keeps the handed-down
+    /// lines' corners for both reads, and the miss may differ from the read.
     /// </summary>
     private const int TwoLinesFlag = 32;
 
     [Fact]
-    public void AMissTakesTheSameTransmissionFromThePlansCornersAsFromItsOwnReadWhereNoShareIsPartial()
+    public void AMissTakesTheSameTransmissionFromTheLeavingLightPassCornersAsFromItsOwnReadWhereNoShareIsPartial()
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -182,7 +182,7 @@ public sealed class LightVolumeMissCornersTests
                 .Should()
                 .BeLessThanOrEqualTo(
                     leastLightShare * 1.01f,
-                    "a miss brings the ambient light through the transmission of the corners that the plan stored"
+                    "a miss brings the ambient light through the transmission of the stored corners"
                 );
         }
         finally

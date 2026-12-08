@@ -8,8 +8,8 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The screen tracer (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6) and its two indirect signals, under
 /// <see cref="ScreenTrace.Default"/> at a fixed exposure of 0 stops: the light that its samples converge to, where a hit's
-/// light comes from, the share of a blocker, the later bounces, a sample at every lit pixel, the ray plan and its
-/// own rays, and the walk against its C# copy.
+/// light comes from, the share of a blocker, the later bounces, a sample at every lit pixel, the plan of the reflection
+/// rays and their own rays, and the walk against its C# copy.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ScreenTraceRenderTests
@@ -793,7 +793,7 @@ public sealed class ScreenTraceRenderTests
     }
 
     /// <summary>
-    /// The rays of one kind that the last frame recorded (screen_trace.glsl, RayRecord): the ray plan's bits at each
+    /// The rays of one kind that the last frame recorded (screen_trace.glsl, RayRecord): the plan's bits at each
     /// pixel, and the ray image of the pixels' own rays and of the blocks' rays, 4 channels per texel.
     /// </summary>
     private sealed record RecordedRays(float[] Plan, float[] Own, float[] Blocks)

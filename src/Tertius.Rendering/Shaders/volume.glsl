@@ -557,7 +557,7 @@ const int NearPlaneSteps = 24;
 // coarser level never gives a finer level's unseen weight light through a wall that a finer grid's planes hold: neither
 // from a start that its own stand-off puts past a thin occluder, nor through planes that its own cells drop. Such a line
 // is one walk that switches grids where it leaves a finer grid's box. A level's own weight reads by its own lines, which
-// start at its own stand-off and meet its own planes only: the finest lines on every read cost the leaving-light pass
+// start at its own stand-off and meet its own planes only: the finest lines on every read cost the leaving light pass
 // 0.53 ms more on the cabin, against 0.06 ms for the hand-down on its own lines.
 
 // The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,

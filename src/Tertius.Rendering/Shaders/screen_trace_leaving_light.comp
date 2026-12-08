@@ -1,5 +1,12 @@
 #version 460
-// Write the hit radiance and allocate individual rays where a shared reflection would lose detail.
+// The leaving light pass of the screen tracer. It runs once for each render pixel and has two jobs:
+// 1. It computes the light that leaves each visible surface (leavingLightOf): the direct light, the glow, the indirect
+//    light of the environment or of the light volume at the pixel, and the last frame's reflection. It stores that
+//    light in the hit light image, where a reflection ray's hit reads it. Under the precise specular history it also
+//    writes the light-change age.
+// 2. It plans the reflection rays of the glossy pixels (rayPlan). A pixel gets a reflection ray of its own where its
+//    block's shared ray would lose detail: the ray does not fit the pixel, or the pixel's history is shorter than
+//    FullRateFrames.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 

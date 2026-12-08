@@ -59,9 +59,9 @@ internal sealed class ScreenTraceImages : IDisposable
     public const Format BlockGuideFormat = Format.R32G32B32A32Sfloat;
 
     /// <summary>
-    /// The format of the packed indirect cache written by the ray plan and read by the composite when the directional
-    /// light volume is on: six 21-bit truncated IEEE-754 non-negative radiance floats (indirect diffuse and broad
-    /// specular) packed into four 32-bit unsigned integers (volume_receive.glsl).
+    /// The format of the packed indirect cache written by the leaving light pass and read by the composite when the
+    /// directional light volume is on: six 21-bit truncated IEEE-754 non-negative radiance floats (indirect diffuse and
+    /// broad specular) packed into four 32-bit unsigned integers (volume_receive.glsl).
     /// </summary>
     public const Format IndirectCacheFormat = Format.R32G32B32A32Uint;
 
@@ -124,13 +124,13 @@ internal sealed class ScreenTraceImages : IDisposable
     public GpuBuffer? LightVolume { get; }
 
     /// <summary>
-    /// Packed indirect diffuse and broad specular written by the ray plan and reused by the composite when the
-    /// directional light volume is on, or null when the volume is off.
+    /// Packed indirect diffuse and broad specular written by the leaving light pass and reused by the composite when
+    /// the directional light volume is on, or null when the volume is off.
     /// </summary>
     public GpuImage? IndirectCache { get; private set; }
 
     /// <summary>
-    /// The light volume's corners that count at each traced pixel's place, which the ray plan writes with
+    /// The light volume's corners that count at each traced pixel's place, which the leaving light pass writes with
     /// <see cref="IndirectCache"/> and a miss of the pixel's rays reads for its transmission, or null when the volume is off
     /// (#137).
     /// </summary>
@@ -153,9 +153,10 @@ internal sealed class ScreenTraceImages : IDisposable
 
     /// <summary>
     /// The hit light (ticket ter-67y3): at each pixel that a walk can hit, the light that leaves it
-    /// toward a ray of the kind, which the plan writes and a ray's hit reads. With a precise specular history, alpha holds
-    /// the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries into its ray's record
-    /// (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4). Otherwise alpha is 0.
+    /// toward a ray of the kind, which the leaving light pass writes and a ray's hit reads. With a precise specular
+    /// history, alpha holds the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries
+    /// into its ray's record (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4).
+    /// Otherwise alpha is 0.
     /// </summary>
     public GpuImage HitLight { get; private set; }
 
@@ -214,7 +215,8 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>The tracer set of each parity of the drawn frames: the one that a draw of that parity binds.</summary>
     public DescriptorSet[] Sets { get; }
 
-    /// <summary>The surface test image, whose pass bits a hit's history and the plan's lengths read.</summary>
+    /// <summary>The surface test image, whose pass bits a hit's history and the leaving light pass's lengths
+    /// read.</summary>
     public GpuImage SurfaceTest => surfaces.Test;
 
     /// <summary>The G-buffer's motion target.</summary>
@@ -428,7 +430,8 @@ internal sealed class ScreenTraceImages : IDisposable
             name: name
         );
 
-    /// <summary>The own-ray list of a kind: appended by the plan, read by the indirect dispatch, cleared and read back by transfers.</summary>
+    /// <summary>The own-ray list of a kind: appended by the leaving light pass, read by the indirect dispatch, cleared
+    /// and read back by transfers.</summary>
     private GpuBuffer CreateOwnRayList(Extent2D screen) =>
         GpuBuffer.Create(
             device: device,

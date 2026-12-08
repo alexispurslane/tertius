@@ -350,7 +350,7 @@ public sealed class GpuTimingTests
                         "depth pyramid",
                         "direct light",
                         "light pyramid",
-                        "ray plan",
+                        "leaving light",
                         "reflection rays",
                         "screen trace resolve",
                         "reflection share",
@@ -388,7 +388,7 @@ public sealed class GpuTimingTests
                     ["G-buffer", "surface test", "direct light", "composite"],
                     "the composite takes the closed forms, so no pass sits between the direct pass and it"
                 );
-            passes.Should().NotContain(["back faces", "depth pyramid", "ray plan", "screen trace resolve"]);
+            passes.Should().NotContain(["back faces", "depth pyramid", "leaving light", "screen trace resolve"]);
         }
         finally
         {

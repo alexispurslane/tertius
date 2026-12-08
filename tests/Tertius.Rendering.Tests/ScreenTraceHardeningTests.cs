@@ -111,7 +111,7 @@ public sealed class ScreenTraceHardeningTests
                         chainDepth: TestChains.CamerasFrame
                     )
             );
-            var probe = ScreenTraceProbe.On(renderer, "screen_trace_plan_probe.comp");
+            var probe = ScreenTraceProbe.On(renderer, "screen_trace_leaving_light_probe.comp");
             for (int frame = 0; frame < 13; frame++)
             {
                 scene.Time += 1.0 / 60;

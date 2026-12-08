@@ -42,7 +42,8 @@ layout(location = 1) out vec4 outDiffuse;
 
 #ifdef LIGHT_VOLUME
 #include "volume_receive.glsl"
-// Packed indirect diffuse and broad specular written by screen_trace_plan.comp (DescriptorLayouts.LightSetIndirectCacheBinding).
+// Packed indirect diffuse and broad specular written by screen_trace_leaving_light.comp
+// (DescriptorLayouts.LightSetIndirectCacheBinding).
 layout(set = 3, binding = 7, rgba32ui) uniform readonly uimage2D indirectCache;
 #endif
 

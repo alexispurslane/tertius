@@ -49,7 +49,7 @@ internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader) :
         context.Barriers.Image(renderer.ScreenTraceImages.HitLight, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.ReflectionShare, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.BlockGuide, ImageUse.StorageCompute);
-        // A probe of a miss reads the light volume's corners that the plan wrote at its pixel.
+        // A probe of a miss reads the light volume's corners that the leaving light pass wrote at its pixel.
         if (renderer.ScreenTraceImages.VolumeCorners is { } volumeCorners)
             context.Barriers.Image(volumeCorners, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.Specular.Sample(0), ImageUse.StorageCompute);

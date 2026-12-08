@@ -143,7 +143,7 @@ public sealed class HistoryShaderTests
 
     [Theory]
     [InlineData("accumulate_temporal.comp", "accumulate_temporal_lightagediag_precise.comp")]
-    [InlineData("screen_trace_plan.comp", "screen_trace_plan_lightagediag_precise.comp")]
+    [InlineData("screen_trace_leaving_light.comp", "screen_trace_leaving_light_lightagediag_precise.comp")]
     [InlineData("screen_trace_block_rays.comp", "screen_trace_block_rays_lightagediag_precise.comp")]
     [InlineData("screen_trace_own_rays.comp", "screen_trace_own_rays_lightagediag_precise.comp")]
     [InlineData("screen_trace_resolve.comp", "screen_trace_resolve_lightagediag_precise.comp")]
