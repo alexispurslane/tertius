@@ -584,14 +584,21 @@ float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
 // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
 const int NearPlaneSteps = 24;
 
-// THE LINES' OCCLUDERS (#146): a line that reads handed-down weight (THE HAND-DOWN in volume_receive.glsl) meets, at
-// each of its points, the planes of the finest grid that holds that point, and it starts at the stand-off of the finest
-// grid that holds the place. Occlusion is a property of the world, and the finest planes are its best record, so a
-// coarser level never gives a finer level's unseen weight light through a wall that a finer grid's planes hold: neither
-// from a start that its own stand-off puts past a thin occluder, nor through planes that its own cells drop. Such a line
-// is one walk that switches grids where it leaves a finer grid's box. A level's own weight reads by its own lines, which
-// start at its own stand-off and meet its own planes only: the finest lines on every read cost the leaving light pass
-// 0.53 ms more on the cabin, against 0.06 ms for the hand-down on its own lines.
+// THE LINES' OCCLUDERS (#146, #158): a line meets, at each of its points, the planes of the finest grid that holds
+// that point. Occlusion is a property of the world, and the finest planes are its best record: a cell keeps at most
+// PlanesPerCell planes and drops the rest of its bins, so a coarse cell can miss a wall that its finer cells hold. At a
+// closed box's corner on a floor, a 0.5 m cell holds the floor's two faces and two faces of each of three walls, and it
+// drops two faces of one wall. Such a line is one walk that switches grids where it leaves a finer grid's box. Two kinds
+// of line follow the rule:
+// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the faces' visibility
+//   (volume_vis.comp). A coarse tap or face line walks its own level's planes first, which give a closed tap its cover,
+//   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
+//   box's red out through the wall that its cell dropped, onto the floor under the box.
+// - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
+//   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
+//   that its own stand-off puts past a thin occluder.
+// A reader's line of a level's own weight starts at its own stand-off and meets its own planes only: the finest lines on
+// every read cost the leaving light pass 0.53 ms more on the cabin, against 0.06 ms for the hand-down on its own lines.
 
 // The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,
 // as the span of t from 0 at `a` to 1 at `b`; x > y when the line misses the box.
@@ -617,21 +624,25 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
 }
 
 // The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
-// (planeSegmentTransmission).
-float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1)
+// (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
+// The walk may take one step per cell border that the piece crosses on each axis, and a few more for its ends.
+float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft)
 {
     if (t1 <= t0)
         return 1.0;
     vec4 grid = volume.grids[level];
-    return planeSegmentTransmission(
-        level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w, NearPlaneSteps);
+    vec3 from = (mix(a, b, t0) - grid.xyz) / grid.w;
+    vec3 to = (mix(a, b, t1) - grid.xyz) / grid.w;
+    PlaneHit hit;
+    return planeSegmentPass(level, from, to, 4 + int(dot(abs(to - from), vec3(1.0))), -1, -1, soft, hit);
 }
 
 // The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
-// OCCLUDERS): each piece of it meets the planes of the finest grid that holds it, from the finest grid up to `coarsest`,
-// whose box holds the whole line. The grids nest, so the pieces of a grid that no finer grid holds lie before and after
-// the span of the next finer grid.
-float lineTransmission(int coarsest, vec3 a, vec3 b)
+// OCCLUDERS), by the masks' cover when `soft` is true and by their bits when it is false: each piece of it meets the
+// planes of the finest grid that holds it, from the finest grid up to `coarsest`. A piece that no grid up to `coarsest`
+// holds passes. The grids nest, so the pieces of a grid that no finer grid holds lie before and after the span of the
+// next finer grid.
+float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
 {
     float pass = 1.0;
     vec2 inner = vec2(1.0, 0.0);
@@ -641,12 +652,23 @@ float lineTransmission(int coarsest, vec3 a, vec3 b)
         if (span.x >= span.y)
             continue;
         if (inner.x >= inner.y)
-            pass *= linePiecePass(level, a, b, span.x, span.y);
+            pass *= linePiecePass(level, a, b, span.x, span.y, soft);
         else
-            pass *= linePiecePass(level, a, b, span.x, inner.x) * linePiecePass(level, a, b, inner.y, span.y);
+            pass *= linePiecePass(level, a, b, span.x, inner.x, soft) * linePiecePass(level, a, b, inner.y, span.y, soft);
         inner = span;
     }
     return pass;
+}
+
+// Whether the planes of a grid finer than `level` block the segment from `a` to `b`, in cells of `level`, inside that
+// grid's box, by the bits of their masks (THE LINES' OCCLUDERS): the test that a line of the volume's own passes adds to
+// the walk of its own level's planes.
+bool finerPlanesBlock(int level, vec3 a, vec3 b)
+{
+    if (level == 0)
+        return false;
+    vec4 grid = volume.grids[level];
+    return lineTransmission(level - 1, grid.xyz + a * grid.w, grid.xyz + b * grid.w, false) == 0.0;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
@@ -726,7 +748,7 @@ void volumeCornerShares(
         if (w.x * w.y * w.z <= 0.0)
             continue;
         vec3 end = grid.xyz + point * grid.w;
-        shares[i] = handedDown ? lineTransmission(level, start, end) : linePiecePass(level, start, end, 0.0, 1.0);
+        shares[i] = handedDown ? lineTransmission(level, start, end, true) : linePiecePass(level, start, end, 0.0, 1.0, true);
     }
 }
 

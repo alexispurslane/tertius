@@ -6,8 +6,11 @@
 layout(local_size_x = 64) in;
 
 // THE FACES' VISIBILITY (#146): a cell face sees the field point of a cell near it (THE FIELD POINT) when the straight
-// line to it from a start 0.02 cell in front of the face's place crosses no plane (THE PLANES). The planes of the
-// face's own cell with the face's facing stand for the face's own surface, so the line leaves them out.
+// line to it from a start 0.02 cell in front of the face's place crosses no plane (THE PLANES): of its own level, and of
+// a finer grid inside that grid's box (THE LINES' OCCLUDERS). The planes of the face's own cell with the face's facing
+// stand for the face's own surface, so the line leaves them out. A coarse face's place is the mean of its surfaces, and
+// at a closed box's wall it can hold the emitter inside and the wall's outer face: its line from inside the box to the
+// outside then meets the wall in the finer grid's planes, if its own cell dropped the wall.
 const float FaceStart = 0.02;
 
 void main()
@@ -48,7 +51,8 @@ void main()
         if (dot(pointC - facePos, n) <= -0.05)
             continue;
         PlaneHit hit;
-        if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, side, hit))
+        if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, side, hit)
+            && !finerPlanesBlock(level, start, pointC))
             mask |= (1u << uint(slot));
     }
 
