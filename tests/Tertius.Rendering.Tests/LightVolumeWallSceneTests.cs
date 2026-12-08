@@ -358,7 +358,12 @@ public sealed class LightVolumeWallSceneTests
         // Each wall's middle lies on the center of a cell of the grid of twice `cell`: the 0.25 m, 0.5 m and 1 m grid.
         // That center lies 0.04 of its cell from each face of the wall, so the field point moves past one face of the
         // wall, to the inside or the outside (volume.glsl, THE FIELD POINT). The floor lies half a cell under the box.
-        double largest = ClosedBoxOnAFloor(cell: cell, floorGap: 0.5f, min: OnCoarseCentersMin, max: OnCoarseCentersMax);
+        double largest = ClosedBoxOnAFloor(
+            cell: cell,
+            floorGap: 0.5f,
+            min: OnCoarseCentersMin,
+            max: OnCoarseCentersMax
+        );
 
         Report($"closed box with walls through coarse centers on a floor, cell {cell}: largest {largest:G4}");
         // Right: 0. The bound is that of the box with its walls inside cells.

@@ -34,9 +34,11 @@ public sealed class LightVolumeDroppedPlanesTests
         uint[] Places
     )
     {
-        public bool Inside(Vector3 p) => Vector3.Min(p - InnerLo, InnerHi - p) is var d && MathF.Min(d.X, MathF.Min(d.Y, d.Z)) > 0.01f;
+        public bool Inside(Vector3 p) =>
+            Vector3.Min(p - InnerLo, InnerHi - p) is var d && MathF.Min(d.X, MathF.Min(d.Y, d.Z)) > 0.01f;
 
-        public bool Outside(Vector3 p) => Vector3.Max(OuterLo - p, p - OuterHi) is var d && MathF.Max(d.X, MathF.Max(d.Y, d.Z)) > 0.01f;
+        public bool Outside(Vector3 p) =>
+            Vector3.Max(OuterLo - p, p - OuterHi) is var d && MathF.Max(d.X, MathF.Max(d.Y, d.Z)) > 0.01f;
 
         /// <summary>The cell of global index <paramref name="global"/>: its level and its coordinates.</summary>
         public static (int Level, Vector3 Cell) CellOf(int global)
@@ -51,7 +53,12 @@ public sealed class LightVolumeDroppedPlanesTests
             FirstCells[level] + (int)cell.X + Sides[level] * ((int)cell.Y + Sides[level] * (int)cell.Z);
 
         public static bool WithinGrid(int level, Vector3 cell) =>
-            cell.X >= 0 && cell.Y >= 0 && cell.Z >= 0 && cell.X < Sides[level] && cell.Y < Sides[level] && cell.Z < Sides[level];
+            cell.X >= 0
+            && cell.Y >= 0
+            && cell.Z >= 0
+            && cell.X < Sides[level]
+            && cell.Y < Sides[level]
+            && cell.Z < Sides[level];
 
         /// <summary>A place in cells of <paramref name="level"/>, in m from the camera.</summary>
         public Vector3 World(int level, Vector3 cells) =>
@@ -74,7 +81,11 @@ public sealed class LightVolumeDroppedPlanesTests
         try
         {
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            (Vector3 lo, Vector3 hi, Vector3 inner) = AddClosedBoxOnAFloor(renderer: renderer, scene: scene, cell: cell);
+            (Vector3 lo, Vector3 hi, Vector3 inner) = AddClosedBoxOnAFloor(
+                renderer: renderer,
+                scene: scene,
+                cell: cell
+            );
             Vector3 eye = new Vector3(4, 3, -1) * cell;
             scene.Camera.Position = scene.Camera.PreviousPosition = eye;
             renderer.Render(scene, 1f);
@@ -171,7 +182,10 @@ public sealed class LightVolumeDroppedPlanesTests
                 float pass = (frame.Taps[2 * (slot * CellCount + global)] & 0xffff) / 65535f;
                 Vector3 from = frame.FieldPointOf(level, source),
                     to = frame.FieldPointOf(level, c);
-                if (pass >= 0.5f && (frame.Inside(from) && frame.Outside(to) || frame.Outside(from) && frame.Inside(to)))
+                if (
+                    pass >= 0.5f
+                    && (frame.Inside(from) && frame.Outside(to) || frame.Outside(from) && frame.Inside(to))
+                )
                     joins.Add($"level {level}: {source} -> {c}");
             }
         }
