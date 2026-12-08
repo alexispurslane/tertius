@@ -339,6 +339,51 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// </summary>
     internal bool CheckRestCache { get; set; }
 
+    /// <summary>
+    /// Whether the capture spreads a cluster's columns over several workgroups (WorkgroupsOfCluster): on by default. Off,
+    /// each cluster takes one workgroup (VulkanRenderer.SpreadCaptureColumns).
+    /// </summary>
+    internal bool SpreadCaptureColumns { get; set; } = true;
+
+    /// <summary>The workgroups of the last frame's capture of its jobs into the volume.</summary>
+    internal uint FrameCaptureWorkgroups { get; private set; }
+
+    /// <summary>The most workgroups that share one cluster's columns.</summary>
+    internal const uint MostWorkgroupsPerCluster = 32;
+
+    /// <summary>
+    /// The workgroups that share the columns of <paramref name="cluster"/>, placed by the rows, in a job of a level of
+    /// cells <paramref name="width"/> meters wide whose box runs from <paramref name="low"/> to <paramref name="high"/>
+    /// (THE SPREAD in volume_capture.comp). A cluster's triangles walk the sub-voxel columns, a quarter of a cell wide,
+    /// across their axes, so their columns follow the largest face of the cluster's box: the job gives the cluster one
+    /// workgroup per 64 columns of that face inside the job's box, one column per invocation, at least 1 and at most
+    /// <see cref="MostWorkgroupsPerCluster"/>.
+    /// </summary>
+    internal static uint WorkgroupsOfCluster(
+        in ClusterBox cluster,
+        Vector4 row0,
+        Vector4 row1,
+        Vector4 row2,
+        Vector3 low,
+        Vector3 high,
+        float width
+    )
+    {
+        (Vector3 placedLow, Vector3 placedHigh) = PlacedBoxOf(cluster: cluster, row0: row0, row1: row1, row2: row2);
+        Vector3 from = Vector3.Max(placedLow, low) * (4 / width);
+        Vector3 to = Vector3.Min(placedHigh, high) * (4 / width);
+        if (!Vector3.LessThanOrEqualAll(from, to))
+            return 1;
+        // The columns that the box touches along each axis, counted on the lattice of the anchor.
+        var columns = new Vector3(
+            MathF.Floor(to.X) - MathF.Floor(from.X) + 1,
+            MathF.Floor(to.Y) - MathF.Floor(from.Y) + 1,
+            MathF.Floor(to.Z) - MathF.Floor(from.Z) + 1
+        );
+        float face = MathF.Max(columns.X * columns.Y, MathF.Max(columns.Y * columns.Z, columns.Z * columns.X));
+        return (uint)Math.Clamp(MathF.Ceiling(face / CaptureGroupSize), 1, MostWorkgroupsPerCluster);
+    }
+
     /// <summary>The slots of the rest cache that the last frame cleared and captured again, or 0 without the cache.</summary>
     internal int RestCacheUpdatedSlots => UseRestCache ? restCache.UpdatedSlots : 0;
 
@@ -633,6 +678,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         restKeys.Clear();
         int count = 0;
         JobRange frame = CaptureJobsOf(context: context, grids: grids, cells: cells, cached: cached, count: ref count);
+        FrameCaptureWorkgroups = frame.Groups;
         JobRange fill = default;
         JobRange check = default;
         if (cached)
@@ -1041,23 +1087,58 @@ internal sealed unsafe class LightVolumePass : RenderPass
             );
             if (run.First == clusters.Length)
                 break;
-            AddJob(
-                job: job,
-                first: (uint)(run.First * MeshClusters.Triangles),
-                end: Math.Min(triangles, (uint)(run.End * MeshClusters.Triangles)),
-                count: ref count,
-                groups: ref groups
-            );
+            // Each part of the run whose clusters take the same workgroups is one job.
+            for (int part = run.First; part < run.End; )
+            {
+                uint workgroups = ClusterWorkgroupsOf(cluster: clusters[part], job: job, box: box, width: width);
+                int end = part + 1;
+                while (
+                    end < run.End
+                    && ClusterWorkgroupsOf(cluster: clusters[end], job: job, box: box, width: width) == workgroups
+                )
+                    end++;
+                AddJob(
+                    job: job with { ClusterWorkgroups = workgroups },
+                    first: (uint)(part * MeshClusters.Triangles),
+                    end: Math.Min(triangles, (uint)(end * MeshClusters.Triangles)),
+                    count: ref count,
+                    groups: ref groups
+                );
+                part = end;
+            }
         }
     }
 
-    // Adds `job` for its triangles from `first` to before `end` to the frame's jobs, from the frame's next workgroup.
+    // The workgroups that share the columns of `cluster` in `job`, whose box is `box` (WorkgroupsOfCluster), or 1 when
+    // the capture does not spread a cluster's columns (SpreadCaptureColumns).
+    private uint ClusterWorkgroupsOf(in ClusterBox cluster, in GpuCaptureJob job, in ReachBox box, float width) =>
+        SpreadCaptureColumns
+            ? WorkgroupsOfCluster(
+                cluster: cluster,
+                row0: job.Row0,
+                row1: job.Row1,
+                row2: job.Row2,
+                low: box.Low,
+                high: box.High,
+                width: width
+            )
+            : 1;
+
+    // Adds `job` for its triangles from `first` to before `end` to the frame's jobs, from the frame's next workgroup: its
+    // clusters' workgroups (GpuCaptureJob.ClusterWorkgroups, at least 1) for each cluster.
     private void AddJob(in GpuCaptureJob job, uint first, uint end, ref int count, ref uint groups)
     {
         if (count == captureJobs.Length)
             Array.Resize(ref captureJobs, count * 2);
-        captureJobs[count++] = job with { FirstTriangle = first, EndTriangle = end, FirstGroup = groups };
-        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize;
+        GpuCaptureJob added = job with
+        {
+            FirstTriangle = first,
+            EndTriangle = end,
+            FirstGroup = groups,
+            ClusterWorkgroups = Math.Max(job.ClusterWorkgroups, 1),
+        };
+        captureJobs[count++] = added;
+        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize * added.ClusterWorkgroups;
     }
 
     private static bool Captures(in PreparedInstance p) =>
@@ -1162,6 +1243,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // placed box of its corners is the placed center plus or minus the half extent through the rows' magnitudes.
     private static bool Reaches(in ClusterBox cluster, Vector4 row0, Vector4 row1, Vector4 row2, in ReachBox box)
     {
+        (Vector3 low, Vector3 high) = PlacedBoxOf(cluster: cluster, row0: row0, row1: row1, row2: row2);
+        return Vector3.LessThanOrEqualAll(low, box.High)
+            && Vector3.GreaterThanOrEqualAll(high, box.Low)
+            && !(Vector3.GreaterThanAll(low, box.HoleLow) && Vector3.LessThanAll(high, box.HoleHigh));
+    }
+
+    // The box of the cluster's corners once the rows place them: the placed center plus or minus the half extent through
+    // the rows' magnitudes.
+    private static (Vector3 Low, Vector3 High) PlacedBoxOf(
+        in ClusterBox cluster,
+        Vector4 row0,
+        Vector4 row1,
+        Vector4 row2
+    )
+    {
         Vector3 center = 0.5f * (cluster.Min + cluster.Max);
         Vector3 half = 0.5f * (cluster.Max - cluster.Min);
         var placed = new Vector3(
@@ -1174,11 +1270,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Vector3.Dot(Vector3.Abs(row1.AsVector3()), half),
             Vector3.Dot(Vector3.Abs(row2.AsVector3()), half)
         );
-        return Vector3.LessThanOrEqualAll(placed - reach, box.High)
-            && Vector3.GreaterThanOrEqualAll(placed + reach, box.Low)
-            && !(
-                Vector3.GreaterThanAll(placed - reach, box.HoleLow) && Vector3.LessThanAll(placed + reach, box.HoleHigh)
-            );
+        return (placed - reach, placed + reach);
     }
 
     private static bool ReachesGrid(Vector3 position, float radius, Vector4 grid, int side)

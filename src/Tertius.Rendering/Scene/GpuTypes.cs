@@ -745,6 +745,12 @@ internal struct GpuCaptureJob
     /// reach its level's grid.
     /// </summary>
     public uint FirstTriangle;
+
+    /// <summary>
+    /// The workgroups that share each cluster's columns, at least 1 (LightVolumePass.WorkgroupsOfCluster; THE SPREAD in
+    /// volume_capture.comp).
+    /// </summary>
+    public uint ClusterWorkgroups;
 }
 
 /// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 64 bytes.</summary>

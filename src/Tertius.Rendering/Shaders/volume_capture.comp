@@ -19,11 +19,19 @@
 // One dispatch covers every job of the frame. A job is a run of one instance's triangles on one level (GpuCaptureJob):
 // the clusters of 64 triangles, in the order of the mesh's indices, whose boxes reach the level's grid
 // (LightVolumePass.NextReachingRun), so the triangles of a large mesh far from a grid cost that grid nothing. Each of its
-// workgroups takes one cluster. Each invocation first prepares one triangle and counts its columns: the
-// sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the workgroup's invocations share
-// the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
-// a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its bins or both, as the
-// job's flags say.
+// workgroups takes one cluster, or a part of its columns (THE SPREAD). Each invocation first prepares one triangle and
+// counts its columns: the sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the
+// workgroup's invocations share the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads
+// over the whole workgroup and a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's
+// paint, its bins or both, as the job's flags say.
+//
+// THE SPREAD (#162; LightVolumePass.WorkgroupsOfCluster). A cluster of large triangles can reach thousands of columns,
+// which one workgroup walks 64 at a time while the rest of the GPU waits: on the deck, three hull and terrain clusters of
+// the band jobs walked up to 13,600 columns each. So a job gives each cluster clusterGroups consecutive workgroups, one
+// per 64 columns of the largest face of the cluster's box inside the job's box, at most 32. Each of them prepares the
+// cluster's 64 triangles, and the part-th takes the blocks of 64 columns part, part + clusterGroups, and so on. Each
+// column of each triangle runs once, in one workgroup. The sums are integers and the masks ORs, so the words do not
+// depend on the workgroups that add them.
 //
 // A job reads one level of detail of its mesh: an index list over the mesh's vertices. The finest grid reads the mesh
 // itself, and a coarser grid the coarsest level whose error fits a share of the level's column width
@@ -60,7 +68,7 @@ struct Job
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
     uint firstTriangle;  // the job's first triangle: a job takes a run of whole clusters of 64 triangles
-    uint pad1;
+    uint clusterGroups;  // the workgroups that share each cluster's columns, at least 1 (THE SPREAD)
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer JobTable { Job jobs[]; };
@@ -843,7 +851,9 @@ void main()
     Job job = table.jobs[jobOf(table, g)];
     ivec3 fineLo = fineLoOf(job);
     uint slot = gl_LocalInvocationID.x;
-    uint tri = job.firstTriangle + (g - job.firstGroup) * GroupSize + slot;
+    // THE SPREAD: the job's clusterGroups consecutive workgroups take one cluster, and this workgroup is its part-th.
+    uint part = (g - job.firstGroup) % job.clusterGroups;
+    uint tri = job.firstTriangle + (g - job.firstGroup) / job.clusterGroups * GroupSize + slot;
 
     if (slot < GroupBins)
     {
@@ -862,7 +872,7 @@ void main()
     }
 
     uint columns = columnsThrough[GroupSize - 1u];
-    for (uint k = slot; k < columns; k += GroupSize)
+    for (uint k = part * GroupSize + slot; k < columns; k += GroupSize * job.clusterGroups)
     {
         uint owner = slotOfColumn(k);
         uint column = k - (owner == 0u ? 0u : columnsThrough[owner - 1u]);
