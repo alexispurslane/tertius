@@ -836,7 +836,7 @@ internal static class VolumePlanes
     }
 
     /// <summary>The cover of a plane's read mask from which the read blocks a line (volume.glsl, ReadCoverEdge).</summary>
-    public const float CoverEdge = 0.5f;
+    public const float CoverEdge = 0.46875f;
 
     /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
     public const float CoverBand = 0.05f;

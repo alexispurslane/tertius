@@ -405,17 +405,21 @@ struct PlaneHit
 // THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
 // field, with the place clamped to the outermost centers, so that a surface that goes on into the next cell stays
 // covered to the cell's face. The read (THE TWO MASKS) blocks a line where the read mask's cover is at least
-// ReadCoverEdge, 1/2. A center bit means that the surface covers the column's center, so the surface's edge lies on
-// average half a column past the last set center, and the contour of 1/2 runs there: along a straight row of set
-// columns it is the row's edge. For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center,
+// ReadCoverEdge, 15/32 (below). A center bit means that the surface covers the column's center, so the surface's edge
+// lies on average half a column past the last set center, and the contour of 1/2 runs there: along a straight row of
+// set columns it is the row's edge. For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center,
 // and the contour of 1/2 runs through the middle of each edge of its square and cuts its corners. Two squares that
 // touch at a corner meet at that corner (a cover of 1/2), and a concave corner fills with a curve. So the edge of a
 // plane's shadow is a smooth curve, not the columns' stairs. The read lets the line through with a smoothstep over
 // PlaneCoverBand on each side of the contour, about a tenth of a column, to antialias that edge. The binary walks take
 // the bit of the touch mask's column that holds the crossing: they test lines between cell centers and faces, which
 // draw no stairs on a pixel. The field point (THE FIELD POINT) moves off a plane where the touch mask's cover is at
-// least TouchCoverEdge, 1/4, whose contour runs a quarter column past each set column.
-const float ReadCoverEdge = 0.5;
+// least TouchCoverEdge, 1/4, whose contour runs a quarter column past each set column. ReadCoverEdge sits a
+// thirty-second of a column outside the contour of 1/2, so the read's shadow reaches that much past the surface's edge.
+// At 1/2 the read let a closed box's red through its corners (0.0039 of the light inside, against 0.00069 at
+// every lower edge), and 15/32 is the lowest edge of a sweep from 1/4 whose blind pixels in the cabin, the seat and the
+// cockpit stay within 0.05 percentage points of 1/2's (#156).
+const float ReadCoverEdge = 0.46875;
 const float TouchCoverEdge = 0.25;
 const float PlaneCoverBand = 0.05;
 

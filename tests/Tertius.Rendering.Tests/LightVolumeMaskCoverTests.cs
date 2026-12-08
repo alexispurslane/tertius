@@ -3,10 +3,11 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The cover of a plane's mask (volume.glsl, THE MASK'S COVER): the 4 × 4 bits are samples at the column centers, and the
 /// bilinear field between them, clamped at the outermost centers, says where the plane is. A set bit means that the
-/// surface covers the column's center, and the plane blocks the reader's line where the field is at least 1/2. A row of set
-/// columns so blocks exactly its squares, a set column alone blocks to the middle of each edge and cuts its corners, two
-/// columns that touch at a corner meet there, and a concave corner fills with a curve, so the edge of a plane's shadow
-/// is a smooth curve and not the columns' stairs. No GPU needed. Places are in cells, on the mask's two axes.
+/// surface covers the column's center, and the plane blocks the reader's line where the field is at least 15/32, a
+/// thirty-second of a column outside the contour of 1/2. A row of set columns so blocks its squares and that
+/// thirty-second, a set column alone blocks to about the middle of each edge and cuts its corners, two columns that touch
+/// at a corner meet there, and a concave corner fills with a curve, so the edge of a plane's shadow is a smooth curve and
+/// not the columns' stairs. No GPU needed. Places are in cells, on the mask's two axes.
 /// </summary>
 public sealed class LightVolumeMaskCoverTests
 {
@@ -47,7 +48,7 @@ public sealed class LightVolumeMaskCoverTests
             VolumePlanes
                 .Covers(mask, u + du * 0.45f * Column, v + dv * 0.45f * Column)
                 .Should()
-                .BeTrue("0.05 column inside the edge's middle lies inside the field's contour of 1/2");
+                .BeTrue("0.05 column inside the edge's middle lies inside the field's contour");
             VolumePlanes
                 .Covers(mask, u + du * 0.55f * Column, v + dv * 0.55f * Column)
                 .Should()
@@ -115,10 +116,11 @@ public sealed class LightVolumeMaskCoverTests
         uint mask = Bit(1, 2);
         float v = Center(2);
         float At(float columnsFromCenter) => VolumePlanes.Transmission(mask, Center(1) + columnsFromCenter * Column, v);
-        At(0.44f).Should().Be(0, "inside the contour's band the plane blocks fully");
-        At(0.5f).Should().BeApproximately(0.5f, 0.01f, "the contour of 1/2 lies in the middle of the band");
-        At(0.56f).Should().Be(1, "outside the band the plane lets the line through");
-        At(0.47f).Should().BeLessThan(At(0.53f), "the transmission rises across the band");
+        float contour = 1 - VolumePlanes.CoverEdge;
+        At(contour - 0.06f).Should().Be(0, "inside the contour's band the plane blocks fully");
+        At(contour).Should().BeApproximately(0.5f, 0.01f, "the contour lies in the middle of the band");
+        At(contour + 0.06f).Should().Be(1, "outside the band the plane lets the line through");
+        At(contour - 0.03f).Should().BeLessThan(At(contour + 0.03f), "the transmission rises across the band");
     }
 
     [Fact]
