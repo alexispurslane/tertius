@@ -408,7 +408,9 @@ public sealed class LightVolumeFieldPointTests
             passes.Add(taps[2 * (13 * 14024 + 16 * (6 + 16 * z))] & 0xffff);
 
         VolumeTestReport.Write($"Field point, hand-over taps of the cells on a floor: {string.Join(", ", passes)}");
-        passes.Should().OnlyContain(pass => pass == 0xffff, "the line from the field point above the floor passes whole");
+        passes
+            .Should()
+            .OnlyContain(pass => pass == 0xffff, "the line from the field point above the floor passes whole");
     }
 
     [Fact]
@@ -435,6 +437,8 @@ public sealed class LightVolumeFieldPointTests
             $"Field point, outer grid's bottom layer on a floor, light from above: least transmission {fromAbove.Min():G4}"
         );
         VolumeSweepLayout.CellShare(2, grid, (9, 0, 9)).Should().BeLessThan(1, "the bottom layer fades out");
-        fromAbove.Should().OnlyContain(w => w > 0.95f, "every ray up from the field points leaves through the open sky");
+        fromAbove
+            .Should()
+            .OnlyContain(w => w > 0.95f, "every ray up from the field points leaves through the open sky");
     }
 }
