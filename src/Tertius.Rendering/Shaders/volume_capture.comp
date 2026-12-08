@@ -319,6 +319,17 @@ bool insideEdge(vec2 from, vec2 to, vec2 at, float turn)
     return direction.y > 0.0 || (direction.y == 0.0 && direction.x < 0.0);
 }
 
+// Whether the triangle in `slot` covers the center of column (px, py), by the tie rule of insideEdge.
+bool coversCenter(uint slot, int px, int py)
+{
+    vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
+    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
+    vec2 p0 = trianglePaint0[slot].xy;
+    vec2 p1 = trianglePaint1[slot].xy;
+    vec2 p2 = trianglePaint2[slot].xy;
+    return insideEdge(p0, p1, center, turn) && insideEdge(p1, p2, center, turn) && insideEdge(p2, p0, center, turn);
+}
+
 // Barycentric coordinates of the closest point in 2D triangle (a, b, c) to the origin (Ericson, Section 5.1.5).
 vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
 {
@@ -382,10 +393,6 @@ void paintColumn(Job job, uint slot, int px, int py)
     vec3 paint1 = trianglePaint1[slot];
     vec3 paint2 = trianglePaint2[slot];
     vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
-    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
-    if (!insideEdge(paint0.xy, paint1.xy, center, turn) || !insideEdge(paint1.xy, paint2.xy, center, turn)
-        || !insideEdge(paint2.xy, paint0.xy, center, turn))
-        return;
 
     int level = int(job.level);
     vec4 g = job.grid;
@@ -428,6 +435,14 @@ void paintColumn(Job job, uint slot, int px, int py)
     vec4 slopes = triangleUvSlopes[slot];
     vec2 uv = triangleUv[slot * 3u] + slopes.xy * (center.x - paint0.x) + slopes.zw * (center.y - paint0.y);
     GpuMaterial m = materials[job.material];
+    // The metal's read goes out beside the base color's, so that their waits overlap. A material whose metallic factor is 0
+    // holds no metal, so it reads no map.
+    float metal = 0.0;
+    if (owns && m.metallic != 0.0)
+        metal = m.metallic
+                * textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, slopes.xy,
+                              slopes.zw)
+                      .b;
     // A sample that only places the lasting surface needs the base color's texture only for a material's cutoff.
     vec4 base = m.baseColor;
     if (owns || m.alphaCutoff > 0.0)
@@ -455,11 +470,6 @@ void paintColumn(Job job, uint slot, int px, int py)
     }
     if (!owns)
         return;
-    float metal =
-        m.metallic *
-        textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, slopes.xy,
-                    slopes.zw)
-            .b;
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
     vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, job.holdsLight), vec3(32256));
@@ -602,7 +612,7 @@ void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWor
 }
 
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
-void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
+void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
 {
     if (!overlapsSquare(slot, px, py))
         return;
@@ -637,9 +647,6 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
         }
     }
 
-    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
-    bool inside = insideEdge(paint0.xy, paint1.xy, center, turn) && insideEdge(paint1.xy, paint2.xy, center, turn)
-                  && insideEdge(paint2.xy, paint0.xy, center, turn);
     precise float height = paint0.z + plane.x * (paint0.x - center.x) + plane.y * (paint0.y - center.y);
     vec3 place;
     place[u] = center.x;
@@ -750,10 +757,11 @@ void main()
         uint rowColumns = triangleRowColumns[owner];
         ivec2 pixel = triangleFirstColumn[owner] + ivec2(int(column % rowColumns), int(column / rowColumns));
         uint kind = triangleAxis[owner];
-        if ((kind & TrianglePaints) != 0u)
+        bool covers = coversCenter(owner, pixel.x, pixel.y);
+        if ((kind & TrianglePaints) != 0u && covers)
             paintColumn(job, owner, pixel.x, pixel.y);
         if ((kind & TriangleBins) != 0u)
-            binColumn(job, owner, pixel.x, pixel.y, fineLo);
+            binColumn(job, owner, pixel.x, pixel.y, fineLo, covers);
     }
     // The workgroup's bins go to the volume once every column has added to them.
     barrier();
