@@ -85,7 +85,12 @@ public sealed class LightVolumePlanesTests
         VolumePlanes.Placed[] placed = SphereAndSlab(mirrored);
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
 
-        BinsMatchTheReference(gpu: gpu, grids: grids, placed: placed, label: $"small and large triangles, mirrored={mirrored}")
+        BinsMatchTheReference(
+                gpu: gpu,
+                grids: grids,
+                placed: placed,
+                label: $"small and large triangles, mirrored={mirrored}"
+            )
             .Should()
             .OnlyContain(n => n > 200, "both meshes reach every level");
         TrianglesRead(placed[0], grids)[1..]
@@ -134,7 +139,12 @@ public sealed class LightVolumePlanesTests
         placed[0] = placed[0] with { Mesh = sphere, Position = new(0.31f, -0.17f, -4.2f), Scale = new(3.1f, 2.9f, 3f) };
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
 
-        BinsMatchTheReference(gpu: gpu, grids: grids, placed: placed, label: "a sphere whose levels end inside a cluster")
+        BinsMatchTheReference(
+                gpu: gpu,
+                grids: grids,
+                placed: placed,
+                label: "a sphere whose levels end inside a cluster"
+            )
             .Should()
             .OnlyContain(n => n > 200, "both meshes reach every level");
         lods.Should().HaveCountGreaterThan(1, "level 2 follows level 1 in the index buffer");
@@ -157,20 +167,20 @@ public sealed class LightVolumePlanesTests
     // The triangles of `placed`'s mesh that the capture and the reference read on each grid level of `grids`: a coarser
     // level of detail on the coarser grids when the mesh has one that fits (VolumePlanes.CapturedIndices).
     private static int[] TrianglesRead(VolumePlanes.Placed placed, Vector4[] grids) =>
-    [
-        .. grids.Select(
-            (g, level) =>
-                VolumePlanes
-                    .CapturedIndices(
-                        mesh: placed.Mesh,
-                        lods: StagedMesh.Of(placed.Mesh).Lods,
-                        scale: placed.Scale,
-                        gridLevel: level,
-                        cellWidth: g.W
-                    )
-                    .Length / 3
-        ),
-    ];
+        [
+            .. grids.Select(
+                (g, level) =>
+                    VolumePlanes
+                        .CapturedIndices(
+                            mesh: placed.Mesh,
+                            lods: StagedMesh.Of(placed.Mesh).Lods,
+                            scale: placed.Scale,
+                            gridLevel: level,
+                            cellWidth: g.W
+                        )
+                        .Length / 3
+            ),
+        ];
 
     // Asserts that every bin of `gpu` holds the reference's mask and, up to rounding, its sums, on every level. Gives the
     // bins of each level that the reference fills.
