@@ -433,7 +433,11 @@ public sealed class LightVolumeRestCacheTests
 
     // Renders each frame with a renderer that spreads each cluster's columns and one that does not, and hands each frame
     // to `check`.
-    private static void RunSpreadPair(List<Frame> frames, bool cached, Action<int, VulkanRenderer, VulkanRenderer> check)
+    private static void RunSpreadPair(
+        List<Frame> frames,
+        bool cached,
+        Action<int, VulkanRenderer, VulkanRenderer> check
+    )
     {
         VulkanRenderer spread = Gpu.VolumeRenderer();
         VulkanRenderer single = Gpu.VolumeRenderer();

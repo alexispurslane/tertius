@@ -1098,7 +1098,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 )
                     end++;
                 AddJob(
-                    job: job with { ClusterWorkgroups = workgroups },
+                    job: job with
+                    {
+                        ClusterWorkgroups = workgroups,
+                    },
                     first: (uint)(part * MeshClusters.Triangles),
                     end: Math.Min(triangles, (uint)(end * MeshClusters.Triangles)),
                     count: ref count,

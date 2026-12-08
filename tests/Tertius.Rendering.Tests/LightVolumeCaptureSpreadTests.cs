@@ -118,15 +118,7 @@ public sealed class LightVolumeCaptureSpreadTests
         var floor = new ClusterBox(new(0.1f, 0.1f, 0.1f), new(1.6f, 0.1f, 1.6f));
 
         LightVolumePass
-            .WorkgroupsOfCluster(
-                cluster: floor,
-                row0: Row0,
-                row1: Row1,
-                row2: Row2,
-                low: Low,
-                high: High,
-                width: 0.5f
-            )
+            .WorkgroupsOfCluster(cluster: floor, row0: Row0, row1: Row1, row2: Row2, low: Low, high: High, width: 0.5f)
             .Should()
             .Be(3);
     }
