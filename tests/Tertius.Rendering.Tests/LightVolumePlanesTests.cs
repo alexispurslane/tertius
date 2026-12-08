@@ -1108,6 +1108,8 @@ public sealed class LightVolumePlanesTests
             int segments = image.Length / 8;
             int leaks = 0;
             int disagreements = 0;
+            float largestSoftGap = 0;
+            float softLight = 0;
             string firstLeak = "";
             for (int i = 0; i < segments; i++)
             {
@@ -1118,17 +1120,136 @@ public sealed class LightVolumePlanesTests
                     firstLeak = $"{a} to {b}";
                 if (blocked != VolumePlanes.Blocked(planes: planes, level: 0, a: a, b: b))
                     disagreements++;
+                float softGap = MathF.Abs(
+                    image[8 * i + 7] - VolumePlanes.SegmentTransmission(planes: planes, level: 0, a: a, b: b)
+                );
+                largestSoftGap = MathF.Max(largestSoftGap, softGap);
+                softLight = MathF.Max(softLight, image[8 * i + 7]);
             }
 
             VolumeTestReport.Write(
                 $"Planes, the shader's walk through a sphere: segments={segments}, leaks={leaks}, "
-                    + $"disagreements with the C# copy={disagreements} {firstLeak}"
+                    + $"disagreements with the C# copy={disagreements}, soft light={softLight}, soft gap={largestSoftGap} {firstLeak}"
             );
             segments.Should().Be(2048);
             leaks
                 .Should()
                 .Be(0, $"the planes of neighbor cells block across the seam between them (first leak {firstLeak})");
             disagreements.Should().Be(0, "the shader's walk and the C# copy's agree");
+            softLight.Should().Be(0, "the reader's antialiased walk lets no light through the closed sphere either");
+            largestSoftGap.Should().BeLessThan(1e-3f, "the shader's antialiased walk and the C# copy's agree");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The shader reads a plane's mask as the C# copy does (volume.glsl, THE MASK'S COVER): a probe
+    /// (volume_cover_probe.comp) evaluates planeMaskCover, planeCoverPass and planeMaskHolds at random masks and places,
+    /// from the seam margin on one side of the cell to the seam margin on the other, and each value matches
+    /// <see cref="VolumePlanes.Cover"/>, <see cref="VolumePlanes.Transmission"/> and <see cref="VolumePlanes.Holds"/>.
+    /// </summary>
+    [Fact]
+    public void TheShaderReadsAPlanesMaskAsTheCSharpCopyDoes()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_cover_probe.comp");
+            renderer.Render(Gpu.DarkSnapshot(), 1f);
+            float[] image = probe.Read();
+
+            int samples = image.Length / 8;
+            float largestCoverGap = 0;
+            float largestPassGap = 0;
+            int holdsDisagreements = 0;
+            int partial = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                float u = image[8 * i];
+                float v = image[8 * i + 1];
+                uint mask = (uint)image[8 * i + 2];
+                float cover = VolumePlanes.Cover(mask, u, v);
+                float pass = VolumePlanes.Transmission(mask, u, v);
+                largestCoverGap = MathF.Max(largestCoverGap, MathF.Abs(image[8 * i + 4] - cover));
+                largestPassGap = MathF.Max(largestPassGap, MathF.Abs(image[8 * i + 5] - pass));
+                if ((image[8 * i + 6] > 0.5f) != VolumePlanes.Holds(mask, u, v))
+                    holdsDisagreements++;
+                if (pass is > 0 and < 1)
+                    partial++;
+            }
+
+            VolumeTestReport.Write(
+                $"Planes, the shader's mask cover: samples={samples}, partial={partial}, cover gap={largestCoverGap}, "
+                    + $"pass gap={largestPassGap}, bit disagreements={holdsDisagreements}"
+            );
+            samples.Should().Be(2048);
+            partial.Should().BeGreaterThan(50, "the samples reach the band where a plane's edge is antialiased");
+            largestCoverGap.Should().BeLessThan(1e-5f, "the shader's cover and the C# copy's agree");
+            largestPassGap.Should().BeLessThan(1e-4f, "the shader's antialiased pass and the C# copy's agree");
+            holdsDisagreements.Should().Be(0, "the binary walks' bit of the column agrees");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The shader's antialiased walk (volume.glsl, planeSegmentTransmission) gives a segment that crosses a plane's edge
+    /// the same share as the C# copy. The segment probe (volume_segment_probe.comp) walks its 2,048 segments around a box
+    /// 0.85 m wide in place of the sphere: the segments lie 0.6 m from its center, as far as the middles of its edges, so
+    /// many cross the edges, where the masks are partly set and the share lies between 0 and 1.
+    /// </summary>
+    [Fact]
+    public void TheShadersAntialiasedWalkGivesASegmentAcrossABoxsEdgeTheCSharpCopysShare()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_segment_probe.comp");
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: matte,
+                    position: new(0.07f, -0.11f, -1.3f),
+                    scale: new(0.85f),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            renderer.ReadVolumeGrids()[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f));
+            float[] image = probe.Read();
+            uint[] planes = renderer.ReadVolumePlanes();
+
+            int segments = image.Length / 8;
+            int partial = 0;
+            float largestGap = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                var a = new Vector3(image[8 * i], image[8 * i + 1], image[8 * i + 2]);
+                var b = new Vector3(image[8 * i + 4], image[8 * i + 5], image[8 * i + 6]);
+                float share = VolumePlanes.SegmentTransmission(planes: planes, level: 0, a: a, b: b);
+                if (share is > 0 and < 1)
+                    partial++;
+                largestGap = MathF.Max(largestGap, MathF.Abs(image[8 * i + 7] - share));
+            }
+
+            VolumeTestReport.Write(
+                $"Planes, the shader's antialiased walk across a box's edges: segments={segments}, partial={partial}, "
+                    + $"largest gap={largestGap}"
+            );
+            // The band is a tenth of a column wide, 6 mm at 0.25 m, so few segments end with a share between 0 and 1: 2 on
+            // aleph's RX 9060 XT.
+            partial
+                .Should()
+                .BeGreaterThan(0, "the segments cross the box's edges, where a share lies between 0 and 1");
+            largestGap.Should().BeLessThan(1e-3f, "the shader's antialiased walk and the C# copy's agree");
         }
         finally
         {

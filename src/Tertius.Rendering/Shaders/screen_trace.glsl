@@ -61,8 +61,8 @@ layout(constant_id = 12) const bool lightVolumeOn = false;
 // Packed indirect diffuse and broad specular from screen_trace_plan.comp, reused by composite_pass.glsl when the
 // light volume and screen tracer are both on (DescriptorLayouts.ScreenTraceIndirectCacheBinding).
 layout(set = 3, binding = 26, rgba32ui) uniform writeonly uimage2D indirectCache;
-// The corners of the light volume that count at each traced pixel's place (applyLightVolumeSplit, CornersPerLevel bits
-// per level), which the plan writes with the indirect cache and a miss of the pixel's rays reads (missLightOf), so that
+// The corners of the light volume of share 1/2 or more at each traced pixel's place (applyLightVolumeSplit,
+// CornersPerLevel bits per level), which the plan writes with the indirect cache and a miss of the pixel's rays reads (missLightOf), so that
 // the miss's transmission tests no line again (DescriptorLayouts.ScreenTraceVolumeCornersBinding, #137).
 layout(set = 3, binding = 27, r32ui) uniform uimage2D volumeCorners;
 // The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).

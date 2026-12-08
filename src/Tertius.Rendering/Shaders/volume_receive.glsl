@@ -26,7 +26,8 @@ void volumeAt(
 
 // Remaining environment transmission along `direction` at `position`, offset along `geometricNormal`, through the
 // corners `corners` that applyLightVolumeSplit kept at the same place (#137): a corner's line does not depend on the
-// direction, so the transmission tests no line of its own.
+// direction, so the transmission tests no line of its own. A kept corner counts whole, so the transmission differs from
+// the place's own read only where a corner's share lies strictly between 0 and 1 (volumeCornerBits).
 float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, uint corners)
 {
     float transmission = 1.0;
@@ -39,8 +40,9 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, 
         if (weight == 0.0)
             continue;
         vec4 unusedDiffuse, glossy;
-        uint visible = (corners >> (CornersPerLevel * uint(level))) & 0xffu;
-        volumeBlendLobes(level, p, geometricNormal, visible, false, direction, true, direction, unusedDiffuse, glossy);
+        float shares[8];
+        volumeSharesOfBits((corners >> (CornersPerLevel * uint(level))) & 0xffu, shares);
+        volumeBlendLobes(level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, glossy);
         transmission += weight * (glossy.a - 1.0);
         remaining -= weight;
     }
@@ -89,7 +91,7 @@ void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
 
 // Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
 // specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
-// the corners that count on each level that the pass reads (volumeVisibleCorners), CornersPerLevel bits from bit
+// the corners of share 1/2 or more on each level that the pass reads (volumeCornerBits), CornersPerLevel bits from bit
 // CornersPerLevel × level, and 0 on the levels that it does not read.
 void applyLightVolumeSplit(
     ShadingInput s,
@@ -116,9 +118,10 @@ void applyLightVolumeSplit(
         if (weight == 0.0)
             continue;
         vec4 ld, lg;
-        uint visible = volumeVisibleCorners(level, p, s.geometricNormal);
-        volumeBlendLobes(level, p, s.geometricNormal, visible, true, s.normal, needsSpecular, reflected, ld, lg);
-        corners |= visible << (CornersPerLevel * uint(level));
+        float shares[8];
+        volumeCornerShares(level, p, s.geometricNormal, shares);
+        volumeBlendLobes(level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
+        corners |= volumeCornerBits(shares) << (CornersPerLevel * uint(level));
         d += weight * (ld - vec4(0, 0, 0, 1));
         g += weight * (lg - vec4(0, 0, 0, 1));
         remaining -= weight;
