@@ -1070,7 +1070,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         uint triangles = mesh.RangeOf(lod).IndexCount / 3;
         if (clusters is null)
         {
-            AddJob(job: job, first: 0, end: triangles, count: ref count, groups: ref groups);
+            AddJob(
+                job: job with { ClusterWorkgroups = 1 },
+                first: 0,
+                end: triangles,
+                count: ref count,
+                groups: ref groups
+            );
             return;
         }
 
@@ -1128,20 +1134,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
             : 1;
 
     // Adds `job` for its triangles from `first` to before `end` to the frame's jobs, from the frame's next workgroup: its
-    // clusters' workgroups (GpuCaptureJob.ClusterWorkgroups, at least 1) for each cluster.
+    // clusters' workgroups (GpuCaptureJob.ClusterWorkgroups) for each cluster.
     private void AddJob(in GpuCaptureJob job, uint first, uint end, ref int count, ref uint groups)
     {
         if (count == captureJobs.Length)
             Array.Resize(ref captureJobs, count * 2);
-        GpuCaptureJob added = job with
-        {
-            FirstTriangle = first,
-            EndTriangle = end,
-            FirstGroup = groups,
-            ClusterWorkgroups = Math.Max(job.ClusterWorkgroups, 1),
-        };
-        captureJobs[count++] = added;
-        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize * added.ClusterWorkgroups;
+        captureJobs[count++] = job with { FirstTriangle = first, EndTriangle = end, FirstGroup = groups };
+        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize * job.ClusterWorkgroups;
     }
 
     private static bool Captures(in PreparedInstance p) =>
