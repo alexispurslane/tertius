@@ -132,7 +132,9 @@ public sealed class LightVolumePlanesTests
                 + $"mask mismatches={string.Join('/', maskMismatches)}, sum mismatches={string.Join('/', sumMismatches)}, "
                 + $"sphere triangles read={string.Join('/', sphereTriangles)} of {sphere.Indices.Length / 3} {first}"
         );
-        sphereTriangles.Should().OnlyContain(n => n < sphere.Indices.Length / 3, "each grid level reads a coarser level");
+        sphereTriangles
+            .Should()
+            .OnlyContain(n => n < sphere.Indices.Length / 3, "each grid level reads a coarser level");
         usedBins.Should().OnlyContain(n => n > 200, "both meshes reach every level");
         maskMismatches
             .Should()
@@ -216,11 +218,23 @@ public sealed class LightVolumePlanesTests
                 differing[level]++;
             farthest[level] = MathF.Max(
                 farthest[level],
-                FarthestBlockingPoint(planes: fromLevels, cell: cell, grid: grids[level], center: sphere.Position, radius: radius)
+                FarthestBlockingPoint(
+                    planes: fromLevels,
+                    cell: cell,
+                    grid: grids[level],
+                    center: sphere.Position,
+                    radius: radius
+                )
             );
             fullFarthest[level] = MathF.Max(
                 fullFarthest[level],
-                FarthestBlockingPoint(planes: fromFull, cell: cell, grid: grids[level], center: sphere.Position, radius: radius)
+                FarthestBlockingPoint(
+                    planes: fromFull,
+                    cell: cell,
+                    grid: grids[level],
+                    center: sphere.Position,
+                    radius: radius
+                )
             );
         }
 
@@ -230,7 +244,9 @@ public sealed class LightVolumePlanesTests
                 + $"{string.Join('/', farthest.Select(f => f.ToString("F3")))}, from full detail="
                 + string.Join('/', fullFarthest.Select(f => f.ToString("F3")))
         );
-        differing.Should().OnlyContain(n => n > 0, "the capture reads a coarser level of the sphere on every grid level");
+        differing
+            .Should()
+            .OnlyContain(n => n > 0, "the capture reads a coarser level of the sphere on every grid level");
         for (int level = 0; level < 3; level++)
             farthest[level]
                 .Should()
@@ -271,7 +287,7 @@ public sealed class LightVolumePlanesTests
                 float cu = ((bit & 3) + 0.5f) / 4;
                 float cv = ((bit >> 2) + 0.5f) / 4;
                 float ca = 0.5f + (p.Offset - p.Normal[u] * (cu - 0.5f) - p.Normal[v] * (cv - 0.5f)) / na;
-                if (ca < -VolumePlanes.SeamMargin || ca > 1 + VolumePlanes.SeamMargin)
+                if (ca is < -VolumePlanes.SeamMargin or > (1 + VolumePlanes.SeamMargin))
                     continue;
                 Vector3 inCell = default;
                 inCell[axis] = ca;
