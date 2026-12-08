@@ -1,0 +1,166 @@
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index 3d0d1dc37..2582c3cf9 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -1,5 +1,6 @@
+ // The directional light volume's buffer (volume_layout.glsl has the grids' shape).
+ // Each signed dominant-normal bucket sums geometry in units of 1/4096 of one cell face.
++#extension GL_KHR_shader_subgroup_ballot : require
+ #include "volume_layout.glsl"
+ const float EmissionScale = 4.0;
+ const float NeutralSourceShare = 0.02;
+@@ -486,6 +487,123 @@ bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell,
+ // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
+ const int NearPlaneSteps = 24;
+ 
++// PROTOTYPE (#137): the lines of the reader, one block of planes at a time.
++const float SeparationTolerance = 1e-4;
++const float CrossingTieTolerance = 2e-6;
++const float StartFaceTolerance = 1e-4;
++
++ivec3 blockCorner(int i) { return ivec3(i & 1, (i >> 1) & 1, i >> 2); }
++
++// The walk's test of the plane `packed` of cell `c` on line `i` (planeSegmentBlocked, cellPlanesBlock).
++bool lineBlockedInCell(uvec2 packed, vec3 n, float along, ivec3 c, int i, ivec3 base, ivec3 s, vec3 start, vec3 wSame,
++    vec3 wOther, vec3 crossing)
++{
++    bvec3 across = notEqual(base + blockCorner(i), s);
++    bvec3 entered = notEqual(c, s);
++    if (any(bvec3(uvec3(entered) & ~uvec3(across))))
++        return false;
++    vec3 enters = mix(vec3(0.0), crossing, entered);
++    vec3 leaves = mix(vec3(1.0), crossing, bvec3(uvec3(across) & ~uvec3(entered)));
++    float tIn = max(enters.x, max(enters.y, enters.z));
++    float tOut = min(leaves.x, min(leaves.y, leaves.z));
++    if (!(tIn < tOut))
++        return false;
++    vec3 w = mix(wSame, wOther, across);
++    float len = length(w);
++    if (len < 1e-6)
++        return false;
++    float margin = PlaneSeamMargin / len;
++    float den = dot(n, w);
++    if (abs(den) < 1e-9)
++        return false;
++    float t = along / den;
++    if (t < 0.0 || t > 1.0 || t < tIn - margin || t > tOut + margin)
++        return false;
++    vec3 cell = vec3(c);
++    vec3 x = start + w * t - cell;
++    if (min(x.x, min(x.y, x.z)) < -PlaneSeamMargin || max(x.x, max(x.y, x.z)) > 1.0 + PlaneSeamMargin)
++        return false;
++    int axis = planeFacingOf(packed) / 2;
++    int mu = clamp(int(floor(x[(axis + 1) % 3] * 4.0)), 0, 3);
++    int mv = clamp(int(floor(x[(axis + 2) % 3] * 4.0)), 0, 3);
++    return ((planeMaskOf(packed) >> uint(mu + 4 * mv)) & 1u) != 0u;
++}
++
++uint blockedLines(int level, ivec3 base, vec3 start, uint lines)
++{
++    int side = sideOf(level);
++    ivec3 s = ivec3(floor(start));
++    vec3 inside = start - vec3(s);
++    vec3 wSame = vec3(s) + 0.5 - start;
++    vec3 wOther = vec3(2 * base + 1 - s) + 0.5 - start;
++    vec3 crossing = (vec3(base + 1) - start) / wOther;
++    bool fast = all(greaterThanEqual(s, base)) && all(lessThanEqual(s, base + 1)) && all(lessThan(base + 1, ivec3(side)))
++        && all(greaterThan(inside, vec3(StartFaceTolerance))) && all(lessThan(inside, vec3(1.0 - StartFaceTolerance)))
++        && abs(crossing.x - crossing.y) > CrossingTieTolerance && abs(crossing.y - crossing.z) > CrossingTieTolerance
++        && abs(crossing.x - crossing.z) > CrossingTieTolerance;
++    uint blocked = 0u;
++    uint open = fast ? lines : 0u;
++    bool waiting = open != 0u;
++    while (waiting)
++    {
++        ivec3 b = subgroupBroadcastFirst(base);
++        int l = subgroupBroadcastFirst(level);
++        if (all(equal(base, b)) && level == l)
++        {
++            waiting = false;
++            int levelFirst = firstCellOf(l);
++            for (int x = 0; x < 8; ++x)
++            {
++                ivec3 c = b + blockCorner(x);
++                int first = (levelFirst + cellIndex(l, c)) * PlanesPerCell;
++                vec3 fromCell = start - vec3(c) - vec3(0.5);
++                vec3 firstEnd = vec3(b - c);
++                for (int slot = 0; slot < PlanesPerCell; ++slot)
++                {
++                    uvec2 packed = volume.planes[first + slot];
++                    if (planeMaskOf(packed) == 0u)
++                        break;
++                    vec3 n = planeNormalOf(packed);
++                    float offset = planeOffsetOf(packed);
++                    float d0 = dot(n, firstEnd) - offset;
++                    uint ahead = 0u;
++                    uint behind = 0u;
++                    for (int i = 0; i < 8; ++i)
++                    {
++                        float e = d0 + dot(n, vec3(blockCorner(i)));
++                        ahead |= e > SeparationTolerance ? 1u << uint(i) : 0u;
++                        behind |= e < -SeparationTolerance ? 1u << uint(i) : 0u;
++                    }
++                    float along = offset - dot(n, fromCell);
++                    uint cross = along < -SeparationTolerance ? ~ahead : along > SeparationTolerance ? ~behind : 0xffu;
++                    cross &= open;
++                    while (cross != 0u)
++                    {
++                        int i = findLSB(cross);
++                        cross &= cross - 1u;
++                        if (lineBlockedInCell(packed, n, along, c, i, base, s, start, wSame, wOther, crossing))
++                        {
++                            blocked |= 1u << uint(i);
++                            open &= ~(1u << uint(i));
++                        }
++                    }
++                }
++            }
++        }
++    }
++    uint walked = fast ? 0u : lines;
++    while (walked != 0u)
++    {
++        int i = findLSB(walked);
++        walked &= walked - 1u;
++        PlaneHit hit;
++        ivec3 end = min(base + blockCorner(i), ivec3(side - 1));
++        if (planeSegmentBlocked(level, start, vec3(end) + 0.5, NearPlaneSteps, -1, -1, hit))
++            blocked |= 1u << uint(i);
++    }
++    return blocked;
++}
++
+ // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
+ // exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
+ // cell boundaries where all four shared corners have vis == 0.
+@@ -521,6 +639,7 @@ void volumeSampleLobes(
+ 
+     float wFront = 0.0;
+     float wVis = 0.0;
++    uint lines = 0u;
+     for (int i = 0; i < 8; ++i)
+     {
+         ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+@@ -530,11 +649,18 @@ void volumeSampleLobes(
+         vec3 w = mix(1.0 - f, f, vec3(corner));
+         float wt = w.x * w.y * w.z;
+         wFront += wt;
+-        if (wt <= 0.0)
+-            continue;
+-        PlaneHit hit;
+-        if (planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
++        if (wt > 0.0)
++            lines |= 1u << uint(i);
++    }
++    uint blocked = blockedLines(level, base, start, lines);
++    for (int i = 0; i < 8; ++i)
++    {
++        if (((lines & ~blocked) >> uint(i) & 1u) == 0u)
+             continue;
++        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
++        ivec3 cellCoord = min(base + corner, ivec3(last));
++        vec3 w = mix(1.0 - f, f, vec3(corner));
++        float wt = w.x * w.y * w.z;
+         wVis += wt;
+         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
+         if (wantDiffuse)

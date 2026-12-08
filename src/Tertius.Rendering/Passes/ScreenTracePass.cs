@@ -166,6 +166,10 @@ internal sealed class ScreenTraceLeavingLightPass(ScreenTraceKernel kernel, Scre
             barriers.Buffer(volume, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
         barriers.Image(images.HitLight, ImageUse.StorageCompute, discard: true);
+        if (images.IndirectCache is { } indirectCache)
+            barriers.Image(indirectCache, ImageUse.StorageCompute, discard: true);
+        if (images.VolumeCorners is { } volumeCorners)
+            barriers.Image(volumeCorners, ImageUse.StorageCompute, discard: true);
     }
 
     public override void Dispose() => kernel.Dispose();
@@ -208,6 +212,9 @@ internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceI
             barriers.Image(image, ImageUse.StorageCompute);
         // A hit reads the light that the leaving light pass wrote at its pixel.
         barriers.Image(images.HitLight, ImageUse.StorageCompute);
+        // A miss reads the volume's corners that the leaving light pass wrote at its pixel.
+        if (images.VolumeCorners is { } volumeCorners)
+            barriers.Image(volumeCorners, ImageUse.StorageCompute);
         // A hit reads the age that the leaving light pass wrote at its pixel.
         if (images.LightAge(context.History.Parity) is { } lightAge)
             barriers.Image(lightAge, ImageUse.StorageCompute);

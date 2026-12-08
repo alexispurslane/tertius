@@ -11,7 +11,8 @@ namespace Tertius.Rendering;
 /// </summary>
 /// <remarks>
 /// Invariant, checked by <see cref="AssertInvariants"/>: the light set binds the contact occlusion pass's current open
-/// share, or the empty share without that pass.
+/// share (or the empty share without that pass) and, when the light volume is on, the screen tracer's current indirect
+/// cache (or the empty indirect cache without the tracer).
 /// </remarks>
 internal sealed unsafe class CompositePass : RenderPass
 {
@@ -25,9 +26,13 @@ internal sealed unsafe class CompositePass : RenderPass
     private readonly GpuImage emptyGuide;
     private readonly ContactOcclusionPass? contact;
     private readonly GpuImage emptyShare;
+    private readonly GpuImage emptyIndirect;
 
     /// <summary>The open share that the light set binds, as <see cref="Resize"/> wrote it.</summary>
     private GpuImage? boundShare;
+
+    /// <summary>The indirect cache that the light set binds when the volume is on, as <see cref="Resize"/> wrote it.</summary>
+    private GpuImage? boundIndirect;
 
     /// <param name="scatter">True under <see cref="SeparableSubsurface"/>, whose targets hold the diffuse image.</param>
     /// <param name="tracer">The screen tracer, whose signals' slow histories the composite reads, or null under <see cref="NoScreenTrace"/>.</param>
@@ -51,34 +56,31 @@ internal sealed unsafe class CompositePass : RenderPass
         this.tracer = tracer;
         this.contact = contact;
         LightSet = layouts.AllocateLightSet();
-        emptyHistory = GpuImage.Create(
+        emptyHistory = CreateEmpty(
             device: device,
             allocator: allocator,
             format: TemporalSignal.SceneSignalFormat,
-            extent: new(1, 1),
-            usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
-            mipLevels: 1,
             name: "unused indirect history"
         );
         try
         {
-            emptyGuide = GpuImage.Create(
+            emptyGuide = CreateEmpty(
                 device: device,
                 allocator: allocator,
                 format: TemporalSignal.SignalFormat,
-                extent: new(1, 1),
-                usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
-                mipLevels: 1,
                 name: "unused reflection distance guide"
             );
-            emptyShare = GpuImage.Create(
+            emptyShare = CreateEmpty(
                 device: device,
                 allocator: allocator,
                 format: ContactOcclusionPass.ShareFormat,
-                extent: new(1, 1),
-                usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
-                mipLevels: 1,
                 name: "unused open share"
+            );
+            emptyIndirect = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: ScreenTraceImages.IndirectCacheFormat,
+                name: "unused indirect cache"
             );
             Resize(targets);
             string fragmentShader = scatter ? "composite_scatter.frag" : "composite.frag";
@@ -87,7 +89,7 @@ internal sealed unsafe class CompositePass : RenderPass
                 volumeBuffer = volume.Buffer;
                 layouts.WriteBuffer(
                     set: LightSet,
-                    binding: 5,
+                    binding: DescriptorLayouts.LightSetVolumeBinding,
                     type: DescriptorType.StorageBuffer,
                     buffer: volume.Buffer
                 );
@@ -108,6 +110,7 @@ internal sealed unsafe class CompositePass : RenderPass
         }
         catch
         {
+            emptyIndirect?.Dispose();
             emptyShare?.Dispose();
             emptyGuide?.Dispose();
             emptyHistory.Dispose();
@@ -115,11 +118,22 @@ internal sealed unsafe class CompositePass : RenderPass
         }
     }
 
+    private static GpuImage CreateEmpty(VulkanDevice device, DeviceAllocator allocator, Format format, string name) =>
+        GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            format: format,
+            extent: new(1, 1),
+            usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
+            mipLevels: 1,
+            name: name
+        );
+
     public override string Name => "composite";
 
     internal DescriptorSet LightSet { get; }
 
-    /// <summary>Rebinds the four light images and the existing reflection sample after resize, with the device idle.</summary>
+    /// <summary>Rebinds the direct, reflection, open-share and indirect-cache storage images after resize, with the device idle.</summary>
     public void Resize(RenderTargets targets)
     {
         GpuImage[] light =
@@ -138,13 +152,24 @@ internal sealed unsafe class CompositePass : RenderPass
             binding: DescriptorLayouts.LightSetOpenShareBinding,
             image: boundShare
         );
-        Contract.Ensures(BindsOpenShare());
+        if (layouts.VolumeSet.Handle != 0)
+        {
+            boundIndirect = tracer?.IndirectCache ?? emptyIndirect;
+            layouts.WriteStorageImage(
+                set: LightSet,
+                binding: DescriptorLayouts.LightSetIndirectCacheBinding,
+                image: boundIndirect
+            );
+        }
+        Contract.Ensures(BindsExternalImages());
     }
 
     /// <summary>Checks the invariant in the class remarks.</summary>
-    internal void AssertInvariants() => Contract.Invariant(BindsOpenShare());
+    internal void AssertInvariants() => Contract.Invariant(BindsExternalImages());
 
-    private bool BindsOpenShare() => boundShare == (contact?.OpenShare ?? emptyShare);
+    private bool BindsExternalImages() =>
+        boundShare == (contact?.OpenShare ?? emptyShare)
+        && (layouts.VolumeSet.Handle == 0 || boundIndirect == (tracer?.IndirectCache ?? emptyIndirect));
 
     /// <summary>Defines the zero history bound by disabled indirect paths, independently of mutable scene targets.</summary>
     public override void Prepare(FrameContext context)
@@ -152,6 +177,7 @@ internal sealed unsafe class CompositePass : RenderPass
         PrepareEmpty(context, emptyHistory);
         PrepareEmpty(context, emptyGuide);
         PrepareEmpty(context, emptyShare);
+        PrepareEmpty(context, emptyIndirect);
     }
 
     private static void PrepareEmpty(FrameContext context, GpuImage image)
@@ -182,7 +208,7 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Record(FrameContext context)
     {
-        Contract.Requires(BindsOpenShare());
+        Contract.Requires(BindsExternalImages());
         Prepare(context);
         RenderTargets targets = context.Targets;
         BarrierBatch barriers = context.Barriers;
@@ -194,6 +220,8 @@ internal sealed unsafe class CompositePass : RenderPass
         if (tracer is not null)
         {
             barriers.Image(tracer.Specular.Slow(0), ImageUse.StorageFragment);
+            if (tracer.IndirectCache is { } indirectCache)
+                barriers.Image(indirectCache, ImageUse.StorageFragment);
             if (sharing)
             {
                 barriers.Image(tracer.Specular.Sample(0), ImageUse.StorageFragment);
@@ -236,6 +264,7 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Dispose()
     {
+        emptyIndirect.Dispose();
         emptyShare.Dispose();
         emptyGuide.Dispose();
         emptyHistory.Dispose();

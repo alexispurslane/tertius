@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+// THE FACES' VISIBILITY (#146): a cell face sees the center of a cell near it when the straight line to that center from
+// a start 0.02 cell in front of the face's place crosses no plane (THE PLANES). The planes of the face's own cell with
+// the face's facing stand for the face's own surface, so the line leaves them out.
+const float FaceStart = 0.02;
+
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    int side = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+
+    int k = cell * 6 + side;
+    int visIdx = visMaskIndexOf(side, cell);
+    ivec4 an = volume.surfaces[k].areaNormal;
+    if (an.w <= 0)
+    {
+        volume.visMask[visIdx] = 0u;
+        return;
+    }
+
+    int level = levelOfCell(cell);
+    int local = cell - firstCellOf(level);
+    ivec3 c = coordinates(level, local);
+    vec4 g = volume.grids[level];
+    float insetCells = CaptureInset / g.w;
+
+    vec3 aVec = vec3(an.xyz);
+    float len2 = dot(aVec, aVec);
+    vec3 n = len2 > 1e-12 ? aVec * inversesqrt(len2) : axisNormal(side);
+    vec3 facePos = faceCentroid(k, c, an.w);
+    vec3 start = facePos + (FaceStart + insetCells) * n;
+
+    uint mask = 0u;
+    for (int slot = 0; slot < Taps; ++slot)
+    {
+        ivec3 targetCell = c + tapVector(slot);
+        if (!withinGrid(level, targetCell))
+            continue;
+        vec3 centerC = vec3(targetCell) + 0.5;
+        if (dot(centerC - facePos, n) <= -0.05)
+            continue;
+        PlaneHit hit;
+        if (!planeSegmentBlocked(level, start, centerC, NearPlaneSteps, cell, side, hit))
+            mask |= (1u << uint(slot));
+    }
+
+    volume.visMask[visIdx] = mask;
+}

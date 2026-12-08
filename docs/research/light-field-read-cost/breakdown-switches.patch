@@ -1,0 +1,74 @@
+# research-137-novis
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index 3d0d1dc37..4d1997d8c 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -532,9 +532,6 @@ void volumeSampleLobes(
+         wFront += wt;
+         if (wt <= 0.0)
+             continue;
+-        PlaneHit hit;
+-        if (planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
+-            continue;
+         wVis += wt;
+         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
+         if (wantDiffuse)
+# research-137-notrans
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace.glsl b/src/Tertius.Rendering/Shaders/screen_trace.glsl
+index f467b0fdf..cedf0ae1b 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace.glsl
++++ b/src/Tertius.Rendering/Shaders/screen_trace.glsl
+@@ -420,7 +420,7 @@ vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
+         light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb,
+             p.s.lobeSkyFraction);
+     if (lightVolumeOn)
+-        light *= volumeTransmissionAt(p.s.position, p.s.geometricNormal, direction);
++        light *= 1.0;
+     return min(light, vec3(GlossyRadianceLimit));
+ }
+ 
+# research-137-onelevel
+diff --git a/src/Tertius.Rendering/Shaders/volume_receive.glsl b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+index 29f0d2db2..fa1f33ed4 100644
+--- a/src/Tertius.Rendering/Shaders/volume_receive.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+@@ -102,7 +102,7 @@ void applyLightVolumeSplit(
+     {
+         vec4 grid = volume.grids[level];
+         vec3 p = (s.position - grid.xyz) / grid.w;
+-        float weight = remaining * readShare(level, grid, p);
++        float weight = readShare(level, grid, p) > 0.0 ? remaining : 0.0;
+         if (weight == 0.0)
+             continue;
+         vec4 ld, lg;
+# research-137-nolobes
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index 3d0d1dc37..dddc38fad 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -538,9 +538,9 @@ void volumeSampleLobes(
+         wVis += wt;
+         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
+         if (wantDiffuse)
+-            diffuse += wt * volumeLobes(first, diffuseDir);
++            diffuse += wt * vec4(1.0);
+         if (wantGlossy)
+-            glossy += wt * volumeLobes(first + 6, glossyDir);
++            glossy += wt * vec4(1.0);
+     }
+     float denom = max(wVis, VisRegularization * wFront);
+     if (denom > 1e-6)
+# research-137-s1
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index 3d0d1dc37..faf3e4f9b 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -377,7 +377,7 @@ bool cellPlanesBlock(
+ {
+     int globalCell = firstCellOf(level) + cellIndex(level, c);
+     vec3 cell = vec3(c);
+-    for (int s = 0; s < PlanesPerCell; ++s)
++    for (int s = 0; s < 1; ++s)
+     {
+         uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+         uint mask = planeMaskOf(packed);

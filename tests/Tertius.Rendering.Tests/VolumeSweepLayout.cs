@@ -1,0 +1,80 @@
+using System.Numerics;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// The C# copy of the light volume's layout and sweep stencil, for tests that read the volume's buffers
+/// (volume_layout.glsl and volume.glsl): the grids finest first, the cells of a grid x fastest, the field's index of a
+/// cell and direction, the 32 sweep directions and the four taps of each direction.
+/// </summary>
+internal static class VolumeSweepLayout
+{
+    public const int Levels = 3;
+    public const int Directions = 32;
+    public const int CellCount = 14024;
+    public const int HandOffSlot = 13;
+
+    /// <summary>The cells per axis of <paramref name="level"/>'s grid.</summary>
+    public static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
+
+    /// <summary>The global index of the first cell of <paramref name="level"/>.</summary>
+    public static int FirstCellOf(int level) => level * 4096;
+
+    /// <summary>The index of a cell within its level.</summary>
+    public static int CellIndex(int level, (int X, int Y, int Z) c) =>
+        c.X + SideOf(level) * (c.Y + SideOf(level) * c.Z);
+
+    /// <summary>The index of the field and of the sweep's prepared words of one cell and direction.</summary>
+    public static int FieldIndex(int level, int direction, int local) =>
+        Directions * FirstCellOf(level) + direction * SideOf(level) * SideOf(level) * SideOf(level) + local;
+
+    /// <summary>The tap slot of the tap vector <paramref name="v"/>, each component in {-1, 0, 1}.</summary>
+    public static int TapSlot((int X, int Y, int Z) v) => v.X + 1 + 3 * (v.Y + 1) + 9 * (v.Z + 1);
+
+    /// <summary>The step of sweep direction <paramref name="d"/>: the direction in which its light travels.</summary>
+    public static (int X, int Y, int Z) DirectionStep(int d)
+    {
+        int octant = d / 4;
+        int major = d % 4;
+        int[] v = [1, 1, 1];
+        if (major < 3)
+            v[major] = 3;
+        return (v[0] * (1 - 2 * (octant & 1)), v[1] * (1 - 2 * ((octant >> 1) & 1)), v[2] * (1 - 2 * (octant >> 2)));
+    }
+
+    /// <summary>
+    /// Tap <paramref name="i"/> of the sweep in direction <paramref name="step"/>: its stencil weight, and the offset from
+    /// a cell to the cell whose light it takes.
+    /// </summary>
+    public static (float Fraction, (int X, int Y, int Z) Offset) SweepTap((int X, int Y, int Z) step, int i)
+    {
+        int[] s = [step.X, step.Y, step.Z];
+        int[] m = [Math.Abs(step.X), Math.Abs(step.Y), Math.Abs(step.Z)];
+        int axis = 2;
+        if (m[0] >= Math.Max(m[1], m[2]))
+            axis = 0;
+        else if (m[1] >= m[2])
+            axis = 1;
+        int u = (axis + 1) % 3,
+            v = (axis + 2) % 3;
+        float shiftU = (float)m[u] / m[axis],
+            shiftV = (float)m[v] / m[axis];
+        int cornerU = i % 2,
+            cornerV = i / 2;
+        float weight = (cornerU == 1 ? shiftU : 1 - shiftU) * (cornerV == 1 ? shiftV : 1 - shiftV);
+        int[] offset = new int[3];
+        offset[axis] = -Math.Sign(s[axis]);
+        offset[u] = -cornerU * Math.Sign(s[u]);
+        offset[v] = -cornerV * Math.Sign(s[v]);
+        return (weight, (offset[0], offset[1], offset[2]));
+    }
+
+    /// <summary>The share of a cell (volume.glsl, cellShare): 1 inside, falling to 0 toward the grid's faces.</summary>
+    public static float CellShare(int level, Vector4 grid, (int X, int Y, int Z) c)
+    {
+        var offset = Vector3.Abs(
+            new Vector3(c.X + 0.5f, c.Y + 0.5f, c.Z + 0.5f) + new Vector3(grid.X, grid.Y, grid.Z) / grid.W
+        );
+        return Math.Clamp(0.5f * SideOf(level) - MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)), 0, 1);
+    }
+}

@@ -4,61 +4,134 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
-layout(push_constant) uniform Source
+
+uint gatherVisSides(int globalCell, uint slotBit)
 {
-    uint bounceNumber;
+    uint visSides = 0u;
+    for (int s = 0; s < 6; ++s)
+        if ((volume.visMask[visMaskIndexOf(s, globalCell)] & slotBit) != 0u)
+            visSides |= (1u << uint(s));
+    return visSides;
 }
-pass;
-void main()
+
+int pickInGridHitBucket(
+    int level,
+    ivec3 hCell,
+    int entrySide,
+    vec3 refDir,
+    vec3 towardC,
+    ivec3 c
+)
 {
-    int cell = int(gl_GlobalInvocationID.x), direction = int(gl_WorkGroupID.y);
-    // The last work group runs past the last cell.
-    if (cell >= CellCount)
-        return;
-    int level = levelOfCell(cell);
-    int local = cell - firstCellOf(level);
-    ivec3 c = coordinates(level, local);
-    vec3 step = vec3(directionStep(direction));
-    vec3 projected = step / max(max(abs(step.x), abs(step.y)), abs(step.z));
-    // The facing and the turned-away projected area, summed per axis of the buckets, and the axes on which a surface
-    // spans the cell (the layer rule, volume.glsl).
-    vec3 frontOn = vec3(0), backOn = vec3(0);
-    uvec3 walls = uvec3(0);
-    vec3 source = vec3(0);
+    int hGlobal = firstCellOf(level) + cellIndex(level, hCell);
+    int base = hGlobal * 6;
+    uint visBit = 1u << uint(tapVectorIndex(c - hCell));
+    int maxArea = 0;
+    int best = -1;
+    float bestScore = 0.0;
     for (int side = 0; side < 6; ++side)
     {
-        int k = cell * 6 + side;
-        SurfaceBucket bucket = volume.surfaces[k];
-        ivec4 an = bucket.areaNormal;
-        if (an.w == 0)
+        int k = base + side;
+        ivec4 an = volume.surfaces[k].areaNormal;
+        if (an.w <= 0)
             continue;
-        int axis = side / 2;
-        // A bucket whose surface covers WallAcross of the cell's cross-section on its own axis spans the cell.
-        if (abs(float(an[axis])) / 4096.0 >= WallAcross)
-            walls[axis] = 1u;
-        float area = dot(vec3(an.xyz), projected) / 4096.0;
-        backOn[axis] += max(-area, 0);
-        if (area <= 0)
+        maxArea = max(maxArea, an.w);
+        if ((volume.visMask[visMaskIndexOf(side, hGlobal)] & visBit) == 0u)
             continue;
-        frontOn[axis] += area;
-        vec3 radiance = uintBitsToFloat(bucket.source.rgb) / float(an.w);
-        if (pass.bounceNumber != 0u)
+        vec3 nSum = vec3(an.xyz);
+        if (dot(nSum, towardC) <= 0.0)
+            continue;
+        float score = dot(nSum, refDir);
+        if (score > bestScore)
         {
-            // The incoming bounce light is judged as one light (the restraint, volume.glsl).
-            vec3 incoming = volume.bounce[k].rgb;
-            radiance += reflectedLight(bucket.color, incoming, grayPaintKeeps(incoming)) / float(an.w);
+            bestScore = score;
+            best = side;
         }
-        source += area * radiance;
     }
-    float front = frontOn.x + frontOn.y + frontOn.z;
-    // The layer rule: the sweep keeps only the taps from a wall's own layer, which move away from the wall's face on
-    // their side and cannot meet it. So the cell faces on the wall's axis, both signs, leave the clear share with every
-    // surface in them, and the cell's other faces count as before. A source inside the layer on the wall's other side,
-    // or a surface parallel to the wall beside it in the same cell, breaks this: such a surface stops no light along
-    // the layer (#68).
-    vec3 counted = vec3(1) - vec3(walls);
-    float clear = 1.0 - min(1.0, max(dot(frontOn, counted), dot(backOn, counted)));
+    if (entrySide >= 0)
+    {
+        int k = base + entrySide;
+        ivec4 an = volume.surfaces[k].areaNormal;
+        if (an.w > 0 &&
+            an.w * 4 >= maxArea &&
+            (volume.visMask[visMaskIndexOf(entrySide, hGlobal)] & visBit) != 0u &&
+            dot(vec3(an.xyz), towardC) > 0.0)
+            return entrySide;
+    }
+    return best;
+}
 
-    vec4 transfer = vec4(source / max(1.0, front), clear);
-    volume.field[fieldIndex(level, direction, local)] = packTransfer(transfer, walls);
+// THE TAPS (#146): a tap of cell C takes the light of the cell S = C - v one cell back along the tap's vector v, and the
+// straight line between the two cells' centers decides it. A line that crosses no plane (THE PLANES) passes the tap
+// whole. A line that crosses one closes the tap, but for the share of the blocking cell that the outer grid leaves to
+// the open sky. When the first plane from C lies in a cell beside the line's ends, the tap takes that cell's surface
+// as its cover (a hit), at the weight of the light that the plane holds back. Border and parent-handoff taps are
+// written by volume_source_border.comp.
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    int slot = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+
+    int tapIndex = tapIndexOf(slot, cell);
+    int level = levelOfCell(cell);
+    int levelFirst = firstCellOf(level);
+    int local = cell - levelFirst;
+    ivec3 c = coordinates(level, local);
+    vec4 fine = volume.grids[level];
+
+    if (slot == 13)
+    {
+        bool hasParent = level + 1 < Levels;
+        if (!hasParent || cellShare(level, fine, vec3(c) + 0.5) >= 1.0)
+        {
+            uint visSides = gatherVisSides(cell, 1u << 13u);
+            volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        }
+        return;
+    }
+
+    ivec3 v = tapVector(slot);
+    ivec3 sCell = c - v;
+    if (!withinGrid(level, sCell))
+        return;
+
+    // The cells that the line between the two centers can touch: those between C and S, ends included.
+    bool anyPlanes = false;
+    for (int i = 0; i < 8 && !anyPlanes; ++i)
+    {
+        ivec3 r = -ivec3(i & 1, (i >> 1) & 1, i >> 2) * v;
+        if ((i & 1) != 0 && v.x == 0 || (i & 2) != 0 && v.y == 0 || (i & 4) != 0 && v.z == 0)
+            continue;
+        anyPlanes = cellHasPlanes(levelFirst + cellIndex(level, c + r));
+    }
+    if (!anyPlanes)
+    {
+        volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false, 255u, 0.0, false);
+        return;
+    }
+
+    int sGlobal = levelFirst + cellIndex(level, sCell);
+    uint visSides = gatherVisSides(sGlobal, 1u << uint(slot));
+    vec3 cCenter = vec3(c) + 0.5;
+    PlaneHit hit;
+    if (!planeSegmentBlocked(level, cCenter, vec3(sCell) + 0.5, NearPlaneSteps, -1, -1, hit))
+    {
+        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        return;
+    }
+    float auth = level == Levels - 1 ? cellShare(level, fine, vec3(hit.cell) + 0.5) : 1.0;
+    uint code = 255u;
+    float frac = 0.0;
+    if (auth > 0.0 && hit.cell != c && hit.cell != sCell)
+    {
+        int side = pickInGridHitBucket(level, hit.cell, hit.facing, vec3(v) * fine.w, (cCenter - hit.place) * fine.w, c);
+        if (side >= 0)
+        {
+            code = uint(tapVectorIndex(hit.cell - c) * 6 + side);
+            frac = auth;
+        }
+    }
+    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, false, 255u, 0.0, false);
 }

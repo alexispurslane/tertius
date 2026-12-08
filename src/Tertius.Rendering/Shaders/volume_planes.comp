@@ -1,0 +1,66 @@
+#version 460
+// The reduce pass of the light volume's planes (#146): each cell keeps the planes of its PlanesPerCell bins of largest
+// area, the largest first, ties to the lower bin (volume.glsl, THE BINS and THE PLANES). A kept bin's plane has the
+// normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
+// The pass writes every slot of every cell, so the planes need no clear.
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#define VOLUME_BINS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+vec2 octEncode(vec3 n)
+{
+    float l1 = abs(n.x) + abs(n.y) + abs(n.z);
+    vec2 p = vec2(n.x / l1, n.y / l1);
+    if (n.z < 0.0)
+        p = vec2((1.0 - abs(p.y)) * (p.x >= 0.0 ? 1.0 : -1.0), (1.0 - abs(p.x)) * (p.y >= 0.0 ? 1.0 : -1.0));
+    return p;
+}
+
+uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
+{
+    vec2 o = octEncode(n);
+    uint qu = uint(roundEven((o.x * 0.5 + 0.5) * 4095.0));
+    uint qv = uint(roundEven((o.y * 0.5 + 0.5) * 4095.0));
+    uint qd = uint(roundEven((clamp(offset, -2.0, 2.0) + 2.0) * 0.25 * 65535.0));
+    return uvec2(qu | (qv << 12u) | (uint(facing) << 24u), qd | (mask << 16u));
+}
+
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    if (cell >= CellCount)
+        return;
+    uint areas[BinsPerCell];
+    for (int b = 0; b < BinsPerCell; ++b)
+        areas[b] = volumeBins.binWords[(cell * BinsPerCell + b) * BinWords];
+    uint taken = 0u;
+    for (int s = 0; s < PlanesPerCell; ++s)
+    {
+        int best = -1;
+        uint bestArea = 0u;
+        for (int b = 0; b < BinsPerCell; ++b)
+            if (((taken >> uint(b)) & 1u) == 0u && areas[b] > bestArea)
+            {
+                best = b;
+                bestArea = areas[b];
+            }
+        if (best < 0)
+        {
+            volume.planes[cell * PlanesPerCell + s] = uvec2(0u);
+            continue;
+        }
+        taken |= 1u << uint(best);
+        int at = (cell * BinsPerCell + best) * BinWords;
+        vec3 sums = vec3(int(volumeBins.binWords[at + 1]), int(volumeBins.binWords[at + 2]),
+                         int(volumeBins.binWords[at + 3]));
+        int facing = best / HeightBins;
+        vec3 n = dot(sums, sums) > 0.0 ? normalize(sums) : axisNormal(facing);
+        vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
+                          int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
+        volume.planes[cell * PlanesPerCell + s] =
+            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7]);
+    }
+}

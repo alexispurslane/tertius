@@ -49,6 +49,9 @@ internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader) :
         context.Barriers.Image(renderer.ScreenTraceImages.HitLight, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.ReflectionShare, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.BlockGuide, ImageUse.StorageCompute);
+        // A probe of a miss reads the light volume's corners that the leaving light pass wrote at its pixel.
+        if (renderer.ScreenTraceImages.VolumeCorners is { } volumeCorners)
+            context.Barriers.Image(volumeCorners, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.Specular.Sample(0), ImageUse.StorageCompute);
         // A probe of the resolve writes FSR's mask from the records around each pixel, as the resolve does.
         if (renderer.ScreenTraceImages.LightAge(context.History.Parity) is { } lightAge)

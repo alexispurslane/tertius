@@ -1,0 +1,100 @@
+#version 460
+// Test tool: at each traced pixel, a missed ray's transmission through the light volume's corners that the leaving
+// light pass stored at the pixel (volumeCorners), beside the transmission through the pixel's own read, its corners'
+// shares (#137). It writes r the own read's transmission, g the difference of the stored corners' from it, b the red of
+// the light that a miss in the same direction brings (missLightOf), and a the levels on which the own lines close a
+// corner that counts, one bit per level, plus 8 where every corner open would change the transmission by more than
+// 0.05, plus 16 where a corner's share on a level that the read takes lies strictly between 0 and 1, plus 32 where a
+// level reads its own and handed-down weight by lines that keep different corners. A pixel that holds no traced surface
+// gets −1.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// The flag of a pixel with a share strictly between 0 and 1, above the bits of the levels and of every corner open.
+const uint PartShareFlag = 16u;
+
+// The flag of a pixel where a level reads both its own weight and handed-down weight (THE HAND-DOWN), and the two kinds
+// of line keep different corners: the leaving light pass keeps one byte per level, the handed-down lines' one, for both
+// reads.
+const uint TwoLinesFlag = 32u;
+
+// The transmission along `direction` at `position`, by the levels and the hand-down of volumeTransmissionAt, with each
+// level's corners by the place's own shares (volumeCornerShares, own lines for the own weight and the finest planes'
+// lines for the handed-down weight) or, with `open`, every corner open. `flags` gets bit l where the own lines change
+// level l's transmission, PartShareFlag where a share lies strictly between 0 and 1, and TwoLinesFlag where a level
+// reads both weights by lines that keep different corners.
+float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction, bool open, out uint flags)
+{
+    flags = 0u;
+    float transmission = 1.0;
+    float remaining = 1.0;
+    float blind = 0.0;
+    for (int level = 0; level < Levels && remaining > 0.0; ++level)
+    {
+        vec4 grid = volume.grids[level];
+        vec3 p = (position - grid.xyz) / grid.w;
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
+            continue;
+        vec4 unusedDiffuse, own, handed, everyOpen;
+        float shares[8];
+        volumeSharesOfBits(0xffu, shares);
+        float openSeen = volumeBlendLobes(
+            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, everyOpen);
+        volumeCornerShares(level, p, geometricNormal, false, shares);
+        float ownSeen = volumeBlendLobes(
+            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, own);
+        uint ownBits = volumeCornerBits(shares);
+        if (abs(own.a - everyOpen.a) > 0.01)
+            flags |= 1u << uint(level);
+        bool readsOwn = remaining > blind;
+        for (int i = 0; i < 8; ++i)
+            if (readsOwn && shares[i] > 0.0 && shares[i] < 1.0)
+                flags |= PartShareFlag;
+        volumeCornerShares(level, p, geometricNormal, true, shares);
+        float handedSeen = volumeBlendLobes(
+            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, handed);
+        for (int i = 0; i < 8; ++i)
+            if (blind > 0.0 && shares[i] > 0.0 && shares[i] < 1.0)
+                flags |= PartShareFlag;
+        if (readsOwn && blind > 0.0 && volumeCornerBits(shares) != ownBits)
+            flags |= TwoLinesFlag;
+        if (open)
+        {
+            vec2 weight = handDown(share, openSeen, openSeen, remaining, blind);
+            transmission += (weight.x + weight.y) * (everyOpen.a - openSeen);
+        }
+        else
+        {
+            vec2 weight = handDown(share, ownSeen, handedSeen, remaining, blind);
+            transmission += weight.x * (own.a - ownSeen) + weight.y * (handed.a - handedSeen);
+        }
+    }
+    return clamp(transmission - blind, 0.0, 1.0);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    if (!tracedSurface(pixel))
+    {
+        imageStore(specularSample, pixel, vec4(-1.0));
+        return;
+    }
+    TracingPixel t = tracingPixelAt(pixel);
+    ShadingInput s = t.s;
+    vec3 direction = normalize(reflect(normalize(s.position), s.normal));
+    uint flags;
+    float own = referenceTransmission(s.position, s.geometricNormal, direction, false, flags);
+    uint unusedFlags;
+    float everyOpen = referenceTransmission(s.position, s.geometricNormal, direction, true, unusedFlags);
+    float stored =
+        volumeTransmissionAt(s.position, s.geometricNormal, direction, imageLoad(volumeCorners, pixel).r);
+    if (abs(everyOpen - own) > 0.05)
+        flags |= 8u;
+    float missed = missLightOf(t, pixel, direction).r;
+    imageStore(specularSample, pixel, vec4(own, abs(own - stored), missed, float(flags)));
+}

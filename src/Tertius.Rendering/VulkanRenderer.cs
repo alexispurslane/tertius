@@ -1419,6 +1419,115 @@ public sealed unsafe class VulkanRenderer : IRenderer
             )
             .ToArray();
 
+    /// <summary>
+    /// The light volume's planes of the last frame (volume.glsl, THE PLANES): two uint words per plane,
+    /// <see cref="LightVolumePass.PlanesPerCell"/> planes per cell, indexed <c>cell * PlanesPerCell + slot</c>. A test
+    /// hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumePlanes() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.PlanesOffset,
+            bytes: LightVolumePass.PlanesBytes
+        );
+
+    /// <summary>
+    /// Whether the light volume stops after its reduce pass, so that the bins of the last frame stay in the memory that
+    /// the sweep's prepared words share with them (<see cref="ReadVolumeBins"/>). A test hook: a frame with it set
+    /// leaves the volume's light unswept.
+    /// </summary>
+    internal bool KeepVolumeBins
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins = value;
+    }
+
+    /// <summary>
+    /// The light volume's bins of the last frame (volume.glsl, THE BINS), after the restriction:
+    /// <see cref="LightVolumePass.BinWords"/> uint words per bin, <see cref="LightVolumePass.BinsPerCell"/> bins per cell,
+    /// indexed <c>(cell * BinsPerCell + bin) * BinWords + word</c>. Only a frame drawn with <see cref="KeepVolumeBins"/>
+    /// leaves them. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeBins() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.BinsOffset,
+            bytes: LightVolumePass.BinsBytes
+        );
+
+    /// <summary>
+    /// Each cell face's captured oriented area (<c>areaNormal</c>: xyz the area vector, w the area, indexed
+    /// <c>cell * 6 + side</c>) and its visibility mask of the 27 neighbor cell centers (<c>visMask</c>, indexed
+    /// <c>side * CellCount + cell</c>) of the last frame. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal (Vector4[] AreaNormals, uint[] VisMasks) ReadVolumeFaceVisibility()
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        uint[] surfaces = ReadBufferWords(
+            buffer,
+            offset: LightVolumePass.SurfacesOffset,
+            bytes: LightVolumePass.SurfacesLength
+        );
+        var areaNormals = new Vector4[surfaces.Length / 12];
+        for (int k = 0; k < areaNormals.Length; k++)
+            areaNormals[k] = new(
+                x: (int)surfaces[12 * k],
+                y: (int)surfaces[12 * k + 1],
+                z: (int)surfaces[12 * k + 2],
+                w: (int)surfaces[12 * k + 3]
+            );
+        return (
+            areaNormals,
+            ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength)
+        );
+    }
+
+    /// <summary>
+    /// The light volume's tap packs of the last frame (volume.glsl, packTap): two uint words per tap, indexed
+    /// <c>slot * CellCount + cell</c>. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeTaps() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.TapsOffset,
+            bytes: LightVolumePass.TapsLength
+        );
+
+    /// <summary>
+    /// The light volume's sweep preparation words of the last frame (volume_prep.comp): four uint words per cell and
+    /// direction, indexed as the field. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeSweepPrep() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.SweepPrepOffset,
+            bytes: LightVolumePass.SweepPrepLength
+        );
+
+    /// <summary>
+    /// The light volume's cell-center field of the last frame (volume_sweep.comp): rgb the light and w the transmission
+    /// of each cell and direction, indexed <c>Directions * firstCellOf(level) + direction * cellsOf(level) + cell</c>
+    /// (volume_layout.glsl, fieldIndex). A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector4[] ReadVolumeField()
+    {
+        uint[] words = ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.FieldOffset,
+            bytes: LightVolumePass.FieldLength
+        );
+        ReadOnlySpan<Half> halves = MemoryMarshal.Cast<uint, Half>(words);
+        var field = new Vector4[halves.Length / 4];
+        for (int i = 0; i < field.Length; i++)
+            field[i] = new(
+                x: (float)halves[4 * i],
+                y: (float)halves[4 * i + 1],
+                z: (float)halves[4 * i + 2],
+                w: (float)halves[4 * i + 3]
+            );
+        return field;
+    }
+
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 
     /// <summary>

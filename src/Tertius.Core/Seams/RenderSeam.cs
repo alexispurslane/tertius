@@ -467,7 +467,27 @@ public sealed record MeshData(Vertex[] Vertices, uint[] Indices)
 {
     /// <summary>The mesh's rig, skin and morph targets, or null for a rigid mesh (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs).</summary>
     public MeshRigging? Rigging { get; init; }
+
+    /// <summary>
+    /// The mesh's coarser levels of detail, coarsest last. Each one indexes the vertices of this mesh. Null asks the
+    /// renderer to build the chain when it creates the mesh (https://github.com/alexispurslane/tertius/wiki/asset-pipeline,
+    /// decision 15). An empty chain says that the mesh has no levels, so the renderer builds none. The renderer refuses a
+    /// default array, which is neither.
+    /// </summary>
+    public ImmutableArray<MeshLod>? Lods { get; init; }
 }
+
+/// <summary>
+/// A level of detail of a mesh: a coarser index list over the vertices of the same mesh.
+/// </summary>
+/// <param name="Indices">The level's triangles, three indices each, into the vertices of its mesh.</param>
+/// <param name="Error">
+/// meshoptimizer's estimate of the level's error, in meters of mesh space. It combines how far the surface moves with how
+/// much the weighed normal and texture coordinates change, so it is neither a strict bound nor a pure distance. The
+/// tests find each level's surface within 2.5 times this error of the full mesh's, measured both ways. The worst level that
+/// they build lies 2.01 times its error away.
+/// </param>
+public sealed record MeshLod(uint[] Indices, float Error);
 
 /// <summary>
 /// The rig pose of one posed instance of a <see cref="RenderSnapshot"/>: ranges into

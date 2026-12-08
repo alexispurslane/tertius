@@ -16,7 +16,7 @@ class CiWorkflow(unittest.TestCase):
         self.assertIn("name: Tests and metrics", text)
         self.assertIn("bash tools/test-all.sh -c Checked -m Core,Simulation,Physics,Assets,Unions,Style,Slop", text)
         self.assertIn("python3 -I -m unittest discover -s tools -p 'test_*.py'", text)
-        self.assertIn("python3 -I -m unittest discover -s tools/runpod -t tools/runpod -p 'test_*.py'", text)
+        self.assertNotIn("tools/runpod", text)
         self.assertIn("Tertius.Slop.dll all .", text)
         self.assertIn("tools/pr_metrics.py", text)
         self.assertIn("<!-- tertius-metrics -->", text)
@@ -54,19 +54,14 @@ class CiWorkflow(unittest.TestCase):
 
         blocks = text.split("sparse-checkout: |")[1:]
         self.assertEqual(len(blocks), 2)
-        # Only the PR job runs the Python launch and transport tests.
-        camera_cut_fixtures = (
-            "docs/research/camera-cut-exposure/fsr-reference-investigation-2026-11-28/bounded-pristine-proposal",
-            "docs/research/camera-cut-exposure/issue37-linux-proof-2026-11-28",
-        )
-        for block, paths in zip(blocks, (expected + camera_cut_fixtures, expected), strict=True):
+        for block in blocks:
             entries = []
             for line in block.splitlines():
                 if line.startswith("            "):
                     entries.append(line.strip())
                 elif entries:
                     break
-            self.assertEqual(tuple(entries), paths)
+            self.assertEqual(tuple(entries), expected)
         self.assertNotIn("/usr/local/lib/android", text)
         self.assertIn("sudo rm -rf /opt/hostedtoolcache", text)
         self.assertIn("du -sh .", text)

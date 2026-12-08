@@ -6,92 +6,184 @@
 #endif
 #define VOLUME_ACCESS readonly
 #include "volume.glsl"
-// The positive and negative axial lobes are weighted continuously on the unit sphere.
-vec4 volumeLobes(int first, vec3 n)
+
+// The bits of one level in the corners that a pixel keeps (applyLightVolumeSplit): bits 8 × level to 8 × level + 7.
+const uint CornersPerLevel = 8u;
+
+void volumeAt(
+    int level,
+    vec3 p,
+    vec3 geometricNormal,
+    vec3 n,
+    vec3 reflection,
+    bool specular,
+    out vec4 diffuse,
+    out vec4 glossy
+)
 {
-    vec3 weights = n * n;
-    return weights.x * volume.filtered[first + int(n.x < 0.0)] +
-           weights.y * volume.filtered[first + 2 + int(n.y < 0.0)] +
-           weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
+    volumeSampleLobes(level, p, geometricNormal, true, n, specular, reflection, diffuse, glossy);
 }
-void volumeAt(int level, vec3 p, vec3 n, vec3 reflection, bool specular, out vec4 diffuse, out vec4 glossy)
+
+// THE HAND-DOWN (#146): the levels read a place from the finest out. A level reads the part `share` (readShare) of the
+// weight that the finer levels left, `remaining`, and keeps the part of what it reads that its corners see
+// (volumeBlendLobes). The rest goes on in `remaining` to the next coarser level, whose corners lie farther out, so
+// that some of their lines can pass around a small occluder that closes every line of the finer level. `blind` is the
+// part of `remaining` that a level handed on because its corners did not see it: past the last level it stays dark,
+// and never takes the environment's light, which would open a closed room (#100). A level reads its own part of the
+// weight, `remaining` − `blind`, by its own lines, and keeps the part `seenOwn` of it. It reads the handed-down part,
+// `blind`, by the lines that meet the finest planes (THE LINES' OCCLUDERS in volume.glsl), and keeps the part
+// `seenBlind` of it. Returns the weights of the two reads, own in x and handed-down in y, and its caller adds
+// weight × (lobes − seen × the empty read) for each.
+vec2 handDown(float share, float seenOwn, float seenBlind, inout float remaining, inout float blind)
 {
-    int last = sideOf(level) - 1;
-    vec3 local = clamp(p - 0.5, 0.0, float(last));
-    ivec3 base = ivec3(floor(local));
-    vec3 f = fract(local);
-    diffuse = vec4(0);
-    glossy = vec4(0);
-    for (int i = 0; i < 8; ++i)
-    {
-        ivec3 corner = ivec3(i % 2, (i / 2) % 2, i / 4);
-        vec3 w = mix(1.0 - f, f, vec3(corner));
-        float weight = w.x * w.y * w.z;
-        int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
-        diffuse += weight * volumeLobes(first, n);
-        if (specular)
-            glossy += weight * volumeLobes(first + 6, reflection);
-    }
+    vec2 weight = vec2(remaining - blind, blind) * share;
+    blind += weight.x * (1.0 - seenOwn) - weight.y * seenBlind;
+    remaining -= weight.x * seenOwn + weight.y * seenBlind;
+    return weight;
 }
-// Remaining environment transmission along `direction` at `position`, offset along `geometricNormal`.
-float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction)
+
+// Remaining environment transmission along `direction` at `position`, offset along `geometricNormal`, through the
+// corners `corners` that applyLightVolumeSplit kept at the same place (#137): a corner's line does not depend on the
+// direction, so the transmission tests no line of its own. It blends both parts of a level's weight (THE HAND-DOWN)
+// from the level's one byte. A kept corner counts whole, so the transmission differs from the place's own read only
+// where a corner's share lies strictly between 0 and 1 (volumeCornerBits), and where a level reads its own and
+// handed-down weight by lines that keep different corners.
+float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, uint corners)
 {
     float transmission = 1.0;
     float remaining = 1.0;
+    float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
     {
         vec4 grid = volume.grids[level];
         vec3 p = (position - grid.xyz) / grid.w;
-        float weight = remaining * readShare(level, grid, p);
-        if (weight == 0.0)
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
             continue;
-        int last = sideOf(level) - 1;
-        vec3 local = clamp(p + 0.45 * geometricNormal - 0.5, 0.0, float(last));
-        ivec3 base = ivec3(floor(local));
-        vec3 f = fract(local);
-        float sampleA = 0.0;
-        for (int i = 0; i < 8; ++i)
-        {
-            ivec3 corner = ivec3(i % 2, (i / 2) % 2, i / 4);
-            vec3 w = mix(1.0 - f, f, vec3(corner));
-            int first = (firstCellOf(level) + cellIndex(level, min(base + corner, ivec3(last)))) * 12;
-            sampleA += w.x * w.y * w.z * volumeLobes(first + 6, direction).a;
-        }
-        transmission += weight * (sampleA - 1.0);
-        remaining -= weight;
+        vec4 unusedDiffuse, glossy;
+        float shares[8];
+        volumeSharesOfBits((corners >> (CornersPerLevel * uint(level))) & 0xffu, shares);
+        float seen = volumeBlendLobes(
+            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, glossy);
+        vec2 weight = handDown(share, seen, seen, remaining, blind);
+        transmission += (weight.x + weight.y) * (glossy.a - seen);
     }
-    return clamp(transmission, 0.0, 1.0);
+    return clamp(transmission - blind, 0.0, 1.0);
 }
-// Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light.
-void applyLightVolume(
-    ShadingInput s, vec3 view, MaterialFactors factors, bool replaceGlossy, inout vec3 diffuse, inout vec3 specular)
+
+// Packs six non-negative scene-unit radiance floats (indirectDiffuse, broadSpecular) into rgba32ui using 21-bit
+// truncated IEEE-754 floats (full 8-bit exponent + 13-bit mantissa, zero overflow/underflow).
+uint encodeFloat21(float x)
 {
+    return x > 0.0 ? min(floatBitsToUint(x) >> 10u, 0x1fc000u) : 0u;
+}
+
+float decodeFloat21(uint q)
+{
+    return uintBitsToFloat(q << 10u);
+}
+
+uvec4 packIndirectCache(vec3 diffuse, vec3 specular)
+{
+    uint a0 = encodeFloat21(diffuse.r);
+    uint a1 = encodeFloat21(diffuse.g);
+    uint a2 = encodeFloat21(diffuse.b);
+    uint b0 = encodeFloat21(specular.r);
+    uint b1 = encodeFloat21(specular.g);
+    uint b2 = encodeFloat21(specular.b);
+    return uvec4(
+        a0 | (a1 << 21u),
+        (a1 >> 11u) | (a2 << 10u) | (b0 << 31u),
+        (b0 >> 1u) | (b1 << 20u),
+        (b1 >> 12u) | (b2 << 9u)
+    );
+}
+
+void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
+{
+    uint a0 = packed.x & 0x1fffffu;
+    uint a1 = (packed.x >> 21u) | ((packed.y & 0x3ffu) << 11u);
+    uint a2 = (packed.y >> 10u) & 0x1fffffu;
+    uint b0 = (packed.y >> 31u) | ((packed.z & 0xfffffu) << 1u);
+    uint b1 = (packed.z >> 20u) | ((packed.w & 0x1ffu) << 12u);
+    uint b2 = (packed.w >> 9u) & 0x1fffffu;
+    diffuse = vec3(decodeFloat21(a0), decodeFloat21(a1), decodeFloat21(a2));
+    specular = vec3(decodeFloat21(b0), decodeFloat21(b1), decodeFloat21(b2));
+}
+
+// Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
+// specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
+// the corners of share 1/2 or more on each level that the pass reads (volumeCornerBits), CornersPerLevel bits from bit
+// CornersPerLevel × level, and 0 on the levels that it does not read. A level that reads handed-down weight gives the
+// corners of its lines of handed-down weight.
+void applyLightVolumeSplit(
+    ShadingInput s,
+    vec3 view,
+    MaterialFactors factors,
+    bool replaceGlossy,
+    inout vec3 diffuse,
+    inout vec3 specular,
+    out vec3 broadSpecular,
+    out uint corners
+)
+{
+    corners = 0u;
     vec4 d = vec4(0, 0, 0, 1), g = d;
     vec3 reflected = normalize(reflect(-view, s.normal));
     float share = glossyShare(s.roughness);
     bool needsSpecular = share < 1.0 || !replaceGlossy;
     float remaining = 1.0;
+    float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
     {
         vec4 grid = volume.grids[level];
         vec3 p = (s.position - grid.xyz) / grid.w;
-        float weight = remaining * readShare(level, grid, p);
-        if (weight == 0.0)
+        float levelShare = readShare(level, grid, p);
+        if (remaining * levelShare == 0.0)
             continue;
-        vec4 ld, lg;
-        volumeAt(level, p + 0.45 * s.geometricNormal, s.normal, reflected, needsSpecular, ld, lg);
-        d += weight * (ld - vec4(0, 0, 0, 1));
-        g += weight * (lg - vec4(0, 0, 0, 1));
-        remaining -= weight;
+        vec4 ld = vec4(0), lg = vec4(0), bd = vec4(0), bg = vec4(0);
+        float shares[8];
+        float seenOwn = 0.0, seenBlind = 0.0;
+        uint bits = 0u;
+        if (remaining > blind)
+        {
+            volumeCornerShares(level, p, s.geometricNormal, false, shares);
+            seenOwn = volumeBlendLobes(
+                level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
+            bits = volumeCornerBits(shares);
+        }
+        if (blind > 0.0)
+        {
+            volumeCornerShares(level, p, s.geometricNormal, true, shares);
+            seenBlind = volumeBlendLobes(
+                level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, bd, bg);
+            bits = volumeCornerBits(shares);
+        }
+        corners |= bits << (CornersPerLevel * uint(level));
+        vec2 weight = handDown(levelShare, seenOwn, seenBlind, remaining, blind);
+        d += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
+        g += weight.x * (lg - vec4(0, 0, 0, seenOwn)) + weight.y * (bg - vec4(0, 0, 0, seenBlind));
     }
+    d.a -= blind;
+    g.a -= blind;
     diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    broadSpecular = specular;
     if (needsSpecular)
     {
         float open = clamp(g.a, 0.0, 1.0);
-        vec3 broad = open * specular + factors.specular * max(g.rgb, vec3(0));
+        broadSpecular = open * specular + factors.specular * max(g.rgb, vec3(0));
         // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
-        specular = replaceGlossy ? broad : mix(broad, open * specular, share);
+        specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
     }
+}
+
+// Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light.
+void applyLightVolume(
+    ShadingInput s, vec3 view, MaterialFactors factors, bool replaceGlossy, inout vec3 diffuse, inout vec3 specular)
+{
+    vec3 unusedBroad;
+    uint unusedCorners;
+    applyLightVolumeSplit(s, view, factors, replaceGlossy, diffuse, specular, unusedBroad, unusedCorners);
 }
 
 #endif

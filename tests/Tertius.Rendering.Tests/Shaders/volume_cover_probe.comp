@@ -1,0 +1,33 @@
+#version 460
+// Test tool: the shader's reading of a plane's mask (volume.glsl, THE MASK'S COVER) at random masks and places. Two
+// pixels per sample, row after row: the first holds the place in cells on the mask's two axes, from -0.125 to 1.125 so
+// that it reaches into the seam margin, in xy and the mask in z. The second holds planeMaskCover in x, planeCoverPass of
+// that cover in y and 1 in z when planeMaskHolds is true, else 0 (LightVolumeMaskCoverTests).
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+uint pcgHash(uint v)
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    int index = pixel.x + int(frame.viewport.x) * pixel.y;
+    uint seed = pcgHash(uint(index / 2) * 16u + 7u);
+    uint mask = seed & 0xffffu;
+    seed = pcgHash(seed);
+    float u = float(seed >> 8u) / 16777216.0 * 1.25 - 0.125;
+    seed = pcgHash(seed);
+    float v = float(seed >> 8u) / 16777216.0 * 1.25 - 0.125;
+    float cover = planeMaskCover(mask, vec2(u, v));
+    vec4 result = (index & 1) == 0 ? vec4(u, v, float(mask), 0.0)
+                                   : vec4(cover, planeCoverPass(cover), planeMaskHolds(mask, vec2(u, v)) ? 1.0 : 0.0, 0.0);
+    imageStore(specularSample, pixel, result);
+}

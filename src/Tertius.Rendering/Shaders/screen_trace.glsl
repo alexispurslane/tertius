@@ -59,6 +59,14 @@ layout(set = 3, binding = 24, rgba32f) uniform image2D blockGuide;
 layout(constant_id = 12) const bool lightVolumeOn = false;
 #define VOLUME_BINDING 25
 #include "volume_receive.glsl"
+// Packed indirect diffuse and broad specular from screen_trace_leaving_light.comp, reused by composite_pass.glsl when
+// the light volume and screen tracer are both on (DescriptorLayouts.ScreenTraceIndirectCacheBinding).
+layout(set = 3, binding = 26, rgba32ui) uniform writeonly uimage2D indirectCache;
+// The corners of the light volume of share 1/2 or more at each traced pixel's place (applyLightVolumeSplit,
+// CornersPerLevel bits per level), which the leaving light pass writes with the indirect cache and a miss of the
+// pixel's rays reads (missLightOf), so that the miss's transmission tests no line again
+// (DescriptorLayouts.ScreenTraceVolumeCornersBinding, #137).
+layout(set = 3, binding = 27, r32ui) uniform uimage2D volumeCorners;
 // The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).
 const int TileBlocks = 8;
 #include "sent_light.glsl"
@@ -419,7 +427,8 @@ vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
         light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb,
             p.s.lobeSkyFraction);
     if (lightVolumeOn)
-        light *= volumeTransmissionAt(p.s.position, p.s.geometricNormal, direction);
+        light *= volumeTransmissionAt(
+            p.s.position, p.s.geometricNormal, direction, imageLoad(volumeCorners, pixel).r);
     return min(light, vec3(GlossyRadianceLimit));
 }
 
@@ -455,7 +464,9 @@ SignalReprojections reprojectionsAt(ivec2 pixel)
         reprojectionOf(lastPlaceAt(pixel), specularPassBits(imageLoad(surfaceTest, pixel).r)));
 }
 
-// Radiance available at a screen-space hit, including its reprojected glossy reflection.
+// Radiance available at a screen-space hit, including its reprojected glossy reflection. When the light volume is on,
+// also stores the composite's indirect diffuse and broad specular in indirectCache so composite_pass.glsl skips a
+// second volume evaluation.
 vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
 {
     MaterialFactors factors = materialFactors(s, lobesOf(s, V));
@@ -463,7 +474,14 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
     vec3 indirectDiffuse = factors.diffuse * closedLight.diffuse;
     vec3 indirectSpecular = factors.specular * closedLight.specular;
     if (lightVolumeOn)
-        applyLightVolume(s, V, factors, holdsHistory(r.specular), indirectDiffuse, indirectSpecular);
+    {
+        vec3 broadSpecular;
+        uint corners;
+        applyLightVolumeSplit(
+            s, V, factors, holdsHistory(r.specular), indirectDiffuse, indirectSpecular, broadSpecular, corners);
+        imageStore(indirectCache, q, packIndirectCache(indirectDiffuse, broadSpecular));
+        imageStore(volumeCorners, q, uvec4(corners));
+    }
     vec3 light = sentDiffuseLight(q, imageLoad(directDiffuseLight, q).rgb, r.diffuse)
         + indirectDiffuse;
     float share = glossyShare(s.roughness);
@@ -791,15 +809,13 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     ivec2 hitPixel;
     float entryShare;
     uint steps = trace.reflectionSteps;
-    vec3 missLight = missLightOf(p, pixel, result.direction);
-    result.light = missLight;
     if (walkScreen(depthFinest, depthPyramid, walk, steps, hit, hitPixel, entryShare) != WalkHit)
     {
         // A miss has no guided density. A guided ray counts only where it hits a pixel near its target, so a miss brings
         // nothing.
         result.density = mixtureDensity(share, result.lobeDensity, 0.0);
-        if (guided)
-            result.light = vec3(0.0);
+        if (!guided)
+            result.light = missLightOf(p, pixel, result.direction);
         return result;
     }
     if (findsGuidedDensity)
@@ -808,17 +824,14 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
         result.guidedDensity = guidedDensityOf(p.origin, result.direction, hitPixel, target, counts);
         result.density = mixtureDensity(share, result.lobeDensity, result.guidedDensity);
         if (guided && !counts)
-        {
-            result.light = vec3(0.0);
             return result;
-        }
     }
     // The hit's surface point from its own distance, not from the ray's inverse depth, which is coarse far away.
     vec3 hitPoint = normalize(viewRayThrough(hit)) * texelFetch(gbufferDistance, hitPixel, 0).r;
     result.distance = length(hitPoint - p.origin);
     float fade = edgeFade(hit) * (1.0 - entryShare);
     vec4 leaving = imageLoad(hitLight, hitPixel);
-    result.light = mix(missLight, leaving.rgb, fade);
+    result.light = fade >= 1.0 ? leaving.rgb : mix(missLightOf(p, pixel, result.direction), leaving.rgb, fade);
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     if (fade > 0.0)
     {
