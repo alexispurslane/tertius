@@ -223,6 +223,45 @@ public sealed class MeshLodsTests
                 .BeLessThanOrEqualTo(2 * lod.Error + Tolerance, "the level keeps every vertex that the morph moves");
     }
 
+    // A vertex that one joint carries alone can hold that joint's weight in any of its four slots. The lock reads the
+    // joint, not the slot, so the chain stays the same when each such vertex keeps its weight in the third or the fourth slot.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void AVertexThatOneJointCarriesAloneIsNotLockedInWhicheverSlotItsWeightIs(int slot)
+    {
+        MeshData cylinder = Primitives.BendingCylinder(radius: 0.15f, length: 2, segments: 24, rings: 48);
+        MeshSkin skin = cylinder.Rigging!.Skin!;
+        VertexSkin[] moved = [.. skin.Vertices.Select(vertex => InSlot(vertex, slot))];
+        moved.Should().Contain(vertex => vertex.Weights[slot] == 1, "the straight ends follow one joint alone");
+        MeshData slotted = cylinder with { Rigging = cylinder.Rigging with { Skin = skin with { Vertices = moved } } };
+
+        MeshLods
+            .Build(slotted)
+            .Select(lod => lod.Indices)
+            .Should()
+            .BeEquivalentTo(MeshLods.Build(cylinder).Select(lod => lod.Indices), options => options.WithStrictOrdering());
+    }
+
+    // Moves the joint and weight of a vertex that one joint carries alone into slot `slot`, and leaves a shared vertex as it is.
+    private static VertexSkin InSlot(VertexSkin vertex, int slot)
+    {
+        ushort[] joints = [vertex.Joint0, vertex.Joint1, vertex.Joint2, vertex.Joint3];
+        int[] carriers = [.. Enumerable.Range(0, 4).Where(k => vertex.Weights[k] > 0)];
+        if (carriers.Length != 1)
+            return vertex;
+        ushort joint = joints[carriers[0]];
+        Vector4 weights = Vector4.Zero;
+        weights[slot] = vertex.Weights[carriers[0]];
+        return new(
+            Joint0: slot == 0 ? joint : (ushort)0,
+            Joint1: slot == 1 ? joint : (ushort)0,
+            Joint2: slot == 2 ? joint : (ushort)0,
+            Joint3: slot == 3 ? joint : (ushort)0,
+            Weights: weights
+        );
+    }
+
     [Fact]
     public void TheChainOfAMeshIsTheSameEveryTime() =>
         MeshLods
