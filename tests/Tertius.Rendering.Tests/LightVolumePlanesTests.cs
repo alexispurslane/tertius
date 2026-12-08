@@ -75,22 +75,47 @@ public sealed class LightVolumePlanesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored)
+    public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored) =>
+        BinsMatchTheReference(
+            SphereAndSlab(mirrored),
+            $"small and large triangles, mirrored={mirrored}",
+            "both meshes reach every level"
+        );
+
+    // A dense sphere 16 m across, turned and stretched, passes 0.2 m from the camera and reaches past every grid. The
+    // capture leaves out the clusters of its triangles that miss a level's grid (LightVolumePass.NextReachingRun), and
+    // every level still holds the bins of the whole mesh.
+    [Fact]
+    public void ALargeMeshThatReachesPastTheGridsWritesTheReferencesBinsOnEveryLevel() =>
+        BinsMatchTheReference(
+            [
+                new(
+                    Mesh: Primitives.Sphere(8f, segments: 256, rings: 128),
+                    Position: new(5.3f, -1.1f, -6.2f),
+                    Rotation: Quaternion.CreateFromYawPitchRoll(0.5f, 0.2f, 0.1f),
+                    Scale: new(1f, 0.97f, 1.02f)
+                ),
+            ],
+            "a large sphere past the grids",
+            "the sphere's surface crosses every grid"
+        );
+
+    // Captures `placed` and asserts that every bin holds the reference's mask and, up to rounding, its sums, on every level.
+    private static void BinsMatchTheReference(VolumePlanes.Placed[] placed, string label, string everyLevel)
     {
-        VolumePlanes.Placed[] placed = SphereAndSlab(mirrored);
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
         uint[] reference = VolumePlanes.Bins(placed, grids);
-        // The capture and the reference read the same level of the sphere on each grid level, a coarser one on the
-        // coarser grids.
-        MeshData sphere = placed[0].Mesh;
-        int[] sphereTriangles =
+        // The capture and the reference read the same level of the first mesh, a dense sphere, on each grid level: a
+        // coarser one on the coarser grids.
+        MeshData firstMesh = placed[0].Mesh;
+        int[] firstMeshTriangles =
         [
             .. grids.Select(
                 (g, level) =>
                     VolumePlanes
                         .CapturedIndices(
-                            mesh: sphere,
-                            lods: StagedMesh.Of(sphere).Lods,
+                            mesh: firstMesh,
+                            lods: StagedMesh.Of(firstMesh).Lods,
                             scale: placed[0].Scale,
                             gridLevel: level,
                             cellWidth: g.W
@@ -131,14 +156,14 @@ public sealed class LightVolumePlanesTests
         }
 
         VolumeTestReport.Write(
-            $"Planes, bins of small and large triangles, mirrored={mirrored}: used={string.Join('/', usedBins)}, "
+            $"Planes, bins of {label}: used={string.Join('/', usedBins)}, "
                 + $"mask mismatches={string.Join('/', maskMismatches)}, sum mismatches={string.Join('/', sumMismatches)}, "
-                + $"sphere triangles read={string.Join('/', sphereTriangles)} of {sphere.Indices.Length / 3} {first}"
+                + $"first mesh's triangles read={string.Join('/', firstMeshTriangles)} of {firstMesh.Indices.Length / 3} {first}"
         );
-        sphereTriangles[1..]
+        firstMeshTriangles[1..]
             .Should()
-            .OnlyContain(n => n < sphere.Indices.Length / 3, "each coarser grid level reads a coarser level");
-        usedBins.Should().OnlyContain(n => n > 200, "both meshes reach every level");
+            .OnlyContain(n => n < firstMesh.Indices.Length / 3, "each coarser grid level reads a coarser level");
+        usedBins.Should().OnlyContain(n => n > 200, everyLevel);
         maskMismatches
             .Should()
             .OnlyContain(n => n == 0, $"the capture sets exactly the reference's mask bits ({first})");
@@ -708,7 +733,7 @@ public sealed class LightVolumePlanesTests
     /// A panel thinner than a column keeps its bounce light on its lit side and passes none to its dark side. Turned so
     /// that its lit face looks toward the receiver, it washes the receiver red. Turned the other way, its lit face looks
     /// toward the camera and its dark face toward the receiver, and the receiver gets almost no red: only the panel's lit
-    /// edge, 2 mm wide, still faces it. The marks of its back face reached through it and took its light (#144).
+    /// edge, 2 mm wide, still faces it (#144).
     /// </summary>
     [Fact]
     public void AThinPanelLitFromEitherSideWashesTheReceiverOnlyFromItsLitSide()
@@ -727,8 +752,7 @@ public sealed class LightVolumePlanesTests
 
     /// <summary>
     /// The tap check takes the line between the two cell centers: a panel whose edge lies just beyond the line closes the
-    /// tap, and a panel whose edge stops a column short of it leaves the tap open. The 16-ray bundle passed a share of
-    /// such a tap.
+    /// tap, and a panel whose edge stops a column short of it leaves the tap open.
     /// </summary>
     [Theory]
     [InlineData(-0.0125f, 0.0)]

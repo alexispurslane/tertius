@@ -329,10 +329,11 @@ public sealed class LightVolumeRenderTests
                 lights.Add(RenderCenterRedFrom(renderer, scene, new(0, 0, place)));
             }
 
+            VolumeTestReport.Write(
+                $"Wall {distance} m ahead in the outer fade: lights {string.Join(", ", lights.Select(l => l.ToString("G4")))}, max/min {lights.Max() / lights.Min():G4}"
+            );
             lights.Min().Should().BeGreaterThan(1e-3f, "the emitter lights the wall through the outer grid");
-            // Under Design P (#100) the s = 0.25 diagonal ray bundle clips the wall's sub-voxel when the wall sits right
-            // behind an L2 cell center (place = +-0.45), giving a 1.55x max/min ratio across phases while fixed-scene
-            // camera walks across the snap stay within 1%.
+            // Measured with the planes (#146): max/min 1.021 at 6.8 m and 1.029 at 7.2 m.
             lights
                 .Max()
                 .Should()
@@ -633,11 +634,10 @@ public sealed class LightVolumeRenderTests
     private static float LargestStepBesideTheSnap(float[] lights) =>
         Enumerable.Range(1, lights.Length - 3).Where(i => i != SnapChange).Max(i => StepAt(lights, i));
 
-    // A dark corridor 2.2 m wide and 2.2 m high along z (wide enough for 1 m conservative sub-voxel occupancy to keep
-    // open L2 cell centers at x = +-0.5 m), from a gray end wall whose face lies at z = `endWall` to the red emitter at
-    // z = `emitter`, which faces -z and fills the corridor's cross-section. Gray walls, floor and ceiling. With `baffle`
-    // above 0, a gray wall at z = `baffle` closes the corridor from x = -1.1 m to 0.25 m at full height, leaving an
-    // 0.85 m doorway-width gap (#100 Bar 4) beside it.
+    // A dark corridor 2.2 m wide and 2.2 m high along z (wide enough to hold the L2 cell centers at x = +-0.5 m), from
+    // a gray end wall whose face lies at z = `endWall` to the red emitter at z = `emitter`, which faces -z and fills the
+    // corridor's cross-section. Gray walls, floor and ceiling. With `baffle` above 0, a gray wall at z = `baffle` closes
+    // the corridor from x = -1.1 m to 0.25 m at full height, leaving an 0.85 m doorway-width gap (#100 Bar 4) beside it.
     private static RenderSnapshot CorridorClosedByAnEmitterBehindTheCamera(
         VulkanRenderer renderer,
         float endWall,
@@ -888,10 +888,8 @@ public sealed class LightVolumeRenderTests
     /// to 0 (#75). The camera stands at the center of its cell, so the walls' cells have the share 0.5: a wall in the
     /// inner half of that cell (8.35 m) carries half of the open sky. A wall through the cell center (8.5 m) also stops
     /// the sky beyond the grid that the outer layer hands over: that layer passes the sky only where a straight ray from
-    /// its cell center leaves the grid (volume_prep.comp, THE EDGE BY RAYS, PR #129 package P), and the wall's plane
-    /// (#146) stops that ray at its start. Measured 0.052 of the open sky with the planes; 0.250 with the marks, where the ray
-    /// started inside the wall's marks; before the edge by rays, 0.375 (0.75 * 0.5, Design P, #100). The closed cube's
-    /// true value is 0.
+    /// its cell center leaves the grid (volume_prep.comp, THE EDGE BY RAYS), and the wall's plane (#146) stops that ray at
+    /// its start. Measured 0.052 of the open sky with the planes. The closed cube's true value is 0.
     /// </summary>
     [Fact]
     public void ACubeOfWallsInTheOuterGridsLastCellPassesTheSkyByOneLessTheirShare()

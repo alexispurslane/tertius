@@ -486,8 +486,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
     }
 
-    // Fills captureJobs with one job per captured instance and level, in instance order, and returns their count. An
-    // instance takes each level that it reaches, from the finest, and each job says what the level takes from it. Its
+    // Fills captureJobs with the jobs of each captured instance and level, in instance order, and returns their count: one
+    // job per run of the mesh's clusters that reach the level's grid (NextReachingRun), or one job of all its triangles
+    // for a mesh without cluster boxes. An instance takes each level that it reaches, from the finest, and each job says
+    // what the level takes from it. Its
     // bins stop after the first level that holds it whole: volume_restrict.comp adds that level's bins into every
     // coarser one. Its paint stops after the first level whose cells of share 1 hold it whole (FullCellShareReach),
     // less one cell of the next coarser level for an instance at rest, whose lasting surface that level also places.
@@ -512,22 +514,24 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 int side = SideOf(level);
                 if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                     continue;
-                if (count == captureJobs.Length)
-                    Array.Resize(ref captureJobs, count * 2);
                 int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, gridLevel: level, cellWidth: grid.W);
                 (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
-                uint triangles = mesh.RangeOf(lod).IndexCount / 3;
-                captureJobs[count++] = instance with
+                GpuCaptureJob job = instance with
                 {
                     Indices = indices,
-                    Triangles = triangles,
                     Grid = grid,
                     FinerGrid = level > 0 ? grids[level - 1] : default,
                     Level = (uint)level,
                     Flags = instance.Flags | takes,
-                    FirstGroup = groups,
                 };
-                groups += (triangles + CaptureGroupSize - 1) / CaptureGroupSize;
+                AddLevelJobs(
+                    job: job,
+                    clusters: mesh.ClustersOf(lod),
+                    triangles: mesh.RangeOf(lod).IndexCount / 3,
+                    side: side,
+                    count: ref count,
+                    groups: ref groups
+                );
                 if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
                     takes &= ~PlanesFlag;
                 float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
@@ -537,6 +541,60 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
 
         return count;
+    }
+
+    // Adds the jobs of `job` on its level: one job per run of the `clusters` of the level of detail that it reads that
+    // reach the level's grid, or one job of all its `triangles` when the clusters are null.
+    private void AddLevelJobs(
+        in GpuCaptureJob job,
+        ClusterBox[]? clusters,
+        uint triangles,
+        int side,
+        ref int count,
+        ref uint groups
+    )
+    {
+        if (clusters is null)
+        {
+            AddJob(job: job, first: 0, end: triangles, count: ref count, groups: ref groups);
+            return;
+        }
+
+        // The grid's box, grown by the reach of a triangle's samples past it.
+        Vector4 grid = job.Grid;
+        Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
+        Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
+        (int First, int End) run = (0, 0);
+        while (true)
+        {
+            run = NextReachingRun(
+                clusters: clusters,
+                row0: job.Row0,
+                row1: job.Row1,
+                row2: job.Row2,
+                low: low,
+                high: high,
+                from: run.End
+            );
+            if (run.First == clusters.Length)
+                break;
+            AddJob(
+                job: job,
+                first: (uint)(run.First * MeshClusters.Triangles),
+                end: Math.Min(triangles, (uint)(run.End * MeshClusters.Triangles)),
+                count: ref count,
+                groups: ref groups
+            );
+        }
+    }
+
+    // Adds `job` for its triangles from `first` to before `end` to the frame's jobs, from the frame's next workgroup.
+    private void AddJob(in GpuCaptureJob job, uint first, uint end, ref int count, ref uint groups)
+    {
+        if (count == captureJobs.Length)
+            Array.Resize(ref captureJobs, count * 2);
+        captureJobs[count++] = job with { FirstTriangle = first, EndTriangle = end, FirstGroup = groups };
+        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize;
     }
 
     private static bool Captures(in PreparedInstance p) =>
@@ -566,25 +624,80 @@ internal sealed unsafe class LightVolumePass : RenderPass
         return 0;
     }
 
-    // The fields of a job that every level of the instance shares: its mesh, its rows, its material and its facts. Its
-    // indices and triangles are the mesh's own, which CaptureJobsOf replaces with the level that it reads.
+    // The fields of a job that every level of the instance shares: its vertices, its rows, its material and its facts.
+    // CaptureJobsOf adds the indices of the level of detail that a job reads, and AddJob its run of triangles.
     private static GpuCaptureJob InstanceJobOf(FrameContext context, in PreparedInstance p, in MeshInfo mesh)
     {
-        (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: mesh, level: 0);
+        (_, ulong vertices) = context.Geometry.AddressesOf(mesh: mesh, level: 0);
         var job = new GpuCaptureJob
         {
-            Indices = indices,
             Vertices = vertices,
             Material = p.Material,
             Flags =
                 (p.Scale.X * p.Scale.Y * p.Scale.Z < 0 ? MirroredFlag : 0)
                 | (p.AtRest ? AtRestFlag : 0)
                 | (OpaqueRuns.InCutoutRun(p.Alpha) ? CutoutFlag : 0),
-            Triangles = mesh.IndexCount / 3,
             HoldsLight = p.HoldsLight ? 1u : 0u,
         };
         (job.Row0, job.Row1, job.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
         return job;
+    }
+
+    /// <summary>
+    /// The next run of clusters, from cluster <paramref name="from"/> on, whose boxes reach the box from
+    /// <paramref name="low"/> to <paramref name="high"/> once the rows place them: the run's first cluster and the cluster
+    /// after its last, or the cluster count twice when no cluster is left that reaches it. A cluster whose box touches the
+    /// box reaches it.
+    /// </summary>
+    internal static (int First, int End) NextReachingRun(
+        ReadOnlySpan<ClusterBox> clusters,
+        Vector4 row0,
+        Vector4 row1,
+        Vector4 row2,
+        Vector3 low,
+        Vector3 high,
+        int from
+    )
+    {
+        int first = from;
+        while (
+            first < clusters.Length
+            && !Reaches(cluster: clusters[first], row0: row0, row1: row1, row2: row2, low: low, high: high)
+        )
+            first++;
+        int end = first;
+        while (
+            end < clusters.Length
+            && Reaches(cluster: clusters[end], row0: row0, row1: row1, row2: row2, low: low, high: high)
+        )
+            end++;
+        return (first, end);
+    }
+
+    // Whether the box of the cluster, placed by the rows, reaches the box from low to high: the placed box of its corners
+    // is the placed center plus or minus the half extent through the rows' magnitudes.
+    private static bool Reaches(
+        in ClusterBox cluster,
+        Vector4 row0,
+        Vector4 row1,
+        Vector4 row2,
+        Vector3 low,
+        Vector3 high
+    )
+    {
+        Vector3 center = 0.5f * (cluster.Min + cluster.Max);
+        Vector3 half = 0.5f * (cluster.Max - cluster.Min);
+        var placed = new Vector3(
+            Vector3.Dot(row0.AsVector3(), center) + row0.W,
+            Vector3.Dot(row1.AsVector3(), center) + row1.W,
+            Vector3.Dot(row2.AsVector3(), center) + row2.W
+        );
+        var reach = new Vector3(
+            Vector3.Dot(Vector3.Abs(row0.AsVector3()), half),
+            Vector3.Dot(Vector3.Abs(row1.AsVector3()), half),
+            Vector3.Dot(Vector3.Abs(row2.AsVector3()), half)
+        );
+        return Vector3.LessThanOrEqualAll(placed - reach, high) && Vector3.GreaterThanOrEqualAll(placed + reach, low);
     }
 
     private static bool ReachesGrid(Vector3 position, float radius, Vector4 grid, int side)

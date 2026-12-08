@@ -4,14 +4,14 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The reader's gate (issue #142, PR #129). A surface point reads the light of the 8 cell centers around it. When a wall
-/// slanted to the grid passes between the point and one of those cell centers, the reader's thin marks form a
-/// staircase, and a sample of the marks between two steps of that staircase can read the wall as partly open. The gate
-/// walks the sub-voxels from the point to the cell center and takes no light from a cell center behind a marked
-/// sub-voxel.
+/// The reader in the inside corner of two slanted walls (issue #146). A surface point reads the light of the 8 cell
+/// centers around it. It tests the line from a start a quarter cell in front of the point to each cell center, and it
+/// takes no light from a cell center whose line crosses a plane (volume.glsl, THE PLANES). In the inside corner of two
+/// walls slanted to the grid, a cell center behind the corner lies beyond both walls, so the point takes none of its
+/// light.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class LightVolumeReaderGateTests
+public sealed class LightVolumeInsideCornerTests
 {
     private const float Radiance = 8;
     private const int Size = 64;
@@ -29,10 +29,7 @@ public sealed class LightVolumeReaderGateTests
         return sum / 64;
     }
 
-    // The inside corner lies 1.6 m, 3.1 m and 6.1 m ahead: in the finest grid L0, L1 and L2. A wall 25 cm thick is one
-    // sub-voxel of L2 and two of L1. Without the gate, the thin marks passed 0.73% (L0, 10 cm, 45°), 0.50% (L1, 10 cm,
-    // 45°), 1.7% (L1, 25 cm, 45°) and 53% (L2, 25 cm, 45°) of the light from in front. A gate that skipped the whole run
-    // of marks that holds the start still passed 0.62% at L1, 10 cm, 45°: there the start stands on the other wall.
+    // The inside corner lies 1.6 m, 3.1 m and 6.1 m ahead: in the finest grid L0, L1 and L2.
     [Theory]
     [InlineData(1.1f, 0.10f, 30f)]
     [InlineData(1.1f, 0.10f, 45f)]
@@ -111,7 +108,7 @@ public sealed class LightVolumeReaderGateTests
             double behind = MiddleRed(renderer, scene);
 
             VolumeTestReport.Write(
-                $"Reader gate, inside corner {halfInner * MathF.Sqrt(2):F1} m ahead, t={thickness:F2} m, yaw {yawDegrees:F0} deg: front={front:G4}, behind={behind:G4}, ratio={behind / front:G4}"
+                $"Inside corner {halfInner * MathF.Sqrt(2):F1} m ahead, t={thickness:F2} m, yaw {yawDegrees:F0} deg: front={front:G4}, behind={behind:G4}, ratio={behind / front:G4}"
             );
             front.Should().BeGreaterThan(1e-3, "the emitter behind the camera lights the inside of the corner");
             (behind / front)

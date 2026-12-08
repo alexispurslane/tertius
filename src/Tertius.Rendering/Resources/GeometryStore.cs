@@ -244,7 +244,8 @@ internal sealed unsafe class GeometryStore : IDisposable
                 lods[level] = new(
                     FirstIndex: (uint)(IndexCount + lodCursor),
                     IndexCount: (uint)lod.Indices.Length,
-                    Error: lod.Error
+                    Error: lod.Error,
+                    Clusters: staged.LodClusters[level]
                 );
                 Copy(indices: lod.Indices, indexStage: indexStage, at: lodCursor);
                 lodCursor += (ulong)lod.Indices.Length;
@@ -257,7 +258,8 @@ internal sealed unsafe class GeometryStore : IDisposable
                 VertexCount: (uint)data.Vertices.Length,
                 Radius: Radius(data.Vertices),
                 Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
-                Closed: staged.Closed
+                Closed: staged.Closed,
+                Clusters: staged.Clusters
             )
             {
                 Lods = lods,

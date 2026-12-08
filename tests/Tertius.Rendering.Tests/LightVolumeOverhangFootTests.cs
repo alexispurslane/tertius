@@ -5,8 +5,9 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The floor at the foot of a wall under an overhanging panel (PR #129, the cabin's dark wall feet): the sky reaches
-/// that floor through the opening in front of the panel, so the volume must not read it as closed. Package P's thin
-/// marks behind each surface and rounded taps keep the sub-voxels in front of the floor free.
+/// that floor through the opening in front of the panel, so the volume must not read it as closed. A plane has no
+/// thickness, so the floor's and the wall's planes close only the lines that cross them, and the lines from the foot
+/// out through the opening stay open (volume.glsl, THE PLANES).
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeOverhangFootTests
@@ -34,7 +35,7 @@ public sealed class LightVolumeOverhangFootTests
     {
         // The floor's top at y = -0.75 m, the wall's face at z = -1.6 m, the panel 0.5 m above the floor and 0.6 m
         // deep. The camera looks at the floor 0.1 m in front of the wall. The shift moves the scene across the finest
-        // grid's sub-voxels (0.0625 m) in steps that are not multiples of one.
+        // grid's mask columns (0.0625 m, a quarter of a cell) in steps that are not multiples of one.
         Vector3 move = new(0, shift * 0.0625f, -shift * 0.0625f);
         Vector3 foot = new Vector3(0, -0.75f, -1.5f) + move;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
@@ -74,7 +75,7 @@ public sealed class LightVolumeOverhangFootTests
             );
             open.Should().BeGreaterThan(1.0, "the open floor receives bright sky light");
             // The opening's cosine-weighted share at the foot is about 0.15, by an integral over the opening. The
-            // conservative marks read 0.04 to 0.07 across the shifts, and package P reads 0.09 to 0.20.
+            // planes read 0.101 at the shift 0.37 (issue #149 holds the other shifts).
             (foot0 / open)
                 .Should()
                 .BeGreaterThan(0.08, "the sky reaches the foot through the opening in front of the panel");

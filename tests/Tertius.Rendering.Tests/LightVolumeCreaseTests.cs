@@ -125,14 +125,6 @@ public sealed class LightVolumeCreaseTests
         return CenterPatchRed(renderer, scene);
     }
 
-    /// <summary>
-    /// Why the reader still fails a crease (#129): within about 1.5 sub-voxels of a wall's foot, the reader's start lies
-    /// inside the wall's conservative marks. There, occupancy cannot tell the wall's front from its back, and every rule
-    /// tried on #129 either leaked through the wall or traced the staircase of its marks.
-    /// </summary>
-    private const string OpenCrease =
-        "#129, open: the reader's start lies inside the marks of the wall at its foot, so the light steps with the lattice";
-
     public static IEnumerable<TheoryDataRow<int, float, float>> CreaseCases()
     {
         foreach (int level in new[] { 0, 1 })
@@ -140,7 +132,11 @@ public sealed class LightVolumeCreaseTests
         foreach (float footCells in new[] { 0.125f, 0.25f, 0.5f, 1f })
             yield return new(level, lean, footCells)
             {
-                Skip = (lean > 0 && footCells < 0.5f) || (lean == 0 && footCells < 0.25f) ? OpenCrease : null,
+                Skip =
+                    level == 1 && lean > 0 && footCells < 0.25f
+                        ? "Issue #149, cause not proved: with the planes, the floor 1/8 cell from the foot of a wall that leans 25° "
+                            + "over it reads 0.149 of the open light at its darkest lattice offset, against the bound of 0.15."
+                        : null,
             };
     }
 
@@ -269,9 +265,9 @@ public sealed class LightVolumeCreaseTests
     }
 
     [Theory]
-    [InlineData(0, 1f, Skip = OpenCrease)]
+    [InlineData(0, 1f)]
     [InlineData(0, 2f)]
-    [InlineData(1, 1f, Skip = OpenCrease)]
+    [InlineData(1, 1f)]
     [InlineData(1, 2f)]
     public void AWallLeaningOverAnEmittingFloorReadsAtLeastNearlyAsMuchLightAsTheSameWallUpright(
         int level,
@@ -352,7 +348,7 @@ public sealed class LightVolumeCreaseTests
     )
     {
         // The wall reaches past every grid, so no rim lies in the grids. A neighbor center clearly in front lies more
-        // than its half cell beyond the face's plane, past every sub-voxel that the face's capture marks.
+        // than its half cell beyond the face's plane, so its line from the face stays clear of the wall's planes.
         int[] distances = [1, 2, 4];
         const float thickness = 0.1f;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
@@ -511,10 +507,7 @@ public sealed class LightVolumeCreaseTests
                 );
             (least / twoAxes)
                 .Should()
-                .BeGreaterThan(
-                    0.45,
-                    "conservative sub-voxels must not put dark bands on a wall slanted about two axes"
-                );
+                .BeGreaterThan(0.45, "the planes must not put dark bands on a wall slanted about two axes");
         }
         finally
         {

@@ -4,10 +4,10 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The outer grid's edge (volume_prep.comp, PR #129 package P, "edge by rays"): beyond the outermost grid nothing is
-/// known, so a cell whose share falls below 1 hands the rest of its light to the open sky. It hands it over only along a
-/// direction whose straight ray from the cell's center leaves the grid's box without crossing a mark. A cell under a
-/// roof so gets no sky through the roof, and a cell at an open face keeps its sky.
+/// The outer grid's edge (volume_prep.comp, THE EDGE BY RAYS): beyond the outermost grid nothing is known, so a cell
+/// whose share falls below 1 hands the rest of its light to the open sky. It hands it over only along a direction whose
+/// straight ray from the cell's center leaves the grid's box without crossing a plane (volume.glsl, THE PLANES). So a
+/// cell under a roof gets no sky through the roof, and a cell at an open face keeps its sky.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeOuterEdgeTests

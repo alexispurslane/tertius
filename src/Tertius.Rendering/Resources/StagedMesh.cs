@@ -13,6 +13,8 @@ internal sealed class StagedMesh
     private StagedMesh(MeshData data, ImmutableArray<MeshLod> lods, GpuVertex[] vertices, bool closed)
     {
         (Data, Lods, Vertices, Closed) = (data, lods, vertices, closed);
+        Clusters = MeshClusters.Of(vertices, data.Indices);
+        LodClusters = [.. lods.Select(lod => MeshClusters.Of(vertices, lod.Indices))];
     }
 
     /// <summary>The mesh as the caller gave it: its indices, its rigging and its vertices before staging.</summary>
@@ -30,6 +32,12 @@ internal sealed class StagedMesh
     /// <summary>Whether the mesh bounds a volume (<see cref="MeshClosure.IsClosed"/>).</summary>
     public bool Closed { get; }
 
+    /// <summary>The boxes of the mesh's clusters of triangles (<see cref="MeshClusters"/>), in its own space.</summary>
+    public ClusterBox[] Clusters { get; }
+
+    /// <summary>The boxes of the clusters of each level of <see cref="Lods"/>, in the same order.</summary>
+    public ImmutableArray<ClusterBox[]> LodClusters { get; }
+
     /// <summary>
     /// <paramref name="mesh"/>, staged. It walks the mesh's triangles and builds its LOD chain, so the upload queue calls
     /// it on the caller's thread and the render thread never does.
@@ -44,6 +52,11 @@ internal sealed class StagedMesh
         var positions = new Vector3[mesh.Vertices.Length];
         for (int i = 0; i < positions.Length; i++)
             positions[i] = mesh.Vertices[i].Position;
-        return new(data: mesh, lods: lods, vertices: vertices, closed: MeshClosure.IsClosed(mesh.Indices, positions));
+        return new(
+            data: mesh,
+            lods: lods,
+            vertices: vertices,
+            closed: MeshClosure.IsClosed(mesh.Indices, positions)
+        );
     }
 }
