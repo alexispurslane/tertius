@@ -1349,7 +1349,9 @@ public sealed class LightVolumePlanesTests
 
     // Each tap of the 0.25 m grid but slot 13 whose source cell lies in the grid: the cell, the slot, and the line from
     // the cell's field point to the source cell's (volume.glsl, THE FIELD POINT), in the grid's cells.
-    private static IEnumerable<(int Cell, int Slot, Vector3 From, Vector3 To)> TapsInsideTheFineGrid(Vector3[] fieldPoints)
+    private static IEnumerable<(int Cell, int Slot, Vector3 From, Vector3 To)> TapsInsideTheFineGrid(
+        Vector3[] fieldPoints
+    )
     {
         const int Side = 16;
         for (int cell = 0; cell < Side * Side * Side; cell++)

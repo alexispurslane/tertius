@@ -1505,7 +1505,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             offset: LightVolumePass.FieldPointsOffset,
             bytes: LightVolumePass.FieldPointsBytes
         );
-        var points = new System.Numerics.Vector3[words.Length];
+        var points = new Vector3[words.Length];
         for (int i = 0; i < points.Length; i++)
             points[i] = LightVolumePass.UnpackFieldPoint(words[i]);
         return points;

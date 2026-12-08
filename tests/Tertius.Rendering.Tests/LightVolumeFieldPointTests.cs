@@ -83,8 +83,12 @@ public sealed class LightVolumeFieldPointTests
             build(new Kit(scene: scene, box: box, white: white, glow: glow));
             renderer.Render(scene, 1f);
             Vector4[] grids = renderer.ReadVolumeGrids();
-            grids[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the probe's places are given for this grid");
-            grids[1].Should().Be(new Vector4(x: -4, y: -4, z: -4, w: 0.5f), "the probe's places are given for this grid");
+            grids[0]
+                .Should()
+                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the probe's places are given for this grid");
+            grids[1]
+                .Should()
+                .Be(new Vector4(x: -4, y: -4, z: -4, w: 0.5f), "the probe's places are given for this grid");
             grids[2].Should().Be(new Vector4(x: -9, y: -9, z: -9, w: 1), "the probe's places are given for this grid");
             return new(probe.Read(), renderer.ReadVolumeFieldPoints());
         }
@@ -155,7 +159,10 @@ public sealed class LightVolumeFieldPointTests
         float back = c.Z + 0.25f * width;
         return Render(
             kit =>
-                kit.White(new(c.X - 2 * width, c.Y - 2 * width, back), new(c.X + 2 * width, c.Y + 2 * width, back + 0.02f)),
+                kit.White(
+                    new(c.X - 2 * width, c.Y - 2 * width, back),
+                    new(c.X + 2 * width, c.Y + 2 * width, back + 0.02f)
+                ),
             sky: true
         );
     }
@@ -207,7 +214,7 @@ public sealed class LightVolumeFieldPointTests
         WallPlace[] places = WallBesideAFloor(row: 0).Places;
 
         VolumeTestReport.Write(
-            $"Field point, wall beside a floor on the 1 m grid's centers: least seen part of the own lines "
+            "Field point, wall beside a floor on the 1 m grid's centers: least seen part of the own lines "
                 + $"{places.Min(p => p.OwnSeen):G4}, of the handed-down lines {places.Min(p => p.HandedSeen):G4}, open "
                 + $"share {places.Min(p => p.Open):G4} to {places.Max(p => p.Open):G4}"
         );
@@ -236,14 +243,20 @@ public sealed class LightVolumeFieldPointTests
         // The floor 0.01, 0.21 and 0.41 m over the 1 m grid's row of centers, and the wall's places 5 cm over it. On the
         // first, the corners of that row carry the read. On the others, they lie under the floor and the row above them
         // carries it. A corner whose light was evaluated on the floor read dark, and so did the wall beside it.
-        double[] open = [.. Enumerable.Range(0, 3).Select(row => WallBesideAFloor(row).Places.Average(p => (double)p.Open))];
+        double[] open =
+        [
+            .. Enumerable.Range(0, 3).Select(row => WallBesideAFloor(row).Places.Average(p => (double)p.Open)),
+        ];
 
         VolumeTestReport.Write(
             $"Field point, wall beside a floor at three heights against the lattice: open share {string.Join(", ", open.Select(o => o.ToString("G4")))}"
         );
         (open.Min() / open.Max())
             .Should()
-            .BeGreaterThan(0.75, "a wall beside a floor gives the same light wherever the floor lies against the lattice");
+            .BeGreaterThan(
+                0.75,
+                "a wall beside a floor gives the same light wherever the floor lies against the lattice"
+            );
     }
 
     [Fact]
@@ -276,7 +289,9 @@ public sealed class LightVolumeFieldPointTests
         Vector3 center = new(0.5f, 0.5f, -2.5f);
         Frame frame = Render(kit => kit.White(new(0, 0.495f, -3), new(0.15f, 0.505f, -2)), sky: true);
 
-        OuterFieldPoint(frame, center).Should().Be(center, "a plane moves the field point only where its mask covers it");
+        OuterFieldPoint(frame, center)
+            .Should()
+            .Be(center, "a plane moves the field point only where its mask covers it");
     }
 
     [Theory]
