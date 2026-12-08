@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Tertius.Testing;
 
@@ -76,7 +77,7 @@ public sealed class LightVolumePlanesTests
     [InlineData(false)]
     [InlineData(true)]
     public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored) =>
-        BinsMatchTheReference(
+        _ = BinsMatchTheReference(
             SphereAndSlab(mirrored),
             $"small and large triangles, mirrored={mirrored}",
             "both meshes reach every level"
@@ -87,7 +88,7 @@ public sealed class LightVolumePlanesTests
     // every level still holds the bins of the whole mesh.
     [Fact]
     public void ALargeMeshThatReachesPastTheGridsWritesTheReferencesBinsOnEveryLevel() =>
-        BinsMatchTheReference(
+        _ = BinsMatchTheReference(
             [
                 new(
                     Mesh: Primitives.Sphere(8f, segments: 256, rings: 128),
@@ -100,8 +101,35 @@ public sealed class LightVolumePlanesTests
             "the sphere's surface crosses every grid"
         );
 
+    // The capture splits a level into jobs at its clusters of 64 triangles (MeshClusters.Triangles). A sphere of 39,600
+    // triangles has levels whose last cluster is partial. A job that ran past such a level's last triangle would also capture
+    // the first triangles of the next level and add their area to the bins. The sphere's chain names every level but the
+    // first too coarse for the grids, so the coarser grids read level 1, which level 2 follows. After the chain's last level
+    // would come the next mesh's indices, and those name the sphere's pole, whose triangles have no area. The sphere is 6 m
+    // across, so the coarser grids capture most of it themselves: in the finer grid's cells, they take its bins instead.
+    [Fact]
+    public void ALevelWhoseTrianglesEndInsideAClusterWritesOnlyItsOwnTrianglesBins()
+    {
+        MeshData built = Primitives.Sphere(1f, segments: 200, rings: 99);
+        ImmutableArray<MeshLod> lods = StagedMesh.Of(built).Lods;
+        MeshData sphere = built with { Lods = [lods[0], .. lods[1..].Select(lod => lod with { Error = 100f })] };
+        VolumePlanes.Placed[] placed = SphereAndSlab(mirrored: false);
+        placed[0] = placed[0] with { Mesh = sphere, Position = new(0.31f, -0.17f, -4.2f), Scale = new(3.1f, 2.9f, 3f) };
+
+        int[] triangles = BinsMatchTheReference(
+            placed,
+            "a sphere whose levels end inside a cluster",
+            "both meshes reach every level"
+        );
+
+        lods.Should().HaveCountGreaterThan(1, "level 2 follows level 1 in the index buffer");
+        triangles[1..].Should().OnlyContain(n => n == lods[0].Indices.Length / 3, "the coarser grids read level 1");
+        (lods[0].Indices.Length / 3 % MeshClusters.Triangles).Should().NotBe(0, "level 1 ends inside a cluster");
+    }
+
     // Captures `placed` and asserts that every bin holds the reference's mask and, up to rounding, its sums, on every level.
-    private static void BinsMatchTheReference(VolumePlanes.Placed[] placed, string label, string everyLevel)
+    // Gives the triangles of the first mesh that the capture reads on each grid level.
+    private static int[] BinsMatchTheReference(VolumePlanes.Placed[] placed, string label, string everyLevel)
     {
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
         uint[] reference = VolumePlanes.Bins(placed, grids);
@@ -170,6 +198,7 @@ public sealed class LightVolumePlanesTests
         sumMismatches
             .Should()
             .OnlyContain(n => n == 0, $"the capture adds the reference's sums up to rounding ({first})");
+        return firstMeshTriangles;
     }
 
     [Fact]
