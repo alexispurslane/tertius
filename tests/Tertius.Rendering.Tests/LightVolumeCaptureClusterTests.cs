@@ -119,6 +119,25 @@ public sealed class LightVolumeCaptureClusterTests
     }
 
     [Fact]
+    public void AClusterThatTouchesTheBoxsLowFaceIsKept()
+    {
+        ClusterBox[] clusters = [Box(-2, -1)];
+
+        LightVolumePass
+            .NextReachingRun(
+                clusters: clusters,
+                row0: Row0,
+                row1: Row1,
+                row2: Row2,
+                low: new(-1, -1, -1),
+                high: new(3, 2, 2),
+                from: 0
+            )
+            .Should()
+            .Be((0, 1), "a cluster whose high face lies on the box's low face may hold a triangle on it");
+    }
+
+    [Fact]
     public void TheRowsMoveAndTurnTheClusterBeforeTheTest()
     {
         // The rows turn x into z and move the mesh 10 m along x, so the cluster at x from 0 to 1 lies at x from 10 to 11
