@@ -59,3 +59,40 @@ The cabin's screen tracer must lose about 0.50 ms more. These are the options:
 1. The transmission on a miss can take the ray plan's corner results. The ray plan already tests the lines of the same pixel at the same place, and the visibility of a corner does not depend on the ray's direction. With 8 bits per level in a new 32-bit image, a miss reads the lobes only. The result stays the same. The switches put the gain at about 0.14 ms (0.304 → about 0.164).
 2. A read at a lower rate, for example one line test per 2 × 2 pixels with an upsample by depth and normal, would cut most of the 0.625 ms. It changes the picture at the edges of walls, so it needs stills and a walk film.
 3. A per-cell visibility record that a volume pass makes once per frame, as main's reader had, would remove the lines from the pixels. That changes the volume's own passes, which #137 leaves out.
+
+## What came of the options
+
+The parent's decisions of 2026-12-07 took the options in this order: option 1, then a 2 × 2 quad split in place of option 2, and option 2 only if the quad split failed. Option 3 is out, because a per-cell record loses the pixel's own place in the cell, and #129 exists to fix the leaks that come from that loss (#100, #68).
+
+### Option 1: the miss reuses the plan's corners
+
+This is commit d9c36dda0. The ray plan stores the corners that count, 8 bits per level, in an R32_UINT image (`ScreenTraceImages.VolumeCorners`). A miss blends its transmission from them and tests no line. Stills of the seated person, the cabin, the cockpit and the deck match the #129 head 8b9f8780d to the bit.
+
+The cabin, 3 interleaved rounds against the #129 head on the same machine:
+
+| Pass | #129 head | Option 1 |
+|---|---|---|
+| Ray plan | 0.903 ms | 0.811 ms |
+| Reflection rays | 0.304 ms | 0.162 ms |
+| Frame span | 7.969 ms | 7.737 ms (−0.232 ms) |
+
+The ray plan also lost 0.092 ms, more than the switches foretold.
+
+### The quad split
+
+`prototype-quad-split.patch` applies on d9c36dda0. The ray plan lays each 4 invocations of a subgroup on a 2 × 2 pixel block. On each level, a quad whose 4 pixels read the level from one base cell, with geometric normals within a cosine of 0.99 and line starts within 1/8 cell of the first pixel's, deals the union of their front corners' lines among its 4 lanes. Each lane walks its share from its own start, and the quad shares the results through `GL_KHR_shader_subgroup_quad` swaps. Each pixel keeps its own front test, trilinear weights and lobe reads.
+
+It failed on both counts:
+
+- It saved only 0.036 ms in the cabin's ray plan beyond option 1 (0.811 → 0.775 ms).
+- It changed the picture. A corner's line flips from clear to blocked over less than a pixel, where the start passes near a plane, and one result per quad turns that edge into 2 × 2 steps. The cabin's ceiling crease got a dark staircase, and the edges of the dark patches on the seated person's neck became jagged. The largest differences from the #129 head: seated 188 levels (0.74 % of the pixels by more than 2 levels), cabin 58 (0.48 %), cockpit 104 (0.21 %), deck 4 (0.0001 %).
+
+The coherence test cannot see such an edge, because depth and normal stay smooth across it: the edge is in visibility, not in geometry. For the same reason option 2 is out. It comes from half-rate diffuse light with a denoiser after it, where an upsample by depth and normal finds the edges that matter. Here it would find none of them, and the picture already draws at 2/3 scale before FSR.
+
+A temporal spread of the lines, a quarter of each pixel's lines per frame with the rest reprojected, is out too: visibility that lags under motion lets light through a moving occluder for a few frames, and that is a trail.
+
+### What remains
+
+About 0.26 ms of the cabin's screen tracer over the limit of #137. A cheaper walk inside each cell (the "first plane only" switch put the ray plan at 0.641 ms) waits for the fix of #129's plane test: if the 4 × 4 mask's columns cause the stair-step patch behind the seated person, the mask may become filtered coverage, and corner visibility fractional.
+
+`breakdown-switches.patch` holds the five switches of the breakdown, each against 8b9f8780d.
