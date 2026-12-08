@@ -848,14 +848,14 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
             (renderer, scene) =>
             {
                 // The plan gives a pixel a ray of its own while its history is shorter than FullRateFrames
-                // (screen_trace_plan.comp). Light evidence cuts a settled history to exactly that length, so a light
-                // change buys no block of own rays in the draws while its age is recent, and the frame costs about what
-                // a still frame costs (ticket t0-zmjx). The count is of own rays, up to two per pixel, one of each kind.
-                // A cut to the fast cap gave 2,161 to 3,059 own rays in each of 10 draws, on 9,216 pixels. The count
-                // before the change is the most of 8 settled draws, since the jitter moves a few pixels across the
-                // threshold of a fit. The dimming also moves the clamp, and the anti-lag shortens a few histories below
-                // FullRateFrames by that move, as it does without evidence: up to 41 more own rays in the take of
-                // 2026-11-22, so the bound is 92 more, 1 % of the pixel count.
+                // (screen_trace_leaving_light.comp). Light evidence cuts a settled history to exactly that length, so a
+                // light change buys no block of own rays in the draws while its age is recent, and the frame costs
+                // about what a still frame costs (ticket t0-zmjx). The count is of own rays, up to two per pixel, one
+                // of each kind. A cut to the fast cap gave 2,161 to 3,059 own rays in each of 10 draws, on 9,216
+                // pixels. The count before the change is the most of 8 settled draws, since the jitter moves a few
+                // pixels across the threshold of a fit. The dimming also moves the clamp, and the anti-lag shortens a
+                // few histories below FullRateFrames by that move, as it does without evidence: up to 41 more own rays
+                // in the take of 2026-11-22, so the bound is 92 more, 1 % of the pixel count.
                 Draw(renderer, scene, 64);
                 int settled = 0;
                 for (int draw = 0; draw < 8; draw++)
@@ -1027,7 +1027,8 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
             {
                 // The emitter slides sideways by 2 cm per draw, about half a pixel at 5 m, and the camera stands still. So
                 // the floor's pixels do not move, and a floor sample's motion bit comes only from a ray that hit the
-                // emitter, whose pixels the plan marked as moved (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4).
+                // emitter, whose pixels the leaving light pass marked as moved
+                // (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4).
                 Draw(renderer, scene, 32);
 
                 for (int draw = 0; draw < 4; draw++)
@@ -1051,9 +1052,10 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
             null,
             (renderer, scene) =>
             {
-                // The camera walks toward the emitter and the scene stands still. The plan compares each pixel's motion
-                // target with the motion of a still point at its surface point, by the motion target's own rule, so the two
-                // agree up to the rounding of the target's half floats, and no surface carries a moved mark.
+                // The camera walks toward the emitter and the scene stands still. The leaving light pass compares each
+                // pixel's motion target with the motion of a still point at its surface point, by the motion target's
+                // own rule, so the two agree up to the rounding of the target's half floats, and no surface carries a
+                // moved mark.
                 Draw(renderer, scene, 16);
                 long marked = 0;
 
@@ -1803,8 +1805,8 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
     private static bool SawMotion(float age) => ((int)age & TemporalSignal.SampleMotionBit) != 0;
 
     /// <summary>
-    /// The moved mark of each pixel, the alpha of the hit light's first layer: 1 where the plan found that the pixel's
-    /// surface moved since the last draw, else 0.
+    /// The moved mark of each pixel, the alpha of the hit light's first layer: 1 where the leaving light pass found
+    /// that the pixel's surface moved since the last draw, else 0.
     /// </summary>
     private static float[] MovedMarks(VulkanRenderer renderer)
     {

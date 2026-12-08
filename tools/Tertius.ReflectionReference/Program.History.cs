@@ -134,7 +134,7 @@ internal static partial class Program
             [
                 "accumulate_temporal.comp",
                 "accumulate_spatial.comp",
-                "screen_trace_plan.comp",
+                "screen_trace_leaving_light.comp",
                 "screen_trace_block_rays.comp",
                 "screen_trace_own_rays.comp",
                 "screen_trace_resolve.comp",

@@ -18,6 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CAPTURE = "capture"
+# A pass's old timer name -> its current name, so that an A/B across the rename shows the pass on one row. #152 renamed
+# the screen tracer's "ray plan" to "leaving light".
+RENAMED = {"ray plan": "leaving light"}
 
 
 @dataclass(frozen=True)
@@ -41,7 +44,7 @@ def read(folder: Path) -> dict:
     trees = {}
     for path in sorted((folder / "out").glob("*/run-*/gpu-timings.json"), key=lambda p: (p.parts[-3], run_number(p))):
         timings = json.loads(path.read_text())
-        passes = {entry["pass"]: entry["medianMs"] for entry in timings["passes"]}
+        passes = {RENAMED.get(entry["pass"], entry["pass"]): entry["medianMs"] for entry in timings["passes"]}
         trees.setdefault(path.parts[-3], []).append(
             Run(span=timings["frame"]["medianMs"] - passes.get(CAPTURE, 0.0), passes=passes))
     return trees

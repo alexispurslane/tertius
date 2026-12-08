@@ -43,7 +43,8 @@ layout(set = 3, binding = 20) uniform texture2D lightFinest;    // R32F
 layout(set = 3, binding = 21) uniform texture2D lightLevels;    // R32F
 // The hit light (ticket ter-67y3, ScreenTraceImages.HitLight), one record per location: rgb the light that
 // leaves each pixel that a walk can hit toward a ray of the kind (leavingLightOf), and a the pixel's moved mark, 1 where
-// its surface moved since the last draw (movedSurfaceAt), else 0. The plan writes it, and a hit reads both.
+// its surface moved since the last draw (movedSurfaceAt), else 0. The leaving light pass writes it, and a hit reads
+// both.
 layout(set = 3, binding = 22, rgba32f) uniform image2D hitLight;
 // The reflection share of each tile of TileBlocks × TileBlocks blocks (ScreenTraceImages.ReflectionShare, GuidedShares):
 // the share of the tile's reflection rays that take the guided draw, after the last drawn frame. The tracer reads it at a
@@ -58,12 +59,13 @@ layout(set = 3, binding = 24, rgba32f) uniform image2D blockGuide;
 layout(constant_id = 12) const bool lightVolumeOn = false;
 #define VOLUME_BINDING 25
 #include "volume_receive.glsl"
-// Packed indirect diffuse and broad specular from screen_trace_plan.comp, reused by composite_pass.glsl when the
-// light volume and screen tracer are both on (DescriptorLayouts.ScreenTraceIndirectCacheBinding).
+// Packed indirect diffuse and broad specular from screen_trace_leaving_light.comp, reused by composite_pass.glsl when
+// the light volume and screen tracer are both on (DescriptorLayouts.ScreenTraceIndirectCacheBinding).
 layout(set = 3, binding = 26, rgba32ui) uniform writeonly uimage2D indirectCache;
 // The corners of the light volume of share 1/2 or more at each traced pixel's place (applyLightVolumeSplit,
-// CornersPerLevel bits per level), which the plan writes with the indirect cache and a miss of the pixel's rays reads (missLightOf), so that
-// the miss's transmission tests no line again (DescriptorLayouts.ScreenTraceVolumeCornersBinding, #137).
+// CornersPerLevel bits per level), which the leaving light pass writes with the indirect cache and a miss of the
+// pixel's rays reads (missLightOf), so that the miss's transmission tests no line again
+// (DescriptorLayouts.ScreenTraceVolumeCornersBinding, #137).
 layout(set = 3, binding = 27, r32ui) uniform uimage2D volumeCorners;
 // The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).
 const int TileBlocks = 8;
@@ -79,8 +81,9 @@ const uint RecordMovedMark = 0x8000u;
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
 // The light-change age of a precise specular history (tickets tiunr-py6q and tiunr-7haj, ScreenTraceImages.LightAge): r
 // the exact light at the pixel, g the frames since it last changed, or for a light that the record never saw change −(N + 1), where N counts the frames since the
-// frame that first showed the pixel. The fraction of g holds a pending change (ticket tiunr-okzm, recordAgeOf). The plan
-// writes this frame's record from the last frame's, and a hit reads this frame's record at its pixel.
+// frame that first showed the pixel. The fraction of g holds a pending change (ticket tiunr-okzm, recordAgeOf). The
+// leaving light pass writes this frame's record from the last frame's, and a hit reads this frame's record at its
+// pixel.
 layout(set = 3, binding = 15, rg32f) uniform readonly image2D lastLightAge;
 layout(set = 3, binding = 16, rg32f) uniform image2D lightAge;
 // The reflection sample's age (TemporalSignal.SampleAge), which the resolve writes: the youngest light code of their rays
@@ -172,7 +175,7 @@ bool insideChangedArea(bool changing[5][5])
 // the change of the pixel's light covers an area (insideChangedArea), else 0. Under the mask FSR clamps its history to the
 // pixel's neighbors in this frame, so a still surface under a moving light does not keep the light of the light's earlier
 // places. Under the mask FSR's clamp would follow the jitter's aliasing on a line, which the area rule leaves out. The
-// resolve writes it, after the plan wrote every record.
+// resolve writes it, after the leaving light pass wrote every record.
 float lightChangeMaskAt(ivec2 pixel)
 {
     // An opening holds only pixels that change: one read decides the still pixels.
@@ -355,8 +358,8 @@ bool startsReflection(TracingPixel p)
 }
 
 // The block's chosen pixel for the kind: the first pixel of the block's turn that starts the ray (section 6, "The ray
-// budget"), or false when none does. The plan, the block's ray and the resolve call it, so all three choose the same
-// pixel.
+// budget"), or false when none does. The leaving light pass, the block's ray and the resolve call it, so all three
+// choose the same pixel.
 bool chosenPixelOf(ivec2 block, out ivec2 chosen, out TracingPixel p)
 {
     uint turn = trace.drawIndex + drawOf(block, 0u, TurnDraw).x;
@@ -750,7 +753,7 @@ struct TracedRay
     bool traced;      // false for a direction below the pixel's geometric plane, which brings no light
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     float age;        // the light age of the hit's pixel, NoLightAge for a miss (MissLightAge under the diagnostic)
-    bool moved;       // whether the hit's pixel carries the plan's moved mark (movedSurfaceAt); false for a miss
+    bool moved;       // whether the hit's pixel carries its moved mark (movedSurfaceAt); false for a miss
 #endif
 };
 

@@ -77,6 +77,17 @@ class Report(unittest.TestCase):
         moved = ab_report.compare(ab_report.read(self.root), base="main")["cut"].passes
         self.assertEqual(moved[0], ("direct light", 2.0, 1.0))
 
+    def test_a_tree_before_the_rename_of_the_ray_plan_shows_the_pass_on_the_leaving_light_row(self):
+        for run in (1, 2):
+            folder = self.root / "out" / "main" / f"run-{run}"
+            folder.mkdir(parents=True)
+            (folder / "gpu-timings.json").write_text(json.dumps(timings(12.0, {"ray plan": 0.27})))
+            folder = self.root / "out" / "renamed" / f"run-{run}"
+            folder.mkdir(parents=True)
+            (folder / "gpu-timings.json").write_text(json.dumps(timings(12.0, {"leaving light": 0.82})))
+        moved = ab_report.compare(ab_report.read(self.root), base="main")["renamed"].passes
+        self.assertEqual(moved, [("leaving light", 0.27, 0.82)], "#152 renamed the pass, not its work")
+
 
 class Runner(unittest.TestCase):
     """ab_run.sh interleaves trees across rounds, warms up with the first tree, and works without nvidia-smi."""
