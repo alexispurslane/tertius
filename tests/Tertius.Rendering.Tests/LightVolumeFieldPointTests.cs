@@ -179,10 +179,10 @@ public sealed class LightVolumeFieldPointTests
     }
 
     /// <summary>
-    /// A white slab 2 cm thick whose middle holds a row of <paramref name="level"/>'s centers, at y = 0.125 × 2^level m,
-    /// and a red emitter slab 0.6 m and one cell from it on one side, past the lit side's next row of centers, both 16 m across. The probe's places 0.3 cell from the slab on
-    /// either side give the volume's light there (red): the dark side's on a surface that faces the slab, and the
-    /// lit side's on one that faces away from it.
+    /// A white slab 2 cm thick whose middle holds a row of <paramref name="level"/>'s centers, at y = 0.125 × 2^level
+    /// m, and a red emitter slab 0.6 m and one cell from it on one side, past the lit side's next row of centers, both
+    /// 16 m across. The probe's places 0.3 cell from the slab on either side give the volume's light there (red): the
+    /// dark side's on a surface that faces the slab, and the lit side's on one that faces away from it.
     /// </summary>
     private static (float Dark, float Lit, Frame Frame) SlabThroughCenters(int level, bool emitterAbove)
     {

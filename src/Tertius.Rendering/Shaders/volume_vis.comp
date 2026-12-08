@@ -6,8 +6,8 @@
 layout(local_size_x = 64) in;
 
 // THE FACES' VISIBILITY (#146): a cell face sees the field point of a cell near it (THE FIELD POINT) when the straight
-// line to it from a start 0.02 cell in front of the face's place crosses no plane (THE PLANES). The planes of the face's own cell with
-// the face's facing stand for the face's own surface, so the line leaves them out.
+// line to it from a start 0.02 cell in front of the face's place crosses no plane (THE PLANES). The planes of the
+// face's own cell with the face's facing stand for the face's own surface, so the line leaves them out.
 const float FaceStart = 0.02;
 
 void main()
