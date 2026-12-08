@@ -344,6 +344,125 @@ public sealed class LightVolumeRestCacheTests
     }
 
     /// <summary>
+    /// With the rest cache, the frame's capture spreads each cluster's columns over workgroups (#162): a floor 40 m wide
+    /// at rest crosses every grid, a slab's columns end on the high x face of the 0.5 m grid's band, and a small box lies
+    /// in the band's hole, while the camera moves inside a placement and steps two grids. On every frame the words equal
+    /// those of a capture that gives each cluster one workgroup.
+    /// </summary>
+    [Fact]
+    public void SpreadingAClustersColumnsChangesNoWordOfTheCachedCapture()
+    {
+        List<string> differences = CompareWithOneWorkgroupPerCluster(SpreadFrames(), cached: true);
+
+        differences.Should().BeEmpty();
+    }
+
+    /// <summary>The same scene and path without the rest cache: the full capture's words do not change with the spread either.</summary>
+    [Fact]
+    public void SpreadingAClustersColumnsChangesNoWordOfTheFullCapture()
+    {
+        List<string> differences = CompareWithOneWorkgroupPerCluster(SpreadFrames(), cached: false);
+
+        differences.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The band jobs of the floor 40 m wide take more workgroups than its clusters: its columns spread over several
+    /// workgroups.
+    /// </summary>
+    [Fact]
+    public void AFloorAcrossTheBandSpreadsItsColumnsOverSeveralWorkgroups()
+    {
+        uint spread = 0,
+            single = 0;
+        RunSpreadPair(
+            [SpreadFrames()[0]],
+            cached: true,
+            (_, spreading, one) =>
+            {
+                spread = spreading.FrameCaptureWorkgroups;
+                single = one.FrameCaptureWorkgroups;
+            }
+        );
+
+        spread.Should().BeGreaterThan(single);
+    }
+
+    // The scene and camera path of the spread tests. For the first eye, the 0.5 m grid's band of cells around the finest
+    // grid runs from -2 m to 3 m along x, and its inner cells from -1 m to 2 m.
+    private static List<Frame> SpreadFrames()
+    {
+        Prop[] props =
+        [
+            new(Mesh: 1, Material: 0, Place: new(0, -0.9f, 0), Scale: 1, Turn: 0, Stretch: new(40, 0.1f, 40)),
+            new(Mesh: 1, Material: 1, Place: new(1.75f, -0.6f, 0), Scale: 1, Turn: 0, Stretch: new(2.5f, 0.05f, 3)),
+            new(Mesh: 1, Material: 0, Place: new(0.5f, 0.1f, 0), Scale: 0.3f, Turn: 0.4f),
+        ];
+        Scene scene = StillScene(0) with { Props = props };
+        Vector3 eye = new(0.56f, 0.07f, -0.19f);
+        return
+        [
+            new(Eye: eye, Scene: scene),
+            new(Eye: eye + new Vector3(0.003f, -0.002f, 0.001f), Scene: scene with { Tick = 1 }),
+            new(Eye: eye + new Vector3(0.263f, 0, 0), Scene: scene with { Tick = 2 }),
+            new(Eye: eye + new Vector3(0.263f, 0.51f, 0.13f), Scene: scene with { Tick = 3 }),
+        ];
+    }
+
+    // Renders every frame with a renderer that spreads each cluster's columns and one that gives each cluster one
+    // workgroup, both with or both without the rest cache, and lists the frames whose capture words differ.
+    private static List<string> CompareWithOneWorkgroupPerCluster(List<Frame> frames, bool cached)
+    {
+        var differences = new List<string>();
+        RunSpreadPair(
+            frames,
+            cached,
+            (frame, spread, single) =>
+            {
+                (uint[] Faces, uint[] Places, uint[] Bins) a = spread.ReadVolumeCapture();
+                (uint[] Faces, uint[] Places, uint[] Bins) b = single.ReadVolumeCapture();
+                int faces = Differing(a.Faces, b.Faces);
+                int places = Differing(a.Places, b.Places);
+                int bins = Differing(a.Bins, b.Bins);
+                if (faces + places + bins > 0)
+                    differences.Add($"frame {frame}: {faces} face words, {places} place words, {bins} bin words");
+            }
+        );
+        return differences;
+    }
+
+    // Renders each frame with a renderer that spreads each cluster's columns and one that does not, and hands each frame
+    // to `check`.
+    private static void RunSpreadPair(
+        List<Frame> frames,
+        bool cached,
+        Action<int, VulkanRenderer, VulkanRenderer> check
+    )
+    {
+        VulkanRenderer spread = Gpu.VolumeRenderer();
+        VulkanRenderer single = Gpu.VolumeRenderer();
+        try
+        {
+            spread.UseRestCache = cached;
+            single.UseRestCache = cached;
+            single.SpreadCaptureColumns = false;
+            var spreadWorld = new World(spread);
+            var singleWorld = new World(single);
+            for (int index = 0; index < frames.Count; index++)
+            {
+                spreadWorld.Render(frames[index]);
+                singleWorld.Render(frames[index]);
+                check(index, spread, single);
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(single);
+            Gpu.DisposeAndAssertClean(spread);
+        }
+    }
+
+    /// <summary>
     /// The scene of one frame: its tick, the home's id, the still props, and the mover's step since the tick before,
     /// which is 0 for a mover at rest.
     /// </summary>
