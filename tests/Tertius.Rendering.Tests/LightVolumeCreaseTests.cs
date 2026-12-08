@@ -132,10 +132,11 @@ public sealed class LightVolumeCreaseTests
         foreach (float footCells in new[] { 0.125f, 0.25f, 0.5f, 1f })
             yield return new(level, lean, footCells)
             {
-                Skip = level == 1 && lean > 0 && footCells < 0.25f
-                    ? "Issue #149, cause not proved: with the planes, the floor 1/8 cell from the foot of a wall that leans 25° "
-                        + "over it reads 0.149 of the open light at its darkest lattice offset, against the bound of 0.15."
-                    : null,
+                Skip =
+                    level == 1 && lean > 0 && footCells < 0.25f
+                        ? "Issue #149, cause not proved: with the planes, the floor 1/8 cell from the foot of a wall that leans 25° "
+                            + "over it reads 0.149 of the open light at its darkest lattice offset, against the bound of 0.15."
+                        : null,
             };
     }
 
@@ -506,10 +507,7 @@ public sealed class LightVolumeCreaseTests
                 );
             (least / twoAxes)
                 .Should()
-                .BeGreaterThan(
-                    0.45,
-                    "the planes must not put dark bands on a wall slanted about two axes"
-                );
+                .BeGreaterThan(0.45, "the planes must not put dark bands on a wall slanted about two axes");
         }
         finally
         {

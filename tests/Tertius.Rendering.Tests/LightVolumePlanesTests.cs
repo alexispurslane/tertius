@@ -76,7 +76,11 @@ public sealed class LightVolumePlanesTests
     [InlineData(false)]
     [InlineData(true)]
     public void TheCaptureAndTheRestrictionWriteEveryBinsSumsAndMaskAsTheReferenceOnEveryLevel(bool mirrored) =>
-        BinsMatchTheReference(SphereAndSlab(mirrored), $"small and large triangles, mirrored={mirrored}", "both meshes reach every level");
+        BinsMatchTheReference(
+            SphereAndSlab(mirrored),
+            $"small and large triangles, mirrored={mirrored}",
+            "both meshes reach every level"
+        );
 
     // A dense sphere 16 m across, turned and stretched, passes 0.2 m from the camera and reaches past every grid. The
     // capture leaves out the clusters of its triangles that miss a level's grid (LightVolumePass.NextReachingRun), and

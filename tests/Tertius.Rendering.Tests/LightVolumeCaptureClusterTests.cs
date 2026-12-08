@@ -19,7 +19,7 @@ public sealed class LightVolumeCaptureClusterTests
     private static (GpuVertex[] Vertices, uint[] Indices) Strip(int triangles)
     {
         var vertices = new GpuVertex[3 * triangles];
-        var indices = new uint[3 * triangles];
+        uint[] indices = new uint[3 * triangles];
         for (int t = 0; t < triangles; t++)
         {
             vertices[3 * t].Position = new(t, 0, 0);
@@ -43,7 +43,9 @@ public sealed class LightVolumeCaptureClusterTests
 
         clusters.Should().HaveCount(3, "130 triangles fill two clusters of 64 and start a third");
         clusters[1].Should().Be(new ClusterBox(new(64, 0, 0), new(128, 1, 0.5f)));
-        clusters[2].Should().Be(new ClusterBox(new(128, 0, 0), new(130, 1, 0.5f)), "the last cluster holds 2 triangles");
+        clusters[2]
+            .Should()
+            .Be(new ClusterBox(new(128, 0, 0), new(130, 1, 0.5f)), "the last cluster holds 2 triangles");
     }
 
     [Fact]
@@ -64,9 +66,33 @@ public sealed class LightVolumeCaptureClusterTests
         Vector3 low = new(-1, -1, -1);
         Vector3 high = new(3, 2, 2);
 
-        (int First, int End) first = LightVolumePass.NextReachingRun(clusters: clusters, row0: Row0, row1: Row1, row2: Row2, low: low, high: high, from: 0);
-        (int First, int End) second = LightVolumePass.NextReachingRun(clusters: clusters, row0: Row0, row1: Row1, row2: Row2, low: low, high: high, from: first.End);
-        (int First, int End) none = LightVolumePass.NextReachingRun(clusters: clusters, row0: Row0, row1: Row1, row2: Row2, low: low, high: high, from: second.End);
+        (int First, int End) first = LightVolumePass.NextReachingRun(
+            clusters: clusters,
+            row0: Row0,
+            row1: Row1,
+            row2: Row2,
+            low: low,
+            high: high,
+            from: 0
+        );
+        (int First, int End) second = LightVolumePass.NextReachingRun(
+            clusters: clusters,
+            row0: Row0,
+            row1: Row1,
+            row2: Row2,
+            low: low,
+            high: high,
+            from: first.End
+        );
+        (int First, int End) none = LightVolumePass.NextReachingRun(
+            clusters: clusters,
+            row0: Row0,
+            row1: Row1,
+            row2: Row2,
+            low: low,
+            high: high,
+            from: second.End
+        );
 
         first.Should().Be((0, 1));
         second.Should().Be((3, 5), "two clusters in a row inside the box make one run");
@@ -79,7 +105,15 @@ public sealed class LightVolumeCaptureClusterTests
         ClusterBox[] clusters = [Box(3, 4)];
 
         LightVolumePass
-            .NextReachingRun(clusters: clusters, row0: Row0, row1: Row1, row2: Row2, low: new(-1, -1, -1), high: new(3, 2, 2), from: 0)
+            .NextReachingRun(
+                clusters: clusters,
+                row0: Row0,
+                row1: Row1,
+                row2: Row2,
+                low: new(-1, -1, -1),
+                high: new(3, 2, 2),
+                from: 0
+            )
             .Should()
             .Be((0, 1), "a cluster whose face lies on the box's face may hold a triangle on it");
     }
@@ -95,11 +129,27 @@ public sealed class LightVolumeCaptureClusterTests
         Vector4 row2 = new(x: 1, y: 0, z: 0, w: 0);
 
         LightVolumePass
-            .NextReachingRun(clusters: clusters, row0: row0, row1: row1, row2: row2, low: new(9, -1, 0.5f), high: new(12, 2, 0.6f), from: 0)
+            .NextReachingRun(
+                clusters: clusters,
+                row0: row0,
+                row1: row1,
+                row2: row2,
+                low: new(9, -1, 0.5f),
+                high: new(12, 2, 0.6f),
+                from: 0
+            )
             .Should()
             .Be((0, 1));
         LightVolumePass
-            .NextReachingRun(clusters: clusters, row0: Row0, row1: Row1, row2: Row2, low: new(9, -1, 0.5f), high: new(12, 2, 0.6f), from: 0)
+            .NextReachingRun(
+                clusters: clusters,
+                row0: Row0,
+                row1: Row1,
+                row2: Row2,
+                low: new(9, -1, 0.5f),
+                high: new(12, 2, 0.6f),
+                from: 0
+            )
             .Should()
             .Be((1, 1), "the unmoved cluster lies 8 m short of the box");
     }

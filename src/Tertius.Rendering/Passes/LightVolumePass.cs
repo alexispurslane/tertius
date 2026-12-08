@@ -515,7 +515,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 else
                 {
                     // The grid's box, grown by the reach of a triangle's samples past it.
-                    var low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
+                    Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
                     Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
                     (int First, int End) run = (0, 0);
                     while (true)
@@ -557,12 +557,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         if (count == captureJobs.Length)
             Array.Resize(ref captureJobs, count * 2);
-        captureJobs[count++] = job with
-        {
-            FirstTriangle = first,
-            EndTriangle = end,
-            FirstGroup = groups,
-        };
+        captureJobs[count++] = job with { FirstTriangle = first, EndTriangle = end, FirstGroup = groups };
         groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize;
     }
 
@@ -614,7 +609,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             first++;
         int end = first;
         while (
-            end < clusters.Length && Reaches(cluster: clusters[end], row0: row0, row1: row1, row2: row2, low: low, high: high)
+            end < clusters.Length
+            && Reaches(cluster: clusters[end], row0: row0, row1: row1, row2: row2, low: low, high: high)
         )
             end++;
         return (first, end);
@@ -622,7 +618,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // Whether the box of the cluster, placed by the rows, reaches the box from low to high: the placed box of its corners
     // is the placed center plus or minus the half extent through the rows' magnitudes.
-    private static bool Reaches(in ClusterBox cluster, Vector4 row0, Vector4 row1, Vector4 row2, Vector3 low, Vector3 high)
+    private static bool Reaches(
+        in ClusterBox cluster,
+        Vector4 row0,
+        Vector4 row1,
+        Vector4 row2,
+        Vector3 low,
+        Vector3 high
+    )
     {
         Vector3 center = 0.5f * (cluster.Min + cluster.Max);
         Vector3 half = 0.5f * (cluster.Max - cluster.Min);

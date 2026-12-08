@@ -1142,7 +1142,10 @@ public sealed class LightVolumeDesignPTests
             VolumeTestReport.Write($"Bounce card at the low corner, leak from a sealed box: {leakedRed:G4}");
             leakedRed
                 .Should()
-                .BeLessThan(0.001f, "the walls of the sealed box close the line from the card to the cell center inside it");
+                .BeLessThan(
+                    0.001f,
+                    "the walls of the sealed box close the line from the card to the cell center inside it"
+                );
         }
         finally
         {

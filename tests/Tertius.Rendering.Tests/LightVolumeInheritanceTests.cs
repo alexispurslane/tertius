@@ -243,7 +243,9 @@ public sealed class LightVolumeInheritanceTests
         float open = CenterRedTint(red);
         float blocked = CenterRedTint(red.Append(sheet));
 
-        VolumeTestReport.Write($"Sheet before the strips: open={open:G4}, blocked={blocked:G4}, ratio={blocked / open:G4}");
+        VolumeTestReport.Write(
+            $"Sheet before the strips: open={open:G4}, blocked={blocked:G4}, ratio={blocked / open:G4}"
+        );
         open.Should().BeGreaterThan(1e-4f);
         blocked.Should().BeLessThan(open * 0.85f, "the coarse grid keeps the fine surfaces' area for occlusion (#77)");
     }
