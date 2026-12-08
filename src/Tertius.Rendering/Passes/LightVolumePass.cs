@@ -732,11 +732,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Span<uint> w = statsBuffer!.AsSpan<uint>((int)(statsGroups * StatWords));
         using var o = new System.IO.StreamWriter(path);
         o.WriteLine("# jobs");
-        o.WriteLine("job,level,flags,first,end,firstGroup,material,row0w,row1w,row2w,vertices");
+        o.WriteLine("job,level,flags,first,end,firstGroup,material,row0w,row1w,row2w,vertices,split");
         for (int j = 0; j < statsJobs!.Length; j++)
         {
             GpuCaptureJob x = statsJobs[j];
-            o.WriteLine($"{j},{x.Level},{x.Flags},{x.FirstTriangle},{x.EndTriangle},{x.FirstGroup},{x.Material},{x.Row0.W},{x.Row1.W},{x.Row2.W},{x.Vertices}");
+            o.WriteLine($"{j},{x.Level},{x.Flags},{x.FirstTriangle},{x.EndTriangle},{x.FirstGroup},{x.Material},{x.Row0.W},{x.Row1.W},{x.Row2.W},{x.Vertices},{x.Split}");
         }
         o.WriteLine("# groups");
         o.WriteLine("g,job,flags,level,tris,columns,maxTri,hole,useful,t0,t1");
@@ -1102,14 +1102,54 @@ internal sealed unsafe class LightVolumePass : RenderPass
             );
             if (run.First == clusters.Length)
                 break;
-            AddJob(
-                job: job,
-                first: (uint)(run.First * MeshClusters.Triangles),
-                end: Math.Min(triangles, (uint)(run.End * MeshClusters.Triangles)),
-                count: ref count,
-                groups: ref groups
-            );
+            int part = run.First;
+            while (part < run.End)
+            {
+                uint split = SplitOf(cluster: clusters[part], row0: job.Row0, row1: job.Row1, row2: job.Row2, box: box, width: width);
+                int end = part + 1;
+                while (end < run.End && SplitOf(cluster: clusters[end], row0: job.Row0, row1: job.Row1, row2: job.Row2, box: box, width: width) == split)
+                    end++;
+                AddJob(
+                    job: job with { Split = split },
+                    first: (uint)(part * MeshClusters.Triangles),
+                    end: Math.Min(triangles, (uint)(end * MeshClusters.Triangles)),
+                    count: ref count,
+                    groups: ref groups
+                );
+                part = end;
+            }
         }
+    }
+
+    // RESEARCH #162: the workgroups of a cluster, from the columns of its placed box's largest face inside `box`.
+    private static readonly float ResearchColumns = float.Parse(
+        Environment.GetEnvironmentVariable("TERTIUS_SPLIT_COLUMNS") ?? "128",
+        System.Globalization.CultureInfo.InvariantCulture
+    );
+    private static readonly uint ResearchCap = uint.Parse(
+        Environment.GetEnvironmentVariable("TERTIUS_SPLIT_CAP") ?? "16",
+        System.Globalization.CultureInfo.InvariantCulture
+    );
+
+    private static uint SplitOf(in ClusterBox cluster, Vector4 row0, Vector4 row1, Vector4 row2, in ReachBox box, float width)
+    {
+        Vector3 center = 0.5f * (cluster.Min + cluster.Max);
+        Vector3 half = 0.5f * (cluster.Max - cluster.Min);
+        var placed = new Vector3(
+            Vector3.Dot(row0.AsVector3(), center) + row0.W,
+            Vector3.Dot(row1.AsVector3(), center) + row1.W,
+            Vector3.Dot(row2.AsVector3(), center) + row2.W
+        );
+        var reach = new Vector3(
+            Vector3.Dot(Vector3.Abs(row0.AsVector3()), half),
+            Vector3.Dot(Vector3.Abs(row1.AsVector3()), half),
+            Vector3.Dot(Vector3.Abs(row2.AsVector3()), half)
+        );
+        Vector3 low = Vector3.Max(placed - reach, box.Low);
+        Vector3 high = Vector3.Min(placed + reach, box.High);
+        Vector3 e = Vector3.Max(high - low, Vector3.Zero) * (4f / width) + Vector3.One;
+        float face = MathF.Max(e.X * e.Y, MathF.Max(e.Y * e.Z, e.Z * e.X));
+        return Math.Clamp((uint)MathF.Ceiling(face / ResearchColumns), 1u, ResearchCap);
     }
 
     // Adds `job` for its triangles from `first` to before `end` to the frame's jobs, from the frame's next workgroup.
@@ -1118,7 +1158,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         if (count == captureJobs.Length)
             Array.Resize(ref captureJobs, count * 2);
         captureJobs[count++] = job with { FirstTriangle = first, EndTriangle = end, FirstGroup = groups };
-        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize;
+        groups += (end - first + CaptureGroupSize - 1) / CaptureGroupSize * Math.Max(job.Split, 1u);
     }
 
     private static bool Captures(in PreparedInstance p) =>

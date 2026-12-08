@@ -745,6 +745,9 @@ internal struct GpuCaptureJob
     /// reach its level's grid.
     /// </summary>
     public uint FirstTriangle;
+
+    /// <summary>RESEARCH #162: the workgroups of each cluster.</summary>
+    public uint Split;
 }
 
 /// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 64 bytes.</summary>

@@ -61,7 +61,7 @@ struct Job
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
     uint firstTriangle;  // the job's first triangle: a job takes a run of whole clusters of 64 triangles
-    uint pad1;
+    uint split;  // RESEARCH #162: the workgroups of each cluster
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer JobTable { Job jobs[]; };
@@ -854,7 +854,9 @@ void main()
     Job job = table.jobs[jobOf(table, g)];
     ivec3 fineLo = fineLoOf(job);
     uint slot = gl_LocalInvocationID.x;
-    uint tri = job.firstTriangle + (g - job.firstGroup) * GroupSize + slot;
+    uint split = max(job.split, 1u);
+    uint part = (g - job.firstGroup) % split;
+    uint tri = job.firstTriangle + (g - job.firstGroup) / split * GroupSize + slot;
 
     if (slot < GroupBins)
     {
@@ -875,7 +877,7 @@ void main()
     }
 
     uint columns = columnsThrough[GroupSize - 1u];
-    for (uint k = slot; k < columns; k += GroupSize)
+    for (uint k = part * GroupSize + slot; k < columns; k += GroupSize * split)
     {
         uint owner = slotOfColumn(k);
         uint column = k - (owner == 0u ? 0u : columnsThrough[owner - 1u]);
