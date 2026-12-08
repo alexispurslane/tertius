@@ -381,6 +381,96 @@ public sealed class LightVolumePlanesTests
         differing[1..].Should().OnlyContain(n => n > 0, "the coarser grids read the sphere's levels");
     }
 
+    // Acceptance criterion 3 of #130, with the planes in place of the occupancy marks: a dense mesh's light volume with
+    // levels differs from its full-detail one only near the full mesh's surface. The finest grid reads the full mesh, so
+    // only the coarser grids can differ. A level's surface lies within MeshLodsTests.ErrorFactor times its error of the
+    // full mesh's, both ways, and a sample lies 1 mm in front of its surface. So a cell whose planes differ lies within
+    // ErrorFactor times the error of the level that its grid reads, plus 1 cm, of the sphere. A second mesh follows the
+    // sphere's levels in the index buffer, far outside the grids. Each of its triangles names three vertices of one ring of
+    // the sphere near its equator, a quarter and a half turn apart, so a capture that read past a level, or another mesh's indices with the
+    // sphere's corners, would cut chords through the sphere, far from its surface.
+    [Fact]
+    public void ADenseMeshsLightVolumeWithLevelsDiffersFromItsFullDetailOnlyInCellsNearItsSurface()
+    {
+        const float radius = 2.5f;
+        var sphere = new VolumePlanes.Placed(
+            Mesh: Primitives.Sphere(1f, segments: 192, rings: 96),
+            Position: new(0.31f, -0.17f, -2.43f),
+            Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
+            Scale: new(radius)
+        );
+        const int ringVertices = 193;
+        var follower = new VolumePlanes.Placed(
+            Mesh: sphere.Mesh with
+            {
+                Indices =
+                [
+                    .. Enumerable
+                        .Range(40, 17)
+                        .SelectMany(ring =>
+                            new[] { ring * ringVertices, ring * ringVertices + 96, ring * ringVertices + 48 }
+                        )
+                        .Select(index => (uint)index),
+                ],
+                Lods = [],
+            },
+            Position: new(1000, 0, 0),
+            Rotation: Quaternion.Identity,
+            Scale: Vector3.One
+        );
+        (uint[] withLevels, _, Vector4[] grids) = Capture([sphere, follower]);
+        (uint[] withoutLevels, _, _) = Capture([sphere with { Mesh = sphere.Mesh with { Lods = [] } }, follower]);
+        ImmutableArray<MeshLod> lods = StagedMesh.Of(sphere.Mesh).Lods;
+        int[] read = TrianglesRead(sphere, grids);
+        float[] allowed =
+        [
+            .. read.Select(triangles =>
+                MeshLodsTests.ErrorFactor
+                    * (lods.FirstOrDefault(lod => lod.Indices.Length / 3 == triangles)?.Error ?? 0)
+                    * radius
+                + 0.01f
+            ),
+        ];
+
+        int[] differing = new int[3];
+        float[] farthest = new float[3];
+        const int planeWords = 2 * VolumePlanes.PlanesPerCell;
+        for (int cell = 0; cell < 14024; cell++)
+        {
+            if (
+                withLevels
+                    .AsSpan(cell * planeWords, planeWords)
+                    .SequenceEqual(withoutLevels.AsSpan(cell * planeWords, planeWords))
+            )
+                continue;
+            int level = VolumePlanes.LevelOfCell(cell);
+            int side = VolumePlanes.SideOf(level);
+            int local = cell - VolumePlanes.FirstCellOf(level);
+            Vector4 grid = grids[level];
+            Vector3 center =
+                new Vector3(grid.X, grid.Y, grid.Z)
+                + (new Vector3(local % side, local / side % side, local / (side * side)) + new Vector3(0.5f)) * grid.W;
+            // How far the cell's box can lie from the sphere's surface, at most: its center's distance less half its diagonal.
+            float apart = MathF.Abs(Vector3.Distance(center, sphere.Position) - radius) - grid.W * MathF.Sqrt(3) / 2;
+            differing[level]++;
+            farthest[level] = MathF.Max(farthest[level], apart);
+        }
+
+        VolumeTestReport.Write(
+            $"Planes of a dense sphere with and without levels: differing cells={string.Join('/', differing)}, "
+                + $"farthest differing cell from the surface={string.Join('/', farthest.Select(f => f.ToString("F4")))} m, "
+                + $"allowed={string.Join('/', allowed.Select(a => a.ToString("F4")))} m, triangles read={string.Join('/', read)}"
+        );
+        differing[1..].Should().OnlyContain(n => n > 0, "the coarser grids read the sphere's levels");
+        for (int level = 0; level < 3; level++)
+            farthest[level]
+                .Should()
+                .BeLessThanOrEqualTo(
+                    allowed[level],
+                    $"a cell of grid level {level} whose planes differ lies within its level's error of the surface"
+                );
+    }
+
     // How far the farthest blocking point of planes lies from the surface of a sphere, in columns of the grid level: a
     // blocking point is where a plane crosses the center line of one of its mask's columns, inside its cell grown by the
     // seam margin.
