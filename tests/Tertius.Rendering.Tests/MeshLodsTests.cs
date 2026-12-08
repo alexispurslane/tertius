@@ -195,7 +195,10 @@ public sealed class MeshLodsTests
         foreach (MeshLod lod in lods)
             Deviation(full: cylinder.Indices, level: lod.Indices, positions: bent)
                 .Should()
-                .BeLessThanOrEqualTo(ErrorFactor * lod.Error + Tolerance, "the level simplifies only what one joint carries");
+                .BeLessThanOrEqualTo(
+                    ErrorFactor * lod.Error + Tolerance,
+                    "the level simplifies only what one joint carries"
+                );
     }
 
     // A morph moves its vertices by deltas that no joint carries, so the chain keeps them and their neighbors, and a level
@@ -211,7 +214,10 @@ public sealed class MeshLodsTests
         foreach (MeshLod lod in lods)
             Deviation(full: grid.Indices, level: lod.Indices, positions: raised)
                 .Should()
-                .BeLessThanOrEqualTo(ErrorFactor * lod.Error + Tolerance, "the level keeps every vertex that the morph moves");
+                .BeLessThanOrEqualTo(
+                    ErrorFactor * lod.Error + Tolerance,
+                    "the level keeps every vertex that the morph moves"
+                );
     }
 
     // A vertex that one joint carries alone can hold that joint's weight in any of its four slots. The lock reads the
@@ -350,7 +356,10 @@ public sealed class MeshLodsTests
             Vector3 center = (a + b + c) / 3;
             bounds[f / 3] = (
                 center,
-                MathF.Max(Vector3.Distance(center, a), MathF.Max(Vector3.Distance(center, b), Vector3.Distance(center, c)))
+                MathF.Max(
+                    Vector3.Distance(center, a),
+                    MathF.Max(Vector3.Distance(center, b), Vector3.Distance(center, c))
+                )
             );
         }
 
