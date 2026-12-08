@@ -53,7 +53,7 @@ internal readonly record struct MeshInfo(
 /// <summary>A level of detail of a mesh in the global index buffer.</summary>
 /// <param name="FirstIndex">The level's first index in the global index buffer.</param>
 /// <param name="IndexCount">The level's index count, three for each triangle.</param>
-/// <param name="Error">How far the level's surface lies from the mesh's at most, in meters of mesh space.</param>
+/// <param name="Error">The level's error, in meters of mesh space: meshoptimizer's estimate, as <see cref="MeshLod.Error"/> describes it.</param>
 /// <param name="Clusters">The boxes of the level's clusters of triangles (<see cref="MeshClusters"/>), in mesh space.</param>
 internal readonly record struct LodRange(uint FirstIndex, uint IndexCount, float Error, ClusterBox[]? Clusters = null);
 
