@@ -237,12 +237,13 @@ public sealed class LightVolumePlanesTests
     // (LightVolumePass.CapturedLevelOf). So their planes differ from the planes of its full detail. A plane blocks a segment
     // only where it crosses a column of its mask inside its cell grown by the seam margin: its blocking points. Even the
     // full detail's planes have blocking points off the sphere, because a flat plane is fitted to a curved patch. The
-    // level's surface lies within twice the level's error of the full surface (MeshLodsTests, since meshoptimizer
-    // estimates the error), and the capture keeps that error within LodErrorShare of a column. Every sample of the level
-    // so lies within 2 × LodErrorShare columns of the full surface, and so does a plane through their mean place. The
-    // bound on each grid level is the full detail's farthest blocking point plus 2 × LodErrorShare columns: one column.
+    // level's surface lies within MeshLodsTests.ErrorFactor times the level's error of the full surface, since meshoptimizer
+    // estimates the error, and the capture keeps that error within LodErrorShare of a column. Every sample of the level so
+    // lies within ErrorFactor × LodErrorShare columns of the full surface, and so does a plane through their mean place. The
+    // bound on each grid level is the full detail's farthest blocking point plus ErrorFactor × LodErrorShare columns, 1.25
+    // columns. The bound follows the capture's limit, not the error of the level that it read, which can lie far below it.
     [Fact]
-    public void ADenseMeshsPlanesFromItsLevelsStayWithinTwiceTheLevelsErrorOfItsFullDetailsPlanes()
+    public void ADenseMeshsPlanesFromItsLevelsStayWithinTheCapturesErrorLimitOfItsFullDetailsPlanes()
     {
         const float radius = 2.5f;
         var sphere = new VolumePlanes.Placed(
@@ -308,8 +309,8 @@ public sealed class LightVolumePlanesTests
             farthest[level]
                 .Should()
                 .BeLessThanOrEqualTo(
-                    fullFarthest[level] + 2 * LightVolumePass.LodErrorShare + 0.01f,
-                    $"a plane of grid level {level} lies within twice the level's error of the full detail's planes"
+                    fullFarthest[level] + MeshLodsTests.ErrorFactor * LightVolumePass.LodErrorShare + 0.01f,
+                    $"a plane of grid level {level} lies within the capture's error limit of the full detail's planes"
                 );
     }
 

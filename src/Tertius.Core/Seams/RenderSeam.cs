@@ -484,7 +484,8 @@ public sealed record MeshData(Vertex[] Vertices, uint[] Indices)
 /// <param name="Error">
 /// meshoptimizer's estimate of the level's error, in meters of mesh space. It combines how far the surface moves with how
 /// much the weighed normal and texture coordinates change, so it is neither a strict bound nor a pure distance. The
-/// tests find each level's surface within twice this error of the full mesh's.
+/// tests find each level's surface within 2.5 times this error of the full mesh's, measured both ways. The worst level that
+/// they build lies 2.01 times its error away.
 /// </param>
 public sealed record MeshLod(uint[] Indices, float Error);
 

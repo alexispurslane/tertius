@@ -81,23 +81,13 @@ public sealed class MeshLodsTests
     {
         ImmutableArray<MeshLod> lods = SphereChain();
 
+        Vector3[] positions = [.. DenseSphere.Vertices.Select(vertex => vertex.Position)];
         foreach (MeshLod lod in lods)
         {
-            // Every vertex lies on the unit sphere, so a triangle's center lies deepest inside it.
-            float deepest = 0;
-            for (int i = 0; i < lod.Indices.Length; i += 3)
-            {
-                Vector3 center =
-                    (
-                        DenseSphere.Vertices[lod.Indices[i]].Position
-                        + DenseSphere.Vertices[lod.Indices[i + 1]].Position
-                        + DenseSphere.Vertices[lod.Indices[i + 2]].Position
-                    ) / 3f;
-                deepest = MathF.Max(deepest, 1f - center.Length());
-            }
-
             lod.Error.Should().BeGreaterThan(0);
-            deepest.Should().BeLessThanOrEqualTo(lod.Error * 2f, "the error measures the level's distance");
+            Deviation(full: DenseSphere.Indices, level: lod.Indices, positions: positions)
+                .Should()
+                .BeLessThanOrEqualTo(ErrorFactor * lod.Error + Tolerance, "the error measures the level's distance");
         }
     }
 
@@ -192,7 +182,8 @@ public sealed class MeshLodsTests
 
     // A pose turns and moves each joint but never scales it (Pose), so a patch of the mesh that one joint alone carries
     // keeps its shape in every pose. The chain simplifies only such patches, so a level of a bent cylinder lies as near the
-    // bent full mesh as its rest-pose error says. ALevelsErrorBoundsHowFarItsSurfaceLiesFromTheFullMesh sets the factor 2.
+    // bent full mesh as its rest-pose error says. ALevelsErrorBoundsHowFarItsSurfaceLiesFromTheFullMesh sets
+    // ErrorFactor.
     [Fact]
     public void ALevelOfASkinnedMeshKeepsItsErrorWhenTheMeshBends()
     {
@@ -204,7 +195,7 @@ public sealed class MeshLodsTests
         foreach (MeshLod lod in lods)
             Deviation(full: cylinder.Indices, level: lod.Indices, positions: bent)
                 .Should()
-                .BeLessThanOrEqualTo(2 * lod.Error + Tolerance, "the level simplifies only what one joint carries");
+                .BeLessThanOrEqualTo(ErrorFactor * lod.Error + Tolerance, "the level simplifies only what one joint carries");
     }
 
     // A morph moves its vertices by deltas that no joint carries, so the chain keeps them and their neighbors, and a level
@@ -220,7 +211,7 @@ public sealed class MeshLodsTests
         foreach (MeshLod lod in lods)
             Deviation(full: grid.Indices, level: lod.Indices, positions: raised)
                 .Should()
-                .BeLessThanOrEqualTo(2 * lod.Error + Tolerance, "the level keeps every vertex that the morph moves");
+                .BeLessThanOrEqualTo(ErrorFactor * lod.Error + Tolerance, "the level keeps every vertex that the morph moves");
     }
 
     // A vertex that one joint carries alone can hold that joint's weight in any of its four slots. The lock reads the
@@ -279,7 +270,15 @@ public sealed class MeshLodsTests
                     )
             );
 
-    /// <summary>Meters of float rounding that a level's distance from its mesh may add to twice its error.</summary>
+    /// <summary>
+    /// How many times its error a level's surface may lie from the full mesh's, in either direction (<see cref="Deviation"/>).
+    /// meshoptimizer's error is an estimate, not a bound. The dense sphere's coarsest level lies 2.01 times its error from the
+    /// full mesh, the most of any level that these tests build, and the points sampled on each triangle can miss a farther
+    /// one. The light volume's bound on its planes uses the same factor (LightVolumePlanesTests).
+    /// </summary>
+    internal const float ErrorFactor = 2.5f;
+
+    /// <summary>Meters of float rounding that a level's distance from its mesh may add to <see cref="ErrorFactor"/> times its error.</summary>
     private const float Tolerance = 1e-5f;
 
     /// <summary>
@@ -324,12 +323,37 @@ public sealed class MeshLodsTests
     }
 
     /// <summary>
-    /// The largest distance in meters from points on the triangles of <paramref name="level"/> to the nearest triangle of
-    /// <paramref name="full"/>, both over <paramref name="positions"/>. The points of each triangle are its center, the
+    /// How far apart the surfaces of <paramref name="level"/> and <paramref name="full"/> lie, in meters, both over
+    /// <paramref name="positions"/>: the larger of <see cref="FarthestSample"/> in each direction. A level that moves the
+    /// surface shows in the first direction, and a level that drops a part of the surface, such as a fold or a bump, in the
+    /// second.
+    /// </summary>
+    private static float Deviation(uint[] full, uint[] level, Vector3[] positions) =>
+        MathF.Max(
+            FarthestSample(from: level, to: full, positions: positions),
+            FarthestSample(from: full, to: level, positions: positions)
+        );
+
+    /// <summary>
+    /// The largest distance in meters from points on the triangles of <paramref name="from"/> to the nearest triangle of
+    /// <paramref name="to"/>, both over <paramref name="positions"/>. The points of each triangle are its center, the
     /// middles of its edges, and the points halfway from its center to each corner.
     /// </summary>
-    private static float Deviation(uint[] full, uint[] level, Vector3[] positions)
+    private static float FarthestSample(uint[] from, uint[] to, Vector3[] positions)
     {
+        // Each triangle of `to` lies inside the sphere about its center through its farthest corner, so a triangle whose
+        // sphere lies farther than the nearest point found so far cannot hold a nearer one.
+        var bounds = new (Vector3 Center, float Radius)[to.Length / 3];
+        for (int f = 0; f < to.Length; f += 3)
+        {
+            (Vector3 a, Vector3 b, Vector3 c) = (positions[to[f]], positions[to[f + 1]], positions[to[f + 2]]);
+            Vector3 center = (a + b + c) / 3;
+            bounds[f / 3] = (
+                center,
+                MathF.Max(Vector3.Distance(center, a), MathF.Max(Vector3.Distance(center, b), Vector3.Distance(center, c)))
+            );
+        }
+
         Vector3[] weights =
         [
             new(1 / 3f, 1 / 3f, 1 / 3f),
@@ -341,26 +365,22 @@ public sealed class MeshLodsTests
             new(1 / 6f, 1 / 6f, 2 / 3f),
         ];
         float farthest = 0;
-        for (int t = 0; t < level.Length; t += 3)
+        for (int t = 0; t < from.Length; t += 3)
         {
-            (Vector3 a, Vector3 b, Vector3 c) = (positions[level[t]], positions[level[t + 1]], positions[level[t + 2]]);
+            (Vector3 a, Vector3 b, Vector3 c) = (positions[from[t]], positions[from[t + 1]], positions[from[t + 2]]);
             foreach (Vector3 w in weights)
             {
                 Vector3 point = w.X * a + w.Y * b + w.Z * c;
                 float nearest = float.MaxValue;
-                for (int f = 0; f < full.Length; f += 3)
-                    nearest = MathF.Min(
-                        nearest,
-                        Vector3.Distance(
-                            point,
-                            Closest(
-                                p: point,
-                                a: positions[full[f]],
-                                b: positions[full[f + 1]],
-                                c: positions[full[f + 2]]
+                for (int f = 0; f < to.Length; f += 3)
+                    if (Vector3.Distance(point, bounds[f / 3].Center) - bounds[f / 3].Radius < nearest)
+                        nearest = MathF.Min(
+                            nearest,
+                            Vector3.Distance(
+                                point,
+                                Closest(p: point, a: positions[to[f]], b: positions[to[f + 1]], c: positions[to[f + 2]])
                             )
-                        )
-                    );
+                        );
                 farthest = MathF.Max(farthest, nearest);
             }
         }
