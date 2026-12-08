@@ -323,7 +323,7 @@ public sealed class LightVolumeWallSceneTests
     [InlineData(0.25f, 0.5f, 0.008, 0.016)]
     [InlineData(0.5f, 0.5f, 0.008, 0.016)]
     [InlineData(1f, 0.5f, 0.0005, 0.0035)]
-    [InlineData(0.25f, 1.6f, 0.0018, 0.0040)]
+    [InlineData(0.25f, 1.6f, 0.0003, 0.0015)]
     [InlineData(0.5f, 1.6f, 0.0003, 0.0015)]
     [InlineData(1f, 1.6f, 0.0003, 0.0015)]
     public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
@@ -339,6 +339,8 @@ public sealed class LightVolumeWallSceneTests
         // 0.5-cell gap and 0.002754 at 0.25 m for the 1.6-cell gap, the rest as before. Under the box the finest grid's
         // lines close, and the next grid's corners that take that share lie in cells that hold the box's walls, whose
         // light holds the box's inner faces (field mixing): with those corners left out, the red under the box was gone.
+        // With the field points (volume.glsl, THE FIELD POINT, #157): 0.0007526 at 0.25 m for the 1.6-cell gap too, the
+        // rest as before.
         // Right: 0.
         double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap);
 
@@ -473,9 +475,9 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.62, 0.67)]
-    [InlineData(0.5f, 0.62, 0.67)]
-    [InlineData(1f, 0.62, 0.67)]
+    [InlineData(0.25f, 0.58, 0.63)]
+    [InlineData(0.5f, 0.58, 0.63)]
+    [InlineData(1f, 0.58, 0.63)]
     public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
@@ -501,7 +503,7 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured with the planes (#146): 0.6442 at 0.25 m, 0.6476 at 0.5 m and 0.6485 at 1 m (0.428 to 0.429 under
-        // #47). Right: 1.
+        // #47). With the field points (volume.glsl, THE FIELD POINT, #157): 0.6083, 0.6114 and 0.6124. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
@@ -589,9 +591,7 @@ public sealed class LightVolumeWallSceneTests
             .BeInRange(low, high, "the bound pins the planes' value, not a right value");
     }
 
-    [Fact(
-        Skip = "Issue #148: the receiver's top lies on the 0.5 m grid's row of cell centers, and face visibility closes every line that ends there."
-    )]
+    [Fact]
     public void AWashBesideAWallStepsByTodaysPinnedShareWhenTheFineGridsEdgeMovesOverIt()
     {
         // The 0.25 m grid's share is 1 up to 1.375 m from the camera and 0 from 1.625 m (#75). The receiver's face lies
@@ -619,11 +619,12 @@ public sealed class LightVolumeWallSceneTests
             $"wash beside a wall as the fine grid's edge moves over it: 0.25 m grid {fine / exact:G4}, 0.5 m grid {coarse / exact:G4} of the arithmetic, change {change:G4}"
         );
         // Measured with the planes (#146): 0.9744 of the arithmetic in the 0.25 m grid and 0.5528 in the 0.5 m grid,
-        // change -0.4327 (-0.578 under #47). The receiver's top lies on the 0.5 m grid's row of cell centers, and the
-        // wall's faces there see none of that row (issue #148). The bound holds the step of -0.2025 that the light volume
-        // reached before the planes. Right: 0.
+        // change -0.4327 (-0.578 under #47): the receiver's top lies on the 0.5 m grid's row of cell centers, and the
+        // wall's faces there saw none of that row (issue #148). With the field points (volume.glsl, THE FIELD POINT,
+        // #157), which lie an eighth of a cell over the receiver: 0.734 in the 0.5 m grid, change -0.2468, near the step of
+        // -0.2025 that the light volume reached before the planes. Right: 0.
         change
             .Should()
-            .BeInRange(-0.23, -0.18, "the bound pins a hand-over step of about a fifth, not a right value");
+            .BeInRange(-0.27, -0.22, "the bound pins a hand-over step of about a fifth, not a right value");
     }
 }

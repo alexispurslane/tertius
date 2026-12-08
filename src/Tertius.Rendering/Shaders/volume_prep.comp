@@ -22,14 +22,14 @@ float roundedPass(float passShare)
 
 // THE EDGE BY RAYS. The outer grid knows nothing beyond its box, so a cell of it whose share is
 // below 1 hands the rest of its light to the open sky (parentOutgoing). It hands it over only along a direction whose
-// straight ray from the cell's center, against the light's travel `step`, leaves the box without crossing a plane: a cell
+// straight ray from the cell's field point (THE FIELD POINT), against the light's travel `step`, leaves the box without crossing a plane: a cell
 // under a roof gets no sky through the roof. The cells whose share is below 1 lie in the box's outer two layers, outside
 // the finer grids, so the ray crosses only the outer grid's planes (volume.glsl, THE PLANES).
 bool rayLeavesOuterGrid(ivec3 c, ivec3 step)
 {
     const int outer = Levels - 1;
     const float maxSide = float(MaxSide);
-    vec3 from = vec3(c) + 0.5;
+    vec3 from = fieldPointOf(outer, c);
     vec3 toward = -vec3(step);
     float exit = 1e30;
     for (int axis = 0; axis < 3; ++axis)

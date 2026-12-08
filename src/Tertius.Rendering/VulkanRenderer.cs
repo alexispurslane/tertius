@@ -6,6 +6,7 @@ using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 using Vector2 = System.Numerics.Vector2;
+using Vector3 = System.Numerics.Vector3;
 using Vector4 = System.Numerics.Vector4;
 
 namespace Tertius.Rendering;
@@ -1492,6 +1493,23 @@ public sealed unsafe class VulkanRenderer : IRenderer
             offset: LightVolumePass.TapsOffset,
             bytes: LightVolumePass.TapsLength
         );
+
+    /// <summary>
+    /// Each light volume cell's field point of the last frame (volume.glsl, THE FIELD POINT), as its offset from the
+    /// cell's center in cells of its level, indexed by the global cell. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector3[] ReadVolumeFieldPoints()
+    {
+        uint[] words = ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.FieldPointsOffset,
+            bytes: LightVolumePass.FieldPointsBytes
+        );
+        var points = new System.Numerics.Vector3[words.Length];
+        for (int i = 0; i < points.Length; i++)
+            points[i] = LightVolumePass.UnpackFieldPoint(words[i]);
+        return points;
+    }
 
     /// <summary>
     /// The light volume's sweep preparation words of the last frame (volume_prep.comp): four uint words per cell and
