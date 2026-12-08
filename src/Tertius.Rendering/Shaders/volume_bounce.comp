@@ -1,0 +1,40 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "vectors.glsl"
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+
+// Gathers bounce-0 diffuse irradiance onto each painted cell face using the same visibility-masked reader as screen
+// pixels, and writes bounce-1 face radiance into volume.bounce without mutating surfaces[].source.
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    int side = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+    int k = cell * 6 + side;
+    SurfaceBucket bucket = volume.surfaces[k];
+    ivec4 an = bucket.areaNormal;
+    if (an.w <= 0)
+        return;
+    vec3 rad0 = uintBitsToFloat(bucket.source.rgb) / float(an.w);
+    vec3 incoming = vec3(0.0);
+    if (any(notEqual(bucket.color, uvec4(0u))))
+    {
+        int level = levelOfCell(cell);
+        int local = cell - firstCellOf(level);
+        ivec3 c = coordinates(level, local);
+        vec3 faceLocal = faceCentroid(k, c, an.w);
+        vec3 n = normalizedOr(vec3(an.xyz), axisNormal(side));
+        vec4 diffuse, unusedGlossy;
+        volumeSampleLobes(level, faceLocal, n, true, n, false, n, diffuse, unusedGlossy);
+        incoming = max(diffuse.rgb, vec3(0.0));
+    }
+    vec3 rad1 = min(
+        max(rad0, vec3(0.0)) + reflectedLight(bucket.color, incoming, grayPaintKeeps(incoming)) / float(an.w),
+        vec3(MaxVolumeRadiance)
+    );
+    volume.bounce[k] = vec4(rad1, 0.0);
+}

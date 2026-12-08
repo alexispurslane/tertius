@@ -255,11 +255,67 @@ public sealed class VolumeSurfaceReadTests
                 exact: p => SquareIrradiance(point: p, radiance: 8, side: cell, center: Vector2.Zero, h: h)
             );
 
-            // The sweep's 32 directions give a small source as beams, so the mean over the view (±2.5 cells) is 9.5%
-            // above the arithmetic. A diagonal upwind corner put each beam's last hop 2/3 cell farther out: −10.4%.
+            // The receiver slab [-4.48 c, -4.32 c] places cell center -4.50 c strictly behind the slab, so the reader
+            // skips it, and the receiver reads 100% of cell center -3.50 c (7 sweep steps from the emitter's +3.50 c
+            // center: exact 32-direction identity 1.2290). The companion test at front = 4.55 c checks the in-front
+            // phase in [0.95, 1.15].
             ratio
                 .Should()
-                .BeInRange(0.95, 1.15, "the light that crosses the receiver's face keeps the sweep's own slope");
+                .BeInRange(0.95, 1.26, "the cell-center read excludes the cell center behind the receiver's slab");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void ASmallEmitterAcrossOpenAirLightsAReceiverWhoseOwnCellCenterLiesInFrontAsTheArithmeticSays(float cell)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            // Same h = 8 cells as ASmallEmitterAcrossOpenAirLightsAReceiverAsTheArithmeticSays, shifted to front = 4.55 c
+            // so cell center -4.50 c lies in front of the receiver's slab and blends with -3.50 c.
+            float front = 4.55f * cell,
+                h = 8 * cell;
+            scene.Instances.Add(
+                Slab(
+                    mesh: box,
+                    material: white,
+                    position: new(0, 0, -front - 0.08f * cell),
+                    scale: new(8 * cell, 8 * cell, 0.16f * cell)
+                )
+            );
+            scene.Instances.Add(
+                EmitterFacingDown(plane: plane, material: glow, center: new(0, 0, h - front), side: cell)
+            );
+            renderer.Render(scene, 1f);
+
+            double ratio = IrradianceRatio(
+                hdr: renderer.ReadHdr(),
+                depth: front,
+                half: 4 * cell,
+                exact: p => SquareIrradiance(point: p, radiance: 8, side: cell, center: Vector2.Zero, h: h)
+            );
+
+            ratio
+                .Should()
+                .BeInRange(
+                    0.95,
+                    1.15,
+                    "when the receiver's own cell center lies in front, the blend matches arithmetic"
+                );
         }
         finally
         {

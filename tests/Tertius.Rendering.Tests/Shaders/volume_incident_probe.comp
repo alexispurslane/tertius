@@ -11,8 +11,8 @@ void main()
     ShadingInput s = materialAt(pixel);
     vec3 view = normalize(-s.position);
     vec4 grid = volume.grids[0];
-    vec3 p = (s.position - grid.xyz) / grid.w + 0.45 * s.geometricNormal;
+    vec3 p = (s.position - grid.xyz) / grid.w;
     vec4 diffuse, glossy;
-    volumeAt(0, p, s.normal, normalize(reflect(-view, s.normal)), true, diffuse, glossy);
+    volumeAt(0, p, s.geometricNormal, s.normal, normalize(reflect(-view, s.normal)), true, diffuse, glossy);
     imageStore(specularSample, pixel, glossy);
 }

@@ -41,7 +41,8 @@ public sealed class BatcherDeformTests
             VertexCount: (uint)CylinderData.Vertices.Length,
             Radius: GeometryStore.Radius(CylinderData.Vertices),
             Deform: CylinderDeform,
-            Closed: true
+            Closed: true,
+            Clusters: StagedMesh.Of(CylinderData).Clusters
         ),
         new(
             FirstIndex: 36 + (uint)CylinderData.Indices.Length,
@@ -271,6 +272,20 @@ public sealed class BatcherDeformTests
             );
         scene.VisibleSpan[0].Mesh.Should().Be(StaticMeshCount);
         VertexOffsets(scene).Should().Equal(RegionBase);
+    }
+
+    [Fact]
+    public void ADeformedCopyLeavesTheLightVolumesCaptureEveryCluster()
+    {
+        // The copy's vertices move with the pose, so the static mesh's cluster boxes need not hold them, and the capture
+        // takes every triangle of the copy (LightVolumePass.NextReachingRun).
+        RenderSnapshot snapshot = Empty();
+        AddPosed(snapshot, Instance(Cylinder, new(0, 0, -10)), CylinderRest);
+
+        PreparedScene scene = Prepare(snapshot, Roomy);
+
+        Meshes[Cylinder].Clusters.Should().NotBeNullOrEmpty();
+        scene.Meshes[StaticMeshCount].Clusters.Should().BeNull();
     }
 
     [Fact]

@@ -224,7 +224,8 @@ internal sealed unsafe class GeometryStore : IDisposable
                 VertexCount: (uint)data.Vertices.Length,
                 Radius: Radius(data.Vertices),
                 Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
-                Closed: staged.Closed
+                Closed: staged.Closed,
+                Clusters: staged.Clusters
             );
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every
@@ -364,7 +365,7 @@ internal sealed unsafe class GeometryStore : IDisposable
             allocator: allocator,
             size: vertices * (ulong)Unsafe.SizeOf<GpuVertex>(),
             // Storage: the deform pass writes the region through a window of the buffer. The address: the light volume's
-            // capture reads each drawn mesh's corners through it (volume_surface.vert).
+            // capture reads each drawn mesh's corners through it (volume_capture.comp).
             usage: BufferUsageFlags.VertexBufferBit
                 | BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
@@ -379,7 +380,7 @@ internal sealed unsafe class GeometryStore : IDisposable
             device: device,
             allocator: allocator,
             size: indices * sizeof(uint),
-            // The address: the light volume's capture reads each drawn mesh's triangles through it (volume_surface.vert).
+            // The address: the light volume's capture reads each drawn mesh's triangles through it (volume_capture.comp).
             usage: BufferUsageFlags.IndexBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit

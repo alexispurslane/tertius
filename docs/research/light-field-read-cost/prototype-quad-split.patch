@@ -1,0 +1,312 @@
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace.glsl b/src/Tertius.Rendering/Shaders/screen_trace.glsl
+index 426a5a660..e2b0eef82 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace.glsl
++++ b/src/Tertius.Rendering/Shaders/screen_trace.glsl
+@@ -464,7 +464,7 @@ SignalReprojections reprojectionsAt(ivec2 pixel)
+ // Radiance available at a screen-space hit, including its reprojected glossy reflection. When the light volume is on,
+ // also stores the composite's indirect diffuse and broad specular in indirectCache so composite_pass.glsl skips a
+ // second volume evaluation.
+-vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
++vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r, uint corners)
+ {
+     MaterialFactors factors = materialFactors(s, lobesOf(s, V));
+     IndirectLight closedLight = closedFormScene(withAmbientFootprint(s, q), V);
+@@ -473,9 +473,8 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
+     if (lightVolumeOn)
+     {
+         vec3 broadSpecular;
+-        uint corners;
+         applyLightVolumeSplit(
+-            s, V, factors, holdsHistory(r.specular), indirectDiffuse, indirectSpecular, broadSpecular, corners);
++            s, V, factors, holdsHistory(r.specular), corners, indirectDiffuse, indirectSpecular, broadSpecular);
+         imageStore(indirectCache, q, packIndirectCache(indirectDiffuse, broadSpecular));
+         imageStore(volumeCorners, q, uvec4(corners));
+     }
+@@ -503,7 +502,9 @@ vec3 leavingLightAt(ivec2 q)
+ {
+     if (texelFetch(gbufferBaseColor, q, 0).a == 0.0)
+         return impostorLightAt(q);
+-    return leavingLightOf(q, materialAt(q), -normalize(viewRayThrough(vec2(q) + 0.5)), reprojectionsAt(q));
++    ShadingInput s = materialAt(q);
++    uint corners = lightVolumeOn ? volumeCornersAt(s.position, s.geometricNormal) : 0u;
++    return leavingLightOf(q, s, -normalize(viewRayThrough(vec2(q) + 0.5)), reprojectionsAt(q), corners);
+ }
+ 
+ // Whether a walk can hit the pixel, inside the viewport: its finest depth lies in front of the eye (walkScreen). The sky's
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_plan.comp b/src/Tertius.Rendering/Shaders/screen_trace_plan.comp
+index 38ac6137a..8c5088341 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_plan.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_plan.comp
+@@ -1,6 +1,8 @@
+ #version 460
+ // Write the hit radiance and allocate individual rays where a shared reflection would lose detail.
+ #extension GL_GOOGLE_include_directive : require
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_quad : require
+ #include "screen_trace.glsl"
+ 
+ layout(local_size_x = 8, local_size_y = 8) in;
+@@ -188,22 +190,104 @@ bool fits(TracingPixel p, TracingPixel c)
+     return fit;
+ }
+ 
++// THE QUAD SPLIT (#137): the four pixels of a 2 × 2 quad on one surface read the same corner cells on a level and start
++// their lines within a small part of a cell of each other, so one line per corner tells all four whether it counts. On
++// each level, a quad whose four pixels read the level from one base cell (readerBase), with geometric normals within
++// QuadNormalCosine and line starts within QuadStartCells of the quad's first pixel's, splits the union of their front
++// corners (volumeFrontCorners) among its four pixels, and each walks its share from its own start. The pixels then share
++// the lines' results through quad swaps. Each pixel keeps the results of its own front corners, so its trilinear weights,
++// its front test and its lobe reads stay its own. Any other quad walks every pixel's own lines.
++const float QuadNormalCosine = 0.99;
++const float QuadStartCells = 0.125;
++
++// The pixel of this invocation: each 4 invocations in a row, a subgroup's quad (GL_KHR_shader_subgroup_quad), take a
++// 2 × 2 block of the group's 8 × 8 pixels, and the 16 quads take the blocks row by row.
++ivec2 quadLaidPixel()
++{
++    uint i = gl_LocalInvocationIndex;
++    uint quad = i >> 2u;
++    return ivec2(gl_WorkGroupID.xy) * 8 + ivec2(2u * (quad & 3u) + (i & 1u), 2u * (quad >> 2u) + ((i >> 1u) & 1u));
++}
++
++// The bits of `lines` whose rank among them, counted from bit 0, is `rank` modulo 4.
++uint quadShareOf(uint lines, uint rank)
++{
++    uint share = 0u;
++    uint seen = 0u;
++    for (int i = 0; i < 8; ++i)
++        if (((lines >> uint(i)) & 1u) != 0u)
++        {
++            if ((seen & 3u) == rank)
++                share |= 1u << uint(i);
++            seen++;
++        }
++    return share;
++}
++
++// volumeCornersAt at the pixel's place `position` with the geometric normal `geometricNormal`, by the quad split. A pixel
++// that reads no volume, `reads` false, gets 0 and keeps its quad from the split. Every invocation of the quad calls it in
++// the same control flow.
++uint quadVolumeCornersAt(bool reads, vec3 position, vec3 geometricNormal)
++{
++    uint rank = gl_SubgroupInvocationID & 3u;
++    uint corners = 0u;
++    float remaining = 1.0;
++    for (int level = 0; level < Levels; ++level)
++    {
++        float weight = reads ? levelShareAt(level, position, remaining) : 0.0;
++        remaining -= weight;
++        vec4 grid = volume.grids[level];
++        vec3 p = (position - grid.xyz) / grid.w;
++        vec3 f;
++        ivec3 base = readerBase(level, p, geometricNormal, f);
++        vec3 start = readerLineStart(level, p, geometricNormal);
++        uint front = weight > 0.0 ? volumeFrontCorners(level, p, geometricNormal) : 0u;
++        bool fits = weight > 0.0 && all(equal(base, subgroupQuadBroadcast(base, 0u)))
++            && dot(geometricNormal, subgroupQuadBroadcast(geometricNormal, 0u)) >= QuadNormalCosine
++            && distance(start, subgroupQuadBroadcast(start, 0u)) <= QuadStartCells;
++        uint fit = fits ? 1u : 0u;
++        fit &= subgroupQuadSwapHorizontal(fit);
++        fit &= subgroupQuadSwapVertical(fit);
++        uint lines = front | subgroupQuadSwapHorizontal(front);
++        lines |= subgroupQuadSwapVertical(lines);
++        bool split = fit != 0u;
++        uint walked = split ? quadShareOf(lines, rank) : front;
++        uint clear = 0u;
++        for (int i = 0; i < 8; ++i)
++            if (((walked >> uint(i)) & 1u) != 0u && readerLineClear(level, start, base, i))
++                clear |= 1u << uint(i);
++        uint quadClear = clear | subgroupQuadSwapHorizontal(clear);
++        quadClear |= subgroupQuadSwapVertical(quadClear);
++        corners |= ((split ? quadClear : clear) & front) << (CornersPerLevel * uint(level));
++    }
++    return corners;
++}
++
+ void main()
+ {
+-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+-    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
++    ivec2 pixel = quadLaidPixel();
++    bool inside = all(lessThan(vec2(pixel), frame.viewport.xy));
++    bool traced = inside && tracedSurface(pixel);
++    TracingPixel p;
++    if (traced)
++        p = tracingPixelAt(pixel);
++    // The quad split reads its quad's other pixels, so every invocation reaches it, before any return.
++    uint corners = 0u;
++    if (lightVolumeOn)
++        corners = quadVolumeCornersAt(traced, traced ? p.s.position : vec3(0.0),
++            traced ? p.s.geometricNormal : vec3(0.0, 0.0, 1.0));
++    if (!inside)
+         return;
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     vec2 record = lightAgeOf(pixel);
+     imageStore(lightAge, pixel, vec4(record, 0.0, 0.0));
+ #endif
+     uint plan = 0u;
+-    if (tracedSurface(pixel))
++    if (traced)
+     {
+         // The hit light shares the pixel's material and reprojections with the plan's decisions (leavingLightAt).
+-        TracingPixel p = tracingPixelAt(pixel);
+         SignalReprojections r = reprojectionsAt(pixel);
+-        storeHitLight(pixel, leavingLightOf(pixel, p.s, p.V, r));
++        storeHitLight(pixel, leavingLightOf(pixel, p.s, p.V, r, corners));
+         ivec2 chosen;
+         TracingPixel c;
+         if (startsReflection(p) && chosenPixelOf(pixel / 2, chosen, c) && any(notEqual(chosen, pixel))
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index b7092baa7..aa03dcc24 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -505,28 +505,54 @@ ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
+     return ivec3(floor(local));
+ }
+ 
+-// The corners of `p` that count: bit i for the corner ivec3(i & 1, (i >> 1) & 1, i >> 2) from readerBase.
+-uint volumeVisibleCorners(int level, vec3 p, vec3 geometricNormal)
++// The corner cell i of the eight from `base`: ivec3(i & 1, (i >> 1) & 1, i >> 2) from it, held inside the level.
++ivec3 readerCorner(int level, ivec3 base, int i)
++{
++    return min(base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(sideOf(level) - 1));
++}
++
++// The corners of `p` whose lines decide whether they count: bit i for readerCorner i, where the corner's center lies in
++// front of the surface and its trilinear weight is above 0.
++uint volumeFrontCorners(int level, vec3 p, vec3 geometricNormal)
+ {
+-    int last = sideOf(level) - 1;
+     vec3 f;
+     ivec3 base = readerBase(level, p, geometricNormal, f);
+-    float insetCells = CaptureInset / volume.grids[level].w;
+-    vec3 start = p + (0.25 + insetCells) * geometricNormal;
+-    uint visible = 0u;
++    uint front = 0u;
+     for (int i = 0; i < 8; ++i)
+     {
+-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+-        ivec3 cellCoord = min(base + corner, ivec3(last));
+-        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
+-            continue;
+-        vec3 w = mix(1.0 - f, f, vec3(corner));
+-        if (w.x * w.y * w.z <= 0.0)
++        if (dot(vec3(readerCorner(level, base, i)) + 0.5 - p, geometricNormal) <= 0.0)
+             continue;
+-        PlaneHit hit;
+-        if (!planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
+-            visible |= 1u << uint(i);
++        vec3 w = mix(1.0 - f, f, vec3(ivec3(i & 1, (i >> 1) & 1, i >> 2)));
++        if (w.x * w.y * w.z > 0.0)
++            front |= 1u << uint(i);
+     }
++    return front;
++}
++
++// Where the lines of `p` start: 0.25 cell and the capture's inset in front of the surface.
++vec3 readerLineStart(int level, vec3 p, vec3 geometricNormal)
++{
++    return p + (0.25 + CaptureInset / volume.grids[level].w) * geometricNormal;
++}
++
++// Whether the line from `start` to the center of readerCorner i of `base` crosses no plane.
++bool readerLineClear(int level, vec3 start, ivec3 base, int i)
++{
++    PlaneHit hit;
++    return !planeSegmentBlocked(level, start, vec3(readerCorner(level, base, i)) + 0.5, NearPlaneSteps, -1, -1, hit);
++}
++
++// The corners of `p` that count: bit i for readerCorner i.
++uint volumeVisibleCorners(int level, vec3 p, vec3 geometricNormal)
++{
++    vec3 f;
++    ivec3 base = readerBase(level, p, geometricNormal, f);
++    vec3 start = readerLineStart(level, p, geometricNormal);
++    uint front = volumeFrontCorners(level, p, geometricNormal);
++    uint visible = 0u;
++    for (int i = 0; i < 8; ++i)
++        if (((front >> uint(i)) & 1u) != 0u && readerLineClear(level, start, base, i))
++            visible |= 1u << uint(i);
+     return visible;
+ }
+ 
+diff --git a/src/Tertius.Rendering/Shaders/volume_receive.glsl b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+index c97243e2d..631438185 100644
+--- a/src/Tertius.Rendering/Shaders/volume_receive.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+@@ -87,22 +87,47 @@ void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
+     specular = vec3(decodeFloat21(b0), decodeFloat21(b1), decodeFloat21(b2));
+ }
+ 
++// The share of `level` that a place `position` reads, in place of the levels before it, which left `remaining` of the
++// read: 0 when they took all of it. A read takes the levels from the finest on (applyLightVolumeSplit).
++float levelShareAt(int level, vec3 position, float remaining)
++{
++    vec4 grid = volume.grids[level];
++    return remaining > 0.0 ? remaining * readShare(level, grid, (position - grid.xyz) / grid.w) : 0.0;
++}
++
++// The corners that count at `position` on each level that a read there takes (volumeVisibleCorners), CornersPerLevel
++// bits from bit CornersPerLevel × level, and 0 on the levels that it does not take.
++uint volumeCornersAt(vec3 position, vec3 geometricNormal)
++{
++    uint corners = 0u;
++    float remaining = 1.0;
++    for (int level = 0; level < Levels && remaining > 0.0; ++level)
++    {
++        float weight = levelShareAt(level, position, remaining);
++        if (weight == 0.0)
++            continue;
++        vec4 grid = volume.grids[level];
++        corners |= volumeVisibleCorners(level, (position - grid.xyz) / grid.w, geometricNormal)
++            << (CornersPerLevel * uint(level));
++        remaining -= weight;
++    }
++    return corners;
++}
++
+ // Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
+-// specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
+-// the corners that count on each level that the pass reads (volumeVisibleCorners), CornersPerLevel bits from bit
+-// CornersPerLevel × level, and 0 on the levels that it does not read.
++// specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels, through the
++// corners `corners` that count at the place (volumeCornersAt).
+ void applyLightVolumeSplit(
+     ShadingInput s,
+     vec3 view,
+     MaterialFactors factors,
+     bool replaceGlossy,
++    uint corners,
+     inout vec3 diffuse,
+     inout vec3 specular,
+-    out vec3 broadSpecular,
+-    out uint corners
++    out vec3 broadSpecular
+ )
+ {
+-    corners = 0u;
+     vec4 d = vec4(0, 0, 0, 1), g = d;
+     vec3 reflected = normalize(reflect(-view, s.normal));
+     float share = glossyShare(s.roughness);
+@@ -116,9 +141,8 @@ void applyLightVolumeSplit(
+         if (weight == 0.0)
+             continue;
+         vec4 ld, lg;
+-        uint visible = volumeVisibleCorners(level, p, s.geometricNormal);
++        uint visible = (corners >> (CornersPerLevel * uint(level))) & 0xffu;
+         volumeBlendLobes(level, p, s.geometricNormal, visible, true, s.normal, needsSpecular, reflected, ld, lg);
+-        corners |= visible << (CornersPerLevel * uint(level));
+         d += weight * (ld - vec4(0, 0, 0, 1));
+         g += weight * (lg - vec4(0, 0, 0, 1));
+         remaining -= weight;
+@@ -139,8 +163,8 @@ void applyLightVolume(
+     ShadingInput s, vec3 view, MaterialFactors factors, bool replaceGlossy, inout vec3 diffuse, inout vec3 specular)
+ {
+     vec3 unusedBroad;
+-    uint unusedCorners;
+-    applyLightVolumeSplit(s, view, factors, replaceGlossy, diffuse, specular, unusedBroad, unusedCorners);
++    applyLightVolumeSplit(s, view, factors, replaceGlossy, volumeCornersAt(s.position, s.geometricNormal), diffuse,
++        specular, unusedBroad);
+ }
+ 
+ #endif

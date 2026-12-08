@@ -8,11 +8,15 @@ const int Levels = 3;
 const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
+const int Taps = 27;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
 const int FaceColumns = 4096;
+// THE CELL OF A FRAGMENT (#101): how far in front of its surface, along the surface's outward normal, in meters, the
+// capture (volume_capture.comp) shifts a surface point before picking its cell or sub-voxel.
+const float CaptureInset = 0.001;
 
 // The cells per axis that a level stores.
 int sideOf(int level)
@@ -62,6 +66,16 @@ bool withinGrid(int level, ivec3 c)
 int fieldIndex(int level, int direction, int cell)
 {
     return Directions * firstCellOf(level) + direction * cellsOf(level) + cell;
+}
+// The slot index of a tap vector v in {-1, 0, 1}³: slot 13 is v = (0, 0, 0).
+int tapVectorIndex(ivec3 v)
+{
+    return (v.x + 1) + 3 * (v.y + 1) + 9 * (v.z + 1);
+}
+// The tap vector v in {-1, 0, 1}³ for slot in 0..26.
+ivec3 tapVector(int slot)
+{
+    return ivec3(slot % 3, (slot / 3) % 3, slot / 9) - 1;
 }
 
 #endif
