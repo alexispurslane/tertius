@@ -514,7 +514,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     continue;
                 if (count == captureJobs.Length)
                     Array.Resize(ref captureJobs, count * 2);
-                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, cellWidth: grid.W);
+                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, gridLevel: level, cellWidth: grid.W);
                 (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
                 uint triangles = mesh.RangeOf(lod).IndexCount / 3;
                 captureJobs[count++] = instance with
@@ -543,13 +543,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
         (p.Flags & RenderFlags.Visible) != 0 && p.Alpha is not GlassAlpha && Intersects(p.Position, p.Radius);
 
     /// <summary>
-    /// The level of detail of <paramref name="mesh"/> (<see cref="MeshInfo.RangeOf"/>) that the capture reads on a grid
-    /// level of cells <paramref name="cellWidth"/> meters wide, for an instance of <paramref name="scale"/>: the coarsest
-    /// level whose error, times the largest scale axis, is at most <see cref="LodErrorShare"/> of the grid level's
-    /// column width, or 0, the mesh itself, when no level is.
+    /// The level of detail of <paramref name="mesh"/> (<see cref="MeshInfo.RangeOf"/>) that the capture reads on grid
+    /// level <paramref name="gridLevel"/>, of cells <paramref name="cellWidth"/> meters wide, for an instance of
+    /// <paramref name="scale"/>. The finest grid reads 0, the mesh itself. A coarser grid reads the coarsest level whose
+    /// error, times the largest scale axis, is at most <see cref="LodErrorShare"/> of the grid level's column width, or 0
+    /// when no level is.
     /// </summary>
-    internal static int CapturedLevelOf(in MeshInfo mesh, Vector3 scale, float cellWidth)
+    internal static int CapturedLevelOf(in MeshInfo mesh, Vector3 scale, int gridLevel, float cellWidth)
     {
+        // The bins depend on the triangulation as well as the surface: a triangle's normal picks its facing bin, and its
+        // plane picks its height third. So a level within its error can still change which 6 bins a cell keeps, and the
+        // reader then opens or closes whole corners. On the finest grid, next to the camera, that showed as hard dark
+        // patches that moved on the cabin's seated person (#130).
+        if (gridLevel == 0)
+            return 0;
         float limit = LodErrorShare * cellWidth / ColumnsPerSide;
         float largest = MathF.Max(MathF.Abs(scale.X), MathF.Max(MathF.Abs(scale.Y), MathF.Abs(scale.Z)));
         ReadOnlySpan<LodRange> lods = mesh.Lods.Span;

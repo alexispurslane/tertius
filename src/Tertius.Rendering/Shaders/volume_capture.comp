@@ -23,8 +23,9 @@
 // a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its bins or both, as the
 // job's flags say.
 //
-// A job reads one level of detail of its mesh: an index list over the mesh's vertices, the coarsest whose error fits a
-// share of the level's column width (LightVolumePass.CapturedLevelOf). The coarse levels so take far fewer triangles.
+// A job reads one level of detail of its mesh: an index list over the mesh's vertices. The finest grid reads the mesh
+// itself, and a coarser grid the coarsest level whose error fits a share of the level's column width
+// (LightVolumePass.CapturedLevelOf). The coarse grids so take far fewer triangles.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require

@@ -80,19 +80,22 @@ public sealed class LightVolumePlanesTests
         VolumePlanes.Placed[] placed = SphereAndSlab(mirrored);
         (_, uint[] gpu, Vector4[] grids) = Capture(placed, keepBins: true);
         uint[] reference = VolumePlanes.Bins(placed, grids);
-        // The capture and the reference read a coarser level of the sphere on every grid level.
+        // The capture and the reference read the same level of the sphere on each grid level, a coarser one on the
+        // coarser grids.
         MeshData sphere = placed[0].Mesh;
         int[] sphereTriangles =
         [
-            .. grids.Select(g =>
-                VolumePlanes
-                    .CapturedIndices(
-                        mesh: sphere,
-                        lods: StagedMesh.Of(sphere).Lods,
-                        scale: placed[0].Scale,
-                        cellWidth: g.W
-                    )
-                    .Length / 3
+            .. grids.Select(
+                (g, level) =>
+                    VolumePlanes
+                        .CapturedIndices(
+                            mesh: sphere,
+                            lods: StagedMesh.Of(sphere).Lods,
+                            scale: placed[0].Scale,
+                            gridLevel: level,
+                            cellWidth: g.W
+                        )
+                        .Length / 3
             ),
         ];
 
@@ -132,9 +135,9 @@ public sealed class LightVolumePlanesTests
                 + $"mask mismatches={string.Join('/', maskMismatches)}, sum mismatches={string.Join('/', sumMismatches)}, "
                 + $"sphere triangles read={string.Join('/', sphereTriangles)} of {sphere.Indices.Length / 3} {first}"
         );
-        sphereTriangles
+        sphereTriangles[1..]
             .Should()
-            .OnlyContain(n => n < sphere.Indices.Length / 3, "each grid level reads a coarser level");
+            .OnlyContain(n => n < sphere.Indices.Length / 3, "each coarser grid level reads a coarser level");
         usedBins.Should().OnlyContain(n => n > 200, "both meshes reach every level");
         maskMismatches
             .Should()
@@ -176,8 +179,8 @@ public sealed class LightVolumePlanesTests
         mismatches.Should().Be(0, $"each cell keeps the reference's planes in the reference's order ({first})");
     }
 
-    // A dense sphere 5 m wide crosses all three grids, and the capture reads a coarser level of it on each grid level
-    // (LightVolumePass.CapturedLevelOf). So its planes differ from the planes of its full detail. A plane blocks a segment
+    // A dense sphere 5 m wide crosses all three grids, and the capture reads a coarser level of it on the coarser grids
+    // (LightVolumePass.CapturedLevelOf). So their planes differ from the planes of its full detail. A plane blocks a segment
     // only where it crosses a column of its mask inside its cell grown by the seam margin: its blocking points. Even the
     // full detail's planes have blocking points off the sphere, because a flat plane is fitted to a curved patch. The
     // level's surface lies within twice the level's error of the full surface (MeshLodsTests, since meshoptimizer
@@ -244,9 +247,9 @@ public sealed class LightVolumePlanesTests
                 + $"{string.Join('/', farthest.Select(f => f.ToString("F3")))}, from full detail="
                 + string.Join('/', fullFarthest.Select(f => f.ToString("F3")))
         );
-        differing
+        differing[1..]
             .Should()
-            .OnlyContain(n => n > 0, "the capture reads a coarser level of the sphere on every grid level");
+            .OnlyContain(n => n > 0, "the capture reads a coarser level of the sphere on each coarser grid level");
         for (int level = 0; level < 3; level++)
             farthest[level]
                 .Should()
@@ -254,6 +257,35 @@ public sealed class LightVolumePlanesTests
                     fullFarthest[level] + 2 * LightVolumePass.LodErrorShare + 0.01f,
                     $"a plane of grid level {level} lies within twice the level's error of the full detail's planes"
                 );
+    }
+
+    // The finest grid reads the full mesh (LightVolumePass.CapturedLevelOf). The bins depend on the triangulation, not only
+    // on the surface: a triangle's normal picks its facing bin, and its plane picks its height third. So a level within
+    // its error can still change which 6 bins a cell keeps, and the reader then opens or closes whole corners. Near the
+    // camera that showed as hard dark patches that moved on the cabin's seated person. So a mesh with levels gives the
+    // finest grid the same planes, word for word, as the same mesh without levels, and only the coarser grids' planes
+    // change.
+    [Fact]
+    public void TheFinestGridKeepsTheFullMeshsPlanesAndOnlyTheCoarserGridsReadItsLevels()
+    {
+        var sphere = new VolumePlanes.Placed(
+            Mesh: Primitives.Sphere(1f, segments: 192, rings: 96),
+            Position: new(0.31f, -0.17f, -2.43f),
+            Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
+            Scale: new(2.5f)
+        );
+        (uint[] withLevels, _, _) = Capture([sphere]);
+        (uint[] withoutLevels, _, _) = Capture([sphere with { Mesh = sphere.Mesh with { Lods = [] } }]);
+
+        int[] differing = new int[3];
+        const int planeWords = 2 * VolumePlanes.PlanesPerCell;
+        for (int cell = 0; cell < 14024; cell++)
+            if (!withLevels.AsSpan(cell * planeWords, planeWords).SequenceEqual(withoutLevels.AsSpan(cell * planeWords, planeWords)))
+                differing[VolumePlanes.LevelOfCell(cell)]++;
+
+        VolumeTestReport.Write($"Planes of a sphere with and without levels: differing cells={string.Join('/', differing)}");
+        differing[0].Should().Be(0, "the finest grid reads the full mesh");
+        differing[1..].Should().OnlyContain(n => n > 0, "the coarser grids read the sphere's levels");
     }
 
     // How far the farthest blocking point of planes lies from the surface of a sphere, in columns of the grid level: a

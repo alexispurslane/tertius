@@ -156,6 +156,7 @@ internal static class VolumePlanes
                         mesh: instances[i].Mesh,
                         lods: chains[i],
                         scale: instances[i].Scale,
+                        gridLevel: level,
                         cellWidth: grid.W
                     )
                 );
@@ -170,7 +171,13 @@ internal static class VolumePlanes
     /// level of cells <paramref name="cellWidth"/> meters wide, for an instance of <paramref name="scale"/>: those of the
     /// level that <see cref="LightVolumePass.CapturedLevelOf"/> chooses, or the mesh's own.
     /// </summary>
-    public static uint[] CapturedIndices(MeshData mesh, ImmutableArray<MeshLod> lods, Vector3 scale, float cellWidth)
+    public static uint[] CapturedIndices(
+        MeshData mesh,
+        ImmutableArray<MeshLod> lods,
+        Vector3 scale,
+        int gridLevel,
+        float cellWidth
+    )
     {
         // The levels follow the mesh's indices, as in the index buffer.
         var ranges = new LodRange[lods.Length];
@@ -197,7 +204,12 @@ internal static class VolumePlanes
         {
             Lods = ranges,
         };
-        int captured = LightVolumePass.CapturedLevelOf(mesh: info, scale: scale, cellWidth: cellWidth);
+        int captured = LightVolumePass.CapturedLevelOf(
+            mesh: info,
+            scale: scale,
+            gridLevel: gridLevel,
+            cellWidth: cellWidth
+        );
         return captured == 0 ? mesh.Indices : lods[captured - 1].Indices;
     }
 
