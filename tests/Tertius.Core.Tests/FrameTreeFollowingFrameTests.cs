@@ -522,9 +522,14 @@ public sealed class FrameTreeFollowingFrameTests
             owners: new StepOwners().WithHullRecord(station, record)
         );
         changes.Clear();
+        (long shiftsBefore, _) = frames.OriginShiftsOf(orbit);
 
         frames.JumpFollowingFrame(orbit, changes);
 
+        frames
+            .OriginShiftsOf(orbit)
+            .Should()
+            .Be((shiftsBefore + 1, teleport.Position - landed), "the jump moves the origin under the frame's contents");
         frames
             .TreeLocalPose(orbit)
             .Position.Should()

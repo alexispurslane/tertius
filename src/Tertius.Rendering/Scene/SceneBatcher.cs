@@ -547,7 +547,9 @@ internal sealed class SceneBatcher(
             {
                 PlacedIndex = scene.PlacedCount - 1,
                 AtRest = !scene.IsDeformed(mesh) && AtRest(instance),
+                PositionInHome = PositionInHomeOf(instance: instance, alpha: alpha),
             };
+            Contract.Assert(NamesOnePlace(instance, snapshot.Home.Origin));
             if (fitsMaps && DrawsInMaps(placed))
                 EncloseInMap(placed, scene);
             bool visible = (instance.Flags & RenderFlags.Visible) != 0;
@@ -565,6 +567,29 @@ internal sealed class SceneBatcher(
         instance.Position == instance.PreviousPosition
         && instance.Rotation == instance.PreviousRotation
         && instance.Scale == PreviousScale(instance);
+
+    /// <summary>
+    /// The place of <paramref name="instance"/> in the camera's home at <paramref name="alpha"/>: its snapshot's place in
+    /// the home, moved back by the part of its move since the tick before that the interpolation has not yet made. The
+    /// move of an instance at rest is exactly 0, so its place is exactly its snapshot's, whatever the eye and the alpha.
+    /// </summary>
+    internal static Double3 PositionInHomeOf(in RenderInstance instance, float alpha) =>
+        instance.PositionInHome + (instance.Position - instance.PreviousPosition) * (alpha - 1);
+
+    /// <summary>
+    /// Whether the instance's two places name one place: its place in the home less the render origin at
+    /// <paramref name="origin"/> equals its place from the render origin, to a float's rounding of it and a margin of
+    /// 1 mm for the rounding of the frames' poses. A snapshot without a finite origin passes.
+    /// </summary>
+    private static bool NamesOnePlace(in RenderInstance instance, Double3 origin)
+    {
+        if (!double.IsFinite(origin.X) || !double.IsFinite(origin.Y) || !double.IsFinite(origin.Z))
+            return true;
+        Double3 apart = instance.PositionInHome - origin - instance.Position;
+        double margin = 1e-3 + 1e-6 * instance.Position.Length();
+        return Math.Abs(apart.X) <= margin && Math.Abs(apart.Y) <= margin && Math.Abs(apart.Z) <= margin
+            || !float.IsFinite(instance.Position.LengthSquared());
+    }
 
     /// <summary>Encloses the complete scaled mesh sphere in its assigned map only, independent of its culling radius.</summary>
     private static void EncloseInMap(in PreparedInstance instance, PreparedScene scene)

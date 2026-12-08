@@ -258,6 +258,12 @@ internal struct PreparedInstance
     /// <summary>Camera-relative position.</summary>
     public Vector3 Position;
 
+    /// <summary>
+    /// The same place in the coordinates of the camera's physics home, in doubles, at the frame's interpolation
+    /// (<see cref="RenderInstance.PositionInHome"/>). An instance at rest has exactly its snapshot's place, whatever the eye.
+    /// </summary>
+    public Double3 PositionInHome;
+
     public Quaternion Rotation;
     public Vector3 Scale;
     public float Radius;

@@ -788,6 +788,46 @@ public sealed class FrameTreeNumericUpdateTests
     }
 
     [Fact]
+    public void A_recenter_counts_one_shift_of_the_frames_origin_with_its_move()
+    {
+        FrameHandle pod = Update(6, Body(id: 10, x: 50, vx: 60, character: true))[0].Home;
+        (long before, _) = frames.OriginShiftsOf(pod);
+
+        // The member's center is 2 km from the frame's origin at the same speed: the origin moves and the velocity stays.
+        Update(6, Body(id: 10, x: 2_050, vx: 60, home: pod, character: true));
+
+        frames.OriginShiftsOf(pod).Should().Be((before + 1, X(2_000)));
+    }
+
+    [Fact]
+    public void A_frame_that_neither_recenters_nor_drains_keeps_its_count_of_origin_shifts()
+    {
+        FrameHandle pod = Update(6, Body(id: 10, x: 50, vx: 60, character: true))[0].Home;
+        (long Count, Double3 Last) before = frames.OriginShiftsOf(pod);
+
+        Update(6, Body(id: 10, x: 51, vx: 60, home: pod, character: true));
+
+        frames.OriginShiftsOf(pod).Should().Be(before);
+    }
+
+    [Fact]
+    public void A_nest_jump_counts_a_shift_of_the_nest_and_none_of_the_frames_below_it()
+    {
+        const double place = 3L << 30;
+        FrameHandle pod = Update(6, Body(id: 10, x: place, vx: 60, character: true))[0].Home;
+        FrameHandle nest = frames.TreeParent(pod);
+        (long podBefore, Double3 podLast) = frames.OriginShiftsOf(pod);
+        (long nestBefore, _) = frames.OriginShiftsOf(nest);
+        Advance(2e9 / 60);
+        Double3 drift = frames.TreeLocalPose(pod).Position;
+
+        Update(6, Body(id: 10, x: place + drift.X, vx: 60, home: pod, character: true));
+
+        frames.OriginShiftsOf(nest).Should().Be((nestBefore + 1, NumericFrameRules.GridPoint(drift, Grid)));
+        frames.OriginShiftsOf(pod).Should().Be((podBefore, podLast), "the pod's contents keep their places in it");
+    }
+
+    [Fact]
     public void A_nest_jumps_by_whole_grid_steps_when_its_frames_drift_far_together()
     {
         const double place = 3L << 30;

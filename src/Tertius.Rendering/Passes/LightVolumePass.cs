@@ -179,6 +179,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
 
+    // How far the eye can stand from the anchor along each axis before the anchor moves (MoveAnchor), in meters.
+    private const double AnchorReach = 16;
+
+    // THE ANCHOR (MoveAnchor): the lattice point in the coordinates of the camera's physics home, the home's id, the count
+    // of the home's origin shifts that the anchor has followed (RenderHome.Shifts), and whether a frame placed it yet.
+    private Double3 anchor;
+    private long anchorHome;
+    private long anchorShifts;
+    private bool anchored;
+
     // The frame's capture jobs, reused from frame to frame, which grows when a frame needs more.
     private GpuCaptureJob[] captureJobs = new GpuCaptureJob[64];
 
@@ -280,6 +290,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal bool KeepBins { get; set; }
 
     /// <summary>
+    /// Whether the pass stops right after the capture, so that a test reads the capture's own words: the faces' records,
+    /// their place words and the bins before the restriction (VulkanRenderer.KeepVolumeCapture).
+    /// </summary>
+    internal bool KeepCapture { get; set; }
+
+    // The capture's words, for the test hook VulkanRenderer.ReadVolumeCapture: the faces' records and their place words.
+    internal const uint PlacesOffset = HeaderBytes + SurfaceBytes;
+    internal const uint PlacesLength = PlaceBytes;
+
+    /// <summary>
     /// Whether a sphere, camera-relative, can reach a cell of the outer grid. The grid's center lies at most half a cell
     /// from the camera along any axis, so the grid lies within (OuterSide + 1) / 2 cells of the camera.
     /// </summary>
@@ -335,18 +355,27 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     /// <summary>
     /// The low corner of a grid along one axis, in camera-relative meters: the grid's cells lie on the lattice of
-    /// <paramref name="width"/> through the camera frame's origin at <paramref name="anchor"/>, and its middle is the
+    /// <paramref name="width"/> through the lattice's origin at <paramref name="latticeOrigin"/>, and its middle is the
     /// lattice point nearest the camera, so the grid snaps by one cell when the camera crosses the middle between two
     /// lattice points. <paramref name="snap"/> moves that crossing by its fraction of a cell (DebugVolumeSnap), and 0
     /// keeps it.
     /// </summary>
-    internal static float GridOrigin(double anchor, float width, int side, double snap) =>
-        (float)(Math.IEEERemainder(anchor - snap * width, width) + snap * width) - side / 2 * width;
+    internal static float GridOrigin(double latticeOrigin, float width, int side, double snap) =>
+        (float)(Math.IEEERemainder(latticeOrigin - snap * width, width) + snap * width) - side / 2 * width;
+
+    /// <summary>
+    /// The cell of <see cref="GridOrigin"/>'s corner along one axis, counted in the grid's cells from the lattice's
+    /// origin. The width is a power of two, so the quotient is exact, and Math.Round takes the even one of two halves, as
+    /// Math.IEEERemainder does: the corner and the cell always name the same lattice point.
+    /// </summary>
+    internal static double GridLowCell(double latticeOrigin, float width, int side, double snap) =>
+        -Math.Round((latticeOrigin - snap * width) / width) - side / 2;
 
     public override void Record(FrameContext context)
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
-        PlaceGrids(context, grids);
+        Span<GpuGridCells> cells = stackalloc GpuGridCells[Levels];
+        PlaceGrids(context, grids, cells);
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
@@ -376,8 +405,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             data: 0
         );
 
-        Capture(context, grids);
+        Capture(context, grids, cells);
         context.TimeStep("capture");
+        if (KeepCapture)
+            return;
         // Before restriction, each cell face sees only the surface captured in its own cell.
         ShadeFaces(context);
         context.TimeStep("shading");
@@ -433,22 +464,65 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
     }
 
-    // The grids of this frame, finest first: each one's low corner in camera-relative meters and its cell width in w.
-    private void PlaceGrids(FrameContext context, Span<Vector4> grids)
+    // The grids of this frame, finest first: each one's low corner in camera-relative meters and its cell width in w,
+    // which every pass reads from the buffer's header, and each one's low cell from the anchor, which the capture reads
+    // (THE ANCHOR, MoveAnchor). The grids' lattices run through the anchor, and both come from one quotient (GridLowCell),
+    // so they name the same lattice point.
+    private void PlaceGrids(FrameContext context, Span<Vector4> grids, Span<GpuGridCells> cells)
     {
-        Double3 anchor = ShadowCascades.Anchor(context.Snapshot.OriginInFrame, context.Scene.Camera.Offset);
+        RenderHome home = context.Snapshot.Home;
+        Double3 eye = home.Origin + (Double3)context.Scene.Camera.Offset;
+        MoveAnchor(eye: eye, home: home);
+        Double3 latticeOrigin = anchor - eye;
         for (int level = 0; level < Levels; level++)
         {
             float width = 0.25f * (1 << level);
             int side = SideOf(level);
             float move = snapMoves[level];
             grids[level] = new(
-                x: GridOrigin(anchor: anchor.X, width: width, side: side, snap: move),
-                y: GridOrigin(anchor: anchor.Y, width: width, side: side, snap: move),
-                z: GridOrigin(anchor: anchor.Z, width: width, side: side, snap: move),
+                x: GridOrigin(latticeOrigin: latticeOrigin.X, width: width, side: side, snap: move),
+                y: GridOrigin(latticeOrigin: latticeOrigin.Y, width: width, side: side, snap: move),
+                z: GridOrigin(latticeOrigin: latticeOrigin.Z, width: width, side: side, snap: move),
                 w: width
             );
+            cells[level] = new()
+            {
+                X = (int)GridLowCell(latticeOrigin: latticeOrigin.X, width: width, side: side, snap: move),
+                Y = (int)GridLowCell(latticeOrigin: latticeOrigin.Y, width: width, side: side, snap: move),
+                Z = (int)GridLowCell(latticeOrigin: latticeOrigin.Z, width: width, side: side, snap: move),
+                // A grid's middle lies within half a cell of the camera, so every cell but its outermost layer has a share
+                // of 1. The snap switch moves the middle up to a cell further, and then the second layer can fall below 1.
+                InnerFrom = move == 0 ? 1 : FadingShell,
+            };
         }
+    }
+
+    // THE ANCHOR (#151): a point that the light volume holds from frame to frame in the coordinates of the camera's
+    // physics home (RenderHome), through which every grid's lattice runs. The capture computes every coordinate from it,
+    // so the capture of a still surface depends on the surface and the lattice alone, not on the eye. The home lies near
+    // the camera, so the places in it are exact however far the camera's frame reaches.
+    //
+    // The anchor starts at the point of the home's 1 m lattice nearest the eye: on the first frame, when the camera
+    // changes home, and when the home's origin shifted more than once since the frame before, so that the last shift
+    // alone does not say where the anchor went. One shift (a recenter, or a jump of a following frame) takes its move
+    // from every coordinate in the home, and the anchor loses it too: the lattice stays fixed to the home's contents.
+    // When the eye leaves the box of AnchorReach around the anchor along any axis, the anchor steps by whole meters to
+    // the lattice point nearest the eye, so the lattice stays. A place up to AnchorReach plus half the outer grid from
+    // the anchor keeps a float step of at most 2 µm.
+    private void MoveAnchor(Double3 eye, in RenderHome home)
+    {
+        bool sameHome = anchored && home.Id == anchorHome;
+        if (sameHome && home.Shifts == anchorShifts + 1)
+            anchor -= home.LastShift;
+        else if (!sameHome || home.Shifts != anchorShifts)
+            anchor = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+        anchorHome = home.Id;
+        anchorShifts = home.Shifts;
+        anchored = true;
+
+        Double3 off = eye - anchor;
+        if (Math.Abs(off.X) > AnchorReach || Math.Abs(off.Y) > AnchorReach || Math.Abs(off.Z) > AnchorReach)
+            anchor += new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
     }
 
     // Evaluates the lights once per cell face with paint (volume_shade.frag).
@@ -469,9 +543,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // Takes the paint and the bins of every captured instance with one dispatch of volume_capture.comp over the
     // frame's job table.
-    private void Capture(FrameContext context, ReadOnlySpan<Vector4> grids)
+    private void Capture(FrameContext context, ReadOnlySpan<Vector4> grids, ReadOnlySpan<GpuGridCells> cells)
     {
-        int count = CaptureJobsOf(context, grids, out uint groups);
+        int count = CaptureJobsOf(context: context, grids: grids, cells: cells, groups: out uint groups);
         if (groups == 0)
             return;
         HostArray<GpuCaptureJob> table = context.Frame.CaptureJobs;
@@ -489,6 +563,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             JobCount = (uint)count,
             Groups = groups,
         };
+        for (int level = 0; level < Levels; level++)
+            push.Cells[level] = cells[level];
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
             layout: layout,
@@ -507,8 +583,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // what the level takes from it. Its bins stop after the first level that holds it whole: volume_restrict.comp adds
     // that level's bins into every coarser one. Its paint stops after the first level whose cells of share 1 hold it
     // whole (FullCellShareReach), less one cell of the next coarser level for an instance at rest, whose lasting surface
-    // that level also places.
-    private int CaptureJobsOf(FrameContext context, ReadOnlySpan<Vector4> grids, out uint groups)
+    // that level also places. Every test of a place against a grid runs from the anchor (THE ANCHOR), as the capture
+    // does, except the paint's stop, which follows the camera: past it, the coarser levels' samples lie in cells inside
+    // the finer grid's inner cells, where the capture writes nothing.
+    private int CaptureJobsOf(
+        FrameContext context,
+        ReadOnlySpan<Vector4> grids,
+        ReadOnlySpan<GpuGridCells> cells,
+        out uint groups
+    )
     {
         int count = 0;
         groups = 0;
@@ -517,7 +600,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             if (!Captures(p))
                 continue;
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
-            GpuCaptureJob instance = InstanceJobOf(context, p, mesh);
+            var fromAnchor = (p.PositionInHome - anchor).ToVector3();
+            GpuCaptureJob instance = InstanceJobOf(context: context, p: p, mesh: mesh, fromAnchor: fromAnchor);
             float fromCamera = MathF.Max(
                 MathF.Abs(p.Position.X),
                 MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
@@ -525,17 +609,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
             uint takes = PaintFlag | PlanesFlag;
             for (int level = 0; level < Levels && takes != 0; level++)
             {
-                Vector4 grid = grids[level];
+                float width = grids[level].W;
+                var grid = new Vector4(
+                    x: cells[level].X * width,
+                    y: cells[level].Y * width,
+                    z: cells[level].Z * width,
+                    w: width
+                );
                 int side = SideOf(level);
-                if (!ReachesGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
+                if (!ReachesGrid(position: fromAnchor, radius: p.Radius, grid: grid, side: side))
                     continue;
-                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, gridLevel: level, cellWidth: grid.W);
+                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, gridLevel: level, cellWidth: width);
                 (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
                 GpuCaptureJob job = instance with
                 {
                     Indices = indices,
-                    Grid = grid,
-                    FinerGrid = level > 0 ? grids[level - 1] : default,
                     Level = (uint)level,
                     Flags = instance.Flags | takes,
                 };
@@ -543,14 +631,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
                     job: job,
                     clusters: mesh.ClustersOf(lod),
                     triangles: mesh.RangeOf(lod).IndexCount / 3,
+                    grid: grid,
                     side: side,
                     count: ref count,
                     groups: ref groups
                 );
-                if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
+                if (InsideGrid(position: fromAnchor, radius: p.Radius, grid: grid, side: side))
                     takes &= ~PlanesFlag;
                 float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
-                if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
+                if (fromCamera + p.Radius < FullCellShareReach(level) * width - lastingReach)
                     takes &= ~PaintFlag;
             }
         }
@@ -559,11 +648,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     }
 
     // Adds the jobs of `job` on its level: one job per run of the `clusters` of the level of detail that it reads that
-    // reach the level's grid, or one job of all its `triangles` when the clusters are null.
+    // reach the level's grid, whose low corner from the anchor is `grid`'s xyz and whose cell width is its w, or one job
+    // of all its `triangles` when the clusters are null.
     private void AddLevelJobs(
         in GpuCaptureJob job,
         ClusterBox[]? clusters,
         uint triangles,
+        Vector4 grid,
         int side,
         ref int count,
         ref uint groups
@@ -576,7 +667,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
 
         // The grid's box, grown by the reach of a triangle's samples past it.
-        Vector4 grid = job.Grid;
         Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
         Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
         (int First, int End) run = (0, 0);
@@ -640,8 +730,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
     }
 
     // The fields of a job that every level of the instance shares: its vertices, its rows, its material and its facts.
+    // The rows place the instance at `fromAnchor`, its place from the anchor (THE ANCHOR).
     // CaptureJobsOf adds the indices of the level of detail that a job reads, and AddJob its run of triangles.
-    private static GpuCaptureJob InstanceJobOf(FrameContext context, in PreparedInstance p, in MeshInfo mesh)
+    private static GpuCaptureJob InstanceJobOf(
+        FrameContext context,
+        in PreparedInstance p,
+        in MeshInfo mesh,
+        Vector3 fromAnchor
+    )
     {
         (_, ulong vertices) = context.Geometry.AddressesOf(mesh: mesh, level: 0);
         var job = new GpuCaptureJob
@@ -654,7 +750,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 | (OpaqueRuns.InCutoutRun(p.Alpha) ? CutoutFlag : 0),
             HoldsLight = p.HoldsLight ? 1u : 0u,
         };
-        (job.Row0, job.Row1, job.Row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        (job.Row0, job.Row1, job.Row2) = GpuInstance.RowsOf(fromAnchor, p.Rotation, p.Scale);
         return job;
     }
 

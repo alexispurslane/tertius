@@ -920,6 +920,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 float[] distanceBefore = renderer.ReadDistance();
                 occluder.PreviousPosition = occluder.Position;
                 occluder.Position.X += 1.5f;
+                occluder.PositionInHome = occluder.Position;
                 scene.Instances[^1] = occluder;
 
                 Draw(renderer, scene, 1);
@@ -1391,6 +1392,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 float[] distanceBefore = renderer.ReadDistance();
                 occluder.PreviousPosition = occluder.Position;
                 occluder.Position.X += 1.5f;
+                occluder.PositionInHome = occluder.Position;
                 scene.Instances[^1] = occluder;
                 Draw(renderer, scene, 1);
                 float[] distanceAfter = renderer.ReadDistance();
@@ -1426,6 +1428,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 Draw(renderer, scene, 16);
                 occluder.PreviousPosition = occluder.Position;
                 occluder.Position.X += 1.5f;
+                occluder.PositionInHome = occluder.Position;
                 scene.Instances[^1] = occluder;
                 long aged = 0;
 
@@ -1506,6 +1509,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 Draw(renderer, scene, 32);
                 occluder.PreviousPosition = occluder.Position;
                 occluder.Position.X += 1.5f;
+                occluder.PositionInHome = occluder.Position;
                 scene.Instances[^1] = occluder;
                 Draw(renderer, scene, 1);
                 float[] moved = UncoveredDiagnostic(renderer);
@@ -1620,6 +1624,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 SetGlow(renderer, scene, new(3.2f));
                 occluder.PreviousPosition = occluder.Position;
                 occluder.Position.X += 1.5f;
+                occluder.PositionInHome = occluder.Position;
                 scene.Instances[^1] = occluder;
                 Draw(renderer, scene, 1);
                 occluder.PreviousPosition = occluder.Position;
@@ -1820,6 +1825,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
         RenderInstance moved = scene.Instances[instance];
         moved.PreviousPosition = moved.Position;
         moved.Position += step;
+        moved.PositionInHome = moved.Position;
         scene.Instances[instance] = moved;
     }
 

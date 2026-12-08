@@ -701,21 +701,18 @@ internal struct ScatterTapArray
 
 /// <summary>
 /// One job of the light volume's capture (volume_capture.comp, Job): one run of an instance's triangles on one level, in
-/// the frame's job table. 124 bytes of fields, padded to 128, the struct's alignment of 16.
+/// the frame's job table. 92 bytes of fields, padded to 96, the struct's alignment of 16.
 /// </summary>
-[StructLayout(LayoutKind.Sequential, Size = 128)]
+[StructLayout(LayoutKind.Sequential, Size = 96)]
 internal struct GpuCaptureJob
 {
-    /// <summary>The instance's model rows, camera-relative (<see cref="GpuInstance.RowsOf"/>).</summary>
+    /// <summary>
+    /// The instance's model rows, which place it at its place from the light volume's anchor (LightVolumePass, THE
+    /// ANCHOR; <see cref="GpuInstance.RowsOf"/>).
+    /// </summary>
     public Vector4 Row0,
         Row1,
         Row2;
-
-    /// <summary>The level's low corner, camera-relative, in xyz and its cell width in w.</summary>
-    public Vector4 Grid;
-
-    /// <summary>The next finer level's grid, as <see cref="Grid"/>. Read on a level above 0.</summary>
-    public Vector4 FinerGrid;
 
     /// <summary>
     /// The device address of the first index, in the global index buffer, of the mesh's level of detail that the job reads
@@ -750,7 +747,7 @@ internal struct GpuCaptureJob
     public uint FirstTriangle;
 }
 
-/// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 16 bytes.</summary>
+/// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 64 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct CapturePushConstants
 {
@@ -762,6 +759,31 @@ internal struct CapturePushConstants
 
     /// <summary>The frame's workgroups: those of the grid past them return at once.</summary>
     public uint Groups;
+
+    /// <summary>Each grid level's place on the lattice of the anchor, finest first.</summary>
+    public GridCellsOfLevels Cells;
+}
+
+/// <summary>
+/// A grid level's place on the lattice of the light volume's anchor (LightVolumePass, THE ANCHOR), as volume_capture.comp
+/// reads it: the level's low cell, counted in its cells from the anchor, and the first inner cell of the level as the
+/// next coarser level sees it: every cell from <see cref="InnerFrom"/> to the side less 1 less <see cref="InnerFrom"/> along
+/// each axis has a share of 1. 16 bytes, an ivec4.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuGridCells
+{
+    public int X,
+        Y,
+        Z,
+        InnerFrom;
+}
+
+/// <summary>The places of the light volume's three grid levels on the anchor's lattice, finest first.</summary>
+[InlineArray(3)]
+internal struct GridCellsOfLevels
+{
+    private GpuGridCells element;
 }
 
 /// <summary>The push constants of every mesh pass (Shaders/draw.glsl). 80 bytes.</summary>

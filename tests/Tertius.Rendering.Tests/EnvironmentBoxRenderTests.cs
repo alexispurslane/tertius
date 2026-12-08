@@ -187,6 +187,7 @@ public sealed class EnvironmentBoxRenderTests
         {
             RenderInstance instance = snapshot.Instances[index];
             instance.Position = Vector3.Transform(instance.Position, turn);
+            instance.PositionInHome = instance.Position;
             instance.PreviousPosition = instance.Position;
             instance.Rotation = Quaternion.Concatenate(instance.Rotation, turn);
             instance.PreviousRotation = instance.Rotation;

@@ -157,6 +157,7 @@ public sealed class ScreenTraceRenderTests
             {
                 panel.PreviousPosition = panel.Position;
                 panel.Position += new Vector3(4, 0, 0);
+                panel.PositionInHome = panel.Position;
             }
             else
                 panel.Material = Glow(renderer, Vector3.Zero);

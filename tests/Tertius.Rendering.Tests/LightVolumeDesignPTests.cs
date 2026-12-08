@@ -782,17 +782,21 @@ public sealed class LightVolumeDesignPTests
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+            // The lamp faces -z without a rotation, so its corners are exact. A rotation's matrix rounds: the batcher
+            // normalizes the quaternion of -90 degrees about x, and its rows then scale the lamp by 1.0000001 along y.
+            MeshId lamp = renderer.CreateMesh(PlaneFacingMinusZ(0.5f));
             MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(lampRadiance, 0, 0))
             );
-            var facingMinusZ = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
 
             const int shifts = 8;
             double[] ratios = new double[shifts];
             for (int k = 0; k < shifts; k++)
             {
+                // At half of the shifts, the lamp's edges lie exactly on the capture's column centers, which lie on odd
+                // 16ths of a cell on the level below. The capture's corners are exact (#151), and its tie rule (insideEdge)
+                // gives a center on an edge to one side only, so a 0.25 m lamp keeps 2 x 2 columns.
                 float offset = (k + 0.5f) / shifts * cell - 0.5f * cell;
                 RenderSnapshot scene = Gpu.DarkSnapshot();
                 scene.CameraCuts++;
@@ -808,12 +812,12 @@ public sealed class LightVolumeDesignPTests
                 );
                 scene.Instances.Add(
                     Gpu.Instance(
-                        mesh: plane,
+                        mesh: lamp,
                         material: glow,
                         position: new(offset, offset, h - front),
                         scale: new(lampSide),
                         chainDepth: TestChains.CamerasFrame,
-                        rotation: facingMinusZ,
+                        rotation: Quaternion.Identity,
                         entity: 2
                     )
                 );
@@ -1165,5 +1169,25 @@ public sealed class LightVolumeDesignPTests
         if (sin <= 1e-6f)
             return normal.Y >= 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
         return Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, Vector3.Dot(Vector3.UnitY, normal)));
+    }
+
+    // Primitives.Plane turned to face -z in the mesh itself: the point (x, 0, z) moves to (x, z, 0), as the rotation of
+    // -90 degrees about x moves it, and the normal +y moves to -z.
+    private static MeshData PlaneFacingMinusZ(float halfSize)
+    {
+        MeshData plane = Primitives.Plane(halfSize);
+        return plane with
+        {
+            Vertices =
+            [
+                .. plane.Vertices.Select(vertex =>
+                    vertex with
+                    {
+                        Position = new(vertex.Position.X, vertex.Position.Z, 0),
+                        Normal = -Vector3.UnitZ,
+                    }
+                ),
+            ],
+        };
     }
 }

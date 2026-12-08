@@ -137,6 +137,7 @@ public sealed partial class FrameTree
             change = landing.ChordVelocity - linearVelocity[id];
         local = new(landing.Pose.Position, DQuaternion.Identity);
         LinearVelocityForWrite(id) = landing.ChordVelocity;
+        CountOriginShift(id, offset);
         shiftChildren.Clear();
         GetTreeChildren(following, shiftChildren);
         foreach (FrameHandle child in shiftChildren)
@@ -1531,6 +1532,7 @@ public sealed partial class FrameTree
         ref DPose local = ref LocalForWrite(node);
         local = new(local.Position + offset, local.Rotation);
         LinearVelocityForWrite(node.Id) += velocity;
+        CountOriginShift(node.Id, offset);
         List<FrameHandle> children = shiftChildren;
         children.Clear();
         GetTreeChildren(frame, children);

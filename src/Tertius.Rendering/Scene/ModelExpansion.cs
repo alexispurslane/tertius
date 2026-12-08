@@ -128,6 +128,9 @@ internal sealed class ModelExpansion
                 Position = part.Offset.Position * previousScale,
             }
         );
+        // The part's place in the home adds its offset, as the composition turns it, to its owner's, so a still owner's
+        // part has the same place in every frame, whatever the eye.
+        var offset = Vector3.Transform(part.Offset.Position * scale, RotationOf(owner.Rotation));
         return owner with
         {
             Part = index,
@@ -135,6 +138,7 @@ internal sealed class ModelExpansion
             Mesh = part.Mesh,
             Material = part.Material,
             Position = current.Position,
+            PositionInHome = owner.PositionInHome + offset,
             Rotation = current.Rotation,
             Scale = part.Scale * scale,
             PreviousPosition = previous.Position,

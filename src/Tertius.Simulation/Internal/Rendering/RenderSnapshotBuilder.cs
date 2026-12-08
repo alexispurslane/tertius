@@ -334,6 +334,14 @@ internal sealed partial class RenderSnapshotBuilder
             VerticalFov = view.VerticalFov,
         };
         snapshot.OriginInFrame = eyeInFrame.Position;
+        (long shifts, Double3 lastShift) = frames.OriginShiftsOf(cameraHome);
+        snapshot.Home = new()
+        {
+            Id = cameraHome.Id,
+            Origin = renderOrigin,
+            Shifts = shifts,
+            LastShift = lastShift,
+        };
 
         // The instances and the puffs read the depths, so the chain comes first.
         BuildChain(snapshot, cameraFrame);
@@ -375,6 +383,7 @@ internal sealed partial class RenderSnapshotBuilder
             VerticalFov = view.VerticalFov,
         };
         snapshot.OriginInFrame = Double3.Zero;
+        snapshot.Home = default;
     }
 
     /// <summary>
@@ -642,7 +651,8 @@ internal sealed partial class RenderSnapshotBuilder
                     flags: render.Flags,
                     entityIndex: entity.Index,
                     part: 0,
-                    entityGeneration: entity.Generation
+                    entityGeneration: entity.Generation,
+                    positionInHome: current.Position
                 );
                 instance.Model = render.Model;
                 instance.PreviousPosition = (previous.Position - origin).ToVector3();

@@ -100,6 +100,12 @@ public sealed partial class FrameTree
 
     private Double3[] stepAcceleration = new Double3[64];
 
+    // How many times each numeric frame's origin moved in its parent while its contents kept their places there
+    // (ShiftNumeric, JumpFollowingFrame), and the last such move. The renderer carries the light volume's anchor across
+    // a shift of the camera's home with them (see OriginShiftsOf).
+    private long[] originShiftCount = new long[64];
+    private Double3[] lastOriginShift = new Double3[64];
+
     // For a following frame, the step record of its anchor for the current step in the anchor's semantic frame: the record
     // of its motion intent, or without one the record of a kinematic body that holds still where the step starts
     // (PhysicsIntent.StepRecordOrStill). It is the step plan, which lands the following frame and which the sync point
@@ -210,6 +216,8 @@ public sealed partial class FrameTree
         followKind[node.Id] = FollowKind.Static;
         numeric[node.Id] = mode;
         stepAcceleration[node.Id] = Double3.Zero;
+        originShiftCount[node.Id] = 0;
+        lastOriginShift[node.Id] = Double3.Zero;
         stepPlan[node.Id] = null;
         apartTicks[node.Id] = 0;
         numericBodies[node.Id] = 0;
@@ -392,6 +400,25 @@ public sealed partial class FrameTree
 
     /// <summary>How a frame moves as a numeric frame: <see cref="NumericMode.None"/> for a semantic frame.</summary>
     internal NumericMode Numeric(FrameHandle frame) => numeric[Node(frame).Id];
+
+    /// <summary>
+    /// How many times the origin of <paramref name="frame"/> has moved in its parent while its contents kept their places
+    /// there, since the frame was made, and the last such move in the frame's axes: a recenter, a jump of a nesting frame or
+    /// a jump of a following frame. Each one takes the move from every coordinate in the frame. A semantic frame never moves
+    /// so: its count stays 0.
+    /// </summary>
+    internal (long Count, Double3 Last) OriginShiftsOf(FrameHandle frame)
+    {
+        int id = Node(frame).Id;
+        return (originShiftCount[id], lastOriginShift[id]);
+    }
+
+    /// <summary>Records one more move of the origin of the frame with stable index <paramref name="id"/> (OriginShiftsOf).</summary>
+    private void CountOriginShift(int id, Double3 offset)
+    {
+        originShiftCount[id]++;
+        lastOriginShift[id] = offset;
+    }
 
     public bool IsAncestorOf(FrameHandle ancestor, FrameHandle frame) =>
         poses.IsAncestorOf(Node(ancestor), Node(frame));
@@ -1570,6 +1597,8 @@ public sealed partial class FrameTree
         Array.Resize(ref followKind, size);
         Array.Resize(ref numeric, size);
         Array.Resize(ref stepAcceleration, size);
+        Array.Resize(ref originShiftCount, size);
+        Array.Resize(ref lastOriginShift, size);
         Array.Resize(ref stepPlan, size);
         Array.Resize(ref apartTicks, size);
         Array.Resize(ref numericBodies, size);

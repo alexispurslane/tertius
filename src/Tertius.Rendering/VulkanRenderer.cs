@@ -1444,6 +1444,33 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// Whether the light volume stops right after its capture, so that the capture's own words of the last frame stay as
+    /// it wrote them (<see cref="ReadVolumeCapture"/>). A test hook: a frame with it set leaves the volume's light unswept.
+    /// </summary>
+    internal bool KeepVolumeCapture
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().KeepCapture;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().KeepCapture = value;
+    }
+
+    /// <summary>
+    /// The words that the light volume's capture wrote in the last frame, which must be drawn with
+    /// <see cref="KeepVolumeCapture"/>: each cell face's record (volume.glsl, SurfaceBucket: 12 words, indexed
+    /// <c>face * 12 + word</c>), its place words (SurfacePlaces: 24 words, indexed <c>face * 24 + word</c>) and the bins
+    /// before the restriction, indexed as <see cref="ReadVolumeBins"/>. A face is <c>cell * 6 + side</c>. A test hook: it
+    /// waits for the device to be idle.
+    /// </summary>
+    internal (uint[] Faces, uint[] Places, uint[] Bins) ReadVolumeCapture()
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        return (
+            ReadBufferWords(buffer, offset: LightVolumePass.SurfacesOffset, bytes: LightVolumePass.SurfacesLength),
+            ReadBufferWords(buffer, offset: LightVolumePass.PlacesOffset, bytes: LightVolumePass.PlacesLength),
+            ReadVolumeBins()
+        );
+    }
+
+    /// <summary>
     /// The light volume's bins of the last frame (volume.glsl, THE BINS), after the restriction:
     /// <see cref="LightVolumePass.BinWords"/> uint words per bin, <see cref="LightVolumePass.BinsPerCell"/> bins per cell,
     /// indexed <c>(cell * BinsPerCell + bin) * BinWords + word</c>. Only a frame drawn with <see cref="KeepVolumeBins"/>
