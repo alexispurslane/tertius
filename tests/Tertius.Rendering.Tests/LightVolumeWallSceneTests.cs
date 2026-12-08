@@ -270,15 +270,20 @@ public sealed class LightVolumeWallSceneTests
     private static readonly Vector3 OnBordersMin = new(-1.08f, -1.08f, -7.08f);
     private static readonly Vector3 OnBordersMax = new(2.08f, 2.08f, -4.92f);
 
+    // A closed box whose every wall's middle lies at an odd number of cells: on the center of a cell of the grid twice as
+    // coarse as the cells (#158).
+    private static readonly Vector3 OnCoarseCentersMin = new(-1.08f, -1.08f, -7.08f);
+    private static readonly Vector3 OnCoarseCentersMax = new(3.08f, 3.08f, -4.92f);
+
     /// <summary>
-    /// The closed box of <see cref="AddClosedBox"/> with its walls inside cells, above a white floor
+    /// The closed box of <see cref="AddClosedBox"/> from <paramref name="min"/> to <paramref name="max"/> (in cells), above a white floor
     /// <paramref name="floorGap"/> cells under it, seen from outside: the camera stands at (4, 3, −1) cells and looks at the
     /// box's middle, so that the box lies where the share of the grid of <paramref name="cell"/> is 1 (#75), at most 5.5
     /// cells from the camera along each axis. Returns the largest irradiance that the
     /// view's pixels show (π times their red HDR value), as a share of the emitter's irradiance at the middle of the near
     /// wall's inner face. Every pixel shows an outer face of the box or the floor.
     /// </summary>
-    private static double ClosedBoxOnAFloor(float cell, float floorGap)
+    private static double ClosedBoxOnAFloor(float cell, float floorGap, Vector3 min, Vector3 max)
     {
         VulkanRenderer renderer = CreateVolumeRenderer(128);
         try
@@ -288,8 +293,8 @@ public sealed class LightVolumeWallSceneTests
                 renderer: renderer,
                 scene: scene,
                 cell: cell,
-                min: InsideCellsMin,
-                max: InsideCellsMax
+                min: min,
+                max: max
             );
             var kit = Kit.Of(renderer);
             scene.Instances.Add(
@@ -320,32 +325,49 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.5f, 0.008, 0.016)]
-    [InlineData(0.5f, 0.5f, 0.008, 0.016)]
-    [InlineData(1f, 0.5f, 0.0005, 0.0035)]
-    [InlineData(0.25f, 1.6f, 0.0003, 0.0015)]
-    [InlineData(0.5f, 1.6f, 0.0003, 0.0015)]
-    [InlineData(1f, 1.6f, 0.0003, 0.0015)]
-    public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(
-        float cell,
-        float floorGap,
-        double low,
-        double high
-    )
+    [InlineData(0.25f, 0.5f)]
+    [InlineData(0.5f, 0.5f)]
+    [InlineData(1f, 0.5f)]
+    [InlineData(0.25f, 1.6f)]
+    [InlineData(0.5f, 1.6f)]
+    [InlineData(1f, 1.6f)]
+    public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(float cell, float floorGap)
     {
         // Measured with the planes (#146): 0.003144 at 0.25 m and 0.5 m and 0.0006895 at 1 m for the 0.5-cell gap, and
         // 0.0007526 at all three cell sizes for the 1.6-cell gap. With the hand-down and the lines' occluders
         // (volume_receive.glsl, THE HAND-DOWN; volume.glsl, THE LINES' OCCLUDERS): 0.01183 at 0.25 m and 0.5 m for the
-        // 0.5-cell gap and 0.002754 at 0.25 m for the 1.6-cell gap, the rest as before. Under the box the finest grid's
-        // lines close, and the next grid's corners that take that share lie in cells that hold the box's walls, whose
-        // light holds the box's inner faces (field mixing): with those corners left out, the red under the box was gone.
-        // With the field points (volume.glsl, THE FIELD POINT, #157): 0.0007526 at 0.25 m for the 1.6-cell gap too, the
-        // rest as before.
+        // 0.5-cell gap. Under the box the finest grid's lines close, and the next grid's corners that take that share
+        // took the box's red through the coarse cells' dropped planes (#158): a coarse cell of the box's corner holds the
+        // floor's two faces and two faces of each of three walls, keeps 6 planes and drops two faces of a wall, and its
+        // taps and its faces' lines passed that wall. With every line of the volume's own passes on the finest planes
+        // (volume.glsl, THE LINES' OCCLUDERS): 0.0006895 for the 0.5-cell gap and 0.0007526 for the 1.6-cell gap, at all
+        // three cell sizes.
         // Right: 0.
-        double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap);
+        double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap, min: InsideCellsMin, max: InsideCellsMax);
 
         Report($"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4}");
-        largest.Should().BeInRange(low, high, "the bound pins the planes' residual leak, not a right value");
+        largest.Should().BeInRange(0.0005, 0.001, "the bound pins the planes' residual leak, not a right value");
+    }
+
+    [Theory]
+    [InlineData(0.125f)]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void AClosedBoxWhoseWallsPassThroughTheCoarserGridsCellCentersSendsNoMoreRedOntoTheFloor(float cell)
+    {
+        // Each wall's middle lies on the center of a cell of the grid of twice `cell`: the 0.25 m, 0.5 m and 1 m grid.
+        // That center lies 0.04 of its cell from each face of the wall, so the field point moves past one face of the
+        // wall, to the inside or the outside (volume.glsl, THE FIELD POINT). The floor lies half a cell under the box.
+        double largest = ClosedBoxOnAFloor(
+            cell: cell,
+            floorGap: 0.5f,
+            min: OnCoarseCentersMin,
+            max: OnCoarseCentersMax
+        );
+
+        Report($"closed box with walls through coarse centers on a floor, cell {cell}: largest {largest:G4}");
+        // Right: 0. The bound is that of the box with its walls inside cells.
+        largest.Should().BeLessThan(0.001, "no line of the volume passes the box's walls");
     }
 
     [Theory]
