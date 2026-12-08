@@ -1,0 +1,134 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// A missed reflection ray takes its environment transmission through the light volume's corners that the ray plan
+/// stored at its pixel, instead of testing the corner lines again (#137, ARCHITECTURE.md, "Cell-center light field",
+/// step 8).
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class LightVolumeMissCornersTests
+{
+    private const int Width = 128;
+    private const int Height = 96;
+
+    /// <summary>
+    /// The pixels of the corridor whose own corner lines close a corner on each level must be many, so that a miss that
+    /// took every corner open, or another level's corners, would differ from its own lines somewhere. The corridor gives
+    /// 146, 1,746 and 781 such pixels on the three levels at 128 × 96 on aleph's RX 9060 XT.
+    /// </summary>
+    private const int LeastClosedPixelsPerLevel = 40;
+
+    [Fact]
+    public void AMissTakesTheSameTransmissionFromThePlansCornersAsFromItsOwnLines()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            screenTrace: ScreenTrace.Default,
+            warmUpFrames: 0,
+            lightVolume: true
+        );
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_miss_corners_probe.comp");
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId gray = renderer.CreateMaterial(
+                new(BaseColor: new Vector4(value: 0.5f) with { W = 1 }, Roughness: 0.5f)
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.CameraCuts++;
+            // A miss brings the ambient light times its transmission: the same light from every direction.
+            scene.Ambient = new AmbientLight
+            {
+                SkyColor = new(1),
+                GroundColor = new(1),
+                Intensity = 1,
+            };
+            // A corridor down −z from the camera: a floor, two walls and a roof from 1 m on. The open air beside the
+            // walls passes the environment, and the roof shades the corridor, so a floor or wall pixel near a wall
+            // reads corners on both sides of it, and its lines close the ones outside. Its places reach from the
+            // 0.25 m grid into the 1 m grid.
+            uint entity = 1;
+            void Add(Vector3 position, Vector3 scale) =>
+                scene.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: gray,
+                        position: position,
+                        scale: scale,
+                        chainDepth: TestChains.CamerasFrame,
+                        entity: entity++
+                    )
+                );
+            Add(new(0, -0.6f, -3.75f), new(6, 0.08f, 8.5f));
+            Add(new(-0.5f, 0.3f, -3.75f), new(0.08f, 1.8f, 8.5f));
+            Add(new(1.0f, 0.3f, -3.75f), new(0.08f, 1.8f, 8.5f));
+            Add(new(0.25f, 1.2f, -4.5f), new(1.5f, 0.08f, 7));
+            for (int frame = 0; frame < 3; frame++)
+            {
+                scene.Time += 1.0 / 60;
+                renderer.Render(scene, 1f);
+            }
+
+            float[] texels = probe.Read();
+            int traced = 0;
+            int differing = 0;
+            int changedByLines = 0;
+            float leastLightShare = float.MaxValue;
+            float mostLightShare = 0;
+            int[] closedPixels = new int[3];
+            for (int i = 0; i < Width * Height; i++)
+            {
+                float own = texels[4 * i];
+                if (own < 0)
+                    continue;
+                traced++;
+                if (texels[4 * i + 1] != 0)
+                    differing++;
+                int closedLevels = (int)texels[4 * i + 3];
+                if ((closedLevels >> 3 & 1) != 0)
+                    changedByLines++;
+                if (own > 0.05f)
+                {
+                    float share = texels[4 * i + 2] / own;
+                    leastLightShare = MathF.Min(leastLightShare, share);
+                    mostLightShare = MathF.Max(mostLightShare, share);
+                }
+                for (int level = 0; level < closedPixels.Length; level++)
+                    if ((closedLevels >> level & 1) != 0)
+                        closedPixels[level]++;
+            }
+
+            VolumeTestReport.Write(
+                $"Miss corners: {traced} traced pixels, {differing} differ from their own lines, {changedByLines} "
+                    + $"change by more than 0.05 with every corner open, closed corners on levels 0, 1 and 2 at "
+                    + $"{closedPixels[0]}, {closedPixels[1]} and {closedPixels[2]} pixels, "
+                    + $"miss light per transmission from {leastLightShare:G5} to {mostLightShare:G5}"
+            );
+            differing.Should().Be(0, "a corner's line does not depend on the direction of the ray that misses");
+            closedPixels[0]
+                .Should()
+                .BeGreaterThanOrEqualTo(LeastClosedPixelsPerLevel, "the corridor closes corners in the 0.25 m grid");
+            closedPixels[1]
+                .Should()
+                .BeGreaterThanOrEqualTo(LeastClosedPixelsPerLevel, "the corridor closes corners in the 0.5 m grid");
+            closedPixels[2]
+                .Should()
+                .BeGreaterThanOrEqualTo(LeastClosedPixelsPerLevel, "the corridor closes corners in the 1 m grid");
+            changedByLines.Should().BeGreaterThan(0, "the closed corners change the transmission of a miss");
+            mostLightShare
+                .Should()
+                .BeLessThanOrEqualTo(
+                    leastLightShare * 1.01f,
+                    "a miss brings the ambient light through the transmission of the corners that the plan stored"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+}
