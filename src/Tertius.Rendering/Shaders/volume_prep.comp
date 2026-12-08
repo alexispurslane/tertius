@@ -10,7 +10,7 @@ layout(push_constant) uniform Prep
 }
 pass;
 
-// THE ROUNDED TAP (PR #129, package P). A tap's pass is 1 when the line between its cells' centers crosses no plane, and
+// THE ROUNDED TAP. A tap's pass is 1 when the line between its cells' centers crosses no plane, and
 // otherwise the share of the blocking cell that the outer grid leaves to the open sky (volume_source.comp, THE TAPS).
 // The sweep passes a tap whole when its pass is at least 1/2, and closes it otherwise, so a tap in the outer grid's fade
 // does not dim the light behind it step after step. A cover (the light of the surface that the tap's line meets) still
@@ -20,7 +20,7 @@ float roundedPass(float passShare)
     return passShare >= 0.5 ? 1.0 : 0.0;
 }
 
-// THE EDGE BY RAYS (PR #129, package P). The outer grid knows nothing beyond its box, so a cell of it whose share is
+// THE EDGE BY RAYS. The outer grid knows nothing beyond its box, so a cell of it whose share is
 // below 1 hands the rest of its light to the open sky (parentOutgoing). It hands it over only along a direction whose
 // straight ray from the cell's center, against the light's travel `step`, leaves the box without crossing a plane: a cell
 // under a roof gets no sky through the roof. The cells whose share is below 1 lie in the box's outer two layers, outside

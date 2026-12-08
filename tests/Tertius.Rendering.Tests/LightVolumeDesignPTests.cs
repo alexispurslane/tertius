@@ -4,11 +4,11 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// Design P acceptance tests for the directional light volume (issues #100 and #68): cell-center directional light
-/// field backed by conservative touched-voxel occupancy and blocker light. Covers Bar 1 (closed straight and slanted
-/// rooms under sky and exterior emitters), Bar 2 (moving thin wall across a cell), Bar 3 (lit horizontal floor across
-/// 16 vertical offsets), Bar 4 (0.8 m x 2.2 m doorway across lattice offsets in L0 and L1), and slanted lit wall
-/// uniformity.
+/// The acceptance bars of the directional light volume's cell-center light field (issues #100 and #68), whose taps,
+/// face visibility and reader test their lines against each cell's planes (volume.glsl, THE PLANES), and whose closed
+/// taps take the light of the surface that they meet. Covers Bar 1 (closed straight and slanted rooms under sky and
+/// exterior emitters), Bar 2 (moving thin wall across a cell), Bar 3 (lit horizontal floor across 16 vertical offsets),
+/// Bar 4 (0.8 m x 2.2 m doorway across lattice offsets in L0 and L1), and slanted lit wall uniformity.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeDesignPTests
@@ -150,7 +150,7 @@ public sealed class LightVolumeDesignPTests
             double closed = CenterPatchRed(renderer, scene);
 
             VolumeTestReport.Write(
-                $"Design P Bar 1 sky, L{level}, t={thickness:F2} m, yaw={yawDegrees:F0} deg: open={open:G4}, closed={closed:G4}, ratio={closed / open:G4}"
+                $"Bar 1 sky, L{level}, t={thickness:F2} m, yaw={yawDegrees:F0} deg: open={open:G4}, closed={closed:G4}, ratio={closed / open:G4}"
             );
             open.Should().BeGreaterThan(1.0, "the open receiver receives bright sky light");
             (closed / open)
@@ -220,7 +220,7 @@ public sealed class LightVolumeDesignPTests
             double closed = CenterPatchRed(renderer, scene);
 
             VolumeTestReport.Write(
-                $"Design P Bar 1 emitter, L{level}, t={thickness:F2} m, yaw={yawDegrees:F0} deg: open={open:G4}, closed={closed:G4}, ratio={closed / open:G4}"
+                $"Bar 1 emitter, L{level}, t={thickness:F2} m, yaw={yawDegrees:F0} deg: open={open:G4}, closed={closed:G4}, ratio={closed / open:G4}"
             );
             open.Should().BeGreaterThan(1e-3, "the exterior emitter lights the open receiver");
             (closed / open)
@@ -329,7 +329,7 @@ public sealed class LightVolumeDesignPTests
             }
             double worstDark = darkRatios.Max();
             VolumeTestReport.Write(
-                $"Design P Bar 2 moving 0.10 m wall: lit min={litValues.Min():G4}, max={litValues.Max():G4}, maxStepShare={maxStepShare:G4} at {worstStep}->{worstStep + 1}, maxDarkRatio={worstDark:G4}"
+                $"Bar 2 moving 0.10 m wall: lit min={litValues.Min():G4}, max={litValues.Max():G4}, maxStepShare={maxStepShare:G4} at {worstStep}->{worstStep + 1}, maxDarkRatio={worstDark:G4}"
             );
 
             litValues.Min().Should().BeGreaterThan(0.1, "the lit face stays lit at every step across the cell");
@@ -452,7 +452,7 @@ public sealed class LightVolumeDesignPTests
             double maxUp = upward.Max();
             double maxDownRatio = downward.Zip(upward, (d, u) => d / Math.Max(u, 1e-12)).Max();
             VolumeTestReport.Write(
-                $"Design P Bar 3 lit floor (16 offsets): upward min={minUp:G4}, max={maxUp:G4}, min/max={minUp / maxUp:G4}, maxDownRatio={maxDownRatio:G4}"
+                $"Bar 3 lit floor (16 offsets): upward min={minUp:G4}, max={maxUp:G4}, min/max={minUp / maxUp:G4}, maxDownRatio={maxDownRatio:G4}"
             );
 
             minUp.Should().BeGreaterThan(0.05, "upward light from the lit floor must stay positive at every offset");
@@ -605,7 +605,7 @@ public sealed class LightVolumeDesignPTests
             }
 
             VolumeTestReport.Write(
-                $"Design P Bar 4 doorway L{level} ({cell:F2} m): open={open:G4}, solid={solid:G4}, worstDoor={worstDoor:G4}, passed={passed}/{total}"
+                $"Bar 4 doorway L{level} ({cell:F2} m): open={open:G4}, solid={solid:G4}, worstDoor={worstDoor:G4}, passed={passed}/{total}"
             );
             open.Should().BeGreaterThan(0.05, "the open scene lights the receiver");
             (solid / open).Should().BeLessThan(1e-3, "the solid wall without a doorway blocks the light");
@@ -624,7 +624,7 @@ public sealed class LightVolumeDesignPTests
     [InlineData(1, 20f)]
     [InlineData(1, 30f)]
     [InlineData(1, 45f)]
-    public void ASlantedLitWallHasNoDarkBandsFromConservativeSubVoxels(int level, float yawDegrees)
+    public void ASlantedLitWallHasNoDarkBands(int level, float yawDegrees)
     {
         float wallZ = level == 0 ? -1.0f : -2.1f;
         float emitterZ = level == 0 ? 0.8f : 1.0f;
@@ -672,12 +672,12 @@ public sealed class LightVolumeDesignPTests
             double medianPixel = samples[samples.Count / 2];
 
             VolumeTestReport.Write(
-                $"Design P slanted lit wall L{level}, yaw={yawDegrees:F0} deg: min={minPixel:G4}, median={medianPixel:G4}, min/median={minPixel / medianPixel:G4}"
+                $"Slanted lit wall L{level}, yaw={yawDegrees:F0} deg: min={minPixel:G4}, median={medianPixel:G4}, min/median={minPixel / medianPixel:G4}"
             );
             medianPixel.Should().BeGreaterThan(0.05, "the emitter lights the slanted wall");
             (minPixel / medianPixel)
                 .Should()
-                .BeGreaterThan(0.45, "conservative sub-voxels must not introduce dark bands on a slanted lit wall");
+                .BeGreaterThan(0.45, "the planes must not put dark bands on a slanted lit wall");
         }
         finally
         {
@@ -841,14 +841,14 @@ public sealed class LightVolumeDesignPTests
             double minRatio = ratios.Min();
             double maxRatio = ratios.Max();
             VolumeTestReport.Write(
-                $"Design P2 {lampSide:F2} m lamp, L{level} ({cell:F2} m): min={minRatio:G4}, max={maxRatio:G4}, spread={maxRatio / minRatio:G4}"
+                $"{lampSide:F2} m lamp, L{level} ({cell:F2} m): min={minRatio:G4}, max={maxRatio:G4}, spread={maxRatio / minRatio:G4}"
             );
             // A 0.25 m lamp is an exact multiple of the 4 x 4 surface-capture pixel grid and measures ~1.0x; a 0.15 m
-            // lamp quantizes to 1..3 capture pixels (0.67x..1.51x) instead of inflating 16x..40x to sub-voxel area.
+            // lamp quantizes to 1..3 capture pixels (0.67x..1.51x).
             minRatio
                 .Should()
                 .BeGreaterThan(minBound, "a sub-cell lamp must keep its captured projected area rather than vanishing");
-            maxRatio.Should().BeLessThan(maxBound, "a sub-cell lamp must not inflate to conservative sub-voxel area");
+            maxRatio.Should().BeLessThan(maxBound, "a sub-cell lamp must not grow beyond its captured projected area");
             (maxRatio / minRatio).Should().BeLessThan(1.30, "a sub-cell lamp must stay steady across lattice shifts");
         }
         finally
@@ -925,7 +925,7 @@ public sealed class LightVolumeDesignPTests
             double open = Measure(includeWall: false);
             double blocked = Measure(includeWall: true);
             VolumeTestReport.Write(
-                $"Design P2 #68 [0.60, 0.76] + emitter 0.88, cell {cell}: open={open:G4}, blocked={blocked:G4}, ratio={blocked / open:G4}"
+                $"#68 [0.60, 0.76] + emitter 0.88, cell {cell}: open={open:G4}, blocked={blocked:G4}, ratio={blocked / open:G4}"
             );
             open.Should().BeGreaterThan(0.1, "without the wall the emitter lights the receiver");
             (blocked / open)
@@ -942,8 +942,8 @@ public sealed class LightVolumeDesignPTests
     public void ALitThinWallTouchingACellCenterFromBehindStaysSymmetricAcrossAllSixSignedAxes()
     {
         // A white wall whose front face lies 0.18 cells behind a cell center (in q = 1 for +axis or q = 2 for -axis)
-        // illuminated by an infinite parallel emitter 3 cells in front. Moving-axis clipping of the symmetric s = 0.25
-        // ray bundle must give identical lit-side irradiance across +X, -X, +Y, -Y, +Z and -Z (no Y/Z darkening band).
+        // illuminated by an infinite parallel emitter 3 cells in front. The lit side must get the same irradiance across
+        // +X, -X, +Y, -Y, +Z and -Z (no Y/Z darkening band).
         const float cell = 0.5f;
         const float faceDist = 3.68f * cell;
         const float thickness = 0.16f * cell;
@@ -1031,7 +1031,7 @@ public sealed class LightVolumeDesignPTests
             double minVal = values.Min();
             double maxVal = values.Max();
             VolumeTestReport.Write(
-                "Design P2 6-axis q=1/q=2 symmetry: "
+                "6-axis q=1/q=2 symmetry: "
                     + string.Join(", ", axes.Select((a, idx) => $"{a.Name}={values[idx]:G4}"))
                     + $" (min/max={minVal / maxVal:G4})"
             );
@@ -1047,12 +1047,12 @@ public sealed class LightVolumeDesignPTests
     }
 
     [Fact]
-    public void ALowBorderBounceFaceDoesNotLeakAcrossAnOccluderBeyondSixteenSubVoxelSteps()
+    public void ABounceCardAtTheGridsLowCornerReadsNoLightFromACellCenterInsideASealedBox()
     {
         // Camera at origin puts L0 origin at (-2, -2, -2) with 0.25 m cells. A diffuse card in cell (0, 0, 0) near
-        // faceLocal = (0.02, 0.04, 0.04) with outward normal tilted toward (-X, -Y, +Z) clamps readLocal to base = (0, 0, 0)
-        // and starts cornerSeenMask's DDA in voxel (-1, -1, 1). Marching to corner 7 cell (1, 1, 1) at (6, 6, 6) takes
-        // 17 sub-voxel steps; an occluding box wall in voxel (5, 5, 5) must still block bounce-0 light from inside the box.
+        // faceLocal = (0.02, 0.04, 0.04), with its outward normal tilted toward (-X, -Y, +Z), reads the corner cells
+        // (0, 0, 0) to (1, 1, 1). The line from the card to the center of cell (1, 1, 1) crosses the walls of a sealed
+        // box that holds that center, so the card must take none of the box's bounce-0 light.
         VulkanRenderer renderer = Gpu.Headless(
             width: 64,
             height: 64,
@@ -1072,9 +1072,9 @@ public sealed class LightVolumeDesignPTests
             );
             MaterialId mirror = renderer.CreateMaterial(ReflectionTesting.Mirror(roughness: 1));
 
-            // Sealed black box enclosing [-1.655, -0.35]^3 so its -X/-Y/-Z walls occupy sub-voxel 5 in L0 cell (1, 1, 1)
-            // while cell (1, 1, 1)'s center (-1.625, -1.625, -1.625) sits inside the lit cavity and the box stays sealed
-            // across L0, L1, and L2.
+            // Sealed black box enclosing [-1.655, -0.35]^3, so its -X/-Y/-Z walls cross L0 cell (1, 1, 1) 0.38 cells
+            // from its low corner while cell (1, 1, 1)'s center (-1.625, -1.625, -1.625) sits inside the lit cavity and
+            // the box stays sealed across L0, L1, and L2.
             const float lo = -1.655f;
             const float hi = -0.35f;
             const float mid = (lo + hi) * 0.5f;
@@ -1139,10 +1139,10 @@ public sealed class LightVolumeDesignPTests
 
             renderer.Render(scene, 1f);
             float leakedRed = incident.Read()[4 * (32 * 64 + 32)];
-            VolumeTestReport.Write($"Design P2 low-border 17-step DDA bounce leak: {leakedRed:G4}");
+            VolumeTestReport.Write($"Bounce card at the low corner, leak from a sealed box: {leakedRed:G4}");
             leakedRed
                 .Should()
-                .BeLessThan(0.001f, "sub-voxel DDA must not stop at 16 steps before reaching an occluder");
+                .BeLessThan(0.001f, "the walls of the sealed box close the line from the card to the cell center inside it");
         }
         finally
         {

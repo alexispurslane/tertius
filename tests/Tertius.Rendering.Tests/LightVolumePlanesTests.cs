@@ -527,7 +527,7 @@ public sealed class LightVolumePlanesTests
     /// A panel thinner than a column keeps its bounce light on its lit side and passes none to its dark side. Turned so
     /// that its lit face looks toward the receiver, it washes the receiver red. Turned the other way, its lit face looks
     /// toward the camera and its dark face toward the receiver, and the receiver gets almost no red: only the panel's lit
-    /// edge, 2 mm wide, still faces it. The marks of its back face reached through it and took its light (#144).
+    /// edge, 2 mm wide, still faces it (#144).
     /// </summary>
     [Fact]
     public void AThinPanelLitFromEitherSideWashesTheReceiverOnlyFromItsLitSide()
@@ -546,8 +546,7 @@ public sealed class LightVolumePlanesTests
 
     /// <summary>
     /// The tap check takes the line between the two cell centers: a panel whose edge lies just beyond the line closes the
-    /// tap, and a panel whose edge stops a column short of it leaves the tap open. The 16-ray bundle passed a share of
-    /// such a tap.
+    /// tap, and a panel whose edge stops a column short of it leaves the tap open.
     /// </summary>
     [Theory]
     [InlineData(-0.0125f, 0.0)]

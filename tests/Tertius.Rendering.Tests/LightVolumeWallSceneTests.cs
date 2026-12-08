@@ -333,13 +333,12 @@ public sealed class LightVolumeWallSceneTests
         double high
     )
     {
-        // Under Design P2 (#100, #68) conservative sub-voxel occupancy, visMask and cornerSeenMask cut this leak sharply:
-        // measured 0.001261, 0.0008499 and 0.002714 for the 0.5-cell gap (down from 0.2966 under #47), and 0.0007555
-        // across all three cell sizes for the 1.6-cell gap (down from 0.09226 and 0.07990). Right: 0.
+        // Measured with the planes (#146): 0.003144 at 0.25 m and 0.5 m and 0.0006895 at 1 m for the 0.5-cell gap, and
+        // 0.0007526 at all three cell sizes for the 1.6-cell gap. Right: 0.
         double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap);
 
         Report($"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4}");
-        largest.Should().BeInRange(low, high, "the bound pins Design P's residual leak, not a right value");
+        largest.Should().BeInRange(low, high, "the bound pins the planes' residual leak, not a right value");
     }
 
     [Theory]
@@ -352,8 +351,8 @@ public sealed class LightVolumeWallSceneTests
         double leak = ClosedBoxLeak(cell: cell, min: InsideCellsMin, max: InsideCellsMax);
 
         Report($"closed box, walls inside cells, cell {cell}: outside / inside = {leak:G4}");
-        // Measured under Design P (#100): 8.05e-9 across all three cell sizes (down from 1.46e-5 under #47). Right: 0.
-        leak.Should().BeLessThan(1e-6, "conservative touched-voxel occupancy keeps the closed box dark outside");
+        // Measured with the planes (#146): 0 at all three cell sizes. Right: 0.
+        leak.Should().BeLessThan(1e-6, "the box's planes keep the closed box dark outside");
     }
 
     [Theory]
@@ -366,8 +365,8 @@ public sealed class LightVolumeWallSceneTests
         double leak = ClosedBoxLeak(cell: cell, min: OnBordersMin, max: OnBordersMax);
 
         Report($"closed box, walls on cell borders, cell {cell}: outside / inside = {leak:G4}");
-        // Measured under Design P2 (#100): 5.71e-9 to 5.72e-9 across all three cell sizes. Right: 0.
-        leak.Should().BeLessThan(1e-7, "conservative touched-voxel occupancy keeps the closed box dark outside");
+        // Measured with the planes (#146): 0 at all three cell sizes. Right: 0.
+        leak.Should().BeLessThan(1e-7, "the box's planes keep the closed box dark outside");
     }
 
     /// <summary>A red emitter wall, its corner, its two edges and its front normal (m).</summary>
@@ -461,10 +460,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.7365 at 0.25 m, 0.7315 at 0.5 m and
-        // 0.7334 at 1 m (up from 0.511 to 0.518 under #47). Under PR #129's package P, with the marks behind the surface
-        // and the rounded taps: 0.6569, 0.6493 and 0.7767. With the planes (#146): 0.6569, 0.6493 and 0.6523; issue #148
-        // records a fault that can take light from such a wash. Right: 1.
+        // Measured with the planes (#146): 0.6569 at 0.25 m, 0.6493 at 0.5 m and 0.6523 at 1 m (0.511 to 0.518 under
+        // #47). Issue #148 records a fault that can take light from such a wash. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
@@ -498,9 +495,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100): 0.6325 at 0.25 m, 0.6327 at 0.5 m and 0.6352 at 1 m (up from 0.428 to 0.429
-        // under #47). Under PR #129's package P with the reader's gate (#142): 0.6071, 0.6060 and 0.6140. With the planes
-        // (#146): 0.6442, 0.6476 and 0.6485. Right: 1.
+        // Measured with the planes (#146): 0.6442 at 0.25 m, 0.6476 at 0.5 m and 0.6485 at 1 m (0.428 to 0.429 under
+        // #47). Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
@@ -531,9 +527,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.6241 at 0.25 m, 0.6210 at 0.5 m and
-        // 0.6224 at 1 m (up from 0.375 to 0.379 under #47). Under PR #129's package P: 0.6076, 0.6007 and 0.7143. With the
-        // planes (#146): 0.6076, 0.6007 and 0.6011. Right: 1.
+        // Measured with the planes (#146): 0.6076 at 0.25 m, 0.6007 at 0.5 m and 0.6011 at 1 m (0.375 to 0.379 under
+        // #47). Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
@@ -555,9 +550,8 @@ public sealed class LightVolumeWallSceneTests
         );
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.8092 at 0.25 m, 0.8629 at 0.5 m and
-        // 0.8670 at 1 m (up from 0.521 to 0.554 under #47). Under PR #129's package P: 0.7143, 0.7809 and 0.9643. With the
-        // planes (#146): 0.7142, 0.7808 and 0.7850. Right: 1.
+        // Measured with the planes (#146): 0.7142 at 0.25 m, 0.7808 at 0.5 m and 0.7850 at 1 m (0.521 to 0.554 under
+        // #47). Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
@@ -582,10 +576,8 @@ public sealed class LightVolumeWallSceneTests
         double front = wall.Irradiance(new(1.1f * cell, 0.6f * cell), -4.32f * cell);
 
         Report($"light behind a wall's end, cell {cell}: behind / front = {behind / front:G4}");
-        // Measured under Design P2 (#100): 0.07305 at 0.25 m, 0.07864 at 0.5 m and 0.07916 at 1 m. Under PR #129's package
-        // P: 0.0874, 0.0971 and 0.129. A rounded tap that passes the wall's end with half its rays passes fully.
-        // With the reader's gate (#142): 0.0787, 0.0872 and 0.117. With the planes (#146), whose taps pass whole or not at
-        // all: 0.0696, 0.0769 and 0.0780. Right: 0.
+        // Measured with the planes (#146), whose taps pass whole or not at all: 0.0696 at 0.25 m, 0.0769 at 0.5 m and
+        // 0.0780 at 1 m. Right: 0.
         (behind / front)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, not a right value");
@@ -620,12 +612,12 @@ public sealed class LightVolumeWallSceneTests
         Report(
             $"wash beside a wall as the fine grid's edge moves over it: 0.25 m grid {fine / exact:G4}, 0.5 m grid {coarse / exact:G4} of the arithmetic, change {change:G4}"
         );
-        // Measured under Design P2 (#100) with the regularized trilinear reader: 0.9747 of arithmetic in 0.25 m grid and
-        // 0.5084 in 0.5 m grid, change -0.4784 (down from -0.578 under #47). Under PR #129's package P: 0.9744 and 0.7771,
-        // change -0.2025. With the planes (#146): 0.9744 and 0.5528, change -0.4327: the receiver's top lies on the 0.5 m
-        // grid's row of cell centers, and the wall's faces there see none of that row (issue #148). Right: 0.
+        // Measured with the planes (#146): 0.9744 of the arithmetic in the 0.25 m grid and 0.5528 in the 0.5 m grid,
+        // change -0.4327 (-0.578 under #47). The receiver's top lies on the 0.5 m grid's row of cell centers, and the
+        // wall's faces there see none of that row (issue #148). The bound holds the step of -0.2025 that the light volume
+        // reached before the planes. Right: 0.
         change
             .Should()
-            .BeInRange(-0.23, -0.18, "the bound pins package P's hand-over step, smaller than Design P2's");
+            .BeInRange(-0.23, -0.18, "the bound pins a hand-over step of about a fifth, not a right value");
     }
 }

@@ -5,7 +5,7 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The C# copy of the light volume's layout and sweep stencil, for tests that read the volume's buffers
 /// (volume_layout.glsl and volume.glsl): the grids finest first, the cells of a grid x fastest, the field's index of a
-/// cell and direction, the 32 sweep directions, the four taps of each direction and a sub-voxel DDA.
+/// cell and direction, the 32 sweep directions and the four taps of each direction.
 /// </summary>
 internal static class VolumeSweepLayout
 {
