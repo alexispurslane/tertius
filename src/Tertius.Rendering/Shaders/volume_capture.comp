@@ -28,13 +28,19 @@
 // A job reads one level of detail of its mesh: an index list over the mesh's vertices. The finest grid reads the mesh
 // itself, and a coarser grid the coarsest level whose error fits a share of the level's column width
 // (LightVolumePass.CapturedLevelOf). The coarse grids so take far fewer triangles.
+//
+// The same shader fills the rest cache (THE REST CACHE, volume_rest_cache.glsl). It writes through the addresses of the
+// push constants (capture.faces, capture.places and capture.bins): the volume's words in a frame's capture, the cache's in
+// the rest capture. The rest capture takes the surfaces at rest at the weight 1 into the cache's dirty slots, as if no
+// finer grid existed (fillsCache). In a frame's capture with the cache, a job of a surface at rest (CaptureBand) writes
+// only the cells that the cache does not give.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "frame.glsl"
 #define VOLUME_ACCESS
-#define VOLUME_BINS
 #include "volume.glsl"
+#include "volume_rest_cache.glsl"
 
 const uint GroupSize = 64u;
 layout(local_size_x = 64) in;
@@ -49,7 +55,7 @@ struct Job
     uvec2 vertices;  // the device address of the mesh's first vertex
     uint level;
     uint material;
-    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CapturePlanes
+    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CapturePlanes | CaptureBand
     uint endTriangle; // the triangle after the job's last, in the order of the indices of its level of detail
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
@@ -61,16 +67,10 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Jo
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshWords { uint words[]; };
 
-layout(push_constant) uniform Capture
-{
-    uvec2 jobs;     // the device address of the frame's job table
-    uint jobCount;  // at least 1: a frame without a job records nothing
-    uint groups;    // the workgroups of every job
-    // Each level's low cell, counted in its cells from the anchor, in xyz, and in w its first inner cell as the next
-    // coarser level sees it: every cell from w to sideOf(level) - 1 - w along each axis has a share of 1 (GpuGridCells).
-    ivec4 cells[Levels];
-}
-capture;
+// Where the capture writes (capture.faces, capture.places and capture.bins): the volume's records, place words and bins,
+// or the rest cache's (THE REST CACHE, volume_rest_cache.glsl).
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer FaceTarget { SurfaceBucket faces[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer PlaceTarget { SurfacePlaces places[]; };
 
 const uint VertexWords = 13u;
 // The bits of Job.flags, as LightVolumePass writes them.
@@ -79,6 +79,9 @@ const uint DrawAtRest = 2u;
 const uint DrawCutout = 4u;
 const uint CapturePaint = 8u;
 const uint CapturePlanes = 16u;
+// A job of a surface at rest in a frame that starts from the rest cache: it writes only the cells that the cache does not
+// give (restCacheGives).
+const uint CaptureBand = 32u;
 // The bits above the axis in triangleAxis: the prepared triangle takes its paint, its bins.
 const uint TrianglePaints = 4u;
 const uint TriangleBins = 8u;
@@ -144,9 +147,11 @@ uint jobOf(JobTable table, uint g)
 // physics home that the light volume holds from frame to frame, never from the eye, and every grid's lattice runs
 // through it. A job's rows place its instance at its place from the anchor, rounded to floats once from doubles, and a
 // grid enters only as its low cell from the anchor, an integer (capture.cells). A sub-voxel is a power of two of
-// meters, so the scaling of a corner into sub-voxels is exact. So the words that a still surface writes into a cell depend on the surface, the cell and the
-// grids' placement alone, and stay the same while the camera moves inside one placement. The hand-over's share is the
-// one exception: it follows the camera, so the paint of the band cells changes with it.
+// meters, so the scaling of a corner into sub-voxels is exact. So the words that a still surface writes into a cell
+// depend on the surface, the cell and the grids' placement alone, and stay the same while the camera moves inside one
+// placement. The hand-over's share is the one exception: it follows the camera, so the paint of the band cells changes
+// with it. Outside the band, the words of a surface at rest depend on the surface and the cell alone, so the rest cache
+// keeps them from frame to frame (THE REST CACHE).
 
 // The width of a sub-voxel of the level in meters, a quarter of its cells: a power of two.
 float subVoxelOf(int level)
@@ -168,6 +173,41 @@ ivec3 fineLoOf(Job job)
     if (job.level == 0u)
         return ivec3(0);
     return 2 * capture.cells[job.level - 1u].xyz;
+}
+
+// Whether the capture fills the rest cache: the weight-1 capture of the surfaces at rest into the cache's dirty slots
+// (THE REST CACHE). It ignores the finer grid, as if none existed: no hand-over, no cell left to the restriction.
+bool fillsCache()
+{
+    return capture.mode == CaptureRest;
+}
+
+// Whether the next finer grid shapes this level's capture: on a level above 0, in a frame's capture.
+bool finerGridCounts(int level)
+{
+    return level > 0 && !fillsCache();
+}
+
+// The index of the cell where `job` writes a sample whose cell on `level` is `anchored`, counted from the anchor: the
+// volume's cell in a frame's capture, or the cell's slot in the rest cache. -1 where the capture writes nothing: outside
+// the grid, in a slot that is not dirty, or, for a band job, in a cell that the cache gives. A slot that the rest
+// capture writes is marked occupied.
+int targetCellOf(Job job, int level, ivec3 anchored)
+{
+    if (!withinGrid(level, anchored - capture.cells[level].xyz))
+        return -1;
+    if (fillsCache())
+    {
+        int slot = restSlotIndex(level, anchored);
+        if (!restSlotDirty(slot))
+            return -1;
+        WordTarget marks = WordTarget(capture.cache);
+        atomicOr(marks.words[RestOccupancyWord + uint(slot)], 1u);
+        return slot;
+    }
+    if ((job.flags & CaptureBand) != 0u && restCacheGives(level, anchored))
+        return -1;
+    return firstCellOf(level) + cellIndex(level, anchored - capture.cells[level].xyz);
 }
 
 uint vertexWord(Job job, uint slot) { return MeshIndices(job.indices).indices[slot] * VertexWords; }
@@ -233,11 +273,23 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     if (any(lessThan(cMax, vec3(gridLo) - reach)) || any(greaterThan(cMin, vec3(gridLo + maxVox) + reach)))
         return 0u;
 
+    // A band job's triangle wholly inside the finer grid's inner cells writes nothing (paintColumn and binColumn leave
+    // those cells to the restriction), so it takes no column (THE REST CACHE). A cell a of this level holds the finer
+    // cells 2a and 2a + 1, and the inner cells run from w to sideOf(level - 1) - 1 - w of the finer grid.
+    if ((job.flags & CaptureBand) != 0u)
+    {
+        ivec4 finer = capture.cells[level - 1];
+        ivec3 innerFirst = (finer.xyz + finer.w + 1) >> 1;
+        ivec3 innerLast = (finer.xyz + sideOf(level - 1) - 2 - finer.w) >> 1;
+        if (all(greaterThan(cMin, vec3(4 * innerFirst) + reach)) && all(lessThan(cMax, vec3(4 * innerLast + 4) - reach)))
+            return 0u;
+    }
+
     bool binned = (job.flags & CapturePlanes) != 0u;
     bool paints = (job.flags & CapturePaint) != 0u;
     // A triangle wholly inside the finer grid touches only bins that volume_restrict.comp writes. Its paint still counts
     // here: the hand-over weighs it by the finer level's share, and a surface at rest places the lasting surface.
-    if (binned && level > 0)
+    if (binned && finerGridCounts(level))
     {
         vec3 fineHi = vec3(fineLo) + float(2 * sideOf(level - 1));
         if (all(greaterThan(cMin, vec3(fineLo) + FineGuard)) && all(lessThan(cMax, fineHi - FineGuard)))
@@ -281,6 +333,17 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     }
     lo = max(lo, levelLo);
     hi = min(hi, levelLo + maxVox - 1);
+    // A band job writes only the cells that the cache does not give (restCacheGives), those of the box from
+    // (finer - 1) >> 1 to (finer + side) >> 1, so its columns stop at that box's sides. A sample lies less than 0.01
+    // sub-voxel off its column's center, so it stays in its column's cell.
+    if ((job.flags & CaptureBand) != 0u)
+    {
+        ivec3 finer = capture.cells[level - 1].xyz;
+        ivec3 bandLo = 4 * ((finer - 1) >> 1);
+        ivec3 bandHi = 4 * (((finer + sideOf(level - 1)) >> 1) + 1) - 1;
+        lo = max(lo, ivec2(bandLo[u], bandLo[v]));
+        hi = min(hi, ivec2(bandHi[u], bandHi[v]));
+    }
     if (!(binned || paints) || any(lessThan(hi, lo)))
         return 0u;
 
@@ -439,8 +502,8 @@ void paintColumn(Job job, uint slot, int px, int py)
     place += (CaptureInset / h) * n;
     // The sample's cell from the anchor, and in the grid.
     ivec3 anchored = ivec3(floor(place * 0.25));
-    ivec3 c = anchored - capture.cells[level].xyz;
-    if (!withinGrid(level, c))
+    int target = targetCellOf(job, level, anchored);
+    if (target < 0)
         return;
 
     // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
@@ -453,7 +516,7 @@ void paintColumn(Job job, uint slot, int px, int py)
     // sample outside the finer grid has the weight 1, and a cell inside the finer grid's inner cells, whose share is 1,
     // takes nothing, not even the plain sums, which no pass reads in a face without paint of its own.
     float kept = 1.0;
-    if (level > 0)
+    if (finerGridCounts(level))
     {
         ivec4 finer = capture.cells[level - 1];
         ivec3 fine = ivec3(floor(place * 0.5)) - finer.xyz;
@@ -493,17 +556,19 @@ void paintColumn(Job job, uint slot, int px, int py)
     float plainArea = 256.0 / abs(n[a]);
     vec3 local = place * 0.25 - vec3(anchored);
     int side = a * 2 + int(n[a] < 0.0);
-    int k = bucketIndex(level, c, side);
+    int k = target * 6 + side;
+    FaceTarget faces = FaceTarget(capture.faces);
+    PlaceTarget places = PlaceTarget(capture.places);
     // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
     if (atRest && level > 0)
     {
         float plainWord = round(plainArea);
         uvec3 placeWords = surfacePlaceWords(plainWord, local);
-        atomicAdd(volume.surfacePlaces[k].plain.w, uint(plainWord));
+        atomicAdd(places.places[k].plain.w, uint(plainWord));
         for (int i = 0; i < 3; ++i)
         {
-            atomicAdd(volume.surfacePlaces[k].plain[i], placeWords[i]);
-            atomicAdd(volume.surfacePlaces[k].plainNormal[i], int(round(plainArea * n[i])));
+            atomicAdd(places.places[k].plain[i], placeWords[i]);
+            atomicAdd(places.places[k].plainNormal[i], int(round(plainArea * n[i])));
         }
     }
     if (!owns)
@@ -522,29 +587,29 @@ void paintColumn(Job job, uint slot, int px, int py)
     // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
     ivec3 normalWords = ivec3(round(area * n));
     uvec4 paintWords = uvec4(round(area * paint));
-    atomicAdd(volume.surfaces[k].areaNormal.w, int(areaWord));
+    atomicAdd(faces.faces[k].areaNormal.w, int(areaWord));
     for (int i = 0; i < 3; ++i)
     {
-        atomicAdd(volume.surfaces[k].areaNormal[i], normalWords[i]);
-        atomicAdd(volume.surfaces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
+        atomicAdd(faces.faces[k].areaNormal[i], normalWords[i]);
+        atomicAdd(faces.faces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
     }
     for (int i = 0; i < 4; ++i)
-        atomicAdd(volume.surfaces[k].color[i], paintWords[i]);
+        atomicAdd(faces.faces[k].color[i], paintWords[i]);
     // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
     for (int i = 0; i < 3; ++i)
-        atomicAdd(volume.surfacePlaces[k].owned[i], placeWords[i]);
+        atomicAdd(places.places[k].owned[i], placeWords[i]);
     // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
     // paint is exactly its part of the face's paint and its place is where that paint lies.
     if (atRest)
         return;
-    atomicAdd(volume.surfacePlaces[k].movers.w, uint(areaWord));
+    atomicAdd(places.places[k].movers.w, uint(areaWord));
     for (int i = 0; i < 3; ++i)
     {
-        atomicAdd(volume.surfacePlaces[k].movers[i], placeWords[i]);
-        atomicAdd(volume.surfacePlaces[k].moversNormal[i], normalWords[i]);
+        atomicAdd(places.places[k].movers[i], placeWords[i]);
+        atomicAdd(places.places[k].moversNormal[i], normalWords[i]);
     }
     for (int i = 0; i < 4; ++i)
-        atomicAdd(volume.surfacePlaces[k].moversPaint[i], paintWords[i]);
+        atomicAdd(places.places[k].moversPaint[i], paintWords[i]);
 }
 
 // Whether the triangle in `slot`, in (u, v), overlaps the square [px, px + 1] × [py, py + 1] of a column: its bounds and
@@ -601,19 +666,20 @@ void binSampleWords(float area, vec3 n, vec3 local, out uint areaWord, out ivec3
     }
 }
 
-// Adds the mask bits `bit` and the sums of a sample to the volume's bin whose first word is `at`, one atomic operation
-// per word that is not 0.
-void addToVolumeBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+// Adds the mask bits `bit` and the sums of a sample to the capture's bin whose first word is `at` (capture.bins), one
+// atomic operation per word that is not 0.
+void addToTargetBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
 {
+    WordTarget bins = WordTarget(capture.bins);
     if (bit != 0u)
-        atomicOr(volumeBins.binWords[at + 7], bit);
+        atomicOr(bins.words[at + 7], bit);
     if (areaWord != 0u)
     {
-        atomicAdd(volumeBins.binWords[at], areaWord);
+        atomicAdd(bins.words[at], areaWord);
         for (int i = 0; i < 3; ++i)
         {
-            atomicAdd(volumeBins.binWords[at + 1 + i], uint(normalWords[i]));
-            atomicAdd(volumeBins.binWords[at + 4 + i], uint(placeWords[i]));
+            atomicAdd(bins.words[at + 1 + i], uint(normalWords[i]));
+            atomicAdd(bins.words[at + 4 + i], uint(placeWords[i]));
         }
     }
 }
@@ -646,7 +712,7 @@ void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWor
             return;
         }
     }
-    addToVolumeBin(at, bit, areaWord, normalWords, placeWords);
+    addToTargetBin(at, bit, areaWord, normalWords, placeWords);
 }
 
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
@@ -710,14 +776,14 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     }
     bool inFineUV = false;
     float fineLoA = 0.0, fineHiA = 0.0;
-    if (level > 0)
+    if (finerGridCounts(level))
     {
         int fineSpan = 2 * sideOf(level - 1);
         inFineUV = px >= fineLo[u] && px < fineLo[u] + fineSpan && py >= fineLo[v] && py < fineLo[v] + fineSpan;
         fineLoA = float(fineLo[a]);
         fineHiA = fineLoA + float(fineSpan);
     }
-    int levelFirst = firstCellOf(level);
+
     int cu = px >> 2;
     int cv = py >> 2;
     int mainA = int(floor(pa * 0.25));
@@ -739,11 +805,14 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
         if (inFineUV && max(lo, 4.0 * float(ca)) >= fineLoA && min(hi, 4.0 * float(ca) + 4.0) <= fineHiA)
             continue;
         cell[a] = ca;
-        int bin = facing * HeightBins + heightBin(paint0, plane, ca, cu, cv);
-        int at = ((levelFirst + cellIndex(level, cell - gridCell)) * BinsPerCell + bin) * BinWords;
         bool mainCell = inside && ca == mainA;
-        float area = !mainCell ? 1.0 : mainKept ? mainArea : 0.0;
         mainDone = mainDone || (mainCell && mainKept);
+        int target = targetCellOf(job, level, cell);
+        if (target < 0)
+            continue;
+        int bin = facing * HeightBins + heightBin(paint0, plane, ca, cu, cv);
+        int at = (target * BinsPerCell + bin) * BinWords;
+        float area = !mainCell ? 1.0 : mainKept ? mainArea : 0.0;
         uint areaWord;
         ivec3 normalWords, placeWords;
         binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
@@ -752,11 +821,14 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     if (!mainKept || mainDone)
         return;
     cell[a] = mainA;
+    int mainTarget = targetCellOf(job, level, cell);
+    if (mainTarget < 0)
+        return;
     int mainBin = facing * HeightBins + heightBin(paint0, plane, mainA, cu, cv);
     uint areaWord;
     ivec3 normalWords, placeWords;
     binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
-    addToBin(((levelFirst + cellIndex(level, cell - gridCell)) * BinsPerCell + mainBin) * BinWords, 0u, areaWord,
+    addToBin((mainTarget * BinsPerCell + mainBin) * BinWords, 0u, areaWord,
              normalWords, placeWords);
 }
 
@@ -808,7 +880,7 @@ void main()
     if (slot < GroupBins && groupBin[slot] >= 0)
     {
         uint word = slot * uint(BinWords);
-        addToVolumeBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
+        addToTargetBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
                        ivec3(uvec3(groupBinWords[word + 1u], groupBinWords[word + 2u], groupBinWords[word + 3u])),
                        ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])));
     }
