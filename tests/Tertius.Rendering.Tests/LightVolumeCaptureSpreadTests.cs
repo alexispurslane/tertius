@@ -79,6 +79,34 @@ public sealed class LightVolumeCaptureSpreadTests
     }
 
     [Fact]
+    public void TheLowSideOfTheJobsBoxCutsTheCluster()
+    {
+        // The floor runs from -10 m, and the job's box starts at 5.1 m: the columns 20 to 39 along x, 40 along z, 800
+        // columns, 13 workgroups.
+        var floor = new ClusterBox(new(-10, 0.1f, 0.1f), new(9.9f, 0.1f, 9.9f));
+
+        WorkgroupsOf(floor, new Vector3(5.1f, -100, -100), High).Should().Be(13);
+    }
+
+    [Fact]
+    public void AClusterOutsideTheJobsBoxTakesOneWorkgroup()
+    {
+        // The cluster lies past the job's box along x and z.
+        var far = new ClusterBox(new(20, 0.1f, 20), new(21, 0.1f, 21));
+
+        WorkgroupsOf(far, Low, new Vector3(10, 100, 10)).Should().Be(1);
+    }
+
+    [Fact]
+    public void TheFaceOfAWallAcrossZCounts()
+    {
+        // A wall in the plane z = 0.1, 40 columns wide along x and 40 high.
+        var wall = new ClusterBox(new(0.1f, 0.1f, 0.1f), new(9.9f, 9.9f, 0.1f));
+
+        WorkgroupsOf(wall, Low, High).Should().Be(25);
+    }
+
+    [Fact]
     public void TheLargestFaceOfAWallCounts()
     {
         // A wall in the plane x = 0.1, 40 columns high and 40 wide along z.
