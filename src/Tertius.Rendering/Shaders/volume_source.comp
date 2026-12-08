@@ -123,7 +123,7 @@ void main()
     {
         // The level's own planes pass the line, and a finer grid's planes close it without a cover (THE LINES'
         // OCCLUDERS).
-        float pass = finerPlanesBlock(level, cPoint, sPoint) ? 0.0 : 1.0;
+        float pass = finerPlanesBlock(level, cPoint, sPoint, hit.dropped) ? 0.0 : 1.0;
         volume.taps[tapIndex] = packTap(pass, visSides, 255u, 0.0, false, 255u, 0.0, false);
         return;
     }

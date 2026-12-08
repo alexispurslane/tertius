@@ -2,6 +2,7 @@
 // The reduce pass of the light volume's planes (#146): each cell keeps the planes of its PlanesPerCell bins of largest
 // area, the largest first, ties to the lower bin (volume.glsl, THE BINS and THE PLANES). A kept bin's plane has the
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
+// A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES).
 // The pass writes every slot of every cell, so the planes need no clear.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
@@ -86,5 +87,10 @@ void main()
         volume.planes[cell * PlanesPerCell + s] =
             packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7]);
     }
+    bool dropped = false;
+    for (int b = 0; b < BinsPerCell; ++b)
+        dropped = dropped || (((taken >> uint(b)) & 1u) == 0u && areas[b] > 0u);
+    if (dropped)
+        volume.planes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
     volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell));
 }

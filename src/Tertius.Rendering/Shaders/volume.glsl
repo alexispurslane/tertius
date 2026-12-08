@@ -345,8 +345,10 @@ vec4 volumeLobes(int first, vec3 n)
 // A plane blocks from both sides. An empty mask marks an empty slot, and the empty slots come last.
 //
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
-// offset as 16 bits over [-2, 2) cells and the mask in bits 16 to 31.
+// offset as 16 bits over [-2, 2) cells and the mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell that had
+// more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS).
 const float PlaneSeamMargin = 0.125;
+const uint PlaneDroppedBinsBit = 1u << 27u;
 
 vec3 planeNormalOf(uvec2 packed)
 {
@@ -364,12 +366,15 @@ uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 // Whether the cell `globalCell` holds a plane.
 bool cellHasPlanes(int globalCell) { return planeMaskOf(volume.planes[globalCell * PlanesPerCell]) != 0u; }
 
-// Where a segment met a plane: the cell (in its level), the plane's facing and the place, in cells of the level.
+// Where a segment met a plane: the cell (in its level), the plane's facing and the place, in cells of the level. A walk
+// that passes also gives `dropped`: the span of the segment's t, from 0 at its start to 1 at its end, over the cells that
+// dropped bins (THE LINES' OCCLUDERS), grown by the seam margin; x >= y when the walk met none.
 struct PlaneHit
 {
     ivec3 cell;
     int facing;
     vec3 place;
+    vec2 dropped;
 };
 
 // THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
@@ -453,6 +458,8 @@ float cellPlanesPass(
     int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipFacing, bool soft, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
+    if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+        hit.dropped = vec2(min(hit.dropped.x, tFrom), max(hit.dropped.y, tTo));
     vec3 cell = vec3(c);
     float pass = 1.0;
     for (int s = 0; s < PlanesPerCell; ++s)
@@ -482,7 +489,7 @@ float cellPlanesPass(
             pass = 0.0;
         if (pass == 0.0)
         {
-            hit = PlaneHit(c, facing, a + w * t);
+            hit = PlaneHit(c, facing, a + w * t, hit.dropped);
             return 0.0;
         }
     }
@@ -496,7 +503,7 @@ float cellPlanesPass(
 // `maxSteps` cells passes nothing. `hit` gets the first plane that blocks whole, in the order of the walk.
 float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, bool soft, out PlaneHit hit)
 {
-    hit = PlaneHit(ivec3(0), -1, a);
+    hit = PlaneHit(ivec3(0), -1, a, vec2(1.0, 0.0));
     vec3 w = b - a;
     float len = length(w);
     if (len < 1e-6)
@@ -593,7 +600,10 @@ const int NearPlaneSteps = 24;
 // - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the faces' visibility
 //   (volume_vis.comp). A coarse tap or face line walks its own level's planes first, which give a closed tap its cover,
 //   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
-//   box's red out through the wall that its cell dropped, onto the floor under the box.
+//   box's red out through the wall that its cell dropped, onto the floor under the box. The finer planes stand in only
+//   where the coarse cell dropped bins: the reduce pass flags such a cell (THE PLANES), and the walk of the line's own
+//   level gives the span of the line over the flagged cells. Over the whole line, the finer walk cost the cabin's face
+//   visibility 0.18 ms; over that span, 0.07 ms.
 // - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
 //   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
 //   that its own stand-off puts past a thin occluder.
@@ -625,16 +635,14 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
 
 // The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
 // (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
-// The walk may take one step per cell border that the piece crosses on each axis, and a few more for its ends.
 float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft)
 {
     if (t1 <= t0)
         return 1.0;
     vec4 grid = volume.grids[level];
-    vec3 from = (mix(a, b, t0) - grid.xyz) / grid.w;
-    vec3 to = (mix(a, b, t1) - grid.xyz) / grid.w;
     PlaneHit hit;
-    return planeSegmentPass(level, from, to, 4 + int(dot(abs(to - from), vec3(1.0))), -1, -1, soft, hit);
+    return planeSegmentPass(
+        level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w, NearPlaneSteps, -1, -1, soft, hit);
 }
 
 // The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
@@ -662,13 +670,17 @@ float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
 
 // Whether the planes of a grid finer than `level` block the segment from `a` to `b`, in cells of `level`, inside that
 // grid's box, by the bits of their masks (THE LINES' OCCLUDERS): the test that a line of the volume's own passes adds to
-// the walk of its own level's planes.
-bool finerPlanesBlock(int level, vec3 a, vec3 b)
+// the walk of its own level's planes. Only the part of the segment in the cells of `level` that dropped bins meets them:
+// the span `dropped` of its t, which the walk of the level's own planes gave (PlaneHit). Elsewhere a cell keeps a plane
+// of every bin that it holds.
+bool finerPlanesBlock(int level, vec3 a, vec3 b, vec2 dropped)
 {
-    if (level == 0)
+    if (level == 0 || dropped.x >= dropped.y)
         return false;
     vec4 grid = volume.grids[level];
-    return lineTransmission(level - 1, grid.xyz + a * grid.w, grid.xyz + b * grid.w, false) == 0.0;
+    vec3 from = grid.xyz + mix(a, b, max(dropped.x, 0.0)) * grid.w;
+    vec3 to = grid.xyz + mix(a, b, min(dropped.y, 1.0)) * grid.w;
+    return lineTransmission(level - 1, from, to, false) == 0.0;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.

@@ -87,6 +87,15 @@ internal static class VolumePlanes
         return Vector3.Normalize(n);
     }
 
+    /// <summary>
+    /// The bit of a cell's first plane word that the reduce pass sets when the cell had more bins with area than it keeps
+    /// planes, so it dropped some (volume.glsl, THE PLANES).
+    /// </summary>
+    public const uint DroppedBinsBit = 1u << 27;
+
+    /// <summary>Whether the cell dropped bins with area (<see cref="DroppedBinsBit"/>).</summary>
+    public static bool DroppedBins(uint[] planes, int cell) => (planes[2 * cell * PlanesPerCell] & DroppedBinsBit) != 0;
+
     /// <summary>The planes of a cell that the GPU or <see cref="Reduce"/> wrote, empty slots left out.</summary>
     public static Plane[] PlanesOf(uint[] planes, int cell)
     {
@@ -673,7 +682,8 @@ internal static class VolumePlanes
     /// <summary>
     /// The packed planes that the reduce pass keeps from <paramref name="bins"/> (volume_planes.comp): each cell keeps
     /// its 6 bins of largest area, ties to the lower bin, largest first. A kept bin's plane has the normalized summed
-    /// normal and passes through the area-weighted mean place.
+    /// normal and passes through the area-weighted mean place. A cell with more bins of area than planes sets
+    /// <see cref="DroppedBinsBit"/>.
     /// </summary>
     public static uint[] Reduce(uint[] bins)
     {
@@ -717,6 +727,8 @@ internal static class VolumePlanes
                 planes[2 * (cell * PlanesPerCell + s)] = x;
                 planes[2 * (cell * PlanesPerCell + s) + 1] = y;
             }
+            if (Enumerable.Range(0, BinsPerCell).Count(b => bins[(cell * BinsPerCell + b) * BinWords] != 0) > PlanesPerCell)
+                planes[2 * cell * PlanesPerCell] |= DroppedBinsBit;
         }
         return planes;
     }

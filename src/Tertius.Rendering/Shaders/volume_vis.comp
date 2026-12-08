@@ -52,7 +52,7 @@ void main()
             continue;
         PlaneHit hit;
         if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, side, hit)
-            && !finerPlanesBlock(level, start, pointC))
+            && !finerPlanesBlock(level, start, pointC, hit.dropped))
             mask |= (1u << uint(slot));
     }
 
