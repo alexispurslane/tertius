@@ -8,8 +8,8 @@ public sealed class HeadlessTargetTests
     public void AResizeToTheSameSizeKeepsTheImage()
     {
         HeadlessTarget? made = null;
-        var renderer = VulkanRenderer.CreateOffscreen(
-            new()
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
+            options: new()
             {
                 Validation = true,
                 Width = 64,
@@ -18,7 +18,8 @@ public sealed class HeadlessTargetTests
                 Impostors = false,
                 Upscaling = new NoUpscaling(),
             },
-            (device, allocator, extent) => made = new(device: device, allocator: allocator, extent: extent, bgra: false)
+            createOutput: (device, allocator, extent) =>
+                made = new(device: device, allocator: allocator, extent: extent, bgra: false)
         );
         try
         {

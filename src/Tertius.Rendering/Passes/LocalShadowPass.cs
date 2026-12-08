@@ -13,7 +13,6 @@ internal sealed unsafe class LocalShadowPass : RenderPass
     /// <summary>The width and the height of a workgroup of shadow_bounds.comp, its local size.</summary>
     private const uint BoundsGroupSize = 8;
 
-    private readonly VulkanDevice device;
     private readonly ShadowAtlas atlas;
     private readonly Pipeline pipeline;
     private readonly Pipeline cutoutPipeline;
@@ -24,7 +23,6 @@ internal sealed unsafe class LocalShadowPass : RenderPass
 
     public LocalShadowPass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, ShadowAtlas atlas)
     {
-        this.device = device;
         this.atlas = atlas;
         this.layouts = layouts;
         Tiles = new(layers: atlas.Tiles, tileSize: atlas.TileSize);
@@ -54,7 +52,7 @@ internal sealed unsafe class LocalShadowPass : RenderPass
             Name = "local shadow bounds",
             Shader = "shadow_bounds.comp",
             Layout = layouts.ShadowBoundsLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "local shadows";
@@ -213,12 +211,5 @@ internal sealed unsafe class LocalShadowPass : RenderPass
                 groupCountZ: (uint)count
             );
         }
-    }
-
-    public override void Dispose()
-    {
-        device.Vk.DestroyPipeline(device.Device, pipeline, null);
-        device.Vk.DestroyPipeline(device.Device, cutoutPipeline, null);
-        device.Vk.DestroyPipeline(device.Device, boundsPipeline, null);
     }
 }

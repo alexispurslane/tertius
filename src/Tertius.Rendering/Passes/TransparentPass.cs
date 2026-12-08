@@ -16,7 +16,6 @@ namespace Tertius.Rendering;
 /// </summary>
 internal sealed unsafe class TransparentPass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly SidedPipeline pipeline;
     private readonly SidedPipeline fringePipeline;
     private readonly Pipeline puffPipeline;
@@ -28,7 +27,6 @@ internal sealed unsafe class TransparentPass : RenderPass
         ShaderConstants constants
     )
     {
-        this.device = device;
         var glass = new GraphicsPipelineDesc
         {
             Name = "transparent",
@@ -42,47 +40,29 @@ internal sealed unsafe class TransparentPass : RenderPass
             Constants = constants with { MainView = true },
         };
         pipeline = SidedPipeline.Create(device: device, shaders: shaders, desc: glass);
-        try
-        {
-            fringePipeline = SidedPipeline.Create(
-                device: device,
-                shaders: shaders,
-                desc: glass with
-                {
-                    Name = "fringes",
-                    FragmentShader = "fringe.frag",
-                }
-            );
-        }
-        catch
-        {
-            pipeline.Destroy(device);
-            throw;
-        }
-
-        try
-        {
-            puffPipeline = new GraphicsPipelineDesc
+        fringePipeline = SidedPipeline.Create(
+            device: device,
+            shaders: shaders,
+            desc: glass with
             {
-                Name = "puffs",
-                VertexShader = "puff.vert",
-                FragmentShader = "puff.frag",
-                Layout = layouts.SceneLayout,
-                ColorFormats = [RenderTargets.HdrFormat],
-                Blend = BlendMode.Additive,
-                VertexInput = VertexInput.None,
-                // The square faces the eye, and its winding does not matter.
-                CullMode = CullModeFlags.None,
-                DepthClamp = true,
-                Constants = constants,
-            }.Create(device, shaders);
-        }
-        catch
+                Name = "fringes",
+                FragmentShader = "fringe.frag",
+            }
+        );
+        puffPipeline = new GraphicsPipelineDesc
         {
-            pipeline.Destroy(device);
-            fringePipeline.Destroy(device);
-            throw;
-        }
+            Name = "puffs",
+            VertexShader = "puff.vert",
+            FragmentShader = "puff.frag",
+            Layout = layouts.SceneLayout,
+            ColorFormats = [RenderTargets.HdrFormat],
+            Blend = BlendMode.Additive,
+            VertexInput = VertexInput.None,
+            // The square faces the eye, and its winding does not matter.
+            CullMode = CullModeFlags.None,
+            DepthClamp = true,
+            Constants = constants,
+        }.Get(device, shaders);
     }
 
     public override string Name => "transparent";
@@ -213,12 +193,5 @@ internal sealed unsafe class TransparentPass : RenderPass
             return;
         vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Graphics, wanted);
         bound = wanted;
-    }
-
-    public override void Dispose()
-    {
-        pipeline.Destroy(device);
-        fringePipeline.Destroy(device);
-        device.Vk.DestroyPipeline(device.Device, puffPipeline, null);
     }
 }

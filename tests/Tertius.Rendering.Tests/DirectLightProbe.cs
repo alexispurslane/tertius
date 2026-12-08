@@ -6,11 +6,10 @@ namespace Tertius.Rendering.Tests;
 /// A test pass after the composite that writes actual direct scene radiance and emission to its own RGBA32F image.
 /// Sky pixels get zero. The diffuse-only variant writes the direct diffuse image without a material factor or exposure.
 /// </summary>
-internal sealed unsafe class DirectLightProbe : RenderPass
+internal sealed class DirectLightProbe : RenderPass
 {
     private readonly VulkanRenderer renderer;
     private readonly string fragmentShader;
-    private VulkanDevice? device;
     private ShaderLibrary? shaders;
     private Pipeline pipeline;
     private GpuImage? image;
@@ -52,8 +51,7 @@ internal sealed unsafe class DirectLightProbe : RenderPass
     {
         if (image is not null)
             return;
-        device = context.Device;
-        shaders = new ShaderLibrary(context.Device, typeof(DirectLightProbe).Assembly);
+        shaders = context.Device.Objects.Shaders(typeof(DirectLightProbe).Assembly);
         pipeline = new GraphicsPipelineDesc
         {
             Name = "test direct light probe",
@@ -63,7 +61,7 @@ internal sealed unsafe class DirectLightProbe : RenderPass
             ColorFormats = [RenderTargets.HdrFormat],
             CullMode = CullModeFlags.None,
             Constants = renderer.ShadingConstants,
-        }.Create(context.Device, shaders);
+        }.Get(context.Device, shaders);
         image = GpuImage.Create(
             device: context.Device,
             allocator: renderer.Allocator,
@@ -97,8 +95,6 @@ internal sealed unsafe class DirectLightProbe : RenderPass
     public override void Dispose()
     {
         image?.Dispose();
-        device?.Vk.DestroyPipeline(device.Device, pipeline, null);
-        shaders?.Dispose();
         base.Dispose();
     }
 }

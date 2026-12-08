@@ -187,7 +187,8 @@ tested() {
     [[ -f "$record" && "$(cat "$record")" == "$staged_code" ]]
 }
 
-# The test runs go in parallel, one process per test project, each with its own log.
+# The test runs go in parallel, one run per test project, each with its own log. tools/test-run.sh spreads a GPU test
+# project over many test processes under the shared GPU lock (tools/README.md, "Parallel test runs").
 runs=()
 # A project can be in both lists. The whole run comes first and covers its classes.
 for p in "${!whole[@]}" "${!classes[@]}"; do
@@ -216,7 +217,7 @@ for run in "${runs[@]}"; do
     else
         echo "pre-commit: testing all of $name..." >&2
     fi
-    dotnet test --project "$p" -c Checked --no-build ${filter[@]+"${filter[@]}"} > "$logs/$name.log" 2>&1 &
+    bash tools/test-run.sh "$(dirname "$p")" Checked ${filter[@]+"${filter[@]}"} > "$logs/$name.log" 2>&1 &
     pids+=("$!:$name")
 done
 status=0

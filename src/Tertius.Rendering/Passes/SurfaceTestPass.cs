@@ -22,14 +22,12 @@ internal sealed unsafe class SurfaceTestPass : RenderPass
     /// <summary>The width and the height of a workgroup: the shader's local size.</summary>
     private const uint GroupSize = 8;
 
-    private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly SurfaceHistory images;
     private readonly Pipeline pipeline;
 
     public SurfaceTestPass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, SurfaceHistory images)
     {
-        this.device = device;
         this.layouts = layouts;
         this.images = images;
         pipeline = new ComputePipelineDesc
@@ -37,7 +35,7 @@ internal sealed unsafe class SurfaceTestPass : RenderPass
             Name = "surface test",
             Shader = "surface_test.comp",
             Layout = layouts.SurfaceTestLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "surface test";
@@ -83,6 +81,4 @@ internal sealed unsafe class SurfaceTestPass : RenderPass
             groupCountZ: 1
         );
     }
-
-    public override void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 }

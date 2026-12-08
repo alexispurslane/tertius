@@ -78,7 +78,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             Shader = "contact_occlusion.comp",
             Layout = layouts.ContactOcclusionLayout,
             Constants = constants,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "contact occlusion";
@@ -194,9 +194,5 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     }
 
     // The pool of the layouts frees the sets.
-    public override void Dispose()
-    {
-        DestroyImages();
-        device.Vk.DestroyPipeline(device.Device, pipeline, null);
-    }
+    public override void Dispose() => DestroyImages();
 }

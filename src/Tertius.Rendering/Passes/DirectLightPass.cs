@@ -10,9 +10,8 @@ namespace Tertius.Rendering;
 /// pixel takes the key lights and the fill of its tile's record instead, which <see cref="KeyFillPass"/> wrote
 /// (https://github.com/alexispurslane/tertius/wiki/light-pairs, "Key and fill").
 /// </summary>
-internal sealed unsafe class DirectLightPass : RenderPass
+internal sealed class DirectLightPass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly KeyFillImages? keyFill;
     private readonly Pipeline pipeline;
 
@@ -25,7 +24,6 @@ internal sealed unsafe class DirectLightPass : RenderPass
         KeyFillImages? keyFill
     )
     {
-        this.device = device;
         this.keyFill = keyFill;
         pipeline = new GraphicsPipelineDesc
         {
@@ -36,7 +34,7 @@ internal sealed unsafe class DirectLightPass : RenderPass
             ColorFormats = [RenderTargets.DirectFormat, RenderTargets.DirectFormat],
             CullMode = CullModeFlags.None,
             Constants = constants,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
     }
 
     public override string Name => "direct light";
@@ -65,6 +63,4 @@ internal sealed unsafe class DirectLightPass : RenderPass
             [(targets.DirectDiffuse, AttachmentLoadOp.DontCare), (targets.DirectSpecular, AttachmentLoadOp.DontCare)]
         );
     }
-
-    public override void Dispose() => device.Vk.DestroyPipeline(device.Device, pipeline, null);
 }

@@ -114,7 +114,7 @@ public sealed class UpscalingRenderTests
     [Fact]
     public void AHeadlessResizeToAnOutputWithNoActiveSizeInsideTheScaleLimitsIsRefused()
     {
-        using var renderer = VulkanRenderer.CreateHeadless(
+        using VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = 64,
@@ -140,7 +140,7 @@ public sealed class UpscalingRenderTests
         int renderHeight
     )
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = width,
@@ -535,7 +535,7 @@ public sealed class UpscalingRenderTests
         FrameTimeTarget? target = null,
         Func<VulkanDevice, DeviceAllocator, Silk.NET.Vulkan.Extent2D, IOutputTarget>? createOutput = null
     ) =>
-        VulkanRenderer.CreateOffscreen(
+        Gpu.CreateOffscreen(
             options: new()
             {
                 Width = width,
@@ -712,7 +712,10 @@ public sealed class UpscalingRenderTests
             int center = 4 * (height / 2 * width + width / 2);
             motion[center].Should().Be(0);
             motion[center + 1].Should().Be(0);
-            motion[center + 2].Should().Be(1);
+            // The depth ratio divides the point's last w by its w now, and the Vulkan spec lets a division be off by 2.5
+            // ULP. The motion target holds half floats, and the spec lets the store round toward zero, as RADV does
+            // (issue #131). So a ratio a few float ULPs below 1 stores as 1 - 2^-11, the half float below 1.
+            motion[center + 2].Should().BeApproximately(1, 1f / 2048);
         }
         finally
         {
@@ -795,7 +798,7 @@ public sealed class UpscalingRenderTests
     {
         HeadlessTarget? output = null;
         VulkanDevice? outputDevice = null;
-        var renderer = VulkanRenderer.CreateOffscreen(
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
             options: new()
             {
                 Width = 160,
@@ -872,7 +875,7 @@ public sealed class UpscalingRenderTests
     {
         Action create = () =>
         {
-            using var renderer = VulkanRenderer.CreateHeadless(
+            using VulkanRenderer renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Width = 64,
@@ -895,7 +898,7 @@ public sealed class UpscalingRenderTests
     {
         Action create = () =>
         {
-            using var renderer = VulkanRenderer.CreateHeadless(
+            using VulkanRenderer renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Width = 64,
@@ -913,7 +916,7 @@ public sealed class UpscalingRenderTests
     {
         Action create = () =>
         {
-            using var renderer = VulkanRenderer.CreateHeadless(
+            using VulkanRenderer renderer = Gpu.CreateHeadless(
                 new()
                 {
                     Width = 64,
@@ -1175,7 +1178,7 @@ public sealed class UpscalingRenderTests
     [Fact]
     public void OutputToneMappingReadsTheFsrReconstructionAtEveryOutputPixel()
     {
-        var renderer = VulkanRenderer.CreateHeadless(
+        VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = 128,
@@ -1321,7 +1324,7 @@ public sealed class UpscalingRenderTests
     [Fact]
     public void TheHeadlessDefaultUpscalesTheActiveRectangleBeforeTheOutputPasses()
     {
-        using var renderer = VulkanRenderer.CreateHeadless(
+        using VulkanRenderer renderer = Gpu.CreateHeadless(
             new()
             {
                 Width = 160,

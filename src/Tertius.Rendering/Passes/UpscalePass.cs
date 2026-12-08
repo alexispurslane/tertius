@@ -50,7 +50,7 @@ internal sealed unsafe class UpscalePass : RenderPass
             Name = "FSR exposed input",
             Shader = "fsr_input.comp",
             Layout = layouts.FsrInputLayout,
-        }.Create(device, shaders);
+        }.Get(device, shaders);
         upscaler = Create();
     }
 
@@ -150,9 +150,5 @@ internal sealed unsafe class UpscalePass : RenderPass
         );
     }
 
-    public override void Dispose()
-    {
-        upscaler.Dispose();
-        device.Vk.DestroyPipeline(device.Device, input, null);
-    }
+    public override void Dispose() => upscaler.Dispose();
 }

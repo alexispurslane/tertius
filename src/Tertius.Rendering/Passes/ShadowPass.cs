@@ -28,7 +28,6 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class ShadowPass : RenderPass
 {
-    private readonly VulkanDevice device;
     private readonly ShadowMap map;
     private readonly Pipeline pipeline;
     private readonly Pipeline cutoutPipeline;
@@ -38,7 +37,6 @@ internal sealed unsafe class ShadowPass : RenderPass
 
     public ShadowPass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, ShadowMap map)
     {
-        this.device = device;
         this.map = map;
         (pipeline, cutoutPipeline) = CreatePipelines(
             device: device,
@@ -66,18 +64,16 @@ internal sealed unsafe class ShadowPass : RenderPass
     /// <summary>
     /// The solid pipeline of a shadow image, <paramref name="desc"/>, and its cutout pipeline: the same, with the
     /// texture coordinate and a fragment stage that discards a texel below the material's cutoff. The cascades and the
-    /// local shadow atlas both use it. The caller destroys both.
+    /// local shadow atlas both use it. The device owns both (<see cref="DeviceObjects"/>).
     /// </summary>
     internal static (Pipeline Solid, Pipeline Cutout) CreatePipelines(
         VulkanDevice device,
         ShaderLibrary shaders,
         GraphicsPipelineDesc desc
-    )
-    {
-        Pipeline solid = desc.Create(device, shaders);
-        try
-        {
-            Pipeline cutout = (
+    ) =>
+        (
+            desc.Get(device, shaders),
+            (
                 desc with
                 {
                     Name = desc.Name + " cutout",
@@ -85,15 +81,8 @@ internal sealed unsafe class ShadowPass : RenderPass
                     FragmentShader = "shadow_cutout.frag",
                     VertexInput = VertexInput.PositionAndTexCoord,
                 }
-            ).Create(device, shaders);
-            return (solid, cutout);
-        }
-        catch
-        {
-            device.Vk.DestroyPipeline(device.Device, solid, null);
-            throw;
-        }
-    }
+            ).Get(device, shaders)
+        );
 
     public override string Name => "shadow maps";
 
@@ -413,12 +402,6 @@ internal sealed unsafe class ShadowPass : RenderPass
         );
         context.SetViewport(extent);
         GeometryPass.BindGeometry(context);
-    }
-
-    public override void Dispose()
-    {
-        device.Vk.DestroyPipeline(device.Device, pipeline, null);
-        device.Vk.DestroyPipeline(device.Device, cutoutPipeline, null);
     }
 
     /// <summary>

@@ -58,10 +58,10 @@ public sealed class OutputDitherTests
         if (!dither)
             options.OutputDither = false;
         return target == Target.Srgb
-            ? VulkanRenderer.CreateHeadless(options)
-            : VulkanRenderer.CreateOffscreen(
-                options,
-                (device, allocator, extent) => new UnormOutput(device, allocator, extent)
+            ? Gpu.CreateHeadless(options)
+            : Gpu.CreateOffscreen(
+                options: options,
+                createOutput: (device, allocator, extent) => new UnormOutput(device, allocator, extent)
             );
     }
 

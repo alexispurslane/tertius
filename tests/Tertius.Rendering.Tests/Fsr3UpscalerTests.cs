@@ -862,7 +862,7 @@ public sealed class Fsr3UpscalerTests
             this.framesInFlight = framesInFlight;
             Device = VulkanDevice.Create(validation: validation, surfaceExtensions: [], createSurface: null);
             allocator = new DeviceAllocator(Device);
-            shaders = new ShaderLibrary(Device, ShaderLibrary.EngineShaders);
+            shaders = Device.Objects.Shaders(ShaderLibrary.EngineShaders);
             LargestRenderSize = largestRenderSize;
             RenderSize = largestRenderSize;
             color = CreateImage(largestRenderSize, Format.R16G16B16A16Sfloat, "fsr color");
@@ -1311,7 +1311,6 @@ public sealed class Fsr3UpscalerTests
             reactive.Dispose();
             opaqueOnly.Dispose();
             color.Dispose();
-            shaders.Dispose();
             allocator.Dispose();
             Device.Dispose();
         }

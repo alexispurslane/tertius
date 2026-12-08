@@ -21,7 +21,12 @@ void main()
         imageStore(specularSample, pixel, values);
         return;
     }
-    float wallW = texelFetch(depthFinest, pixel, 0).r;
+    // The ray runs along the wall inside its slab, halfway between the pixel's front w and its back w. A ray at the front
+    // w itself can pass in front of the next pixel: each pixel's w comes from a length and a division, which the Vulkan
+    // spec lets be off by some ULPs, so the w of a wall that faces the eye can differ by one ULP between pixels, as on
+    // RADV (issue #131).
+    vec2 wall = texelFetch(depthFinest, pixel, 0).rg;
+    float wallW = 0.5 * (wall.x + wall.y);
     ScreenRay shortRay = ScreenRay(vec2(pixel) + 0.5, vec2(1.0, 0.0), wallW, 0.0, 0.25);
     ScreenRay longRay = ScreenRay(vec2(pixel) + 0.5, vec2(1.0, 0.0), wallW, 0.0, 4.0);
     vec2 hit;
