@@ -398,7 +398,7 @@ public sealed class PyramidRenderTests
             renderer
                 .Graph.Passes.Select(pass => pass.Name)
                 .Should()
-                .NotContain(["depth pyramid", "ray plan"], "only the tracer's rays read the pyramid");
+                .NotContain(["depth pyramid", "leaving light"], "only the tracer's rays read the pyramid");
         }
         finally
         {
@@ -419,7 +419,7 @@ public sealed class PyramidRenderTests
                     "G-buffer",
                     "depth pyramid",
                     "direct light",
-                    "ray plan",
+                    "leaving light",
                     "reflection rays",
                     "composite",
                     "transparent",

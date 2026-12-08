@@ -2560,8 +2560,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The tracer's passes in <see cref="FrameGraph.Stage.ScreenTrace"/>: the ray plan, the reflection rays, the diffuse
-    /// rays and the resolve, and while the rays are guided the reflection share.
+    /// The tracer's passes in <see cref="FrameGraph.Stage.ScreenTrace"/>: the leaving light pass, the reflection rays,
+    /// the diffuse rays and the resolve, and while the rays are guided the reflection share.
     /// </summary>
     private void AddRayPasses(ShaderLibrary shaders, ScreenTrace trace, ScreenTraceImages images)
     {
@@ -2578,7 +2578,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             );
         Graph.Add(
             FrameGraph.Stage.ScreenTrace,
-            new ScreenTracePlanPass(Kernel("ray plan", "screen_trace_plan.comp"), images)
+            new ScreenTraceLeavingLightPass(Kernel("leaving light", "screen_trace_leaving_light.comp"), images)
         );
         ScreenTraceKernel kernel = Kernel("reflection rays", "screen_trace_block_rays.comp");
         Graph.Add(

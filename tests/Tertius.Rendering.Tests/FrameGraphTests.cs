@@ -59,7 +59,7 @@ public sealed class FrameGraphTests
     {
         using var graph = new FrameGraph();
         graph.Add(FrameGraph.Stage.Composite, new NamedPass("composite"));
-        graph.Add(FrameGraph.Stage.ScreenTrace, new NamedPass("ray plan"));
+        graph.Add(FrameGraph.Stage.ScreenTrace, new NamedPass("leaving light"));
         graph.Add(FrameGraph.Stage.ScreenTrace, new NamedPass("screen trace resolve"));
         graph.Add(FrameGraph.Stage.DirectLight, new NamedPass("direct light"));
         graph.Add(FrameGraph.Stage.DepthPyramid, new NamedPass("depth pyramid"));
@@ -75,7 +75,7 @@ public sealed class FrameGraphTests
                     "surface test",
                     "depth pyramid",
                     "direct light",
-                    "ray plan",
+                    "leaving light",
                     "screen trace resolve",
                     "composite",
                 ],

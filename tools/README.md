@@ -1465,7 +1465,7 @@ The probe patch adds these settings. Each one is read once from the environment.
 The three causes are these:
 
 - `light`: one of the sample's rays brings a recent light code, 1 to `RecentLightAge`.
-- `moved`: one of the sample's rays hit a surface that the ray plan marks as moved.
+- `moved`: one of the sample's rays hit a surface that the leaving light pass marks as moved.
 - `moving`: the pixel's own surface moves on screen by at least `LeastMotion`, as under a moving camera.
 
 The engine keeps both causes of motion in one motion bit. The probe's resolve writes the moved mark in bit 15 of the sample age and the pixel's own motion in bit 14. No light code reaches bit 14. So the census and `TERTIUS_X_CAUSES` tell the two causes apart. The census counts each cause whatever `TERTIUS_X_CAUSES` says. Its levels are those that act, by the rule of `evidenceOfSample` under the knobs, which `AccumulatePushConstants.ProbeX` repeats on the CPU. The knobs of the accumulation reach the shader in push constants, and `LeastMotion` reaches the tracer's shaders as specialization constant 13.

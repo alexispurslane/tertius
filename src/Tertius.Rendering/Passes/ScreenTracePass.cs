@@ -122,7 +122,7 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
     public void Dispose() { }
 }
 
-internal sealed class ScreenTracePlanPass(ScreenTraceKernel kernel, ScreenTraceImages images) : RenderPass
+internal sealed class ScreenTraceLeavingLightPass(ScreenTraceKernel kernel, ScreenTraceImages images) : RenderPass
 {
     public override string Name => kernel.Name;
 
@@ -135,7 +135,7 @@ internal sealed class ScreenTracePlanPass(ScreenTraceKernel kernel, ScreenTraceI
 
         DeclareHitLight(context);
 
-        // The light-change age: the plan reads the last record, and writes every pixel of this one.
+        // The light-change age: the leaving light pass reads the last record, and writes every pixel of this one.
         int parity = context.History.Parity;
         if (images.LightAge(parity) is { } lightAge && images.LastLightAge(parity) is { } lastLightAge)
         {
@@ -147,8 +147,9 @@ internal sealed class ScreenTracePlanPass(ScreenTraceKernel kernel, ScreenTraceI
     }
 
     /// <summary>
-    /// The hit light's resources: the plan writes it at every pixel that a walk can hit, by the pyramid's finest level,
-    /// from this frame's direct light, the last frame's light of both signals and the environment's closed form.
+    /// The hit light's resources: the leaving light pass writes it at every pixel that a walk can hit, by the pyramid's
+    /// finest level, from this frame's direct light, the last frame's light of both signals and the environment's
+    /// closed form.
     /// </summary>
     private void DeclareHitLight(FrameContext context)
     {
@@ -205,9 +206,9 @@ internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceI
 
         foreach (GpuImage image in (GpuImage[])[images.BlockLight, images.BlockRay, images.OwnLight, images.OwnRay])
             barriers.Image(image, ImageUse.StorageCompute);
-        // A hit reads the light that the plan wrote at its pixel.
+        // A hit reads the light that the leaving light pass wrote at its pixel.
         barriers.Image(images.HitLight, ImageUse.StorageCompute);
-        // A hit reads the age that the plan wrote at its pixel.
+        // A hit reads the age that the leaving light pass wrote at its pixel.
         if (images.LightAge(context.History.Parity) is { } lightAge)
             barriers.Image(lightAge, ImageUse.StorageCompute);
         // The ray reads its tile's share and writes the guide for the resolve.
@@ -239,7 +240,7 @@ internal sealed class ScreenTraceResolvePass(ScreenTraceKernel kernel, ScreenTra
             context.Barriers.Image(age, ImageUse.StorageCompute, discard: true);
         if (images.Specular.UncoveredDiagnostic(0) is { } diagnostic)
             context.Barriers.Image(diagnostic, ImageUse.StorageCompute, discard: true);
-        // FSR's mask reads the records that the plan wrote around each pixel.
+        // FSR's mask reads the records that the leaving light pass wrote around each pixel.
         if (images.LightAge(context.History.Parity) is { } lightAge)
             context.Barriers.Image(lightAge, ImageUse.StorageCompute);
         if (images.LightChangeMask is { } mask)

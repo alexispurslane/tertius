@@ -24,7 +24,7 @@ public sealed class StillPlaceTests
     private const int SurfacePixel = 1 << 9;
     private const int PixelPlaceRead = 1 << 10;
 
-    /// <summary>The ray plan's FullRateFrames: a history this long shares its block's ray.</summary>
+    /// <summary>The leaving light pass's FullRateFrames: a history this long shares its block's ray.</summary>
     private const float FullRateFrames = 8;
 
     /// <summary>A dark dielectric plate of roughness 0.2, the native captures' rough plate.</summary>
@@ -169,8 +169,8 @@ public sealed class StillPlaceTests
             (renderer, scene) =>
             {
                 // The anti-lag cuts some young histories from draw 4 on. A neighbor whose history it cut must not pull a
-                // still pixel's length under its schedule, or the ray plan's test of FullRateFrames fails at a history
-                // as good as one of 8 draws (ticket t0-y88b).
+                // still pixel's length under its schedule, or the leaving light pass's test of FullRateFrames fails at
+                // a history as good as one of 8 draws (ticket t0-y88b).
                 bool[] cut = new bool[TracedWidth * TracedHeight];
                 float[] antiLag = [];
                 for (int draw = 0; draw < FullRateFrames; draw++)

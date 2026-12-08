@@ -127,9 +127,10 @@ internal sealed class ScreenTraceImages : IDisposable
 
     /// <summary>
     /// The hit light (ticket ter-67y3): at each pixel that a walk can hit, the light that leaves it
-    /// toward a ray of the kind, which the plan writes and a ray's hit reads. With a precise specular history, alpha holds
-    /// the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries into its ray's record
-    /// (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4). Otherwise alpha is 0.
+    /// toward a ray of the kind, which the leaving light pass writes and a ray's hit reads. With a precise specular
+    /// history, alpha holds the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries
+    /// into its ray's record (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4).
+    /// Otherwise alpha is 0.
     /// </summary>
     public GpuImage HitLight { get; private set; }
 
@@ -188,7 +189,8 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>The tracer set of each parity of the drawn frames: the one that a draw of that parity binds.</summary>
     public DescriptorSet[] Sets { get; }
 
-    /// <summary>The surface test image, whose pass bits a hit's history and the plan's lengths read.</summary>
+    /// <summary>The surface test image, whose pass bits a hit's history and the leaving light pass's lengths
+    /// read.</summary>
     public GpuImage SurfaceTest => surfaces.Test;
 
     /// <summary>The G-buffer's motion target.</summary>
@@ -384,7 +386,8 @@ internal sealed class ScreenTraceImages : IDisposable
             name: name
         );
 
-    /// <summary>The own-ray list of a kind: appended by the plan, read by the indirect dispatch, cleared and read back by transfers.</summary>
+    /// <summary>The own-ray list of a kind: appended by the leaving light pass, read by the indirect dispatch, cleared
+    /// and read back by transfers.</summary>
     private GpuBuffer CreateOwnRayList(Extent2D screen) =>
         GpuBuffer.Create(
             device: device,
