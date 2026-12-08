@@ -180,7 +180,19 @@ public struct RenderInstance
     public ModelId Model;
 
     public RenderFlags Flags;
+
+    /// <summary>The place of the object's origin relative to the render origin, in the axes of the camera's frame.</summary>
     public Vector3 Position;
+
+    /// <summary>
+    /// The same place as <see cref="Position"/> in the coordinates of the camera's physics home, in doubles: the place
+    /// before the builder subtracts the render origin (<see cref="RenderHome.Origin"/>). The render origin moves with the
+    /// eye from tick to tick, so <see cref="Position"/> of a still object rounds differently at each tick, and this place
+    /// does not. The home lies near the camera, so this place is exact near the camera however far the camera's frame
+    /// reaches. The light volume places its capture from it (#151).
+    /// </summary>
+    public Double3 PositionInHome;
+
     public Quaternion Rotation;
     public Vector3 Scale;
     public Vector3 PreviousPosition;
@@ -201,7 +213,11 @@ public struct RenderInstance
     /// </summary>
     public HemisphereUp Hemisphere;
 
-    /// <summary>An instance that is not moving: the previous transform equals the current one.</summary>
+    /// <summary>
+    /// An instance that is not moving: the previous transform equals the current one. Its place in the camera's home is
+    /// <paramref name="positionInHome"/>, or <paramref name="position"/> when that is null, which is right for a snapshot
+    /// whose render origin is the home's origin.
+    /// </summary>
     public static RenderInstance Create(
         MeshId mesh,
         MaterialId material,
@@ -214,7 +230,8 @@ public struct RenderInstance
         RenderFlags flags = RenderFlags.Visible,
         uint entityIndex = 0,
         ushort part = 0,
-        uint entityGeneration = 0
+        uint entityGeneration = 0,
+        Double3? positionInHome = null
     ) =>
         new()
         {
@@ -226,6 +243,7 @@ public struct RenderInstance
             Material = material,
             Flags = flags,
             Position = position,
+            PositionInHome = positionInHome ?? (Double3)position,
             Rotation = rotation,
             Scale = scale,
             PreviousPosition = position,
@@ -281,6 +299,30 @@ public struct AmbientLight
     public float Intensity;
 }
 
+/// <summary>
+/// The camera's physics home in a <see cref="RenderSnapshot"/>: the frame that the builder places everything in. It has the
+/// axes of the camera's frame and lies near the camera, so places in it are exact near the camera. A numeric home moves its
+/// origin now and then (a recenter or the jump of a following frame), and its contents' coordinates lose the move: the
+/// count of those shifts and the last one let the renderer carry a place that it holds across a shift.
+/// </summary>
+public struct RenderHome
+{
+    /// <summary>The home's frame id (FrameHandle.Id). 0 without a camera.</summary>
+    public long Id;
+
+    /// <summary>The render origin, the camera's place at this tick, in the home's coordinates.</summary>
+    public Double3 Origin;
+
+    /// <summary>How many times the home's origin has moved since the home was made.</summary>
+    public long Shifts;
+
+    /// <summary>
+    /// The move of the home's origin at its last shift, in its axes. A place fixed to the home's contents lost it from its
+    /// coordinates then.
+    /// </summary>
+    public Double3 LastShift;
+}
+
 /// <summary>Everything the renderer needs for one simulation tick. Built at the sync point.</summary>
 public sealed class RenderSnapshot
 {
@@ -297,6 +339,9 @@ public sealed class RenderSnapshot
     /// The renderer anchors world-fixed grids, such as the shadow texel grid, to the frame's origin.
     /// </summary>
     public Double3 OriginInFrame;
+
+    /// <summary>The camera's physics home: its id, the render origin in its coordinates and the shifts of its origin.</summary>
+    public RenderHome Home;
 
     public AmbientLight Ambient;
 

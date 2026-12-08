@@ -944,6 +944,62 @@ public sealed class WorldNumericFrameTests
             .BeApproximately(30f, 3f, "the cube came at the crate of 10 kg at 3 m/s");
     }
 
+    /// <summary>
+    /// The camera is one of two crates that share a falling frame. When the other crate goes, the members' center of mass
+    /// moves 1.5 m from the frame's origin, and the origin moves to it. The render snapshot names the same home, counts
+    /// one more shift of its origin and gives the shift's move, and the render origin's place in the home lost that move.
+    /// </summary>
+    [Fact]
+    public void TheRenderSnapshotCountsARecenterOfTheCamerasHomeAndGivesItsMove()
+    {
+        using World world = NewWorld(
+            backend: out _,
+            configure: o => o.NumericFrames = EveryGroupFalls with { RecenterDistance = 1 }
+        );
+        FrameHandle ground = Space(world);
+        Entity camera = world.Spawn(
+            new()
+            {
+                Frame = ground,
+                Pose = At(1000),
+                Body = Crate,
+            }
+        );
+        Entity other = world.Spawn(
+            new()
+            {
+                Frame = ground,
+                Pose = At(1003),
+                Body = Crate,
+            }
+        );
+        world.Camera = camera;
+        Tick(world, 1);
+        FrameHandle home = world.PhysicsHomeOf(camera);
+        world.PhysicsHomeOf(other).Should().Be(home, "the two crates fall in one frame");
+        RenderHome before = LatestHome(world);
+
+        world.Destroy(other);
+        Tick(world, 1);
+
+        world.Errors.Should().BeEmpty();
+        world.PhysicsHomeOf(camera).Should().Be(home);
+        RenderHome after = LatestHome(world);
+        after.Id.Should().Be(home.Id);
+        after.Shifts.Should().Be(before.Shifts + 1);
+        after.LastShift.X.Should().BeApproximately(-1.5, 1e-6, "the origin moves from between the crates to the camera");
+        (after.Origin - (before.Origin - after.LastShift))
+            .Length.Should()
+            .BeLessThan(1e-6, "the camera held still, and its place in the home lost the shift");
+    }
+
+    /// <summary>The camera's home in the render snapshot that the last tick published.</summary>
+    private static RenderHome LatestHome(World world)
+    {
+        world.RenderSnapshots.AcquireLatest().Should().NotBeNull();
+        return world.RenderSnapshots.ReadBuffer.Home;
+    }
+
     // The scenes of the shifts need ghosts in a falling frame. Since ter-dhkf, every anchor joins the group of the crates
     // near it, or that group lives in the anchor's home, so no anchor has a ghost in a falling frame. Since ter-4psc, a
     // crate that may touch the ghost of a body that sticks out of a bubble joins the group of the bubble's hull, because

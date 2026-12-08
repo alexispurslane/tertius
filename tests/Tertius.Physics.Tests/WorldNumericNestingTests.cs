@@ -162,6 +162,50 @@ public sealed class WorldNumericNestingTests
         world.Frames.TreeLocalPose(crateHome).Position.Length.Should().BeLessThan(1e9, "its frame nests near it");
     }
 
+    /// <summary>
+    /// The camera is the pod's hull, whose frame is the root a light-year out, where a double steps by 2 m. The render
+    /// snapshot places everything in the camera's physics home, which falls with the pod: the render origin holds still
+    /// there, and the crate steps away from it by a millimeter a tick.
+    /// </summary>
+    [Fact]
+    public void TheRenderSnapshotPlacesTheCrateInTheCamerasPhysicsHomeToTheMillimeterALightYearOut()
+    {
+        Scene scene = PodAndCrate(FallingSpeed);
+        using World world = scene.World;
+        Entity hull = scene.Pod.Entity;
+        world.Camera = hull;
+        world.Tick();
+        (RenderHome home, double crate) before = HomeAndCrateX(scene);
+
+        for (int tick = 0; tick < 60; tick++)
+        {
+            world.Tick();
+            (RenderHome home, double crate) after = HomeAndCrateX(scene);
+            after.home.Id.Should().Be(world.PhysicsHomeOf(hull).Id, $"the snapshot names the camera's home at tick {tick}");
+            (after.home.Origin.X - before.home.Origin.X)
+                .Should()
+                .BeApproximately(0, 1e-4, $"the camera holds still in its home at tick {tick}");
+            (after.crate - before.crate)
+                .Should()
+                .BeApproximately(Drift / 60, 1e-4, $"the crate's place in the home steps by a millimeter at tick {tick}");
+            before = after;
+        }
+
+        world.Errors.Should().BeEmpty();
+    }
+
+    /// <summary>The camera's home in the latest render snapshot, and the crate's X in that home.</summary>
+    private static (RenderHome Home, double Crate) HomeAndCrateX(Scene scene)
+    {
+        scene.World.RenderSnapshots.AcquireLatest().Should().NotBeNull();
+        RenderSnapshot render = scene.World.RenderSnapshots.ReadBuffer;
+        RenderInstance instance = render
+            .Instances.Should()
+            .ContainSingle(i => i.EntityIndex == scene.Crate.Index)
+            .Subject;
+        return (render.Home, instance.PositionInHome.X);
+    }
+
     [Fact]
     public void TwoNumericFramesNearEachOtherFarFromTheOriginShareOneRestingFrameOnTheGrid()
     {
