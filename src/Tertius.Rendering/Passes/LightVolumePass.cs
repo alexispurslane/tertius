@@ -79,8 +79,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint BinsOffset = SweepPrepOffset;
     internal const uint BinsBytes = CellCount * BinsPerCell * BinWords * 4;
 
-    // The list of border taps (LightGrid.borderTaps), after the filtered lobes: 36,350,272 bytes in.
-    private const uint BorderTapsOffset =
+    // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 36,350,272 bytes in. The reduce
+    // pass (volume_planes.comp) writes every cell's in each frame, so the frame's clear leaves them alone.
+    internal const uint FieldPointsOffset =
         PlanesOffset
         + PlanesBytes
         + DirectLightBytes
@@ -90,6 +91,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
         + FieldBytes
         + BounceBytes
         + FilteredBytes;
+    internal const uint FieldPointsBytes = CellCount * 4;
+
+    /// <summary>
+    /// A cell's field point from its packed word (volume.glsl, packFieldPoint): the offset from the cell's center in
+    /// cells, three signed 10-bit steps of 1/1024 cell in bits 0 to 9 (x), 10 to 19 (y) and 20 to 29 (z).
+    /// </summary>
+    internal static Vector3 UnpackFieldPoint(uint word)
+    {
+        static float Axis(uint word, int shift) => ((int)(word << (22 - shift)) >> 22) / 1024f;
+        return new(x: Axis(word, 0), y: Axis(word, 10), z: Axis(word, 20));
+    }
+
+    // The list of border taps (LightGrid.borderTaps), after the field points: 36,406,368 bytes in.
+    private const uint BorderTapsOffset = FieldPointsOffset + FieldPointsBytes;
 
     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
     // grid where the cell's share is below 1.
@@ -105,10 +120,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 36,542,688 (34.85 MiB). Holds grid headers, surfaces, surface places,
+    /// The size of the volume's buffer in bytes: 36,598,784 (34.90 MiB). Holds grid headers, surfaces, surface places,
     /// six packed planes per cell, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs, packed
     /// sweep preparation words and the cell-center field (which the bins share from the capture to the reduce pass),
-    /// bounce-1 face radiances, filtered directional lobes and the list of border taps.
+    /// bounce-1 face radiances, filtered directional lobes, each cell's field point and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 

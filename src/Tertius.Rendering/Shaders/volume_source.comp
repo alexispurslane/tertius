@@ -61,12 +61,12 @@ int pickInGridHitBucket(
     return best;
 }
 
-// THE TAPS (#146): a tap of cell C takes the light of the cell S = C - v one cell back along the tap's vector v, and the
-// straight line between the two cells' centers decides it. A line that crosses no plane (THE PLANES) passes the tap
-// whole. A line that crosses one closes the tap, but for the share of the blocking cell that the outer grid leaves to
-// the open sky. When the first plane from C lies in a cell beside the line's ends, the tap takes that cell's surface
-// as its cover (a hit), at the weight of the light that the plane holds back. Border and parent-handoff taps are
-// written by volume_source_border.comp.
+// THE TAPS (#146): a tap of cell C takes the light of the cell S = C - v one cell back along the tap's vector v, and
+// the straight line between the two cells' field points (THE FIELD POINT) decides it. A line that crosses no plane (THE
+// PLANES) passes the tap whole. A line that crosses one closes the tap, but for the share of the blocking cell that the
+// outer grid leaves to the open sky. When the first plane from C lies in a cell beside the line's ends, the tap takes
+// that cell's surface as its cover (a hit), at the weight of the light that the plane holds back. Border and
+// parent-handoff taps are written by volume_source_border.comp.
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
@@ -114,9 +114,9 @@ void main()
 
     int sGlobal = levelFirst + cellIndex(level, sCell);
     uint visSides = gatherVisSides(sGlobal, 1u << uint(slot));
-    vec3 cCenter = vec3(c) + 0.5;
+    vec3 cPoint = fieldPointOf(level, c);
     PlaneHit hit;
-    if (!planeSegmentBlocked(level, cCenter, vec3(sCell) + 0.5, NearPlaneSteps, -1, -1, hit))
+    if (!planeSegmentBlocked(level, cPoint, fieldPointOf(level, sCell), NearPlaneSteps, -1, -1, hit))
     {
         volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
         return;
@@ -126,7 +126,7 @@ void main()
     float frac = 0.0;
     if (auth > 0.0 && hit.cell != c && hit.cell != sCell)
     {
-        int side = pickInGridHitBucket(level, hit.cell, hit.facing, vec3(v) * fine.w, (cCenter - hit.place) * fine.w, c);
+        int side = pickInGridHitBucket(level, hit.cell, hit.facing, vec3(v) * fine.w, (cPoint - hit.place) * fine.w, c);
         if (side >= 0)
         {
             code = uint(tapVectorIndex(hit.cell - c) * 6 + side);

@@ -39,12 +39,13 @@ float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction,
             continue;
         vec4 unusedDiffuse, own, handed, everyOpen;
         float shares[8];
+        VolumeCorners corners = volumeCornersOf(level, p, geometricNormal);
         volumeSharesOfBits(0xffu, shares);
         float openSeen = volumeBlendLobes(
-            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, everyOpen);
-        volumeCornerShares(level, p, geometricNormal, false, shares);
+            level, p, geometricNormal, corners, shares, false, direction, true, direction, unusedDiffuse, everyOpen);
+        volumeCornerShares(level, p, geometricNormal, corners, false, shares);
         float ownSeen = volumeBlendLobes(
-            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, own);
+            level, p, geometricNormal, corners, shares, false, direction, true, direction, unusedDiffuse, own);
         uint ownBits = volumeCornerBits(shares);
         if (abs(own.a - everyOpen.a) > 0.01)
             flags |= 1u << uint(level);
@@ -52,9 +53,9 @@ float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction,
         for (int i = 0; i < 8; ++i)
             if (readsOwn && shares[i] > 0.0 && shares[i] < 1.0)
                 flags |= PartShareFlag;
-        volumeCornerShares(level, p, geometricNormal, true, shares);
+        volumeCornerShares(level, p, geometricNormal, corners, true, shares);
         float handedSeen = volumeBlendLobes(
-            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, handed);
+            level, p, geometricNormal, corners, shares, false, direction, true, direction, unusedDiffuse, handed);
         for (int i = 0; i < 8; ++i)
             if (blind > 0.0 && shares[i] > 0.0 && shares[i] < 1.0)
                 flags |= PartShareFlag;

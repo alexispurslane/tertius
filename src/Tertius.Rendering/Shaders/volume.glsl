@@ -79,7 +79,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,721,216
     vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 32,311,360
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,350,272
+    uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,406,368
 }
 volume;
 
@@ -412,6 +413,38 @@ float planeCoverPass(float cover)
     return 1.0 - smoothstep(PlaneCoverEdge - PlaneCoverBand, PlaneCoverEdge + PlaneCoverBand, cover);
 }
 
+// THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
+// or carries a cell's light ends at its field point: the reader's lines (THE READER), the taps (volume_source.comp,
+// volume_source_border.comp), the face visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
+// point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
+// column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
+// FieldPointClearance on the side that the plane faces. The planes move the point in the cell's order, largest first,
+// each while the point still lies within FieldPointClearance of it. So at a thin wall through the center, the first of
+// its two faces moves the point past itself, and the other face then lies FieldPointClearance plus the wall's thickness
+// from the point and moves nothing: the field point lies past one face, and the wall's two faces close every line to it
+// from the far side. The lattice of each grid is fixed in the camera's frame, so a floor at a round height can hold a
+// whole row of a coarse grid's centers: the cockpit's floor holds the 1 m grid's. There the lines to the centers ended
+// on the floor, their taps from above started on it and crossed it, and the reader saw nothing or read dark light. The
+// reduce pass (volume_planes.comp) places the field points after it fits the planes. A field point packs into one word
+// as its offset from the center in signed steps of 1/1024 cell, 10 bits per axis (packFieldPoint;
+// LightVolumePass.UnpackFieldPoint).
+const float FieldPointClearance = 0.125;
+const float FieldPointStep = 1.0 / 1024.0;
+
+uint packFieldPoint(vec3 offset)
+{
+    ivec3 steps = clamp(ivec3(round(offset / FieldPointStep)), ivec3(-512), ivec3(511));
+    return (uint(steps.x) & 0x3ffu) | ((uint(steps.y) & 0x3ffu) << 10u) | ((uint(steps.z) & 0x3ffu) << 20u);
+}
+
+// The field point of the cell `c` of `level`, in cells of the level from its low corner.
+vec3 fieldPointOf(int level, ivec3 c)
+{
+    int word = int(volume.fieldPoints[firstCellOf(level) + cellIndex(level, c)]);
+    ivec3 steps = ivec3(word << 22, word << 12, word << 2) >> 22;
+    return vec3(c) + 0.5 + vec3(steps) * FieldPointStep;
+}
+
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
 // their masks' cover when it is true (THE MASK'S COVER). The planes of the cell `skipCell` (a global cell, or -1)
@@ -652,14 +685,33 @@ ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
     return ivec3(floor(local));
 }
 
-// The shares of the corners of `p`: share i for the corner ivec3(i & 1, (i >> 1) & 1, i >> 2) from readerBase, 0 for a
-// corner behind the surface or of weight 0. `handedDown` picks the lines of handed-down weight, which meet the finest
-// planes, over the level's own lines (THE READER).
-void volumeCornerShares(int level, vec3 p, vec3 geometricNormal, bool handedDown, out float shares[8])
+// The eight corners that a place `p` reads on one level (THE READER): the cell of corner 0 and the trilinear fraction
+// from readerBase, and the field point of corner i, the cell ivec3(i & 1, (i >> 1) & 1, i >> 2) from the base (THE
+// FIELD POINT). A caller builds them once per place and level, and the shares and the blend read them, so each corner's
+// field point loads once.
+struct VolumeCorners
 {
-    int last = sideOf(level) - 1;
+    ivec3 base;
     vec3 f;
-    ivec3 base = readerBase(level, p, geometricNormal, f);
+    vec3 points[8];
+};
+
+VolumeCorners volumeCornersOf(int level, vec3 p, vec3 geometricNormal)
+{
+    VolumeCorners corners;
+    corners.base = readerBase(level, p, geometricNormal, corners.f);
+    int last = sideOf(level) - 1;
+    for (int i = 0; i < 8; ++i)
+        corners.points[i] = fieldPointOf(level, min(corners.base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(last)));
+    return corners;
+}
+
+// The shares of the corners `corners` of `p`: share i for corner i, 0 for a corner behind the surface or of weight 0.
+// `handedDown` picks the lines of handed-down weight, which meet the finest planes, over the level's own lines (THE
+// READER).
+void volumeCornerShares(
+    int level, vec3 p, vec3 geometricNormal, VolumeCorners corners, bool handedDown, out float shares[8])
+{
     vec4 grid = volume.grids[level];
     vec3 world = grid.xyz + p * grid.w;
     int startGrid = handedDown ? finestGridAt(world, level) : level;
@@ -667,14 +719,13 @@ void volumeCornerShares(int level, vec3 p, vec3 geometricNormal, bool handedDown
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
+        vec3 point = corners.points[i];
+        if (dot(point - p, geometricNormal) <= 0.0)
             continue;
-        vec3 w = mix(1.0 - f, f, vec3(corner));
+        vec3 w = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
         if (w.x * w.y * w.z <= 0.0)
             continue;
-        vec3 end = grid.xyz + (vec3(cellCoord) + 0.5) * grid.w;
+        vec3 end = grid.xyz + point * grid.w;
         shares[i] = handedDown ? lineTransmission(level, start, end) : linePiecePass(level, start, end, 0.0, 1.0);
     }
 }
@@ -697,7 +748,8 @@ void volumeSharesOfBits(uint bits, out float shares[8])
         shares[i] = float((bits >> uint(i)) & 1u);
 }
 
-// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners of `p` by their shares `shares`
+// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners `corners` of `p` by their shares
+// `shares`
 // (volumeCornerShares), and returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
 // volume_receive.glsl): min(1, wVis / (VisRegularization × wFront)), so 1 where the regularization floor does not act.
 // The lobes are that part times the mean of the seen corners' lobes. Callers pass compile-time booleans so unused lobe
@@ -706,6 +758,7 @@ float volumeBlendLobes(
     int level,
     vec3 p,
     vec3 geometricNormal,
+    VolumeCorners corners,
     float shares[8],
     bool wantDiffuse,
     vec3 diffuseDir,
@@ -719,23 +772,21 @@ float volumeBlendLobes(
     glossy = vec4(0.0);
     int last = sideOf(level) - 1;
     int levelFirst = firstCellOf(level);
-    vec3 f;
-    ivec3 base = readerBase(level, p, geometricNormal, f);
     float wFront = 0.0;
     float wVis = 0.0;
     for (int i = 0; i < 8; ++i)
     {
         ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 cellCoord = min(base + corner, ivec3(last));
-        if (dot(vec3(cellCoord) + 0.5 - p, geometricNormal) <= 0.0)
+        if (dot(corners.points[i] - p, geometricNormal) <= 0.0)
             continue;
-        vec3 w = mix(1.0 - f, f, vec3(corner));
+        vec3 w = mix(1.0 - corners.f, corners.f, vec3(corner));
         float wt = w.x * w.y * w.z;
         wFront += wt;
         float seen = wt * shares[i];
         if (seen <= 0.0)
             continue;
         wVis += seen;
+        ivec3 cellCoord = min(corners.base + corner, ivec3(last));
         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
         if (wantDiffuse)
             diffuse += seen * volumeLobes(first, diffuseDir);
@@ -768,10 +819,11 @@ float volumeSampleLobes(
     out vec4 glossy
 )
 {
+    VolumeCorners corners = volumeCornersOf(level, p, geometricNormal);
     float shares[8];
-    volumeCornerShares(level, p, geometricNormal, false, shares);
+    volumeCornerShares(level, p, geometricNormal, corners, false, shares);
     return volumeBlendLobes(
-        level, p, geometricNormal, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.

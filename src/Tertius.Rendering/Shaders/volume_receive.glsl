@@ -63,8 +63,9 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, 
         vec4 unusedDiffuse, glossy;
         float shares[8];
         volumeSharesOfBits((corners >> (CornersPerLevel * uint(level))) & 0xffu, shares);
+        VolumeCorners levelCorners = volumeCornersOf(level, p, geometricNormal);
         float seen = volumeBlendLobes(
-            level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, glossy);
+            level, p, geometricNormal, levelCorners, shares, false, direction, true, direction, unusedDiffuse, glossy);
         vec2 weight = handDown(share, seen, seen, remaining, blind);
         transmission += (weight.x + weight.y) * (glossy.a - seen);
     }
@@ -145,18 +146,19 @@ void applyLightVolumeSplit(
         float shares[8];
         float seenOwn = 0.0, seenBlind = 0.0;
         uint bits = 0u;
+        VolumeCorners levelCorners = volumeCornersOf(level, p, s.geometricNormal);
         if (remaining > blind)
         {
-            volumeCornerShares(level, p, s.geometricNormal, false, shares);
+            volumeCornerShares(level, p, s.geometricNormal, levelCorners, false, shares);
             seenOwn = volumeBlendLobes(
-                level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
+                level, p, s.geometricNormal, levelCorners, shares, true, s.normal, needsSpecular, reflected, ld, lg);
             bits = volumeCornerBits(shares);
         }
         if (blind > 0.0)
         {
-            volumeCornerShares(level, p, s.geometricNormal, true, shares);
+            volumeCornerShares(level, p, s.geometricNormal, levelCorners, true, shares);
             seenBlind = volumeBlendLobes(
-                level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, bd, bg);
+                level, p, s.geometricNormal, levelCorners, shares, true, s.normal, needsSpecular, reflected, bd, bg);
             bits = volumeCornerBits(shares);
         }
         corners |= bits << (CornersPerLevel * uint(level));

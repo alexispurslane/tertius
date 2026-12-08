@@ -1587,12 +1587,12 @@ public sealed class LightVolumePlanesTests
     [Fact]
     public void EachTapInsideTheFineGridPassesExactlyWhenItsLineMeetsNoPlane()
     {
-        (uint[] planes, uint[] taps) = TapsAroundASphere();
+        (uint[] planes, uint[] taps, Vector3[] fieldPoints) = TapsAroundASphere();
 
         int closed = 0;
         int disagreements = 0;
         string first = "";
-        foreach ((int cell, int slot, Vector3 from, Vector3 to) in TapsInsideTheFineGrid())
+        foreach ((int cell, int slot, Vector3 from, Vector3 to) in TapsInsideTheFineGrid(fieldPoints))
         {
             bool blocked = VolumePlanes.Blocked(planes: planes, level: 0, a: from, b: to);
             uint pass = taps[2 * (slot * 14024 + cell)] & 0xffff;
@@ -1617,11 +1617,11 @@ public sealed class LightVolumePlanesTests
     [Fact]
     public void ATapAlongAnAxisThatAPlaneClosesTakesNoCover()
     {
-        (_, uint[] taps) = TapsAroundASphere();
+        (_, uint[] taps, Vector3[] fieldPoints) = TapsAroundASphere();
 
         int closed = 0;
         int covered = 0;
-        foreach ((int cell, int slot, _, _) in TapsInsideTheFineGrid())
+        foreach ((int cell, int slot, _, _) in TapsInsideTheFineGrid(fieldPoints))
         {
             int steps = Math.Abs(slot % 3 - 1) + Math.Abs(slot / 3 % 3 - 1) + Math.Abs(slot / 9 - 1);
             int at = 2 * (slot * 14024 + cell);
@@ -1639,9 +1639,9 @@ public sealed class LightVolumePlanesTests
         covered.Should().Be(0, "a plane in the tap's own two cells gives no cover");
     }
 
-    // Renders a sphere 1.2 m across in the 0.25 m grid, whose low corner lies at -2 m on each axis, and gives the planes
-    // and the taps.
-    private static (uint[] Planes, uint[] Taps) TapsAroundASphere()
+    // Renders a sphere 1.2 m across in the 0.25 m grid, whose low corner lies at -2 m on each axis, and gives the planes,
+    // the taps and the cells' field points.
+    private static (uint[] Planes, uint[] Taps, Vector3[] FieldPoints) TapsAroundASphere()
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -1659,7 +1659,7 @@ public sealed class LightVolumePlanesTests
                 )
             );
             renderer.Render(scene, 1f);
-            return (renderer.ReadVolumePlanes(), renderer.ReadVolumeTaps());
+            return (renderer.ReadVolumePlanes(), renderer.ReadVolumeTaps(), renderer.ReadVolumeFieldPoints());
         }
         finally
         {
@@ -1668,8 +1668,10 @@ public sealed class LightVolumePlanesTests
     }
 
     // Each tap of the 0.25 m grid but slot 13 whose source cell lies in the grid: the cell, the slot, and the line from
-    // the cell's center to the source cell's center, in the grid's cells.
-    private static IEnumerable<(int Cell, int Slot, Vector3 From, Vector3 To)> TapsInsideTheFineGrid()
+    // the cell's field point to the source cell's (volume.glsl, THE FIELD POINT), in the grid's cells.
+    private static IEnumerable<(int Cell, int Slot, Vector3 From, Vector3 To)> TapsInsideTheFineGrid(
+        Vector3[] fieldPoints
+    )
     {
         const int Side = 16;
         for (int cell = 0; cell < Side * Side * Side; cell++)
@@ -1683,7 +1685,15 @@ public sealed class LightVolumePlanesTests
                     && Vector3.Min(source, Vector3.Zero) == Vector3.Zero
                     && Vector3.Max(source, new(Side - 1)) == new Vector3(Side - 1)
                 )
-                    yield return (cell, slot, c + new Vector3(0.5f), source + new Vector3(0.5f));
+                {
+                    int sourceCell = (int)source.X + Side * ((int)source.Y + Side * (int)source.Z);
+                    yield return (
+                        cell,
+                        slot,
+                        c + new Vector3(0.5f) + fieldPoints[cell],
+                        source + new Vector3(0.5f) + fieldPoints[sourceCell]
+                    );
+                }
             }
         }
     }

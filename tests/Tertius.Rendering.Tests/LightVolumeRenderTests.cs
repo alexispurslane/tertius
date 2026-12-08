@@ -514,7 +514,7 @@ public sealed class LightVolumeRenderTests
         1f,
         4.7f,
         true,
-        Skip = "Issue #148: the planes step 1.2% at the 1 m grid's snap, against a bound of 1.1%; the cause is not proved."
+        Skip = "Issue #148: the step at the 1 m grid's snap is 4.76e-5 of the wall's red against a bound of 4.31e-5 with the field point (#157), which moved neither; its cause lies elsewhere."
     )]
     public void AnEndWallLitByARedFloorInAClosedRoomChangesNoMoreAtASnapThanBetweenTheStepsBesideIt(
         float cell,
@@ -886,10 +886,11 @@ public sealed class LightVolumeRenderTests
     /// <summary>
     /// The walls of the same cube stand in the outer grid's last cell, from 8 to 9 m, where the cell's share falls from 1
     /// to 0 (#75). The camera stands at the center of its cell, so the walls' cells have the share 0.5: a wall in the
-    /// inner half of that cell (8.35 m) carries half of the open sky. A wall through the cell center (8.5 m) also stops
-    /// the sky beyond the grid that the outer layer hands over: that layer passes the sky only where a straight ray from
-    /// its cell center leaves the grid (volume_prep.comp, THE EDGE BY RAYS), and the wall's plane (#146) stops that ray at
-    /// its start. Measured 0.052 of the open sky with the planes. The closed cube's true value is 0.
+    /// inner half of that cell (8.35 m) carries half of the open sky. A wall through the cell center (8.5 m) carries no more:
+    /// the cell's light lives at its field point past the wall's outer face (volume.glsl, THE FIELD POINT), so it is a wall
+    /// like the others in its cell. Measured 0.348 of the open sky (#157). Before the field point, the wall's plane (#146)
+    /// stopped the outer layer's ray to the sky beyond the grid at its start, the cell's center (volume_prep.comp, THE EDGE
+    /// BY RAYS), and the cube passed 0.052. The closed cube's true value is 0.
     /// </summary>
     [Fact]
     public void ACubeOfWallsInTheOuterGridsLastCellPassesTheSkyByOneLessTheirShare()
@@ -900,7 +901,7 @@ public sealed class LightVolumeRenderTests
         (closedInner / openInner).Should().BeInRange(0.4f, 0.6f, "the walls' cells hold the share 0.5");
         (closedCenter / openCenter)
             .Should()
-            .BeLessThan(0.1f, "a wall through the outer cell center stops the hand-over's ray and both taps");
+            .BeLessThan(0.6f, "a wall through the outer cell center passes the sky like a wall elsewhere in its cell");
     }
 
     // The receiver's red with no walls, and with a cube of six black walls at `distance` from the camera, under a sky

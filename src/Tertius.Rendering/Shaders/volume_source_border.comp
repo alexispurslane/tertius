@@ -114,9 +114,13 @@ bool lineBlocked(int level, bool hasParent, vec3 boxLo, vec3 boxHi, vec3 from, v
 // THE BORDER TAPS (#146): the taps whose source cell lies outside the grid, and the hand-over taps of slot 13, one
 // invocation per entry of volume.borderTaps, which holds every such tap and some hand-over taps that the checks below
 // skip. A tap takes its light from the center of the coarser level's cell at the source's place, and the straight line
-// to it, through the source's own center when that lies outside the grid, decides it as for the taps inside the grid
-// (volume_source.comp): the finer level's planes inside its box and the coarser level's outside. A plane in the tap's own
-// cell closes the tap without a hit.
+// to it from the tap's field point (THE FIELD POINT), through the source's own center when that lies outside the grid,
+// decides it as for the taps inside the grid (volume_source.comp): the finer level's planes inside its box and the
+// coarser level's outside. A plane in the tap's own cell closes the tap without a hit. The line ends at the coarser
+// cell's center, not its field point: the finer grid's snap moves its border across the coarser cells, and a coarser
+// field point past a thin baffle then gave the border cells beside the baffle's edge light from behind it on one side of
+// the snap only, a step of 2.3% of an end wall's light at the 0.25 m grid's snap against the snap rule's 0.2%
+// (AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt, with the baffle).
 void main()
 {
     if (gl_GlobalInvocationID.x >= tapCount)
@@ -140,7 +144,7 @@ void main()
         return;
 
     int tapIndex = tapIndexOf(slot, cell);
-    vec3 to = fine.xyz + (vec3(c) + 0.5) * fine.w;
+    vec3 to = fine.xyz + fieldPointOf(level, c) * fine.w;
     uint visSides = 0u;
     ivec3 coarse = ivec3(0);
     vec3 from;
