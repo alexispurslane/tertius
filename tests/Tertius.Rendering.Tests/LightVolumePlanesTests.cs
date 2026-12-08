@@ -272,6 +272,61 @@ public sealed class LightVolumePlanesTests
         mismatches.Should().Be(0, $"each cell keeps the reference's planes in the reference's order ({first})");
     }
 
+    // The closed box of LightVolumeDroppedPlanesTests at cells of 0.5 m: walls 0.08 m thick and a floor 0.25 m under it.
+    // A corner cell on the floor holds both faces of three walls and of the floor, 8 bins.
+    private static VolumePlanes.Placed[] ThinWalledBoxOnAFloor()
+    {
+        const float cell = 0.5f;
+        Vector3 lo = new Vector3(-1.3f, -1.3f, -6.4f) * cell,
+            hi = new Vector3(1.86f, 1.86f, -4.14f) * cell,
+            inner = new(0.16f * cell);
+        static VolumePlanes.Placed Slab(Vector3 min, Vector3 max) =>
+            new(
+                Mesh: Primitives.Box(new(0.5f)),
+                Position: (min + max) / 2,
+                Rotation: Quaternion.Identity,
+                Scale: max - min
+            );
+        return
+        [
+            Slab(lo, hi with { X = lo.X + inner.X }),
+            Slab(lo with { X = hi.X - inner.X }, hi),
+            Slab(lo, hi with { Y = lo.Y + inner.Y }),
+            Slab(lo with { Y = hi.Y - inner.Y }, hi),
+            Slab(lo, hi with { Z = lo.Z + inner.Z }),
+            Slab(lo with { Z = hi.Z - inner.Z }, hi),
+            Slab(new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)),
+        ];
+    }
+
+    // A coarse line meets a finer grid's planes only in the cells that dropped bins (#158, THE LINES' OCCLUDERS), so the
+    // reduce pass must flag exactly those cells: a cell that it misses keeps a wall's leak open.
+    [Fact]
+    public void ACellFlagsThatItDroppedBinsExactlyWhenItHasMoreBinsWithAreaThanItKeepsPlanes()
+    {
+        (uint[] gpu, uint[] bins, _) = Capture(ThinWalledBoxOnAFloor(), keepBins: true);
+
+        int overfull = 0;
+        int mismatches = 0;
+        string first = "";
+        for (int cell = 0; cell < 14024; cell++)
+        {
+            int withArea = Enumerable
+                .Range(0, VolumePlanes.BinsPerCell)
+                .Count(b => bins[(cell * VolumePlanes.BinsPerCell + b) * VolumePlanes.BinWords] != 0);
+            bool dropped = withArea > VolumePlanes.PlanesPerCell;
+            overfull += dropped ? 1 : 0;
+            if (VolumePlanes.DroppedBins(gpu, cell) != dropped && mismatches++ == 0)
+                first = $"cell {cell}: {withArea} bins with area, flag {VolumePlanes.DroppedBins(gpu, cell)}";
+        }
+
+        VolumeTestReport.Write(
+            $"Planes, dropped bins: overfull cells={overfull}, mismatching cells={mismatches} {first}"
+        );
+        overfull.Should().BeGreaterThan(0, "the sphere gives some cells more bins than planes");
+        mismatches.Should().Be(0, $"a cell flags dropped bins exactly when it had more bins than planes ({first})");
+    }
+
     // A dense sphere 5 m wide crosses all three grids, and the capture reads a coarser level of it on the coarser grids
     // (LightVolumePass.CapturedLevelOf). So their planes differ from the planes of its full detail. A plane blocks a segment
     // only where it crosses a column of its mask inside its cell grown by the seam margin: its blocking points. Even the

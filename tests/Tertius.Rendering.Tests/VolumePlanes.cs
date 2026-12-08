@@ -32,9 +32,16 @@ internal static class VolumePlanes
     /// <summary>
     /// A plane of a cell: its unit normal, its offset from the cell's center along the normal in cells (the plane is
     /// n · (x − center) = offset), its signed facing (2 × axis + 1 when the normal points down that axis) and its 4 × 4
-    /// mask over the cell's face across the facing's axis. An empty mask marks an empty slot.
+    /// touch mask over the cell's face across the facing's axis, and its 4 × 4 center mask (volume.glsl, THE TWO MASKS).
+    /// An empty touch mask marks an empty slot.
     /// </summary>
-    public readonly record struct Plane(Vector3 Normal, float Offset, int Facing, uint Mask);
+    public readonly record struct Plane(Vector3 Normal, float Offset, int Facing, uint Mask, uint Centers = 0);
+
+    /// <summary>
+    /// Where the planes' center masks start in a planes array of the GPU or <see cref="Reduce"/>: after the two words of
+    /// every slot, three words per cell, slot s in bits 16 × (s &amp; 1) of the word 3 × cell + s / 2.
+    /// </summary>
+    public const int CentersStart = 14024 * PlanesPerCell * 2;
 
     public static int SideOf(int level) => level == 2 ? 18 : 16;
 
@@ -87,6 +94,15 @@ internal static class VolumePlanes
         return Vector3.Normalize(n);
     }
 
+    /// <summary>
+    /// The bit of a cell's first plane word that the reduce pass sets when the cell had more bins with area than it keeps
+    /// planes, so it dropped some (volume.glsl, THE PLANES).
+    /// </summary>
+    public const uint DroppedBinsBit = 1u << 27;
+
+    /// <summary>Whether the cell dropped bins with area (<see cref="DroppedBinsBit"/>).</summary>
+    public static bool DroppedBins(uint[] planes, int cell) => (planes[2 * cell * PlanesPerCell] & DroppedBinsBit) != 0;
+
     /// <summary>The planes of a cell that the GPU or <see cref="Reduce"/> wrote, empty slots left out.</summary>
     public static Plane[] PlanesOf(uint[] planes, int cell)
     {
@@ -94,8 +110,11 @@ internal static class VolumePlanes
         for (int s = 0; s < PlanesPerCell; s++)
         {
             int i = 2 * (cell * PlanesPerCell + s);
-            if (planes[i + 1] >> 16 != 0)
-                kept.Add(Unpack(planes[i], planes[i + 1]));
+            if (planes[i + 1] >> 16 == 0)
+                continue;
+            uint centers =
+                planes.Length > CentersStart ? planes[CentersStart + 3 * cell + s / 2] >> (16 * (s & 1)) & 0xffffu : 0;
+            kept.Add(Unpack(planes[i], planes[i + 1]) with { Centers = centers });
         }
         return [.. kept];
     }
@@ -679,30 +698,28 @@ internal static class VolumePlanes
     }
 
     /// <summary>
-    /// The mask of the plane of a bin whose mask word is <paramref name="binMask"/> (volume_planes.comp, THE PLANE'S
-    /// MASK): the center columns, and the touched columns that no center column borders.
+    /// The read mask of a plane with the touch mask <paramref name="touch"/> and the center mask
+    /// <paramref name="centers"/> (volume.glsl, THE TWO MASKS, planeReadMask): the center columns, and the touched columns
+    /// that no center column borders.
     /// </summary>
-    public static uint PlaneMask(uint binMask)
+    public static uint ReadMask(uint touch, uint centers)
     {
-        uint touch = binMask & 0xffffu;
-        uint center = binMask >> 16;
-        uint across = center | (center << 1 & 0xeeeeu) | (center >> 1 & 0x7777u);
+        uint across = centers | (centers << 1 & 0xeeeeu) | (centers >> 1 & 0x7777u);
         uint near = (across | across << 4 | across >> 4) & 0xffffu;
-        return center | (touch & ~near);
+        return centers | (touch & ~near);
     }
 
     /// <summary>
     /// The packed planes that the reduce pass keeps from <paramref name="bins"/> (volume_planes.comp): each cell keeps
-    /// its 6 bins of largest area whose <see cref="PlaneMask"/> is not empty, ties to the lower bin, largest first. A
-    /// kept bin's plane has the normalized summed normal, passes through the area-weighted mean place and has the
-    /// bin's <see cref="PlaneMask"/>.
+    /// its 6 bins of largest area, ties to the lower bin, largest first. A kept bin's plane has the normalized summed
+    /// normal and passes through the area-weighted mean place. A cell with more bins of area than planes sets
+    /// <see cref="DroppedBinsBit"/>.
     /// </summary>
     public static uint[] Reduce(uint[] bins)
     {
-        uint[] planes = new uint[14024 * PlanesPerCell * 2];
+        uint[] planes = new uint[CentersStart + 14024 * 3];
         for (int cell = 0; cell < 14024; cell++)
         {
-            var kept = new List<Plane>();
             uint taken = 0;
             for (int s = 0; s < PlanesPerCell; s++)
             {
@@ -710,8 +727,7 @@ internal static class VolumePlanes
                 uint bestArea = 0;
                 for (int b = 0; b < BinsPerCell; b++)
                 {
-                    int bat = (cell * BinsPerCell + b) * BinWords;
-                    uint area = PlaneMask(bins[bat + 7]) != 0 ? bins[bat] : 0;
+                    uint area = bins[(cell * BinsPerCell + b) * BinWords];
                     if ((taken >> b & 1) == 0 && area > bestArea)
                     {
                         best = b;
@@ -730,21 +746,23 @@ internal static class VolumePlanes
                         : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1);
                 Vector3 local =
                     new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bestArea * PlaceScale);
-                kept.Add(
+                (uint x, uint y) = Pack(
                     new(
                         Normal: n,
                         Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
                         Facing: facing,
-                        Mask: PlaneMask(bins[at + 7])
+                        Mask: bins[at + 7] & 0xffffu
                     )
                 );
-            }
-            for (int s = 0; s < kept.Count; s++)
-            {
-                (uint x, uint y) = Pack(kept[s]);
                 planes[2 * (cell * PlanesPerCell + s)] = x;
                 planes[2 * (cell * PlanesPerCell + s) + 1] = y;
+                planes[CentersStart + 3 * cell + s / 2] |= bins[at + 7] >> 16 << (16 * (s & 1));
             }
+            if (
+                Enumerable.Range(0, BinsPerCell).Count(b => bins[(cell * BinsPerCell + b) * BinWords] != 0)
+                > PlanesPerCell
+            )
+                planes[2 * cell * PlanesPerCell] |= DroppedBinsBit;
         }
         return planes;
     }
@@ -817,7 +835,7 @@ internal static class VolumePlanes
         return 1 - t * t * (3 - 2 * t);
     }
 
-    /// <summary>The cover from which a plane blocks a line (THE PLANES).</summary>
+    /// <summary>The cover of a plane's read mask from which the read blocks a line (volume.glsl, ReadCoverEdge).</summary>
     public const float CoverEdge = 0.5f;
 
     /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
@@ -957,7 +975,7 @@ internal static class VolumePlanes
             if (!soft && Holds(p.Mask, u, v))
                 return 0;
             if (soft)
-                transmission *= Transmission(p.Mask, u, v);
+                transmission *= Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v);
             if (transmission == 0)
                 return 0;
         }

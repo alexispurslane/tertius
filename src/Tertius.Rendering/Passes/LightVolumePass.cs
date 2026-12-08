@@ -104,8 +104,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         return new(x: Axis(word, 0), y: Axis(word, 10), z: Axis(word, 20));
     }
 
-    // The list of border taps (LightGrid.borderTaps), after the field points: 36,406,368 bytes in.
-    private const uint BorderTapsOffset = FieldPointsOffset + FieldPointsBytes;
+    // The planes' center masks (volume.glsl, THE PLANES and THE TWO MASKS), two 16-bit masks to a word, three words per
+    // cell, after the field points: 36,406,368 bytes in. The reduce pass writes every word in each frame.
+    internal const uint PlaneCentersOffset = FieldPointsOffset + FieldPointsBytes;
+    internal const uint PlaneCentersBytes = CellCount * 3 * 4;
+
+    // The list of border taps (LightGrid.borderTaps), after the planes' center masks: 36,574,656 bytes in.
+    private const uint BorderTapsOffset = PlaneCentersOffset + PlaneCentersBytes;
 
     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
     // grid where the cell's share is below 1.
@@ -121,10 +126,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 36,598,784 (34.90 MiB). Holds grid headers, surfaces, surface places,
+    /// The size of the volume's buffer in bytes: 36,767,072 (35.06 MiB). Holds grid headers, surfaces, surface places,
     /// six packed planes per cell, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs, packed
     /// sweep preparation words and the cell-center field (which the bins share from the capture to the reduce pass),
-    /// bounce-1 face radiances, filtered directional lobes, each cell's field point and the list of border taps.
+    /// bounce-1 face radiances, filtered directional lobes, each cell's field point, the planes' center masks and the list
+    /// of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 

@@ -80,7 +80,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 32,311,360
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
     uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,406,368
+    uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 36,406,368
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,574,656
 }
 volume;
 
@@ -91,7 +92,7 @@ volume;
 // BinNormalScale steps per unit of area; [4..6] the sums of area times the place in the cell from its low corner, at
 // BinPlaceScale steps per cell; [7] two 4 × 4 masks of the columns across the facing's axis: in bits 0 to 15 the touch
 // mask, the columns that the surfaces cross, and in bits 16 to 31 the center mask, the columns whose centers they cover
-// (THE PLANE'S MASK in volume_planes.comp). The bins live from the capture to the reduce pass, and they share the
+// (THE TWO MASKS). The bins live from the capture to the reduce pass, and they share the
 // memory of the sweep's prepared words and the field, which only later passes of the same frame write
 // (LightVolumePass.BinsOffset).
 const int BinsPerCell = 18;
@@ -339,17 +340,27 @@ vec4 volumeLobes(int first, vec3 n)
 
 // THE PLANES (#146). Each cell keeps up to PlanesPerCell planes of the surfaces in it, the largest first: the reduce pass
 // (volume_planes.comp) fits one plane to each of the cell's bins with area (THE BINS) and keeps the largest. A plane is
-// n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and its 4 × 4
-// mask over the cell's face across the facing's axis: a bit is set where the surface covers the column's center, and
-// where a part too thin to cover a center crosses the column, and along the line where two planes of the cell meet
-// (THE PLANE'S MASK and THE FOLD in volume_planes.comp). A straight segment is blocked where it crosses a plane inside
-// the plane's mask (THE MASK'S COVER), within the cell's box grown by PlaneSeamMargin on every side, so that two planes
-// of a fold or a wall across a cell face leave no gap at the seam.
-// A plane blocks from both sides. An empty mask marks an empty slot, and the empty slots come last.
+// n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and two
+// 4 × 4 masks over the cell's face across the facing's axis (THE TWO MASKS). A straight segment is blocked where it
+// crosses a plane inside a mask (THE MASK'S COVER), within the cell's box grown by PlaneSeamMargin on every side, so that
+// two planes of a fold or a wall across a cell face leave no gap at the seam.
+// A plane blocks from both sides. An empty touch mask marks an empty slot, and the empty slots come last.
 //
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
-// offset as 16 bits over [-2, 2) cells and the mask in bits 16 to 31.
+// offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
+// that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). The center masks lie in
+// volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
+//
+// THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
+// centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
+// center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
+// costs it least. The walks that build the light field (the taps, the face visibility, the edge's rays and
+// finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
+// false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
+// black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
+// blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
+const uint PlaneDroppedBinsBit = 1u << 27u;
 
 vec3 planeNormalOf(uvec2 packed)
 {
@@ -363,32 +374,49 @@ vec3 planeNormalOf(uvec2 packed)
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
+// The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
+uint planeCentersOf(int globalCell, int s)
+{
+    return (volume.planeCenters[globalCell * 3 + s / 2] >> (16u * uint(s & 1))) & 0xffffu;
+}
+// The read mask of a plane with the touch mask `touch` and the center mask `centers` (THE TWO MASKS): the center
+// columns, and the touched columns that no center column borders, across or along a diagonal.
+uint planeReadMask(uint touch, uint centers)
+{
+    uint across = centers | ((centers << 1u) & 0xeeeeu) | ((centers >> 1u) & 0x7777u);
+    uint near = (across | (across << 4u) | (across >> 4u)) & 0xffffu;
+    return centers | (touch & ~near);
+}
 
 // Whether the cell `globalCell` holds a plane.
 bool cellHasPlanes(int globalCell) { return planeMaskOf(volume.planes[globalCell * PlanesPerCell]) != 0u; }
 
-// Where a segment met a plane: the cell (in its level), the plane's facing and the place, in cells of the level.
+// Where a segment met a plane: the cell (in its level), the plane's facing and the place, in cells of the level. A walk
+// that passes also gives `dropped`: the span of the segment's t, from 0 at its start to 1 at its end, over the cells that
+// dropped bins (THE LINES' OCCLUDERS), grown by the seam margin; x >= y when the walk met none.
 struct PlaneHit
 {
     ivec3 cell;
     int facing;
     vec3 place;
+    vec2 dropped;
 };
 
 // THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
 // field, with the place clamped to the outermost centers, so that a surface that goes on into the next cell stays
-// covered to the cell's face. The plane blocks a line where the cover is at least PlaneCoverEdge, 1/2. A set bit means
-// that the surface covers the column's center (THE PLANES), so the surface's edge lies on average half a column past
-// the last set center, and the contour of 1/2 runs there: along a straight row of set columns it is the row's edge.
-// For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center, and the contour of 1/2 runs
-// through the middle of each edge of its square and cuts its corners. Two squares that touch at a corner meet at that
-// corner (a cover of 1/2), and a concave corner fills with a curve. So the edge of a plane's shadow is a smooth curve,
-// not the columns' stairs. The reader lets the line through with a smoothstep over PlaneCoverBand on each side of the
-// contour, about a tenth of a column, to antialias that edge. The binary tests (the taps, the face visibility and the
-// outer edge's rays) take the bit of the column that holds the crossing: they test lines between cell centers and
-// faces, which draw no stairs on a pixel, and the bit holds exactly the set squares, which the contour of 1/2 follows
-// along every straight edge.
-const float PlaneCoverEdge = 0.5;
+// covered to the cell's face. The read (THE TWO MASKS) blocks a line where the read mask's cover is at least
+// ReadCoverEdge, 1/2. A center bit means that the surface covers the column's center, so the surface's edge lies on
+// average half a column past the last set center, and the contour of 1/2 runs there: along a straight row of set
+// columns it is the row's edge. For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center,
+// and the contour of 1/2 runs through the middle of each edge of its square and cuts its corners. Two squares that
+// touch at a corner meet at that corner (a cover of 1/2), and a concave corner fills with a curve. So the edge of a
+// plane's shadow is a smooth curve, not the columns' stairs. The read lets the line through with a smoothstep over
+// PlaneCoverBand on each side of the contour, about a tenth of a column, to antialias that edge. The binary walks take
+// the bit of the touch mask's column that holds the crossing: they test lines between cell centers and faces, which
+// draw no stairs on a pixel. The field point (THE FIELD POINT) moves off a plane where the touch mask's cover is at
+// least TouchCoverEdge, 1/4, whose contour runs a quarter column past each set column.
+const float ReadCoverEdge = 0.5;
+const float TouchCoverEdge = 0.25;
 const float PlaneCoverBand = 0.05;
 
 // Whether the column of `mask` that holds `x`, in cells on the mask's two axes, is set (THE MASK'S COVER, the binary
@@ -411,10 +439,10 @@ float planeMaskCover(uint mask, vec2 x)
     return low + t.y * (high - low);
 }
 
-// The share of a reader's line that passes a plane whose mask has `cover` where the line crosses it (THE MASK'S COVER).
+// The share of a reader's line that passes a plane whose read mask has `cover` where the line crosses it (THE MASK'S COVER).
 float planeCoverPass(float cover)
 {
-    return 1.0 - smoothstep(PlaneCoverEdge - PlaneCoverBand, PlaneCoverEdge + PlaneCoverBand, cover);
+    return 1.0 - smoothstep(ReadCoverEdge - PlaneCoverBand, ReadCoverEdge + PlaneCoverBand, cover);
 }
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
@@ -457,6 +485,8 @@ float cellPlanesPass(
     int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipFacing, bool soft, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
+    if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+        hit.dropped = vec2(min(hit.dropped.x, tFrom), max(hit.dropped.y, tTo));
     vec3 cell = vec3(c);
     float pass = 1.0;
     for (int s = 0; s < PlanesPerCell; ++s)
@@ -481,12 +511,12 @@ float cellPlanesPass(
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-            pass *= planeCoverPass(planeMaskCover(mask, across));
+            pass *= planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across));
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)
         {
-            hit = PlaneHit(c, facing, a + w * t);
+            hit = PlaneHit(c, facing, a + w * t, hit.dropped);
             return 0.0;
         }
     }
@@ -500,7 +530,7 @@ float cellPlanesPass(
 // `maxSteps` cells passes nothing. `hit` gets the first plane that blocks whole, in the order of the walk.
 float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, bool soft, out PlaneHit hit)
 {
-    hit = PlaneHit(ivec3(0), -1, a);
+    hit = PlaneHit(ivec3(0), -1, a, vec2(1.0, 0.0));
     vec3 w = b - a;
     float len = length(w);
     if (len < 1e-6)
@@ -588,14 +618,24 @@ float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
 // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
 const int NearPlaneSteps = 24;
 
-// THE LINES' OCCLUDERS (#146): a line that reads handed-down weight (THE HAND-DOWN in volume_receive.glsl) meets, at
-// each of its points, the planes of the finest grid that holds that point, and it starts at the stand-off of the finest
-// grid that holds the place. Occlusion is a property of the world, and the finest planes are its best record, so a
-// coarser level never gives a finer level's unseen weight light through a wall that a finer grid's planes hold: neither
-// from a start that its own stand-off puts past a thin occluder, nor through planes that its own cells drop. Such a line
-// is one walk that switches grids where it leaves a finer grid's box. A level's own weight reads by its own lines, which
-// start at its own stand-off and meet its own planes only: the finest lines on every read cost the leaving light pass
-// 0.53 ms more on the cabin, against 0.06 ms for the hand-down on its own lines.
+// THE LINES' OCCLUDERS (#146, #158): a line meets, at each of its points, the planes of the finest grid that holds
+// that point. Occlusion is a property of the world, and the finest planes are its best record: a cell keeps at most
+// PlanesPerCell planes and drops the rest of its bins, so a coarse cell can miss a wall that its finer cells hold. At a
+// closed box's corner on a floor, a 0.5 m cell holds the floor's two faces and two faces of each of three walls, and it
+// drops two faces of one wall. Such a line is one walk that switches grids where it leaves a finer grid's box. Two kinds
+// of line follow the rule:
+// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the faces' visibility
+//   (volume_vis.comp). A coarse tap or face line walks its own level's planes first, which give a closed tap its cover,
+//   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
+//   box's red out through the wall that its cell dropped, onto the floor under the box. The finer planes stand in only
+//   where the coarse cell dropped bins: the reduce pass flags such a cell (THE PLANES), and the walk of the line's own
+//   level gives the span of the line over the flagged cells. Over the whole line, the finer walk cost the cabin's face
+//   visibility 0.18 ms; over that span, 0.07 ms.
+// - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
+//   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
+//   that its own stand-off puts past a thin occluder.
+// A reader's line of a level's own weight starts at its own stand-off and meets its own planes only: the finest lines on
+// every read cost the leaving light pass 0.53 ms more on the cabin, against 0.06 ms for the hand-down on its own lines.
 
 // The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,
 // as the span of t from 0 at `a` to 1 at `b`; x > y when the line misses the box.
@@ -621,21 +661,23 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
 }
 
 // The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
-// (planeSegmentTransmission).
-float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1)
+// (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
+float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft)
 {
     if (t1 <= t0)
         return 1.0;
     vec4 grid = volume.grids[level];
-    return planeSegmentTransmission(
-        level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w, NearPlaneSteps);
+    PlaneHit hit;
+    return planeSegmentPass(
+        level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w, NearPlaneSteps, -1, -1, soft, hit);
 }
 
 // The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
-// OCCLUDERS): each piece of it meets the planes of the finest grid that holds it, from the finest grid up to `coarsest`,
-// whose box holds the whole line. The grids nest, so the pieces of a grid that no finer grid holds lie before and after
-// the span of the next finer grid.
-float lineTransmission(int coarsest, vec3 a, vec3 b)
+// OCCLUDERS), by the masks' cover when `soft` is true and by their bits when it is false: each piece of it meets the
+// planes of the finest grid that holds it, from the finest grid up to `coarsest`. A piece that no grid up to `coarsest`
+// holds passes. The grids nest, so the pieces of a grid that no finer grid holds lie before and after the span of the
+// next finer grid.
+float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
 {
     float pass = 1.0;
     vec2 inner = vec2(1.0, 0.0);
@@ -645,12 +687,27 @@ float lineTransmission(int coarsest, vec3 a, vec3 b)
         if (span.x >= span.y)
             continue;
         if (inner.x >= inner.y)
-            pass *= linePiecePass(level, a, b, span.x, span.y);
+            pass *= linePiecePass(level, a, b, span.x, span.y, soft);
         else
-            pass *= linePiecePass(level, a, b, span.x, inner.x) * linePiecePass(level, a, b, inner.y, span.y);
+            pass *= linePiecePass(level, a, b, span.x, inner.x, soft) * linePiecePass(level, a, b, inner.y, span.y, soft);
         inner = span;
     }
     return pass;
+}
+
+// Whether the planes of a grid finer than `level` block the segment from `a` to `b`, in cells of `level`, inside that
+// grid's box, by the bits of their masks (THE LINES' OCCLUDERS): the test that a line of the volume's own passes adds to
+// the walk of its own level's planes. Only the part of the segment in the cells of `level` that dropped bins meets them:
+// the span `dropped` of its t, which the walk of the level's own planes gave (PlaneHit). Elsewhere a cell keeps a plane
+// of every bin that it holds.
+bool finerPlanesBlock(int level, vec3 a, vec3 b, vec2 dropped)
+{
+    if (level == 0 || dropped.x >= dropped.y)
+        return false;
+    vec4 grid = volume.grids[level];
+    vec3 from = grid.xyz + mix(a, b, max(dropped.x, 0.0)) * grid.w;
+    vec3 to = grid.xyz + mix(a, b, min(dropped.y, 1.0)) * grid.w;
+    return lineTransmission(level - 1, from, to, false) == 0.0;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
@@ -730,7 +787,7 @@ void volumeCornerShares(
         if (w.x * w.y * w.z <= 0.0)
             continue;
         vec3 end = grid.xyz + point * grid.w;
-        shares[i] = handedDown ? lineTransmission(level, start, end) : linePiecePass(level, start, end, 0.0, 1.0);
+        shares[i] = handedDown ? lineTransmission(level, start, end, true) : linePiecePass(level, start, end, 0.0, 1.0, true);
     }
 }
 

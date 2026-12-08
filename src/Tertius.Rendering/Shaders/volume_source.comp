@@ -63,10 +63,12 @@ int pickInGridHitBucket(
 
 // THE TAPS (#146): a tap of cell C takes the light of the cell S = C - v one cell back along the tap's vector v, and
 // the straight line between the two cells' field points (THE FIELD POINT) decides it. A line that crosses no plane (THE
-// PLANES) passes the tap whole. A line that crosses one closes the tap, but for the share of the blocking cell that the
-// outer grid leaves to the open sky. When the first plane from C lies in a cell beside the line's ends, the tap takes
-// that cell's surface as its cover (a hit), at the weight of the light that the plane holds back. Border and
-// parent-handoff taps are written by volume_source_border.comp.
+// PLANES), of its own level or of a finer grid inside that grid's box (THE LINES' OCCLUDERS), passes the tap whole.
+// A line that crosses one of its own level's planes closes the tap, but for the share of the blocking cell that the outer
+// grid leaves to the open sky. When the first plane from C lies in a cell beside the line's ends, the tap takes that
+// cell's surface as its cover (a hit), at the weight of the light that the plane holds back. A line that only a finer
+// grid's plane crosses closes the tap without a cover. Border and parent-handoff taps are written by
+// volume_source_border.comp.
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
@@ -115,10 +117,14 @@ void main()
     int sGlobal = levelFirst + cellIndex(level, sCell);
     uint visSides = gatherVisSides(sGlobal, 1u << uint(slot));
     vec3 cPoint = fieldPointOf(level, c);
+    vec3 sPoint = fieldPointOf(level, sCell);
     PlaneHit hit;
-    if (!planeSegmentBlocked(level, cPoint, fieldPointOf(level, sCell), NearPlaneSteps, -1, -1, hit))
+    if (!planeSegmentBlocked(level, cPoint, sPoint, NearPlaneSteps, -1, -1, hit))
     {
-        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        // The level's own planes pass the line, and a finer grid's planes close it without a cover (THE LINES'
+        // OCCLUDERS).
+        float pass = finerPlanesBlock(level, cPoint, sPoint, hit.dropped) ? 0.0 : 1.0;
+        volume.taps[tapIndex] = packTap(pass, visSides, 255u, 0.0, false, 255u, 0.0, false);
         return;
     }
     float auth = level == Levels - 1 ? cellShare(level, fine, vec3(hit.cell) + 0.5) : 1.0;
