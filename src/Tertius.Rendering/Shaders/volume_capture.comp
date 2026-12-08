@@ -104,6 +104,18 @@ shared vec2 triangleUv[GroupSize * 3u];
 shared vec4 triangleUvSlopes[GroupSize];
 // The inclusive sum of the columns of the triangles up to each invocation's.
 shared uint columnsThrough[GroupSize];
+// THE WORKGROUP'S BINS (#146). The samples of one workgroup often add to few bins: the small triangles of a character
+// land in a few bins of one cell, and each atomic add to a word of the volume waits for the adds to that word before it.
+// So a workgroup first sums its samples into GroupBins slots in shared memory, each of which holds one bin, found by a
+// hash of the bin and up to GroupBinProbes probes. After its columns, it adds each slot's sums to the volume with one
+// atomic operation per word. Integer sums and masks do not depend on their order, so the volume's bins hold the same
+// words as with one atomic add per sample, on every run.
+const uint GroupBinBits = 5u;
+const uint GroupBins = 1u << GroupBinBits;
+const uint GroupBinProbes = 4u;
+// The first word of the bin that each slot holds, or -1 for a free slot, and the slot's sums, as a bin's words.
+shared int groupBin[GroupBins];
+shared uint groupBinWords[GroupBins * uint(BinWords)];
 
 // The job of workgroup g: the last job whose first workgroup is at most g.
 uint jobOf(JobTable table, uint g)
@@ -526,16 +538,65 @@ int heightBin(vec3 paint0, vec4 plane, int ca, int cu, int cv)
     return clamp(int(floor((middle * 0.25 - float(ca)) * float(HeightBins))), 0, HeightBins - 1);
 }
 
-// Adds a sample of `area` (THE BINS' area units) with the outward normal `n` at `local`, its place in the cell from the
-// cell's low corner, to the bin whose first word is `at`.
-void addBinSample(int at, float area, vec3 n, vec3 local)
+// The words that a sample of `area` (THE BINS' area units) with the outward normal `n` at `local`, its place in the cell
+// from the cell's low corner, adds to a bin: the area, and the area times the normal and times the place, rounded to
+// integers.
+void binSampleWords(float area, vec3 n, vec3 local, out uint areaWord, out ivec3 normalWords, out ivec3 placeWords)
 {
-    atomicAdd(volumeBins.binWords[at], uint(area));
+    areaWord = uint(area);
     for (int i = 0; i < 3; ++i)
     {
-        atomicAdd(volumeBins.binWords[at + 1 + i], uint(int(roundEven(area * BinNormalScale * n[i]))));
-        atomicAdd(volumeBins.binWords[at + 4 + i], uint(int(roundEven(area * local[i] * BinPlaceScale))));
+        normalWords[i] = int(roundEven(area * BinNormalScale * n[i]));
+        placeWords[i] = int(roundEven(area * local[i] * BinPlaceScale));
     }
+}
+
+// Adds the mask bits `bit` and the sums of a sample to the volume's bin whose first word is `at`, one atomic operation
+// per word that is not 0.
+void addToVolumeBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+{
+    if (bit != 0u)
+        atomicOr(volumeBins.binWords[at + 7], bit);
+    if (areaWord != 0u)
+    {
+        atomicAdd(volumeBins.binWords[at], areaWord);
+        for (int i = 0; i < 3; ++i)
+        {
+            atomicAdd(volumeBins.binWords[at + 1 + i], uint(normalWords[i]));
+            atomicAdd(volumeBins.binWords[at + 4 + i], uint(placeWords[i]));
+        }
+    }
+}
+
+// Adds the mask bits `bit` and the sums of a sample to the bin whose first word is `at`, through the workgroup's bins
+// (THE WORKGROUP'S BINS): to the slot that holds the bin, or to a free slot that it then takes. A sample whose probes
+// find every slot held by other bins adds to the volume at once.
+void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+{
+    // Fibonacci hashing of the bin's number to the top bits of 32.
+    uint first = (uint(at) / uint(BinWords)) * 2654435769u >> (32u - GroupBinBits);
+    for (uint probe = 0u; probe < GroupBinProbes; ++probe)
+    {
+        uint s = (first + probe) & (GroupBins - 1u);
+        int held = atomicCompSwap(groupBin[s], -1, at);
+        if (held == -1 || held == at)
+        {
+            uint word = s * uint(BinWords);
+            if (bit != 0u)
+                atomicOr(groupBinWords[word + 7u], bit);
+            if (areaWord != 0u)
+            {
+                atomicAdd(groupBinWords[word], areaWord);
+                for (int i = 0; i < 3; ++i)
+                {
+                    atomicAdd(groupBinWords[word + 1u + uint(i)], uint(normalWords[i]));
+                    atomicAdd(groupBinWords[word + 4u + uint(i)], uint(placeWords[i]));
+                }
+            }
+            return;
+        }
+    }
+    addToVolumeBin(at, bit, areaWord, normalWords, placeWords);
 }
 
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
@@ -618,6 +679,12 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
     ivec3 cell;
     cell[u] = cu;
     cell[v] = cv;
+    // The main sample, the column's area at the sample's place, counts when the triangle covers the column's center, the
+    // place lies in the level and the finer grid does not hold it. It goes to the main cell's bin with the mask bit of
+    // that cell, in the place of the cell's sample of weight 1.
+    bool mainKept = inside && mainA >= 0 && mainA < side && !(inFineUV && pa >= fineLoA && pa < fineHiA);
+    float mainArea = roundEven(256.0 / abs(n[a]));
+    bool mainDone = false;
     for (int ca = caLo; ca <= caHi; ++ca)
     {
         if (inFineUV && max(lo, 4.0 * float(ca)) >= fineLoA && min(hi, 4.0 * float(ca) + 4.0) <= fineHiA)
@@ -625,18 +692,23 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
         cell[a] = ca;
         int bin = facing * HeightBins + heightBin(paint0, plane, ca, cu, cv);
         int at = ((levelFirst + cellIndex(level, cell)) * BinsPerCell + bin) * BinWords;
-        atomicOr(volumeBins.binWords[at + 7], bit);
-        if (!inside || ca != mainA)
-            addBinSample(at, 1.0, n, place * 0.25 - vec3(cell));
+        bool mainCell = inside && ca == mainA;
+        float area = !mainCell ? 1.0 : mainKept ? mainArea : 0.0;
+        mainDone = mainDone || (mainCell && mainKept);
+        uint areaWord;
+        ivec3 normalWords, placeWords;
+        binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
+        addToBin(at, bit, areaWord, normalWords, placeWords);
     }
-    if (!inside || mainA < 0 || mainA >= side)
-        return;
-    if (inFineUV && pa >= fineLoA && pa < fineHiA)
+    if (!mainKept || mainDone)
         return;
     cell[a] = mainA;
     int mainBin = facing * HeightBins + heightBin(paint0, plane, mainA, cu, cv);
-    addBinSample(((levelFirst + cellIndex(level, cell)) * BinsPerCell + mainBin) * BinWords, roundEven(256.0 / abs(n[a])),
-                 n, place * 0.25 - vec3(cell));
+    uint areaWord;
+    ivec3 normalWords, placeWords;
+    binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
+    addToBin(((levelFirst + cellIndex(level, cell)) * BinsPerCell + mainBin) * BinWords, 0u, areaWord, normalWords,
+             placeWords);
 }
 
 void main()
@@ -652,6 +724,12 @@ void main()
     uint slot = gl_LocalInvocationID.x;
     uint tri = (g - job.firstGroup) * GroupSize + slot;
 
+    if (slot < GroupBins)
+    {
+        groupBin[slot] = -1;
+        for (uint w = 0u; w < uint(BinWords); ++w)
+            groupBinWords[slot * uint(BinWords) + w] = 0u;
+    }
     columnsThrough[slot] = tri < job.triangles ? prepare(job, tri, slot, fineLo) : 0u;
     barrier();
     for (uint step = 1u; step < GroupSize; step <<= 1u)
@@ -674,5 +752,14 @@ void main()
             paintColumn(job, owner, pixel.x, pixel.y);
         if ((kind & TriangleBins) != 0u)
             binColumn(job, owner, pixel.x, pixel.y, fineLo);
+    }
+    // The workgroup's bins go to the volume once every column has added to them.
+    barrier();
+    if (slot < GroupBins && groupBin[slot] >= 0)
+    {
+        uint word = slot * uint(BinWords);
+        addToVolumeBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
+                       ivec3(uvec3(groupBinWords[word + 1u], groupBinWords[word + 2u], groupBinWords[word + 3u])),
+                       ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])));
     }
 }
