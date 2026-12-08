@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>Captures surface paint and conservative sub-voxel occupancy in camera-centered shells with one compute dispatch, shades occupied patches and sweeps cell-center light through the grids.</summary>
+/// <summary>Captures surface paint and a few planes per cell in camera-centered shells with one compute dispatch, shades painted patches and sweeps cell-center light through the grids.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
@@ -24,10 +24,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int FaceRows = (CellCount * 6 + FaceColumns - 1) / FaceColumns;
 
     // How far past its bounding sphere an instance can reach a level's grid, as a share of the level's cell width. Its
-    // marks reach up to one mark width behind its surface (volume_capture.comp, THE MARKS): the triangle moves back half
-    // the width, and the boxes that it touches reach half the width further. The width is at most √3 sub-voxels, 0.433
-    // of a cell. Its paint lies 1 mm in front of it (CaptureInset), less than that.
-    private const float CaptureReach = 0.4375f;
+    // bins lie within its triangles' bounds, and its samples and its paint lie 1 mm in front of its surface
+    // (CaptureInset), less than this.
+    private const float CaptureReach = 1f / 64;
 
     internal const uint CounterOffset = Levels * 16;
     private const uint HeaderBytes = Levels * 16 + 16;
@@ -37,20 +36,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // (LightGrid.surfacePlaces), right after the records.
     private const uint PlaceBytes = CellCount * 6 * 96;
 
-    // Two sets of marks, each a 64-bit (4 x 4 x 4) sub-voxel occupancy mask per cell, cleared together with stats,
-    // surfaces and surfacePlaces: the sweep's box marks, then the reader's thin marks (volume_capture.comp, THE MARKS).
-    internal const uint OccupancyOffset = HeaderBytes + SurfaceBytes + PlaceBytes;
-    internal const uint OccupancyBytes = CellCount * 2 * 4;
-    internal const uint ReaderOccupancyOffset = OccupancyOffset + OccupancyBytes;
-    private const uint MarkBytes = 2 * OccupancyBytes;
-    private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes + MarkBytes;
+    /// <summary>The planes that each cell keeps (volume.glsl, THE PLANES).</summary>
+    internal const int PlanesPerCell = 6;
+
+    // The planes, one packed 64-bit plane per slot (volume.glsl, THE PLANES), right after the places. The reduce pass
+    // (volume_planes.comp) writes every slot of every cell in each frame, so the frame's clear leaves them alone.
+    internal const uint PlanesOffset = HeaderBytes + SurfaceBytes + PlaceBytes;
+    internal const uint PlanesBytes = CellCount * PlanesPerCell * 8;
+    private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes;
     private const uint DirectLightBytes = CellCount * 6 * 32 * 2;
     private const uint VisMaskBytes = CellCount * 6 * 4;
 
     // The cell faces' records and visibility masks, for the test hook VulkanRenderer.ReadVolumeFaceVisibility.
     internal const uint SurfacesOffset = HeaderBytes;
     internal const uint SurfacesLength = SurfaceBytes;
-    internal const uint VisMaskOffset = OccupancyOffset + MarkBytes + DirectLightBytes;
+    internal const uint VisMaskOffset = PlanesOffset + PlanesBytes + DirectLightBytes;
     internal const uint VisMaskLength = VisMaskBytes;
     private const uint TapBytes = CellCount * Taps * 8;
     private const uint SweepPrepBytes = CellCount * Directions * 16;
@@ -67,10 +67,22 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint BounceBytes = CellCount * 6 * 16;
     private const uint FilteredBytes = CellCount * 12 * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the filtered lobes: 35,901,504 bytes in.
+    /// <summary>The bins of each cell (volume.glsl, THE BINS): six signed facings times three height thirds.</summary>
+    internal const int BinsPerCell = 18;
+
+    /// <summary>The words of a bin: the area, three of area times normal, three of area times place, and the mask.</summary>
+    internal const int BinWords = 8;
+
+    // The bins live from the capture to the reduce pass. The prep pass writes the sweep's prepared words and the sweeps
+    // write the field only after it, and every pass reads both within the frame that wrote them. So the bins share the
+    // memory of the prepared words and the field (volume.glsl, LightBins), and the frame clears them before the capture.
+    internal const uint BinsOffset = SweepPrepOffset;
+    internal const uint BinsBytes = CellCount * BinsPerCell * BinWords * 4;
+
+    // The list of border taps (LightGrid.borderTaps), after the filtered lobes: 36,350,272 bytes in.
     private const uint BorderTapsOffset =
-        OccupancyOffset
-        + MarkBytes
+        PlanesOffset
+        + PlanesBytes
         + DirectLightBytes
         + VisMaskBytes
         + TapBytes
@@ -93,10 +105,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 36,093,920 (34.42 MiB). Holds grid headers, surfaces, surface places,
-    /// two sets of 64-bit sub-voxel occupancy masks, per-group direct light, 27-bit face visibility masks, 27-tap
-    /// transfer packs, packed sweep preparation words, cell-center field, bounce-1 face radiances, filtered directional
-    /// lobes and the list of border taps.
+    /// The size of the volume's buffer in bytes: 36,542,688 (34.85 MiB). Holds grid headers, surfaces, surface places,
+    /// six packed planes per cell, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs, packed
+    /// sweep preparation words and the cell-center field (which the bins share from the capture to the reduce pass),
+    /// bounce-1 face radiances, filtered directional lobes and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -106,7 +118,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint AtRestFlag = 2;
     private const uint CutoutFlag = 4;
     private const uint PaintFlag = 8;
-    private const uint OccupancyFlag = 16;
+    private const uint PlanesFlag = 16;
 
     // The triangles of one workgroup of the capture (volume_capture.comp, GroupSize).
     private const uint CaptureGroupSize = 64;
@@ -152,6 +164,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline shading;
     private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
+    private readonly Pipeline planes;
     private readonly Pipeline visibility;
     private readonly Pipeline source;
     private readonly Pipeline sourceBorder;
@@ -195,6 +208,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
+            planes = Compute("volume_planes");
             visibility = Compute("volume_vis");
             source = Compute("volume_source");
             sourceBorder = Compute("volume_source_border");
@@ -232,6 +246,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     public override string Name => "directional light volume";
     public GpuBuffer Buffer { get; }
+
+    /// <summary>
+    /// Whether the pass stops after the reduce pass, so that the bins stay in their memory for a test to read
+    /// (VulkanRenderer.KeepVolumeBins).
+    /// </summary>
+    internal bool KeepBins { get; set; }
 
     /// <summary>
     /// Whether a sphere, camera-relative, can reach a cell of the outer grid. The grid's center lies at most half a cell
@@ -322,6 +342,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
             size: ClearBytes,
             data: 0
         );
+        context.Vk.CmdFillBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: Buffer.Handle,
+            dstOffset: BinsOffset,
+            size: BinsBytes,
+            data: 0
+        );
 
         Capture(context, grids);
         context.TimeStep("capture");
@@ -342,6 +369,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             );
         }
         context.TimeStep("transfer to the coarser grids");
+        Dispatch(context: context, pipeline: planes, index: 0, x: WorkGroups(CellCount), y: 1);
+        context.TimeStep("planes");
+        if (KeepBins)
+            return;
 
         Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: 6);
         context.TimeStep("face visibility");
@@ -410,7 +441,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
-    // Takes the paint and the occupancy of every captured instance with one dispatch of volume_capture.comp over the
+    // Takes the paint and the bins of every captured instance with one dispatch of volume_capture.comp over the
     // frame's job table.
     private void Capture(FrameContext context, ReadOnlySpan<Vector4> grids)
     {
@@ -446,7 +477,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // Fills captureJobs with one job per captured instance and level, in instance order, and returns their count. An
     // instance takes each level that it reaches, from the finest, and each job says what the level takes from it. Its
-    // occupancy stops after the first level that holds it whole: volume_restrict.comp ORs that level's bits into every
+    // bins stop after the first level that holds it whole: volume_restrict.comp adds that level's bins into every
     // coarser one. Its paint stops after the first level whose cells of share 1 hold it whole (FullCellShareReach),
     // less one cell of the next coarser level for an instance at rest, whose lasting surface that level also places.
     private int CaptureJobsOf(FrameContext context, ReadOnlySpan<Vector4> grids, out uint groups)
@@ -462,7 +493,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 MathF.Abs(p.Position.X),
                 MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
             );
-            uint takes = PaintFlag | OccupancyFlag;
+            uint takes = PaintFlag | PlanesFlag;
             for (int level = 0; level < Levels && takes != 0; level++)
             {
                 Vector4 grid = grids[level];
@@ -481,7 +512,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 };
                 groups += (instance.Triangles + CaptureGroupSize - 1) / CaptureGroupSize;
                 if (InsideGrid(position: p.Position, radius: p.Radius, grid: grid, side: side))
-                    takes &= ~OccupancyFlag;
+                    takes &= ~PlanesFlag;
                 float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
                 if (fromCamera + p.Radius < FullCellShareReach(level) * grid.W - lastingReach)
                     takes &= ~PaintFlag;

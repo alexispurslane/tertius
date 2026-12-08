@@ -44,12 +44,7 @@ public sealed class LightVolumeReaderGateTests
     [InlineData(2.2f, 0.25f, 45f)]
     [InlineData(4.3f, 0.10f, 30f)]
     [InlineData(4.3f, 0.10f, 45f)]
-    [InlineData(
-        4.3f,
-        0.25f,
-        30f,
-        Skip = "Issue #145: a corner center just behind a wall one sub-voxel thick passes 0.40% of the light behind it."
-    )]
+    [InlineData(4.3f, 0.25f, 30f)]
     [InlineData(4.3f, 0.25f, 45f)]
     public void AReaderPointInTheInsideCornerOfTwoSlantedWallsTakesNoLightFromACornerCellBehindThem(
         float halfInner,

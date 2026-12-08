@@ -906,7 +906,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: 0,
                 descriptorType: DescriptorType.SampledImage,
                 descriptorCount: TextureStore.Capacity,
-                // The light volume's occupancy capture samples base color maps for cutout alpha.
+                // The light volume's capture of the bins samples base color maps for cutout alpha.
                 stageFlags: ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit
             ),
         ];
@@ -1481,7 +1481,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     {
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         // Compute shaders read these bindings: the depth pyramid's builds, the screen tracer and the accumulator read the
-        // frame constants, the tables and the exposure, and the light volume's occupancy capture reads the materials and
+        // frame constants, the tables and the exposure, and the light volume's capture of the bins reads the materials and
         // the material sampler for cutout alpha.
         const ShaderStageFlags graphicsAndCompute = graphics | ShaderStageFlags.ComputeBit;
         const ShaderStageFlags shading = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;

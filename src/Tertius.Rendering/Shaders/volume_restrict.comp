@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
+#define VOLUME_BINS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 layout(push_constant) uniform RestrictSurface
@@ -10,8 +11,82 @@ layout(push_constant) uniform RestrictSurface
 }
 pass;
 
-// Word i of the sweep's marks, or of the reader's when `reader` is set.
-uint markWord(bool reader, int i) { return reader ? volume.readerOccupancy[i] : volume.occupancy[i]; }
+// The parent's third where a child's plane, through `local` (parent cells) with the summed normal, crosses the parent's
+// middle line along the axis a.
+int restrictedHeightBin(vec3 normalSums, vec3 local, int a)
+{
+    int u = (a + 1) % 3;
+    int v = (a + 2) % 3;
+    float na = normalSums[a];
+    float rise = abs(na) > 1e-6 ? (normalSums[u] * (0.5 - local[u]) + normalSums[v] * (0.5 - local[v])) / na : 0.0;
+    float middle = local[a] - rise;
+    return clamp(int(floor(middle * float(HeightBins))), 0, HeightBins - 1);
+}
+
+// A child's 4 × 4 mask ORed in 2 × 2 blocks into the parent's quarter of the face at the child's place (ou, ov).
+uint restrictedMask(uint childMask, int ou, int ov)
+{
+    uint parent = 0u;
+    for (int j = 0; j < 16; ++j)
+        if (((childMask >> uint(j)) & 1u) != 0u)
+            parent |= 1u << uint(2 * ou + ((j & 3) >> 1) + 4 * (2 * ov + (j >> 3)));
+    return parent;
+}
+
+// Adds the bins of `facing` of the eight children from `first` (cells of level - 1) to the parent cell `parentCell`.
+void restrictBins(int level, int parentCell, ivec3 first, int facing)
+{
+    int a = facing / 2;
+    int u = (a + 1) % 3;
+    int v = (a + 2) % 3;
+    float area[HeightBins] = float[HeightBins](0.0, 0.0, 0.0);
+    vec3 normal[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
+    vec3 place[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
+    uint mask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
+    for (int i = 0; i < 8; ++i)
+    {
+        ivec3 oct = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        ivec3 c = first + oct;
+        if (!withinGrid(level - 1, c))
+            continue;
+        int childCell = firstCellOf(level - 1) + cellIndex(level - 1, c);
+        for (int hb = 0; hb < HeightBins; ++hb)
+        {
+            int at = (childCell * BinsPerCell + facing * HeightBins + hb) * BinWords;
+            uint areaWord = volumeBins.binWords[at];
+            if (areaWord == 0u)
+                continue;
+            float childArea = float(areaWord);
+            vec3 childNormal = vec3(int(volumeBins.binWords[at + 1]), int(volumeBins.binWords[at + 2]),
+                                    int(volumeBins.binWords[at + 3]));
+            vec3 childPlace = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
+                                   int(volumeBins.binWords[at + 6])) / (childArea * BinPlaceScale);
+            vec3 local = (vec3(oct) + childPlace) * 0.5;
+            int parentBin = restrictedHeightBin(childNormal, local, a);
+            float share = childArea * 0.25;
+            area[parentBin] += share;
+            normal[parentBin] += childNormal * 0.25;
+            place[parentBin] += share * BinPlaceScale * local;
+            mask[parentBin] |= restrictedMask(volumeBins.binWords[at + 7], oct[u], oct[v]);
+        }
+    }
+    for (int hb = 0; hb < HeightBins; ++hb)
+    {
+        if (area[hb] <= 0.0)
+            continue;
+        int at = (parentCell * BinsPerCell + facing * HeightBins + hb) * BinWords;
+        // A bin of less than one area unit counts as one, and its place sums grow with it, so that its mean place stays.
+        float areaWord = max(1.0, roundEven(area[hb]));
+        vec3 placeWords = place[hb] * (areaWord / area[hb]);
+        volumeBins.binWords[at] += uint(areaWord);
+        for (int i = 0; i < 3; ++i)
+        {
+            volumeBins.binWords[at + 1 + i] += uint(int(roundEven(normal[hb][i])));
+            volumeBins.binWords[at + 4 + i] += uint(int(roundEven(placeWords[i])));
+        }
+        volumeBins.binWords[at + 7] |= mask[hb];
+    }
+}
 
 void main()
 {
@@ -59,50 +134,9 @@ void main()
     volume.surfaces[target].source.rgb = floatBitsToUint(uintBitsToFloat(volume.surfaces[target].source.rgb) + source);
     volume.surfacePlaces[target].owned.xyz += uvec3(round(ownedPlace));
 
-    // OR-downsample the 8 child cells' 4x4x4 occupancy masks (2x2x2 sub-voxels -> 1 parent sub-voxel) once per cell and
-    // set of marks: side 0 takes the sweep's marks, side 1 the reader's.
-    if (side < 2)
-    {
-        bool reader = side == 1;
-        int parentCell = firstCellOf(level) + cell;
-        uint occLo = markWord(reader, parentCell * 2);
-        uint occHi = markWord(reader, parentCell * 2 + 1);
-        for (int i = 0; i < 8; ++i)
-        {
-            ivec3 oct = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-            ivec3 c = first + oct;
-            if (!withinGrid(level - 1, c))
-                continue;
-            int childBase = (firstCellOf(level - 1) + cellIndex(level - 1, c)) * 2;
-            uint cLo = markWord(reader, childBase);
-            uint cHi = markWord(reader, childBase + 1);
-            if ((cLo | cHi) == 0u)
-                continue;
-            for (int s = 0; s < 8; ++s)
-            {
-                int sx = s & 1, sy = (s >> 1) & 1, sz = s >> 2;
-                uint word = sz == 0 ? cLo : cHi;
-                uint mask = 0x00330033u << (2 * sx + 8 * sy);
-                if ((word & mask) != 0u)
-                {
-                    ivec3 qp = 2 * oct + ivec3(sx, sy, sz);
-                    uint bit = uint(qp.x + 4 * qp.y + 16 * qp.z);
-                    if (bit < 32u)
-                        occLo |= 1u << bit;
-                    else
-                        occHi |= 1u << (bit - 32u);
-                }
-            }
-        }
-        if (reader)
-        {
-            volume.readerOccupancy[parentCell * 2] = occLo;
-            volume.readerOccupancy[parentCell * 2 + 1] = occHi;
-        }
-        else
-        {
-            volume.occupancy[parentCell * 2] = occLo;
-            volume.occupancy[parentCell * 2 + 1] = occHi;
-        }
-    }
+    // The bins of the side's facing (THE BINS): each child bin adds a quarter of its sums to the parent's bin of the same
+    // facing, in the third where the child's plane crosses the parent's middle line, with its place moved into the
+    // parent's cell, and ORs each 2 × 2 block of its mask into one bit of the parent's quarter of the face at the child's
+    // place. A child bin's weight is its whole area: its mask and its plane stand for the same surface on every level.
+    restrictBins(level, firstCellOf(level) + cell, first, side);
 }

@@ -194,6 +194,7 @@ public sealed class GpuTimingTests
         "shading",
         "outgoing light",
         "transfer to the coarser grids",
+        "planes",
         "face visibility",
         "tap visibility",
         "bounce 1 prep",

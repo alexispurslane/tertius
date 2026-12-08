@@ -1,20 +1,16 @@
 #version 460
 // The capture of the light volume (issue #100, Design P2): one dispatch takes every captured triangle into the grids'
-// occupancy and paint.
+// bins and paint.
 //
-// THE MARKS (PR #129, package P). A triangle sets two sets of marks. Each set marks every sub-voxel that the triangle
-// overlaps after the triangle moves half the set's mark width behind its surface. So the center of every mark lies
-// behind the surface, and the sub-voxels in front of a thick floor stay free for the taps and the reader.
-//   - The sweep's marks (occupancy) test the sub-voxel's box, grown by SatEps, with the 13-axis SAT (markWidth,
-//     |n.x| + |n.y| + |n.z|). No path that steps from a sub-voxel to any of its 26 neighbors crosses them. The sweep's
-//     taps meet at the cell centers, which are corners of sub-voxels, so two taps through one center take such a
-//     diagonal step, and thinner marks let light through a wall there.
-//   - The reader's marks (readerOccupancy) are 6-separating (thinMarkWidth, the largest of |n.x|, |n.y|, |n.z|): the SAT
-//     takes the largest component instead of the sum on the plane's and the edges' axes. The reader walks one axis at a
-//     time, and thinner marks leave its start points in front of a thin surface free: the marks of the surface's back,
-//     which reach through the surface, reach less far.
-// On a coarser level, the sub-voxels inside the finer grid are left to volume_restrict.comp, which ORs the finer grid's
-// bits into them.
+// THE BINS (#146; volume.glsl). A triangle adds samples to the bins of the cells that it crosses. It samples itself at
+// the sub-voxel columns along its dominant axis whose squares it overlaps, so a triangle smaller than a column still
+// reaches the bins. In each column, the triangle's plane crosses a range of the axis: the plane's span across the column,
+// cut to the triangle's own range along the axis. Each cell of that range gets the column's bit in the mask of the bin of
+// the triangle's facing, in the third of the cell where the triangle's plane crosses the cell's middle line, and a sample
+// of weight 1 at the column's center on the plane. A column whose center the triangle covers adds the column's projected
+// area to the bin of the cell at the sample's place instead. So a bin's place and normal are a mean over the surface in
+// the cell, and its mask is conservative: it holds every column that the surface crosses in the cell. On a coarser level,
+// the bins inside the finer grid are left to volume_restrict.comp, which adds the finer grid's bins into them.
 //
 // The paint adds the triangle's surface to the cell sides that it faces (volume.glsl, the surface sums). It samples the
 // surface at the centers of the sub-voxel columns along the triangle's axis. A center that the triangle covers adds the
@@ -24,13 +20,14 @@
 // workgroups takes 64 of its triangles. Each invocation first prepares one triangle and counts its columns: the
 // sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the workgroup's invocations share
 // the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads over the whole workgroup and
-// a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its occupancy or both,
-// as the job's flags say.
+// a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's paint, its bins or both, as the
+// job's flags say.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "frame.glsl"
 #define VOLUME_ACCESS
+#define VOLUME_BINS
 #include "volume.glsl"
 
 const uint GroupSize = 64u;
@@ -48,7 +45,7 @@ struct Job
     uvec2 vertices;  // the device address of the mesh's first vertex
     uint level;
     uint material;
-    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CaptureOccupancy
+    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CapturePlanes
     uint triangles;   // the mesh's triangles
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
@@ -74,27 +71,27 @@ const uint DrawMirrored = 1u;
 const uint DrawAtRest = 2u;
 const uint DrawCutout = 4u;
 const uint CapturePaint = 8u;
-const uint CaptureOccupancy = 16u;
-// The bits above the axis in triangleAxis: the prepared triangle takes its paint, its occupancy.
+const uint CapturePlanes = 16u;
+// The bits above the axis in triangleAxis: the prepared triangle takes its paint, its bins.
 const uint TrianglePaints = 4u;
-const uint TriangleOccupies = 8u;
+const uint TriangleBins = 8u;
 // The bit of triangleAxis for a triangle whose paint corners turn clockwise.
 const uint TriangleTurnsClockwise = 16u;
-const float SatEps = 1e-5;
-const float HalfVox = 0.5 + SatEps;
-// How far past its SAT bounds a triangle's column range reaches, in sub-voxels, so that no rounding of the range drops a
-// column that the column's own SAT keeps.
-const float ColumnGuard = 1e-3;
+// How far past the level's box a triangle may lie and still count, in sub-voxels.
+const float ReachEps = 1e-5;
+// How far inside the finer grid's sub-voxels a triangle's bounds must lie for a coarser level to leave its bins to the
+// restriction: more than the sample's 1 mm in front of the surface in sub-voxels of any level.
+const float FineGuard = 0.05;
+// A sliver: a triangle whose cross product, squared, is at most this share of its longest edge to the fourth power, so
+// its width is under 1/10,000 of its length. Its normal is mostly the rounding of its corners, which differs from one
+// machine to the next, and it holds no surface worth a bin or paint.
+const float SliverShare = 1e-8;
 
-// The prepared triangles of the workgroup, by invocation: the corners of the sweep's marks in sub-voxels of the level,
-// moved half the mark width behind the surface (markWidth), the reader's lying readerShift in front of them; the paint's
-// corners in sub-voxels of the level, not moved, in the order (u, v, a) of the triangle's axis a; the axis and the bits
-// TrianglePaints, TriangleOccupies and TriangleTurnsClockwise; the plane terms (n.u / n.a, n.v / n.a, the sweep's plane
-// radius / |n.a|, the reader's plane radius / |n.a|); the outward normal; the first column and the columns per row; the
-// corners' texture coordinates and the texture coordinate's change per sub-voxel along u (xy) and along v (zw).
-shared vec3 triangleQ0[GroupSize];
-shared vec3 triangleQ1[GroupSize];
-shared vec3 triangleQ2[GroupSize];
+// The prepared triangles of the workgroup, by invocation: the corners in sub-voxels of the level, in the order (u, v, a)
+// of the triangle's axis a; the axis and the bits TrianglePaints, TriangleBins and TriangleTurnsClockwise; the plane
+// terms (n.u / n.a, n.v / n.a, and the plane's span along a across half a column, (|n.u| + |n.v|) / 2|n.a|); the outward
+// normal; the first column and the columns per row; the corners' texture coordinates and the texture coordinate's change
+// per sub-voxel along u (xy) and along v (zw).
 shared vec3 trianglePaint0[GroupSize];
 shared vec3 trianglePaint1[GroupSize];
 shared vec3 trianglePaint2[GroupSize];
@@ -107,27 +104,6 @@ shared vec2 triangleUv[GroupSize * 3u];
 shared vec4 triangleUvSlopes[GroupSize];
 // The inclusive sum of the columns of the triangles up to each invocation's.
 shared uint columnsThrough[GroupSize];
-
-// The width of the sweep's marks of a plane with unit normal n, in sub-voxels along n: how far a sub-voxel's box
-// reaches along n from one corner to the opposite corner. Marks this wide are 26-separating (THE MARKS).
-float markWidth(vec3 n)
-{
-    return abs(n.x) + abs(n.y) + abs(n.z);
-}
-
-// The width of the reader's marks of a plane with unit normal n, in sub-voxels along n: how far a sub-voxel's box
-// reaches along n from one face center to the opposite one. Marks this wide are 6-separating (THE MARKS).
-float thinMarkWidth(vec3 n)
-{
-    return max(abs(n.x), max(abs(n.y), abs(n.z)));
-}
-
-// How far the reader's marks of a plane with unit normal n lie in front of the sweep's, in sub-voxels along n: each set
-// moves back half its own width.
-vec3 readerShift(vec3 n)
-{
-    return (0.5 * (markWidth(n) - thinMarkWidth(n))) * n;
-}
 
 // The job of workgroup g: the last job whose first workgroup is at most g.
 uint jobOf(JobTable table, uint g)
@@ -145,7 +121,7 @@ uint jobOf(JobTable table, uint g)
 }
 
 // The finer grid's first sub-voxel on this level, or -1 when the level is the finest or the finer grid is not
-// sub-voxel-aligned. Only then does volume_restrict.comp OR-downsample every sub-voxel in [fineLo, fineLo + 2 × side).
+// sub-voxel-aligned. Only then does volume_restrict.comp add the finer grid's bins into every cell in [fineLo, fineLo + 2 × side).
 ivec3 fineLoOf(Job job)
 {
     int level = int(job.level);
@@ -172,8 +148,8 @@ vec2 uvAt(Job job, uint v)
     return uintBitsToFloat(uvec2(mesh.words[v + 10u], mesh.words[v + 11u]));
 }
 
-// Prepares triangle `tri` of the job into slot `slot` and returns its columns, or 0 when it can touch no sub-voxel and
-// no cell side that this level takes from it.
+// Prepares triangle `tri` of the job into slot `slot` and returns its columns, or 0 when it can touch no bin and no cell
+// side that this level takes from it.
 uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
 {
     uint first = tri * 3u;
@@ -192,7 +168,11 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
 
     precise vec3 rawFace = cross(v1 - v0, v2 - v0);
     float rawLen2 = dot(rawFace, rawFace);
-    if (rawLen2 <= 1e-24)
+    precise vec3 e0 = v1 - v0;
+    precise vec3 e1 = v2 - v1;
+    precise vec3 e2 = v0 - v2;
+    float longest = max(dot(e0, e0), max(dot(e1, e1), dot(e2, e2)));
+    if (rawLen2 <= SliverShare * longest * longest)
         return 0u;
 
     vec3 outward = rawFace * inversesqrt(rawLen2);
@@ -200,39 +180,28 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
         outward = -outward;
 
     float h = 0.25 * job.grid.w;
-    // The paint's corners, in sub-voxels of the level. Two triangles that share a vertex compute the same corner for it,
-    // so the coverage of a column center on their shared edge is decided by the same numbers in both (covers).
+    // The corners, in sub-voxels of the level. Two triangles that share a vertex compute the same corner for it, so the
+    // coverage of a column center on their shared edge is decided by the same numbers in both (insideEdge).
     precise vec3 c0 = (v0 - job.grid.xyz) / h;
     precise vec3 c1 = (v1 - job.grid.xyz) / h;
     precise vec3 c2 = (v2 - job.grid.xyz) / h;
-    // The marks' corners: half the mark width behind the surface (THE MARKS).
-    vec3 back = (0.5 * markWidth(outward)) * outward;
-    vec3 q0 = c0 - back;
-    vec3 q1 = c1 - back;
-    vec3 q2 = c2 - back;
 
     int level = int(job.level);
     int maxVox = sideOf(level) * 4;
-    // The bounds of both sets of marks: the reader's lie readerShift in front of the sweep's.
-    vec3 shift = readerShift(outward);
-    vec3 qMin = min(min(q0, min(q1, q2)), min(q0, min(q1, q2)) + shift);
-    vec3 qMax = max(max(q0, max(q1, q2)), max(q0, max(q1, q2)) + shift);
-    // The triangle reaches the level when its marks or its paint do: a surface on the grid's face that faces into the
-    // grid has its paint inside and its marks outside.
-    vec3 reachMin = min(qMin, min(c0, min(c1, c2)));
-    vec3 reachMax = max(qMax, max(c0, max(c1, c2)));
-    if (any(lessThan(reachMax, vec3(-SatEps))) || any(greaterThan(reachMin, vec3(float(maxVox) + SatEps))))
+    vec3 cMin = min(c0, min(c1, c2));
+    vec3 cMax = max(c0, max(c1, c2));
+    if (any(lessThan(cMax, vec3(-ReachEps))) || any(greaterThan(cMin, vec3(float(maxVox) + ReachEps))))
         return 0u;
 
-    bool occupies = (job.flags & CaptureOccupancy) != 0u;
+    bool binned = (job.flags & CapturePlanes) != 0u;
     bool paints = (job.flags & CapturePaint) != 0u;
-    // A triangle wholly inside the finer grid touches only sub-voxels that volume_restrict.comp writes. Its paint still
-    // counts here: the hand-over weighs it by the finer level's share, and a surface at rest places the lasting surface.
-    if (occupies && fineLo.x >= 0)
+    // A triangle wholly inside the finer grid touches only bins that volume_restrict.comp writes. Its paint still counts
+    // here: the hand-over weighs it by the finer level's share, and a surface at rest places the lasting surface.
+    if (binned && fineLo.x >= 0)
     {
         vec3 fineHi = vec3(fineLo) + float(2 * sideOf(level - 1));
-        if (all(greaterThan(qMin, vec3(fineLo) + SatEps)) && all(lessThan(qMax, fineHi - SatEps)))
-            occupies = false;
+        if (all(greaterThan(cMin, vec3(fineLo) + FineGuard)) && all(lessThan(cMax, fineHi - FineGuard)))
+            binned = false;
     }
 
     precise vec3 face = abs(rawFace);
@@ -244,8 +213,6 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     vec3 n = vec3(outward[u], outward[v], outward[a]);
     if (abs(n.z) <= 1e-12)
         return 0u;
-    float rPlane = HalfVox * markWidth(outward);
-    float rThinPlane = HalfVox * thinMarkWidth(outward);
 
     vec3 paint0 = vec3(c0[u], c0[v], c0[a]);
     vec3 paint1 = vec3(c1[u], c1[v], c1[a]);
@@ -253,38 +220,35 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     vec2 s1 = paint1.xy - paint0.xy;
     vec2 s2 = paint2.xy - paint0.xy;
     float det = s1.x * s2.y - s1.y * s2.x;
+    if (det == 0.0)
+        return 0u;
 
-    // The occupancy's columns: those whose centers lie within HalfVox of the moved triangle's 2D bounds. The paint's: those
-    // whose centers lie within the triangle's 2D bounds. Both clamped to the level.
+    // The bins' columns: those whose squares the triangle's 2D bounds reach. The paint's: those whose centers lie within
+    // the triangle's 2D bounds, a part of the bins'. Both clamped to the level.
+    vec2 paintMin = min(paint0.xy, min(paint1.xy, paint2.xy));
+    vec2 paintMax = max(paint0.xy, max(paint1.xy, paint2.xy));
     ivec2 lo = ivec2(maxVox), hi = ivec2(-1);
-    if (occupies)
+    if (binned)
     {
-        lo = ivec2(ceil(vec2(qMin[u], qMin[v]) - 0.5 - HalfVox - ColumnGuard));
-        hi = ivec2(floor(vec2(qMax[u], qMax[v]) - 0.5 + HalfVox + ColumnGuard));
+        lo = ivec2(floor(paintMin));
+        hi = ivec2(floor(paintMax));
     }
-    if (paints && det != 0.0)
+    if (paints)
     {
-        vec2 paintMin = min(paint0.xy, min(paint1.xy, paint2.xy));
-        vec2 paintMax = max(paint0.xy, max(paint1.xy, paint2.xy));
         lo = min(lo, ivec2(ceil(paintMin - 0.5)));
         hi = max(hi, ivec2(floor(paintMax - 0.5)));
     }
-    else
-        paints = false;
     lo = max(lo, ivec2(0));
     hi = min(hi, ivec2(maxVox - 1));
-    if (!(occupies || paints) || any(lessThan(hi, lo)))
+    if (!(binned || paints) || any(lessThan(hi, lo)))
         return 0u;
 
-    triangleQ0[slot] = q0;
-    triangleQ1[slot] = q1;
-    triangleQ2[slot] = q2;
     trianglePaint0[slot] = paint0;
     trianglePaint1[slot] = paint1;
     trianglePaint2[slot] = paint2;
-    triangleAxis[slot] = domAxis | (paints ? TrianglePaints : 0u) | (occupies ? TriangleOccupies : 0u)
+    triangleAxis[slot] = domAxis | (paints ? TrianglePaints : 0u) | (binned ? TriangleBins : 0u)
                          | (det < 0.0 ? TriangleTurnsClockwise : 0u);
-    trianglePlane[slot] = vec4(n.x / n.z, n.y / n.z, rPlane / abs(n.z), rThinPlane / abs(n.z));
+    trianglePlane[slot] = vec4(n.x / n.z, n.y / n.z, 0.5 * (abs(n.x) + abs(n.y)) / abs(n.z), 0.0);
     triangleOutward[slot] = outward;
     triangleFirstColumn[slot] = lo;
     triangleRowColumns[slot] = uint(hi.x - lo.x + 1);
@@ -395,61 +359,6 @@ vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
     float v = vb * inv;
     float w = vc * inv;
     return vec3(1.0 - v - w, v, w);
-}
-
-// The edge axes of the SAT: a box's support along an axis is the sum of its components for the sweep's marks and the
-// largest component for the reader's (`thin`).
-float support(bool thin, float x, float y) { return HalfVox * (thin ? max(abs(x), abs(y)) : abs(x) + abs(y)); }
-
-bool separated2D(bool thin, vec2 e, vec2 t0, vec2 t1, vec2 t2)
-{
-    float r = support(thin, e.x, e.y);
-    float d0 = -e.y * t0.x + e.x * t0.y;
-    float d1 = -e.y * t1.x + e.x * t1.y;
-    float d2 = -e.y * t2.x + e.x * t2.y;
-    return min(d0, min(d1, d2)) > r || max(d0, max(d1, d2)) < -r;
-}
-
-bool separatedCross(bool thin, vec3 e, vec3 p0, vec3 p1, vec3 p2)
-{
-    // U x e = (0, -e.z, e.y)
-    float rU = support(thin, e.z, e.y);
-    float u0 = -e.z * p0.y + e.y * p0.z;
-    float u1 = -e.z * p1.y + e.y * p1.z;
-    float u2 = -e.z * p2.y + e.y * p2.z;
-    if (min(u0, min(u1, u2)) > rU || max(u0, max(u1, u2)) < -rU)
-        return true;
-
-    // V x e = (e.z, 0, -e.x)
-    float rV = support(thin, e.z, e.x);
-    float v0 = e.z * p0.x - e.x * p0.z;
-    float v1 = e.z * p1.x - e.x * p1.z;
-    float v2 = e.z * p2.x - e.x * p2.z;
-    return min(v0, min(v1, v2)) > rV || max(v0, max(v1, v2)) < -rV;
-}
-
-void flushCell(
-    bool reader, int level, int levelFirst, int a, int u, int v, int cellA, int cellU, int cellV, uint accLo, uint accHi)
-{
-    if ((accLo | accHi) == 0u)
-        return;
-    ivec3 cell;
-    cell[a] = cellA;
-    cell[u] = cellU;
-    cell[v] = cellV;
-    int ob = (levelFirst + cellIndex(level, cell)) * 2;
-    if (reader)
-    {
-        if (accLo != 0u)
-            atomicOr(volume.readerOccupancy[ob], accLo);
-        if (accHi != 0u)
-            atomicOr(volume.readerOccupancy[ob + 1], accHi);
-        return;
-    }
-    if (accLo != 0u)
-        atomicOr(volume.occupancy[ob], accLo);
-    if (accHi != 0u)
-        atomicOr(volume.occupancy[ob + 1], accHi);
 }
 
 // Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center.
@@ -576,78 +485,85 @@ void paintColumn(Job job, uint slot, int px, int py)
         atomicAdd(volume.surfacePlaces[k].moversPaint[i], paintWords[i]);
 }
 
-// Sets the sub-voxels of column (px, py) along the dominant axis that the triangle in `slot` marks: the sweep's marks,
-// or the reader's when `reader` is set (THE MARKS).
-void occupyColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool reader)
+// Whether the triangle in `slot`, in (u, v), overlaps the square [px, px + 1] × [py, py + 1] of a column: its bounds and
+// its three edge lines, the separating axes of a triangle and a square.
+bool overlapsSquare(uint slot, int px, int py)
 {
-    int level = int(job.level);
-    int maxVox = sideOf(level) * 4;
-    vec3 shift = reader ? readerShift(triangleOutward[slot]) : vec3(0.0);
-    vec3 q0 = triangleQ0[slot] + shift;
-    vec3 q1 = triangleQ1[slot] + shift;
-    vec3 q2 = triangleQ2[slot] + shift;
+    vec2 q[3] = vec2[3](trianglePaint0[slot].xy, trianglePaint1[slot].xy, trianglePaint2[slot].xy);
+    vec2 qMin = min(q[0], min(q[1], q[2]));
+    vec2 qMax = max(q[0], max(q[1], q[2]));
+    if (qMax.x < float(px) || qMin.x > float(px + 1) || qMax.y < float(py) || qMin.y > float(py + 1))
+        return false;
+    for (int e = 0; e < 3; ++e)
+    {
+        vec2 from = q[e];
+        vec2 to = q[(e + 1) % 3];
+        vec2 other = q[(e + 2) % 3];
+        precise float nu = from.y - to.y;
+        precise float nv = to.x - from.x;
+        precise float reference = nu * from.x + nv * from.y;
+        precise float third = nu * other.x + nv * other.y - reference;
+        float least = 3.4e38;
+        float most = -3.4e38;
+        for (int k = 0; k < 4; ++k)
+        {
+            precise float s = nu * float(px + (k & 1)) + nv * float(py + (k >> 1)) - reference;
+            least = min(least, s);
+            most = max(most, s);
+        }
+        if (third > 0.0 ? most < 0.0 : least > 0.0)
+            return false;
+    }
+    return true;
+}
+
+// The third of the cell (ca, cu, cv), along the triangle's axis, in which the triangle's plane crosses the cell's middle
+// line.
+int heightBin(vec3 paint0, vec4 plane, int ca, int cu, int cv)
+{
+    precise float middle =
+        paint0.z + plane.x * (paint0.x - (4.0 * float(cu) + 2.0)) + plane.y * (paint0.y - (4.0 * float(cv) + 2.0));
+    return clamp(int(floor((middle * 0.25 - float(ca)) * float(HeightBins))), 0, HeightBins - 1);
+}
+
+// Adds a sample of `area` (THE BINS' area units) with the outward normal `n` at `local`, its place in the cell from the
+// cell's low corner, to the bin whose first word is `at`.
+void addBinSample(int at, float area, vec3 n, vec3 local)
+{
+    atomicAdd(volumeBins.binWords[at], uint(area));
+    for (int i = 0; i < 3; ++i)
+    {
+        atomicAdd(volumeBins.binWords[at + 1 + i], uint(int(roundEven(area * BinNormalScale * n[i]))));
+        atomicAdd(volumeBins.binWords[at + 4 + i], uint(int(roundEven(area * local[i] * BinPlaceScale))));
+    }
+}
+
+// Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
+void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo)
+{
+    if (!overlapsSquare(slot, px, py))
+        return;
+    vec3 paint0 = trianglePaint0[slot];
+    vec3 paint1 = trianglePaint1[slot];
+    vec3 paint2 = trianglePaint2[slot];
     vec4 plane = trianglePlane[slot];
+    vec3 n = triangleOutward[slot];
     int a = int(triangleAxis[slot] & 3u);
     int u = (a + 1) % 3;
     int v = (a + 2) % 3;
-    float cu = float(px) + 0.5;
-    float cv = float(py) + 0.5;
+    int level = int(job.level);
+    int side = sideOf(level);
+    float h = 0.25 * job.grid.w;
+    vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
 
-    vec2 t0 = vec2(q0[u] - cu, q0[v] - cv);
-    vec2 t1 = vec2(q1[u] - cu, q1[v] - cv);
-    vec2 t2 = vec2(q2[u] - cu, q2[v] - cv);
-
-    // 2D AABB SAT axes (U and V).
-    vec2 tMin = min(t0, min(t1, t2));
-    vec2 tMax = max(t0, max(t1, t2));
-    if (tMin.x > HalfVox || tMax.x < -HalfVox || tMin.y > HalfVox || tMax.y < -HalfVox)
-        return;
-
-    vec3 e0 = vec3(q1[u] - q0[u], q1[v] - q0[v], q1[a] - q0[a]);
-    vec3 e1 = vec3(q2[u] - q1[u], q2[v] - q1[v], q2[a] - q1[a]);
-    vec3 e2 = vec3(q0[u] - q2[u], q0[v] - q2[v], q0[a] - q2[a]);
-
-    // 3 in-plane cross-edge SAT axes (A x e0, A x e1, A x e2).
-    if (separated2D(reader, e0.xy, t0, t1, t2) || separated2D(reader, e1.xy, t0, t1, t2)
-        || separated2D(reader, e2.xy, t0, t1, t2))
-        return;
-
-    float a0 = q0[a], a1 = q1[a], a2 = q2[a];
-    float aMin = min(a0, min(a1, a2));
-    float aMax = max(a0, max(a1, a2));
-    float aCenter = a0 + plane.x * t0.x + plane.y * t0.y;
-    float aRadius = reader ? plane.w : plane.z;
-
-    float caLo = max(aMin - HalfVox, aCenter - aRadius);
-    float caHi = min(aMax + HalfVox, aCenter + aRadius);
-    if (!(caLo <= float(maxVox) && caHi >= 0.0 && caLo <= caHi))
-        return;
-    int qaLo = int(floor(clamp(caLo - 0.5, 0.0, float(maxVox - 1))));
-    int qaHi = int(ceil(clamp(caHi - 0.5, 0.0, float(maxVox - 1))));
-
-    bool inFineUV = false;
-    int fineLoA = 0, fineHiA = 0;
-    if (fineLo.x >= 0)
-    {
-        ivec3 fineHi = fineLo + 2 * sideOf(level - 1);
-        if (px >= fineLo[u] && px < fineHi[u] && py >= fineLo[v] && py < fineHi[v])
-        {
-            inFineUV = true;
-            fineLoA = fineLo[a];
-            fineHiA = fineHi[a];
-            if (qaLo >= fineLoA && qaHi < fineHiA)
-                return;
-        }
-    }
-
-    // Cutout alpha test at the triangle's point closest to the column's center. Opaque jobs skip the material and the
-    // texture.
+    // A cutout surface counts where its alpha at the triangle's point nearest the column's center meets the cutoff.
+    // Opaque jobs skip the material and the texture.
     if ((job.flags & DrawCutout) != 0u)
     {
         GpuMaterial m = materials[job.material];
         if (m.alphaCutoff > 0.0)
         {
-            vec3 bary = closestBarycentric2D(t0, t1, t2);
+            vec3 bary = closestBarycentric2D(paint0.xy - center, paint1.xy - center, paint2.xy - center);
             vec2 uv = bary.x * triangleUv[slot * 3u] + bary.y * triangleUv[slot * 3u + 1u]
                       + bary.z * triangleUv[slot * 3u + 2u];
             vec4 slopes = triangleUvSlopes[slot];
@@ -658,56 +574,69 @@ void occupyColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool reader)
         }
     }
 
-    int levelFirst = firstCellOf(level);
-    int cellU = px >> 2;
-    int cellV = py >> 2;
-    int qU = px & 3;
-    int qV = py & 3;
-    int curCellA = -1;
-    uint accLo = 0u;
-    uint accHi = 0u;
-
-    for (int qa = qaLo; qa <= qaHi; ++qa)
+    float turn = (triangleAxis[slot] & TriangleTurnsClockwise) != 0u ? -1.0 : 1.0;
+    bool inside = insideEdge(paint0.xy, paint1.xy, center, turn) && insideEdge(paint1.xy, paint2.xy, center, turn)
+                  && insideEdge(paint2.xy, paint0.xy, center, turn);
+    precise float height = paint0.z + plane.x * (paint0.x - center.x) + plane.y * (paint0.y - center.y);
+    vec3 place;
+    place[u] = center.x;
+    place[v] = center.y;
+    place[a] = height;
+    place += (CaptureInset / h) * n;
+    float pa = place[a];
+    float aMin = min(paint0.z, min(paint1.z, paint2.z));
+    float aMax = max(paint0.z, max(paint1.z, paint2.z));
+    float lo = max(pa - plane.z, aMin);
+    float hi = min(pa + plane.z, aMax);
+    if (lo > hi)
     {
-        if (inFineUV && qa >= fineLoA && qa < fineHiA)
-        {
-            qa = fineHiA - 1;
-            continue;
-        }
-        float ca = float(qa) + 0.5;
-        // 3rd AABB axis (A) and precomputed triangle plane axis.
-        if (aMin - ca > HalfVox || aMax - ca < -HalfVox || abs(aCenter - ca) > aRadius)
-            continue;
-
-        vec3 p0 = vec3(t0, a0 - ca);
-        vec3 p1 = vec3(t1, a1 - ca);
-        vec3 p2 = vec3(t2, a2 - ca);
-        // Remaining 6 cross-edge SAT axes (U x e_i, V x e_i).
-        if (separatedCross(reader, e0, p0, p1, p2) || separatedCross(reader, e1, p0, p1, p2)
-            || separatedCross(reader, e2, p0, p1, p2))
-            continue;
-
-        int cellA = qa >> 2;
-        if (cellA != curCellA)
-        {
-            if (curCellA >= 0)
-                flushCell(reader, level, levelFirst, a, u, v, curCellA, cellU, cellV, accLo, accHi);
-            curCellA = cellA;
-            accLo = 0u;
-            accHi = 0u;
-        }
-        ivec3 q;
-        q[a] = qa & 3;
-        q[u] = qU;
-        q[v] = qV;
-        uint bit = uint(q.x + 4 * q.y + 16 * q.z);
-        if (bit < 32u)
-            accLo |= 1u << bit;
-        else
-            accHi |= 1u << (bit - 32u);
+        lo = pa;
+        hi = pa;
     }
-    if (curCellA >= 0)
-        flushCell(reader, level, levelFirst, a, u, v, curCellA, cellU, cellV, accLo, accHi);
+    if (inside)
+    {
+        lo = min(lo, pa);
+        hi = max(hi, pa);
+    }
+    bool inFineUV = false;
+    float fineLoA = 0.0, fineHiA = 0.0;
+    if (fineLo.x >= 0)
+    {
+        int fineSpan = 2 * sideOf(level - 1);
+        inFineUV = px >= fineLo[u] && px < fineLo[u] + fineSpan && py >= fineLo[v] && py < fineLo[v] + fineSpan;
+        fineLoA = float(fineLo[a]);
+        fineHiA = fineLoA + float(fineSpan);
+    }
+    int levelFirst = firstCellOf(level);
+    int cu = px >> 2;
+    int cv = py >> 2;
+    int mainA = int(floor(pa * 0.25));
+    int facing = 2 * a + int(n[a] < 0.0);
+    uint bit = 1u << uint((px & 3) + 4 * (py & 3));
+    int caLo = max(0, int(floor(lo * 0.25)));
+    int caHi = min(side - 1, int(floor(hi * 0.25)));
+    ivec3 cell;
+    cell[u] = cu;
+    cell[v] = cv;
+    for (int ca = caLo; ca <= caHi; ++ca)
+    {
+        if (inFineUV && max(lo, 4.0 * float(ca)) >= fineLoA && min(hi, 4.0 * float(ca) + 4.0) <= fineHiA)
+            continue;
+        cell[a] = ca;
+        int bin = facing * HeightBins + heightBin(paint0, plane, ca, cu, cv);
+        int at = ((levelFirst + cellIndex(level, cell)) * BinsPerCell + bin) * BinWords;
+        atomicOr(volumeBins.binWords[at + 7], bit);
+        if (!inside || ca != mainA)
+            addBinSample(at, 1.0, n, place * 0.25 - vec3(cell));
+    }
+    if (!inside || mainA < 0 || mainA >= side)
+        return;
+    if (inFineUV && pa >= fineLoA && pa < fineHiA)
+        return;
+    cell[a] = mainA;
+    int mainBin = facing * HeightBins + heightBin(paint0, plane, mainA, cu, cv);
+    addBinSample(((levelFirst + cellIndex(level, cell)) * BinsPerCell + mainBin) * BinWords, roundEven(256.0 / abs(n[a])),
+                 n, place * 0.25 - vec3(cell));
 }
 
 void main()
@@ -743,10 +672,7 @@ void main()
         uint kind = triangleAxis[owner];
         if ((kind & TrianglePaints) != 0u)
             paintColumn(job, owner, pixel.x, pixel.y);
-        if ((kind & TriangleOccupies) != 0u)
-        {
-            occupyColumn(job, owner, pixel.x, pixel.y, fineLo, false);
-            occupyColumn(job, owner, pixel.x, pixel.y, fineLo, true);
-        }
+        if ((kind & TriangleBins) != 0u)
+            binColumn(job, owner, pixel.x, pixel.y, fineLo);
     }
 }

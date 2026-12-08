@@ -686,161 +686,9 @@ public sealed class LightVolumeDesignPTests
     }
 
     [Theory]
-    [InlineData(0f, false, false)]
-    [InlineData(20f, false, false)]
-    [InlineData(30f, false, false)]
-    [InlineData(45f, false, false)]
-    [InlineData(30f, true, false)]
-    [InlineData(45f, true, false)]
-    [InlineData(0f, false, true)]
-    [InlineData(20f, false, true)]
-    [InlineData(30f, false, true)]
-    [InlineData(45f, false, true)]
-    [InlineData(30f, true, true)]
-    [InlineData(45f, true, true)]
-    public void OccupancyMatchesTheHalfBackMarkReferencePlainAndMirrored(float yawDegrees, bool mirrored, bool reader)
-    {
-        VulkanRenderer renderer = Gpu.VolumeRenderer();
-        try
-        {
-            MeshData meshData = Primitives.Box(new(0.5f));
-            MeshId box = renderer.CreateMesh(meshData);
-            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
-            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
-            Vector3 position = new(0.13f, -0.07f, -0.83f);
-            Vector3 scale = new(mirrored ? -0.10f : 0.10f, 1.15f, 1.35f);
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(
-                BoxInstance(box: box, material: matte, position: position, scale: scale, rotation: turn, entity: 1)
-            );
-
-            renderer.Render(scene, 1f);
-            Vector4[] grids = renderer.ReadVolumeGrids();
-            uint[] gpuOcc = reader ? renderer.ReadVolumeReaderOccupancy() : renderer.ReadVolumeOccupancy();
-            uint[] refOcc = ReferenceOccupancy(
-                mesh: meshData,
-                position: position,
-                rotation: turn,
-                scale: scale,
-                grids: grids,
-                thin: reader
-            );
-
-            int mismatches = 0;
-            int totalSetRef = 0;
-            int totalSetGpu = 0;
-            for (int i = 0; i < gpuOcc.Length; i++)
-            {
-                totalSetGpu += BitOperations.PopCount(gpuOcc[i]);
-                totalSetRef += BitOperations.PopCount(refOcc[i]);
-                mismatches += BitOperations.PopCount(gpuOcc[i] ^ refOcc[i]);
-            }
-
-            VolumeTestReport.Write(
-                $"Design P occupancy yaw={yawDegrees:F0} deg, mirrored={mirrored}, reader={reader}: refBits={totalSetRef}, gpuBits={totalSetGpu}, mismatches={mismatches}"
-            );
-            totalSetRef.Should().BeGreaterThan(100, "the slab occupies many sub-voxels across all three levels");
-            mismatches.Should().Be(0, "the capture must set exactly the reference's half-back marks");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    // A dense sphere, whose triangles are smaller than a fine sub-voxel, crosses from the fine grid into the middle
-    // grid, and a large slab crosses all three grids. Both share one frame, so the capture holds many triangles of
-    // both sizes, several meshes, and every level with the finer grid's region left to restriction.
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void OccupancyOfSmallAndLargeTrianglesOnEveryLevelMatchesTheHalfBackMarkReference(bool mirrored, bool reader)
-    {
-        VulkanRenderer renderer = Gpu.VolumeRenderer();
-        try
-        {
-            MeshData sphereMesh = Primitives.Sphere(1f, segments: 192, rings: 96);
-            MeshData boxMesh = Primitives.Box(new(0.5f));
-            MeshId sphere = renderer.CreateMesh(sphereMesh);
-            MeshId box = renderer.CreateMesh(boxMesh);
-            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
-            ReferenceInstance[] placed =
-            [
-                new(
-                    Mesh: sphereMesh,
-                    Position: new(0.31f, -0.17f, -1.43f),
-                    Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
-                    Scale: new(1.1f, mirrored ? -0.9f : 0.9f, 1.0f)
-                ),
-                new(
-                    Mesh: boxMesh,
-                    Position: new(0.41f, -1.33f, -2.07f),
-                    Rotation: Quaternion.CreateFromYawPitchRoll(0.4f, 0.3f, 0.11f),
-                    Scale: new(15f, 0.12f, 13f)
-                ),
-            ];
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(
-                BoxInstance(
-                    box: sphere,
-                    material: matte,
-                    position: placed[0].Position,
-                    scale: placed[0].Scale,
-                    rotation: placed[0].Rotation,
-                    entity: 1
-                )
-            );
-            scene.Instances.Add(
-                BoxInstance(
-                    box: box,
-                    material: matte,
-                    position: placed[1].Position,
-                    scale: placed[1].Scale,
-                    rotation: placed[1].Rotation,
-                    entity: 2
-                )
-            );
-
-            renderer.Render(scene, 1f);
-            Vector4[] grids = renderer.ReadVolumeGrids();
-            uint[] gpuOcc = reader ? renderer.ReadVolumeReaderOccupancy() : renderer.ReadVolumeOccupancy();
-            uint[] refOcc = ReferenceOccupancy(instances: placed, grids: grids, thin: reader);
-
-            int[] refBits = new int[3];
-            int[] mismatches = new int[3];
-            for (int i = 0; i < gpuOcc.Length; i++)
-            {
-                int level = (i / 2) switch
-                {
-                    < 4096 => 0,
-                    < 8192 => 1,
-                    _ => 2,
-                };
-                refBits[level] += BitOperations.PopCount(refOcc[i]);
-                mismatches[level] += BitOperations.PopCount(gpuOcc[i] ^ refOcc[i]);
-            }
-
-            VolumeTestReport.Write(
-                $"Design P occupancy of small and large triangles, mirrored={mirrored}, reader={reader}: "
-                    + $"refBits={string.Join('/', refBits)}, mismatches={string.Join('/', mismatches)}"
-            );
-            refBits.Should().OnlyContain(bits => bits > 500, "both meshes reach every level");
-            mismatches
-                .Should()
-                .OnlyContain(bits => bits == 0, "the capture must set exactly the reference's half-back marks");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void CutoutAlphaSetsOccupancyOnlyWhereAlphaMeetsCutoff(bool fringed)
+    public void CutoutAlphaGivesPlanesOnlyWhereAlphaMeetsCutoff(bool fringed)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -876,284 +724,40 @@ public sealed class LightVolumeDesignPTests
             );
 
             renderer.Render(scene, 1f);
-            Vector4[] grids = renderer.ReadVolumeGrids();
-            uint[] gpuOcc = renderer.ReadVolumeOccupancy();
-            Vector4 g0 = grids[0];
-            float h0 = 0.25f * g0.W;
+            Vector4 g0 = renderer.ReadVolumeGrids()[0];
+            uint[] planes = renderer.ReadVolumePlanes();
 
+            // The columns of the cells of the finest grid that hold the plane's samples, 1 mm in front of it: each set
+            // bit of a plane's mask is a column where the surface exists.
             int leftClearSet = 0;
             int rightOpaqueSet = 0;
-            // The marks lie behind the plane (volume_capture.comp, THE MARKS): the layer of sub-voxels just behind it.
-            int vz = (int)MathF.Floor((-1.0f - 0.001f - g0.Z) / h0);
-            for (int vy = 0; vy < 64; vy++)
+            int cz = (int)MathF.Floor((-1.0f + 0.001f - g0.Z) / g0.W);
+            for (int cy = 0; cy < 16; cy++)
+            for (int cx = 0; cx < 16; cx++)
+            foreach (VolumePlanes.Plane p in VolumePlanes.PlanesOf(planes, VolumePlanes.CellOf(0, (cx, cy, cz))))
+            for (int bit = 0; bit < 16; bit++)
             {
-                float wy = g0.Y + (vy + 0.5f) * h0;
+                if ((p.Mask >> bit & 1) == 0)
+                    continue;
+                // A plane facing +z: its mask's u is x and its v is y.
+                float wx = g0.X + (cx + ((bit & 3) + 0.5f) * 0.25f) * g0.W;
+                float wy = g0.Y + (cy + ((bit >> 2) + 0.5f) * 0.25f) * g0.W;
                 if (MathF.Abs(wy) > 0.35f)
                     continue;
-                for (int vx = 0; vx < 64; vx++)
-                {
-                    float wx = g0.X + (vx + 0.5f) * h0;
-                    bool bit = ReadOccBit(occ: gpuOcc, level: 0, vx: vx, vy: vy, vz: vz);
-                    if (wx > -0.40f && wx < -0.10f && bit)
-                        leftClearSet++;
-                    if (wx > 0.10f && wx < 0.40f && bit)
-                        rightOpaqueSet++;
-                }
+                if (wx > -0.40f && wx < -0.10f)
+                    leftClearSet++;
+                if (wx > 0.10f && wx < 0.40f)
+                    rightOpaqueSet++;
             }
 
-            VolumeTestReport.Write(
-                $"Design P cutout occupancy: leftClearSet={leftClearSet}, rightOpaqueSet={rightOpaqueSet}"
-            );
-            leftClearSet
-                .Should()
-                .Be(0, "cutout sub-voxels with alpha 0.2 < cutoff 0.5 must leave occupancy bits clear");
-            rightOpaqueSet
-                .Should()
-                .BeGreaterThan(20, "cutout sub-voxels with alpha 0.8 >= cutoff 0.5 must set occupancy bits");
+            VolumeTestReport.Write($"Planes, cutout: leftClearSet={leftClearSet}, rightOpaqueSet={rightOpaqueSet}");
+            leftClearSet.Should().Be(0, "columns with alpha 0.2 < cutoff 0.5 leave the planes' masks clear");
+            rightOpaqueSet.Should().BeGreaterThan(20, "columns with alpha 0.8 >= cutoff 0.5 set the planes' masks");
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
-    }
-
-    private static bool ReadOccBit(uint[] occ, int level, int vx, int vy, int vz)
-    {
-        int side = level == 2 ? 18 : 16;
-        int first = level switch
-        {
-            0 => 0,
-            1 => 4096,
-            _ => 8192,
-        };
-        int cx = vx >> 2,
-            cy = vy >> 2,
-            cz = vz >> 2;
-        int cell = first + cx + side * (cy + side * cz);
-        int bit = (vx & 3) + 4 * (vy & 3) + 16 * (vz & 3);
-        return (occ[cell * 2 + (bit >> 5)] & (1u << (bit & 31))) != 0;
-    }
-
-    private static void SetOccBit(uint[] occ, int level, int vx, int vy, int vz)
-    {
-        int side = level == 2 ? 18 : 16;
-        int first = level switch
-        {
-            0 => 0,
-            1 => 4096,
-            _ => 8192,
-        };
-        int cx = vx >> 2,
-            cy = vy >> 2,
-            cz = vz >> 2;
-        int cell = first + cx + side * (cy + side * cz);
-        int bit = (vx & 3) + 4 * (vy & 3) + 16 * (vz & 3);
-        occ[cell * 2 + (bit >> 5)] |= 1u << (bit & 31);
-    }
-
-    private static uint[] ReferenceOccupancy(
-        MeshData mesh,
-        Vector3 position,
-        Quaternion rotation,
-        Vector3 scale,
-        Vector4[] grids,
-        bool thin
-    ) =>
-        ReferenceOccupancy(
-            instances: [new(Mesh: mesh, Position: position, Rotation: rotation, Scale: scale)],
-            grids: grids,
-            thin: thin
-        );
-
-    /// <summary>One placed mesh of <see cref="ReferenceOccupancy(ReferenceInstance[], Vector4[], bool)"/>.</summary>
-    private readonly record struct ReferenceInstance(
-        MeshData Mesh,
-        Vector3 Position,
-        Quaternion Rotation,
-        Vector3 Scale
-    );
-
-    /// <summary>
-    /// The occupancy that the capture must write for <paramref name="instances"/>. On each level, a sub-voxel outside
-    /// the finer grid is set when a triangle, moved half its plane's mark width behind it, overlaps the sub-voxel's box
-    /// grown by SatEps (<see cref="TriMarks"/>): the sweep's marks, or the reader's thin marks when
-    /// <paramref name="thin"/> is set. A sub-voxel inside the finer grid is the OR of the 8 finer sub-voxels in it, as
-    /// volume_restrict.comp writes it.
-    /// </summary>
-    private static uint[] ReferenceOccupancy(ReferenceInstance[] instances, Vector4[] grids, bool thin)
-    {
-        const float halfVox = 0.5f + 1e-5f;
-        uint[] occ = new uint[14024 * 2];
-        for (int level = 0; level < 3; level++)
-        {
-            Vector4 grid = grids[level];
-            float h = 0.25f * grid.W;
-            int maxVox = (level == 2 ? 18 : 16) * 4;
-            // The finer grid's sub-voxels of this level: [fineLo, fineLo + 32) on each axis, or none on level 0.
-            Vector3 fineLo = new(-1);
-            if (level > 0)
-            {
-                Vector4 finer = grids[level - 1];
-                fineLo =
-                    2
-                    * new Vector3(
-                        MathF.Round((finer.X - grid.X) / finer.W),
-                        MathF.Round((finer.Y - grid.Y) / finer.W),
-                        MathF.Round((finer.Z - grid.Z) / finer.W)
-                    );
-            }
-
-            bool InFiner(int vx, int vy, int vz) =>
-                level > 0
-                && vx >= fineLo.X
-                && vx < fineLo.X + 32
-                && vy >= fineLo.Y
-                && vy < fineLo.Y + 32
-                && vz >= fineLo.Z
-                && vz < fineLo.Z + 32;
-
-            foreach (ReferenceInstance instance in instances)
-            {
-                MeshData mesh = instance.Mesh;
-                bool mirrored = instance.Scale.X * instance.Scale.Y * instance.Scale.Z < 0;
-                (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(
-                    instance.Position,
-                    instance.Rotation,
-                    instance.Scale
-                );
-                Vector3 Transform(Vector3 p)
-                {
-                    var p4 = new Vector4(p, 1);
-                    return new(Vector4.Dot(row0, p4), Vector4.Dot(row1, p4), Vector4.Dot(row2, p4));
-                }
-
-                for (int idx = 0; idx < mesh.Indices.Length; idx += 3)
-                {
-                    Vector3 v0 = Transform(mesh.Vertices[mesh.Indices[idx]].Position);
-                    Vector3 v1 = Transform(mesh.Vertices[mesh.Indices[idx + 1]].Position);
-                    Vector3 v2 = Transform(mesh.Vertices[mesh.Indices[idx + 2]].Position);
-                    var rawFace = Vector3.Cross(v1 - v0, v2 - v0);
-                    float len2 = rawFace.LengthSquared();
-                    if (len2 <= 1e-24f)
-                        continue;
-                    Vector3 outward = rawFace / MathF.Sqrt(len2);
-                    if (mirrored)
-                        outward = -outward;
-                    // The marks lie behind the surface: the triangle moves back by half the plane's mark width,
-                    // 0.5 (|n.x| + |n.y| + |n.z|) sub-voxels, or 0.5 max(|n.x|, |n.y|, |n.z|) for the thin marks.
-                    var corner = new Vector3(grid.X, grid.Y, grid.Z);
-                    Vector3 back = 0.5f * Width(outward, thin) * outward;
-                    Vector3 q0 = (v0 - corner) / h - back;
-                    Vector3 q1 = (v1 - corner) / h - back;
-                    Vector3 q2 = (v2 - corner) / h - back;
-                    var qMin = Vector3.Min(q0, Vector3.Min(q1, q2));
-                    var qMax = Vector3.Max(q0, Vector3.Max(q1, q2));
-                    int xLo = Math.Max(0, (int)MathF.Floor(qMin.X - halfVox));
-                    int xHi = Math.Min(maxVox - 1, (int)MathF.Ceiling(qMax.X + halfVox));
-                    int yLo = Math.Max(0, (int)MathF.Floor(qMin.Y - halfVox));
-                    int yHi = Math.Min(maxVox - 1, (int)MathF.Ceiling(qMax.Y + halfVox));
-                    int zLo = Math.Max(0, (int)MathF.Floor(qMin.Z - halfVox));
-                    int zHi = Math.Min(maxVox - 1, (int)MathF.Ceiling(qMax.Z + halfVox));
-                    for (int vz = zLo; vz <= zHi; vz++)
-                    for (int vy = yLo; vy <= yHi; vy++)
-                    for (int vx = xLo; vx <= xHi; vx++)
-                    {
-                        if (
-                            !InFiner(vx, vy, vz)
-                            && TriMarks(
-                                tri: (q0, q1, q2),
-                                center: new(vx + 0.5f, vy + 0.5f, vz + 0.5f),
-                                half: halfVox,
-                                thin: thin
-                            )
-                        )
-                            SetOccBit(occ: occ, level: level, vx: vx, vy: vy, vz: vz);
-                    }
-                }
-            }
-        }
-
-        // OR-downsample L0 -> L1 and L1 -> L2, matching volume_restrict.comp.
-        for (int level = 1; level < 3; level++)
-        {
-            Vector4 parent = grids[level];
-            Vector4 finer = grids[level - 1];
-            int fineSide = level - 1 == 2 ? 18 : 16;
-            int parentSide = level == 2 ? 18 : 16;
-            int offX = (int)MathF.Round((parent.X - finer.X) / finer.W);
-            int offY = (int)MathF.Round((parent.Y - finer.Y) / finer.W);
-            int offZ = (int)MathF.Round((parent.Z - finer.Z) / finer.W);
-            for (int pz = 0; pz < parentSide * 4; pz++)
-            for (int py = 0; py < parentSide * 4; py++)
-            for (int px = 0; px < parentSide * 4; px++)
-            {
-                bool any = false;
-                for (int dz = 0; dz < 2 && !any; dz++)
-                for (int dy = 0; dy < 2 && !any; dy++)
-                for (int dx = 0; dx < 2 && !any; dx++)
-                {
-                    int fx = 2 * px + dx + 4 * offX;
-                    int fy = 2 * py + dy + 4 * offY;
-                    int fz = 2 * pz + dz + 4 * offZ;
-                    if (fx >= 0 && fx < fineSide * 4 && fy >= 0 && fy < fineSide * 4 && fz >= 0 && fz < fineSide * 4)
-                        any = ReadOccBit(occ: occ, level: level - 1, vx: fx, vy: fy, vz: fz);
-                }
-                if (any)
-                    SetOccBit(occ: occ, level: level, vx: px, vy: py, vz: pz);
-            }
-        }
-
-        return occ;
-    }
-
-    // A box's support along v in units of its half-width: the sum of the components, or the largest one for the thin
-    // (6-separating) marks.
-    private static float Width(Vector3 v, bool thin) =>
-        thin
-            ? MathF.Max(MathF.Abs(v.X), MathF.Max(MathF.Abs(v.Y), MathF.Abs(v.Z)))
-            : MathF.Abs(v.X) + MathF.Abs(v.Y) + MathF.Abs(v.Z);
-
-    /// <summary>
-    /// Whether the triangle marks the sub-voxel at <paramref name="center"/>: the sub-voxel's box of half-width
-    /// <paramref name="half"/> meets the triangle's bounds, its plane and its nine edge axes (the 13-axis SAT,
-    /// 26-separating). For the <paramref name="thin"/> marks (Schwarz and Seidel 2010, 6-separating), the support of
-    /// the box along the plane's and the edges' axes is the largest component instead of the sum.
-    /// </summary>
-    private static bool TriMarks((Vector3 V0, Vector3 V1, Vector3 V2) tri, Vector3 center, float half, bool thin)
-    {
-        Vector3 p0 = tri.V0 - center,
-            p1 = tri.V1 - center,
-            p2 = tri.V2 - center;
-        var mn = Vector3.Min(p0, Vector3.Min(p1, p2));
-        var mx = Vector3.Max(p0, Vector3.Max(p1, p2));
-        if (mn.X > half || mx.X < -half || mn.Y > half || mx.Y < -half || mn.Z > half || mx.Z < -half)
-            return false;
-        Vector3 e0 = tri.V1 - tri.V0,
-            e1 = tri.V2 - tri.V1,
-            e2 = tri.V0 - tri.V2;
-        var n = Vector3.Normalize(Vector3.Cross(e0, tri.V2 - tri.V0));
-        if (MathF.Abs(Vector3.Dot(n, p0)) > half * Width(n, thin))
-            return false;
-        (Vector3 P0, Vector3 P1, Vector3 P2) shifted = (p0, p1, p2);
-        foreach (Vector3 e in new[] { e0, e1, e2 })
-        {
-            if (SeparatedAxis(axis: new(0, -e.Z, e.Y), tri: shifted, half: half, thin: thin))
-                return false;
-            if (SeparatedAxis(axis: new(e.Z, 0, -e.X), tri: shifted, half: half, thin: thin))
-                return false;
-            if (SeparatedAxis(axis: new(-e.Y, e.X, 0), tri: shifted, half: half, thin: thin))
-                return false;
-        }
-        return true;
-    }
-
-    private static bool SeparatedAxis(Vector3 axis, (Vector3 P0, Vector3 P1, Vector3 P2) tri, float half, bool thin)
-    {
-        float r = half * Width(axis, thin);
-        float d0 = Vector3.Dot(axis, tri.P0);
-        float d1 = Vector3.Dot(axis, tri.P1);
-        float d2 = Vector3.Dot(axis, tri.P2);
-        return MathF.Min(d0, MathF.Min(d1, d2)) > r || MathF.Max(d0, MathF.Max(d1, d2)) < -r;
     }
 
     [Theory]

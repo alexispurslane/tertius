@@ -1420,25 +1420,39 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .ToArray();
 
     /// <summary>
-    /// The light volume's sweep marks: 64-bit sub-voxel occupancy masks (two uint words per cell, <c>CellCount * 2</c> words)
-    /// written by the last frame. A test hook: it waits for the device to be idle.
+    /// The light volume's planes of the last frame (volume.glsl, THE PLANES): two uint words per plane,
+    /// <see cref="LightVolumePass.PlanesPerCell"/> planes per cell, indexed <c>cell * PlanesPerCell + slot</c>. A test
+    /// hook: it waits for the device to be idle.
     /// </summary>
-    internal uint[] ReadVolumeOccupancy() =>
+    internal uint[] ReadVolumePlanes() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.OccupancyOffset,
-            bytes: LightVolumePass.OccupancyBytes
+            offset: LightVolumePass.PlanesOffset,
+            bytes: LightVolumePass.PlanesBytes
         );
 
     /// <summary>
-    /// The reader's thin marks (<c>readerOccupancy</c>, the layout of <see cref="ReadVolumeOccupancy"/>) written by the
-    /// last frame. A test hook: it waits for the device to be idle.
+    /// Whether the light volume stops after its reduce pass, so that the bins of the last frame stay in the memory that
+    /// the sweep's prepared words share with them (<see cref="ReadVolumeBins"/>). A test hook: a frame with it set
+    /// leaves the volume's light unswept.
     /// </summary>
-    internal uint[] ReadVolumeReaderOccupancy() =>
+    internal bool KeepVolumeBins
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins = value;
+    }
+
+    /// <summary>
+    /// The light volume's bins of the last frame (volume.glsl, THE BINS), after the restriction:
+    /// <see cref="LightVolumePass.BinWords"/> uint words per bin, <see cref="LightVolumePass.BinsPerCell"/> bins per cell,
+    /// indexed <c>(cell * BinsPerCell + bin) * BinWords + word</c>. Only a frame drawn with <see cref="KeepVolumeBins"/>
+    /// leaves them. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeBins() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.ReaderOccupancyOffset,
-            bytes: LightVolumePass.OccupancyBytes
+            offset: LightVolumePass.BinsOffset,
+            bytes: LightVolumePass.BinsBytes
         );
 
     /// <summary>

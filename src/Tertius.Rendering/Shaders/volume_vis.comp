@@ -5,13 +5,10 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
-bool interiorBlocked(int level, vec3 p)
-{
-    vec3 f = fract(p);
-    if (any(lessThan(f, vec3(1e-4))) || any(greaterThan(f, vec3(1.0 - 1e-4))))
-        return false;
-    return occupied(level, ivec3(floor(p)));
-}
+// THE FACES' VISIBILITY (#146): a cell face sees the center of a cell near it when the straight line to that center from
+// a start 0.02 cell in front of the face's place crosses no plane (THE PLANES). The planes of the face's own cell with
+// the face's facing stand for the face's own surface, so the line leaves them out.
+const float FaceStart = 0.02;
 
 void main()
 {
@@ -39,56 +36,19 @@ void main()
     float len2 = dot(aVec, aVec);
     vec3 n = len2 > 1e-12 ? aVec * inversesqrt(len2) : axisNormal(side);
     vec3 facePos = faceCentroid(k, c, an.w);
-    bool selfCenterOcc = centerOccupied(cell);
-
-    // The capture marks every sub-voxel that the face's plane touches, and such a box reaches up to |n|₁ sub-voxels off
-    // the plane: 1 for an axis-aligned face, up to √3 for a face slanted about two axes. The starts stand off in that
-    // unit, so a slanted face's start clears its own marks as an axis-aligned face's start does.
-    float reach = abs(n.x) + abs(n.y) + abs(n.z);
-    vec3 st = 4.0 * (facePos + (0.25 * reach + insetCells) * n);
-    vec3 st2 = 4.0 * (facePos + (0.40 * reach + insetCells) * n);
-    vec3 stMid = 4.0 * (facePos + (0.125 * reach + insetCells) * n);
-    bool stBlocked = interiorBlocked(level, st);
-    bool st2Blocked = interiorBlocked(level, st2);
-    bool stMidBlocked = interiorBlocked(level, stMid);
-    bool stToSt2Clear = !stBlocked && !st2Blocked && gridSegmentClear(level, st, st2);
+    vec3 start = facePos + (FaceStart + insetCells) * n;
 
     uint mask = 0u;
     for (int slot = 0; slot < Taps; ++slot)
     {
-        ivec3 delta = tapVector(slot);
-        ivec3 targetCell = c + delta;
+        ivec3 targetCell = c + tapVector(slot);
         if (!withinGrid(level, targetCell))
             continue;
-        if (slot == 13 && selfCenterOcc)
-            continue;
-
         vec3 centerC = vec3(targetCell) + 0.5;
-        float dNorm = dot(centerC - facePos, n);
-        if (dNorm <= -0.05)
+        if (dot(centerC - facePos, n) <= -0.05)
             continue;
-
-        vec3 tgt = 4.0 * centerC;
-        bool vis = !stBlocked && gridSegmentClear(level, st, tgt);
-        if (!vis && stToSt2Clear)
-            vis = gridSegmentClear(level, st2, tgt);
-        if (!vis && !stMidBlocked)
-            vis = gridSegmentClear(level, stMid, tgt);
-        if (!vis && dNorm > 0.0)
-        {
-            vec3 toSt = st - tgt;
-            float dist = length(toSt);
-            if (dist > 0.5)
-            {
-                vec3 stopPt = st - (0.5 / dist) * toSt;
-                if (!occupied(level, ivec3(floor(tgt + 1e-5 * (stopPt - tgt)))))
-                    vis = gridSegmentClear(level, tgt, stopPt);
-            }
-            else
-                vis = !occupied(level, ivec3(floor(tgt)));
-        }
-
-        if (vis)
+        PlaneHit hit;
+        if (!planeSegmentBlocked(level, start, centerC, NearPlaneSteps, cell, side, hit))
             mask |= (1u << uint(slot));
     }
 

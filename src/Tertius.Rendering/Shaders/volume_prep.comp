@@ -10,11 +10,11 @@ layout(push_constant) uniform Prep
 }
 pass;
 
-// THE ROUNDED TAP (PR #129, package P). A tap's pass is the share of its 16 parallel rays that cross no mark. The sweep
-// passes a tap whole when at least half of them pass, and closes it otherwise. A mark that a bundle only grazes, such as
-// the edge of a panel or the first sub-voxel of a floor beside a wall, so does not dim the light behind it step after
-// step, and a bundle that mostly meets a wall lets no light through it. A cover (the light of a surface that the
-// tap's rays meet) still takes its part of the tap's weight.
+// THE ROUNDED TAP (PR #129, package P). A tap's pass is 1 when the line between its cells' centers crosses no plane, and
+// otherwise the share of the blocking cell that the outer grid leaves to the open sky (volume_source.comp, THE TAPS).
+// The sweep passes a tap whole when its pass is at least 1/2, and closes it otherwise, so a tap in the outer grid's fade
+// does not dim the light behind it step after step. A cover (the light of the surface that the tap's line meets) still
+// takes its part of the tap's weight.
 float roundedPass(float passShare)
 {
     return passShare >= 0.5 ? 1.0 : 0.0;
@@ -22,20 +22,21 @@ float roundedPass(float passShare)
 
 // THE EDGE BY RAYS (PR #129, package P). The outer grid knows nothing beyond its box, so a cell of it whose share is
 // below 1 hands the rest of its light to the open sky (parentOutgoing). It hands it over only along a direction whose
-// straight ray from the cell's center, against the light's travel `step`, leaves the box without crossing a mark: a cell
+// straight ray from the cell's center, against the light's travel `step`, leaves the box without crossing a plane: a cell
 // under a roof gets no sky through the roof. The cells whose share is below 1 lie in the box's outer two layers, outside
-// the finer grids, so the ray crosses only the outer grid's sub-voxels.
+// the finer grids, so the ray crosses only the outer grid's planes (volume.glsl, THE PLANES).
 bool rayLeavesOuterGrid(ivec3 c, ivec3 step)
 {
     const int outer = Levels - 1;
-    const float maxVox = float(4 * MaxSide);
-    vec3 from = (vec3(c) + 0.5) * 4.0;
+    const float maxSide = float(MaxSide);
+    vec3 from = vec3(c) + 0.5;
     vec3 toward = -vec3(step);
     float exit = 1e30;
     for (int axis = 0; axis < 3; ++axis)
-        exit = min(exit, ((toward[axis] > 0.0 ? maxVox : 0.0) - from[axis]) / toward[axis]);
-    // A DDA takes at most one step per sub-voxel boundary that it crosses on each axis.
-    return gridSegmentClearWithin(outer, from, from + exit * toward, 3 * 4 * MaxSide + 3);
+        exit = min(exit, ((toward[axis] > 0.0 ? maxSide : 0.0) - from[axis]) / toward[axis]);
+    // The walk takes at most one step per cell boundary that it crosses on each axis.
+    PlaneHit hit;
+    return !planeSegmentBlocked(outer, from, from + exit * toward, 3 * MaxSide + 3, -1, -1, hit);
 }
 
 ivec3 parentCellOf(ivec3 c, int level)

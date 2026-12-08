@@ -160,7 +160,7 @@ public sealed class LightVolumeInheritanceTests
     }
 
     [Fact(
-        Skip = "Issue #144: PR #129 (package P) moves the marks behind the surface, and a thin surface's back-face marks reach through it."
+        Skip = "Issue #147: the reflector's edge plane closes a share of its face's visibility lines that depends on the face's place."
     )]
     public void AReflectorThatCrossesTheFineGridsFaceAsTheCameraMovesKeepsItsLightOnACoarseReceiver()
     {

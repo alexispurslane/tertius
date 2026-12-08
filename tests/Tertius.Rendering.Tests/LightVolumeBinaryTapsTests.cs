@@ -4,13 +4,13 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The sweep's rounded taps (volume_prep.comp, PR #129 package P): a tap's pass is the share of its 16 parallel rays
-/// that cross no mark, and the sweep takes a tap with a pass of at least 0.5 as clear and a tap below 0.5 as closed. A
-/// mark that a bundle only grazes so does not dim the light that passes it, and a cell that a bundle mostly misses
-/// sends no light through.
+/// The sweep's taps (volume_source.comp, issue #146): a tap's pass is 1 when the line between the two cell centers
+/// crosses no plane and 0 when it crosses one, and the prep multiplies the tap's weight by that pass. A closed tap so
+/// carries no light, and an open tap that holds no light from a surface (a cover) carries its whole stencil weight.
+/// Thin slanted panels close many taps and leave the taps beside them open.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class LightVolumeRoundedTapsTests
+public sealed class LightVolumeBinaryTapsTests
 {
     /// <summary>One unorm16 step of the prepared weights, with room for the product's rounding.</summary>
     private const float WeightTolerance = 2f / 65535;
@@ -102,30 +102,26 @@ public sealed class LightVolumeRoundedTapsTests
     }
 
     [Fact]
-    public void ATapThatPassesFewerThanHalfOfItsRaysCarriesNoLight()
+    public void AClosedTapCarriesNoLight()
     {
         List<Tap> taps = TapsOfSlantedPanels();
-        Tap[] mostlyBlocked = [.. taps.Where(tap => tap.Pass is > 0 and < 0.5f)];
-        Tap[] carrying = [.. mostlyBlocked.Where(tap => tap.Weight > 0)];
+        Tap[] closed = [.. taps.Where(tap => tap.Pass == 0)];
+        Tap[] carrying = [.. closed.Where(tap => tap.Weight > 0)];
 
-        VolumeTestReport.Write(
-            $"Rounded taps: {mostlyBlocked.Length} taps pass between 0 and half of their rays, {carrying.Length} carry light"
-        );
-        mostlyBlocked.Should().HaveCountGreaterThan(100, "thin slanted panels split many bundles");
-        carrying.Should().BeEmpty("the sweep closes a tap whose pass is below 0.5");
+        VolumeTestReport.Write($"Binary taps: {closed.Length} taps are closed, {carrying.Length} carry light");
+        closed.Should().HaveCountGreaterThan(100, "thin slanted panels cross the lines of many taps");
+        carrying.Should().BeEmpty("the sweep takes no light through a closed tap");
     }
 
     [Fact]
-    public void AnUncoveredTapThatPassesAtLeastHalfOfItsRaysCarriesItsWholeStencilWeight()
+    public void AnUncoveredOpenTapCarriesItsWholeStencilWeight()
     {
         List<Tap> taps = TapsOfSlantedPanels();
-        Tap[] mostlyClear = [.. taps.Where(tap => tap.Pass >= 0.5f && tap.Pass < 1 && !tap.Covered)];
-        Tap[] dimmed = [.. mostlyClear.Where(tap => MathF.Abs(tap.Weight - tap.Fraction) > WeightTolerance)];
+        Tap[] open = [.. taps.Where(tap => tap.Pass == 1 && !tap.Covered)];
+        Tap[] dimmed = [.. open.Where(tap => MathF.Abs(tap.Weight - tap.Fraction) > WeightTolerance)];
 
-        VolumeTestReport.Write(
-            $"Rounded taps: {mostlyClear.Length} uncovered taps pass half or more of their rays, {dimmed.Length} are dimmed"
-        );
-        mostlyClear.Should().HaveCountGreaterThan(20, "thin slanted panels graze many bundles");
-        dimmed.Should().BeEmpty("the sweep takes a tap whose pass is at least 0.5 as clear");
+        VolumeTestReport.Write($"Binary taps: {open.Length} uncovered taps are open, {dimmed.Length} are dimmed");
+        open.Should().HaveCountGreaterThan(20, "the taps beside the panels stay open");
+        dimmed.Should().BeEmpty("the sweep takes an open tap whole");
     }
 }
