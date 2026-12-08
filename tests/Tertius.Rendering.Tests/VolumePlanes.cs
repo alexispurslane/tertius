@@ -666,15 +666,84 @@ internal static class VolumePlanes
     /// <summary>
     /// Whether the segment from <paramref name="a"/> to <paramref name="b"/>, in cells of <paramref name="level"/> from
     /// its low corner, crosses a plane of a cell that it touches, inside that cell's box grown by
-    /// <see cref="SeamMargin"/>, at a column of the plane's mask (volume.glsl, planeSegmentBlocked). Where the segment
-    /// crosses an edge or a corner of cells, it also touches the cells that share that edge or corner.
+    /// <see cref="SeamMargin"/>, at a set column of the plane's mask (<see cref="Holds"/>; volume.glsl,
+    /// planeSegmentBlocked). Where the segment crosses an edge or a corner of cells, it also touches the cells that share
+    /// that edge or corner.
     /// </summary>
-    public static bool Blocked(uint[] planes, int level, Vector3 a, Vector3 b)
+    public static bool Blocked(uint[] planes, int level, Vector3 a, Vector3 b) =>
+        Walk(planes: planes, level: level, a: a, b: b, soft: false) == 0;
+
+    /// <summary>
+    /// The share of the segment from <paramref name="a"/> to <paramref name="b"/> that passes the planes: the product of
+    /// <see cref="Transmission"/> over the planes that it crosses, on the cells of <see cref="Blocked"/> (volume.glsl,
+    /// planeSegmentTransmission).
+    /// </summary>
+    public static float SegmentTransmission(uint[] planes, int level, Vector3 a, Vector3 b) =>
+        Walk(planes: planes, level: level, a: a, b: b, soft: true);
+
+    /// <summary>
+    /// The cover of a plane's mask at (<paramref name="u"/>, <paramref name="v"/>), in cells on the mask's two axes: the
+    /// bilinear field of the 4 × 4 bits as samples at the column centers, with the place clamped to the outermost
+    /// centers, so that a surface that goes on into the next cell stays covered to the cell's face (volume.glsl,
+    /// planeMaskCover).
+    /// </summary>
+    public static float Cover(uint mask, float u, float v)
+    {
+        float su = Math.Clamp(u * 4 - 0.5f, 0, 3);
+        float sv = Math.Clamp(v * 4 - 0.5f, 0, 3);
+        int iu = Math.Min((int)su, 2);
+        int iv = Math.Min((int)sv, 2);
+        float tu = su - iu;
+        float tv = sv - iv;
+        int at = iu + 4 * iv;
+        float Bit(int k) => (mask >> (at + k)) & 1;
+        float low = Bit(0) + tu * (Bit(1) - Bit(0));
+        float high = Bit(4) + tu * (Bit(5) - Bit(4));
+        return low + tv * (high - low);
+    }
+
+    /// <summary>
+    /// Whether the column of <paramref name="mask"/> that holds (<paramref name="u"/>, <paramref name="v"/>) is set: the
+    /// test of the binary walks (volume.glsl, planeMaskHolds).
+    /// </summary>
+    public static bool Holds(uint mask, float u, float v)
+    {
+        int mu = Math.Clamp((int)MathF.Floor(u * 4), 0, 3);
+        int mv = Math.Clamp((int)MathF.Floor(v * 4), 0, 3);
+        return (mask >> (mu + 4 * mv) & 1) != 0;
+    }
+
+    /// <summary>
+    /// Whether the reader's line through a plane with <paramref name="mask"/> at (<paramref name="u"/>,
+    /// <paramref name="v"/>) lies inside the contour of the plane's shadow: where its <see cref="Cover"/> is at least
+    /// <see cref="CoverEdge"/>, the middle of <see cref="Transmission"/>'s band.
+    /// </summary>
+    public static bool Covers(uint mask, float u, float v) => Cover(mask, u, v) >= CoverEdge;
+
+    /// <summary>
+    /// The share of a line that passes a plane with <paramref name="mask"/> where it crosses it at (<paramref name="u"/>,
+    /// <paramref name="v"/>): 1 below the band of <see cref="CoverBand"/> around <see cref="CoverEdge"/>, 0 above it,
+    /// and a smoothstep across it.
+    /// </summary>
+    public static float Transmission(uint mask, float u, float v)
+    {
+        float t = Math.Clamp((Cover(mask, u, v) - (CoverEdge - CoverBand)) / (2 * CoverBand), 0, 1);
+        return 1 - t * t * (3 - 2 * t);
+    }
+
+    /// <summary>The cover from which a plane blocks a line (THE PLANES).</summary>
+    public const float CoverEdge = 0.25f;
+
+    /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
+    public const float CoverBand = 0.05f;
+
+    // The walk of Blocked and SegmentTransmission: the product of the planes' transmissions, binary when `soft` is false.
+    private static float Walk(uint[] planes, int level, Vector3 a, Vector3 b, bool soft)
     {
         Vector3 w = b - a;
         float length = w.Length();
         if (length < 1e-6f)
-            return false;
+            return 1;
         int side = SideOf(level);
         float t0 = 0;
         float t1 = 1;
@@ -690,10 +759,10 @@ internal static class VolumePlanes
                 t1 = MathF.Min(t1, MathF.Max(ta, tb));
             }
             else if (ak < 0 || ak > side)
-                return false;
+                return 1;
         }
         if (t0 >= t1)
-            return false;
+            return 1;
         Vector3 start = a + w * (t0 + 1e-6f);
         int[] c = new int[3];
         int[] step = new int[3];
@@ -709,23 +778,24 @@ internal static class VolumePlanes
         }
         float margin = SeamMargin / length;
         float tIn = t0;
+        float transmission = 1;
         for (int n = 0; n < 4 * 3 * side; n++)
         {
             float tOut = MathF.Min(MathF.Min(tMax[0], tMax[1]), MathF.Min(tMax[2], t1));
-            if (
-                CellBlocks(
-                    planes: planes,
-                    level: level,
-                    c: (c[0], c[1], c[2]),
-                    a: a,
-                    w: w,
-                    tFrom: tIn - margin,
-                    tTo: tOut + margin
-                )
-            )
-                return true;
+            transmission *= CellTransmission(
+                planes: planes,
+                level: level,
+                c: (c[0], c[1], c[2]),
+                a: a,
+                w: w,
+                tFrom: tIn - margin,
+                tTo: tOut + margin,
+                soft: soft
+            );
+            if (transmission == 0)
+                return 0;
             if (tOut >= t1)
-                return false;
+                return transmission;
             int moving = 0;
             for (int k = 0; k < 3; k++)
                 if (tMax[k] <= tOut + 1e-6f)
@@ -737,19 +807,20 @@ internal static class VolumePlanes
                     c[1] + ((subset & 2) != 0 ? step[1] : 0),
                     c[2] + ((subset & 4) != 0 ? step[2] : 0)
                 );
-                if (
-                    Within(side3, side)
-                    && CellBlocks(
-                        planes: planes,
-                        level: level,
-                        c: side3,
-                        a: a,
-                        w: w,
-                        tFrom: tOut - margin,
-                        tTo: tOut + margin
-                    )
-                )
-                    return true;
+                if (!Within(side3, side))
+                    continue;
+                transmission *= CellTransmission(
+                    planes: planes,
+                    level: level,
+                    c: side3,
+                    a: a,
+                    w: w,
+                    tFrom: tOut - margin,
+                    tTo: tOut + margin,
+                    soft: soft
+                );
+                if (transmission == 0)
+                    return 0;
             }
             for (int k = 0; k < 3; k++)
                 if ((moving >> k & 1) != 0)
@@ -758,26 +829,28 @@ internal static class VolumePlanes
                     tMax[k] += tDelta[k];
                 }
             if (!Within((c[0], c[1], c[2]), side))
-                return false;
+                return transmission;
             tIn = tOut;
         }
-        return true;
+        return 0;
     }
 
     private static bool Within((int X, int Y, int Z) c, int side) =>
         c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < side && c.Y < side && c.Z < side;
 
-    private static bool CellBlocks(
+    private static float CellTransmission(
         uint[] planes,
         int level,
         (int X, int Y, int Z) c,
         Vector3 a,
         Vector3 w,
         float tFrom,
-        float tTo
+        float tTo,
+        bool soft
     )
     {
         Vector3 cell = new(c.X, c.Y, c.Z);
+        float transmission = 1;
         foreach (Plane p in PlanesOf(planes, CellOf(level, c)))
         {
             float den = Vector3.Dot(p.Normal, w);
@@ -793,11 +866,15 @@ internal static class VolumePlanes
             )
                 continue;
             int axis = p.Facing / 2;
-            int mu = Math.Clamp((int)MathF.Floor(Axis(x, (axis + 1) % 3) * 4), 0, 3);
-            int mv = Math.Clamp((int)MathF.Floor(Axis(x, (axis + 2) % 3) * 4), 0, 3);
-            if ((p.Mask >> (mu + 4 * mv) & 1) != 0)
-                return true;
+            float u = Axis(x, (axis + 1) % 3);
+            float v = Axis(x, (axis + 2) % 3);
+            if (!soft && Holds(p.Mask, u, v))
+                return 0;
+            if (soft)
+                transmission *= Transmission(p.Mask, u, v);
+            if (transmission == 0)
+                return 0;
         }
-        return false;
+        return transmission;
     }
 }

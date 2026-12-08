@@ -61,6 +61,10 @@ layout(constant_id = 12) const bool lightVolumeOn = false;
 // Packed indirect diffuse and broad specular from screen_trace_plan.comp, reused by composite_pass.glsl when the
 // light volume and screen tracer are both on (DescriptorLayouts.ScreenTraceIndirectCacheBinding).
 layout(set = 3, binding = 26, rgba32ui) uniform writeonly uimage2D indirectCache;
+// The corners of the light volume of share 1/2 or more at each traced pixel's place (applyLightVolumeSplit,
+// CornersPerLevel bits per level), which the plan writes with the indirect cache and a miss of the pixel's rays reads (missLightOf), so that
+// the miss's transmission tests no line again (DescriptorLayouts.ScreenTraceVolumeCornersBinding, #137).
+layout(set = 3, binding = 27, r32ui) uniform uimage2D volumeCorners;
 // The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).
 const int TileBlocks = 8;
 #include "sent_light.glsl"
@@ -420,7 +424,8 @@ vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
         light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb,
             p.s.lobeSkyFraction);
     if (lightVolumeOn)
-        light *= volumeTransmissionAt(p.s.position, p.s.geometricNormal, direction);
+        light *= volumeTransmissionAt(
+            p.s.position, p.s.geometricNormal, direction, imageLoad(volumeCorners, pixel).r);
     return min(light, vec3(GlossyRadianceLimit));
 }
 
@@ -468,8 +473,11 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
     if (lightVolumeOn)
     {
         vec3 broadSpecular;
-        applyLightVolumeSplit(s, V, factors, holdsHistory(r.specular), indirectDiffuse, indirectSpecular, broadSpecular);
+        uint corners;
+        applyLightVolumeSplit(
+            s, V, factors, holdsHistory(r.specular), indirectDiffuse, indirectSpecular, broadSpecular, corners);
         imageStore(indirectCache, q, packIndirectCache(indirectDiffuse, broadSpecular));
+        imageStore(volumeCorners, q, uvec4(corners));
     }
     vec3 light = sentDiffuseLight(q, imageLoad(directDiffuseLight, q).rgb, r.diffuse)
         + indirectDiffuse;
