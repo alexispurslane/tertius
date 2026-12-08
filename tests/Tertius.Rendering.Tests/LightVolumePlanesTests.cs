@@ -1108,6 +1108,8 @@ public sealed class LightVolumePlanesTests
             int segments = image.Length / 8;
             int leaks = 0;
             int disagreements = 0;
+            float largestSoftGap = 0;
+            float softLight = 0;
             string firstLeak = "";
             for (int i = 0; i < segments; i++)
             {
@@ -1118,17 +1120,24 @@ public sealed class LightVolumePlanesTests
                     firstLeak = $"{a} to {b}";
                 if (blocked != VolumePlanes.Blocked(planes: planes, level: 0, a: a, b: b))
                     disagreements++;
+                float softGap = MathF.Abs(
+                    image[8 * i + 7] - VolumePlanes.SegmentTransmission(planes: planes, level: 0, a: a, b: b)
+                );
+                largestSoftGap = MathF.Max(largestSoftGap, softGap);
+                softLight = MathF.Max(softLight, image[8 * i + 7]);
             }
 
             VolumeTestReport.Write(
                 $"Planes, the shader's walk through a sphere: segments={segments}, leaks={leaks}, "
-                    + $"disagreements with the C# copy={disagreements} {firstLeak}"
+                    + $"disagreements with the C# copy={disagreements}, soft light={softLight}, soft gap={largestSoftGap} {firstLeak}"
             );
             segments.Should().Be(2048);
             leaks
                 .Should()
                 .Be(0, $"the planes of neighbor cells block across the seam between them (first leak {firstLeak})");
             disagreements.Should().Be(0, "the shader's walk and the C# copy's agree");
+            softLight.Should().Be(0, "the reader's antialiased walk lets no light through the closed sphere either");
+            largestSoftGap.Should().BeLessThan(1e-3f, "the shader's antialiased walk and the C# copy's agree");
         }
         finally
         {

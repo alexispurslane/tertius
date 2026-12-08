@@ -338,8 +338,9 @@ vec4 volumeLobes(int first, vec3 n)
 // (volume_planes.comp) fits one plane to each of the cell's bins with area (THE BINS) and keeps the largest. A plane is
 // n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and its 4 × 4
 // mask over the cell's face across the facing's axis: a bit is set where a captured column of the surface crosses the
-// cell. A straight segment is blocked where it crosses a plane at a set bit of its mask, within the cell's box grown by
-// PlaneSeamMargin on every side, so that two planes of a fold or a wall across a cell face leave no gap at the seam.
+// cell. A straight segment is blocked where it crosses a plane inside the plane's mask (THE MASK'S COVER), within the
+// cell's box grown by PlaneSeamMargin on every side, so that two planes of a fold or a wall across a cell face leave no
+// gap at the seam.
 // A plane blocks from both sides. An empty mask marks an empty slot, and the empty slots come last.
 //
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
@@ -370,19 +371,57 @@ struct PlaneHit
     vec3 place;
 };
 
-// Whether a plane of cell `c` of `level` blocks the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of the
-// level. The planes of the cell `skipCell` (a global cell, or -1) whose facing is `skipFacing` are left out.
-bool cellPlanesBlock(
-    int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipFacing, inout PlaneHit hit)
+// THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
+// field, with the place clamped to the outermost centers, so that a surface that goes on into the next cell stays
+// covered to the cell's face. The plane blocks a line where the cover is at least PlaneCoverEdge. For one set column,
+// the cover is (1 − |du|)(1 − |dv|) in columns from its center, and its contour of 1/4 runs through the square's corners
+// and a quarter column past the middle of each edge: it holds every set square, two squares that touch at a corner join
+// there (a cover of 1/2), and a concave corner fills with a curve. So the edge of a plane's shadow is a smooth curve,
+// not the columns' stairs. The reader lets the line through with a smoothstep over PlaneCoverBand on each side of the
+// contour, about a tenth of a column, to antialias that edge. The binary tests (the taps, the face visibility and the
+// outer edge's rays) take the bit of the column that holds the crossing: they test lines between cell centers and
+// faces, which draw no stairs on a pixel, and the cover's quarter column past each set column there darkened a floor
+// beside a leaning wall below its bound (LightVolumeCreaseTests) and lost a reflector's tint on a coarse receiver
+// (LightVolumeInheritanceTests).
+const float PlaneCoverEdge = 0.25;
+const float PlaneCoverBand = 0.05;
+
+// Whether the column of `mask` that holds `x`, in cells on the mask's two axes, is set (THE MASK'S COVER, the binary
+// tests).
+bool planeMaskHolds(uint mask, vec2 x)
+{
+    ivec2 column = clamp(ivec2(floor(x * 4.0)), ivec2(0), ivec2(3));
+    return ((mask >> uint(column.x + 4 * column.y)) & 1u) != 0u;
+}
+
+// The cover of `mask` at `x`, in cells on the mask's two axes (THE MASK'S COVER).
+float planeMaskCover(uint mask, vec2 x)
+{
+    vec2 s = clamp(x * 4.0 - 0.5, 0.0, 3.0);
+    ivec2 i = min(ivec2(s), ivec2(2));
+    vec2 t = s - vec2(i);
+    uint bits = mask >> uint(i.x + 4 * i.y);
+    float low = float(bits & 1u) + t.x * (float((bits >> 1u) & 1u) - float(bits & 1u));
+    float high = float((bits >> 4u) & 1u) + t.x * (float((bits >> 5u) & 1u) - float((bits >> 4u) & 1u));
+    return low + t.y * (high - low);
+}
+
+// The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
+// cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
+// their masks' cover when it is true (THE MASK'S COVER). The planes of the cell `skipCell` (a global cell, or -1)
+// whose facing is `skipFacing` are left out. `hit` gets the plane that blocked the segment whole.
+float cellPlanesPass(
+    int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipFacing, bool soft, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
     vec3 cell = vec3(c);
+    float pass = 1.0;
     for (int s = 0; s < PlanesPerCell; ++s)
     {
         uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
         uint mask = planeMaskOf(packed);
         if (mask == 0u)
-            return false;
+            break;
         int facing = planeFacingOf(packed);
         if (globalCell == skipCell && facing == skipFacing)
             continue;
@@ -397,29 +436,35 @@ bool cellPlanesBlock(
         if (min(x.x, min(x.y, x.z)) < -PlaneSeamMargin || max(x.x, max(x.y, x.z)) > 1.0 + PlaneSeamMargin)
             continue;
         int axis = facing / 2;
-        int mu = clamp(int(floor(x[(axis + 1) % 3] * 4.0)), 0, 3);
-        int mv = clamp(int(floor(x[(axis + 2) % 3] * 4.0)), 0, 3);
-        if (((mask >> uint(mu + 4 * mv)) & 1u) != 0u)
+        vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
+        if (soft)
+        {
+            float cover = planeMaskCover(mask, across);
+            pass *= 1.0 - smoothstep(PlaneCoverEdge - PlaneCoverBand, PlaneCoverEdge + PlaneCoverBand, cover);
+        }
+        else if (planeMaskHolds(mask, across))
+            pass = 0.0;
+        if (pass == 0.0)
         {
             hit = PlaneHit(c, facing, a + w * t);
-            return true;
+            return 0.0;
         }
     }
-    return false;
+    return pass;
 }
 
-// Whether the segment from `a` to `b`, in cells of `level` from its low corner, crosses a plane of a cell that it touches
-// (THE PLANES). The test walks the cells along the segment from `a` (Amanatides and Woo). Where the segment crosses an
-// edge or a corner of cells, it also tests the cells that share that edge or corner near the crossing. The part of the
-// segment outside the level's box passes. A walk that needs more than `maxSteps` cells counts as blocked. `hit` gets the
-// first plane that blocks, in the order of the walk.
-bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, out PlaneHit hit)
+// The share of the segment from `a` to `b`, in cells of `level` from its low corner, that passes the planes of the
+// cells that it touches (THE PLANES): 0 or 1 when `soft` is false. The walk goes along the cells of the segment from `a`
+// (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
+// edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
+// `maxSteps` cells passes nothing. `hit` gets the first plane that blocks whole, in the order of the walk.
+float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, bool soft, out PlaneHit hit)
 {
     hit = PlaneHit(ivec3(0), -1, a);
     vec3 w = b - a;
     float len = length(w);
     if (len < 1e-6)
-        return false;
+        return 1.0;
     int side = sideOf(level);
     float t0 = 0.0;
     float t1 = 1.0;
@@ -433,10 +478,10 @@ bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, 
             t1 = min(t1, max(ta, tb));
         }
         else if (a[k] < 0.0 || a[k] > float(side))
-            return false;
+            return 1.0;
     }
     if (t0 >= t1)
-        return false;
+        return 1.0;
     vec3 start = a + w * (t0 + 1e-6);
     ivec3 c;
     ivec3 stepDir;
@@ -451,13 +496,15 @@ bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, 
     }
     float margin = PlaneSeamMargin / len;
     float tIn = t0;
+    float pass = 1.0;
     for (int n = 0; n < maxSteps; ++n)
     {
         float tOut = min(min(tMax.x, tMax.y), min(tMax.z, t1));
-        if (cellPlanesBlock(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipFacing, hit))
-            return true;
+        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipFacing, soft, hit);
+        if (pass == 0.0)
+            return 0.0;
         if (tOut >= t1)
-            return false;
+            return pass;
         int moving = 0;
         for (int k = 0; k < 3; ++k)
             if (tMax[k] <= tOut + 1e-6)
@@ -466,9 +513,11 @@ bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, 
         for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
         {
             ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
-            if (withinGrid(level, beside)
-                && cellPlanesBlock(level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipFacing, hit))
-                return true;
+            if (!withinGrid(level, beside))
+                continue;
+            pass *= cellPlanesPass(level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipFacing, soft, hit);
+            if (pass == 0.0)
+                return 0.0;
         }
         for (int k = 0; k < 3; ++k)
             if (((moving >> k) & 1) != 0)
@@ -477,10 +526,23 @@ bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, 
                 tMax[k] += tDelta[k];
             }
         if (!withinGrid(level, c))
-            return false;
+            return pass;
         tIn = tOut;
     }
-    return true;
+    return 0.0;
+}
+
+// Whether a plane blocks the segment from `a` to `b` (planeSegmentPass, by the bits of the masks).
+bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, out PlaneHit hit)
+{
+    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipFacing, false, hit) == 0.0;
+}
+
+// The antialiased share of the segment from `a` to `b` that passes the planes (planeSegmentPass, soft).
+float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
+{
+    PlaneHit hit;
+    return planeSegmentPass(level, a, b, maxSteps, -1, -1, true, hit);
 }
 
 // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
@@ -492,9 +554,10 @@ const int NearPlaneSteps = 24;
 const float VisRegularization = 0.25;
 
 // Reads smooth regularized trilinear diffuse and/or glossy lobes at `p` (in `level` cells), standing off 0.45 cells
-// along `geometricNormal`. THE READER (#146): each of the eight corner cells in front of the surface counts when the
-// straight line to its center from the start, 0.25 cell in front of the surface, crosses no plane (THE PLANES). Callers
-// pass compile-time booleans so unused lobe lookups fold away.
+// along `geometricNormal`. THE READER (#146): each of the eight corner cells in front of the surface counts by the
+// share of the straight line to its center from the start, 0.25 cell in front of the surface, that passes the planes
+// (planeSegmentTransmission): 1 or 0 except within about a tenth of a column of a plane's edge (THE MASK'S COVER).
+// Callers pass compile-time booleans so unused lobe lookups fold away.
 void volumeSampleLobes(
     int level,
     vec3 p,
@@ -532,15 +595,15 @@ void volumeSampleLobes(
         wFront += wt;
         if (wt <= 0.0)
             continue;
-        PlaneHit hit;
-        if (planeSegmentBlocked(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps, -1, -1, hit))
+        float seen = wt * planeSegmentTransmission(level, start, vec3(cellCoord) + 0.5, NearPlaneSteps);
+        if (seen <= 0.0)
             continue;
-        wVis += wt;
+        wVis += seen;
         int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
         if (wantDiffuse)
-            diffuse += wt * volumeLobes(first, diffuseDir);
+            diffuse += seen * volumeLobes(first, diffuseDir);
         if (wantGlossy)
-            glossy += wt * volumeLobes(first + 6, glossyDir);
+            glossy += seen * volumeLobes(first + 6, glossyDir);
     }
     float denom = max(wVis, VisRegularization * wFront);
     if (denom > 1e-6)

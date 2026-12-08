@@ -4,7 +4,8 @@
 // (0.07, -0.11, -1.3) m from the camera for a grid whose low corner lies at -2 m on each axis (LightVolumePlanesTests).
 // Each segment crosses the sphere at a point of it, from 0.3 cells inside to 0.3 cells outside, within about 27 degrees
 // of the sphere's normal there. Two pixels per segment, row after row: the first holds the segment's start in the grid's
-// cells in xyz, and 1 in w when the walk blocks the segment, else 0. The second holds the segment's end in xyz.
+// cells in xyz, and 1 in w when the walk blocks the segment, else 0. The second holds the segment's end in xyz, and in
+// w the share of the segment that the reader's antialiased walk lets through (planeSegmentTransmission).
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -44,5 +45,6 @@ void main()
     vec3 b = on + 0.3 * direction;
     PlaneHit hit;
     bool blocked = planeSegmentBlocked(0, a, b, NearPlaneSteps, -1, -1, hit);
-    imageStore(specularSample, pixel, (index & 1) == 0 ? vec4(a, blocked ? 1.0 : 0.0) : vec4(b, 0.0));
+    float transmission = planeSegmentTransmission(0, a, b, NearPlaneSteps);
+    imageStore(specularSample, pixel, (index & 1) == 0 ? vec4(a, blocked ? 1.0 : 0.0) : vec4(b, transmission));
 }
