@@ -762,6 +762,24 @@ internal struct CapturePushConstants
 
     /// <summary>Each grid level's place on the lattice of the anchor, finest first.</summary>
     public GridCellsOfLevels Cells;
+
+    /// <summary>
+    /// The device address where the capture writes the faces' records: the volume's in a frame's capture, the rest
+    /// cache's in the rest capture (LightVolumeRestCache).
+    /// </summary>
+    public ulong Faces;
+
+    /// <summary>The device address where the capture writes the faces' place words, the volume's or the rest cache's.</summary>
+    public ulong Places;
+
+    /// <summary>The device address where the capture writes the bins, the volume's or the rest cache's.</summary>
+    public ulong Bins;
+
+    /// <summary>The device address of the rest cache's first word, whose occupancy and dirty bits the passes read.</summary>
+    public ulong Cache;
+
+    /// <summary>0 for a frame's capture, 1 for the rest capture into the cache's dirty slots (volume_rest_cache.glsl).</summary>
+    public uint Mode;
 }
 
 /// <summary>

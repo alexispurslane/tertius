@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
@@ -134,6 +135,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint CutoutFlag = 4;
     private const uint PaintFlag = 8;
     private const uint PlanesFlag = 16;
+    // A job of a surface at rest in a frame that starts from the rest cache: it writes only the cells that the cache does
+    // not give (volume_rest_cache.glsl, restCacheGives).
+    private const uint BandFlag = 32;
+
+    // The modes of volume_capture.comp (CapturePushConstants.Mode): a frame's capture into the volume, and the weight-1
+    // capture of the surfaces at rest into the rest cache's dirty slots.
+    private const uint CaptureFrame = 0;
+    private const uint CaptureRest = 1;
 
     // The triangles of one workgroup of the capture (volume_capture.comp, GroupSize).
     private const uint CaptureGroupSize = 64;
@@ -192,11 +201,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The frame's capture jobs, reused from frame to frame, which grows when a frame needs more.
     private GpuCaptureJob[] captureJobs = new GpuCaptureJob[64];
 
+    // THE REST CACHE (LightVolumeRestCache), and the frame's captured surfaces at rest: each one's job before it names a
+    // level, its mesh, scale and radius, and its key in the cache's ledger.
+    private readonly LightVolumeRestCache restCache;
+    private readonly List<RestSurface> restSurfaces = [];
+    private readonly List<RestKey> restKeys = [];
+    private readonly GpuGridCells[] lastCells = new GpuGridCells[Levels];
+
     // Whether the buffer holds the list of border taps, which the first frame writes and no frame clears.
     private bool borderTapsWritten;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline capture;
+    private readonly Pipeline cacheClear;
+    private readonly Pipeline cacheStart;
     private readonly Pipeline shading;
     private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
@@ -222,7 +240,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             device: device,
             allocator: allocator,
             size: BufferBytes,
+            // The capture writes the faces' records, their place words and the bins through their addresses, so that the
+            // same capture fills the rest cache.
             usage: BufferUsageFlags.StorageBufferBit
+                | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
                 | BufferUsageFlags.TransferSrcBit,
             memoryUsage: MemoryUsage.GpuOnly,
@@ -230,6 +251,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         );
         try
         {
+            restCache = new LightVolumeRestCache(device: device, allocator: allocator, reach: CaptureReach);
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
 
@@ -240,6 +262,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 Shader = "volume_capture.comp",
                 Layout = layouts.VolumeCaptureLayout,
             }.Get(device, shaders);
+            cacheClear = CacheCompute("volume_cache_clear");
+            cacheStart = CacheCompute("volume_cache_start");
             shading = Graphics("volume_shade");
 
             outgoing = Compute("volume_outgoing");
@@ -278,6 +302,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 Shader = name + ".comp",
                 Layout = layouts.VolumeSweepLayout,
             }.Get(device, shaders);
+        Pipeline CacheCompute(string name) =>
+            new ComputePipelineDesc
+            {
+                Name = name,
+                Shader = name + ".comp",
+                Layout = layouts.VolumeCaptureLayout,
+            }.Get(device, shaders);
     }
 
     public override string Name => "directional light volume";
@@ -294,6 +325,36 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// their place words and the bins before the restriction (VulkanRenderer.KeepVolumeCapture).
     /// </summary>
     internal bool KeepCapture { get; set; }
+
+    /// <summary>
+    /// Whether the capture starts from the rest cache (THE REST CACHE, LightVolumeRestCache): on by default. Without it,
+    /// each frame captures every surface, and the cache forgets what it held (VulkanRenderer.UseRestCache).
+    /// </summary>
+    internal bool UseRestCache { get; set; } = true;
+
+    /// <summary>
+    /// Whether each frame also fills the cache's scratch buffer with a fresh weight-1 capture of every slot, which
+    /// <see cref="AssertRestCacheInvariants"/> compares with the cache. A debug switch.
+    /// </summary>
+    internal bool CheckRestCache { get; set; }
+
+    /// <summary>The slots of the rest cache that the last frame cleared and captured again, or 0 without the cache.</summary>
+    internal int RestCacheUpdatedSlots => UseRestCache ? restCache.UpdatedSlots : 0;
+
+    /// <summary>
+    /// Checks the rest cache's invariants (LightVolumeRestCache) against the words of the cache and of the scratch buffer
+    /// of the last frame, which <paramref name="read"/> reads from a buffer's first byte. The last frame must have run with
+    /// <see cref="CheckRestCache"/> and the cache.
+    /// </summary>
+    internal void AssertRestCacheInvariants(Func<GpuBuffer, ulong, uint[]> read)
+    {
+        Contract.Assert(restCache.Scratch is not null, "the last frame filled the scratch buffer (CheckRestCache)");
+        restCache.AssertInvariants(
+            words: read(restCache.Buffer, LightVolumeRestCache.CheckedBytes),
+            fresh: read(restCache.Scratch, LightVolumeRestCache.CheckedBytes),
+            cells: lastCells
+        );
+    }
 
     // The capture's words, for the test hook VulkanRenderer.ReadVolumeCapture: the faces' records and their place words.
     internal const uint PlacesOffset = HeaderBytes + SurfaceBytes;
@@ -375,7 +436,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         Span<Vector4> grids = stackalloc Vector4[Levels];
         Span<GpuGridCells> cells = stackalloc GpuGridCells[Levels];
-        PlaceGrids(context, grids, cells);
+        bool renamed = PlaceGrids(context, grids, cells);
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
@@ -405,7 +466,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             data: 0
         );
 
-        Capture(context, grids, cells);
+        Capture(context: context, grids: grids, cells: cells, renamed: renamed);
         context.TimeStep("capture");
         if (KeepCapture)
             return;
@@ -467,12 +528,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The grids of this frame, finest first: each one's low corner in camera-relative meters and its cell width in w,
     // which every pass reads from the buffer's header, and each one's low cell from the anchor, which the capture reads
     // (THE ANCHOR, MoveAnchor). The grids' lattices run through the anchor, and both come from one quotient (GridLowCell),
-    // so they name the same lattice point.
-    private void PlaceGrids(FrameContext context, Span<Vector4> grids, Span<GpuGridCells> cells)
+    // so they name the same lattice point. Returns whether the anchor started over or stepped (MoveAnchor).
+    private bool PlaceGrids(FrameContext context, Span<Vector4> grids, Span<GpuGridCells> cells)
     {
         RenderHome home = context.Snapshot.Home;
         Double3 eye = home.Origin + (Double3)context.Scene.Camera.Offset;
-        MoveAnchor(eye: eye, home: home);
+        bool renamed = MoveAnchor(eye: eye, home: home);
         Double3 latticeOrigin = anchor - eye;
         for (int level = 0; level < Levels; level++)
         {
@@ -495,6 +556,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 InnerFrom = move == 0 ? 1 : FadingShell,
             };
         }
+        return renamed;
     }
 
     // THE ANCHOR (#151): a point that the light volume holds from frame to frame in the coordinates of the camera's
@@ -509,20 +571,31 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // When the eye leaves the box of AnchorReach around the anchor along any axis, the anchor steps by whole meters to
     // the lattice point nearest the eye, so the lattice stays. A place up to AnchorReach plus half the outer grid from
     // the anchor keeps a float step of at most 2 µm.
-    private void MoveAnchor(Double3 eye, in RenderHome home)
+    //
+    // Returns whether the anchor started over or stepped: then every lattice cell has a new name, and the rest cache
+    // holds nothing that the frame can use.
+    private bool MoveAnchor(Double3 eye, in RenderHome home)
     {
         bool sameHome = anchored && home.Id == anchorHome;
+        bool renamed = false;
         if (sameHome && home.Shifts == anchorShifts + 1)
             anchor -= home.LastShift;
         else if (!sameHome || home.Shifts != anchorShifts)
+        {
             anchor = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+            renamed = true;
+        }
         anchorHome = home.Id;
         anchorShifts = home.Shifts;
         anchored = true;
 
         Double3 off = eye - anchor;
         if (Math.Abs(off.X) > AnchorReach || Math.Abs(off.Y) > AnchorReach || Math.Abs(off.Z) > AnchorReach)
+        {
             anchor += new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
+            renamed = true;
+        }
+        return renamed;
     }
 
     // Evaluates the lights once per cell face with paint (volume_shade.frag).
@@ -541,43 +614,261 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Vk.CmdEndRendering(context.CommandBuffer);
     }
 
-    // Takes the paint and the bins of every captured instance with one dispatch of volume_capture.comp over the
-    // frame's job table.
-    private void Capture(FrameContext context, ReadOnlySpan<Vector4> grids, ReadOnlySpan<GpuGridCells> cells)
+    // Takes the paint and the bins of every captured instance (volume_capture.comp). Without the rest cache, one dispatch
+    // over the frame's jobs. With it (THE REST CACHE, LightVolumeRestCache): the cache marks its dirty slots, a dispatch
+    // clears them (volume_cache_clear.comp) and a rest capture fills them again; the frame starts from the cache
+    // (volume_cache_start.comp); and the frame's capture adds the movers everywhere and the surfaces at rest in the cells
+    // that the cache does not give. The jobs of every dispatch share the frame's one job table, and each dispatch counts
+    // its workgroups from its own first job.
+    private void Capture(
+        FrameContext context,
+        ReadOnlySpan<Vector4> grids,
+        ReadOnlySpan<GpuGridCells> cells,
+        bool renamed
+    )
     {
-        int count = CaptureJobsOf(context: context, grids: grids, cells: cells, groups: out uint groups);
-        if (groups == 0)
-            return;
+        bool cached = UseRestCache;
+        restSurfaces.Clear();
+        restKeys.Clear();
+        int count = 0;
+        JobRange frame = CaptureJobsOf(context: context, grids: grids, cells: cells, cached: cached, count: ref count);
+        JobRange fill = default;
+        JobRange check = default;
+        if (cached)
+        {
+            restCache.Mark(cells: cells, renamed: renamed, atRest: CollectionsMarshal.AsSpan(restKeys));
+            fill = RestJobsOf(context: context, cells: cells, dirtyOnly: true, count: ref count);
+            if (CheckRestCache)
+                check = RestJobsOf(context: context, cells: cells, dirtyOnly: false, count: ref count);
+        }
+        else
+            restCache.Forget();
+        cells.CopyTo(lastCells);
         HostArray<GpuCaptureJob> table = context.Frame.CaptureJobs;
         table.Write(captureJobs.AsSpan(0, count));
-
         context.Barriers.Buffer(context.Geometry.VertexBuffer, BufferUse.ComputeRead);
         context.Barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.ComputeRead);
         context.Barriers.Buffer(context.Materials.Buffer, BufferUse.ComputeRead);
-        context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
-        PipelineLayout layout = layouts.VolumeCaptureLayout;
-        context.BeginComputePass(pipeline: capture, layout: layout, passSet: set);
-        var push = new CapturePushConstants
-        {
-            Jobs = table.Buffer.Address,
-            JobCount = (uint)count,
-            Groups = groups,
-        };
+        // Every dispatch binds the volume's descriptor set, so each one waits for the volume's clears. The cache's buffers
+        // are reached through their addresses alone, so the validation layers do not see their hazards: a barrier goes
+        // before each dispatch that writes one.
+        Use(context, BufferUse.ComputeWrite);
+        var push = new CapturePushConstants { Cache = restCache.Buffer.Address };
         for (int level = 0; level < Levels; level++)
             push.Cells[level] = cells[level];
+
+        if (cached)
+        {
+            if (restCache.RecordDirtyUpload(context))
+            {
+                context.Barriers.Buffer(restCache.Buffer, BufferUse.ComputeWrite);
+                DispatchCells(context: context, pipeline: cacheClear, push: push);
+                context.Barriers.Buffer(restCache.Buffer, BufferUse.ComputeWrite);
+                DispatchJobs(context: context, push: RestTargets(push, restCache.Buffer), range: fill, table: table);
+            }
+                context.Barriers.Buffer(restCache.Buffer, BufferUse.ComputeRead);
+            DispatchCells(context: context, pipeline: cacheStart, push: VolumeTargets(push));
+                context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
+        }
+
+        DispatchJobs(context: context, push: VolumeTargets(push), range: frame, table: table);
+
+        if (cached && CheckRestCache)
+        {
+            GpuBuffer scratch = restCache.RecordScratchClear(context);
+            context.Barriers.Buffer(scratch, BufferUse.ComputeWrite);
+            DispatchJobs(
+                context: context,
+                push: RestTargets(push, scratch) with { Cache = scratch.Address },
+                range: check,
+                table: table
+            );
+        }
+    }
+
+    // The push constants of a frame's capture into the volume's words.
+    private CapturePushConstants VolumeTargets(in CapturePushConstants push) =>
+        push with
+        {
+            Faces = Buffer.Address + SurfacesOffset,
+            Places = Buffer.Address + PlacesOffset,
+            Bins = Buffer.Address + BinsOffset,
+            Mode = CaptureFrame,
+        };
+
+    // The push constants of a rest capture into `cache`, a buffer of the rest cache's layout.
+    private static CapturePushConstants RestTargets(in CapturePushConstants push, GpuBuffer cache) =>
+        push with
+        {
+            Faces = cache.Address,
+            Places = cache.Address + LightVolumeRestCache.PlacesOffset,
+            Bins = cache.Address + LightVolumeRestCache.BinsOffset,
+            Mode = CaptureRest,
+        };
+
+    // Records one dispatch of volume_capture.comp over the jobs of `range` in the frame's job table, or nothing when the
+    // range has no workgroup.
+    private void DispatchJobs(FrameContext context, CapturePushConstants push, JobRange range, HostArray<GpuCaptureJob> table)
+    {
+        if (range.Groups == 0)
+            return;
+        push.Jobs = table.Buffer.Address + (ulong)(range.First * sizeof(GpuCaptureJob));
+        push.JobCount = (uint)range.Count;
+        push.Groups = range.Groups;
+        context.BeginComputePass(pipeline: capture, layout: layouts.VolumeCaptureLayout, passSet: set);
+        Push(context, push);
+        (uint x, uint y) = ComputeLimits.Grid(range.Groups);
+        context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
+    }
+
+    // Records one dispatch of a rest cache pass with one workgroup per cell of the volume.
+    private void DispatchCells(FrameContext context, Pipeline pipeline, CapturePushConstants push)
+    {
+        context.BeginComputePass(pipeline: pipeline, layout: layouts.VolumeCaptureLayout, passSet: set);
+        Push(context, push);
+        context.Vk.CmdDispatch(
+            commandBuffer: context.CommandBuffer,
+            groupCountX: CellCount,
+            groupCountY: 1,
+            groupCountZ: 1
+        );
+    }
+
+    private void Push(FrameContext context, CapturePushConstants push) =>
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
-            layout: layout,
+            layout: layouts.VolumeCaptureLayout,
             stageFlags: ShaderStageFlags.ComputeBit,
             offset: 0,
             size: (uint)sizeof(CapturePushConstants),
             pValues: &push
         );
-        (uint x, uint y) = ComputeLimits.Grid(groups);
-        context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
+
+    // A run of jobs in captureJobs, from `First`, and the workgroups of its dispatch.
+    private readonly record struct JobRange(int First, int Count, uint Groups);
+
+    // A captured surface at rest of the frame (THE REST CACHE): its job before it names a level, its mesh, its scale, its
+    // radius and its place from the anchor.
+    private readonly record struct RestSurface(GpuCaptureJob Job, int Mesh, Vector3 Scale, float Radius, Vector3 FromAnchor);
+
+    // Adds the jobs of a rest capture to captureJobs and returns their range: each captured surface at rest on every level
+    // whose cells it can write into, with its paint and its bins, for the cells of the level's dirty slots, or for the
+    // whole grid when `dirtyOnly` is false (the invariant check's fresh capture).
+    private JobRange RestJobsOf(FrameContext context, ReadOnlySpan<GpuGridCells> cells, bool dirtyOnly, ref int count)
+    {
+        int first = count;
+        uint groups = 0;
+        foreach (RestSurface s in restSurfaces)
+        {
+            MeshInfo mesh = context.Scene.Meshes[s.Mesh];
+            for (int level = 0; level < Levels; level++)
+            {
+                CellBox target = dirtyOnly
+                    ? restCache.DirtyBoxOf(level)
+                    : LightVolumeRestCache.GridBoxOf(level, cells[level]);
+                float width = 0.25f * (1 << level);
+                CellBox reach = LightVolumeRestCache.SurfaceBoxOf(
+                    level: level,
+                    fromAnchor: s.FromAnchor,
+                    radius: s.Radius,
+                    reach: CaptureReach
+                );
+                if (reach.Within(target).IsEmpty)
+                    continue;
+                (Vector3 low, Vector3 high) = ReachOf(box: target, width: width);
+                AddLevelJobs(
+                    context: context,
+                    instance: s.Job,
+                    mesh: mesh,
+                    scale: s.Scale,
+                    level: level,
+                    width: width,
+                    takes: PaintFlag | PlanesFlag,
+                    box: new ReachBox(low: low, high: high),
+                    count: ref count,
+                    groups: ref groups
+                );
+            }
+        }
+        return new(First: first, Count: count - first, Groups: groups);
     }
 
-    // Fills captureJobs with the jobs of each captured instance and level, in instance order, and returns their count: one
+    // The cells of `level` that the rest cache does not give (volume_rest_cache.glsl, restCacheGives), in its grid: those
+    // whose closed box touches the closed box of the next finer grid. A cell `a` spans the finer cells from 2a to 2a + 2,
+    // so it touches the finer grid from `finer` to `finer + side` when 2a <= finer + side and 2a + 2 >= finer.
+    private static CellBox BandOf(int level, ReadOnlySpan<GpuGridCells> cells)
+    {
+        GpuGridCells finer = cells[level - 1];
+        int side = SideOf(level - 1);
+        var band = new CellBox(
+            X0: (finer.X - 1) >> 1,
+            Y0: (finer.Y - 1) >> 1,
+            Z0: (finer.Z - 1) >> 1,
+            X1: (finer.X + side) >> 1,
+            Y1: (finer.Y + side) >> 1,
+            Z1: (finer.Z + side) >> 1
+        );
+        return band.Within(LightVolumeRestCache.GridBoxOf(level, cells[level]));
+    }
+
+    // The cells of `level` inside the next finer grid's inner cells, whose share is 1: the frame's capture writes nothing
+    // there (volume_capture.comp, paintColumn and binColumn), and the restriction fills them. A cell `a` holds the finer
+    // cells 2a - finer and 2a + 1 - finer of the finer grid, and its inner cells run from InnerFrom to side - 1 - InnerFrom.
+    private static CellBox InnerOf(int level, ReadOnlySpan<GpuGridCells> cells)
+    {
+        GpuGridCells finer = cells[level - 1];
+        int from = finer.InnerFrom;
+        int last = SideOf(level - 1) - 2 - from;
+        return new(
+            X0: (finer.X + from + 1) >> 1,
+            Y0: (finer.Y + from + 1) >> 1,
+            Z0: (finer.Z + from + 1) >> 1,
+            X1: (finer.X + last) >> 1,
+            Y1: (finer.Y + last) >> 1,
+            Z1: (finer.Z + last) >> 1
+        );
+    }
+
+    // The box that a band job's clusters must reach: the band's cells, `width` meters wide, grown by the reach of a
+    // triangle's samples, less the inner cells shrunk by it. A cluster wholly inside the inner cells writes nothing.
+    private static ReachBox BandReachOf(CellBox band, CellBox inner, float width)
+    {
+        (Vector3 low, Vector3 high) = ReachOf(box: band, width: width);
+        var shrink = new Vector3(CaptureReach * width);
+        return new ReachBox(
+            Low: low,
+            High: high,
+            HoleLow: new Vector3(inner.X0, inner.Y0, inner.Z0) * width + shrink,
+            HoleHigh: new Vector3(inner.X1 + 1, inner.Y1 + 1, inner.Z1 + 1) * width - shrink
+        );
+    }
+
+    // The box that a job's clusters must reach, from Low to High in meters from the anchor, less its hole: a cluster that
+    // lies wholly inside the hole, from HoleLow to HoleHigh, writes nothing. A box without a hole has HoleLow above
+    // HoleHigh.
+    private readonly record struct ReachBox(Vector3 Low, Vector3 High, Vector3 HoleLow, Vector3 HoleHigh)
+    {
+        public ReachBox(Vector3 low, Vector3 high)
+            : this(
+                Low: low,
+                High: high,
+                HoleLow: new Vector3(float.PositiveInfinity),
+                HoleHigh: new Vector3(float.NegativeInfinity)
+            ) { }
+    }
+
+    // The box of the cells of `box`, `width` meters wide, in meters from the anchor, grown by the reach of a triangle's
+    // samples past it.
+    private static (Vector3 Low, Vector3 High) ReachOf(CellBox box, float width)
+    {
+        var grow = new Vector3(CaptureReach * width);
+        return (
+            new Vector3(box.X0, box.Y0, box.Z0) * width - grow,
+            new Vector3(box.X1 + 1, box.Y1 + 1, box.Z1 + 1) * width + grow
+        );
+    }
+
+    // Adds to captureJobs the jobs of each captured instance and level, in instance order, and returns their range: one
     // job per run of the mesh's clusters that reach the level's grid (NextReachingRun), or one job of all its triangles
     // for a mesh without cluster boxes. An instance takes each level that it reaches, from the finest, and each job says
     // what the level takes from it. Its bins stop after the first level that holds it whole: volume_restrict.comp adds
@@ -586,15 +877,29 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // that level also places. Every test of a place against a grid runs from the anchor (THE ANCHOR), as the capture
     // does, except the paint's stop, which follows the camera: past it, the coarser levels' samples lie in cells inside
     // the finer grid's inner cells, where the capture writes nothing.
-    private int CaptureJobsOf(
+    //
+    // With the rest cache (`cached`), an instance at rest joins the frame's surfaces at rest, and its jobs write only the
+    // cells that the cache does not give (BandFlag): none on the finest level, and on a coarser level the cells that touch
+    // the finer grid (BandOf). Its stops stay as they are: past a stop, its samples lie in cells that touch the finer grid.
+    // Of those cells, the frame's capture writes nothing in the inner cells (InnerOf), so a job skips the clusters that lie
+    // wholly inside them, and an instance that lies wholly inside them takes no job.
+    private JobRange CaptureJobsOf(
         FrameContext context,
         ReadOnlySpan<Vector4> grids,
         ReadOnlySpan<GpuGridCells> cells,
-        out uint groups
+        bool cached,
+        ref int count
     )
     {
-        int count = 0;
-        groups = 0;
+        int first = count;
+        uint groups = 0;
+        Span<CellBox> bands = stackalloc CellBox[Levels];
+        Span<CellBox> inners = stackalloc CellBox[Levels];
+        for (int level = 1; level < Levels; level++)
+        {
+            bands[level] = BandOf(level: level, cells: cells);
+            inners[level] = InnerOf(level: level, cells: cells);
+        }
         foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
         {
             if (!Captures(p))
@@ -602,6 +907,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
             var fromAnchor = (p.PositionInHome - anchor).ToVector3();
             GpuCaptureJob instance = InstanceJobOf(context: context, p: p, mesh: mesh, fromAnchor: fromAnchor);
+            bool band = cached && p.AtRest;
+            // The game can set a bounding radius smaller than the mesh. The cache and the band jobs reach every cell that
+            // the mesh can write into, so they take the mesh's own extent when that is larger.
+            float radius = MathF.Max(p.Radius, SceneBatcher.MeshExtent(scale: p.Scale, mesh: mesh));
+            if (band)
+            {
+                restSurfaces.Add(new(Job: instance, Mesh: p.Mesh, Scale: p.Scale, Radius: radius, FromAnchor: fromAnchor));
+                restKeys.Add(RestKey.Of(job: instance, mesh: p.Mesh, scale: p.Scale, radius: radius));
+            }
             float fromCamera = MathF.Max(
                 MathF.Abs(p.Position.X),
                 MathF.Max(MathF.Abs(p.Position.Y), MathF.Abs(p.Position.Z))
@@ -619,23 +933,46 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 int side = SideOf(level);
                 if (!ReachesGrid(position: fromAnchor, radius: p.Radius, grid: grid, side: side))
                     continue;
-                int lod = CapturedLevelOf(mesh: mesh, scale: p.Scale, gridLevel: level, cellWidth: width);
-                (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
-                GpuCaptureJob job = instance with
+                if (!band)
                 {
-                    Indices = indices,
-                    Level = (uint)level,
-                    Flags = instance.Flags | takes,
-                };
-                AddLevelJobs(
-                    job: job,
-                    clusters: mesh.ClustersOf(lod),
-                    triangles: mesh.RangeOf(lod).IndexCount / 3,
-                    grid: grid,
-                    side: side,
-                    count: ref count,
-                    groups: ref groups
-                );
+                    // The grid's box, grown by the reach of a triangle's samples past it.
+                    Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
+                    Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
+                    AddLevelJobs(
+                        context: context,
+                        instance: instance,
+                        mesh: mesh,
+                        scale: p.Scale,
+                        level: level,
+                        width: width,
+                        takes: takes,
+                        box: new ReachBox(low: low, high: high),
+                        count: ref count,
+                        groups: ref groups
+                    );
+                }
+                else if (level > 0)
+                {
+                    CellBox reach = LightVolumeRestCache.SurfaceBoxOf(
+                        level: level,
+                        fromAnchor: fromAnchor,
+                        radius: radius,
+                        reach: CaptureReach
+                    );
+                    if (!reach.Within(bands[level]).IsEmpty && !reach.LiesIn(inners[level]))
+                        AddLevelJobs(
+                            context: context,
+                            instance: instance,
+                            mesh: mesh,
+                            scale: p.Scale,
+                            level: level,
+                            width: width,
+                            takes: takes | BandFlag,
+                            box: BandReachOf(band: bands[level], inner: inners[level], width: width),
+                            count: ref count,
+                            groups: ref groups
+                        );
+                }
                 if (InsideGrid(position: fromAnchor, radius: p.Radius, grid: grid, side: side))
                     takes &= ~PlanesFlag;
                 float lastingReach = p.AtRest && level + 1 < Levels ? grids[level + 1].W : 0;
@@ -644,31 +981,41 @@ internal sealed unsafe class LightVolumePass : RenderPass
             }
         }
 
-        return count;
+        return new(First: first, Count: count - first, Groups: groups);
     }
 
-    // Adds the jobs of `job` on its level: one job per run of the `clusters` of the level of detail that it reads that
-    // reach the level's grid, whose low corner from the anchor is `grid`'s xyz and whose cell width is its w, or one job
-    // of all its `triangles` when the clusters are null.
+    // Adds the jobs of `instance` on `level`, whose cells are `width` meters wide, with the flags `takes`: one job per run
+    // of the clusters of the mesh's level of detail that the level reads (CapturedLevelOf) that reach `box`, or one job of
+    // all its triangles for a mesh without cluster boxes.
     private void AddLevelJobs(
-        in GpuCaptureJob job,
-        ClusterBox[]? clusters,
-        uint triangles,
-        Vector4 grid,
-        int side,
+        FrameContext context,
+        in GpuCaptureJob instance,
+        in MeshInfo mesh,
+        Vector3 scale,
+        int level,
+        float width,
+        uint takes,
+        in ReachBox box,
         ref int count,
         ref uint groups
     )
     {
+        int lod = CapturedLevelOf(mesh: mesh, scale: scale, gridLevel: level, cellWidth: width);
+        (ulong indices, _) = context.Geometry.AddressesOf(mesh: mesh, level: lod);
+        GpuCaptureJob job = instance with
+        {
+            Indices = indices,
+            Level = (uint)level,
+            Flags = instance.Flags | takes,
+        };
+        ClusterBox[]? clusters = mesh.ClustersOf(lod);
+        uint triangles = mesh.RangeOf(lod).IndexCount / 3;
         if (clusters is null)
         {
             AddJob(job: job, first: 0, end: triangles, count: ref count, groups: ref groups);
             return;
         }
 
-        // The grid's box, grown by the reach of a triangle's samples past it.
-        Vector3 low = new Vector3(grid.X, grid.Y, grid.Z) - new Vector3(CaptureReach * grid.W);
-        Vector3 high = low + new Vector3((side + 2 * CaptureReach) * grid.W);
         (int First, int End) run = (0, 0);
         while (true)
         {
@@ -677,8 +1024,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 row0: job.Row0,
                 row1: job.Row1,
                 row2: job.Row2,
-                low: low,
-                high: high,
+                box: box,
                 from: run.End
             );
             if (run.First == clusters.Length)
@@ -768,33 +1114,42 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Vector3 low,
         Vector3 high,
         int from
+    ) =>
+        NextReachingRun(
+            clusters: clusters,
+            row0: row0,
+            row1: row1,
+            row2: row2,
+            box: new ReachBox(low: low, high: high),
+            from: from
+        );
+
+    // The next run of clusters that reach `box`, as above, where a cluster that lies wholly inside the box's hole does not
+    // reach it.
+    private static (int First, int End) NextReachingRun(
+        ReadOnlySpan<ClusterBox> clusters,
+        Vector4 row0,
+        Vector4 row1,
+        Vector4 row2,
+        in ReachBox box,
+        int from
     )
     {
         int first = from;
         while (
             first < clusters.Length
-            && !Reaches(cluster: clusters[first], row0: row0, row1: row1, row2: row2, low: low, high: high)
+            && !Reaches(cluster: clusters[first], row0: row0, row1: row1, row2: row2, box: box)
         )
             first++;
         int end = first;
-        while (
-            end < clusters.Length
-            && Reaches(cluster: clusters[end], row0: row0, row1: row1, row2: row2, low: low, high: high)
-        )
+        while (end < clusters.Length && Reaches(cluster: clusters[end], row0: row0, row1: row1, row2: row2, box: box))
             end++;
         return (first, end);
     }
 
-    // Whether the box of the cluster, placed by the rows, reaches the box from low to high: the placed box of its corners
-    // is the placed center plus or minus the half extent through the rows' magnitudes.
-    private static bool Reaches(
-        in ClusterBox cluster,
-        Vector4 row0,
-        Vector4 row1,
-        Vector4 row2,
-        Vector3 low,
-        Vector3 high
-    )
+    // Whether the box of the cluster, placed by the rows, reaches `box` and does not lie wholly inside its hole: the
+    // placed box of its corners is the placed center plus or minus the half extent through the rows' magnitudes.
+    private static bool Reaches(in ClusterBox cluster, Vector4 row0, Vector4 row1, Vector4 row2, in ReachBox box)
     {
         Vector3 center = 0.5f * (cluster.Min + cluster.Max);
         Vector3 half = 0.5f * (cluster.Max - cluster.Min);
@@ -808,7 +1163,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Vector3.Dot(Vector3.Abs(row1.AsVector3()), half),
             Vector3.Dot(Vector3.Abs(row2.AsVector3()), half)
         );
-        return Vector3.LessThanOrEqualAll(placed - reach, high) && Vector3.GreaterThanOrEqualAll(placed + reach, low);
+        return Vector3.LessThanOrEqualAll(placed - reach, box.High)
+            && Vector3.GreaterThanOrEqualAll(placed + reach, box.Low)
+            && !(
+                Vector3.GreaterThanAll(placed - reach, box.HoleLow) && Vector3.LessThanAll(placed + reach, box.HoleHigh)
+            );
     }
 
     private static bool ReachesGrid(Vector3 position, float radius, Vector4 grid, int side)
@@ -898,5 +1257,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
     }
 
-    public override void Dispose() => Buffer.Dispose();
+    public override void Dispose()
+    {
+        Buffer.Dispose();
+        restCache?.Dispose();
+    }
 }

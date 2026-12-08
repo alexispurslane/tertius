@@ -2293,8 +2293,11 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Level))).Should().Be(64);
         ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.FirstGroup))).Should().Be(80);
         ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.HoldsLight))).Should().Be(84);
-        Unsafe.SizeOf<CapturePushConstants>().Should().Be(64);
+        Unsafe.SizeOf<CapturePushConstants>().Should().Be(104, "100 bytes of members, rounded up to the ulong's 8");
         ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cells))).Should().Be(16);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Faces))).Should().Be(64);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cache))).Should().Be(88);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Mode))).Should().Be(96);
         Unsafe.SizeOf<FaceLightPushConstants>().Should().Be(52);
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Map))).Should().Be(48);
         Unsafe.SizeOf<EnvironmentPrefilterLevel>().Should().Be(16);

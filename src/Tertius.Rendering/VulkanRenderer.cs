@@ -1454,6 +1454,40 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// Whether the light volume keeps the rest cache of its capture (#151): on by default. A renderer without it captures
+    /// every surface in each frame, the full capture that the cache must equal word for word. A test hook.
+    /// </summary>
+    internal bool UseRestCache
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().UseRestCache;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().UseRestCache = value;
+    }
+
+    /// <summary>
+    /// Whether each frame also fills a scratch buffer with a fresh capture of every slot of the rest cache, which
+    /// <see cref="AssertRestCacheInvariants"/> compares with the cache. A debug switch.
+    /// </summary>
+    internal bool CheckRestCache
+    {
+        get => Graph.Passes.OfType<LightVolumePass>().Single().CheckRestCache;
+        set => Graph.Passes.OfType<LightVolumePass>().Single().CheckRestCache = value;
+    }
+
+    /// <summary>The slots of the rest cache that the last frame cleared and captured again. A test hook.</summary>
+    internal int RestCacheUpdatedSlots => Graph.Passes.OfType<LightVolumePass>().Single().RestCacheUpdatedSlots;
+
+    /// <summary>
+    /// Checks every invariant of the light volume's rest cache (LightVolumeRestCache) and throws a
+    /// <see cref="ContractException"/> at the first that fails. The last frame must have run with
+    /// <see cref="CheckRestCache"/>. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal void AssertRestCacheInvariants() =>
+        Graph
+            .Passes.OfType<LightVolumePass>()
+            .Single()
+            .AssertRestCacheInvariants((buffer, bytes) => ReadBufferWords(buffer, offset: 0, bytes: bytes));
+
+    /// <summary>
     /// The words that the light volume's capture wrote in the last frame, which must be drawn with
     /// <see cref="KeepVolumeCapture"/>: each cell face's record (volume.glsl, SurfaceBucket: 12 words, indexed
     /// <c>face * 12 + word</c>), its place words (SurfacePlaces: 24 words, indexed <c>face * 24 + word</c>) and the bins

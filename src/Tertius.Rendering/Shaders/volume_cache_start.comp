@@ -1,0 +1,35 @@
+#version 460
+// Starts a frame's capture from the rest cache (THE REST CACHE, volume_rest_cache.glsl): copies each occupied slot into its
+// cell, where the cache gives the cell. The frame cleared the volume's words before, so a cell that the cache does not
+// give, and a cell whose slot is empty, stays at 0. One workgroup per cell of the volume: its invocations copy
+// consecutive words, so the reads and the writes of a workgroup are contiguous. The slot and the cell share one layout,
+// 72 words of faces' records, 144 place words and 144 bin words, and capture.faces, capture.places and capture.bins
+// address the volume's.
+#extension GL_GOOGLE_include_directive : require
+#include "volume_rest_cache.glsl"
+
+layout(local_size_x = 64) in;
+
+void main()
+{
+    int cell = int(gl_WorkGroupID.x);
+    int level = levelOfCell(cell);
+    ivec3 anchored = coordinates(level, cell - firstCellOf(level)) + capture.cells[level].xyz;
+    if (!restCacheGives(level, anchored))
+        return;
+    uint slot = uint(restSlotIndex(level, anchored));
+    WordTarget cache = WordTarget(capture.cache);
+    if (cache.words[RestOccupancyWord + slot] == 0u)
+        return;
+    WordTarget faces = WordTarget(capture.faces);
+    WordTarget places = WordTarget(capture.places);
+    WordTarget bins = WordTarget(capture.bins);
+    uint to = uint(cell);
+    for (uint word = gl_LocalInvocationID.x; word < 72u; word += 64u)
+        faces.words[to * 72u + word] = cache.words[slot * 72u + word];
+    for (uint word = gl_LocalInvocationID.x; word < 144u; word += 64u)
+    {
+        places.words[to * 144u + word] = cache.words[RestPlacesWord + slot * 144u + word];
+        bins.words[to * 144u + word] = cache.words[RestBinsWord + slot * 144u + word];
+    }
+}
