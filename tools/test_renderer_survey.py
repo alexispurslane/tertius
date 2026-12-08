@@ -129,8 +129,8 @@ SWITCH = {"name": "cabin", "scene": "s", "camera": "person", "ticks": 60, "selec
 
 
 class SwitchRunsInParts(unittest.TestCase):
-    """A switch case's three runs can render in separate calls, such as separate workbench jobs of at most 840 s: each
-    call keeps the series of its runs, and the call that finds all three measures them."""
+    """A switch case's three runs can render in separate calls: each call keeps the series of its runs, and the call
+    that finds all three measures them."""
 
     def render(self, calls):
         def render(out, built, *, binary, env=None, extra=(), **kwargs):

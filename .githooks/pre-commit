@@ -29,6 +29,9 @@ cd "$root"
 #    such as a missing python3 or a signal, stop it, because then no count passed. The run of the hook again inside the
 #    dev shell below does not repeat it.
 if [[ -z "${TERTIUS_REGISTER_GUARD_DONE:-}" ]]; then
+    if ! command -v python3 > /dev/null 2>&1 && [[ -z "${IN_NIX_SHELL:-}" ]]; then
+        exec nix develop --command bash "$0" "$@"
+    fi
     staged=()
     while IFS= read -r f; do staged+=("$f"); done < <(git diff --cached --name-only --no-renames --diff-filter=ACMD)
     guard=0
