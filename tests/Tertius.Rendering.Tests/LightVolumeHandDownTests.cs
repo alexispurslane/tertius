@@ -6,9 +6,9 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// THE HAND-DOWN (#146): a level of the light volume keeps the part of its weight at a place that its corners see, and
 /// hands the rest to the next coarser level. A share that no level sees stays dark: it never goes to the environment's
-/// light. THE LINES' OCCLUDERS (#146): a corner's line starts at the stand-off of the finest grid that holds the place,
-/// and each point of it meets the planes of the finest grid that holds that point, so that a coarser level never sees
-/// through a wall that a finer grid's planes hold. A probe (volume_hand_down_probe.comp) reads the volume at a surface as
+/// light. THE LINES' OCCLUDERS (#146): a line of handed-down weight starts at the stand-off of the finest grid that holds
+/// the place, and each point of it meets the planes of the finest grid that holds that point, so that a coarser level
+/// never gives that weight light through a wall that a finer grid's planes hold. A probe (volume_hand_down_probe.comp) reads the volume at a surface as
 /// the per-pixel read does (applyLightVolume), at places of three scenes with the camera at the origin, where the
 /// 0.25 m grid's low corner lies at −2 m on each axis.
 /// </summary>
@@ -20,11 +20,18 @@ public sealed class LightVolumeHandDownTests
     // The receiver's face in the pocket scene: 4.32 cells of the 0.25 m grid ahead of the camera, inside a cell.
     private const float Face = -1.08f;
 
+    // A plate 0.22 m wide that hovers 0.16 m over the receiver, like a helmet over a seat (m).
+    private static readonly (Vector3 Min, Vector3 Max) SmallPlate = (
+        new(-0.1f, -0.1f, Face + 0.1585f),
+        new(0.12f, 0.12f, Face + 0.1685f)
+    );
+
     /// <summary>
     /// A place of the probe in m, the volume's light on a white surface there, the share of the environment's light that
-    /// the volume lets through there, and the part of its weight that the 0.25 m grid's corners see.
+    /// the volume lets through there on a matte surface, the part of its weight that the 0.25 m grid's corners see, and
+    /// the share of the environment's specular light that the volume lets through there on a glossy surface.
     /// </summary>
-    private readonly record struct Place(Vector3 Position, float Light, float Open, float FinestSeen);
+    private readonly record struct Place(Vector3 Position, float Light, float Open, float FinestSeen, float GlossyOpen);
 
     /// <summary>The scene of one test, its box mesh and its two materials.</summary>
     private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
@@ -83,7 +90,8 @@ public sealed class LightVolumeHandDownTests
                     Position: new(image[even], image[even + 1], image[even + 2]),
                     Light: image[even + 3],
                     Open: image[even + 4],
-                    FinestSeen: image[even + 5]
+                    FinestSeen: image[even + 5],
+                    GlossyOpen: image[even + 6]
                 );
             }
             return places;
@@ -150,7 +158,7 @@ public sealed class LightVolumeHandDownTests
         // A plate 0.22 m wide hovers 0.16 m over the receiver, like a helmet over a seat. Near x = y = 0.1 m every line of
         // the 0.25 m grid crosses it. The 0.5 m grid's corner at (0.25, 0.25) m lies farther out, so its line from the
         // fine stand-off passes beside the plate's edge, about 1.5 cm clear, to the emitter's light.
-        Place[] places = UnderAnOccluder((new(-0.1f, -0.1f, Face + 0.1585f), new(0.12f, 0.12f, Face + 0.1685f)));
+        Place[] places = UnderAnOccluder(SmallPlate);
         double open = MeanLight(places, -0.4f, -0.3f);
         Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
 
@@ -162,6 +170,40 @@ public sealed class LightVolumeHandDownTests
         open.Should().BeGreaterThan(0.01, "the emitter lights the open receiver");
         pocket.Length.Should().BeGreaterThan(5, "the plate closes every line of the 0.25 m grid near x = 0.1 m");
         pocket.Min(p => (double)p.Light).Should().BeGreaterThan(0.25 * open, "the 0.5 m grid's line passes around the plate");
+    }
+
+    [Fact]
+    public void APocketThatNoCornerOfTheFinestLevelSeesTakesTheEnvironmentThatTheNextLevelSees()
+    {
+        // The plate of the pocket test over the receiver, under an open white sky and no emitter. The 0.25 m grid hands
+        // the whole weight of the pocket to the 0.5 m grid, whose lines pass around the plate to cells that see the sky.
+        Place[] places = Probe(
+            kit =>
+            {
+                kit.Scene.Ambient = new()
+                {
+                    SkyColor = new(1),
+                    GroundColor = new(1),
+                    Intensity = 1,
+                };
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.White(SmallPlate.Min, SmallPlate.Max);
+            },
+            firstHalf: true
+        );
+        double open = places.Where(p => p.Position.X <= -0.3f).Average(p => (double)p.Open);
+        Place[] pocket = places.Where(p => p.FinestSeen == 0).ToArray();
+
+        VolumeTestReport.Write(
+            $"Hand-down, pocket beside a small plate under the sky: open share {open:G4}, {pocket.Length} places that the "
+                + $"finest level does not see, least open share there {(pocket.Length > 0 ? pocket.Min(p => p.Open) : -1):G4}"
+        );
+        open.Should().BeGreaterThan(0.2, "the sky lights the open receiver");
+        pocket.Length.Should().BeGreaterThan(5, "the plate closes every line of the 0.25 m grid near x = 0.1 m");
+        pocket
+            .Min(p => (double)p.Open)
+            .Should()
+            .BeGreaterThan(0.25 * open, "the 0.5 m grid sees the sky around the plate for the weight handed to it");
     }
 
     [Fact]
@@ -189,9 +231,13 @@ public sealed class LightVolumeHandDownTests
         Place[] places = ClosedPocket();
         float light = places.Max(p => p.Light);
         float open = places.Max(p => p.Open);
+        float glossyOpen = places.Max(p => p.GlossyOpen);
 
-        VolumeTestReport.Write($"Hand-down, closed pocket: largest light {light:G4}, largest open share {open:G4}");
+        VolumeTestReport.Write(
+            $"Hand-down, closed pocket: largest light {light:G4}, largest open share {open:G4}, on a glossy surface {glossyOpen:G4}"
+        );
         light.Should().BeLessThan(1e-4f, "no level sees out of the closed pocket");
         open.Should().BeLessThan(1e-4f, "a share that no level sees never goes to the environment (#100)");
+        glossyOpen.Should().BeLessThan(1e-4f, "nor to the environment's specular light");
     }
 }

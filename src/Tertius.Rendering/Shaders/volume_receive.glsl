@@ -25,24 +25,29 @@ void volumeAt(
 }
 
 // THE HAND-DOWN (#146): the levels read a place from the finest out. A level reads the part `share` (readShare) of the
-// weight that the finer levels left, `remaining`, and keeps the part `seen` of what it reads that its corners see
+// weight that the finer levels left, `remaining`, and keeps the part of what it reads that its corners see
 // (volumeBlendLobes). The rest goes on in `remaining` to the next coarser level, whose corners lie farther out, so
 // that some of their lines can pass around a small occluder that closes every line of the finer level. `blind` is the
 // part of `remaining` that a level handed on because its corners did not see it: past the last level it stays dark,
-// and never takes the environment's light, which would open a closed room (#100). Returns the weight of the level's
-// read, and its caller adds weight × (lobes − seen × the empty read).
-float handDown(float share, float seen, inout float remaining, inout float blind)
+// and never takes the environment's light, which would open a closed room (#100). A level reads its own part of the
+// weight, `remaining` − `blind`, by its own lines, and keeps the part `seenOwn` of it. It reads the handed-down part,
+// `blind`, by the lines that meet the finest planes (THE LINES' OCCLUDERS in volume.glsl), and keeps the part
+// `seenBlind` of it. Returns the weights of the two reads, own in x and handed-down in y, and its caller adds
+// weight × (lobes − seen × the empty read) for each.
+vec2 handDown(float share, float seenOwn, float seenBlind, inout float remaining, inout float blind)
 {
-    float weight = remaining * share;
-    blind += weight * (1.0 - seen) - blind * share;
-    remaining -= weight * seen;
+    vec2 weight = vec2(remaining - blind, blind) * share;
+    blind += weight.x * (1.0 - seenOwn) - weight.y * seenBlind;
+    remaining -= weight.x * seenOwn + weight.y * seenBlind;
     return weight;
 }
 
 // Remaining environment transmission along `direction` at `position`, offset along `geometricNormal`, through the
 // corners `corners` that applyLightVolumeSplit kept at the same place (#137): a corner's line does not depend on the
-// direction, so the transmission tests no line of its own. A kept corner counts whole, so the transmission differs from
-// the place's own read only where a corner's share lies strictly between 0 and 1 (volumeCornerBits).
+// direction, so the transmission tests no line of its own. It blends both parts of a level's weight (THE HAND-DOWN)
+// from the level's one byte. A kept corner counts whole, so the transmission differs from the place's own read only
+// where a corner's share lies strictly between 0 and 1 (volumeCornerBits), and where a level reads its own and
+// handed-down weight by lines that keep different corners.
 float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, uint corners)
 {
     float transmission = 1.0;
@@ -60,8 +65,8 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, 
         volumeSharesOfBits((corners >> (CornersPerLevel * uint(level))) & 0xffu, shares);
         float seen = volumeBlendLobes(
             level, p, geometricNormal, shares, false, direction, true, direction, unusedDiffuse, glossy);
-        float weight = handDown(share, seen, remaining, blind);
-        transmission += weight * (glossy.a - seen);
+        vec2 weight = handDown(share, seen, seen, remaining, blind);
+        transmission += (weight.x + weight.y) * (glossy.a - seen);
     }
     return clamp(transmission - blind, 0.0, 1.0);
 }
@@ -109,7 +114,8 @@ void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
 // Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
 // specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
 // the corners of share 1/2 or more on each level that the pass reads (volumeCornerBits), CornersPerLevel bits from bit
-// CornersPerLevel × level, and 0 on the levels that it does not read.
+// CornersPerLevel × level, and 0 on the levels that it does not read. A level that reads handed-down weight gives the
+// corners of its lines of handed-down weight.
 void applyLightVolumeSplit(
     ShadingInput s,
     vec3 view,
@@ -135,15 +141,28 @@ void applyLightVolumeSplit(
         float levelShare = readShare(level, grid, p);
         if (remaining * levelShare == 0.0)
             continue;
-        vec4 ld, lg;
+        vec4 ld = vec4(0), lg = vec4(0), bd = vec4(0), bg = vec4(0);
         float shares[8];
-        volumeCornerShares(level, p, s.geometricNormal, shares);
-        float seen = volumeBlendLobes(
-            level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
-        corners |= volumeCornerBits(shares) << (CornersPerLevel * uint(level));
-        float weight = handDown(levelShare, seen, remaining, blind);
-        d += weight * (ld - vec4(0, 0, 0, seen));
-        g += weight * (lg - vec4(0, 0, 0, seen));
+        float seenOwn = 0.0, seenBlind = 0.0;
+        uint bits = 0u;
+        if (remaining > blind)
+        {
+            volumeCornerShares(level, p, s.geometricNormal, false, shares);
+            seenOwn = volumeBlendLobes(
+                level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, ld, lg);
+            bits = volumeCornerBits(shares);
+        }
+        if (blind > 0.0)
+        {
+            volumeCornerShares(level, p, s.geometricNormal, true, shares);
+            seenBlind = volumeBlendLobes(
+                level, p, s.geometricNormal, shares, true, s.normal, needsSpecular, reflected, bd, bg);
+            bits = volumeCornerBits(shares);
+        }
+        corners |= bits << (CornersPerLevel * uint(level));
+        vec2 weight = handDown(levelShare, seenOwn, seenBlind, remaining, blind);
+        d += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
+        g += weight.x * (lg - vec4(0, 0, 0, seenOwn)) + weight.y * (bg - vec4(0, 0, 0, seenBlind));
     }
     d.a -= blind;
     g.a -= blind;

@@ -34,6 +34,20 @@ public sealed class LightVolumeMissCornersTests
     /// </summary>
     private const int PartShareFlag = 16;
 
+    /// <summary>
+    /// How far a miss may differ from its own read through float rounding alone. The miss and the probe's reference sum
+    /// the own and handed-down parts of a hand-down by different expressions, and the driver contracts them differently:
+    /// 5 pixels of the corridor differ by up to 1.1e-8 on aleph's RX 9060 XT.
+    /// </summary>
+    private const float RoundingTolerance = 1e-6f;
+
+    /// <summary>
+    /// The probe's flag of a pixel where a level reads both its own weight and handed-down weight, by lines that keep
+    /// different corners (THE HAND-DOWN, volume_miss_corners_probe.comp): the plan keeps the handed-down lines' corners
+    /// for both reads, and the miss may differ from the read.
+    /// </summary>
+    private const int TwoLinesFlag = 32;
+
     [Fact]
     public void AMissTakesTheSameTransmissionFromThePlansCornersAsFromItsOwnReadWhereNoShareIsPartial()
     {
@@ -94,6 +108,8 @@ public sealed class LightVolumeMissCornersTests
             int traced = 0;
             int differing = 0;
             int partSharePixels = 0;
+            int twoLinesPixels = 0;
+            float largestOtherDifference = 0;
             float largestPartShareDifference = 0;
             int changedByLines = 0;
             float leastLightShare = float.MaxValue;
@@ -107,14 +123,20 @@ public sealed class LightVolumeMissCornersTests
                 traced++;
                 int closedLevels = (int)texels[4 * i + 3];
                 float difference = texels[4 * i + 1];
+                if ((closedLevels & TwoLinesFlag) != 0)
+                {
+                    twoLinesPixels++;
+                    continue;
+                }
                 if ((closedLevels & PartShareFlag) != 0)
                 {
                     partSharePixels++;
                     largestPartShareDifference = MathF.Max(largestPartShareDifference, difference);
                     continue;
                 }
-                if (difference != 0)
+                if (difference > RoundingTolerance)
                     differing++;
+                largestOtherDifference = MathF.Max(largestOtherDifference, difference);
                 if ((closedLevels >> 3 & 1) != 0)
                     changedByLines++;
                 if (own > 0.05f)
@@ -130,7 +152,8 @@ public sealed class LightVolumeMissCornersTests
 
             VolumeTestReport.Write(
                 $"Miss corners: {traced} traced pixels, {partSharePixels} with a part share, which differ by up to "
-                    + $"{largestPartShareDifference:G4}, {differing} others differ from their own read, {changedByLines} "
+                    + $"{largestPartShareDifference:G4}, {twoLinesPixels} with two kinds of line, {differing} others differ from their own read, "
+                    + $"by up to {largestOtherDifference:G4}, {changedByLines} "
                     + "change by more than 0.05 with every corner open, closed corners on levels 0, 1 and 2 at "
                     + $"{closedPixels[0]}, {closedPixels[1]} and {closedPixels[2]} pixels, "
                     + $"miss light per transmission from {leastLightShare:G5} to {mostLightShare:G5}"
