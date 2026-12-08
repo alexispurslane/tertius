@@ -1146,6 +1146,58 @@ public sealed class LightVolumePlanesTests
     }
 
     /// <summary>
+    /// The shader reads a plane's mask as the C# copy does (volume.glsl, THE MASK'S COVER): a probe
+    /// (volume_cover_probe.comp) evaluates planeMaskCover, planeCoverPass and planeMaskHolds at random masks and places,
+    /// from the seam margin on one side of the cell to the seam margin on the other, and each value matches
+    /// <see cref="VolumePlanes.Cover"/>, <see cref="VolumePlanes.Transmission"/> and <see cref="VolumePlanes.Holds"/>.
+    /// </summary>
+    [Fact]
+    public void TheShaderReadsAPlanesMaskAsTheCSharpCopyDoes()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_cover_probe.comp");
+            renderer.Render(Gpu.DarkSnapshot(), 1f);
+            float[] image = probe.Read();
+
+            int samples = image.Length / 8;
+            float largestCoverGap = 0;
+            float largestPassGap = 0;
+            int holdsDisagreements = 0;
+            int partial = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                float u = image[8 * i];
+                float v = image[8 * i + 1];
+                uint mask = (uint)image[8 * i + 2];
+                float cover = VolumePlanes.Cover(mask, u, v);
+                float pass = VolumePlanes.Transmission(mask, u, v);
+                largestCoverGap = MathF.Max(largestCoverGap, MathF.Abs(image[8 * i + 4] - cover));
+                largestPassGap = MathF.Max(largestPassGap, MathF.Abs(image[8 * i + 5] - pass));
+                if ((image[8 * i + 6] > 0.5f) != VolumePlanes.Holds(mask, u, v))
+                    holdsDisagreements++;
+                if (pass > 0 && pass < 1)
+                    partial++;
+            }
+
+            VolumeTestReport.Write(
+                $"Planes, the shader's mask cover: samples={samples}, partial={partial}, cover gap={largestCoverGap}, "
+                    + $"pass gap={largestPassGap}, bit disagreements={holdsDisagreements}"
+            );
+            samples.Should().Be(2048);
+            partial.Should().BeGreaterThan(50, "the samples reach the band where a plane's edge is antialiased");
+            largestCoverGap.Should().BeLessThan(1e-5f, "the shader's cover and the C# copy's agree");
+            largestPassGap.Should().BeLessThan(1e-4f, "the shader's antialiased pass and the C# copy's agree");
+            holdsDisagreements.Should().Be(0, "the binary walks' bit of the column agrees");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// THE TAPS (volume_source.comp) take the walk of the line between the two cells' centers, which also tests the cells
     /// beside an edge or a corner that the line crosses. A diagonal tap's line crosses such an edge or corner at its
     /// middle, where a plane of a cell beside it can block it within the seam margin. On the 0.25 m grid around a sphere

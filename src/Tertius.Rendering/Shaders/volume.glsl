@@ -406,6 +406,12 @@ float planeMaskCover(uint mask, vec2 x)
     return low + t.y * (high - low);
 }
 
+// The share of a reader's line that passes a plane whose mask has `cover` where the line crosses it (THE MASK'S COVER).
+float planeCoverPass(float cover)
+{
+    return 1.0 - smoothstep(PlaneCoverEdge - PlaneCoverBand, PlaneCoverEdge + PlaneCoverBand, cover);
+}
+
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
 // their masks' cover when it is true (THE MASK'S COVER). The planes of the cell `skipCell` (a global cell, or -1)
@@ -438,10 +444,7 @@ float cellPlanesPass(
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-        {
-            float cover = planeMaskCover(mask, across);
-            pass *= 1.0 - smoothstep(PlaneCoverEdge - PlaneCoverBand, PlaneCoverEdge + PlaneCoverBand, cover);
-        }
+            pass *= planeCoverPass(planeMaskCover(mask, across));
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)
