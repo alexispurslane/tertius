@@ -280,10 +280,16 @@ public sealed class LightVolumePlanesTests
         int[] differing = new int[3];
         const int planeWords = 2 * VolumePlanes.PlanesPerCell;
         for (int cell = 0; cell < 14024; cell++)
-            if (!withLevels.AsSpan(cell * planeWords, planeWords).SequenceEqual(withoutLevels.AsSpan(cell * planeWords, planeWords)))
+            if (
+                !withLevels
+                    .AsSpan(cell * planeWords, planeWords)
+                    .SequenceEqual(withoutLevels.AsSpan(cell * planeWords, planeWords))
+            )
                 differing[VolumePlanes.LevelOfCell(cell)]++;
 
-        VolumeTestReport.Write($"Planes of a sphere with and without levels: differing cells={string.Join('/', differing)}");
+        VolumeTestReport.Write(
+            $"Planes of a sphere with and without levels: differing cells={string.Join('/', differing)}"
+        );
         differing[0].Should().Be(0, "the finest grid reads the full mesh");
         differing[1..].Should().OnlyContain(n => n > 0, "the coarser grids read the sphere's levels");
     }

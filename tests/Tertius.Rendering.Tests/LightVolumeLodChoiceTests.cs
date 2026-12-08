@@ -37,7 +37,10 @@ public sealed class LightVolumeLodChoiceTests
     [InlineData(1f, 3)]
     [InlineData(4f, 3)]
     public void TheCaptureReadsTheCoarsestLevelWithinTheLimitOfItsGridLevel(float cellWidth, int level) =>
-        LightVolumePass.CapturedLevelOf(mesh: Mesh, scale: Vector3.One, gridLevel: 1, cellWidth: cellWidth).Should().Be(level);
+        LightVolumePass
+            .CapturedLevelOf(mesh: Mesh, scale: Vector3.One, gridLevel: 1, cellWidth: cellWidth)
+            .Should()
+            .Be(level);
 
     [Fact]
     public void TheInstancesLargestScaleAxisScalesEachLevelsError() =>
