@@ -560,6 +560,18 @@ internal sealed unsafe class VulkanDevice : IDisposable
         PhysicalDeviceVulkan13Features f13 = EnabledVulkan13Features();
         PhysicalDeviceVulkan12Features f12 = EnabledVulkan12Features();
         f12.PNext = &f13;
+        // RESEARCH #162: the capture's per-workgroup clock.
+        var clock = new PhysicalDeviceShaderClockFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceShaderClockFeaturesKhr,
+            ShaderSubgroupClock = true,
+            ShaderDeviceClock = true,
+        };
+        if (available.Contains("VK_KHR_shader_clock"))
+        {
+            extensions.Add("VK_KHR_shader_clock");
+            f13.PNext = &clock;
+        }
         var features = new PhysicalDeviceFeatures2
         {
             SType = StructureType.PhysicalDeviceFeatures2,

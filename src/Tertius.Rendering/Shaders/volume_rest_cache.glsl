@@ -34,6 +34,7 @@ layout(push_constant) uniform Capture
     // The rest cache's first word.
     uvec2 cache;
     uint mode;  // CaptureFrame or CaptureRest
+    uvec2 stats;  // RESEARCH #162
 }
 capture;
 

@@ -237,6 +237,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     )
     {
         this.layouts = layouts;
+        statsDevice = device;
+        statsAllocator = allocator;
         Buffer = GpuBuffer.Create(
             device: device,
             allocator: allocator,
@@ -672,7 +674,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             context.Barriers.Buffer(Buffer, BufferUse.ComputeWrite);
         }
 
-        DispatchJobs(context: context, push: VolumeTargets(push), range: frame, table: table);
+        DispatchJobs(context: context, push: VolumeTargets(push) with { Stats = StatsAddressFor(context, frame) }, range: frame, table: table);
 
         if (cached && CheckRestCache)
         {
@@ -690,6 +692,65 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
     }
 
+#pragma warning disable TS0003, CS0414, IDE0060
+    // RESEARCH #162: per-workgroup stats of the frame's capture, dumped once (TERTIUS_CAPTURE_STATS=<path>).
+    private GpuBuffer? statsBuffer;
+    private int statsFrame;
+    private int statsTake = -1;
+    private GpuCaptureJob[]? statsJobs;
+    private uint statsGroups;
+    private const int StatWords = 16;
+
+    private ulong StatsAddressFor(FrameContext context, JobRange frame)
+    {
+        string? path = Environment.GetEnvironmentVariable("TERTIUS_CAPTURE_STATS");
+        if (path is null)
+            return 0;
+        statsFrame++;
+        int at = int.Parse(Environment.GetEnvironmentVariable("TERTIUS_CAPTURE_STATS_FRAME") ?? "60");
+        if (statsBuffer is null)
+            statsBuffer = GpuBuffer.Create(
+                device: statsDevice!,
+                allocator: statsAllocator!,
+                size: 16u << 20,
+                usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+                memoryUsage: MemoryUsage.Readback,
+                name: "capture stats"
+            );
+        if (statsFrame == at + 6 && statsJobs is not null)
+            DumpStats(path);
+        if (statsFrame != at)
+            return 0;
+        statsJobs = captureJobs.AsSpan(frame.First, frame.Count).ToArray();
+        statsGroups = frame.Groups;
+        statsBuffer.AsSpan<uint>((int)(statsBuffer.Size / 4)).Clear();
+        return statsBuffer.Address;
+    }
+
+    private void DumpStats(string path)
+    {
+        Span<uint> w = statsBuffer!.AsSpan<uint>((int)(statsGroups * StatWords));
+        using var o = new System.IO.StreamWriter(path);
+        o.WriteLine("# jobs");
+        o.WriteLine("job,level,flags,first,end,firstGroup,material,row0w,row1w,row2w,vertices");
+        for (int j = 0; j < statsJobs!.Length; j++)
+        {
+            GpuCaptureJob x = statsJobs[j];
+            o.WriteLine($"{j},{x.Level},{x.Flags},{x.FirstTriangle},{x.EndTriangle},{x.FirstGroup},{x.Material},{x.Row0.W},{x.Row1.W},{x.Row2.W},{x.Vertices}");
+        }
+        o.WriteLine("# groups");
+        o.WriteLine("g,job,flags,level,tris,columns,maxTri,hole,useful,t0,t1");
+        for (int g = 0; g < statsGroups; g++)
+        {
+            int b = g * StatWords;
+            ulong t0 = w[b + 8] | ((ulong)w[b + 9] << 32);
+            ulong t1 = w[b + 10] | ((ulong)w[b + 11] << 32);
+            o.WriteLine($"{g},{w[b]},{w[b + 1]},{w[b + 2]},{w[b + 3]},{w[b + 4]},{w[b + 5]},{w[b + 6]},{w[b + 7]},{t0},{t1}");
+        }
+    }
+    private VulkanDevice? statsDevice;
+    private DeviceAllocator? statsAllocator;
+#pragma warning restore TS0003, CS0414, IDE0060
     // The push constants of a frame's capture into the volume's words.
     private CapturePushConstants VolumeTargets(in CapturePushConstants push) =>
         push with

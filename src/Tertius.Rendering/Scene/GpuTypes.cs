@@ -780,6 +780,9 @@ internal struct CapturePushConstants
 
     /// <summary>0 for a frame's capture, 1 for the rest capture into the cache's dirty slots (volume_rest_cache.glsl).</summary>
     public uint Mode;
+
+    /// <summary>RESEARCH #162: the device address of the band workgroups' stats, or 0.</summary>
+    public ulong Stats;
 }
 
 /// <summary>
