@@ -600,7 +600,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             if (!Captures(p))
                 continue;
             MeshInfo mesh = context.Scene.Meshes[p.Mesh];
-            Vector3 fromAnchor = (p.PositionInHome - anchor).ToVector3();
+            var fromAnchor = (p.PositionInHome - anchor).ToVector3();
             GpuCaptureJob instance = InstanceJobOf(context: context, p: p, mesh: mesh, fromAnchor: fromAnchor);
             float fromCamera = MathF.Max(
                 MathF.Abs(p.Position.X),

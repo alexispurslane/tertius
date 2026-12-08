@@ -182,8 +182,18 @@ public sealed class LightVolumeLatticeCaptureTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             (MeshId Mesh, Vector3 Place, Quaternion Rotation, Vector3 Scale)[] still =
             [
-                (sphere, new(0.31f, -0.17f, -1.43f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f), new(1.1f, 0.9f, 1)),
-                (box, new(0.41f, -1.33f, -2.07f), Quaternion.CreateFromYawPitchRoll(0.4f, 0.3f, 0.11f), new(15, 0.12f, 13)),
+                (
+                    sphere,
+                    new(0.31f, -0.17f, -1.43f),
+                    Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
+                    new(1.1f, 0.9f, 1)
+                ),
+                (
+                    box,
+                    new(0.41f, -1.33f, -2.07f),
+                    Quaternion.CreateFromYawPitchRoll(0.4f, 0.3f, 0.11f),
+                    new(15, 0.12f, 13)
+                ),
             ];
             RenderSnapshot scene = Gpu.DarkSnapshot();
             renderer.KeepVolumeCapture = true;
@@ -223,7 +233,9 @@ public sealed class LightVolumeLatticeCaptureTests
                 }
                 renderer.Render(scene, 1f);
                 (uint[] faces, uint[] places, uint[] bins) = renderer.ReadVolumeCapture();
-                captures.Add(new(Faces: faces, Places: places, Bins: bins, Grids: renderer.ReadVolumeGrids(), Eye: stop.Eye));
+                captures.Add(
+                    new(Faces: faces, Places: places, Bins: bins, Grids: renderer.ReadVolumeGrids(), Eye: stop.Eye)
+                );
             }
             return [.. captures];
         }
@@ -252,13 +264,19 @@ public sealed class LightVolumeLatticeCaptureTests
                 for (int side = 0; side < 6; side++)
                 {
                     int face = global * 6 + side;
-                    if (kind != CellKind.Band && !Words(before.Faces, face, FaceWords).SequenceEqual(Words(after.Faces, face, FaceWords)))
+                    if (
+                        kind != CellKind.Band
+                        && !Words(before.Faces, face, FaceWords).SequenceEqual(Words(after.Faces, face, FaceWords))
+                    )
                         changed.Add($"level {level} cell {cell} ({kind}) side {side}: face record");
                     uint[] placesBefore = Words(before.Places, face, PlaceWords);
                     uint[] placesAfter = Words(after.Places, face, PlaceWords);
-                    bool placesKept = kind == CellKind.Band
-                        ? placesBefore.AsSpan(FirstPlainWord..EndPlainWord).SequenceEqual(placesAfter.AsSpan(FirstPlainWord..EndPlainWord))
-                        : placesBefore.SequenceEqual(placesAfter);
+                    bool placesKept =
+                        kind == CellKind.Band
+                            ? placesBefore
+                                .AsSpan(FirstPlainWord..EndPlainWord)
+                                .SequenceEqual(placesAfter.AsSpan(FirstPlainWord..EndPlainWord))
+                            : placesBefore.SequenceEqual(placesAfter);
                     if (!placesKept)
                         changed.Add($"level {level} cell {cell} ({kind}) side {side}: place words");
                 }
@@ -356,7 +374,9 @@ public sealed class LightVolumeLatticeCaptureTests
 
     private static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
 
-    private static IEnumerable<int> CellsOf(int level) => Enumerable.Range(0, SideOf(level) * SideOf(level) * SideOf(level));
+    private static IEnumerable<int> CellsOf(int level) =>
+        Enumerable.Range(0, SideOf(level) * SideOf(level) * SideOf(level));
 
-    private static int FirstCellOf(int level) => Enumerable.Range(0, level).Sum(finer => SideOf(finer) * SideOf(finer) * SideOf(finer));
+    private static int FirstCellOf(int level) =>
+        Enumerable.Range(0, level).Sum(finer => SideOf(finer) * SideOf(finer) * SideOf(finer));
 }

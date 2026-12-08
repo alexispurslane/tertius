@@ -181,13 +181,19 @@ public sealed class WorldNumericNestingTests
         {
             world.Tick();
             (RenderHome home, double crate) after = HomeAndCrateX(scene);
-            after.home.Id.Should().Be(world.PhysicsHomeOf(hull).Id, $"the snapshot names the camera's home at tick {tick}");
+            after
+                .home.Id.Should()
+                .Be(world.PhysicsHomeOf(hull).Id, $"the snapshot names the camera's home at tick {tick}");
             (after.home.Origin.X - before.home.Origin.X)
                 .Should()
                 .BeApproximately(0, 1e-4, $"the camera holds still in its home at tick {tick}");
             (after.crate - before.crate)
                 .Should()
-                .BeApproximately(Drift / 60, 1e-4, $"the crate's place in the home steps by a millimeter at tick {tick}");
+                .BeApproximately(
+                    Drift / 60,
+                    1e-4,
+                    $"the crate's place in the home steps by a millimeter at tick {tick}"
+                );
             before = after;
         }
 

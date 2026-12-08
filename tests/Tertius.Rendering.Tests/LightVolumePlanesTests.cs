@@ -301,7 +301,9 @@ public sealed class LightVolumePlanesTests
             Scale: Vector3.One
         );
         (uint[] planes, _, Vector4[] grids) = Capture([sphere, follower]);
-        uint[] fullPlanes = VolumePlanes.Reduce(VolumePlanes.Bins([sphere], VolumePlanes.GridsFromAnchor(grids, default), fullDetail: true));
+        uint[] fullPlanes = VolumePlanes.Reduce(
+            VolumePlanes.Bins([sphere], VolumePlanes.GridsFromAnchor(grids, default), fullDetail: true)
+        );
 
         int[] differing = new int[3];
         float[] farthest = new float[3];

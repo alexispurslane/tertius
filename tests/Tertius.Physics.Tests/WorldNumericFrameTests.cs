@@ -987,7 +987,9 @@ public sealed class WorldNumericFrameTests
         RenderHome after = LatestHome(world);
         after.Id.Should().Be(home.Id);
         after.Shifts.Should().Be(before.Shifts + 1);
-        after.LastShift.X.Should().BeApproximately(-1.5, 1e-6, "the origin moves from between the crates to the camera");
+        after
+            .LastShift.X.Should()
+            .BeApproximately(-1.5, 1e-6, "the origin moves from between the crates to the camera");
         (after.Origin - (before.Origin - after.LastShift))
             .Length.Should()
             .BeLessThan(1e-6, "the camera held still, and its place in the home lost the shift");

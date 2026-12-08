@@ -123,7 +123,8 @@ internal static class VolumePlanes
     /// The light volume's anchor on the first frame with the eye at <paramref name="eye"/> in the camera's home: the
     /// lattice point of whole meters nearest it (LightVolumePass, THE ANCHOR).
     /// </summary>
-    public static Double3 AnchorOf(Vector3 eye) => new(Math.Round((double)eye.X), Math.Round((double)eye.Y), Math.Round((double)eye.Z));
+    public static Double3 AnchorOf(Vector3 eye) =>
+        new(Math.Round((double)eye.X), Math.Round((double)eye.Y), Math.Round((double)eye.Z));
 
     /// <summary>
     /// <paramref name="placed"/>, each at its place from the eye at <paramref name="eye"/> in the camera's home, placed
@@ -343,21 +344,18 @@ internal static class VolumePlanes
                     continue;
             }
             int loU = Math.Max((int)Axis(gridLo, u), (int)MathF.Floor(MathF.Min(p0.X, MathF.Min(p1.X, p2.X))));
-            int hiU = Math.Min((int)Axis(gridLo, u) + maxVox - 1, (int)MathF.Floor(MathF.Max(p0.X, MathF.Max(p1.X, p2.X))));
+            int hiU = Math.Min(
+                (int)Axis(gridLo, u) + maxVox - 1,
+                (int)MathF.Floor(MathF.Max(p0.X, MathF.Max(p1.X, p2.X)))
+            );
             int loV = Math.Max((int)Axis(gridLo, v), (int)MathF.Floor(MathF.Min(p0.Y, MathF.Min(p1.Y, p2.Y))));
-            int hiV = Math.Min((int)Axis(gridLo, v) + maxVox - 1, (int)MathF.Floor(MathF.Max(p0.Y, MathF.Max(p1.Y, p2.Y))));
+            int hiV = Math.Min(
+                (int)Axis(gridLo, v) + maxVox - 1,
+                (int)MathF.Floor(MathF.Max(p0.Y, MathF.Max(p1.Y, p2.Y)))
+            );
             for (int py = loV; py <= hiV; py++)
             for (int px = loU; px <= hiU; px++)
-                CaptureColumn(
-                    bins: bins,
-                    level: level,
-                    h: h,
-                    gridLo: gridLo,
-                    fineLo: fineLo,
-                    t: tri,
-                    px: px,
-                    py: py
-                );
+                CaptureColumn(bins: bins, level: level, h: h, gridLo: gridLo, fineLo: fineLo, t: tri, px: px, py: py);
         }
     }
 
