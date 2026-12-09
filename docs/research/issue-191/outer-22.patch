@@ -1,0 +1,82 @@
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 397e2e7b1..ff26cdf49 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -18,7 +18,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     // camera (volume.glsl, shareAt).
+     private const int Levels = 3;
+     private const int FineSide = 16;
+-    private const int OuterSide = 18;
++    private const int OuterSide = 22;
+     private const int OuterWidth = 1;
+     private const int Directions = 32;
+     private const int Taps = 27;
+diff --git a/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs b/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
+index 327a6fe17..f3c2ba0de 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
+@@ -32,7 +32,7 @@ namespace Tertius.Rendering;
+ internal sealed unsafe class LightVolumeRestCache : IDisposable
+ {
+     private const int Levels = 3;
+-    private const int CellCount = 14024;
++    private const int CellCount = 18840;
+ 
+     /// <summary>
+     /// The bytes of a slot: 18 bins of 32 and the 18 bins' looks of the group at rest, 28 bytes each (volume.glsl, THE
+@@ -330,7 +330,7 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
+     // A cell's slot along one axis: the cell modulo the side, as volume_rest_cache.glsl's slotOf gives it.
+     private static int SlotAlong(int cell, int side) => (cell % side + side) % side;
+ 
+-    private static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
++    private static int SideOf(int level) => level == Levels - 1 ? 22 : 16;
+ 
+     private static int FirstCellOf(int level) =>
+         level switch
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index e6ce4862b..01f300511 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -90,7 +90,7 @@ const float BinPlaceScale = 256.0;
+ #ifdef VOLUME_BINS
+ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightBins
+ {
+-    layout(offset = 16155712) uint binWords[];
++    layout(offset = 21703744) uint binWords[];
+ }
+ volumeBins;
+ #endif
+diff --git a/src/Tertius.Rendering/Shaders/volume_layout.glsl b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+index bfc780375..caa78041b 100644
+--- a/src/Tertius.Rendering/Shaders/volume_layout.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+@@ -6,11 +6,11 @@
+ 
+ const int Levels = 3;
+ const int FineSide = 16;
+-const int MaxSide = 18;
++const int MaxSide = 22;
+ const int Directions = 32;
+ const int Taps = 27;
+ // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
+-const int CellCount = 14024;
++const int CellCount = 18840;
+ // The pixels per row of the shading pass's raster, which holds one pixel per plane slot at planeSlotIndex
+ // (volume_shade.frag): 21 rows of 4096 cover the 84,144 slots.
+ const int PlaneColumns = 4096;
+diff --git a/src/Tertius.Rendering/Shaders/volume_sweep.comp b/src/Tertius.Rendering/Shaders/volume_sweep.comp
+index e573a2792..127d2ccab 100644
+--- a/src/Tertius.Rendering/Shaders/volume_sweep.comp
++++ b/src/Tertius.Rendering/Shaders/volume_sweep.comp
+@@ -36,9 +36,9 @@ void main()
+ 
+     for (int slice = 0; slice < side; ++slice)
+     {
+-        for (int j = 0; j < 4; ++j)
++        for (int j = 0; j < 9; ++j)
+         {
+-            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 2, j / 2);
++            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 3, j / 3);
+             if (any(greaterThanEqual(xy, ivec2(side))))
+                 continue;
+             ivec3 c;
