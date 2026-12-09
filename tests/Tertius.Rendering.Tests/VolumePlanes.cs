@@ -32,9 +32,16 @@ internal static class VolumePlanes
     /// <summary>
     /// A plane of a cell: its unit normal, its offset from the cell's center along the normal in cells (the plane is
     /// n · (x − center) = offset), its signed facing (2 × axis + 1 when the normal points down that axis) and its 4 × 4
-    /// mask over the cell's face across the facing's axis. An empty mask marks an empty slot.
+    /// touch mask over the cell's face across the facing's axis, and its 4 × 4 center mask (volume.glsl, THE TWO MASKS).
+    /// An empty touch mask marks an empty slot.
     /// </summary>
-    public readonly record struct Plane(Vector3 Normal, float Offset, int Facing, uint Mask);
+    public readonly record struct Plane(Vector3 Normal, float Offset, int Facing, uint Mask, uint Centers = 0);
+
+    /// <summary>
+    /// Where the planes' center masks start in a planes array of the GPU or <see cref="Reduce"/>: after the two words of
+    /// every slot, three words per cell, slot s in bits 16 × (s &amp; 1) of the word 3 × cell + s / 2.
+    /// </summary>
+    public const int CentersStart = 14024 * PlanesPerCell * 2;
 
     public static int SideOf(int level) => level == 2 ? 18 : 16;
 
@@ -103,8 +110,11 @@ internal static class VolumePlanes
         for (int s = 0; s < PlanesPerCell; s++)
         {
             int i = 2 * (cell * PlanesPerCell + s);
-            if (planes[i + 1] >> 16 != 0)
-                kept.Add(Unpack(planes[i], planes[i + 1]));
+            if (planes[i + 1] >> 16 == 0)
+                continue;
+            uint centers =
+                planes.Length > CentersStart ? planes[CentersStart + 3 * cell + s / 2] >> (16 * (s & 1)) & 0xffffu : 0;
+            kept.Add(Unpack(planes[i], planes[i + 1]) with { Centers = centers });
         }
         return [.. kept];
     }
@@ -503,7 +513,7 @@ internal static class VolumePlanes
             int cell = CellAt(level: level, gridLo: gridLo, a: a, ca: ca, cu: cu, cv: cv);
             int bin = facing * HeightBins + HeightBin(t: t, ca: ca, cu: cu, cv: cv);
             int at = (cell * BinsPerCell + bin) * BinWords;
-            bins[at + 7] |= bit;
+            bins[at + 7] |= inside ? bit | bit << 16 : bit;
             if (!inside || ca != mainA)
                 AddSample(
                     bins: bins,
@@ -669,14 +679,34 @@ internal static class VolumePlanes
         return Math.Clamp((int)MathF.Floor(middle * HeightBins), 0, HeightBins - 1);
     }
 
-    // A child's 4 × 4 mask ORed in 2 × 2 blocks into the parent's quarter of the face at the child's place (ou, ov).
+    // A child's two masks restricted into the parent's quarter of the face at the child's place (ou, ov): each 2 × 2
+    // block of child columns sets the parent column's touch bit when any of its touch bits is set, and its center bit
+    // when at least two of its center bits are set (volume_restrict.comp, restrictedMask).
     private static uint RestrictedMask(uint childMask, int ou, int ov)
     {
         uint parent = 0;
-        for (int j = 0; j < 16; j++)
-            if ((childMask >> j & 1) != 0)
-                parent |= 1u << (2 * ou + ((j & 3) >> 1) + 4 * (2 * ov + (j >> 3)));
+        for (int b = 0; b < 4; b++)
+        {
+            int shift = 2 * (b & 1) + 8 * (b >> 1);
+            uint bit = 1u << (2 * ou + (b & 1) + 4 * (2 * ov + (b >> 1)));
+            if ((childMask >> shift & 0x33u) != 0)
+                parent |= bit;
+            if (BitOperations.PopCount(childMask >> (16 + shift) & 0x33u) >= 2)
+                parent |= bit << 16;
+        }
         return parent;
+    }
+
+    /// <summary>
+    /// The read mask of a plane with the touch mask <paramref name="touch"/> and the center mask
+    /// <paramref name="centers"/> (volume.glsl, THE TWO MASKS, planeReadMask): the center columns, and the touched columns
+    /// that no center column borders.
+    /// </summary>
+    public static uint ReadMask(uint touch, uint centers)
+    {
+        uint across = centers | (centers << 1 & 0xeeeeu) | (centers >> 1 & 0x7777u);
+        uint near = (across | across << 4 | across >> 4) & 0xffffu;
+        return centers | (touch & ~near);
     }
 
     /// <summary>
@@ -687,7 +717,7 @@ internal static class VolumePlanes
     /// </summary>
     public static uint[] Reduce(uint[] bins)
     {
-        uint[] planes = new uint[14024 * PlanesPerCell * 2];
+        uint[] planes = new uint[CentersStart + 14024 * 3];
         for (int cell = 0; cell < 14024; cell++)
         {
             uint taken = 0;
@@ -721,11 +751,12 @@ internal static class VolumePlanes
                         Normal: n,
                         Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
                         Facing: facing,
-                        Mask: bins[at + 7]
+                        Mask: bins[at + 7] & 0xffffu
                     )
                 );
                 planes[2 * (cell * PlanesPerCell + s)] = x;
                 planes[2 * (cell * PlanesPerCell + s) + 1] = y;
+                planes[CentersStart + 3 * cell + s / 2] |= bins[at + 7] >> 16 << (16 * (s & 1));
             }
             if (
                 Enumerable.Range(0, BinsPerCell).Count(b => bins[(cell * BinsPerCell + b) * BinWords] != 0)
@@ -804,8 +835,8 @@ internal static class VolumePlanes
         return 1 - t * t * (3 - 2 * t);
     }
 
-    /// <summary>The cover from which a plane blocks a line (THE PLANES).</summary>
-    public const float CoverEdge = 0.25f;
+    /// <summary>The cover of a plane's read mask from which the read blocks a line (volume.glsl, ReadCoverEdge).</summary>
+    public const float CoverEdge = 0.46875f;
 
     /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
     public const float CoverBand = 0.05f;
@@ -944,7 +975,7 @@ internal static class VolumePlanes
             if (!soft && Holds(p.Mask, u, v))
                 return 0;
             if (soft)
-                transmission *= Transmission(p.Mask, u, v);
+                transmission *= Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v);
             if (transmission == 0)
                 return 0;
         }

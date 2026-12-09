@@ -294,6 +294,25 @@ public sealed class LightVolumeFieldPointTests
             .Be(center, "a plane moves the field point only where its mask covers it");
     }
 
+    [Fact]
+    public void APlateThatTouchesOneOfTheFourColumnsAroundACenterMovesItsFieldPoint()
+    {
+        // A plate at the height of the center (0.5, 0.5, -2.5) m that covers the quarter of its cell at low x and low z,
+        // to 5 cm short of the center on each axis. Of the four columns around the center, its touch mask holds one, so
+        // its cover at the center is 1/4. The field point moves by the touch mask's cover of 1/4 (THE FIELD POINT, THE
+        // TWO MASKS): a surface that reaches a corner of the center's columns stands that close to it. By the read's
+        // edge of 15/32, it would stay on the plate's plane.
+        Vector3 center = new(0.5f, 0.5f, -2.5f);
+        Frame frame = Render(kit => kit.White(new(0, 0.495f, -3), new(0.45f, 0.505f, -2.55f)), sky: true);
+        Vector3 point = OuterFieldPoint(frame, center);
+
+        VolumeTestReport.Write($"Field point, a plate that touches one of the four columns around a center: {point}");
+        MathF
+            .Abs(point.Y - center.Y)
+            .Should()
+            .BeGreaterThan(0.1f, "the plate's face moves the field point 1/8 cell off it");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

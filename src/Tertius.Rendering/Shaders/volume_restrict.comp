@@ -23,13 +23,22 @@ int restrictedHeightBin(vec3 normalSums, vec3 local, int a)
     return clamp(int(floor(middle * float(HeightBins))), 0, HeightBins - 1);
 }
 
-// A child's 4 × 4 mask ORed in 2 × 2 blocks into the parent's quarter of the face at the child's place (ou, ov).
+// A child's two masks (THE BINS in volume.glsl) restricted into the parent's quarter of the face at the child's place
+// (ou, ov). Each 2 × 2 block of child columns makes one parent column. The touch mask ORs the block, because a surface
+// that crosses a child column crosses the parent column. The parent column's center is the corner that the block's four
+// child centers surround, so its center bit is set where the surface covers at least two of those four centers.
 uint restrictedMask(uint childMask, int ou, int ov)
 {
     uint parent = 0u;
-    for (int j = 0; j < 16; ++j)
-        if (((childMask >> uint(j)) & 1u) != 0u)
-            parent |= 1u << uint(2 * ou + ((j & 3) >> 1) + 4 * (2 * ov + (j >> 3)));
+    for (int b = 0; b < 4; ++b)
+    {
+        uint shift = uint(2 * (b & 1) + 8 * (b >> 1));
+        uint bit = 1u << uint(2 * ou + (b & 1) + 4 * (2 * ov + (b >> 1)));
+        if (((childMask >> shift) & 0x33u) != 0u)
+            parent |= bit;
+        if (bitCount((childMask >> (16u + shift)) & 0x33u) >= 2)
+            parent |= bit << 16u;
+    }
     return parent;
 }
 

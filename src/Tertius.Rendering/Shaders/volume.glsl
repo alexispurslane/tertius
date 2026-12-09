@@ -80,7 +80,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 32,311,360
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
     uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,406,368
+    uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 36,406,368
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,574,656
 }
 volume;
 
@@ -89,9 +90,11 @@ volume;
 // (volume_planes.comp) fits the cell's planes (THE PLANES). A bin is BinWords words at ((cell × 18 + bin) × 8): [0] the
 // area, in 256 steps per column of 1/16 of a cell face; [1..3] the sums of area times the outward normal, at
 // BinNormalScale steps per unit of area; [4..6] the sums of area times the place in the cell from its low corner, at
-// BinPlaceScale steps per cell; [7] the 4 × 4 mask of the columns across the facing's axis that the surfaces cross. The
-// bins live from the capture to the reduce pass, and they share the memory of the sweep's prepared words and the field,
-// which only later passes of the same frame write (LightVolumePass.BinsOffset).
+// BinPlaceScale steps per cell; [7] two 4 × 4 masks of the columns across the facing's axis: in bits 0 to 15 the touch
+// mask, the columns that the surfaces cross, and in bits 16 to 31 the center mask, the columns whose centers they cover
+// (THE TWO MASKS). The bins live from the capture to the reduce pass, and they share the
+// memory of the sweep's prepared words and the field, which only later passes of the same frame write
+// (LightVolumePass.BinsOffset).
 const int BinsPerCell = 18;
 const int BinWords = 8;
 const int HeightBins = 3;
@@ -337,16 +340,25 @@ vec4 volumeLobes(int first, vec3 n)
 
 // THE PLANES (#146). Each cell keeps up to PlanesPerCell planes of the surfaces in it, the largest first: the reduce pass
 // (volume_planes.comp) fits one plane to each of the cell's bins with area (THE BINS) and keeps the largest. A plane is
-// n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and its 4 × 4
-// mask over the cell's face across the facing's axis: a bit is set where a captured column of the surface crosses the
-// cell. A straight segment is blocked where it crosses a plane inside the plane's mask (THE MASK'S COVER), within the
-// cell's box grown by PlaneSeamMargin on every side, so that two planes of a fold or a wall across a cell face leave no
-// gap at the seam.
-// A plane blocks from both sides. An empty mask marks an empty slot, and the empty slots come last.
+// n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and two
+// 4 × 4 masks over the cell's face across the facing's axis (THE TWO MASKS). A straight segment is blocked where it
+// crosses a plane inside a mask (THE MASK'S COVER), within the cell's box grown by PlaneSeamMargin on every side, so that
+// two planes of a fold or a wall across a cell face leave no gap at the seam.
+// A plane blocks from both sides. An empty touch mask marks an empty slot, and the empty slots come last.
 //
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
-// offset as 16 bits over [-2, 2) cells and the mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell that had
-// more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS).
+// offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
+// that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). The center masks lie in
+// volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
+//
+// THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
+// centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
+// center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
+// costs it least. The walks that build the light field (the taps, the face visibility, the edge's rays and
+// finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
+// false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
+// black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
+// blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
 const uint PlaneDroppedBinsBit = 1u << 27u;
 
@@ -362,6 +374,19 @@ vec3 planeNormalOf(uvec2 packed)
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
+// The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
+uint planeCentersOf(int globalCell, int s)
+{
+    return (volume.planeCenters[globalCell * 3 + s / 2] >> (16u * uint(s & 1))) & 0xffffu;
+}
+// The read mask of a plane with the touch mask `touch` and the center mask `centers` (THE TWO MASKS): the center
+// columns, and the touched columns that no center column borders, across or along a diagonal.
+uint planeReadMask(uint touch, uint centers)
+{
+    uint across = centers | ((centers << 1u) & 0xeeeeu) | ((centers >> 1u) & 0x7777u);
+    uint near = (across | (across << 4u) | (across >> 4u)) & 0xffffu;
+    return centers | (touch & ~near);
+}
 
 // Whether the cell `globalCell` holds a plane.
 bool cellHasPlanes(int globalCell) { return planeMaskOf(volume.planes[globalCell * PlanesPerCell]) != 0u; }
@@ -379,17 +404,23 @@ struct PlaneHit
 
 // THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
 // field, with the place clamped to the outermost centers, so that a surface that goes on into the next cell stays
-// covered to the cell's face. The plane blocks a line where the cover is at least PlaneCoverEdge. For one set column,
-// the cover is (1 − |du|)(1 − |dv|) in columns from its center, and its contour of 1/4 runs through the square's corners
-// and a quarter column past the middle of each edge: it holds every set square, two squares that touch at a corner join
-// there (a cover of 1/2), and a concave corner fills with a curve. So the edge of a plane's shadow is a smooth curve,
-// not the columns' stairs. The reader lets the line through with a smoothstep over PlaneCoverBand on each side of the
-// contour, about a tenth of a column, to antialias that edge. The binary tests (the taps, the face visibility and the
-// outer edge's rays) take the bit of the column that holds the crossing: they test lines between cell centers and
-// faces, which draw no stairs on a pixel, and the cover's quarter column past each set column there darkened a floor
-// beside a leaning wall below its bound (LightVolumeCreaseTests) and lost a reflector's tint on a coarse receiver
-// (LightVolumeInheritanceTests).
-const float PlaneCoverEdge = 0.25;
+// covered to the cell's face. The read (THE TWO MASKS) blocks a line where the read mask's cover is at least
+// ReadCoverEdge, 15/32 (below). A center bit means that the surface covers the column's center, so the surface's edge
+// lies on average half a column past the last set center, and the contour of 1/2 runs there: along a straight row of
+// set columns it is the row's edge. For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center,
+// and the contour of 1/2 runs through the middle of each edge of its square and cuts its corners. Two squares that
+// touch at a corner meet at that corner (a cover of 1/2), and a concave corner fills with a curve. So the edge of a
+// plane's shadow is a smooth curve, not the columns' stairs. The read lets the line through with a smoothstep over
+// PlaneCoverBand on each side of the contour, about a tenth of a column, to antialias that edge. The binary walks take
+// the bit of the touch mask's column that holds the crossing: they test lines between cell centers and faces, which
+// draw no stairs on a pixel. The field point (THE FIELD POINT) moves off a plane where the touch mask's cover is at
+// least TouchCoverEdge, 1/4, whose contour runs a quarter column past each set column. ReadCoverEdge sits a
+// thirty-second of a column outside the contour of 1/2, so the read's shadow reaches that much past the surface's edge.
+// At 1/2 the read let a closed box's red through its corners (0.0039 of the light inside, against 0.00069 at
+// every lower edge), and 15/32 is the lowest edge of a sweep from 1/4 whose blind pixels in the cabin, the seat and the
+// cockpit stay within 0.05 percentage points of 1/2's (#156).
+const float ReadCoverEdge = 0.46875;
+const float TouchCoverEdge = 0.25;
 const float PlaneCoverBand = 0.05;
 
 // Whether the column of `mask` that holds `x`, in cells on the mask's two axes, is set (THE MASK'S COVER, the binary
@@ -412,10 +443,10 @@ float planeMaskCover(uint mask, vec2 x)
     return low + t.y * (high - low);
 }
 
-// The share of a reader's line that passes a plane whose mask has `cover` where the line crosses it (THE MASK'S COVER).
+// The share of a reader's line that passes a plane whose read mask has `cover` where the line crosses it (THE MASK'S COVER).
 float planeCoverPass(float cover)
 {
-    return 1.0 - smoothstep(PlaneCoverEdge - PlaneCoverBand, PlaneCoverEdge + PlaneCoverBand, cover);
+    return 1.0 - smoothstep(ReadCoverEdge - PlaneCoverBand, ReadCoverEdge + PlaneCoverBand, cover);
 }
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
@@ -484,7 +515,7 @@ float cellPlanesPass(
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-            pass *= planeCoverPass(planeMaskCover(mask, across));
+            pass *= planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across));
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)

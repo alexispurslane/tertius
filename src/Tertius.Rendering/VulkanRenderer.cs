@@ -1422,15 +1422,25 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The light volume's planes of the last frame (volume.glsl, THE PLANES): two uint words per plane,
-    /// <see cref="LightVolumePass.PlanesPerCell"/> planes per cell, indexed <c>cell * PlanesPerCell + slot</c>. A test
-    /// hook: it waits for the device to be idle.
+    /// <see cref="LightVolumePass.PlanesPerCell"/> planes per cell, indexed <c>cell * PlanesPerCell + slot</c>, and after
+    /// them the planes' center masks, three words per cell (THE TWO MASKS). A test hook: it waits for the device to be
+    /// idle.
     /// </summary>
-    internal uint[] ReadVolumePlanes() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+    internal uint[] ReadVolumePlanes()
+    {
+        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
+        uint[] planes = ReadBufferWords(
+            buffer,
             offset: LightVolumePass.PlanesOffset,
             bytes: LightVolumePass.PlanesBytes
         );
+        uint[] centers = ReadBufferWords(
+            buffer,
+            offset: LightVolumePass.PlaneCentersOffset,
+            bytes: LightVolumePass.PlaneCentersBytes
+        );
+        return [.. planes, .. centers];
+    }
 
     /// <summary>
     /// Whether the light volume stops after its reduce pass, so that the bins of the last frame stay in the memory that
