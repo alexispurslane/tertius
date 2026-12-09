@@ -1065,7 +1065,7 @@ internal static class VolumePlanes
     public static Vector3 FieldPointOffset(Plane[] planes)
     {
         Vector3 point = Vector3.Zero;
-        var moved = new bool[planes.Length];
+        bool[] moved = new bool[planes.Length];
         for (int move = 0; move < planes.Length; move++)
         {
             int nearest = -1;

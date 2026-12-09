@@ -54,20 +54,22 @@ public sealed class LightVolumeRoundFloorTests
 
         float faint = FaintLight * lines.Max(line => line.Max(p => p.Light));
         int reach = (int)MathF.Round(CreaseReach / (1.7f / (Places - 1)));
-        var creases = lines
-            .SelectMany(line =>
-                Enumerable
-                    .Range(reach, Places - 2 * reach)
-                    .Select(i =>
-                        (
-                            At: line[i].Position,
-                            Light: line[i].Light,
-                            Sides: MathF.Min(line[i - reach].Light, line[i + reach].Light)
+        (Vector3 At, float Light, float Sides)[] creases =
+        [
+            .. lines
+                .SelectMany(line =>
+                    Enumerable
+                        .Range(reach, Places - 2 * reach)
+                        .Select(i =>
+                            (
+                                At: line[i].Position,
+                                line[i].Light,
+                                Sides: MathF.Min(line[i - reach].Light, line[i + reach].Light)
+                            )
                         )
-                    )
-            )
-            .Where(p => p.Sides > faint && p.Light < CreaseDepth * p.Sides)
-            .ToArray();
+                )
+                .Where(p => p.Sides > faint && p.Light < CreaseDepth * p.Sides),
+        ];
         VolumeTestReport.Write(
             $"Round floor: {creases.Length} crease places"
                 + string.Concat(creases.Take(4).Select(c => $"; {c.Light:G3} at {c.At} between {c.Sides:G3}"))
@@ -124,7 +126,10 @@ public sealed class LightVolumeRoundFloorTests
                     .Select(line =>
                         Enumerable
                             .Range(line * Places, Places)
-                            .Select(i => new Place(new(image[4 * i], image[4 * i + 1], image[4 * i + 2]), image[4 * i + 3]))
+                            .Select(i => new Place(
+                                new(image[4 * i], image[4 * i + 1], image[4 * i + 2]),
+                                image[4 * i + 3]
+                            ))
                             .ToArray()
                     ),
             ];

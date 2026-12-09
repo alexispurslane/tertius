@@ -487,7 +487,11 @@ public sealed class LightVolumeFieldPointTests
 
         point
             .Y.Should()
-            .BeApproximately(0.004f + VolumePlanes.FieldPointClearance, 1e-5f, "the point moves 1/8 cell over the top face");
+            .BeApproximately(
+                0.004f + VolumePlanes.FieldPointClearance,
+                1e-5f,
+                "the point moves 1/8 cell over the top face"
+            );
         point.X.Should().Be(0, "the faces move it along their normals only");
         point.Z.Should().Be(0, "the faces move it along their normals only");
     }
@@ -505,7 +509,11 @@ public sealed class LightVolumeFieldPointTests
 
         point
             .Y.Should()
-            .BeApproximately(-0.01f - VolumePlanes.FieldPointClearance, 1e-5f, "the point moves 1/8 cell under the bottom face");
+            .BeApproximately(
+                -0.01f - VolumePlanes.FieldPointClearance,
+                1e-5f,
+                "the point moves 1/8 cell under the bottom face"
+            );
     }
 
     [Theory]
@@ -546,7 +554,9 @@ public sealed class LightVolumeFieldPointTests
             .BeApproximately(center.Y + 0.125f * width, 0.01f * width, "the field point moves 1/8 cell over the floor");
         Enumerable
             .Range(0, frame.FieldPoints.Length)
-            .Where(c => Vector3.Distance(frame.FieldPoints[c], VolumePlanes.FieldPointOffset(frame.Planes, c)) > 2f / 1024)
+            .Where(c =>
+                Vector3.Distance(frame.FieldPoints[c], VolumePlanes.FieldPointOffset(frame.Planes, c)) > 2f / 1024
+            )
             .Should()
             .BeEmpty("the C# copy of the rule places every field point where the GPU does");
     }
