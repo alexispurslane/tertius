@@ -325,13 +325,13 @@ public sealed class LightVolumeWallSceneTests
     }
 
     [Theory]
-    [InlineData(0.25f, 0.5f)]
-    [InlineData(0.5f, 0.5f)]
-    [InlineData(1f, 0.5f)]
-    [InlineData(0.25f, 1.6f)]
-    [InlineData(0.5f, 1.6f)]
-    [InlineData(1f, 1.6f)]
-    public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(float cell, float floorGap)
+    [InlineData(0.25f, 0.5f, 0.001)]
+    [InlineData(0.5f, 0.5f, 0.001)]
+    [InlineData(1f, 0.5f, 0.001)]
+    [InlineData(0.25f, 1.6f, 0.0065)]
+    [InlineData(0.5f, 1.6f, 0.001)]
+    [InlineData(1f, 1.6f, 0.001)]
+    public void AClosedBoxOnAFloorShowsTodaysPinnedRedOnTheFloorAndItsOuterFaces(float cell, float floorGap, double pin)
     {
         // Measured with the planes (#146): 0.003144 at 0.25 m and 0.5 m and 0.0006895 at 1 m for the 0.5-cell gap, and
         // 0.0007526 at all three cell sizes for the 1.6-cell gap. With the hand-down and the lines' occluders
@@ -341,12 +341,15 @@ public sealed class LightVolumeWallSceneTests
         // floor's two faces and two faces of each of three walls, keeps 6 planes and drops two faces of a wall, and its
         // taps and its faces' lines passed that wall. With every line of the volume's own passes on the finest planes
         // (volume.glsl, THE LINES' OCCLUDERS): 0.0006895 for the 0.5-cell gap and 0.0007526 for the 1.6-cell gap, at all
-        // three cell sizes.
+        // three cell sizes. With the field point off its nearest plane first (#196): 0.005918 at 0.25 m for the 1.6-cell
+        // gap. There the floor's top lies 2.5 cm over a row of the 0.5 m grid's centers that lies on the floor's bottom
+        // face, so their field points move under the floor, and the floor's top hands about 95% of that grid's weight to
+        // the 1 m grid, which carries the box's red to the floor (#200).
         // Right: 0.
         double largest = ClosedBoxOnAFloor(cell: cell, floorGap: floorGap, min: InsideCellsMin, max: InsideCellsMax);
 
         Report($"closed box on a floor {floorGap} cells under it, cell {cell}: largest {largest:G4}");
-        largest.Should().BeInRange(0.0005, 0.001, "the bound pins the planes' residual leak, not a right value");
+        largest.Should().BeInRange(0.0005, pin, "the bound pins the planes' residual leak, not a right value");
     }
 
     [Theory]

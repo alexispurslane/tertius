@@ -1049,6 +1049,60 @@ internal static class VolumePlanes
     /// <summary>The cover of a plane's touch mask from which the field point moves off the plane (volume.glsl, TouchCoverEdge).</summary>
     public const float TouchEdge = 0.25f;
 
+    /// <summary>How far the field point moves off a plane, in cells (volume.glsl, FieldPointClearance).</summary>
+    public const float FieldPointClearance = 0.125f;
+
+    /// <summary>
+    /// The field point of the cell <paramref name="cell"/> from the planes that the GPU or <see cref="Reduce"/> wrote, as
+    /// its offset from the cell's center in cells (volume.glsl, THE FIELD POINT; volume_planes.comp, fieldPointOffset).
+    /// </summary>
+    public static Vector3 FieldPointOffset(uint[] planes, int cell) => FieldPointOffset(PlanesOf(planes, cell));
+
+    /// <summary>
+    /// The field point of a cell with <paramref name="planes"/> in its slot order, as its offset from the cell's center
+    /// in cells: the plane nearest the point moves it first, the earlier slot at a tie, and each plane moves it once. A
+    /// plane that moved it before and faces against the move keeps it at least as far in front of itself as of the moving
+    /// plane, so in a gap narrower than two clearances the point stands in the middle.
+    /// </summary>
+    public static Vector3 FieldPointOffset(Plane[] planes)
+    {
+        Vector3 point = Vector3.Zero;
+        bool[] moved = new bool[planes.Length];
+        for (int move = 0; move < planes.Length; move++)
+        {
+            int nearest = -1;
+            float nearestHeight = FieldPointClearance;
+            for (int s = 0; s < planes.Length; s++)
+            {
+                Plane p = planes[s];
+                float height = Vector3.Dot(p.Normal, point) - p.Offset;
+                if (moved[s] || MathF.Abs(height) >= MathF.Abs(nearestHeight))
+                    continue;
+                int axis = p.Facing / 2;
+                Vector3 at = point + new Vector3(0.5f);
+                if (Cover(p.Mask, Axis(at, (axis + 1) % 3), Axis(at, (axis + 2) % 3)) < TouchEdge)
+                    continue;
+                nearest = s;
+                nearestHeight = height;
+            }
+            if (nearest < 0)
+                break;
+            Vector3 normal = planes[nearest].Normal;
+            float distance = FieldPointClearance - nearestHeight;
+            for (int s = 0; s < planes.Length; s++)
+            {
+                float facing = Vector3.Dot(planes[s].Normal, normal);
+                if (!moved[s] || facing >= 0)
+                    continue;
+                float height = Vector3.Dot(planes[s].Normal, point) - planes[s].Offset;
+                distance = MathF.Min(distance, (height - nearestHeight) / (1 - facing));
+            }
+            moved[nearest] = true;
+            point += MathF.Max(distance, 0) * normal;
+        }
+        return point;
+    }
+
     /// <summary>
     /// How far a plane's slab in the read reaches to each side of the plane along its normal, in cells (volume.glsl,
     /// PlaneSlab): a soft walk blocks at a plane by the part of the slab's thickness that its segment crosses.

@@ -20,9 +20,15 @@ public sealed class LightVolumeHandDownTests
     // The receiver's face in the pocket scene: 4.32 cells of the 0.25 m grid ahead of the camera, inside a cell.
     private const float Face = -1.08f;
 
-    // A plate 0.22 m wide that hovers 0.16 m over the receiver, like a helmet over a seat (m).
+    // A plate 0.242 m by 0.22 m that hovers 0.16 m over the receiver, like a helmet over a seat (m). Since #196 the plane
+    // nearest a field point moves it first. With the plate's −x edge at −0.1 m, the +y edge's face, 5 mm from the 0.25 m
+    // grid's centers at y = 0.125 m, moved the field point at (−0.125, 0.125, −0.875) m out past that edge, and that
+    // corner's lines from the pocket passed beside the plate: no pocket formed. With the −x edge at −0.122 m, 3 mm from
+    // the centers at x = −0.125 m, the −x face is the nearer, so it moves that field point, and the pocket forms as it did
+    // before. At −0.12 m the two faces tied at 5 mm with equal areas in the cell, and the planes' slot order chose. A +y
+    // edge past 0.125 m closes the 0.5 m grid's lines too, because the plate's mask covers whole columns of 6.25 cm.
     private static readonly (Vector3 Min, Vector3 Max) SmallPlate = (
-        new(-0.1f, -0.1f, Face + 0.1585f),
+        new(-0.122f, -0.1f, Face + 0.1585f),
         new(0.12f, 0.12f, Face + 0.1685f)
     );
 
@@ -239,7 +245,7 @@ public sealed class LightVolumeHandDownTests
     [Fact]
     public void APocketThatNoCornerOfTheFinestLevelSeesReadsTheNextLevelsLightAroundASmallOccluder()
     {
-        // A plate 0.22 m wide hovers 0.16 m over the receiver, like a helmet over a seat. Near x = y = 0.1 m every line of
+        // A plate 0.24 m wide hovers 0.16 m over the receiver, like a helmet over a seat. Near x = y = 0.1 m every line of
         // the 0.25 m grid crosses it. The 0.5 m grid's corner at (0.25, 0.25) m lies farther out, so its line from the
         // fine stand-off passes beside the plate's edge, about 1.5 cm clear, to the emitter's light.
         Place[] places = UnderAnOccluder(SmallPlate);
