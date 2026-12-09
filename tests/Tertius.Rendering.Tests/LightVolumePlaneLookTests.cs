@@ -42,7 +42,7 @@ public sealed class LightVolumePlaneLookTests
             uint[] looks = renderer.ReadVolumeLooks();
 
             var mismatches = new List<string>();
-            var totals = new ulong[2];
+            ulong[] totals = new ulong[2];
             for (int cell = 0; cell < CellCount; cell++)
             for (int facing = 0; facing < 6; facing++)
             {
@@ -120,9 +120,15 @@ public sealed class LightVolumePlaneLookTests
             renderer.KeepVolumeBins = true;
             renderer.Render(scene, 1f);
             uint[] looks = renderer.ReadVolumeLooks();
-            VolumePlanes.Plane[] up = [.. VolumePlanes.PlanesOf(renderer.ReadVolumePlanes(), cell).Where(p => p.Facing == 2)];
+            VolumePlanes.Plane[] up =
+            [
+                .. VolumePlanes.PlanesOf(renderer.ReadVolumePlanes(), cell).Where(p => p.Facing == 2),
+            ];
 
-            renderer.ReadVolumeGrids()[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the cell's index assumes this grid");
+            renderer
+                .ReadVolumeGrids()[0]
+                .Should()
+                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the cell's index assumes this grid");
             up.Should().ContainSingle("the floor and the mover share one bin");
             int face = cell * 6 + 2;
             uint[] facePaint = faces.AsSpan(face * FaceWords + FaceColor, 4).ToArray();
@@ -133,7 +139,11 @@ public sealed class LightVolumePlaneLookTests
             restPaint[3].Should().BeGreaterThan(0, "the floor at rest has paint");
             moversPaint[3].Should().BeGreaterThan(0, "the mover has paint");
             looks.AsSpan(restAt, 4).ToArray().Should().Equal(restPaint, "the group at rest holds the floor's paint");
-            looks.AsSpan(moversAt, 4).ToArray().Should().Equal(moversPaint, "the movers' group holds the mover's paint");
+            looks
+                .AsSpan(moversAt, 4)
+                .ToArray()
+                .Should()
+                .Equal(moversPaint, "the movers' group holds the mover's paint");
             looks.AsSpan(restAt + 4, 3).ToArray().Should().Equal([0u, 0u, 0u], "the floor does not glow");
             looks
                 .AsSpan(moversAt + 4, 3)
@@ -242,7 +252,9 @@ public sealed class LightVolumePlaneLookTests
             int tileBin = 2 * HeightBins;
 
             VolumePlanes.DroppedBins(planes, cell).Should().BeTrue("the cell holds seven bins with area");
-            kept.Select(p => p.Bin).Should().BeEquivalentTo([2, 3, 8, 9, 14, 15], "the box's six sides keep their bins");
+            kept.Select(p => p.Bin)
+                .Should()
+                .BeEquivalentTo([2, 3, 8, 9, 14, 15], "the box's six sides keep their bins");
             looks[VolumePlanes.LookAt(0, cell, tileBin) + 3].Should().BeGreaterThan(0, "the tile has paint in its bin");
             kept.Should().NotContain(p => p.Bin == tileBin, "no plane carries the dropped bin's look");
         }
@@ -310,7 +322,14 @@ public sealed class LightVolumePlaneLookTests
             turn: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f),
             step: default
         );
-        Add(mesh: sphere, material: red, place: new(4.5f, 0.5f, -5), scale: new(2), turn: Quaternion.Identity, step: default);
+        Add(
+            mesh: sphere,
+            material: red,
+            place: new(4.5f, 0.5f, -5),
+            scale: new(2),
+            turn: Quaternion.Identity,
+            step: default
+        );
         Add(
             mesh: box,
             material: red,

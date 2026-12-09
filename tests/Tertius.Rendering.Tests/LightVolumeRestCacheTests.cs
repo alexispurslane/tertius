@@ -650,7 +650,10 @@ public sealed class LightVolumeRestCacheTests
             [
                 renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1)),
                 renderer.CreateMaterial(
-                    MaterialDesc.Color(new(x: 0.9f, y: 0.2f, z: 0.1f, w: 1), 1) with { Emissive = new(2, 0.5f, 0) }
+                    MaterialDesc.Color(new(x: 0.9f, y: 0.2f, z: 0.1f, w: 1), 1) with
+                    {
+                        Emissive = new(2, 0.5f, 0),
+                    }
                 ),
             ];
         }

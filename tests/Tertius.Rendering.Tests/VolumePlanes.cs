@@ -757,7 +757,10 @@ internal static class VolumePlanes
     )
     {
         int childSide = SideOf(r.Level - 1);
-        if (Math.Min(first.X, Math.Min(first.Y, first.Z)) < -1 || Math.Max(first.X, Math.Max(first.Y, first.Z)) >= childSide)
+        if (
+            Math.Min(first.X, Math.Min(first.Y, first.Z)) < -1
+            || Math.Max(first.X, Math.Max(first.Y, first.Z)) >= childSide
+        )
             return;
         int a = facing / 2;
         float[] sums = new float[HeightBins * LookGroups * LookWords];
