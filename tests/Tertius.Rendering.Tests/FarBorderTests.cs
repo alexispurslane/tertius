@@ -283,13 +283,15 @@ public sealed class FarBorderTests
             for (int cz = 0; cz < cells; cz++)
             for (int cy = 0; cy < cells; cy++)
             {
-                var place = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
-                Vector3 inRoom = Vector3.Abs(place - center);
+                Vector3 place =
+                    new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
+                var inRoom = Vector3.Abs(place - center);
                 // Only the cells wholly inside the room: a cell that holds a wall holds the light of its outer face.
                 if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > 2.5f - grid.W)
                     continue;
                 // The floor's lobe: the cosine-weighted mean over the directions whose light comes from above.
-                float sum = 0, weights = 0;
+                float sum = 0,
+                    weights = 0;
                 int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
                 for (int d = 0; d < VolumeSweepLayout.Directions; d++)
                 {
