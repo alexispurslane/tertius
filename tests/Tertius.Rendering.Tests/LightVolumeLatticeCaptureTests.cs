@@ -95,7 +95,8 @@ public sealed class LightVolumeLatticeCaptureTests
                 int global = FirstCellOf(level) + cell;
                 for (int block = 0; block < LookBlocks; block++)
                     if (
-                        capture.Looks.AsSpan(VolumePlanes.LookAt(block, global, 0), BinsPerCell * LookWords)
+                        capture
+                            .Looks.AsSpan(VolumePlanes.LookAt(block, global, 0), BinsPerCell * LookWords)
                             .IndexOfAnyExcept(0u) >= 0
                     )
                         written.Add($"level {level} cell {cell}: look block {block}");

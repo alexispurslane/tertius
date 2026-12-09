@@ -1578,7 +1578,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
             offset: LightVolumePass.PlaneSurfacesOffset,
             bytes: LightVolumePass.PlaneSurfacesBytes
         );
-        uint[] planes = ReadBufferWords(buffer, offset: LightVolumePass.PlanesOffset, bytes: LightVolumePass.PlanesBytes);
+        uint[] planes = ReadBufferWords(
+            buffer,
+            offset: LightVolumePass.PlanesOffset,
+            bytes: LightVolumePass.PlanesBytes
+        );
         var areaNormals = new Vector4[surfaces.Length / 16];
         var places = new Vector3[areaNormals.Length];
         int[] facings = new int[areaNormals.Length];

@@ -154,17 +154,16 @@ public sealed class LightVolumeEstimatePlaceTests
         float beside = ReceiverRedWash([RedPanel, GrayPanel, Plate]);
 
         (alone / lit).Should().BeLessThan(0.2f, "alone in its cell, the red panel takes the light of its own place");
-        (beside / lit).Should().BeLessThan(0.2f, "beside the gray panel, the red panel keeps the light of its own place");
+        (beside / lit)
+            .Should()
+            .BeLessThan(0.2f, "beside the gray panel, the red panel keeps the light of its own place");
     }
 
     /// <summary>
     /// The gray panel moved beside the red panel: its face toward the receiver at z -2.48 m, in the red panel's third of
     /// the cell, at x 0.25 to 0.45 m, so the two panels share one bin and one plane.
     /// </summary>
-    private static readonly Panel GrayPanelInTheRedPanelsBin = GrayPanel with
-    {
-        Center = new(0.35f, -0.75f, -2.4775f),
-    };
+    private static readonly Panel GrayPanelInTheRedPanelsBin = GrayPanel with { Center = new(0.35f, -0.75f, -2.4775f) };
 
     /// <summary>
     /// Issue #93 within one plane: a moving red panel and a gray wall at rest share one bin, and so one plane, but each
@@ -186,7 +185,10 @@ public sealed class LightVolumeEstimatePlaceTests
         (mover / lit).Should().BeLessThan(0.2f, "the moving red panel takes the light of its own place in the shadow");
         (atRest / lit)
             .Should()
-            .BeGreaterThan(0.4f, "at rest, the red panel takes the light of the two panels' mean place, beside the shadow");
+            .BeGreaterThan(
+                0.4f,
+                "at rest, the red panel takes the light of the two panels' mean place, beside the shadow"
+            );
     }
 
     /// <summary>

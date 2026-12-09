@@ -43,10 +43,14 @@ public sealed class LightVolumePlaneLookTests
             {
                 int at = (cell * VolumePlanes.BinsPerCell + bin) * VolumePlanes.BinWords;
                 uint[] shape = bins.AsSpan(at, 7).ToArray();
-                uint[] movers = looks.AsSpan(VolumePlanes.LookAt(VolumePlanes.MoversShapeBlock, cell, bin), 7).ToArray();
+                uint[] movers = looks
+                    .AsSpan(VolumePlanes.LookAt(VolumePlanes.MoversShapeBlock, cell, bin), 7)
+                    .ToArray();
                 withArea += shape[0] != 0 ? 1 : 0;
                 if (!movers.SequenceEqual(shape) && mismatches.Count < 8)
-                    mismatches.Add($"cell {cell} bin {bin}: [{string.Join(", ", movers)}] against [{string.Join(", ", shape)}]");
+                    mismatches.Add(
+                        $"cell {cell} bin {bin}: [{string.Join(", ", movers)}] against [{string.Join(", ", shape)}]"
+                    );
             }
 
             withArea.Should().BeGreaterThan(64, "the mover crosses 64 cells of the finest grid");
