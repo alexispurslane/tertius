@@ -473,13 +473,10 @@ public sealed class LightVolumeWallSceneTests
     private static Wall StraightWall(float cell, float x, float y0, float y1) =>
         Wall.FacingMinusXAt(x: x * cell, y0: y0 * cell, y1: y1 * cell, z0: -4.32f * cell, z1: -0.32f * cell);
 
-    [Theory]
-    [InlineData(0.25f, 0.63, 0.68)]
-    [InlineData(0.5f, 0.62, 0.67)]
-    [InlineData(1f, 0.63, 0.68)]
-    public void AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
+    // The wash in the band 0.1 to 1.1 cells in front of a wall 6 cells long that faces −x at x = 1.7 cells, over the
+    // arithmetic's. The wall lies at 0.7 of its cell, so the reference points of its cells lie on its front side.
+    private static double StraightWash(float cell)
     {
-        // The wall lies at 0.7 of its cell, so the reference points of its cells lie on its front side.
         (double measured, double exact) = Wash(
             cell: cell,
             receiverMin: new(-4 * cell, -3 * cell),
@@ -487,23 +484,14 @@ public sealed class LightVolumeWallSceneTests
             inside: p => p.X > 0.6f * cell && p.X < 1.6f * cell && MathF.Abs(p.Y) < 1.5f * cell,
             (StraightWall(cell: cell, x: 1.7f, y0: -3, y1: 3), FacingMinusX)
         );
-
         Report($"wash along a wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured with the planes (#146): 0.6569 at 0.25 m, 0.6493 at 0.5 m and 0.6523 at 1 m (0.511 to 0.518 under
-        // #47). Issue #148 records a fault that can take light from such a wash. Right: 1.
-        (measured / exact)
-            .Should()
-            .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
+        return measured / exact;
     }
 
-    [Theory]
-    [InlineData(0.25f, 0.58, 0.63)]
-    [InlineData(0.5f, 0.58, 0.63)]
-    [InlineData(1f, 0.58, 0.63)]
-    public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
+    // The wash of StraightWash with the wall turned by 30° about z, around its middle line: its normal is
+    // (−cos 30°, sin 30°, 0), and the band lies 0.1 to 1.1 cells in front of it.
+    private static double SlantedWash(float cell)
     {
-        // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
-        // (−cos 30°, sin 30°, 0).
         float angle = MathF.PI / 6;
         Vector3 along = new(MathF.Sin(angle), MathF.Cos(angle), 0),
             normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0);
@@ -522,13 +510,34 @@ public sealed class LightVolumeWallSceneTests
             inside: p => Ahead(p) is var d && d > 0.1f * cell && d < 1.1f * cell && MathF.Abs(p.Y) < 1.5f * cell,
             (wall, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle))
         );
-
         Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
-        // Measured with the planes (#146): 0.6442 at 0.25 m, 0.6476 at 0.5 m and 0.6485 at 1 m (0.428 to 0.429 under
-        // #47). With the field points (volume.glsl, THE FIELD POINT, #157): 0.6083, 0.6114 and 0.6124. Right: 1.
-        (measured / exact)
-            .Should()
-            .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
+        return measured / exact;
+    }
+
+    [Theory]
+    [InlineData(0.25f, 0.63, 0.68)]
+    [InlineData(0.5f, 0.62, 0.67)]
+    [InlineData(1f, 0.63, 0.68)]
+    public void AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high) =>
+        // Measured with the planes (#146): 0.6569 at 0.25 m, 0.6493 at 0.5 m and 0.6523 at 1 m (0.511 to 0.518 under
+        // #47). Issue #148 records a fault that can take light from such a wash. Right: 1.
+        StraightWash(cell).Should().BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void AWallTurnedAgainstTheGridWashesTheFloorInFrontOfItAsBrightlyAsAStraightWall(float cell)
+    {
+        // A wall's light must not depend on how it lies against the grid: a door that turns, or two walls of one room at
+        // different angles, would show the difference as a step in the floor's light. The bound allows 15%, which a
+        // person does not see between two washes apart. Each wash is over its own arithmetic, so the test holds
+        // whatever share of the arithmetic the read gives. Measured on 2026-12-09: 0.932 at 0.25 m, 0.948 at 0.5 m and
+        // 0.946 at 1 m; 1.007 to 1.029 without a cell's own cover taking its part of the passing light (`keep` in
+        // volume_prep.comp), and 0.877 to 0.891 when a plane also sees the field points behind it (volume_vis.comp).
+        double turned = SlantedWash(cell) / StraightWash(cell);
+        Report($"wash along a wall turned by 30 degrees over the straight wall's, cell {cell}: {turned:G4}");
+        turned.Should().BeInRange(0.85, 1.15, "a wall washes the floor in front of it alike at every angle to the grid");
     }
 
     [Theory]
