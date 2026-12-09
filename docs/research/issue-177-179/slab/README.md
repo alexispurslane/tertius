@@ -11,3 +11,8 @@ scene uses main's settled exposure.
 - `walk-sbs.mp4`: the corridor walk, 60 fps, game speed.
 - `report-*.txt`: tools/ab-timing reports, 5 interleaved rounds, 1920 x 1080 at 2/3 render scale, aleph's RX 9060 XT.
 - `measure.py`, `sheet.py`, `gain4.py`, `maps.sh`, `delta.sh`, `guards.sh`, `clip.sh`: the tools.
+
+## Later evidence (2026-12-09)
+
+- `walk-163-volume-light.png`: the volume's diffuse light alone at walk frame 163, main on the left, the branch on the right.
+- `roof-streak-main.png`, `roof-streak-branch.png`: the blind weight map at the top of the roof beam, zoomed, with map pixel coordinates.
