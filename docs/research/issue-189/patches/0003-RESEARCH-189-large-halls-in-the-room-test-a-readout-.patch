@@ -1,0 +1,147 @@
+From 949b6ab37bae1f599588886a36d3579c9241b088 Mon Sep 17 00:00:00 2001
+From: Alexis Purslane <author@localhost>
+Date: Wed, 9 Dec 2026 12:27:02 -0500
+Subject: [PATCH 3/7] RESEARCH #189: large halls in the room test, a readout of
+ the read transmissions
+
+- The closed-room test adds halls of 12 m and 16.6 m and a 12 m hall turned
+  30 degrees, so walls reach the outer grid's last two layers.
+- TERTIUS_FAR_READOUT=open writes the diffuse and glossy transmissions that
+  each pixel reads, and whether it lies inside the box.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/Tertius.Rendering/FarLightResearch.cs     |  5 +++-
+ .../Shaders/composite_pass.glsl               |  3 +++
+ .../Shaders/far_research.glsl                 |  1 +
+ .../Shaders/volume_receive.glsl               |  5 ++++
+ .../ClosedRoomFarLightResearch.cs             | 26 ++++++++++++++-----
+ 5 files changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/src/Tertius.Rendering/FarLightResearch.cs b/src/Tertius.Rendering/FarLightResearch.cs
+index 580d1ef0f..488cb6934 100644
+--- a/src/Tertius.Rendering/FarLightResearch.cs
++++ b/src/Tertius.Rendering/FarLightResearch.cs
+@@ -26,7 +26,8 @@ internal static class FarLightResearch
+         CutBit = 4,
+         ClipBit = 8,
+         GlossyBit = 16,
+-        ReadoutBit = 32;
++        ReadoutBit = 32,
++        OpenBit = 64;
+ 
+     /// <summary>The switches, read on every use, so that a test can change them between frames.</summary>
+     public static uint Bits => Read();
+@@ -54,6 +55,8 @@ internal static class FarLightResearch
+             bits |= GlossyBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "1")
+             bits |= ReadoutBit;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "open")
++            bits |= ReadoutBit | OpenBit;
+         bits |= Environment.GetEnvironmentVariable("TERTIUS_FAR_STORE") switch
+         {
+             "cut" => CutBit,
+diff --git a/src/Tertius.Rendering/Shaders/composite_pass.glsl b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+index ef4641c2f..7694cf224 100644
+--- a/src/Tertius.Rendering/Shaders/composite_pass.glsl
++++ b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+@@ -136,6 +136,9 @@ void main()
+         vec3 q = s.position - (vec3(frame.previousJitter.zw, frame.shadowParams.w) + 9.0);
+         float chebyshev = max(abs(q.x), max(abs(q.y), abs(q.z)));
+         outColor = vec4(farUnread, farInsideBox(s.position) ? 1.0 : 0.0, chebyshev / 32.0, 1.0);
++        // TERTIUS_FAR_READOUT=open shows the diffuse transmission in red, the glossy one in green, the box in blue.
++        if ((farResearchBits() & FarOpenBit) != 0u)
++            outColor = vec4(farOpen, farGlossyOpen, farInsideBox(s.position) ? 1.0 : 0.0, 1.0);
+     }
+ #endif
+     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
+diff --git a/src/Tertius.Rendering/Shaders/far_research.glsl b/src/Tertius.Rendering/Shaders/far_research.glsl
+index 7ebe24b66..d6bf87707 100644
+--- a/src/Tertius.Rendering/Shaders/far_research.glsl
++++ b/src/Tertius.Rendering/Shaders/far_research.glsl
+@@ -9,6 +9,7 @@ const uint FarCutBit = 4u;
+ const uint FarClipBit = 8u;
+ const uint FarGlossyBit = 16u;
+ const uint FarReadoutBit = 32u;
++const uint FarOpenBit = 64u;
+ 
+ uint farResearchBits()
+ {
+diff --git a/src/Tertius.Rendering/Shaders/volume_receive.glsl b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+index f39d04801..1289548d9 100644
+--- a/src/Tertius.Rendering/Shaders/volume_receive.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+@@ -115,6 +115,9 @@ void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
+ 
+ // RESEARCH #189: the part of the last pixel that no level read (applyLightVolumeSplit), for the readout.
+ float farUnread = 1.0;
++// RESEARCH #189: the diffuse and glossy transmissions that the last pixel read (d.a and g.a), for the readout.
++float farOpen = 0.0;
++float farGlossyOpen = 0.0;
+ 
+ // Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
+ // specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
+@@ -177,6 +180,8 @@ void applyLightVolumeSplit(
+     uint farBits = farResearchBits();
+     float unread = clamp(remaining - blind, 0.0, 1.0);
+     farUnread = unread;
++    farOpen = clamp(d.a, 0.0, 1.0);
++    farGlossyOpen = clamp(g.a, 0.0, 1.0);
+     float mapShare = (farBits & FarDropMapBit) != 0u ? unread : clamp(d.a, 0.0, 1.0);
+     diffuse = mapShare * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+     broadSpecular = specular;
+diff --git a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+index e6cb06c9f..8c221956e 100644
+--- a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
++++ b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+@@ -22,7 +22,7 @@ public sealed class ClosedRoomFarLightResearch
+     private const float HouseholdBulbPower = 2.5f;
+ 
+     /// <summary>The room's inner half sizes, in m.</summary>
+-    private static readonly Vector3 Inner = new(1.2f, 1.1f, 4f);
++    private static Vector3 Inner = new(1.2f, 1.1f, 4f);
+ 
+     private static readonly Vector3 HighSun = Vector3.Normalize(new(0.3f, 1, 0.4f));
+ 
+@@ -45,12 +45,24 @@ public sealed class ClosedRoomFarLightResearch
+     ];
+ 
+     [Theory]
+-    [InlineData("as built", 0f, 0f, false)]
+-    [InlineData("shifted half a fine cell", 0f, 0.125f, false)]
+-    [InlineData("turned 45 degrees", 45f, 0f, false)]
+-    [InlineData("open far end (control)", 0f, 0f, true)]
+-    public void TheSkyLightThatAClosedRoomLetsIn(string name, float yawDegrees, float shift, bool openEnd)
++    [InlineData("as built", 0f, 0f, false, 1.2f, 1.1f, 4f)]
++    [InlineData("shifted half a fine cell", 0f, 0.125f, false, 1.2f, 1.1f, 4f)]
++    [InlineData("turned 45 degrees", 45f, 0f, false, 1.2f, 1.1f, 4f)]
++    [InlineData("open far end (control)", 0f, 0f, true, 1.2f, 1.1f, 4f)]
++    [InlineData("12 m hall", 0f, 0f, false, 6f, 1.5f, 6f)]
++    [InlineData("16.6 m hall, walls in the last cell", 0f, 0f, false, 8.3f, 1.5f, 8.3f)]
++    [InlineData("12 m hall turned 30 degrees", 30f, 0f, false, 6f, 1.5f, 6f)]
++    public void TheSkyLightThatAClosedRoomLetsIn(
++        string name,
++        float yawDegrees,
++        float shift,
++        bool openEnd,
++        float halfWidth,
++        float halfHeight,
++        float halfLength
++    )
+     {
++        Inner = new(halfWidth, halfHeight, halfLength);
+         var lines = new List<string>();
+         try
+         {
+@@ -200,6 +212,8 @@ public sealed class ClosedRoomFarLightResearch
+                     scale: size,
+                     chainDepth: TestChains.CamerasFrame,
+                     rotation: yaw,
++                    flags: RenderFlags.CastsShadow,
++                    radius: 0.5f * size.Length(),
+                     entity: entity++
+                 )
+             );
+-- 
+2.56.0
+

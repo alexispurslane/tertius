@@ -1,0 +1,409 @@
+{
+ "scene": "demo-surface",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "overview"
+  },
+  {
+   "do": "run",
+   "ticks": 90
+  },
+  {
+   "do": "camera",
+   "entity": "sky-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 82
+  },
+  {
+   "do": "camera",
+   "entity": "terminal-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 229
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 79
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000000"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000001"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000002"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000003"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000004"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000005"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000006"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000007"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000008"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000009"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000010"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000011"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000012"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000013"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000014"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000015"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000016"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000017"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000018"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000019"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000020"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000021"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000022"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000023"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000024"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000025"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000026"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000027"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000028"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000029"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000030"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000031"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000032"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000033"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000034"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000035"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000036"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000037"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000038"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000039"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000040"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000041"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000042"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000043"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000044"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000045"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000046"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000047"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000048"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000049"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000050"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000051"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000052"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000053"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000054"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000055"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000056"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000057"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000058"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000059"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000060"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000061"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000062"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000063"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000064"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000065"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000066"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000067"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000068"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000069"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000070"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000071"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000072"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000073"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000074"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000075"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000076"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000077"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000078"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000079"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000080"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000081"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000082"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000083"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000084"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000085"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000086"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000087"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000088"
+  },
+  {
+   "do": "capture",
+   "name": "handoff540-000089"
+  }
+ ]
+}

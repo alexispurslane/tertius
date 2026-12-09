@@ -1,0 +1,377 @@
+{
+ "scene": "orbit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "person"
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000000"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000001"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000002"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000003"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000004"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000005"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000006"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000007"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000008"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000009"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000010"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000011"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000012"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000013"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000014"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000015"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000016"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000017"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000018"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000019"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000020"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000021"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000022"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000023"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000024"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000025"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000026"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000027"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000028"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000029"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000030"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000031"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000032"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000033"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000034"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000035"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000036"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000037"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000038"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000039"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000040"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000041"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000042"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000043"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000044"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000045"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000046"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000047"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000048"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000049"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000050"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000051"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000052"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000053"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000054"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000055"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000056"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000057"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000058"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000059"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000060"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000061"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000062"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000063"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000064"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000065"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000066"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000067"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000068"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000069"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000070"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000071"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000072"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000073"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000074"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000075"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000076"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000077"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000078"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000079"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000080"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000081"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000082"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000083"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000084"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000085"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000086"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000087"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000088"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000089"
+  }
+ ]
+}

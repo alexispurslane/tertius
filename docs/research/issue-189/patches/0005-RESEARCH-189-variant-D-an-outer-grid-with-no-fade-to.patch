@@ -1,0 +1,107 @@
+From dd26bdf79a3f41e0ac461bf8e86a669f9b99e648 Mon Sep 17 00:00:00 2001
+From: Alexis Purslane <author@localhost>
+Date: Wed, 9 Dec 2026 12:56:08 -0500
+Subject: [PATCH 5/7] RESEARCH #189: variant D, an outer grid with no fade
+ toward the sky
+
+- TERTIUS_FAR_NO_FADE=1 gives every cell of the outer grid its whole share, so
+  no cell hands light to the sky (wParent 0), the edge ray test does not run, and
+  a plane in the last layer closes its taps (auth 1).
+- TERTIUS_FAR_READ_SPAN sets how many cells before its faces the outer grid's
+  read ends under D (1.5 by default).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/Tertius.Rendering/FarLightResearch.cs       | 15 ++++++++++++++-
+ src/Tertius.Rendering/Passes/LightVolumePass.cs |  6 +++---
+ src/Tertius.Rendering/Shaders/volume.glsl       |  8 ++++++++
+ 3 files changed, 25 insertions(+), 4 deletions(-)
+
+diff --git a/src/Tertius.Rendering/FarLightResearch.cs b/src/Tertius.Rendering/FarLightResearch.cs
+index 49bc0ee3d..731b8120f 100644
+--- a/src/Tertius.Rendering/FarLightResearch.cs
++++ b/src/Tertius.Rendering/FarLightResearch.cs
+@@ -28,7 +28,8 @@ internal static class FarLightResearch
+         GlossyBit = 16,
+         ReadoutBit = 32,
+         OpenBit = 64,
+-        SplitBit = 128;
++        SplitBit = 128,
++        NoFadeBit = 256;
+ 
+     /// <summary>The switches, read on every use, so that a test can change them between frames.</summary>
+     public static uint Bits => Read();
+@@ -42,6 +43,16 @@ internal static class FarLightResearch
+         ? share
+         : 0.02f;
+ 
++    /// <summary>How many cells before its faces the outer grid's read ends under variant D (TERTIUS_FAR_READ_SPAN).</summary>
++    public static float ReadSpan => float.TryParse(
++        s: Environment.GetEnvironmentVariable("TERTIUS_FAR_READ_SPAN"),
++        style: NumberStyles.Float,
++        provider: CultureInfo.InvariantCulture,
++        result: out float span
++    )
++        ? span
++        : 1.5f;
++
+     /// <summary>The outer grid's low corner, camera-relative, of the last frame that placed the grids.</summary>
+     public static Vector3 OuterCorner;
+ 
+@@ -54,6 +65,8 @@ internal static class FarLightResearch
+             bits |= DropMapBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_GLOSSY") == "1")
+             bits |= GlossyBit;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_NO_FADE") == "1")
++            bits |= NoFadeBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "1")
+             bits |= ReadoutBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "open")
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 5199e645e..5ee00987c 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -605,18 +605,18 @@ internal sealed unsafe class LightVolumePass : RenderPass
+                 dataSize: Levels * 16,
+                 pData: data
+             );
++        // RESEARCH #189: the far light's switches, the camera's frame's map and the gray share (LightGrid.farInfo).
++        uint farBits = context.Environment is null ? FarLightResearch.Bits & ~FarLightResearch.BorderBit : FarLightResearch.Bits;
+         if (!borderTapsWritten)
+         {
+             WriteBorderTaps(context);
+             borderTapsWritten = true;
+         }
+-        // RESEARCH #189: the far light's switches, the camera's frame's map and the gray share (LightGrid.farInfo).
+-        uint farBits = context.Environment is null ? FarLightResearch.Bits & ~FarLightResearch.BorderBit : FarLightResearch.Bits;
+         uint* farInfo = stackalloc uint[4];
+         farInfo[0] = farBits;
+         farInfo[1] = (uint)Math.Max(context.Scene.MapCount - 1, 0);
+         farInfo[2] = BitConverter.SingleToUInt32Bits(FarLightResearch.GrayShare);
+-        farInfo[3] = 0;
++        farInfo[3] = BitConverter.SingleToUInt32Bits(FarLightResearch.ReadSpan);
+         context.Vk.CmdUpdateBuffer(
+             commandBuffer: context.CommandBuffer,
+             dstBuffer: Buffer.Handle,
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index d030f8e03..12498de2a 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -333,6 +333,14 @@ GroupSurface groupSurface(int k, int group)
+ // rest. `p` is the place in the level's cells, and the camera stands at -grid.xyz / grid.w.
+ float shareAt(int level, vec4 grid, vec3 p, float readSpan)
+ {
++    // RESEARCH #189, variant D (TERTIUS_FAR_NO_FADE=1): the outer grid has no fade toward the sky. Each of its cells
++    // holds its whole share, and its read ends farInfo.w cells before its faces.
++    if (level == Levels - 1 && (volume.farInfo.x & 256u) != 0u)
++    {
++        if (readSpan == 0.0)
++            return 1.0;
++        readSpan = uintBitsToFloat(volume.farInfo.w);
++    }
+     vec3 offset = abs(p + grid.xyz / grid.w);
+     return clamp(0.5 * float(sideOf(level)) - readSpan - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
+ }
+-- 
+2.56.0
+

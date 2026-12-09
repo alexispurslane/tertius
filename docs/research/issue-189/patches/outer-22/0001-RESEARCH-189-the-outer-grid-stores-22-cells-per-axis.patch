@@ -1,0 +1,104 @@
+From d94b992eb5f4c18e7aa9c253fe1fe501395d7254 Mon Sep 17 00:00:00 2001
+From: Alexis Purslane <author@localhost>
+Date: Wed, 9 Dec 2026 12:11:32 -0500
+Subject: [PATCH] RESEARCH #189: the outer grid stores 22 cells per axis (#91)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/Tertius.Rendering/Passes/LightVolumePass.cs      | 2 +-
+ src/Tertius.Rendering/Passes/LightVolumeRestCache.cs | 2 +-
+ src/Tertius.Rendering/Shaders/composite_pass.glsl    | 2 +-
+ src/Tertius.Rendering/Shaders/far_research.glsl      | 2 +-
+ src/Tertius.Rendering/Shaders/volume_layout.glsl     | 6 +++---
+ src/Tertius.Rendering/Shaders/volume_sweep.comp      | 4 ++--
+ 6 files changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 5ee00987c..ef483c838 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -18,7 +18,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     // camera (volume.glsl, shareAt).
+     private const int Levels = 3;
+     private const int FineSide = 16;
+-    private const int OuterSide = 18;
++    private const int OuterSide = 22;
+     private const int OuterWidth = 1;
+     private const int Directions = 32;
+     private const int Taps = 27;
+diff --git a/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs b/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
+index 327a6fe17..11f27ffdf 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
+@@ -32,7 +32,7 @@ namespace Tertius.Rendering;
+ internal sealed unsafe class LightVolumeRestCache : IDisposable
+ {
+     private const int Levels = 3;
+-    private const int CellCount = 14024;
++    private const int CellCount = 18840;
+ 
+     /// <summary>
+     /// The bytes of a slot: 18 bins of 32 and the 18 bins' looks of the group at rest, 28 bytes each (volume.glsl, THE
+diff --git a/src/Tertius.Rendering/Shaders/composite_pass.glsl b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+index 7694cf224..59cdae6ca 100644
+--- a/src/Tertius.Rendering/Shaders/composite_pass.glsl
++++ b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+@@ -133,7 +133,7 @@ void main()
+         vec3 unusedDiffuse = vec3(0.0), unusedSpecular = vec3(0.0), unusedBroad;
+         uint unusedCorners;
+         applyLightVolumeSplit(s, V, factors, false, unusedDiffuse, unusedSpecular, unusedBroad, unusedCorners);
+-        vec3 q = s.position - (vec3(frame.previousJitter.zw, frame.shadowParams.w) + 9.0);
++        vec3 q = s.position - (vec3(frame.previousJitter.zw, frame.shadowParams.w) + 11.0);
+         float chebyshev = max(abs(q.x), max(abs(q.y), abs(q.z)));
+         outColor = vec4(farUnread, farInsideBox(s.position) ? 1.0 : 0.0, chebyshev / 32.0, 1.0);
+         // TERTIUS_FAR_READOUT=open shows the diffuse transmission in red, the glossy one in green, the box in blue.
+diff --git a/src/Tertius.Rendering/Shaders/far_research.glsl b/src/Tertius.Rendering/Shaders/far_research.glsl
+index ac00c0140..08371c49e 100644
+--- a/src/Tertius.Rendering/Shaders/far_research.glsl
++++ b/src/Tertius.Rendering/Shaders/far_research.glsl
+@@ -22,6 +22,6 @@ uint farResearchBits()
+ bool farInsideBox(vec3 p)
+ {
+     vec3 q = p - vec3(frame.previousJitter.zw, frame.shadowParams.w);
+-    return all(greaterThanEqual(q, vec3(0.0))) && all(lessThan(q, vec3(18.0)));
++    return all(greaterThanEqual(q, vec3(0.0))) && all(lessThan(q, vec3(22.0)));
+ }
+ #endif
+diff --git a/src/Tertius.Rendering/Shaders/volume_layout.glsl b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+index bfc780375..3a612482e 100644
+--- a/src/Tertius.Rendering/Shaders/volume_layout.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+@@ -6,11 +6,11 @@
+ 
+ const int Levels = 3;
+ const int FineSide = 16;
+-const int MaxSide = 18;
++const int MaxSide = 22;
+ const int Directions = 32;
+ const int Taps = 27;
+-// 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
+-const int CellCount = 14024;
++// 16³ + 16³ + 22³ cells: the sum of cellsOf over the levels.
++const int CellCount = 18840;
+ // The pixels per row of the shading pass's raster, which holds one pixel per plane slot at planeSlotIndex
+ // (volume_shade.frag): 21 rows of 4096 cover the 84,144 slots.
+ const int PlaneColumns = 4096;
+diff --git a/src/Tertius.Rendering/Shaders/volume_sweep.comp b/src/Tertius.Rendering/Shaders/volume_sweep.comp
+index e573a2792..127d2ccab 100644
+--- a/src/Tertius.Rendering/Shaders/volume_sweep.comp
++++ b/src/Tertius.Rendering/Shaders/volume_sweep.comp
+@@ -36,9 +36,9 @@ void main()
+ 
+     for (int slice = 0; slice < side; ++slice)
+     {
+-        for (int j = 0; j < 4; ++j)
++        for (int j = 0; j < 9; ++j)
+         {
+-            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 2, j / 2);
++            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 3, j / 3);
+             if (any(greaterThanEqual(xy, ivec2(side))))
+                 continue;
+             ivec3 c;
+-- 
+2.56.0
+

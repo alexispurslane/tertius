@@ -1,0 +1,806 @@
+From 0b7d7d773ce3553ee81c66743f47fd3309054f73 Mon Sep 17 00:00:00 2001
+From: Alexis Purslane <author@localhost>
+Date: Wed, 9 Dec 2026 12:11:02 -0500
+Subject: [PATCH 2/7] RESEARCH #189: far light at the volume's border, behind
+ switches
+
+- TERTIUS_FAR_BORDER=1: the outer grid's border input along each of the 32
+  directions is the camera's frame's map's eye-independent light over that
+  direction's cone (volume_shade.frag writes it, parentOutgoing reads it).
+- TERTIUS_FAR_DROP_MAP=1 / TERTIUS_FAR_GLOSSY=1: a pixel inside the box drops
+  d.a x map; the map lights only the part that no level reads.
+- TERTIUS_FAR_STORE=cut|clip: the irradiance leaves out texels inside the box,
+  or the faces draw no fragment inside it (a stand-in for the far store).
+- TERTIUS_GRAY_SHARE, TERTIUS_FAR_READOUT, and the closed-room research test.
+
+Never for merge.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/Tertius.Rendering/FarLightResearch.cs     |  65 ++++
+ .../Frame/DescriptorLayouts.cs                |   9 +-
+ src/Tertius.Rendering/Frame/FrameResources.cs |   6 +
+ .../Passes/LightVolumePass.cs                 |  23 +-
+ .../Shaders/composite_pass.glsl               |  13 +
+ .../Shaders/environment_face.frag             |   4 +
+ .../Shaders/environment_face_light.frag       |   7 +
+ .../Shaders/environment_irradiance.comp       |   3 +
+ .../Shaders/far_research.glsl                 |  25 ++
+ src/Tertius.Rendering/Shaders/volume.glsl     |   7 +-
+ .../Shaders/volume_receive.glsl               |  14 +-
+ .../Shaders/volume_shade.frag                 |  51 +++
+ src/Tertius.Rendering/VulkanRenderer.cs       |   7 +-
+ .../ClosedRoomFarLightResearch.cs             | 295 ++++++++++++++++++
+ 14 files changed, 521 insertions(+), 8 deletions(-)
+ create mode 100644 src/Tertius.Rendering/FarLightResearch.cs
+ create mode 100644 src/Tertius.Rendering/Shaders/far_research.glsl
+ create mode 100644 tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+
+diff --git a/src/Tertius.Rendering/FarLightResearch.cs b/src/Tertius.Rendering/FarLightResearch.cs
+new file mode 100644
+index 000000000..580d1ef0f
+--- /dev/null
++++ b/src/Tertius.Rendering/FarLightResearch.cs
+@@ -0,0 +1,65 @@
++using System.Globalization;
++using System.Numerics;
++
++namespace Tertius.Rendering;
++
++/// <summary>
++/// RESEARCH #189, never for merge: the switches of the far light at the light volume's border (epic #111), read once from
++/// the process's environment.
++/// <list type="bullet">
++/// <item><c>TERTIUS_FAR_BORDER=1</c>: the outer grid's border input in direction d is the camera's frame's map's
++/// eye-independent light over d's cone, with a transmission of 1 (volume_shade.frag writes it, parentOutgoing reads
++/// it).</item>
++/// <item><c>TERTIUS_FAR_DROP_MAP=1</c>: a pixel inside the volume's box drops <c>d.a × map</c>; the map's irradiance
++/// lights only the part of the pixel that no level reads.</item>
++/// <item><c>TERTIUS_FAR_GLOSSY=1</c>: the same for the broad specular term.</item>
++/// <item><c>TERTIUS_FAR_STORE=full|cut|clip</c>: what the map's eye-independent light holds. full: today. cut: a texel
++/// whose surface lies inside the box counts 0 in the irradiance (the border still reads it whole). clip: the faces draw
++/// no fragment inside the box, so every reader of the map sees what lies behind (a stand-in for the far store).</item>
++/// <item><c>TERTIUS_GRAY_SHARE</c>: the volume's share of a gray source's bounce, 0.02 on main.</item>
++/// </list>
++/// </summary>
++internal static class FarLightResearch
++{
++    public const uint BorderBit = 1,
++        DropMapBit = 2,
++        CutBit = 4,
++        ClipBit = 8,
++        GlossyBit = 16,
++        ReadoutBit = 32;
++
++    /// <summary>The switches, read on every use, so that a test can change them between frames.</summary>
++    public static uint Bits => Read();
++
++    public static float GrayShare => float.TryParse(
++        s: Environment.GetEnvironmentVariable("TERTIUS_GRAY_SHARE"),
++        style: NumberStyles.Float,
++        provider: CultureInfo.InvariantCulture,
++        result: out float share
++    )
++        ? share
++        : 0.02f;
++
++    /// <summary>The outer grid's low corner, camera-relative, of the last frame that placed the grids.</summary>
++    public static Vector3 OuterCorner;
++
++    private static uint Read()
++    {
++        uint bits = 0;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_BORDER") == "1")
++            bits |= BorderBit;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_DROP_MAP") == "1")
++            bits |= DropMapBit;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_GLOSSY") == "1")
++            bits |= GlossyBit;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "1")
++            bits |= ReadoutBit;
++        bits |= Environment.GetEnvironmentVariable("TERTIUS_FAR_STORE") switch
++        {
++            "cut" => CutBit,
++            "clip" => ClipBit,
++            _ => 0u,
++        };
++        return bits;
++    }
++}
+diff --git a/src/Tertius.Rendering/Frame/DescriptorLayouts.cs b/src/Tertius.Rendering/Frame/DescriptorLayouts.cs
+index f1d883efd..6397eae5f 100644
+--- a/src/Tertius.Rendering/Frame/DescriptorLayouts.cs
++++ b/src/Tertius.Rendering/Frame/DescriptorLayouts.cs
+@@ -237,6 +237,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
+     /// </summary>
+     public const uint BlueNoiseBinding = 20;
+ 
++    /// <summary>RESEARCH #189: the eye-independent light cubes in the frame set (volume_shade.frag).</summary>
++    public const uint FarLightBinding = 21;
++
+     /// <summary>
+     /// The binding of the post set that holds the blue-noise mask for the output's dither (tonemap.glsl, blueNoiseMask). The
+     /// frame set's binding of the mask is for the compute stage only, because the fragment stages of the scene layouts
+@@ -1111,7 +1114,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
+                 21
+                     + 1
+                     + 4
+-                    + 6 * frames
++                    + 7 * frames
+                     + glowSourceSets
+                     + 2
+                     + PyramidLevelSets
+@@ -1541,12 +1544,14 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
+             // The blue-noise mask, which only compute shaders read (the screen tracer and the accumulator's spatial
+             // dispatch), so the fragment stages do not count it against maxPerStageDescriptorSampledImages.
+             Image(binding: BlueNoiseBinding, stages: ShaderStageFlags.ComputeBit),
++            // RESEARCH #189: the eye-independent light cubes, which the light volume's shading pass reads for the far light.
++            Image(binding: FarLightBinding, stages: shading),
+         ];
+         // The numbers skip 16, so a binding's place in the list is not its number, and the flags follow the list.
+         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[frame.Length];
+         for (int i = 0; i < frame.Length; i++)
+             if (
+-                ((ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, KeptPositionsBinding]).Contains(
++                ((ReadOnlySpan<uint>)[12, 14, FarLightBinding, ShadowAtlas.TileViewsBinding, KeptPositionsBinding]).Contains(
+                     frame[i].Binding
+                 )
+             )
+diff --git a/src/Tertius.Rendering/Frame/FrameResources.cs b/src/Tertius.Rendering/Frame/FrameResources.cs
+index fc4831861..e85ed1100 100644
+--- a/src/Tertius.Rendering/Frame/FrameResources.cs
++++ b/src/Tertius.Rendering/Frame/FrameResources.cs
+@@ -383,6 +383,12 @@ internal sealed unsafe class FrameResources : IDisposable
+         {
+             layouts.WriteImage(set: FrameSet, binding: 12, arrayElement: 0, image: environment.Specular);
+             layouts.WriteImage(set: FrameSet, binding: 14, arrayElement: 0, image: environment.Irradiance);
++            layouts.WriteImage(
++                set: FrameSet,
++                binding: DescriptorLayouts.FarLightBinding,
++                arrayElement: 0,
++                image: environment.EyeIndependentLight
++            );
+             environmentVersion = environment.ImagesVersion;
+         }
+ 
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 9f7cae4fe..5199e645e 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -146,7 +146,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     internal const uint PlaneLooksBytes = CellCount * PlanesPerCell * LookGroups * LookWords * 4;
+ 
+     // The list of border taps (LightGrid.borderTaps), after the planes' looks: 57,105,792 bytes in.
+-    private const uint BorderTapsOffset = PlaneLooksOffset + PlaneLooksBytes;
++    // RESEARCH #189: the far light's header (LightGrid.farInfo) and its light per direction (LightGrid.borderFar).
++    internal const uint FarInfoOffset = PlaneLooksOffset + PlaneLooksBytes;
++    private const uint FarBytes = 16 + Directions * 16;
++    private const uint BorderTapsOffset = FarInfoOffset + FarBytes;
+ 
+     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
+     // grid where the cell's share is below 1.
+@@ -607,6 +610,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
+             WriteBorderTaps(context);
+             borderTapsWritten = true;
+         }
++        // RESEARCH #189: the far light's switches, the camera's frame's map and the gray share (LightGrid.farInfo).
++        uint farBits = context.Environment is null ? FarLightResearch.Bits & ~FarLightResearch.BorderBit : FarLightResearch.Bits;
++        uint* farInfo = stackalloc uint[4];
++        farInfo[0] = farBits;
++        farInfo[1] = (uint)Math.Max(context.Scene.MapCount - 1, 0);
++        farInfo[2] = BitConverter.SingleToUInt32Bits(FarLightResearch.GrayShare);
++        farInfo[3] = 0;
++        context.Vk.CmdUpdateBuffer(
++            commandBuffer: context.CommandBuffer,
++            dstBuffer: Buffer.Handle,
++            dstOffset: FarInfoOffset,
++            dataSize: 16,
++            pData: farInfo
++        );
+         Clear(CounterOffset, ClearBytes);
+         Clear(BinsOffset, BinsBytes);
+         if (!looksZero)
+@@ -675,6 +692,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+                 InnerFrom = move == 0 ? 1 : FadingShell,
+             };
+         }
++        FarLightResearch.OuterCorner = new(grids[Levels - 1].X, grids[Levels - 1].Y, grids[Levels - 1].Z);
+         return renamed;
+     }
+ 
+@@ -722,6 +740,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     {
+         context.Barriers.Image(context.Shadows.Image, ImageUse.SampledFragment);
+         context.ShadowAtlas?.DeclareSampled(context.Barriers, ImageUse.SampledFragment);
++        // RESEARCH #189: the shading pass reads the eye-independent light for the far light at the border.
++        if (context.Environment is { } environment)
++            context.Barriers.Image(environment.EyeIndependentLight, ImageUse.SampledFragment);
+         BeginRaster(context, shading, new(PlaneColumns, PlaneRows));
+         context.Vk.CmdDraw(
+             commandBuffer: context.CommandBuffer,
+diff --git a/src/Tertius.Rendering/Shaders/composite_pass.glsl b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+index c56f60179..ef4641c2f 100644
+--- a/src/Tertius.Rendering/Shaders/composite_pass.glsl
++++ b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+@@ -125,6 +125,19 @@ void main()
+         indirectSpecular = mix(indirectSpecular, sceneGlossy, share);
+     }
+     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
++#ifdef LIGHT_VOLUME
++    // RESEARCH #189: TERTIUS_FAR_READOUT=1 shows the part that no level reads in red, whether the place lies inside the
++    // volume's box in green, and its Chebyshev distance from the box's center over 32 m in blue.
++    if ((farResearchBits() & FarReadoutBit) != 0u)
++    {
++        vec3 unusedDiffuse = vec3(0.0), unusedSpecular = vec3(0.0), unusedBroad;
++        uint unusedCorners;
++        applyLightVolumeSplit(s, V, factors, false, unusedDiffuse, unusedSpecular, unusedBroad, unusedCorners);
++        vec3 q = s.position - (vec3(frame.previousJitter.zw, frame.shadowParams.w) + 9.0);
++        float chebyshev = max(abs(q.x), max(abs(q.y), abs(q.z)));
++        outColor = vec4(farUnread, farInsideBox(s.position) ? 1.0 : 0.0, chebyshev / 32.0, 1.0);
++    }
++#endif
+     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
+     bool skin = s.model == ShadingSkin;
+     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));
+diff --git a/src/Tertius.Rendering/Shaders/environment_face.frag b/src/Tertius.Rendering/Shaders/environment_face.frag
+index 599149841..6f2f1e8a2 100644
+--- a/src/Tertius.Rendering/Shaders/environment_face.frag
++++ b/src/Tertius.Rendering/Shaders/environment_face.frag
+@@ -5,6 +5,7 @@
+ #include "material.glsl"
+ #define FACE_SURFACE_WRITES
+ #include "face_surface.glsl"
++#include "far_research.glsl"
+ 
+ // One surface of an environment face, drawn with mesh.vert in one of the face's three depth ranges
+ // (EnvironmentFacePass.cs). It lights nothing. It writes the face's surface record (face_surface.glsl): the surface
+@@ -23,6 +24,9 @@ void main()
+ {
+     // A face's eye is the camera's, at the origin (draw.eye is 0). A surface there has no direction toward it, and one
+     // whose vertex normal has no direction faces the eye.
++    // RESEARCH #189: under TERTIUS_FAR_STORE=clip a face draws no fragment inside the volume's box.
++    if ((farResearchBits() & FarClipBit) != 0u && farInsideBox(inPosition))
++        discard;
+     vec3 V = towardEye(inPosition);
+     SurfaceSample s = sampleMaterial(inInstanceWords.x, inTexCoord, inNormal, inTangent, V);
+     // The glow of an entity that holds a light adds nothing, as in the bounce source. Else the map's irradiance lights the
+diff --git a/src/Tertius.Rendering/Shaders/environment_face_light.frag b/src/Tertius.Rendering/Shaders/environment_face_light.frag
+index c818b06c3..2bf1d381b 100644
+--- a/src/Tertius.Rendering/Shaders/environment_face_light.frag
++++ b/src/Tertius.Rendering/Shaders/environment_face_light.frag
+@@ -6,6 +6,7 @@
+ #include "lighting.glsl"
+ #include "sky.glsl"
+ #include "face_surface.glsl"
++#include "far_research.glsl"
+ 
+ // The light pass of an environment face (EnvironmentFacePass.cs): one fullscreen triangle over the face, after its
+ // surfaces wrote the surface record (face_surface.glsl). It writes every texel of the face once.
+@@ -47,6 +48,8 @@ void main()
+         vec3 sky = skyRadiance(direction);
+         outColor = vec4(sky, 1.0);
+         outEyeIndependent = vec4(sky, 1.0);
++        if ((farResearchBits() & FarCutBit) != 0u)
++            outEyeIndependent.a = 3.0;
+         return;
+     }
+ 
+@@ -62,4 +65,8 @@ void main()
+     // "The haze"). Both parts are at most MaxRadiance, and so is their convex sum.
+     outColor = vec4(throughAir(radiance, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
+     outEyeIndependent = vec4(throughAir(eyeIndependent, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
++    // RESEARCH #189: under TERTIUS_FAR_STORE=cut the alpha holds 2 plus whether the surface lies outside the volume's box,
++    // and the irradiance pass counts the light by that share.
++    if ((farResearchBits() & FarCutBit) != 0u)
++        outEyeIndependent.a = farInsideBox(s.position) ? 2.0 : 3.0;
+ }
+diff --git a/src/Tertius.Rendering/Shaders/environment_irradiance.comp b/src/Tertius.Rendering/Shaders/environment_irradiance.comp
+index 15e571939..072d62738 100644
+--- a/src/Tertius.Rendering/Shaders/environment_irradiance.comp
++++ b/src/Tertius.Rendering/Shaders/environment_irradiance.comp
+@@ -66,6 +66,9 @@ void main()
+         // is an integer, which Vulkan rounds to itself.
+         sourceLight[index] = textureLod(
+             samplerCubeArray(eyeIndependentLight, environmentSampler), vec4(ray, float(prefilter.map)), sourceLevel);
++        // RESEARCH #189: under TERTIUS_FAR_STORE=cut the alpha is 2 plus the share of the texel outside the box.
++        if (sourceLight[index].a >= 1.5)
++            sourceLight[index] = vec4(sourceLight[index].rgb * (sourceLight[index].a - 2.0), 0.0);
+         memoryBarrierShared();
+         barrier();
+         for (uint i = lane; i < Invocations; i += Lanes)
+diff --git a/src/Tertius.Rendering/Shaders/far_research.glsl b/src/Tertius.Rendering/Shaders/far_research.glsl
+new file mode 100644
+index 000000000..7ebe24b66
+--- /dev/null
++++ b/src/Tertius.Rendering/Shaders/far_research.glsl
+@@ -0,0 +1,25 @@
++// RESEARCH #189, never for merge: the far light's switches (FarLightResearch.cs) as the frame block carries them.
++#ifndef TERTIUS_FAR_RESEARCH_GLSL
++#define TERTIUS_FAR_RESEARCH_GLSL
++#include "frame.glsl"
++
++const uint FarBorderBit = 1u;
++const uint FarDropMapBit = 2u;
++const uint FarCutBit = 4u;
++const uint FarClipBit = 8u;
++const uint FarGlossyBit = 16u;
++const uint FarReadoutBit = 32u;
++
++uint farResearchBits()
++{
++    return uint(frame.ambientSky.w);
++}
++
++// Whether a camera-relative place lies inside the volume's box: the outer grid of 18 cells of 1 m, whose low corner
++// the frame carries from the last placed grids.
++bool farInsideBox(vec3 p)
++{
++    vec3 q = p - vec3(frame.previousJitter.zw, frame.shadowParams.w);
++    return all(greaterThanEqual(q, vec3(0.0))) && all(lessThan(q, vec3(18.0)));
++}
++#endif
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index 10c786989..d030f8e03 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -2,7 +2,8 @@
+ // A plane's area sums count 4096 units per cell face, 256 per column of the capture.
+ #include "volume_layout.glsl"
+ const float EmissionScale = 4.0;
+-const float NeutralSourceShare = 0.02;
++// RESEARCH #189: TERTIUS_GRAY_SHARE (FarLightResearch.GrayShare), 0.02 on main, from LightGrid.farInfo.z.
++#define NeutralSourceShare (uintBitsToFloat(volume.farInfo.z))
+ // The paint words of a look (THE PLANES' LOOK) sum, in integers, products as small as area x weight x colored part, and
+ // one column adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives
+ // 0.02 x 0.1 x 256, about half a step per column at one step per unit, so its wash would round away. 64 steps per unit
+@@ -60,6 +61,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer
+     uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
+     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
+     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
++    uvec4 farInfo;                                     // RESEARCH #189: x the switches (FarLightResearch), y the camera's frame's map, z the gray share
++    vec4 borderFar[Directions];                        // RESEARCH #189: the far light that enters the outer grid along each direction
+     uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,105,792
+ }
+ volume;
+@@ -345,7 +348,7 @@ float readShare(int level, vec4 grid, vec3 p)
+ vec4 parentOutgoing(ivec3 c, int level, int direction)
+ {
+     if (level + 1 == Levels)
+-        return vec4(0, 0, 0, 1);
++        return vec4(volume.borderFar[direction].rgb, 1); // RESEARCH #189: 0 unless TERTIUS_FAR_BORDER=1
+     vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
+     vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
+     ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
+diff --git a/src/Tertius.Rendering/Shaders/volume_receive.glsl b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+index 93b2579a8..f39d04801 100644
+--- a/src/Tertius.Rendering/Shaders/volume_receive.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+@@ -6,6 +6,7 @@
+ #endif
+ #define VOLUME_ACCESS readonly
+ #include "volume.glsl"
++#include "far_research.glsl"
+ 
+ // The bits of one level in the corners that a pixel keeps (applyLightVolumeSplit): bits 8 × level to 8 × level + 7.
+ const uint CornersPerLevel = 8u;
+@@ -112,6 +113,9 @@ void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
+     specular = vec3(decodeFloat21(b0), decodeFloat21(b1), decodeFloat21(b2));
+ }
+ 
++// RESEARCH #189: the part of the last pixel that no level read (applyLightVolumeSplit), for the readout.
++float farUnread = 1.0;
++
+ // Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
+ // specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
+ // the corners of share 1/2 or more on each level that the pass reads (volumeCornerBits), CornersPerLevel bits from bit
+@@ -168,11 +172,17 @@ void applyLightVolumeSplit(
+     }
+     d.a -= blind;
+     g.a -= blind;
+-    diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
++    // RESEARCH #189: under TERTIUS_FAR_DROP_MAP the map lights only the part of the pixel that no level reads, the part
++    // outside the box; the field carries the far light inside it.
++    uint farBits = farResearchBits();
++    float unread = clamp(remaining - blind, 0.0, 1.0);
++    farUnread = unread;
++    float mapShare = (farBits & FarDropMapBit) != 0u ? unread : clamp(d.a, 0.0, 1.0);
++    diffuse = mapShare * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+     broadSpecular = specular;
+     if (needsSpecular)
+     {
+-        float open = clamp(g.a, 0.0, 1.0);
++        float open = (farBits & FarGlossyBit) != 0u ? unread : clamp(g.a, 0.0, 1.0);
+         broadSpecular = open * specular + factors.specular * max(g.rgb, vec3(0));
+         // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
+         specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
+diff --git a/src/Tertius.Rendering/Shaders/volume_shade.frag b/src/Tertius.Rendering/Shaders/volume_shade.frag
+index 60f15304e..2724e7443 100644
+--- a/src/Tertius.Rendering/Shaders/volume_shade.frag
++++ b/src/Tertius.Rendering/Shaders/volume_shade.frag
+@@ -9,6 +9,50 @@
+ // restraint).
+ #define VOLUME_JUDGES_LAMPS
+ #include "lighting.glsl"
++#include "far_research.glsl"
++
++// RESEARCH #189: the eye-independent light cubes (EnvironmentMap.EyeIndependentLight), for the far light at the border.
++layout(set = 0, binding = 21) uniform textureCubeArray farEyeIndependentLight;
++
++// RESEARCH #189: the far light that enters the outer grid along direction `d`: the mean of the camera's frame's
++// eye-independent light over the directions whose nearest of the 32 is d's source, -normalize(step), weighted by solid
++// angle. The cube's level of FarSamples texels a side gives 6 × FarSamples² samples.
++const uint FarSamples = 16u;
++vec4 farLightAlong(int d)
++{
++    uint map = volume.farInfo.y;
++    uint size = uint(textureSize(samplerCubeArray(farEyeIndependentLight, environmentSampler), 0).x);
++    float level = max(log2(float(size) / float(FarSamples)), 0.0);
++    vec3 sum = vec3(0.0);
++    float weight = 0.0;
++    for (uint face = 0u; face < 6u; face++)
++        for (uint t = 0u; t < FarSamples * FarSamples; t++)
++        {
++            vec2 st = (vec2(t % FarSamples, t / FarSamples) + 0.5) / float(FarSamples);
++            vec3 ray = faceRay(face, st);
++            float w = 1.0 / pow(dot(ray, ray), 1.5);
++            vec3 unit = normalize(ray);
++            // The map's axes to world axes: R_i v R_i*, the inverse of inMapAxes.
++            vec4 axes = frame.mapAxes[map];
++            vec3 world = unit + 2.0 * cross(axes.xyz, cross(axes.xyz, unit) + axes.w * unit);
++            int nearest = 0;
++            float best = -2.0;
++            for (int j = 0; j < Directions; j++)
++            {
++                float c = dot(world, -normalize(vec3(directionStep(j))));
++                if (c > best)
++                {
++                    best = c;
++                    nearest = j;
++                }
++            }
++            if (nearest != d)
++                continue;
++            sum += w * textureLod(samplerCubeArray(farEyeIndependentLight, environmentSampler), vec4(ray, float(map)), level).rgb;
++            weight += w;
++        }
++    return vec4(weight > 0.0 ? sum / weight : vec3(0.0), 0.0);
++}
+ 
+ // How far the place where a plane's light is evaluated stands off its surface along the surface's normal, in meters. The
+ // stand-off keeps the shadow lookups clear of the surface itself, which is a matter of the shadow map's filtered
+@@ -55,6 +99,13 @@ GroupLight groupLightAt(int k, int group)
+ void main()
+ {
+     int k = int(gl_FragCoord.y) * PlaneColumns + int(gl_FragCoord.x);
++    // RESEARCH #189: the pixels past the last plane slot write the far light of the 32 directions.
++    int far = k - CellCount * PlanesPerCell;
++    if (!gl_HelperInvocation && far >= 0 && far < Directions)
++    {
++        volume.borderFar[far] = (volume.farInfo.x & FarBorderBit) != 0u ? min(farLightAlong(far), vec4(MaxFieldValue)) : vec4(0.0);
++        return;
++    }
+     if (gl_HelperInvocation || k >= CellCount * PlanesPerCell || planeMaskOf(volume.planes[k]) == 0u)
+         return;
+     for (int group = LastingGroup; group <= MoversGroup; ++group)
+diff --git a/src/Tertius.Rendering/VulkanRenderer.cs b/src/Tertius.Rendering/VulkanRenderer.cs
+index c8d5b7377..659886bda 100644
+--- a/src/Tertius.Rendering/VulkanRenderer.cs
++++ b/src/Tertius.Rendering/VulkanRenderer.cs
+@@ -1013,7 +1013,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
+                     ? jitter
+                     : Fsr3Upscaler.JitterOffset((int)((pending.DrawIndex - 1) % phases), phases);
+         }
+-        LastScene.Constants.PreviousJitter = new(previousJitter, 0, 0);
++        // RESEARCH #189: the far light's switches in ambientSky.w, the outer grid's corner of the last placed grids in
++        // previousJitter.zw and shadowParams.w (FarLightResearch).
++        Vector3 farCorner = FarLightResearch.OuterCorner;
++        LastScene.Constants.PreviousJitter = new(previousJitter, farCorner.X, farCorner.Y);
++        LastScene.Constants.ShadowParams.W = farCorner.Z;
++        LastScene.Constants.AmbientSky.W = FarLightResearch.Bits;
+         Extent2D outputSize = targets.OutputExtent;
+         LastScene.Constants.OutputViewport = new(
+             x: outputSize.Width,
+diff --git a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+new file mode 100644
+index 000000000..e6cb06c9f
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+@@ -0,0 +1,295 @@
++using System.Numerics;
++using Tertius.Testing;
++
++namespace Tertius.Rendering.Tests;
++
++/// <summary>
++/// RESEARCH #189 (never for merge): the sky light that a closed room lets in when the light volume's outer border carries
++/// the far light (FarLightResearch). A closed room of 2.4 × 2.2 × 8 m with 10 cm gray walls (#100's room) stands on a
++/// sunlit ground under a bright sky, with one lamp inside, and the camera in its middle looks down its length. The test
++/// takes main at its settled exposure, then at that exposure: main, the field alone (B: the far store clipped, the
++/// border dark, the map dropped inside the box, gray share 1), and the field with the far light at the border (C: B
++/// with the border on). C − B is the far light that enters, all of it a leak in a closed room. It also reads the field's
++/// transmission per direction in the fine grid's cells along the left wall and the floor. Run it alone: it sets the
++/// process's environment.
++/// </summary>
++[Collection(GpuCollection.Name)]
++public sealed class ClosedRoomFarLightResearch
++{
++    private const int Width = 480;
++    private const int Height = 270;
++    private const float SolarConstant = 1361;
++    private const float HouseholdBulbPower = 2.5f;
++
++    /// <summary>The room's inner half sizes, in m.</summary>
++    private static readonly Vector3 Inner = new(1.2f, 1.1f, 4f);
++
++    private static readonly Vector3 HighSun = Vector3.Normalize(new(0.3f, 1, 0.4f));
++
++    /// <summary>A bright day sky, in W/(m²·sr), on an Earth-sized planet.</summary>
++    private static readonly PlanetMedium Day = new(
++        Radius: 6_371_000,
++        SurfaceDensity: 1.2f,
++        ScaleHeight: 8500,
++        Drag: 2,
++        SkyRadiance: new(40, 60, 100)
++    );
++
++    private static readonly string[] Switches =
++    [
++        "TERTIUS_FAR_BORDER",
++        "TERTIUS_FAR_DROP_MAP",
++        "TERTIUS_FAR_STORE",
++        "TERTIUS_GRAY_SHARE",
++        "TERTIUS_FAR_GLOSSY",
++    ];
++
++    [Theory]
++    [InlineData("as built", 0f, 0f, false)]
++    [InlineData("shifted half a fine cell", 0f, 0.125f, false)]
++    [InlineData("turned 45 degrees", 45f, 0f, false)]
++    [InlineData("open far end (control)", 0f, 0f, true)]
++    public void TheSkyLightThatAClosedRoomLetsIn(string name, float yawDegrees, float shift, bool openEnd)
++    {
++        var lines = new List<string>();
++        try
++        {
++            Set();
++            (float stops, Dictionary<string, float> settled, _) = Take(exposure: AutoExposure.Default, name: name, yawDegrees: yawDegrees, shift: shift, openEnd: openEnd);
++            lines.Add($"{name}: main settles at {stops:F3} stops; {Format(settled)}");
++            VulkanRenderer renderer = Renderer(new FixedExposure(stops));
++            try
++            {
++                RenderSnapshot snapshot = Room(renderer: renderer, yawDegrees: yawDegrees, shift: shift, openEnd: openEnd);
++                var results = new Dictionary<string, Dictionary<string, float>>();
++                foreach (
++                    (string variant, string[] env) in new[]
++                    {
++                        ("main", Array.Empty<string>()),
++                        ("B", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1" }),
++                        ("C", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1" }),
++                        ("C-full", new[] { "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1" }),
++                        ("main-clip-border", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_BORDER=1" }),
++                    }
++                )
++                {
++                    Set(env);
++                    Capture frame = Settle(renderer, snapshot, 60);
++                    results[variant] = Regions(frame);
++                    frame.Save(OutPath($"room-{Slug(name)}-{variant}.png"));
++                    lines.Add($"{name}, {variant} at {stops:F3} stops: {Format(results[variant])}");
++                    if (variant == "B")
++                        lines.AddRange(Transmissions(renderer, name, yawDegrees));
++                }
++
++                foreach (string region in results["main"].Keys)
++                    lines.Add(
++                        $"{name}, {region}: main {results["main"][region]:F1}, B {results["B"][region]:F1}, "
++                            + $"leak C − B {results["C"][region] - results["B"][region]:F2} levels, "
++                            + $"C-full − B {results["C-full"][region] - results["B"][region]:F2}"
++                    );
++            }
++            finally
++            {
++                Gpu.DisposeAndAssertClean(renderer);
++            }
++        }
++        finally
++        {
++            Set();
++            foreach (string line in lines)
++                TestContext.Current.TestOutputHelper!.WriteLine(line);
++            File.AppendAllLines(OutPath("closed-room.txt"), lines);
++        }
++    }
++
++    private static string OutPath(string file)
++    {
++        string folder = Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_OUT") ?? Path.GetTempPath();
++        Directory.CreateDirectory(folder);
++        return Path.Combine(folder, file);
++    }
++
++    private static string Slug(string name) => name.Replace(' ', '-');
++
++    private static void Set(params string[] assignments)
++    {
++        foreach (string name in Switches)
++            Environment.SetEnvironmentVariable(name, null);
++        foreach (string assignment in assignments)
++        {
++            string[] parts = assignment.Split('=');
++            Environment.SetEnvironmentVariable(parts[0], parts[1]);
++        }
++    }
++
++    private static VulkanRenderer Renderer(ExposureSetting exposure) =>
++        Gpu.Headless(
++            width: Width,
++            height: Height,
++            exposure: exposure,
++            environmentMap: SceneEnvironmentMap.Default,
++            lightVolume: true,
++            outputDither: false,
++            warmUpFrames: 0
++        );
++
++    private static (float Stops, Dictionary<string, float> Regions, Capture Frame) Take(
++        ExposureSetting exposure,
++        string name,
++        float yawDegrees,
++        float shift,
++        bool openEnd
++    )
++    {
++        VulkanRenderer renderer = Renderer(exposure);
++        try
++        {
++            Capture frame = Settle(renderer, Room(renderer: renderer, yawDegrees: yawDegrees, shift: shift, openEnd: openEnd), 90);
++            frame.Save(OutPath($"room-{Slug(name)}-main-auto.png"));
++            return (renderer.LastFrameStats.Exposure!.Value.Stops, Regions(frame), frame);
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    private static int draws;
++
++    private static Capture Settle(VulkanRenderer renderer, RenderSnapshot snapshot, int frames)
++    {
++        Capture frame = default!;
++        for (int draw = 0; draw < frames; draw++)
++        {
++            snapshot.Time = ++draws / 60.0;
++            frame = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: $"draw {draw}");
++        }
++        return frame;
++    }
++
++    /// <summary>The room, its lamp, the ground under it, the sun and the day sky, turned by the yaw and shifted.</summary>
++    private static RenderSnapshot Room(VulkanRenderer renderer, float yawDegrees, float shift, bool openEnd)
++    {
++        RenderSnapshot snapshot = Gpu.Snapshot(HighSun, starIrradiance: SolarConstant);
++        snapshot.Ambient.Intensity = 0;
++        var center = new Vector3(0, -(float)Day.Radius - 1.2f, 0);
++        snapshot.Atmosphere = new(Center: center, PreviousCenter: center, Medium: Day, Sun: 0);
++        TestChains.Of(snapshot, (1, Quaternion.Identity), (0, Quaternion.Identity));
++        Quaternion yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
++        snapshot.Camera = snapshot.Camera with { Rotation = yaw, PreviousRotation = yaw };
++        snapshot.Lights.Add(
++            Gpu.Lamp(
++                position: Vector3.Transform(new Vector3(0, 0.4f, -1.5f) + new Vector3(shift), yaw),
++                color: Vector3.One,
++                intensity: HouseholdBulbPower / (4 * MathF.PI),
++                chainDepth: TestChains.CamerasFrame
++            )
++        );
++        MeshId box = renderer.CreateMesh(Primitives.Box(new Vector3(0.5f)));
++        MaterialId wall = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), roughness: 1));
++        MaterialId ground = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.3f, y: 0.3f, z: 0.3f, w: 1), roughness: 1));
++        Vector3 offset = new(shift);
++        uint entity = 1;
++        void Add(Vector3 c, Vector3 size, MaterialId material) =>
++            snapshot.Instances.Add(
++                Gpu.Instance(
++                    mesh: box,
++                    material: material,
++                    position: Vector3.Transform(c + offset, yaw),
++                    scale: size,
++                    chainDepth: TestChains.CamerasFrame,
++                    rotation: yaw,
++                    entity: entity++
++                )
++            );
++        const float t = 0.1f;
++        Vector3 outer = Inner + new Vector3(t);
++        float length = 2 * outer.Z;
++        Add(new(-Inner.X - t / 2, 0, 0), new(t, 2 * outer.Y, length), wall);
++        Add(new(Inner.X + t / 2, 0, 0), new(t, 2 * outer.Y, length), wall);
++        Add(new(0, -Inner.Y - t / 2, 0), new(2 * Inner.X, t, length), wall);
++        Add(new(0, Inner.Y + t / 2, 0), new(2 * Inner.X, t, length), wall);
++        Add(new(0, 0, Inner.Z + t / 2), new(2 * Inner.X, 2 * Inner.Y, t), wall);
++        if (!openEnd)
++            Add(new(0, 0, -Inner.Z - t / 2), new(2 * Inner.X, 2 * Inner.Y, t), wall);
++        // The ground: a slab 1 km wide under the room's floor.
++        Add(new(0, -outer.Y - 0.5f, 0), new(1000, 1, 1000), ground);
++        return snapshot;
++    }
++
++    /// <summary>The mean of the Rec. 709 luma in levels of 255 over the left wall, the right wall, the floor and the far wall.</summary>
++    private static Dictionary<string, float> Regions(Capture frame)
++    {
++        float Mean(int x0, int x1, int y0, int y1)
++        {
++            double sum = 0;
++            int count = 0;
++            for (int y = y0; y < y1; y++)
++            for (int x = x0; x < x1; x++)
++            {
++                int i = 4 * (y * frame.Width + x);
++                sum += 0.2126 * frame.Rgba[i] + 0.7152 * frame.Rgba[i + 1] + 0.0722 * frame.Rgba[i + 2];
++                count++;
++            }
++            return (float)(sum / count);
++        }
++        return new()
++        {
++            ["left wall"] = Mean(x0: 0, x1: Width / 6, y0: Height * 3 / 8, y1: Height * 5 / 8),
++            ["right wall"] = Mean(x0: Width * 5 / 6, x1: Width, y0: Height * 3 / 8, y1: Height * 5 / 8),
++            ["floor"] = Mean(x0: Width / 3, x1: Width * 2 / 3, y0: Height * 7 / 8, y1: Height),
++            ["ceiling"] = Mean(x0: Width / 3, x1: Width * 2 / 3, y0: 0, y1: Height / 8),
++            ["far wall"] = Mean(x0: Width * 7 / 16, x1: Width * 9 / 16, y0: Height * 7 / 16, y1: Height * 9 / 16),
++        };
++    }
++
++    private static string Format(Dictionary<string, float> regions) =>
++        string.Join(", ", regions.Select(r => $"{r.Key} {r.Value:F1}"));
++
++    /// <summary>
++    /// The field's transmission per direction (its fourth channel) in the fine grid's cells whose centers lie within one
++    /// cell inside the left wall and the floor, at least 1 m from the end walls: the mean over the cells, per direction.
++    /// </summary>
++    private static IEnumerable<string> Transmissions(VulkanRenderer renderer, string name, float yawDegrees)
++    {
++        Vector4[] field = renderer.ReadVolumeField();
++        Vector4[] grids = renderer.ReadVolumeGrids();
++        Quaternion unyaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -yawDegrees * MathF.PI / 180f);
++        foreach (int level in new[] { 0, 1, 2 })
++        {
++            Vector4 grid = grids[level];
++            int side = VolumeSweepLayout.SideOf(level);
++            foreach (
++                (string place, Func<Vector3, bool> near) in new (string Place, Func<Vector3, bool> Near)[]
++                {
++                    ("left wall", p => p.X < -Inner.X + grid.W && p.X > -Inner.X && MathF.Abs(p.Y) < 0.8f && MathF.Abs(p.Z) < 3),
++                    ("floor", p => p.Y < -Inner.Y + grid.W && p.Y > -Inner.Y && MathF.Abs(p.X) < 0.9f && MathF.Abs(p.Z) < 3),
++                }
++            )
++            {
++                var sums = new double[VolumeSweepLayout.Directions];
++                int cells = 0;
++                for (int z = 0; z < side; z++)
++                for (int y = 0; y < side; y++)
++                for (int x = 0; x < side; x++)
++                {
++                    Vector3 world = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(x, y, z) + new Vector3(0.5f)) * grid.W;
++                    Vector3 room = Vector3.Transform(world, unyaw);
++                    if (!near(room))
++                        continue;
++                    cells++;
++                    int local = VolumeSweepLayout.CellIndex(level, (x, y, z));
++                    for (int d = 0; d < VolumeSweepLayout.Directions; d++)
++                        sums[d] += field[VolumeSweepLayout.FieldIndex(level, d, local)].W;
++                }
++                if (cells == 0)
++                    continue;
++                double[] means = sums.Select(s => s / cells).ToArray();
++                string all = string.Join(" ", means.Select(m => m.ToString("F3")));
++                yield return $"{name}, level {level}, {place}, {cells} cells: transmission per direction mean {means.Average():F4}, "
++                    + $"largest {means.Max():F4}, directions above 0.01 {means.Count(m => m > 0.01)}; [{all}]";
++            }
++        }
++    }
++}
+-- 
+2.56.0
+

@@ -1,0 +1,371 @@
+From 861fc2d19f1a6c100a3078f9bd917fac73784904 Mon Sep 17 00:00:00 2001
+From: Alexis Purslane <author@localhost>
+Date: Wed, 9 Dec 2026 12:57:22 -0500
+Subject: [PATCH 6/7] RESEARCH #189: variant D in the tests, #188's tests at
+ shares below 1/2
+
+- TERTIUS_FAR_NO_KEEP=1 removes the exception keep, to test whether D needs it.
+- The outer-edge and wall-scene tests come from #193. The roof test also runs at
+  eyes below the origin, where the roof layer's share lies below 1/2.
+- A research test restates #75's snap test for a border fed by the far store:
+  no sky enters a closed cube in the outer grid's last cell.
+- The room test adds D, Da and Da with a read span of 0.5 cells.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/Tertius.Rendering/FarLightResearch.cs     |  5 +-
+ .../Shaders/volume_prep.comp                  |  3 +
+ .../ClosedRoomFarLightResearch.cs             | 12 ++-
+ .../LightVolumeOuterEdgeTests.cs              | 84 +++++++++++++++++--
+ .../LightVolumeRenderTests.cs                 | 43 ++++++++++
+ .../LightVolumeWallSceneTests.cs              | 68 +++++++++------
+ 6 files changed, 177 insertions(+), 38 deletions(-)
+
+diff --git a/src/Tertius.Rendering/FarLightResearch.cs b/src/Tertius.Rendering/FarLightResearch.cs
+index 731b8120f..855bd52f6 100644
+--- a/src/Tertius.Rendering/FarLightResearch.cs
++++ b/src/Tertius.Rendering/FarLightResearch.cs
+@@ -29,7 +29,8 @@ internal static class FarLightResearch
+         ReadoutBit = 32,
+         OpenBit = 64,
+         SplitBit = 128,
+-        NoFadeBit = 256;
++        NoFadeBit = 256,
++        NoKeepBit = 512;
+ 
+     /// <summary>The switches, read on every use, so that a test can change them between frames.</summary>
+     public static uint Bits => Read();
+@@ -67,6 +68,8 @@ internal static class FarLightResearch
+             bits |= GlossyBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_NO_FADE") == "1")
+             bits |= NoFadeBit;
++        if (Environment.GetEnvironmentVariable("TERTIUS_FAR_NO_KEEP") == "1")
++            bits |= NoKeepBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "1")
+             bits |= ReadoutBit;
+         if (Environment.GetEnvironmentVariable("TERTIUS_FAR_READOUT") == "open")
+diff --git a/src/Tertius.Rendering/Shaders/volume_prep.comp b/src/Tertius.Rendering/Shaders/volume_prep.comp
+index 1bcbe363d..4716a34de 100644
+--- a/src/Tertius.Rendering/Shaders/volume_prep.comp
++++ b/src/Tertius.Rendering/Shaders/volume_prep.comp
+@@ -287,6 +287,9 @@ void main()
+             selfCov = 1.0;
+         }
+         keep = passTotal > 1e-6 ? min(1.0, (1.0 - selfCov) / passTotal) : 1.0;
++        // RESEARCH #189: TERTIUS_FAR_NO_KEEP=1 removes the exception keep (#184 row 8).
++        if ((volume.farInfo.x & 512u) != 0u)
++            keep = 1.0;
+     }
+ 
+     vec3 hEmit = vec3(0.0);
+diff --git a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+index 6f43f8ac6..87386bf97 100644
+--- a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
++++ b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+@@ -42,6 +42,9 @@ public sealed class ClosedRoomFarLightResearch
+         "TERTIUS_FAR_STORE",
+         "TERTIUS_GRAY_SHARE",
+         "TERTIUS_FAR_GLOSSY",
++        "TERTIUS_FAR_NO_FADE",
++        "TERTIUS_FAR_READ_SPAN",
++        "TERTIUS_FAR_NO_KEEP",
+     ];
+ 
+     [Theory]
+@@ -83,6 +86,9 @@ public sealed class ClosedRoomFarLightResearch
+                         ("C-full", new[] { "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1", "TERTIUS_FAR_GLOSSY=1" }),
+                         ("main-clip-border", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_BORDER=1" }),
+                         ("Pa", new[] { "TERTIUS_FAR_STORE=split", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1" }),
++                        ("D", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1", "TERTIUS_FAR_GLOSSY=1", "TERTIUS_FAR_NO_FADE=1" }),
++                        ("Da", new[] { "TERTIUS_FAR_STORE=split", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1", "TERTIUS_FAR_NO_FADE=1" }),
++                        ("Da-span0.5", new[] { "TERTIUS_FAR_STORE=split", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1", "TERTIUS_FAR_NO_FADE=1", "TERTIUS_FAR_READ_SPAN=0.5" }),
+                     }
+                 )
+                 {
+@@ -91,15 +97,15 @@ public sealed class ClosedRoomFarLightResearch
+                     results[variant] = Regions(frame);
+                     frame.Save(OutPath($"room-{Slug(name)}-{variant}.png"));
+                     lines.Add($"{name}, {variant} at {stops:F3} stops: {Format(results[variant])}");
+-                    if (variant == "B")
+-                        lines.AddRange(Transmissions(renderer, name, yawDegrees));
++                    if (variant is "B" or "D")
++                        lines.AddRange(Transmissions(renderer, $"{name} [{variant}]", yawDegrees));
+                 }
+ 
+                 foreach (string region in results["main"].Keys)
+                     lines.Add(
+                         $"{name}, {region}: main {results["main"][region]:F1}, B {results["B"][region]:F1}, "
+                             + $"leak C − B {results["C"][region] - results["B"][region]:F2} levels, "
+-                            + $"C-full − B {results["C-full"][region] - results["B"][region]:F2}"
++                            + $"C-full − B {results["C-full"][region] - results["B"][region]:F2}, D − B {results["D"][region] - results["B"][region]:F2}"
+                     );
+             }
+             finally
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs
+index b2c9af0f1..56e6479b7 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs
+@@ -16,10 +16,12 @@ public sealed class LightVolumeOuterEdgeTests
+     private const int Outer = VolumeSweepLayout.Levels - 1;
+ 
+     /// <summary>
+-    /// The outer grid's field and corner in a frame with a bell: a roof 3 m above the camera and four walls from it down
+-    /// past the outer grid's bottom face, 6 m from the camera, all inside the outer grid (which reaches 9 m).
++    /// The outer grid's field and corner in a frame with a bell: a roof 0.3 m thick whose middle lies
++    /// <paramref name="roof"/> m above the frame's origin, and four walls from the roof's middle down to 12 m below the
++    /// origin, past the outer grid's bottom face, 6 m from the vertical through the origin, all inside the outer grid
++    /// (which reaches 9 m). The camera stands <paramref name="eye"/> m above the origin.
+     /// </summary>
+-    private static (Vector4[] Field, Vector4 Grid) FieldUnderABell()
++    private static (Vector4[] Field, Vector4 Grid) FieldUnderABell(float roof = 3, float eye = 0)
+     {
+         VulkanRenderer renderer = Gpu.VolumeRenderer();
+         try
+@@ -27,13 +29,17 @@ public sealed class LightVolumeOuterEdgeTests
+             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+             RenderSnapshot scene = Gpu.DarkSnapshot();
++            scene.Camera.Position = new(0, eye, 0);
++            scene.Camera.PreviousPosition = scene.Camera.Position;
++            float wallMiddle = (roof - 12) / 2,
++                wallHeight = roof + 12;
+             (Vector3 Position, Vector3 Scale)[] slabs =
+             [
+-                (new(0, 3, 0), new(12.4f, 0.3f, 12.4f)),
+-                (new(6, -4.5f, 0), new(0.3f, 15, 12.4f)),
+-                (new(-6, -4.5f, 0), new(0.3f, 15, 12.4f)),
+-                (new(0, -4.5f, 6), new(12.4f, 15, 0.3f)),
+-                (new(0, -4.5f, -6), new(12.4f, 15, 0.3f)),
++                (new(0, roof, 0), new(12.4f, 0.3f, 12.4f)),
++                (new(6, wallMiddle, 0), new(0.3f, wallHeight, 12.4f)),
++                (new(-6, wallMiddle, 0), new(0.3f, wallHeight, 12.4f)),
++                (new(0, wallMiddle, 6), new(12.4f, wallHeight, 0.3f)),
++                (new(0, wallMiddle, -6), new(12.4f, wallHeight, 0.3f)),
+             ];
+             uint entity = 1;
+             foreach ((Vector3 position, Vector3 scale) in slabs)
+@@ -100,6 +106,68 @@ public sealed class LightVolumeOuterEdgeTests
+             .OnlyContain(w => w < 0.02f, "every straight ray up from inside the bell meets the roof or a wall");
+     }
+ 
++    /// <summary>
++    /// A roof in the outer grid's last layer (volume_prep.comp, THE ROUNDED TAP): the bell's roof lies 8.2 m above the
++    /// origin, in the outer grid's top layer, as the deck's roof lies over the cabin. The camera stands 0.1 to 0.4 m
++    /// above the origin, so the top layer's share lies between 0.6 and 0.9. A tap closed by the roof passes one less the
++    /// roof cell's share, and without the rounding that part of the top layer's sky ran down through the roof into
++    /// every layer below: 0.18 of the sky at a share of 0.6, 0.11 at 0.75 and 0.04 at 0.9, on 2026-12-09. The test holds
++    /// for shares of 1/2 and above only. Below 1/2 the rounded pass is 1, the top layer hands its roof over to the open
++    /// sky, and up to 0.24 (share 0.49) to 0.92 (share 0.05) of the sky reaches the cells under the roof. Issue #189
++    /// records those values for the closed-room leak. Beside the bell, the same layers take the full sky from above.
++    /// </summary>
++    [Theory]
++    [InlineData(0.1f)]
++    [InlineData(0.25f)]
++    [InlineData(0.4f)]
++    // RESEARCH #189: eyes below the origin put the roof layer's share below 1/2.
++    [InlineData(-0.1f)]
++    [InlineData(-0.25f)]
++    [InlineData(-0.4f)]
++    public void TheCellsUnderARoofInTheOuterGridsLastLayerGetNoSkyThroughTheRoof(float eye)
++    {
++        (Vector4[] field, Vector4 grid) = FieldUnderABell(roof: 8.2f, eye: eye);
++        int side = VolumeSweepLayout.SideOf(Outer);
++        VolumeSweepLayout
++            .CellShare(Outer, grid, (side / 2, side - 1, side / 2))
++            .Should()
++            .BeInRange(0.05f, 0.95f, "the test holds where the roof's layer keeps at least half of its cells' light");
++        var fromAbove = new List<float>();
++        var besideTheBell = new List<float>();
++        for (int d = 0; d < VolumeSweepLayout.Directions; d++)
++        {
++            (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
++            if (step.Y >= 0)
++                continue;
++            for (int y = 1; y < side - 1; y++)
++            for (int z = 0; z < side; z++)
++            for (int x = 0; x < side; x++)
++            {
++                float centerX = grid.X + (x + 0.5f) * grid.W;
++                float centerZ = grid.Z + (z + 0.5f) * grid.W;
++                int local = VolumeSweepLayout.CellIndex(Outer, (x, y, z));
++                if (MathF.Abs(centerX) <= 4.5f && MathF.Abs(centerZ) <= 4.5f)
++                    fromAbove.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
++                // The control: outside the bell's +x wall, a ray up and away from the bell meets nothing.
++                else if (centerX > 6.5f && MathF.Abs(centerZ) <= 4.5f && step.X <= 0)
++                    besideTheBell.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
++            }
++        }
++
++        VolumeTestReport.Write(
++            $"Roof in the outer grid's last layer, eye {eye} m: largest transmission from above {fromAbove.Max():G4}, "
++                + $"least beside the bell {besideTheBell.Min():G4}"
++        );
++        besideTheBell.Should().HaveCountGreaterThan(100);
++        besideTheBell
++            .Should()
++            .OnlyContain(w => w > 0.9f, "the same layers take the sky from above where no roof covers them");
++        fromAbove.Should().HaveCountGreaterThan(1000);
++        fromAbove
++            .Should()
++            .OnlyContain(w => w < 0.02f, "every straight ray up from inside the bell meets the roof or a wall");
++    }
++
+     [Fact]
+     public void TheOuterGridsBottomLayerKeepsTheSkyBelowItsOpenFace()
+     {
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs
+index 2113de406..dcb0bc62d 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs
+@@ -589,6 +589,49 @@ public sealed class LightVolumeRenderTests
+         }
+     }
+ 
++    /// <summary>
++    /// RESEARCH #189: the needed behavior of #75's snap test restated for a border that the far store feeds (variant D,
++    /// TERTIUS_FAR_NO_FADE=1). The same closed cube of black walls in the outer grid's last cell lets no sky in at any
++    /// step of a walk across the 1 m grid's snap, so its light cannot change at the snap.
++    /// </summary>
++    [Fact]
++    public void ResearchTheSkyStaysOutOfAClosedCubeInTheOuterGridsLastCellAtEveryStepOfASnapWalk()
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
++            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
++            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
++            RenderSnapshot scene = Gpu.DarkSnapshot();
++            scene.Ambient = new AmbientLight
++            {
++                SkyColor = new(10),
++                GroundColor = new(10),
++                Intensity = 1,
++            };
++            scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2.5f), new(4, 4, 0.08f), 1)));
++            uint entity = 2;
++            foreach (int axis in new[] { 0, 1, 2 })
++            foreach (float side in new[] { -8.4f, 8.4f })
++            {
++                Vector3 place = Vector3.Zero,
++                    scale = new(16.8f);
++                place[axis] = side;
++                scale[axis] = 0.08f;
++                scene.Instances.Add(BoxPanel(box, black, new(place, scale, entity++)));
++            }
++            float[] lights = WalkAcrossTheSnap(renderer, scene, snapAt: -0.5f);
++
++            VolumeTestReport.Write($"closed cube in the last cell, receiver red at each step: {string.Join(", ", lights.Select(l => l.ToString("G4")))}");
++            lights.Should().OnlyContain(light => light < 0.01f, "the cube's walls close every ray to the sky");
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
+     // The index of the change, between two steps of a walk of ten, at which the grid snaps.
+     private const int SnapChange = 4;
+ 
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs
+index 60be1d301..a166bc8af 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs
+@@ -473,13 +473,10 @@ public sealed class LightVolumeWallSceneTests
+     private static Wall StraightWall(float cell, float x, float y0, float y1) =>
+         Wall.FacingMinusXAt(x: x * cell, y0: y0 * cell, y1: y1 * cell, z0: -4.32f * cell, z1: -0.32f * cell);
+ 
+-    [Theory]
+-    [InlineData(0.25f, 0.63, 0.68)]
+-    [InlineData(0.5f, 0.62, 0.67)]
+-    [InlineData(1f, 0.63, 0.68)]
+-    public void AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
++    // The wash in the band 0.1 to 1.1 cells in front of a wall 6 cells long that faces −x at x = 1.7 cells, over the
++    // arithmetic's. The wall lies at 0.7 of its cell, so the reference points of its cells lie on its front side.
++    private static double StraightWash(float cell)
+     {
+-        // The wall lies at 0.7 of its cell, so the reference points of its cells lie on its front side.
+         (double measured, double exact) = Wash(
+             cell: cell,
+             receiverMin: new(-4 * cell, -3 * cell),
+@@ -487,24 +484,15 @@ public sealed class LightVolumeWallSceneTests
+             inside: p => p.X > 0.6f * cell && p.X < 1.6f * cell && MathF.Abs(p.Y) < 1.5f * cell,
+             (StraightWall(cell: cell, x: 1.7f, y0: -3, y1: 3), FacingMinusX)
+         );
+-
+         Report($"wash along a wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+-        // Measured with the planes (#146): 0.6569 at 0.25 m, 0.6493 at 0.5 m and 0.6523 at 1 m (0.511 to 0.518 under
+-        // #47). Issue #148 records a fault that can take light from such a wash. Right: 1.
+-        (measured / exact)
+-            .Should()
+-            .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
++        return measured / exact;
+     }
+ 
+-    [Theory]
+-    [InlineData(0.25f, 0.58, 0.63)]
+-    [InlineData(0.5f, 0.58, 0.63)]
+-    [InlineData(1f, 0.58, 0.63)]
+-    public void AWashAlongASlantedWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
++    // The wash of StraightWash with the wall turned by `degrees` about z, around its middle line: its normal is
++    // (−cos, sin, 0) of that angle, and the band lies 0.1 to 1.1 cells in front of it.
++    private static double SlantedWash(float cell, int degrees)
+     {
+-        // The wash along the wall of the straight case turned by 30° about z, around its middle line: its normal is
+-        // (−cos 30°, sin 30°, 0).
+-        float angle = MathF.PI / 6;
++        float angle = degrees * MathF.PI / 180;
+         Vector3 along = new(MathF.Sin(angle), MathF.Cos(angle), 0),
+             normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0);
+         Vector3 middle = new(1.7f * cell, 0, -4.32f * cell);
+@@ -522,13 +510,41 @@ public sealed class LightVolumeWallSceneTests
+             inside: p => Ahead(p) is var d && d > 0.1f * cell && d < 1.1f * cell && MathF.Abs(p.Y) < 1.5f * cell,
+             (wall, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle))
+         );
++        Report(
++            $"wash along a wall turned by {degrees} degrees, cell {cell}: measured / arithmetic = {measured / exact:G4}"
++        );
++        return measured / exact;
++    }
+ 
+-        Report($"wash along a slanted wall, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+-        // Measured with the planes (#146): 0.6442 at 0.25 m, 0.6476 at 0.5 m and 0.6485 at 1 m (0.428 to 0.429 under
+-        // #47). With the field points (volume.glsl, THE FIELD POINT, #157): 0.6083, 0.6114 and 0.6124. Right: 1.
+-        (measured / exact)
+-            .Should()
+-            .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
++    [Theory]
++    [InlineData(0.25f, 0.63, 0.68)]
++    [InlineData(0.5f, 0.62, 0.67)]
++    [InlineData(1f, 0.63, 0.68)]
++    public void AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high) =>
++        // Measured with the planes (#146): 0.6569 at 0.25 m, 0.6493 at 0.5 m and 0.6523 at 1 m (0.511 to 0.518 under
++        // #47). Issue #148 records a fault that can take light from such a wash. Right: 1.
++        StraightWash(cell).Should().BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
++
++    [Theory]
++    [InlineData(0.25f, 20)]
++    [InlineData(0.25f, 30)]
++    [InlineData(0.5f, 30)]
++    [InlineData(1f, 30)]
++    [InlineData(0.25f, 45)]
++    [InlineData(0.5f, 45)]
++    [InlineData(1f, 45)]
++    public void AWallTurnedAgainstTheGridWashesTheFloorInFrontOfItAsBrightlyAsAStraightWall(float cell, int degrees)
++    {
++        // A wall's light must not depend on how it lies against the grid: a door that turns, or two walls of one room at
++        // different angles, would show the difference as a step in the floor's light. The bound of 20% guards against
++        // a gross dependence on the angle only. It makes no claim about the step that a person sees. Each wash is over
++        // its own arithmetic, so the test holds whatever share of the arithmetic the read gives. Measured on 2026-12-09
++        // at fd5e8dc11: 1.001 at 20°; 0.930 to 0.948 at 30°; 0.847 to 0.866 at 45°. When a plane also sees the field
++        // points behind it (the behind-plane rule of volume_vis.comp removed), 0.877 to 0.891 at 30° and 0.736 to 0.756
++        // at 45°, so the 45° cases fail.
++        double turned = SlantedWash(cell: cell, degrees: degrees) / StraightWash(cell);
++        Report($"wash along a wall turned by {degrees} degrees over the straight wall's, cell {cell}: {turned:G4}");
++        turned.Should().BeInRange(0.8, 1.2, "a wall washes the floor in front of it alike at every angle to the grid");
+     }
+ 
+     [Theory]
+-- 
+2.56.0
+

@@ -1,0 +1,116 @@
+From d3105c195d6d525a36b475da8a523c856284ce05 Mon Sep 17 00:00:00 2001
+From: Alexis Purslane <author@localhost>
+Date: Wed, 9 Dec 2026 12:43:19 -0500
+Subject: [PATCH 4/7] RESEARCH #189: a far store split between the border and
+ the pixels
+
+- TERTIUS_FAR_STORE=split marks each texel of the eye-independent cube as
+  inside or outside the volume's box. The border reads only the share outside
+  the box. The irradiance that pixels read keeps every texel (open point 2,
+  option a).
+- The room test drops the glossy map read in B and C, so the clipped map
+  reaches the pixels only through the border, and adds the variant Pa.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/Tertius.Rendering/FarLightResearch.cs                  | 4 +++-
+ src/Tertius.Rendering/Shaders/environment_face_light.frag  | 6 ++++++
+ src/Tertius.Rendering/Shaders/far_research.glsl            | 1 +
+ src/Tertius.Rendering/Shaders/volume_shade.frag            | 5 ++++-
+ .../Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs  | 7 ++++---
+ 5 files changed, 18 insertions(+), 5 deletions(-)
+
+diff --git a/src/Tertius.Rendering/FarLightResearch.cs b/src/Tertius.Rendering/FarLightResearch.cs
+index 488cb6934..49bc0ee3d 100644
+--- a/src/Tertius.Rendering/FarLightResearch.cs
++++ b/src/Tertius.Rendering/FarLightResearch.cs
+@@ -27,7 +27,8 @@ internal static class FarLightResearch
+         ClipBit = 8,
+         GlossyBit = 16,
+         ReadoutBit = 32,
+-        OpenBit = 64;
++        OpenBit = 64,
++        SplitBit = 128;
+ 
+     /// <summary>The switches, read on every use, so that a test can change them between frames.</summary>
+     public static uint Bits => Read();
+@@ -61,6 +62,7 @@ internal static class FarLightResearch
+         {
+             "cut" => CutBit,
+             "clip" => ClipBit,
++            "split" => SplitBit,
+             _ => 0u,
+         };
+         return bits;
+diff --git a/src/Tertius.Rendering/Shaders/environment_face_light.frag b/src/Tertius.Rendering/Shaders/environment_face_light.frag
+index 2bf1d381b..872d66b34 100644
+--- a/src/Tertius.Rendering/Shaders/environment_face_light.frag
++++ b/src/Tertius.Rendering/Shaders/environment_face_light.frag
+@@ -50,6 +50,8 @@ void main()
+         outEyeIndependent = vec4(sky, 1.0);
+         if ((farResearchBits() & FarCutBit) != 0u)
+             outEyeIndependent.a = 3.0;
++        if ((farResearchBits() & FarSplitBit) != 0u)
++            outEyeIndependent.a = -2.0;
+         return;
+     }
+ 
+@@ -69,4 +71,8 @@ void main()
+     // and the irradiance pass counts the light by that share.
+     if ((farResearchBits() & FarCutBit) != 0u)
+         outEyeIndependent.a = farInsideBox(s.position) ? 2.0 : 3.0;
++    // Under TERTIUS_FAR_STORE=split the alpha holds -1 minus whether the surface lies outside the box: the border reads
++    // the light by that share (volume_shade.frag), and the irradiance that pixels read keeps every texel.
++    if ((farResearchBits() & FarSplitBit) != 0u)
++        outEyeIndependent.a = farInsideBox(s.position) ? -1.0 : -2.0;
+ }
+diff --git a/src/Tertius.Rendering/Shaders/far_research.glsl b/src/Tertius.Rendering/Shaders/far_research.glsl
+index d6bf87707..ac00c0140 100644
+--- a/src/Tertius.Rendering/Shaders/far_research.glsl
++++ b/src/Tertius.Rendering/Shaders/far_research.glsl
+@@ -10,6 +10,7 @@ const uint FarClipBit = 8u;
+ const uint FarGlossyBit = 16u;
+ const uint FarReadoutBit = 32u;
+ const uint FarOpenBit = 64u;
++const uint FarSplitBit = 128u;
+ 
+ uint farResearchBits()
+ {
+diff --git a/src/Tertius.Rendering/Shaders/volume_shade.frag b/src/Tertius.Rendering/Shaders/volume_shade.frag
+index 2724e7443..2c385b44e 100644
+--- a/src/Tertius.Rendering/Shaders/volume_shade.frag
++++ b/src/Tertius.Rendering/Shaders/volume_shade.frag
+@@ -48,7 +48,10 @@ vec4 farLightAlong(int d)
+             }
+             if (nearest != d)
+                 continue;
+-            sum += w * textureLod(samplerCubeArray(farEyeIndependentLight, environmentSampler), vec4(ray, float(map)), level).rgb;
++            vec4 far = textureLod(samplerCubeArray(farEyeIndependentLight, environmentSampler), vec4(ray, float(map)), level);
++            // Under TERTIUS_FAR_STORE=split, only the share of the texel outside the box (environment_face_light.frag).
++            float outside = far.a < -0.5 ? clamp(-far.a - 1.0, 0.0, 1.0) : 1.0;
++            sum += w * outside * far.rgb;
+             weight += w;
+         }
+     return vec4(weight > 0.0 ? sum / weight : vec3(0.0), 0.0);
+diff --git a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+index 8c221956e..6f43f8ac6 100644
+--- a/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
++++ b/tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs
+@@ -78,10 +78,11 @@ public sealed class ClosedRoomFarLightResearch
+                     (string variant, string[] env) in new[]
+                     {
+                         ("main", Array.Empty<string>()),
+-                        ("B", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1" }),
+-                        ("C", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1" }),
+-                        ("C-full", new[] { "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1" }),
++                        ("B", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_GLOSSY=1" }),
++                        ("C", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1", "TERTIUS_FAR_GLOSSY=1" }),
++                        ("C-full", new[] { "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1", "TERTIUS_FAR_GLOSSY=1" }),
+                         ("main-clip-border", new[] { "TERTIUS_FAR_STORE=clip", "TERTIUS_FAR_BORDER=1" }),
++                        ("Pa", new[] { "TERTIUS_FAR_STORE=split", "TERTIUS_FAR_DROP_MAP=1", "TERTIUS_GRAY_SHARE=1", "TERTIUS_FAR_BORDER=1" }),
+                     }
+                 )
+                 {
+-- 
+2.56.0
+
