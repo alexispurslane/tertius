@@ -4,11 +4,11 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// Where the light volume evaluates a cell face's direct light (#93). A face has two groups: the surfaces at rest in the
-/// lattice's frame (the mesh is not deformed and the pose equals the previous pose) and the movers. Each group has its
-/// own place, normal and light, and the face sends each group's paint times that group's light; the class never removes
-/// paint. The lasting group's place is the lasting surface in the cell as the lattice sees it, at every fragment's plain
-/// area, also where a coarser grid hands the fragment's light over to the finer grid.
+/// Where the light volume evaluates a plane's direct light (#93, #171). A plane has two groups: the surfaces at rest in
+/// the lattice's frame (the mesh is not deformed and the pose equals the previous pose) and the movers. Each group has
+/// its own place, normal and light, and the plane sends each group's paint times that group's light; the class never
+/// removes paint. Every place weighs each sample by 1 on every level, also where a coarser grid hands its light over to
+/// the finer grid. The probes read a cell face as the cell's largest plane of the face's facing (volume_face_view.glsl).
 ///
 /// The camera looks along -Z. The faces under test are +x faces of the 0.5 m grid. All but the hand-over's face lie in
 /// the cell at x 0 to 0.5 m, y -0.5 to 0 m and z -3 to -2.5 m, beyond the 0.25 m grid's stored cells, so the 0.5 m grid
@@ -36,10 +36,12 @@ public sealed class LightVolumeLastingSurfaceTests
     private static readonly Block Wall = new(new(0.075f, -0.25f, -2.875f), new(0.05f, 0.4f, 0.15f));
 
     /// <summary>
-    /// A white box of 0.2 m whose +x face lies at x 0.4 m, z -2.75 to -2.55 m, around the height <paramref name="y"/>. The
-    /// raster samples a cell of the 0.5 m grid at 4 x 4 points 0.125 m apart, so the face holds at least two of them.
+    /// A white box of 0.2 m whose +x face lies at x 0.15 m, z -2.75 to -2.55 m, around the height <paramref name="y"/>: in
+    /// the wall's third of the cell along x, so the wall's and the box's +x faces share one bin and one plane (volume.glsl,
+    /// THE BINS). The capture samples a cell of the 0.5 m grid at 4 x 4 columns 0.125 m apart, so the face holds at least
+    /// two of them.
     /// </summary>
-    private static Block Box(float y) => new(new(0.3f, y, -2.65f), new(0.2f));
+    private static Block Box(float y) => new(new(0.05f, y, -2.65f), new(0.2f));
 
     /// <summary>A white box: its center, its size, and its turn about +y in radians.</summary>
     private readonly record struct Block(Vector3 Center, Vector3 Size, float TurnAboutY = 0);
@@ -296,28 +298,31 @@ public sealed class LightVolumeLastingSurfaceTests
     }
 
     /// <summary>
-    /// The movers' place is where the movers' owned paint lies: each fragment counts at its capture weight, the 1 m
-    /// grid's 1 - share of the hand-over, not at its plain area. A moving panel spans the 1 m cell in depth, and the
-    /// hand-over's band covers its near part, so the 1 m grid owns less of the near part than of the far part, and the
-    /// movers' place lies beyond the panel's middle in depth. (A place by plain area would lie at the middle, where the
-    /// 1 m grid's own paint is not, and would move as the camera moves the band.) With the camera at z -0.7 m the 1 m
-    /// grid keeps 0.1 of the near half and all of the far half, so the owned place lies at z (0.1 * 0.75 + 0.25) / 1.1
-    /// = 0.295 of the cell against the plain area's 0.5. At z -0.3 m it keeps 0.9 and 1, and the two places, 0.487 and
-    /// 0.5, are too close for the test to tell apart.
+    /// The movers' place is the movers' mean place at the weight 1 (volume.glsl, THE PLANES' LOOK): the restriction adds a
+    /// finer cell's movers' shape whole, so the 1 m grid's movers' place does not follow the hand-over's band as the camera
+    /// moves. A moving panel spans the 1 m cell in depth, and the 0.5 m grid's band covers its near part by 0.1 with the
+    /// camera at z -0.3 m and by 0.9 at -0.7 m. The movers' place lies at the panel's middle in depth, 0.5 of the cell,
+    /// in both builds.
     /// </summary>
     [Fact]
-    public void TheMoversPlaceIsWhereTheGridsOwnedPaintOfThemLies()
+    public void TheMoversPlaceIsTheirMeanPlaceWhereverTheHandOversBandLies()
     {
-        Vector4 face = Run(
-            builds: [new(new(0, 0, -0.7f), BoxY: -0.5f, BoxYBefore: -0.52f)],
+        Vector4[] faces = Run(
+            builds:
+            [
+                new(new(0, 0, -0.3f), BoxY: -0.5f, BoxYBefore: -0.52f),
+                new(new(0, 0, -0.7f), BoxY: -0.5f, BoxYBefore: -0.52f),
+            ],
             mover: y => new Block(new(0.25f, y, -4.5f), new(0.1f, 1.0f, 1.0f)),
             face: (OneMeterGrid, new(0.5f, -0.5f, -4.5f)),
             probe: MoversProbe
-        )[0];
+        );
 
-        face.W.Should().BeGreaterThan(0, "the panel moves");
-        face.Z.Should()
-            .BeLessThan(0.45f, "the far half (low z in the cell) holds more of the 1 m grid's paint: {0}", face);
+        string all = string.Join(", ", faces);
+        faces.Should().AllSatisfy(f => f.W.Should().BeGreaterThan(0, "the panel moves: {0}", all));
+        faces
+            .Should()
+            .AllSatisfy(f => f.Z.Should().BeApproximately(0.5f, 0.01f, "the panel's middle in depth: {0}", all));
     }
 
     /// <summary>
@@ -384,10 +389,37 @@ public sealed class LightVolumeLastingSurfaceTests
     }
 
     /// <summary>
+    /// THE HAND-OVER'S LIGHT (#171). The bins and their looks weigh every sample by 1 on every level (volume.glsl, THE
+    /// PLANES' LOOK), and the read hands each place's light over between the grids by their shares. So a plane in the
+    /// 0.5 m grid's band holds its surface once and sends the same light as one beyond the 0.5 m grid's cells: the panel
+    /// of <see cref="AFaceInTheHandOversBandHoldsItsSurfacesPaintOnce"/>, lit by the star along +x, sends from the 1 m
+    /// cell's +x plane the same area times radiance at z -4.5 m as at z -8.5 m.
+    /// </summary>
+    [Fact]
+    public void APlaneInTheHandOversBandSendsTheSameLightAsOneBeyondTheFinerGrid()
+    {
+        static float Sent(float z) =>
+            Run(
+                builds: [new(new(0, 0, -0.5f), BoxY: -0.5f, BoxYBefore: -0.5f)],
+                blocks: [],
+                mover: y => new Block(new(0.25f, y, z), new(0.1f, 1.0f, 1.0f)),
+                face: (OneMeterGrid, new(0.5f, -0.5f, z)),
+                star: true,
+                probe: SentProbe
+            )[0].X;
+        float band = Sent(z: -4.5f);
+        float whole = Sent(z: -8.5f);
+
+        whole.Should().BeGreaterThan(0, "the star lights the panel");
+        band.Should().BeApproximately(whole, 0.02f * whole, "the plane holds its surface once in the band");
+    }
+
+    /// <summary>
     /// THE FINEST GRID'S LASTING SURFACE (#93). In the finest grid every fragment has the capture weight 1, so the
     /// lasting group is the face's owned sums less the movers': its place, its normal and its paint. A white wall at
     /// rest fills part of the +x face of the 0.25 m cell at x 0 to 0.25 m, y -0.25 to 0 m and z -1 to -0.75 m. A box
-    /// turned 40 degrees about +y moves in the same face, so its normal leans toward -z. The test star lies along +x and
+    /// turned 40 degrees about +y moves in the same face, so its normal leans toward -z; its +x side crosses the cell's
+    /// middle line in the wall's third along x, so both lie in one bin and one plane. The test star lies along +x and
     /// shades nothing. The face's lasting group has the wall's own place and the wall's own light: the mover moves
     /// neither the place nor, through its leaning normal, the light.
     /// </summary>
@@ -396,7 +428,7 @@ public sealed class LightVolumeLastingSurfaceTests
     {
         var wall = new Block(new(0.025f, -0.125f, -0.935f), new(0.05f, 0.23f, 0.11f));
         (int Level, Vector3 Point) face = (FinestGrid, new(0.125f, -0.125f, -0.875f));
-        Block Turned(float y) => new(new(0.17f, y, -0.79f), new(0.12f), TurnAboutY: 40 * MathF.PI / 180);
+        Block Turned(float y) => new(new(0.05f, y, -0.79f), new(0.12f), TurnAboutY: 40 * MathF.PI / 180);
         Vector4 Shared(string probe) =>
             Run(
                 builds: [new(Vector3.Zero, BoxY: -0.125f, BoxYBefore: -0.145f)],

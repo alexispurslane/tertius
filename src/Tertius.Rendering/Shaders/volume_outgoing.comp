@@ -5,27 +5,28 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
-// Writes each cell face's outgoing light, one invocation per cell face that holds surface: its emission plus the light
-// that each group's paint reflects of that group's direct light (the restraint, volume.glsl). The words that held the face's
-// emission as integers hold area times outgoing radiance as float bits after this pass.
+// Writes each kept plane's outgoing light, one invocation per plane slot (workgroup row `slot`): area times outgoing
+// radiance in planeSent, its glow plus the light that each group's paint reflects of that group's direct light (the
+// restraint, volume.glsl). An empty slot keeps its stale words, which no reader reads (THE PLANE'S SURFACE).
 void main()
 {
-    int cell = int(gl_GlobalInvocationID.x), side = int(gl_WorkGroupID.y);
+    int cell = int(gl_GlobalInvocationID.x), slot = int(gl_WorkGroupID.y);
     // The last work group runs past the last cell.
     if (cell >= CellCount)
         return;
-    int k = cell * 6 + side;
-    if (volume.surfaces[k].areaNormal.w <= 0)
+    int k = planeSlotIndex(cell, slot);
+    if (planeMaskOf(volume.planes[k]) == 0u)
         return;
-    vec3 outgoing = vec3(volume.surfaces[k].source.rgb) * EmissionScale;
-    // Each group's paint times its own light (volume.glsl, THE TWO GROUPS OF A FACE).
+    vec3 outgoing = vec3(0.0);
+    // Each group's glow, and its paint times its own light (THE TWO GROUPS).
     for (int group = LastingGroup; group <= MoversGroup; ++group)
     {
+        outgoing += groupGlow(k, group) * EmissionScale;
         uvec4 paint = groupPaint(k, group);
         if (!holdsPaint(paint))
             continue;
-        FaceLight light = group == MoversGroup ? volume.moversLight[k] : volume.lastingLight[k];
+        GroupLight light = group == MoversGroup ? volume.moversLight[k] : volume.lastingLight[k];
         outgoing += reflectedLight(paint, light.total.rgb, light.grayKept.rgb);
     }
-    volume.surfaces[k].source.rgb = floatBitsToUint(outgoing);
+    volume.planeSent[k] = vec4(outgoing, 0.0);
 }

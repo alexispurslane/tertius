@@ -1,9 +1,14 @@
 #version 460
-// Test tool: one pixel per cell face of the light volume, at bucketIndex k, row after row of the probe's image. The pixel
-// holds the face's captured area (areaNormal.w) in x, and 0 in yzw. The probe runs after the restriction, which adds the
-// finer grid's area to the coarser grids, so a coarser grid's area holds the finer grids' area that it takes over.
+// Test tool: one pixel per cell face of the light volume (volume_face_view.glsl), row after row of the probe's image. The
+// pixel holds the area of the face's planes in x, the area of their covered column centers in y, and 0 in zw. The
+// covered area comes from the planes' looks: a white surface's gray paint is ReflectanceScale per area unit of the
+// column centers that it covers (volume_capture.comp, columnLook), while the planes' area also counts one unit for each
+// sample of a column that a surface touches without covering its center (THE BINS). The probe runs after the reduce
+// pass, whose bins hold the restriction's sums, so a coarser grid's area holds the finer grids' area that it takes over,
+// and a bin that its cell dropped holds none.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
+#include "volume_face_view.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 void main()
 {
@@ -13,5 +18,5 @@ void main()
     int k = pixel.x + int(frame.viewport.x) * pixel.y;
     if (k >= CellCount * 6)
         return;
-    imageStore(specularSample, pixel, vec4(float(volume.surfaces[k].areaNormal.w), 0, 0, 0));
+    imageStore(specularSample, pixel, vec4(faceArea(k), faceCoveredArea(k), 0, 0));
 }

@@ -2,58 +2,56 @@
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
+#include "vectors.glsl"
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
-// THE FACES' VISIBILITY (#146): a cell face sees the field point of a cell near it (THE FIELD POINT) when the straight
-// line to it from a start 0.02 cell in front of the face's place crosses no plane (THE PLANES): of its own level, and of
-// a finer grid inside that grid's box (THE LINES' OCCLUDERS). The planes of the face's own cell with the face's facing
-// stand for the face's own surface, so the line leaves them out. A coarse face's place is the mean of its surfaces, and
-// at a closed box's wall it can hold the emitter inside and the wall's outer face: its line from inside the box to the
-// outside then meets the wall in the finer grid's planes, if its own cell dropped the wall.
-const float FaceStart = 0.02;
+// THE PLANES' VISIBILITY (#146, #171): a kept plane sees the field point of a cell near it (THE FIELD POINT) when the
+// straight line to it from a start 0.02 cell in front of the plane's place crosses no plane (THE PLANES): of its own
+// level, and of a finer grid inside that grid's box (THE LINES' OCCLUDERS). The plane itself stands for its own
+// surfaces, so the line leaves it out, and every other plane of its cell can block it. A coarse plane's place is the
+// mean of its surfaces, and at a closed box's wall it can hold the emitter inside and the wall's outer face: its line
+// from inside the box to the outside then meets the wall in the finer grid's planes, if its own cell dropped the wall.
+const float PlaneStart = 0.02;
 
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
-    int side = int(gl_WorkGroupID.y);
+    int slot = int(gl_WorkGroupID.y);
     if (cell >= CellCount)
         return;
 
-    int k = cell * 6 + side;
-    int visIdx = visMaskIndexOf(side, cell);
-    ivec4 an = volume.surfaces[k].areaNormal;
-    if (an.w <= 0)
+    int k = planeSlotIndex(cell, slot);
+    int visIdx = visMaskIndexOf(slot, cell);
+    uvec2 packed = volume.planes[k];
+    if (planeMaskOf(packed) == 0u)
     {
         volume.visMask[visIdx] = 0u;
         return;
     }
 
     int level = levelOfCell(cell);
-    int local = cell - firstCellOf(level);
-    ivec3 c = coordinates(level, local);
+    ivec3 c = coordinates(level, cell - firstCellOf(level));
     vec4 g = volume.grids[level];
     float insetCells = CaptureInset / g.w;
 
-    vec3 aVec = vec3(an.xyz);
-    float len2 = dot(aVec, aVec);
-    vec3 n = len2 > 1e-12 ? aVec * inversesqrt(len2) : axisNormal(side);
-    vec3 facePos = faceCentroid(k, c, an.w);
-    vec3 start = facePos + (FaceStart + insetCells) * n;
+    vec3 n = normalizedOr(volume.planeSurfaces[k].areaNormal.xyz, planeNormalOf(packed));
+    vec3 planePos = planePlaceOf(k, c);
+    vec3 start = planePos + (PlaneStart + insetCells) * n;
 
     uint mask = 0u;
-    for (int slot = 0; slot < Taps; ++slot)
+    for (int tap = 0; tap < Taps; ++tap)
     {
-        ivec3 targetCell = c + tapVector(slot);
+        ivec3 targetCell = c + tapVector(tap);
         if (!withinGrid(level, targetCell))
             continue;
         vec3 pointC = fieldPointOf(level, targetCell);
-        if (dot(pointC - facePos, n) <= -0.05)
+        if (dot(pointC - planePos, n) <= -0.05)
             continue;
         PlaneHit hit;
-        if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, side, hit)
+        if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, slot, hit)
             && !finerPlanesBlock(level, start, pointC, hit.dropped))
-            mask |= (1u << uint(slot));
+            mask |= (1u << uint(tap));
     }
 
     volume.visMask[visIdx] = mask;

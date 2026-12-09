@@ -1,57 +1,33 @@
 // The directional light volume's buffer (volume_layout.glsl has the grids' shape).
-// Each signed dominant-normal bucket sums geometry in units of 1/4096 of one cell face.
+// A plane's area sums count 4096 units per cell face, 256 per column of the capture.
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
 const float NeutralSourceShare = 0.02;
-// The color words of a cell face sum, in integers, products as small as area x weight x colored part, and one fragment
-// adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives 0.02 x 0.1 x 256,
-// about half a step per fragment at one step per unit, so its wash would round away. 64 steps per unit keep about 33.
+// The paint words of a look (THE PLANES' LOOK) sum, in integers, products as small as area x weight x colored part, and
+// one column adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives
+// 0.02 x 0.1 x 256, about half a step per column at one step per unit, so its wash would round away. 64 steps per unit
+// keep about 33.
 const float ReflectanceScale = 64.0;
-// The steps per cell of a surface's place in its cell (SurfacePlaces). One fragment adds at least about 256
-// area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/65536 cell.
-const float SurfacePlaceScale = 256.0;
 // Largest finite half-float value stored in packed field and tap entries, preventing overflow to Inf on Linux Vulkan.
 const float MaxFieldValue = 65504.0;
-// Largest face radiance stored in bounce (matches MaxRadiance in exposure.glsl).
+// Largest plane radiance stored in bounce (matches MaxRadiance in exposure.glsl).
 const float MaxVolumeRadiance = 32256.0;
-struct SurfaceBucket
+// THE PLANE'S SURFACE (#171, the one plane model of #168). Each plane that the reduce pass keeps (THE PLANES) is a cell's
+// one record of the surfaces in its bin: the lamps light it at its own place, it sends its light into the sweeps, and
+// bounce 1 lights it again. The reduce pass writes the record of each kept plane slot from the plane's bin (THE BINS) and
+// the bin's movers' shape (THE PLANES' LOOK); the record of an empty slot is stale, and every reader stops at the first
+// empty slot or tests the slot's mask first. All the sums are in area units, 4096 per cell face.
+struct PlaneSurface
 {
-    ivec4 areaNormal; // xyz oriented area vector, w area
-    // The paint sums of the restraint (capturedPaint), in ReflectanceScale steps per unit of area x reflectance: rgb
-    // area times the paints' weighted colored parts, w area times their gray levels.
-    uvec4 color;
-    // rgb holds one of two things, by pass. After the capture (volume_capture.comp): area times emission, as integers
-    // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
-    // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
-    // bucket with nonzero emission words has area, and the restriction, bounce and source passes read only float bits.
-    // w is unused.
-    uvec4 source;
+    vec4 areaNormal;   // xyz the surfaces' sum of area times outward normal, w their area: both groups
+    vec4 place;        // xyz the surfaces' mean place, from 0 at the cell's low corner to 1 at its high corner; it can lie
+                       // outside the cell for a bin of bit samples alone (THE BINS), so the readers clamp it
+    vec4 moversPlace;  // xyz the movers' mean place, as `place`, w the movers' area
+    vec4 moversNormal; // xyz the movers' sum of area times outward normal
 };
-// THE TWO GROUPS OF A FACE (#93). A cell face sends, for each of its groups, the group's paint times the lamps' light at
-// the group's place: the surfaces at rest in the lattice's frame (PreparedInstance.AtRest) and the movers. The class
-// chooses the sample. Paint, cover and glow stay per face (SurfaceBucket). ARCHITECTURE.md ("Directional light volume")
-// holds the model's reasons and its named misbehaviors.
-struct SurfacePlaces
-{
-    // xyz the owned sums of area times the fragments' place in the cell along x, y and z, from the cell's low corner, in
-    // SurfacePlaceScale steps per cell; w is unused. All three levels record owned sums, and volume_restrict.comp
-    // restricts child owned sums into parent cells (leaving plain, movers and L0 owned unchanged).
-    uvec4 owned;
-    // The lasting surface's plain sums in the coarser grids: xyz area times place, as `owned`, and w the area, of every
-    // fragment at rest. In the finest grid every capture weight is 1, so the lasting surface is the owned sums less the
-    // movers' (lastingSums), and these words stay 0 there.
-    uvec4 plain;
-    // xyz the same fragments' sums of area times their outward normal; w is unused.
-    ivec4 plainNormal;
-    // The movers' group: the owned sums of the fragments that are not at rest. xyz area times place, as `owned`, and w
-    // the area; xyz area times outward normal; and the paint, as SurfaceBucket.color, a part of it.
-    uvec4 movers;
-    ivec4 moversNormal;
-    uvec4 moversPaint;
-};
-// The direct light of one group of a cell face (volume_shade.frag): `total` falls on a unit white diffuse surface, and
-// gray paint keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
-struct FaceLight
+// The direct light of one group of a plane (volume_shade.frag): `total` falls on a unit white diffuse surface, and gray
+// paint keeps `grayKept` of it, judged lamp by lamp (grayPaintKeeps). Both are radiance in rgb, and w is unused.
+struct GroupLight
 {
     vec4 total;
     vec4 grayKept;
@@ -64,28 +40,35 @@ const int PlanesPerCell = 6;
 #ifndef VOLUME_BINDING
 #define VOLUME_BINDING 0
 #endif
+// Every per-plane array holds one entry per plane slot, at planeSlotIndex: PlanesPerCell slots per cell.
 layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightGrid
 {
-    vec4 grids[Levels];                         // lowest corner relative to the camera (m), cell width (m)
-    uvec4 stats;                                // x lighting evaluations
-    SurfaceBucket surfaces[CellCount * 6];      // 48 B each, offset 64
-    SurfacePlaces surfacePlaces[CellCount * 6]; // 96 B each, offset 4,038,976
-    uvec2 planes[CellCount * PlanesPerCell];    // six packed planes per cell (THE PLANES), offset 12,116,800
-    FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,789,952
-    FaceLight moversLight[CellCount * 6];       // 32 B each, offset 15,482,560
-    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 18,175,168
-    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 18,511,744
-    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 21,540,928
-    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,721,216
-    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 32,311,360
-    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
-    uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
-    uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 36,406,368
-    uint looks[CellCount * 252];                // the bins' looks, 2 groups × 18 bins × 7 words (THE PLANES' LOOK), offset 36,574,656
-    uint planeLooks[CellCount * 84];            // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 50,710,848
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 55,422,912
+    vec4 grids[Levels];                                // lowest corner relative to the camera (m), cell width (m)
+    uvec4 stats;                                       // x lighting evaluations
+    PlaneSurface planeSurfaces[CellCount * PlanesPerCell]; // 64 B each (THE PLANE'S SURFACE), offset 64
+    vec4 planeSent[CellCount * PlanesPerCell];         // rgb area times bounce-0 outgoing radiance, offset 5,385,280
+    uvec2 planes[CellCount * PlanesPerCell];           // six packed planes per cell (THE PLANES), offset 6,731,584
+    GroupLight lastingLight[CellCount * PlanesPerCell]; // 32 B each, offset 7,404,736
+    GroupLight moversLight[CellCount * PlanesPerCell];  // 32 B each, offset 10,097,344
+    uint visMask[CellCount * PlanesPerCell];           // SoA [slot * CellCount + cell] 27-bit visibility mask, offset 12,789,952
+    uvec2 taps[CellCount * Taps];                      // SoA [slot * CellCount + cell] transfer packs, offset 13,126,528
+    uvec4 sweepPrep[CellCount * Directions];           // packed emit + parent weight + 4 tap weights, offset 16,155,712
+    uvec2 field[CellCount * Directions];               // half4 cell-center directional light field, offset 23,336,000
+    vec4 bounce[CellCount * PlanesPerCell];            // bounce-1 plane radiance (rad1.rgb, 0), offset 26,926,144
+    vec4 filtered[CellCount * 12];                     // directional diffuse and broad specular integrals, offset 28,272,448
+    uint fieldPoints[CellCount];                       // each cell's field point (THE FIELD POINT), offset 30,965,056
+    uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
+    uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
+    uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,105,792
 }
 volume;
+
+// The index of plane slot `slot` of the global cell `globalCell` in every per-plane array.
+int planeSlotIndex(int globalCell, int slot)
+{
+    return globalCell * PlanesPerCell + slot;
+}
 
 // THE BINS (#146): the capture (volume_capture.comp) and the restriction (volume_restrict.comp) sum each cell's surfaces
 // into 18 bins, 6 signed facings times 3 thirds of the cell along the facing's axis, from which the reduce pass
@@ -105,41 +88,48 @@ const float BinPlaceScale = 256.0;
 #ifdef VOLUME_BINS
 layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightBins
 {
-    layout(offset = 21540928) uint binWords[];
+    layout(offset = 16155712) uint binWords[];
 }
 volumeBins;
 #endif
 
-// THE PLANES' LOOK (#170, step 1 of the one plane model #168). Each plane that the reduce pass keeps carries the look of
-// its bin's surfaces, per group: the surfaces at rest (group 0) and the movers (group 1), as a face's two groups split
-// them (THE TWO GROUPS OF A FACE). A group's look is LookWords words: [0..3] its paint (capturedPaint), and [4..6] its
-// glow, area times emission at EmissionScale. The bins' looks are the capture's scratch, and the reduce pass makes the
+// THE PLANES' LOOK (#170 and #171, the one plane model #168). Each plane that the reduce pass keeps carries the look of
+// its bin's surfaces, per group: the surfaces at rest in the lattice's frame (group 0, PreparedInstance.AtRest) and the
+// movers (group 1). A group's look is LookWords words: [0..3] its paint (capturedPaint), and [4..6] its glow, area times
+// emission at EmissionScale. Each bin also sums the movers' shape, the bin's words of its movers' samples: [0] their area,
+// [1..3] their area times outward normal and [4..6] their area times place, in the units of THE BINS. So each group of a
+// plane has its own place and normal (THE TWO GROUPS): the movers' from the movers' shape, and the lasting group's from
+// the bin's shape less the movers'. The bins' looks and shapes are the capture's scratch, and the reduce pass makes the
 // product:
-// - The capture adds a column's look only together with its area. A column's look is the paint and glow words that its
-//   sample adds to its face at the weight 1, and binColumn adds it to the bin of the column's main sample, where the
-//   column adds its area. A column's bit samples, which add an area of 1 to the other cells that it crosses, add no look.
-//   The faces keep their own paint and glow sums (SurfaceBucket, SurfacePlaces.moversPaint), because the shading and the
-//   outgoing passes read them before the restriction and the reduce pass. Where the capture weight is 1, in the finest
-//   grid and in a coarser grid away from the hand-over's band, a face's paint and glow are the sums of its facing's three
-//   bins' looks; in the band the face takes a share of a sample, and the bin all of it or nothing.
-// - The restriction carries a child bin's look only with its shape: to the parent bin that takes the shape, at the
-//   shape's weight, a quarter.
-// - The reduce pass copies the look of each kept plane's bin into volume.planeLooks, and zeroes the look of every bin
-//   with area. A dropped bin's look goes with its shape, and no plane carries it.
-// So a bin without area holds no look at every point of the frame (the look's invariant, checked by
-// LightVolumePass.AssertLookInvariant, a test hook), and the reduce pass leaves every bin's look 0 for the next frame's
-// capture without a fill of the 14 MB. A frame that stops before the reduce pass, at a test hook, has the next frame
-// fill them (LightVolumePass.StartFrame).
+// - The capture adds a column's look only together with its area, at the weight 1: a coarser level captures only the
+//   samples outside the finer grid's box, and the restriction fills the box from the finer grid's bins whole, so every
+//   level's bins hold each surface once. A column's look is the paint and glow of its sample, and binColumn adds it to
+//   the bin of the column's main sample, where the column adds its area. A column's bit samples, which add an area of 1
+//   to the other cells that it crosses, add no look. A mover's every sample adds its shape words to the movers' shape
+//   too, so the lasting group's shape is exactly the samples at rest.
+// - The restriction carries a child bin's look and movers' shape only with its shape: to the parent bin that takes the
+//   shape, at the shape's weight, a quarter.
+// - The reduce pass copies the look of each kept plane's bin into volume.planeLooks and writes the plane's surface
+//   (THE PLANE'S SURFACE) from the bin's shape and its movers' shape. Then it zeroes the look and the movers' shape of
+//   every bin with area. A dropped bin's look goes with its shape, and no plane carries it: its light is lost, which
+//   can open no leak.
+// So a bin without area holds no look and no movers' shape at every point of the frame (the look's invariant, checked by
+// LightVolumePass.AssertLookInvariant, a test hook), and the reduce pass leaves them 0 for the next frame's capture
+// without a fill of the 21 MB. A frame that stops before the reduce pass, at a test hook, has the next frame fill them
+// (LightVolumePass.StartFrame).
 //
-// The bins' looks live in volume.looks, group-major: the looks of the group at rest of every bin of every cell, then
-// those of the movers, so that the rest cache's slots hold the group at rest in the same layout. They must be 0 at the
-// start of each frame, so they share no memory. A plane's look lies at planeLookIndex, its two groups one after the
-// other; the look of an empty plane slot is stale.
+// The bins' looks live in volume.looks in three blocks, block-major: the looks of the group at rest of every bin of every
+// cell, then those of the movers, then the movers' shapes, so that the rest cache's slots hold the group at rest in the
+// same layout. They must be 0 at the start of each frame, so they share no memory. A plane's look lies at
+// planeLookIndex, its two groups one after the other; the look of an empty plane slot is stale.
 const int LookWords = 7;
 const int LookGroups = 2;
-int lookIndex(int group, int cell, int bin)
+// The block of volume.looks that holds the bins' movers' shapes.
+const int MoversShapeBlock = 2;
+const int LookBlocks = 3;
+int lookIndex(int block, int cell, int bin)
 {
-    return ((group * CellCount + cell) * BinsPerCell + bin) * LookWords;
+    return ((block * CellCount + cell) * BinsPerCell + bin) * LookWords;
 }
 int planeLookIndex(int cell, int slot)
 {
@@ -162,9 +152,9 @@ vec4 fieldOf(uvec2 packed)
     return unpackHalf4(packed);
 }
 
-int visMaskIndexOf(int side, int globalCell)
+int visMaskIndexOf(int slot, int globalCell)
 {
-    return side * CellCount + globalCell;
+    return slot * CellCount + globalCell;
 }
 
 int tapIndexOf(int slot, int globalCell)
@@ -172,17 +162,17 @@ int tapIndexOf(int slot, int globalCell)
     return slot * CellCount + globalCell;
 }
 
-// Captured centroid of cell face `k` in its grid's cell coordinates.
-vec3 faceCentroid(int k, ivec3 c, int area)
+// The place of plane slot `k` (planeSlotIndex) of the cell `c`, in cells of its level from the level's low corner: the
+// mean place of the plane's surfaces (THE PLANE'S SURFACE), in the cell.
+vec3 planePlaceOf(int k, ivec3 c)
 {
-    vec3 local = clamp(vec3(volume.surfacePlaces[k].owned.xyz) / (SurfacePlaceScale * max(float(area), 1.0)), vec3(0.0), vec3(1.0));
-    return vec3(c) + local;
+    return vec3(c) + clamp(volume.planeSurfaces[k].place.xyz, vec3(0.0), vec3(1.0));
 }
 
-// Clamped outgoing radiance of cell face `k` for bounce 0 (direct + emission) or bounce 1.
-vec3 faceRadiance(int k, int area, uint bounceNumber)
+// The clamped outgoing radiance of plane slot `k`, whose area is `area`, for bounce 0 (direct light and glow) or bounce 1.
+vec3 planeRadiance(int k, float area, uint bounceNumber)
 {
-    vec3 rad = bounceNumber != 0u ? volume.bounce[k].rgb : uintBitsToFloat(volume.surfaces[k].source.rgb) / max(float(area), 1.0);
+    vec3 rad = bounceNumber != 0u ? volume.bounce[k].rgb : volume.planeSent[k].rgb / max(area, 1.0);
     return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
 }
 
@@ -278,44 +268,42 @@ vec3 axisNormal(int side)
     n[side / 2] = (side % 2 == 0) ? 1.0 : -1.0;
     return n;
 }
-// What one captured fragment adds to the place sums of SurfacePlaces: its area (the units of areaNormal) times its place
-// in the cell, from 0 at the cell's low corner to 1 at its high corner along each axis.
-uvec3 surfacePlaceWords(float area, vec3 local)
-{
-    return uvec3(round(area * clamp(local, 0.0, 1.0) * SurfacePlaceScale));
-}
-// The plain sums of the lasting surface of the cell face `k` (bucketIndex): its area in w, and xyz its area times its
-// place, in SurfacePlaces' units. The finest grid's owned sums are plain, so there the lasting surface is the owned sums
-// less the movers'.
-vec4 lastingSums(int k, out vec3 normalSums)
-{
-    SurfacePlaces places = volume.surfacePlaces[k];
-    if (levelOfCell(k / 6) > 0)
-    {
-        normalSums = vec3(places.plainNormal.xyz);
-        return vec4(places.plain);
-    }
-    ivec4 owned = volume.surfaces[k].areaNormal;
-    normalSums = vec3(owned.xyz - places.moversNormal.xyz);
-    return vec4(vec3(places.owned.xyz - places.movers.xyz), float(owned.w - int(places.movers.w)));
-}
-// The two groups of a face (THE TWO GROUPS OF A FACE, above).
+// THE TWO GROUPS (#93, #171). A plane sends, for each of its groups, the group's paint times the lamps' light at the
+// group's place: the surfaces at rest in the lattice's frame (PreparedInstance.AtRest) and the movers. The class chooses
+// the sample and never removes paint, cover or glow. ARCHITECTURE.md ("Directional light volume") holds the model's
+// reasons and its named misbehaviors.
 const int LastingGroup = 0;
 const int MoversGroup = 1;
-// The paint of one group of the cell face `k`, in SurfaceBucket.color's units: the movers' own sums, and the face's
-// paint less those for the lasting group. Both hold only before the restriction adds a finer grid's paint to a parent
-// face; the shading and the outgoing passes run before it.
+// The first word of one group's look of plane slot `k` in volume.planeLooks (THE PLANES' LOOK).
+int groupLookIndex(int k, int group)
+{
+    return (k * LookGroups + group) * LookWords;
+}
+// The paint of one group of plane slot `k`, in the look's paint words (capturedPaint at ReflectanceScale steps).
 uvec4 groupPaint(int k, int group)
 {
-    uvec4 movers = volume.surfacePlaces[k].moversPaint;
-    return group == MoversGroup ? movers : volume.surfaces[k].color - movers;
+    int at = groupLookIndex(k, group);
+    return uvec4(volume.planeLooks[at], volume.planeLooks[at + 1], volume.planeLooks[at + 2], volume.planeLooks[at + 3]);
+}
+// The glow of one group of plane slot `k`: area times emission, at EmissionScale steps.
+vec3 groupGlow(int k, int group)
+{
+    int at = groupLookIndex(k, group) + 4;
+    return vec3(volume.planeLooks[at], volume.planeLooks[at + 1], volume.planeLooks[at + 2]);
+}
+// The paint of both groups of plane slot `k`.
+uvec4 planePaint(int k)
+{
+    return groupPaint(k, LastingGroup) + groupPaint(k, MoversGroup);
 }
 bool holdsPaint(uvec4 paint)
 {
     return any(notEqual(paint, uvec4(0)));
 }
-// Where the shading pass evaluates one group of the cell face `k`: the place in its cell, from 0 at the cell's low
-// corner to 1 at its high corner along each axis, and the normal as a sum of area times normal.
+// Where the shading pass evaluates one group of plane slot `k`: the place in its cell, from 0 at the cell's low corner
+// to 1 at its high corner along each axis, and the normal as a sum of area times normal. The lasting group's shape is
+// the plane's less its movers' (THE PLANES' LOOK). A group without area, which the restriction's rounding can leave
+// beside paint, takes the plane's own place.
 struct GroupSurface
 {
     vec3 place;
@@ -323,22 +311,22 @@ struct GroupSurface
 };
 GroupSurface groupSurface(int k, int group)
 {
-    vec3 normalSums;
-    vec4 sums;
-    if (group == MoversGroup)
+    PlaneSurface s = volume.planeSurfaces[k];
+    float movers = s.moversPlace.w;
+    float area = group == MoversGroup ? movers : s.areaNormal.w - movers;
+    vec3 place = s.place.xyz;
+    vec3 normalSums = s.areaNormal.xyz;
+    if (area > 0.0 && group == MoversGroup)
     {
-        SurfacePlaces places = volume.surfacePlaces[k];
-        sums = vec4(places.movers);
-        normalSums = vec3(places.moversNormal.xyz);
+        place = s.moversPlace.xyz;
+        normalSums = s.moversNormal.xyz;
     }
-    else
-        sums = lastingSums(k, normalSums);
-    return GroupSurface(sums.xyz / (SurfacePlaceScale * max(sums.w, 1.0)), normalSums);
-}
-// Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero.
-bool reflectsDirectLight(int k)
-{
-    return any(notEqual(volume.surfaces[k].color, uvec4(0)));
+    else if (area > 0.0 && movers > 0.0)
+    {
+        place = (s.place.xyz * s.areaNormal.w - s.moversPlace.xyz * movers) / area;
+        normalSums -= s.moversNormal.xyz;
+    }
+    return GroupSurface(clamp(place, vec3(0.0), vec3(1.0)), normalSums);
 }
 
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
@@ -402,7 +390,7 @@ vec4 volumeLobes(int first, vec3 n)
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
 // center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
-// costs it least. The walks that build the light field (the taps, the face visibility, the edge's rays and
+// costs it least. The walks that build the light field (the taps, the plane visibility, the edge's rays and
 // finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
 // false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
 // black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
@@ -449,12 +437,13 @@ uint planeReadMask(uint touch, uint centers)
 // Whether the cell `globalCell` holds a plane.
 bool cellHasPlanes(int globalCell) { return planeMaskOf(volume.planes[globalCell * PlanesPerCell]) != 0u; }
 
-// Where a segment met a plane: the cell (in its level), the plane's facing and the place, in cells of the level. A walk
-// that passes also gives `dropped`: the span of the segment's t, from 0 at its start to 1 at its end, over the cells that
-// dropped bins (THE LINES' OCCLUDERS), grown by the seam margin; x >= y when the walk met none.
+// Where a segment met a plane: the cell (in its level), the plane's slot in the cell, its facing and the place, in cells of
+// the level. A walk that passes also gives `dropped`: the span of the segment's t, from 0 at its start to 1 at its end,
+// over the cells that dropped bins (THE LINES' OCCLUDERS), grown by the seam margin; x >= y when the walk met none.
 struct PlaneHit
 {
     ivec3 cell;
+    int slot;
     int facing;
     vec3 place;
     vec2 dropped;
@@ -509,7 +498,7 @@ float planeCoverPass(float cover)
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
 // or carries a cell's light ends at its field point: the reader's lines (THE READER), the taps (volume_source.comp,
-// volume_source_border.comp), the face visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
+// volume_source_border.comp), the plane visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
 // point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
 // FieldPointClearance on the side that the plane faces. The planes move the point in the cell's order, largest first,
@@ -541,10 +530,10 @@ vec3 fieldPointOf(int level, ivec3 c)
 
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
-// their masks' cover when it is true (THE MASK'S COVER). The planes of the cell `skipCell` (a global cell, or -1)
-// whose facing is `skipFacing` are left out. `hit` gets the plane that blocked the segment whole.
+// their masks' cover when it is true (THE MASK'S COVER). The plane of slot `skipSlot` of the cell `skipCell` (a global
+// cell, or -1) is left out. `hit` gets the plane that blocked the segment whole.
 float cellPlanesPass(
-    int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipFacing, bool soft, inout PlaneHit hit)
+    int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipSlot, bool soft, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
     if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
@@ -558,7 +547,7 @@ float cellPlanesPass(
         if (mask == 0u)
             break;
         int facing = planeFacingOf(packed);
-        if (globalCell == skipCell && facing == skipFacing)
+        if (globalCell == skipCell && s == skipSlot)
             continue;
         vec3 n = planeNormalOf(packed);
         float den = dot(n, w);
@@ -580,7 +569,7 @@ float cellPlanesPass(
             pass = 0.0;
         if (pass == 0.0)
         {
-            hit = PlaneHit(c, facing, a + w * t, hit.dropped);
+            hit = PlaneHit(c, s, facing, a + w * t, hit.dropped);
             return 0.0;
         }
     }
@@ -592,9 +581,9 @@ float cellPlanesPass(
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
 // edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
 // `maxSteps` cells passes nothing. `hit` gets the first plane that blocks whole, in the order of the walk.
-float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, bool soft, out PlaneHit hit)
+float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, out PlaneHit hit)
 {
-    hit = PlaneHit(ivec3(0), -1, a, vec2(1.0, 0.0));
+    hit = PlaneHit(ivec3(0), -1, -1, a, vec2(1.0, 0.0));
     vec3 w = b - a;
     float len = length(w);
     if (len < 1e-6)
@@ -634,7 +623,7 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
     for (int n = 0; n < maxSteps; ++n)
     {
         float tOut = min(min(tMax.x, tMax.y), min(tMax.z, t1));
-        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipFacing, soft, hit);
+        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, hit);
         if (pass == 0.0)
             return 0.0;
         if (tOut >= t1)
@@ -649,7 +638,7 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
             ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
             if (!withinGrid(level, beside))
                 continue;
-            pass *= cellPlanesPass(level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipFacing, soft, hit);
+            pass *= cellPlanesPass(level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipSlot, soft, hit);
             if (pass == 0.0)
                 return 0.0;
         }
@@ -667,9 +656,9 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
 }
 
 // Whether a plane blocks the segment from `a` to `b` (planeSegmentPass, by the bits of the masks).
-bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, out PlaneHit hit)
+bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, out PlaneHit hit)
 {
-    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipFacing, false, hit) == 0.0;
+    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipSlot, false, hit) == 0.0;
 }
 
 // The antialiased share of the segment from `a` to `b` that passes the planes (planeSegmentPass, soft).
@@ -688,13 +677,13 @@ const int NearPlaneSteps = 24;
 // closed box's corner on a floor, a 0.5 m cell holds the floor's two faces and two faces of each of three walls, and it
 // drops two faces of one wall. Such a line is one walk that switches grids where it leaves a finer grid's box. Two kinds
 // of line follow the rule:
-// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the faces' visibility
-//   (volume_vis.comp). A coarse tap or face line walks its own level's planes first, which give a closed tap its cover,
+// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the planes' visibility
+//   (volume_vis.comp). A coarse tap or plane line walks its own level's planes first, which give a closed tap its cover,
 //   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
 //   box's red out through the wall that its cell dropped, onto the floor under the box. The finer planes stand in only
 //   where the coarse cell dropped bins: the reduce pass flags such a cell (THE PLANES), and the walk of the line's own
 //   level gives the span of the line over the flagged cells. Over the whole line, the finer walk cost the cabin's face
-//   visibility 0.18 ms; over that span, 0.07 ms.
+//   visibility (before #171) 0.18 ms; over that span, 0.07 ms.
 // - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
 //   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
 //   that its own stand-off puts past a thin occluder.

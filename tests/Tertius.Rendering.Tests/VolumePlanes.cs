@@ -714,7 +714,14 @@ internal static class VolumePlanes
     /// <summary>The groups of the look: 0 the surfaces at rest, 1 the movers.</summary>
     public const int LookGroups = 2;
 
-    /// <summary>The first word of the look of <paramref name="group"/> in <paramref name="bin"/> of <paramref name="cell"/>.</summary>
+    /// <summary>The block of the bins' looks after the two groups': the movers' shape, an area word, three normal words
+    /// and three place words in the layout of a bin's first seven words.</summary>
+    public const int MoversShapeBlock = 2;
+
+    /// <summary>
+    /// The first word of the look block <paramref name="group"/> (a group, or <see cref="MoversShapeBlock"/>) in
+    /// <paramref name="bin"/> of <paramref name="cell"/>.
+    /// </summary>
     public static int LookAt(int group, int cell, int bin) => ((group * 14024 + cell) * BinsPerCell + bin) * LookWords;
 
     /// <summary>

@@ -3,9 +3,8 @@
 // give. The cache holds a slot for each cell of the three grids: a lattice cell's slot is its cell from the anchor modulo
 // the level's side along each axis (slotOf), so each cell of a grid has its own slot, and a grid step reuses the slots
 // of the cells that leave. A slot holds the words that a weight-1 capture writes into its cell: the capture of the
-// surfaces at rest as if no finer grid existed (volume_capture.comp, fillsCache). It holds its six faces' records
-// (SurfaceBucket), their place words (SurfacePlaces), its 18 bins and their looks of the group at rest (THE PLANES' LOOK
-// in volume.glsl), in the layout of the volume's buffer, then a word
+// surfaces at rest as if no finer grid existed (volume_capture.comp, fillsCache). It holds its 18 bins and
+// their looks of the group at rest (THE PLANES' LOOK in volume.glsl), in the layout of the volume's buffer, then a word
 // that is not 0 when the slot may hold a word that is not 0 (its occupancy), and a bit per slot that marks the slots that
 // this frame clears and captures again (dirty).
 //
@@ -19,7 +18,7 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "volume_layout.glsl"
 
-// The push constants of the capture (volume_capture.comp) and of the cache's passes: CapturePushConstants, 112 bytes.
+// The push constants of the capture (volume_capture.comp) and of the cache's passes: CapturePushConstants, 96 bytes.
 layout(push_constant) uniform Capture
 {
     uvec2 jobs;     // the device address of the dispatch's job table
@@ -28,12 +27,10 @@ layout(push_constant) uniform Capture
     // Each level's low cell, counted in its cells from the anchor, in xyz, and in w its first inner cell as the next
     // coarser level sees it: every cell from w to sideOf(level) - 1 - w along each axis has a share of 1 (GpuGridCells).
     ivec4 cells[Levels];
-    // Where the capture writes the faces' records, their place words and the bins: the volume's, or the rest cache's.
-    uvec2 faces;
-    uvec2 places;
+    // Where the capture writes the bins: the volume's, or the rest cache's.
     uvec2 bins;
     // Where the capture adds the bins' looks (THE PLANES' LOOK in volume.glsl): the volume's, or the rest cache's, which
-    // hold the group at rest only, because the rest capture takes no mover.
+    // hold the group at rest only, because the rest capture takes no mover, so it writes no movers' shape.
     uvec2 look;
     // The rest cache's first word.
     uvec2 cache;
@@ -46,15 +43,15 @@ const uint CaptureFrame = 0u;
 // The weight-1 capture of the surfaces at rest, into the rest cache's dirty slots.
 const uint CaptureRest = 1u;
 
-// The words of a slot: six SurfaceBucket of 12 words, six SurfacePlaces of 24 words, 18 bins of 8 words and the looks of
-// the group at rest of its 18 bins, 7 words each (RestLookWords).
+// The words of a slot: 18 bins of 8 words and the looks of the group at rest of its 18 bins, 7 words each
+// (RestLookWords).
+const uint RestBinWords = 144u;
 const uint RestLookWords = 126u;
-const uint RestSlotWords = 360u + RestLookWords;
-// The words of the slots' faces, of their faces and places, and of their faces, places and bins, from the cache's first
-// word. The looks lie in the layout of the volume's looks of the group at rest (lookIndex).
-const uint RestPlacesWord = uint(CellCount) * 72u;
-const uint RestBinsWord = uint(CellCount) * 216u;
-const uint RestLookWord = uint(CellCount) * 360u;
+const uint RestSlotWords = RestBinWords + RestLookWords;
+// The first word of the slots' bins and of their looks, from the cache's first word. The looks lie in the layout of the
+// volume's looks of the group at rest (lookIndex).
+const uint RestBinsWord = 0u;
+const uint RestLookWord = uint(CellCount) * RestBinWords;
 // The slots' occupancy, one word each, and the dirty bits, one bit each, after the slots.
 const uint RestOccupancyWord = uint(CellCount) * RestSlotWords;
 const uint RestDirtyWord = RestOccupancyWord + uint(CellCount);

@@ -4,9 +4,10 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The coverage of the light volume's paint capture. The capture takes a triangle's surface at the centers of the
-/// sub-voxel columns along the triangle's axis, 4 × 4 per cell side: each center that the triangle covers adds the area
-/// of one column, 256 in the probe's units of 4096 per cell face, to the cell side that the triangle faces. Where
+/// The coverage of the light volume's look capture. The capture takes a triangle's surface at the centers of the
+/// sub-voxel columns along the triangle's axis, 4 × 4 per cell side: each center that the triangle covers adds the paint
+/// of one column's area, 256 in the probe's units of 4096 per cell face, to the look of its bin (volume.glsl, THE
+/// PLANES' LOOK). Where
 /// triangles share an edge or a corner, a center on it must count in exactly one of them. Otherwise the cell holds a
 /// seam of the surface twice, or not at all.
 /// </summary>
@@ -126,7 +127,7 @@ public sealed class LightVolumeCaptureCoverageTests
         }
     }
 
-    // The probe's area summed over the faces on `side` of every cell of the level's grid.
+    // The probe's covered area (volume_face_probe.comp) summed over the faces on `side` of every cell of the level's grid.
     private static float SideTotal(VolumeFaces faces, int level, int side)
     {
         int n = VolumeFaces.CellsAcross(level);
@@ -135,7 +136,7 @@ public sealed class LightVolumeCaptureCoverageTests
         for (int z = 0; z < n; z++)
         for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
-            total += faces.At(level, faces.LowCornerOf(level, (x, y, z)) + half, side).X;
+            total += faces.At(level, faces.LowCornerOf(level, (x, y, z)) + half, side).Y;
         return total;
     }
 }

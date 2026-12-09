@@ -191,11 +191,11 @@ public sealed class GpuTimingTests
     private static readonly string[] LightVolumeSteps =
     [
         "capture",
-        "shading",
-        "outgoing light",
         "transfer to the coarser grids",
         "planes",
-        "face visibility",
+        "shading",
+        "outgoing light",
+        "plane visibility",
         "tap visibility",
         "bounce 1 prep",
         "bounce 1 sweep of the 1 m grid",

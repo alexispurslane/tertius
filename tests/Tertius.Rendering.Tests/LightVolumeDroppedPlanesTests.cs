@@ -6,7 +6,7 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// THE LINES' OCCLUDERS (#158): a cell keeps at most 6 planes and drops the rest of its surface bins, so a coarse cell's
 /// planes miss surfaces that the finer grids' planes hold. The lines that the volume's own passes draw once per frame, the
-/// taps of the sweep and the faces' visibility, meet the finest planes that hold each of their points, so no coarse line
+/// taps of the sweep and the planes' visibility, meet the finest planes that hold each of their points, so no coarse line
 /// passes a wall that its cell dropped. The scene is a closed box with a red emitter inside on a white floor half a cell
 /// under it, as in <see cref="LightVolumeWallSceneTests"/>: a coarse cell at the box's corner holds the floor's two faces
 /// and two faces of each of three walls. Each test reads the volume's records of one frame and names every line that
@@ -30,8 +30,8 @@ public sealed class LightVolumeDroppedPlanesTests
         Vector3[] FieldPoints,
         uint[] Taps,
         Vector4[] AreaNormals,
-        uint[] VisMasks,
-        uint[] Places
+        Vector3[] Places,
+        uint[] VisMasks
     )
     {
         public bool Inside(Vector3 p) =>
@@ -89,7 +89,7 @@ public sealed class LightVolumeDroppedPlanesTests
             Vector3 eye = new Vector3(4, 3, -1) * cell;
             scene.Camera.Position = scene.Camera.PreviousPosition = eye;
             renderer.Render(scene, 1f);
-            (Vector4[] areaNormals, uint[] visMasks) = renderer.ReadVolumeFaceVisibility();
+            (Vector4[] areaNormals, Vector3[] places, _, uint[] visMasks) = renderer.ReadVolumePlaneVisibility();
             return new(
                 InnerLo: lo + inner - eye,
                 InnerHi: hi - inner - eye,
@@ -99,8 +99,8 @@ public sealed class LightVolumeDroppedPlanesTests
                 FieldPoints: renderer.ReadVolumeFieldPoints(),
                 Taps: renderer.ReadVolumeTaps(),
                 AreaNormals: areaNormals,
-                VisMasks: visMasks,
-                Places: renderer.ReadVolumeCapture().Places
+                Places: places,
+                VisMasks: visMasks
             );
         }
         finally
@@ -198,31 +198,29 @@ public sealed class LightVolumeDroppedPlanesTests
     [InlineData(0.25f)]
     [InlineData(0.5f)]
     [InlineData(1f)]
-    public void NoFaceInsideAClosedBoxSeesAFieldPointOutsideIt(float cell)
+    public void NoPlaneInsideAClosedBoxSeesAFieldPointOutsideIt(float cell)
     {
         Frame frame = ClosedBoxOnAFloor(cell);
         var sights = new List<string>();
-        for (int face = 0; face < CellCount * 6; face++)
+        for (int k = 0; k < CellCount * 6; k++)
         {
-            float area = frame.AreaNormals[face].W;
-            if (area <= 0)
+            if (frame.AreaNormals[k].W <= 0)
                 continue;
-            (int level, Vector3 c) = Frame.CellOf(face / 6);
-            // The face's place: its owned sums of area times place, at 256 steps per cell (volume.glsl, faceCentroid).
-            Vector3 owned = new(frame.Places[24 * face], frame.Places[24 * face + 1], frame.Places[24 * face + 2]);
-            Vector3 place = frame.World(level, c + Vector3.Clamp(owned / (256 * area), Vector3.Zero, Vector3.One));
+            (int level, Vector3 c) = Frame.CellOf(k / 6);
+            // The plane's place, clamped to its cell (volume.glsl, planePlaceOf).
+            Vector3 place = frame.World(level, c + Vector3.Clamp(frame.Places[k], Vector3.Zero, Vector3.One));
             if (!frame.Inside(place))
                 continue;
-            uint mask = frame.VisMasks[face % 6 * CellCount + face / 6];
+            uint mask = frame.VisMasks[k % 6 * CellCount + k / 6];
             for (int slot = 0; slot < 27; slot++)
             {
                 Vector3 target = c + TapVector(slot);
                 if ((mask >> slot & 1) != 0 && frame.Outside(frame.FieldPointOf(level, target)))
-                    sights.Add($"level {level}: face {face % 6} of {c} sees {target}");
+                    sights.Add($"level {level}: plane slot {k % 6} of {c} sees {target}");
             }
         }
 
-        VolumeTestReport.Write($"closed box, cell {cell}: {sights.Count} faces inside see a field point outside");
+        VolumeTestReport.Write($"closed box, cell {cell}: {sights.Count} planes inside see a field point outside");
         sights.Should().BeEmpty("the box's walls close every line from its inside to its outside");
     }
 }

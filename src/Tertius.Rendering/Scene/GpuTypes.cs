@@ -753,7 +753,7 @@ internal struct GpuCaptureJob
     public uint ClusterWorkgroups;
 }
 
-/// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 112 bytes.</summary>
+/// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 96 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct CapturePushConstants
 {
@@ -770,20 +770,14 @@ internal struct CapturePushConstants
     public GridCellsOfLevels Cells;
 
     /// <summary>
-    /// The device address where the capture writes the faces' records: the volume's in a frame's capture, the rest
-    /// cache's in the rest capture (LightVolumeRestCache).
+    /// The device address where the capture writes the bins: the volume's in a frame's capture, the rest cache's in the
+    /// rest capture (LightVolumeRestCache).
     /// </summary>
-    public ulong Faces;
-
-    /// <summary>The device address where the capture writes the faces' place words, the volume's or the rest cache's.</summary>
-    public ulong Places;
-
-    /// <summary>The device address where the capture writes the bins, the volume's or the rest cache's.</summary>
     public ulong Bins;
 
     /// <summary>
     /// The device address where the capture adds the bins' looks (volume.glsl, THE PLANES' LOOK): the volume's, or the rest
-    /// cache's, which hold the group at rest only.
+    /// cache's, which hold the group at rest only and no movers' shape.
     /// </summary>
     public ulong Look;
 

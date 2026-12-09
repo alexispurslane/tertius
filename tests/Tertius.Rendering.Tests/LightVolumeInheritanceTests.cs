@@ -189,18 +189,19 @@ public sealed class LightVolumeInheritanceTests
     }
 
     /// <summary>
-    /// A parent face at the fine grid's edge takes its own estimate at the place of its own captured surface (#73), not at
-    /// the mean place of its own and its children's surfaces: the shading runs before the restriction, so the place words
-    /// hold the parent cell's own capture alone. The camera stands at x 0.26 m. The 0.25 m grid's share (#75) is 1 at
-    /// the center of its cell x 1.5 to 1.75 m and 0.04 at that of its cell x 1.75 to 2 m. So the red reflector at x 1.51
-    /// to 1.99 m lies half in the fine grid and half in the 0.5 m cell x 1.5 to 2 m's own capture. A sheet above it keeps
-    /// the star off the fine half alone, at x 1.75 m and less. The parent face's own place, x 1.87 m, stays in the sun,
-    /// so the reflector keeps about the parent half's share of its light. A place at the mean of both halves, x 1.75 m,
-    /// would lie in the sheet's shadow, which reaches about 4.5 cm past its edge (#73's stand-off probe), and the
-    /// reflector would send almost nothing.
+    /// A PIN of the plane model's known limit, not a wish (#171): a parent plane at the fine grid's edge takes its light at
+    /// the mean place of all its surfaces, its children's too, because the bins weigh every sample by 1 on every level
+    /// (volume.glsl, THE PLANES' LOOK). So its light does not depend on where the camera puts the fine grid's edge. The
+    /// camera stands at x 0.26 m. The 0.25 m grid's share (#75) is 1 at the center of its cell x 1.5 to 1.75 m and 0.04
+    /// at that of its cell x 1.75 to 2 m. So the red reflector at x 1.51 to 1.99 m lies half in the fine grid, and the
+    /// 0.5 m cell x 1.5 to 2 m holds all of it. A sheet above it keeps the star off the fine half alone, at x 1.75 m and
+    /// less. The parent plane's place, the mean of both halves at x 1.75 m, lies in the sheet's shadow, which reaches
+    /// about 4.5 cm past its edge (#73's stand-off probe), and the reflector sends almost nothing: the sunlit half's light
+    /// is lost. The faces before #171 took the parent's light at its own captured half, x 1.87 m, in the sun, and kept
+    /// more than 0.25 of the light. A change that lights the parent's surfaces apart fails here.
     /// </summary>
     [Fact]
-    public void AParentFaceAtTheFineGridsEdgeTakesItsLightAtItsOwnSurfacesPlace()
+    public void AParentPlaneAtTheFineGridsEdgeTakesItsLightAtTheMeanPlaceOfAllItsSurfaces()
     {
         Panel[] red = [new(new(1.75f, -1, -1.1f), new(0.48f, 0.98f, 0.02f), Red)];
         Panel sheetOverTheFineHalf = new(new(1.575f, -0.3f, -1.52f), new(0.35f, 0.02f, 0.75f), Vector4.One);
@@ -220,7 +221,7 @@ public sealed class LightVolumeInheritanceTests
         lit.Should().BeGreaterThan(1e-4f);
         (fineHalfShaded / lit)
             .Should()
-            .BeGreaterThan(0.25f, "the parent face's own surface, in the sun, takes the light of its own place");
+            .BeLessThan(0.1f, "the parent plane takes the light of its surfaces' mean place, in the sheet's shadow");
     }
 
     /// <remarks>

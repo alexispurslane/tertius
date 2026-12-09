@@ -341,14 +341,14 @@ public sealed class LightVolumeCreaseTests
 
     [Theory]
     [MemberData(nameof(SlantCases))]
-    public void EveryWholeCellFaceOfALoneSlantedWallSeesEveryNeighborCellCenterClearlyInFrontOfIt(
+    public void EveryWholePlaneOfALoneSlantedWallSeesEveryNeighborCellCenterClearlyInFrontOfIt(
         int level,
         float yawDegrees,
         float pitchDegrees
     )
     {
         // The wall reaches past every grid, so no rim lies in the grids. A neighbor center clearly in front lies more
-        // than its half cell beyond the face's plane, so its line from the face stays clear of the wall's planes.
+        // than its half cell beyond the plane, so its line from the plane's place stays clear of the wall's planes.
         int[] distances = [1, 2, 4];
         const float thickness = 0.1f;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
@@ -372,7 +372,7 @@ public sealed class LightVolumeCreaseTests
                 )
             );
             renderer.Render(scene, 1f);
-            (Vector4[] areaNormals, uint[] masks) = renderer.ReadVolumeFaceVisibility();
+            (Vector4[] areaNormals, _, _, uint[] masks) = renderer.ReadVolumePlaneVisibility();
             Vector4 grid = renderer.ReadVolumeGrids()[level];
 
             var wallNormal = Vector3.Transform(Vector3.UnitZ, turn);
@@ -388,7 +388,7 @@ public sealed class LightVolumeCreaseTests
             {
                 if (areaNormals[k].W < largest / 2)
                     continue;
-                // The face's outward normal, and its plane: the wall's front or back side, thickness / 2 off the center.
+                // The plane's outward normal, and its surface: the wall's front or back side, thickness / 2 off the center.
                 Vector3 n =
                     Vector3.Dot(new Vector3(areaNormals[k].X, areaNormals[k].Y, areaNormals[k].Z), wallNormal) > 0
                         ? wallNormal
@@ -422,7 +422,7 @@ public sealed class LightVolumeCreaseTests
                 $"Lone wall L{level}, yaw={yawDegrees:F0}, pitch={pitchDegrees:G4} deg: {missed} of {pairs} neighbor centers clearly in front unseen"
             );
             pairs.Should().BeGreaterThan(100, "the wall crosses the grid");
-            missed.Should().Be(0, "a face of a lone plane sees the open half-space in front of it");
+            missed.Should().Be(0, "a plane of a lone wall sees the open half-space in front of it");
         }
         finally
         {

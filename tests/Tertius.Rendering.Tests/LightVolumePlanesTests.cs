@@ -10,7 +10,7 @@ namespace Tertius.Rendering.Tests;
 /// bins of each cell as planes with a 4 × 4 mask of where their surface exists. A plane has no thickness, so a segment is
 /// blocked only where it crosses a plane inside its cell, grown by 1/8 cell (the seam margin), at a column of its mask.
 /// These tests pin the bins and the planes against the C# copy (<see cref="VolumePlanes"/>) and the blocking of segments
-/// that the tap check, the face visibility and the reader take through them.
+/// that the tap check, the plane visibility and the reader take through them.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumePlanesTests
@@ -1800,17 +1800,19 @@ public sealed class LightVolumePlanesTests
             );
             renderer.Render(scene, 1f);
             int cell = CellAt(level: 0, new(0.125f, -0.37f, -0.875f), renderer.ReadVolumeGrids()[0]);
-            (Vector4[] areaNormals, uint[] visMasks) = renderer.ReadVolumeFaceVisibility();
+            (Vector4[] areaNormals, _, int[] facings, uint[] visMasks) = renderer.ReadVolumePlaneVisibility();
             const int Up = 2;
-            uint mask = visMasks[Up * 14024 + cell];
+            int slot = Enumerable.Range(0, 6).FirstOrDefault(s => facings[6 * cell + s] == Up);
+            uint mask = visMasks[slot * 14024 + cell];
             (int X, int Y, int Z)[] beside = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)];
             int[] seen = [.. beside.Select(v => (int)(mask >> VolumeSweepLayout.TapSlot(v)) & 1)];
 
             VolumeTestReport.Write(
-                $"Planes, a floor tile's sight of the cells beside it: area={areaNormals[6 * cell + Up].W}, "
+                $"Planes, a floor tile's sight of the cells beside it: area={areaNormals[6 * cell + slot].W}, "
                     + $"mask={mask:x7}, +x -x +z -z={string.Join(' ', seen)}"
             );
-            areaNormals[6 * cell + Up].W.Should().BeGreaterThan(0, "the tile paints its cell's +y face");
+            facings[6 * cell + slot].Should().Be(Up, "the tile gives its cell a plane that faces +y");
+            areaNormals[6 * cell + slot].W.Should().BeGreaterThan(0, "the tile's plane holds its area");
             seen.Should().OnlyContain(s => s == 1, "the tile's own plane does not hide the cells beside it");
         }
         finally

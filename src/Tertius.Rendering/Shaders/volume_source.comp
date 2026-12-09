@@ -5,58 +5,58 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
-uint gatherVisSides(int globalCell, uint slotBit)
+// The plane slots of the global cell `globalCell` whose visibility masks hold `tapBit`, one bit per slot.
+uint gatherVisSides(int globalCell, uint tapBit)
 {
     uint visSides = 0u;
-    for (int s = 0; s < 6; ++s)
-        if ((volume.visMask[visMaskIndexOf(s, globalCell)] & slotBit) != 0u)
+    for (int s = 0; s < PlanesPerCell; ++s)
+        if ((volume.visMask[visMaskIndexOf(s, globalCell)] & tapBit) != 0u)
             visSides |= (1u << uint(s));
     return visSides;
 }
 
-int pickInGridHitBucket(
+// The plane slot of the cell `hCell` (in `level`) whose light a hit tap takes as its cover: the slot `entrySlot`, the
+// plane that the line met, when it sees C's tap, faces C and holds at least a quarter of the largest plane's area;
+// otherwise the visible plane that faces C and leans most along `refDir`. -1 when no plane qualifies.
+int pickInGridHitPlane(
     int level,
     ivec3 hCell,
-    int entrySide,
+    int entrySlot,
     vec3 refDir,
     vec3 towardC,
     ivec3 c
 )
 {
     int hGlobal = firstCellOf(level) + cellIndex(level, hCell);
-    int base = hGlobal * 6;
     uint visBit = 1u << uint(tapVectorIndex(c - hCell));
-    int maxArea = 0;
+    float maxArea = 0.0;
     int best = -1;
     float bestScore = 0.0;
-    for (int side = 0; side < 6; ++side)
+    for (int s = 0; s < PlanesPerCell; ++s)
     {
-        int k = base + side;
-        ivec4 an = volume.surfaces[k].areaNormal;
-        if (an.w <= 0)
-            continue;
+        int k = planeSlotIndex(hGlobal, s);
+        if (planeMaskOf(volume.planes[k]) == 0u)
+            break;
+        vec4 an = volume.planeSurfaces[k].areaNormal;
         maxArea = max(maxArea, an.w);
-        if ((volume.visMask[visMaskIndexOf(side, hGlobal)] & visBit) == 0u)
+        if ((volume.visMask[visMaskIndexOf(s, hGlobal)] & visBit) == 0u)
             continue;
-        vec3 nSum = vec3(an.xyz);
-        if (dot(nSum, towardC) <= 0.0)
+        if (dot(an.xyz, towardC) <= 0.0)
             continue;
-        float score = dot(nSum, refDir);
+        float score = dot(an.xyz, refDir);
         if (score > bestScore)
         {
             bestScore = score;
-            best = side;
+            best = s;
         }
     }
-    if (entrySide >= 0)
+    if (entrySlot >= 0)
     {
-        int k = base + entrySide;
-        ivec4 an = volume.surfaces[k].areaNormal;
-        if (an.w > 0 &&
-            an.w * 4 >= maxArea &&
-            (volume.visMask[visMaskIndexOf(entrySide, hGlobal)] & visBit) != 0u &&
-            dot(vec3(an.xyz), towardC) > 0.0)
-            return entrySide;
+        vec4 an = volume.planeSurfaces[planeSlotIndex(hGlobal, entrySlot)].areaNormal;
+        if (an.w * 4.0 >= maxArea &&
+            (volume.visMask[visMaskIndexOf(entrySlot, hGlobal)] & visBit) != 0u &&
+            dot(an.xyz, towardC) > 0.0)
+            return entrySlot;
     }
     return best;
 }
@@ -66,7 +66,7 @@ int pickInGridHitBucket(
 // PLANES), of its own level or of a finer grid inside that grid's box (THE LINES' OCCLUDERS), passes the tap whole.
 // A line that crosses one of its own level's planes closes the tap, but for the share of the blocking cell that the outer
 // grid leaves to the open sky. When the first plane from C lies in a cell beside the line's ends, the tap takes that
-// cell's surface as its cover (a hit), at the weight of the light that the plane holds back. A line that only a finer
+// cell's plane as its cover (a hit), at the weight of the light that the plane holds back. A line that only a finer
 // grid's plane crosses closes the tap without a cover. Border and parent-handoff taps are written by
 // volume_source_border.comp.
 void main()
@@ -132,7 +132,7 @@ void main()
     float frac = 0.0;
     if (auth > 0.0 && hit.cell != c && hit.cell != sCell)
     {
-        int side = pickInGridHitBucket(level, hit.cell, hit.facing, vec3(v) * fine.w, (cPoint - hit.place) * fine.w, c);
+        int side = pickInGridHitPlane(level, hit.cell, hit.slot, vec3(v) * fine.w, (cPoint - hit.place) * fine.w, c);
         if (side >= 0)
         {
             code = uint(tapVectorIndex(hit.cell - c) * 6 + side);

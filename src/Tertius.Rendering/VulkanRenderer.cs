@@ -1455,7 +1455,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// Whether the light volume stops right after its capture, so that the capture's own words of the last frame stay as
-    /// it wrote them (<see cref="ReadVolumeCapture"/>). A test hook: a frame with it set leaves the volume's light unswept.
+    /// it wrote them (<see cref="ReadVolumeBins"/>, <see cref="ReadVolumeLooks"/>). A test hook: a frame with it set leaves
+    /// the volume's light unswept.
     /// </summary>
     internal bool KeepVolumeCapture
     {
@@ -1521,23 +1522,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .AssertLookInvariant((buffer, bytes) => ReadBufferWords(buffer, offset: 0, bytes: bytes));
 
     /// <summary>
-    /// The words that the light volume's capture wrote in the last frame, which must be drawn with
-    /// <see cref="KeepVolumeCapture"/>: each cell face's record (volume.glsl, SurfaceBucket: 12 words, indexed
-    /// <c>face * 12 + word</c>), its place words (SurfacePlaces: 24 words, indexed <c>face * 24 + word</c>) and the bins
-    /// before the restriction, indexed as <see cref="ReadVolumeBins"/>. A face is <c>cell * 6 + side</c>. A test hook: it
-    /// waits for the device to be idle.
-    /// </summary>
-    internal (uint[] Faces, uint[] Places, uint[] Bins) ReadVolumeCapture()
-    {
-        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        return (
-            ReadBufferWords(buffer, offset: LightVolumePass.SurfacesOffset, bytes: LightVolumePass.SurfacesLength),
-            ReadBufferWords(buffer, offset: LightVolumePass.PlacesOffset, bytes: LightVolumePass.PlacesLength),
-            ReadVolumeBins()
-        );
-    }
-
-    /// <summary>
     /// The light volume's bins of the last frame (volume.glsl, THE BINS), after the restriction:
     /// <see cref="LightVolumePass.BinWords"/> uint words per bin, <see cref="LightVolumePass.BinsPerCell"/> bins per cell,
     /// indexed <c>(cell * BinsPerCell + bin) * BinWords + word</c>. Only a frame drawn with <see cref="KeepVolumeBins"/>
@@ -1552,8 +1536,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The light volume's bins' looks of the last frame (volume.glsl, THE PLANES' LOOK):
-    /// <see cref="LightVolumePass.LookWords"/> uint words per group and bin, indexed
-    /// <c>((group * CellCount + cell) * BinsPerCell + bin) * LookWords + word</c>, the group at rest first. After a frame
+    /// <see cref="LightVolumePass.LookWords"/> uint words per block and bin, indexed
+    /// <c>((block * CellCount + cell) * BinsPerCell + bin) * LookWords + word</c>: the group at rest, the movers, then the
+    /// movers' shape. After a frame
     /// drawn with <see cref="KeepVolumeCapture"/> they are the capture's. After any other frame they are zero, because the
     /// reduce pass zeroes them. A test hook: it waits for the device to be idle.
     /// </summary>
@@ -1578,28 +1563,48 @@ public sealed unsafe class VulkanRenderer : IRenderer
         );
 
     /// <summary>
-    /// Each cell face's captured oriented area (<c>areaNormal</c>: xyz the area vector, w the area, indexed
-    /// <c>cell * 6 + side</c>) and its visibility mask of the 27 neighbor cell centers (<c>visMask</c>, indexed
-    /// <c>side * CellCount + cell</c>) of the last frame. A test hook: it waits for the device to be idle.
+    /// The light volume's plane slots of the last frame, indexed <c>cell * PlanesPerCell + slot</c>: each kept plane's
+    /// oriented area (volume.glsl, THE PLANE'S SURFACE: xyz the sum of area times outward normal, w the area, in area
+    /// units of 4096 per cell face), mean place in its cell (0 at the cell's low corner, 1 at its high corner, unclamped)
+    /// and facing (0 to 5: +x, -x, +y, -y, +z, -z), and every slot's visibility mask of the
+    /// 27 neighbor cells' field points (<c>visMask</c>, indexed <c>slot * CellCount + cell</c>). An empty slot has the
+    /// area 0 and the facing -1. A test hook: it waits for the device to be idle.
     /// </summary>
-    internal (Vector4[] AreaNormals, uint[] VisMasks) ReadVolumeFaceVisibility()
+    internal (Vector4[] AreaNormals, Vector3[] Places, int[] Facings, uint[] VisMasks) ReadVolumePlaneVisibility()
     {
         GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
         uint[] surfaces = ReadBufferWords(
             buffer,
-            offset: LightVolumePass.SurfacesOffset,
-            bytes: LightVolumePass.SurfacesLength
+            offset: LightVolumePass.PlaneSurfacesOffset,
+            bytes: LightVolumePass.PlaneSurfacesBytes
         );
-        var areaNormals = new Vector4[surfaces.Length / 12];
+        uint[] planes = ReadBufferWords(buffer, offset: LightVolumePass.PlanesOffset, bytes: LightVolumePass.PlanesBytes);
+        var areaNormals = new Vector4[surfaces.Length / 16];
+        var places = new Vector3[areaNormals.Length];
+        int[] facings = new int[areaNormals.Length];
         for (int k = 0; k < areaNormals.Length; k++)
-            areaNormals[k] = new(
-                x: (int)surfaces[12 * k],
-                y: (int)surfaces[12 * k + 1],
-                z: (int)surfaces[12 * k + 2],
-                w: (int)surfaces[12 * k + 3]
-            );
+        {
+            bool kept = planes[2 * k + 1] >> 16 != 0;
+            facings[k] = kept ? (int)((planes[2 * k] >> 24) & 7) : -1;
+            areaNormals[k] = kept
+                ? new(
+                    x: BitConverter.UInt32BitsToSingle(surfaces[16 * k]),
+                    y: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 1]),
+                    z: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 2]),
+                    w: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 3])
+                )
+                : Vector4.Zero;
+            if (kept)
+                places[k] = new(
+                    x: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 4]),
+                    y: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 5]),
+                    z: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 6])
+                );
+        }
         return (
             areaNormals,
+            places,
+            facings,
             ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength)
         );
     }
