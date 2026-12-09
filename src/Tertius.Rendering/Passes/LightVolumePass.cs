@@ -233,6 +233,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
+    private readonly Pipeline trace;
+    private readonly Pipeline fetch;
+
+    // THE TRACE (#168, research): TERTIUS_VOLUME_TRACE=0 keeps the face visibility, the taps, the preparations and the
+    // sweeps; otherwise one ray per cell and direction takes the light of the first plane that it hits.
+    internal static readonly bool Trace = Environment.GetEnvironmentVariable("TERTIUS_VOLUME_TRACE") != "0";
+    // Research: the trace's debug mode (volume_trace.comp), TERTIUS_VOLUME_TRACE_MODE.
+    private static readonly uint TraceMode = uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_TRACE_MODE"), out uint m) ? m : 0;
 
     public LightVolumePass(
         VulkanDevice device,
@@ -283,6 +291,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
             bounce = Compute("volume_bounce");
+            trace = Compute("volume_trace");
+            fetch = Compute("volume_fetch");
         }
         catch
         {
@@ -544,6 +554,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         if (KeepBins)
             return;
 
+        if (Trace)
+        {
+            Dispatch(context: context, pipeline: trace, index: TraceMode, x: WorkGroups(CellCount), y: Directions);
+            context.TimeStep("trace");
+            RecordBounces(context);
+            return;
+        }
         Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: 6);
         context.TimeStep("face visibility");
         Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
@@ -560,12 +577,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
         for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
             string[] steps = BounceSteps[bouncePass];
+            if (Trace)
+            {
+                Dispatch(context: context, pipeline: fetch, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
+                context.TimeStep(bouncePass == 0 ? "bounce 1 fetch" : "bounce 2 fetch");
+            }
+            else
+            {
             Dispatch(context: context, pipeline: prep, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
             context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
             {
                 Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
                 context.TimeStep(steps[1 + Levels - 1 - level]);
+            }
             }
             Dispatch(context: context, pipeline: filter, index: bouncePass, x: WorkGroups(CellCount), y: 6);
             context.TimeStep(steps[^1]);

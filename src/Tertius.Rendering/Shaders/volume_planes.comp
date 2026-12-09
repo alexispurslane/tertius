@@ -53,11 +53,16 @@ vec3 fieldPointOffset(int cell)
     return point - vec3(0.5);
 }
 
-void main()
+// THE TRACE (#168, research): each plane's cover, the projected area of its bin over the area of its touch mask, at most 1,
+// in the memory of the taps after the trace's hit words (volume_trace.glsl, traceCoverOf).
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer TraceCoverWords
 {
-    int cell = int(gl_GlobalInvocationID.x);
-    if (cell >= CellCount)
-        return;
+    layout(offset = 20306816) float covers[];
+}
+traceCover;
+
+void reduceCell(int cell)
+{
     uint areas[BinsPerCell];
     for (int b = 0; b < BinsPerCell; ++b)
         areas[b] = volumeBins.binWords[(cell * BinsPerCell + b) * BinWords];
@@ -88,6 +93,9 @@ void main()
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
         volume.planes[cell * PlanesPerCell + s] =
             packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu);
+        uint touch = volumeBins.binWords[at + 7] & 0xffffu;
+        traceCover.covers[cell * PlanesPerCell + s] =
+            min(1.0, float(bestArea) * abs(n[facing / 2]) / (256.0 * float(max(bitCount(touch), 1))));
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
     }
     for (int k = 0; k < 3; ++k)
@@ -98,4 +106,31 @@ void main()
     if (dropped)
         volume.planes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
     volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell));
+}
+
+// THE TRACE (#168, research): one bit per cell, set when the cell holds a plane, in the memory of the faces' visibility,
+// which the trace replaces (volume_trace.glsl, TraceOccupancy).
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer TraceOccupancyWords
+{
+    layout(offset = 18175168) uint words[];
+}
+traceOccupancy;
+shared uint occupied[2];
+
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    if (gl_LocalInvocationIndex < 2u)
+        occupied[gl_LocalInvocationIndex] = 0u;
+    barrier();
+    if (cell < CellCount)
+    {
+        reduceCell(cell);
+        if (cellHasPlanes(cell))
+            atomicOr(occupied[gl_LocalInvocationIndex / 32u], 1u << (gl_LocalInvocationIndex % 32u));
+    }
+    barrier();
+    uint word = gl_WorkGroupID.x * 2u + gl_LocalInvocationIndex;
+    if (gl_LocalInvocationIndex < 2u && int(word) * 32 < CellCount)
+        traceOccupancy.words[word] = occupied[gl_LocalInvocationIndex];
 }

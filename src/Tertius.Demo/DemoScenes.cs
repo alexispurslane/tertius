@@ -338,6 +338,7 @@ public static partial class DemoScenes
             new("rect-lights", RectLights),
             .. ShadowScenes,
             .. BounceLightScenes,
+            .. TraceProbeScenes,
             .. RigScenes,
             .. HairCardScenes,
             new("skin-and-hair", SkinAndHair),

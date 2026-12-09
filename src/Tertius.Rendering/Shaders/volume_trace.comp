@@ -1,0 +1,52 @@
+#version 460
+// THE TRACE (#168, research; volume_trace.glsl): one invocation per cell and field direction writes the word of the
+// plane that the cell's ray against the direction's travel takes.
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+#define VOLUME_TRACE_WALK
+#include "volume_trace.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform TraceMode
+{
+    uint mode;
+}
+traceMode;
+
+// The hit words live in the memory of the taps, which the trace replaces: one word per field entry, at fieldIndex. The
+// occupancy bits live in the memory of the faces' visibility (volume_planes.comp).
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer TraceHits
+{
+    layout(offset = 18511744) uint words[];
+}
+traceHits;
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer TraceOccupancyWords
+{
+    layout(offset = 18175168) uint words[];
+}
+traceOccupancy;
+
+void main()
+{
+    for (uint i = gl_LocalInvocationIndex; i < uint(TraceOccupancyCount); i += 64u)
+        traceOccupied[i] = traceOccupancy.words[i];
+    barrier();
+    int cell = int(gl_GlobalInvocationID.x);
+    int direction = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+    int level = levelOfCell(cell);
+    int local = cell - firstCellOf(level);
+    // Research: modes 1 to 3 trace only the rays of level mode - 1.
+    if (traceMode.mode >= 1u && traceMode.mode <= 3u && level != int(traceMode.mode) - 1)
+    {
+        traceHits.words[fieldIndex(level, int(gl_WorkGroupID.y), local)] = TraceSky;
+        return;
+    }
+    vec4 grid = volume.grids[level];
+    vec3 start = grid.xyz + fieldPointOf(level, coordinates(level, local)) * grid.w;
+    vec3 r = -normalize(vec3(directionStep(direction)));
+    traceDebugMode = traceMode.mode;
+    traceHits.words[fieldIndex(level, direction, local)] = traceRay(start, r);
+}
