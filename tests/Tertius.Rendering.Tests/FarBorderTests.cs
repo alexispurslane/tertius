@@ -104,14 +104,14 @@ public sealed class FarBorderTests
             Vector3[] border = renderer.ReadVolumeBorderLight();
 
             // The cones: the sphere's directions, each with the direction of its octant whose source lies nearest.
-            Vector3 SourceOf(int d)
+            static Vector3 SourceOf(int d)
             {
                 (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
                 return -Vector3.Normalize(new(step.X, step.Y, step.Z));
             }
             float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
             var sums = new Vector3[VolumeSweepLayout.Directions];
-            var counts = new int[VolumeSweepLayout.Directions];
+            int[] counts = new int[VolumeSweepLayout.Directions];
             const int Samples = 200_000;
             for (int i = 0; i < Samples; i++)
             {
@@ -141,7 +141,11 @@ public sealed class FarBorderTests
                 expected.X.Should().BeGreaterThan(0, "every cone holds stars");
                 (border[d].X / expected.X)
                     .Should()
-                    .BeInRange(0.95f, 1.05f, $"direction {d} carries the stars' mean over its cone (read {border[d]}, expected {expected})");
+                    .BeInRange(
+                        0.95f,
+                        1.05f,
+                        $"direction {d} carries the stars' mean over its cone (read {border[d]}, expected {expected})"
+                    );
             }
             VolumeTestReport.Write($"stars' border over cone mean: {string.Join("; ", rows)}");
         }
@@ -406,7 +410,12 @@ public sealed class FarBorderTests
     [InlineData(1.7f, 7f, 0.35f, 0.03f)]
     [InlineData(2.5f, 3f, 0.9f, 0.03f)]
     [InlineData(2.5f, 6.25f, 0.9f, 0.02f)]
-    public void AnOpenFloorTakesTheSkysLightOnceAtEveryDistance(float below, float distance, float roughness, float tolerance)
+    public void AnOpenFloorTakesTheSkysLightOnceAtEveryDistance(
+        float below,
+        float distance,
+        float roughness,
+        float tolerance
+    )
     {
         float alone = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: false);
         float volume = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: true);
@@ -415,7 +424,9 @@ public sealed class FarBorderTests
             $"open floor {below} m below, {distance} m ahead, roughness {roughness}: red {volume:G4} with the volume, {alone:G4} with the map alone"
         );
         alone.Should().BeGreaterThan(0.05f, "the sky lights the open floor");
-        (volume / alone).Should().BeInRange(1 - tolerance, 1 + tolerance, "the volume's sky and the map's sky are the same light");
+        (volume / alone)
+            .Should()
+            .BeInRange(1 - tolerance, 1 + tolerance, "the volume's sky and the map's sky are the same light");
     }
 
     /// <summary>The mean red of the 4 × 4 center pixels of a settled view of an open white floor <paramref name="below"/> under the eye and <paramref name="distance"/> ahead, under the uniform sky.</summary>
@@ -444,7 +455,9 @@ public sealed class FarBorderTests
         try
         {
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), roughness));
+            MaterialId white = renderer.CreateMaterial(
+                MaterialDesc.Color(new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), roughness)
+            );
             RenderSnapshot snapshot = UniformSky();
             snapshot.Camera.Rotation = Gpu.PitchDown(MathF.Atan2(below, distance));
             snapshot.Camera.PreviousRotation = snapshot.Camera.Rotation;
