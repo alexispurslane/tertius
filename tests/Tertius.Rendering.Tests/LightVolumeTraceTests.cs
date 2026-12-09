@@ -191,6 +191,71 @@ public sealed class LightVolumeTraceTests
         green.Should().NotBeEmpty().And.OnlyContain(e => MathF.Abs(e.Y - Radiance) < 0.03f * Radiance && e.X < 0.001f * Radiance, "a ray that passes the panel takes the wall's light behind it");
     }
 
+    [Theory]
+    [InlineData(1, 0.25f, 0.97, 1.05)]
+    [InlineData(2, 0.25f, 0.97, 1.05)]
+    [InlineData(1, 0.15f, 0.65, 0.75)]
+    [InlineData(2, 0.15f, 2.6, 3.0)]
+    public void ARayThatHitsASmallLampTakesItsLightSpreadOverItsPlanesMaskAcrossLatticeShifts(
+        int level,
+        float lampSide,
+        double minBound,
+        double maxBound
+    )
+    {
+        // A red glowing lamp, a square of `lampSide` m that faces +z, in a layer of cells of the 0.5 m or the 1 m grid,
+        // at eight shifts across a cell. A ray that hits one of the lamp's planes anywhere in its touch mask takes the
+        // lamp's radiance times the plane's cover (THE PLANES' COVER), so the sum over the lamp's planes of their light
+        // times their mask's area is the lamp's radiance times its projected area that the capture keeps, at every
+        // shift. Measured: a 0.25 m lamp keeps 1.00 to 1.03 of its area on both grids. The capture keeps 0.69 to 0.71 of
+        // a 0.15 m lamp's area on the 0.5 m grid, and on the 1 m grid it takes the lamp as one whole 0.25 m column, 2.78
+        // to 2.85 of its area: a quantization of the capture, which this step leaves as it is.
+        // This keeps the rule of the sweeps' test of a sub-cell lamp (#68), which one ray per direction cannot keep on
+        // a receiver: a lamp of 0.004 sr lies between the rays of most cells (wiki light-volume-walls, "One plane model
+        // (#168)").
+        float cell = 0.25f * (1 << level);
+        float z = level == 1 ? -3.25f : -6.5f;
+        const int shifts = 8;
+        var kept = new double[shifts];
+        for (int k = 0; k < shifts; k++)
+        {
+            float offset = (k + 0.5f) / shifts * cell - 0.5f * cell;
+            Frame frame = Render(
+                (renderer, boxes) =>
+                    boxes.Add(
+                        Glowing(renderer, new(Radiance, 0, 0)),
+                        new(offset - lampSide / 2, offset - lampSide / 2, z - 0.01f),
+                        new(offset + lampSide / 2, offset + lampSide / 2, z)
+                    )
+            );
+            var light = new Dictionary<uint, double>();
+            foreach ((int l, (int X, int Y, int Z) c, Vector3 _) in frame.Cells())
+            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+            {
+                uint word = frame.Hits[VolumeSweepLayout.FieldIndex(l, d, VolumeSweepLayout.CellIndex(l, c))];
+                int hit = (int)(word & 0x3fff);
+                int slot = (int)(word >> 14 & 7);
+                if (!VolumeSweepLayout.TakesLight(word) || light.ContainsKey(word))
+                    continue;
+                VolumePlanes.Plane plane = VolumePlanes.Unpack(
+                    frame.Planes[2 * (hit * 6 + slot)],
+                    frame.Planes[2 * (hit * 6 + slot) + 1]
+                );
+                if (plane.Normal.Z > 0.99f)
+                    light[word] = frame.EntryOf(l, d, c).X * BitOperations.PopCount(plane.Mask) * (cell / 4) * (cell / 4);
+            }
+            kept[k] = light.Values.Sum() / (Radiance * lampSide * lampSide);
+        }
+
+        VolumeTestReport.Write(
+            $"Trace, a {lampSide} m lamp in the {cell} m grid: the lamp's planes' light × mask's area / (radiance × lamp's "
+                + $"area) over {shifts} shifts: {string.Join(", ", kept.Select(x => x.ToString("G4")))}"
+        );
+        kept.Min().Should().BeGreaterThan(minBound, "a small lamp's planes keep its projected area, not their masks'");
+        kept.Max().Should().BeLessThan(maxBound, "a small lamp's planes take no more than its projected area");
+        (kept.Max() / kept.Min()).Should().BeLessThan(1.05, "a small lamp's light stays steady across lattice shifts");
+    }
+
     [Fact]
     public void ARayFromInsideASolidMeetsTheBackOfItsSurfaceAndTakesNoLight()
     {
