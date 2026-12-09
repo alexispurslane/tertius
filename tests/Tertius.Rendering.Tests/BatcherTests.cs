@@ -2288,8 +2288,9 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Layer))).Should().Be(64);
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Near))).Should().Be(72);
         Unsafe.SizeOf<DrawPushConstants>().Should().Be(80);
-        Unsafe.SizeOf<FaceLightPushConstants>().Should().Be(52);
+        Unsafe.SizeOf<FaceLightPushConstants>().Should().Be(56);
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Map))).Should().Be(48);
+        ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Surroundings))).Should().Be(52);
         Unsafe.SizeOf<EnvironmentPrefilterLevel>().Should().Be(16);
         Unsafe.SizeOf<EnvironmentPrefilterPushConstants>().Should().Be(88);
         ((int)Marshal.OffsetOf<EnvironmentPrefilterPushConstants>(nameof(EnvironmentPrefilterPushConstants.Samples)))

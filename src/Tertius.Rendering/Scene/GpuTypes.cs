@@ -1054,8 +1054,8 @@ internal struct PyramidTailPushConstants
 
 /// <summary>
 /// The push constants of the light pass of an environment face (Shaders/environment_face_light.frag): the basis of the
-/// face that it lights, each axis a <see cref="Vector4"/>, and the face's map. 52 bytes, inside the 80-byte range that
-/// the face light layout shares with the scene layout.
+/// face that it lights, each axis a <see cref="Vector4"/>, the face's map, and whether the map's irradiance holds an
+/// earlier capture of it. 56 bytes, inside the 80-byte range that the face light layout shares with the scene layout.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct FaceLightPushConstants
@@ -1071,6 +1071,13 @@ internal struct FaceLightPushConstants
 
     /// <summary>The map whose face the pass lights. The face keeps the lights of this map and of the maps outside it.</summary>
     public uint Map;
+
+    /// <summary>
+    /// 1 when the map's irradiance cube holds a capture of the same map from an earlier draw
+    /// (<see cref="EnvironmentMap.HoldsCapture"/>), so that the far light pass can light its surfaces with their
+    /// surroundings (face_light.glsl, THE SURROUNDINGS); 0 otherwise.
+    /// </summary>
+    public uint Surroundings;
 }
 
 /// <summary>

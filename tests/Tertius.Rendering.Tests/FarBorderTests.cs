@@ -1,4 +1,5 @@
 using System.Numerics;
+using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
@@ -127,6 +128,100 @@ public sealed class FarBorderTests
                     because: $"entry {i} of the field lies in open space"
                 );
                 field[i].W.Should().BeApproximately(1f, 0.01f, $"entry {i} of the field sees through open space");
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>The map's irradiance at the center of face <paramref name="face"/>: the light on a surface whose normal points along the face's axis.</summary>
+    private static Vector3 IrradianceAt(VulkanRenderer renderer, CubeFace face)
+    {
+        Half[] texels = renderer.ReadEnvironmentFace(map: 0, face: face, level: 0, image: EnvironmentImage.Irradiance);
+        int size = (int)MathF.Sqrt(texels.Length / 4);
+        return EnvironmentScenes.AsColor(EnvironmentScenes.Texel(face: texels, size: size, x: size / 2, y: size / 2));
+    }
+
+    /// <summary>
+    /// A white matte wall 12 m ahead, outside the light volume's box, under the uniform sky and no lamp. The capture lights
+    /// a surface with the lamps alone, so the wall would be black in the far store, and the volume would lose the sky's
+    /// light on it, which it gives the same wall inside its box. The far store lights the wall with its surroundings
+    /// (face_light.glsl, THE SURROUNDINGS): the diffuse reflection of the map's irradiance at the wall's normal, from the
+    /// map's last capture. The first frame of a chain has no capture to read, and the wall stays black.
+    /// </summary>
+    [Fact]
+    public void ASkyLitWallBeyondTheBoxTakesTheLightOfTheEyesSurroundingsInTheFarStore()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = UniformSky();
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: plane,
+                    material: EnvironmentScenes.Matte(renderer),
+                    center: new(0, 0, 12),
+                    halfSize: 3,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            EnvironmentScenes.Still(renderer, snapshot, time: 1);
+            Vector3 first = EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.PositiveZ));
+            Settle(renderer, snapshot);
+            Vector3 settled = EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.PositiveZ));
+            Vector3 toward = IrradianceAt(renderer, CubeFace.NegativeZ);
+
+            first.Should().Be(Vector3.Zero, "the first frame's map holds no capture to light the wall with");
+            // The wall's white matte paint (0.8) reflects most of the light that arrives on it, and its highlight is no
+            // part of the eye-independent light.
+            (settled.X / toward.X).Should().BeInRange(0.5f, 0.85f, $"the wall reflects its surroundings' light (read {settled}, irradiance {toward})");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A closed hall of white matte walls 12 m from the eye on every side, all outside the light volume's box, under a
+    /// bright sky and no lamp. The eye sees no sky, so the map's irradiance is dark, and the surroundings give the walls
+    /// no light (face_light.glsl, THE SURROUNDINGS): the far store adds no sky to a closed room around the eye. A flat sky
+    /// term would light the walls through the roof.
+    /// </summary>
+    [Fact]
+    public void TheWallsOfAClosedHallAroundTheEyeTakeNoSkyLightInTheFarStore()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            MaterialId matte = EnvironmentScenes.Matte(renderer);
+            RenderSnapshot snapshot = UniformSky();
+            Settle(renderer, snapshot);
+            IrradianceAt(renderer, CubeFace.PositiveY).X.Should().BeGreaterThan(0.5f, "the sky lights the open eye");
+            foreach (Vector3 axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+            foreach (float side in new[] { -12f, 12f })
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Square(
+                        plane: plane,
+                        material: matte,
+                        center: side * axis,
+                        halfSize: 12.5f,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+            Settle(renderer, snapshot);
+
+            for (int face = 0; face < CubeFaces.Count; face++)
+            {
+                Half[] far = renderer.ReadFarLightFace((CubeFace)face);
+                float brightest = 0;
+                for (int i = 0; i < far.Length; i += 4)
+                    brightest = MathF.Max(brightest, MathF.Max((float)far[i], MathF.Max((float)far[i + 1], (float)far[i + 2])));
+                brightest.Should().BeLessThan(1e-3f, $"face {face} of the far store shows the hall's unlit walls");
             }
         }
         finally

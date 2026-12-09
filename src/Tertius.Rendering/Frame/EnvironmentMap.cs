@@ -73,6 +73,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly long[] drawnFor = new long[EnvironmentChain.MaxMaps];
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
     private readonly uint[] blendDrawsOfMaps = new uint[EnvironmentChain.MaxMaps];
+    private readonly bool[] heldOfMaps = new bool[EnvironmentChain.MaxMaps];
     private int drawnForLength;
     private MapImages images;
     private DrawnCube[] drawnCubes = [];
@@ -272,9 +273,18 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
+            heldOfMaps[map] = EnvironmentChain.Keeps(drawnFor: DrawnFor, served: served, map: map);
         }
         return facesOfMaps.AsMemory(0, served.Length);
     }
+
+    /// <summary>
+    /// Whether map <paramref name="map"/>'s irradiance cube holds a capture of the same map from an earlier draw, for the
+    /// draw that the last <see cref="FacesFor"/> prepares: the last submitted step drew the same chain (it keeps the map,
+    /// <see cref="EnvironmentChain.Keeps"/>). The first draw of a chain, and the first after a growth, hold none: the
+    /// cube then holds another map's light or the image's undefined content.
+    /// </summary>
+    public bool HoldsCapture(int map) => heldOfMaps[map];
 
     /// <summary>
     /// The draws over which the faces of map <paramref name="map"/> that the last <see cref="FacesFor"/> chose move its

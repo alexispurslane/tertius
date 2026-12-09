@@ -261,6 +261,18 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     }
 
     /// <summary>
+    /// Prepares what both light pipelines read: the surface record, and the irradiance of the map's last capture
+    /// (face_light.glsl, THE SURROUNDINGS). Both pipelines bind the irradiance, and the near light never reads it, but
+    /// the use is recorded on every draw so that the prefilter's later writes wait for the draw. From the undefined
+    /// layout of a new image the use discards nothing that a reader needs.
+    /// </summary>
+    private void PrepareLightReads(BarrierBatch barriers)
+    {
+        map.FaceSurface.ReadBy(barriers);
+        barriers.Image(map.Irradiance, ImageUse.SampledFragment);
+    }
+
+    /// <summary>
     /// Lights one face from the finished surface record: one fullscreen triangle into level 0 of the face's layer of each
     /// drawn cube, which ends read-only for the prefilter.
     /// </summary>
@@ -269,7 +281,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
         uint layer = (uint)(CubeFaces.Count * draw.Map + (int)draw.Face);
-        map.FaceSurface.ReadBy(context.Barriers);
+        PrepareLightReads(context.Barriers);
         DiscardFace(barriers: context.Barriers, layer: layer);
         context.Barriers.Flush(vk, commandBuffer);
 
@@ -291,7 +303,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
         uint layer = (uint)draw.Face;
-        map.FaceSurface.ReadBy(context.Barriers);
+        PrepareLightReads(context.Barriers);
         context.Barriers.ImageLevels(
             image: far,
             baseMip: 0,
@@ -375,6 +387,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             Right = new(draw.Basis.Right, 0),
             Up = new(draw.Basis.Up, 0),
             Map = (uint)draw.Map,
+            Surroundings = map.HoldsCapture(draw.Map) ? 1u : 0u,
         };
         vk.CmdPushConstants(
             commandBuffer: commandBuffer,
