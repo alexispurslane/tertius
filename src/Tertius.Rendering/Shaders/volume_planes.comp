@@ -4,7 +4,13 @@
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
 // bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS).
-// The pass writes every slot of every cell, so the planes need no clear.
+// The pass writes every slot of every cell, so the planes need no clear. It also writes each plane's cover and the
+// trace's occupancy bits (THE TRACE in volume_trace.glsl).
+//
+// THE PLANES' COVER (#169): a plane's cover is its bin's projected area over the area of its touch mask, at most 1, and
+// 0 in an empty slot. A ray that hits the plane anywhere in its mask takes the plane's light times its cover, so the
+// light that the rays carry follows the surface's area and not its mask's (#68): a 10 cm panel in a 1 m cell has a cover
+// of 0.01 under a mask of one column.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
@@ -53,11 +59,9 @@ vec3 fieldPointOffset(int cell)
     return point - vec3(0.5);
 }
 
-void main()
+// Writes the planes, their covers, their center masks and the field point of the global cell `cell`.
+void reduceCell(int cell)
 {
-    int cell = int(gl_GlobalInvocationID.x);
-    if (cell >= CellCount)
-        return;
     uint areas[BinsPerCell];
     for (int b = 0; b < BinsPerCell; ++b)
         areas[b] = volumeBins.binWords[(cell * BinsPerCell + b) * BinWords];
@@ -76,6 +80,7 @@ void main()
         if (best < 0)
         {
             volume.planes[cell * PlanesPerCell + s] = uvec2(0u);
+            volume.planeCovers[cell * PlanesPerCell + s] = 0.0;
             continue;
         }
         taken |= 1u << uint(best);
@@ -88,6 +93,9 @@ void main()
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
         volume.planes[cell * PlanesPerCell + s] =
             packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu);
+        uint touch = volumeBins.binWords[at + 7] & 0xffffu;
+        volume.planeCovers[cell * PlanesPerCell + s] =
+            min(1.0, float(bestArea) * abs(n[facing / 2]) / (256.0 * float(max(bitCount(touch), 1))));
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
     }
     for (int k = 0; k < 3; ++k)
@@ -98,4 +106,25 @@ void main()
     if (dropped)
         volume.planes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
     volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell));
+}
+
+// The trace's occupancy bits (volume.traceOccupancy): bit i of word j is set when the global cell 32 j + i holds a plane.
+// A workgroup of 64 cells gathers its two words in shared memory, and two invocations write them.
+shared uint occupied[2];
+
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    if (gl_LocalInvocationIndex < 2u)
+        occupied[gl_LocalInvocationIndex] = 0u;
+    barrier();
+    if (cell < CellCount)
+    {
+        reduceCell(cell);
+        if (cellHasPlanes(cell))
+            atomicOr(occupied[gl_LocalInvocationIndex / 32u], 1u << (gl_LocalInvocationIndex % 32u));
+    }
+    barrier();
+    if (gl_LocalInvocationIndex < 2u)
+        volume.traceOccupancy[gl_WorkGroupID.x * 2u + gl_LocalInvocationIndex] = occupied[gl_LocalInvocationIndex];
 }

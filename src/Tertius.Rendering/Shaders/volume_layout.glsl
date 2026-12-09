@@ -8,7 +8,6 @@ const int Levels = 3;
 const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
-const int Taps = 27;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
@@ -67,15 +66,4 @@ int fieldIndex(int level, int direction, int cell)
 {
     return Directions * firstCellOf(level) + direction * cellsOf(level) + cell;
 }
-// The slot index of a tap vector v in {-1, 0, 1}³: slot 13 is v = (0, 0, 0).
-int tapVectorIndex(ivec3 v)
-{
-    return (v.x + 1) + 3 * (v.y + 1) + 9 * (v.z + 1);
-}
-// The tap vector v in {-1, 0, 1}³ for slot in 0..26.
-ivec3 tapVector(int slot)
-{
-    return ivec3(slot % 3, (slot / 3) % 3, slot / 9) - 1;
-}
-
 #endif

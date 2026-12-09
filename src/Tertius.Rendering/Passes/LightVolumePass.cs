@@ -1,11 +1,10 @@
-using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>Captures surface paint and a few planes per cell in camera-centered shells with one compute dispatch, shades painted patches and sweeps cell-center light through the grids.</summary>
+/// <summary>Captures surface paint and a few planes per cell in camera-centered shells with one compute dispatch, shades painted patches and traces each cell's field directions against the planes.</summary>
 internal sealed unsafe class LightVolumePass : RenderPass
 {
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
@@ -16,7 +15,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int OuterSide = 18;
     private const int OuterWidth = 1;
     private const int Directions = 32;
-    private const int Taps = 27;
     private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
@@ -46,25 +44,22 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint PlanesBytes = CellCount * PlanesPerCell * 8;
     private const uint ClearBytes = 16 + SurfaceBytes + PlaceBytes;
     private const uint DirectLightBytes = CellCount * 6 * 32 * 2;
-    private const uint VisMaskBytes = CellCount * 6 * 4;
 
-    // The cell faces' records and visibility masks, for the test hook VulkanRenderer.ReadVolumeFaceVisibility.
+    // The cell faces' records, for the test hook VulkanRenderer.ReadVolumeFaceAreas.
     internal const uint SurfacesOffset = HeaderBytes;
     internal const uint SurfacesLength = SurfaceBytes;
-    internal const uint VisMaskOffset = PlanesOffset + PlanesBytes + DirectLightBytes;
-    internal const uint VisMaskLength = VisMaskBytes;
-    private const uint TapBytes = CellCount * Taps * 8;
-    private const uint SweepPrepBytes = CellCount * Directions * 16;
-    private const uint FieldBytes = CellCount * Directions * 8;
 
-    // The taps, the sweep's prepared words and the field, for the test hooks VulkanRenderer.ReadVolumeTaps,
-    // ReadVolumeSweepPrep and ReadVolumeField.
-    internal const uint TapsOffset = VisMaskOffset + VisMaskBytes;
-    internal const uint TapsLength = TapBytes;
-    internal const uint SweepPrepOffset = TapsOffset + TapBytes;
-    internal const uint SweepPrepLength = SweepPrepBytes;
-    internal const uint FieldOffset = SweepPrepOffset + SweepPrepBytes;
-    internal const uint FieldLength = FieldBytes;
+    // THE TRACE (volume_trace.glsl): each plane's cover, which the reduce pass writes (volume_planes.comp), the occupancy
+    // bits, two words per workgroup of 64 cells, and one hit word per field entry, after the faces' direct light.
+    internal const uint PlaneCoversOffset = PlanesOffset + PlanesBytes + DirectLightBytes;
+    internal const uint PlaneCoversBytes = CellCount * PlanesPerCell * 4;
+    private const uint OccupancyBytes = (CellCount + 63) / 64 * 2 * 4;
+    internal const uint TraceHitsOffset = PlaneCoversOffset + PlaneCoversBytes + OccupancyBytes;
+    internal const uint TraceHitsBytes = CellCount * Directions * 4;
+
+    // The field, for the test hook VulkanRenderer.ReadVolumeField.
+    internal const uint FieldOffset = TraceHitsOffset + TraceHitsBytes;
+    internal const uint FieldLength = CellCount * Directions * 8;
     private const uint BounceBytes = CellCount * 6 * 16;
     private const uint FilteredBytes = CellCount * 12 * 16;
 
@@ -74,24 +69,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// <summary>The words of a bin: the area, three of area times normal, three of area times place, and the mask.</summary>
     internal const int BinWords = 8;
 
-    // The bins live from the capture to the reduce pass. The prep pass writes the sweep's prepared words and the sweeps
-    // write the field only after it, and every pass reads both within the frame that wrote them. So the bins share the
-    // memory of the prepared words and the field (volume.glsl, LightBins), and the frame clears them before the capture.
-    internal const uint BinsOffset = SweepPrepOffset;
+    // The bins live from the capture to the reduce pass. The trace writes the hit words, the fetch writes the field, the
+    // bounce gather the bounce-1 radiances and the filter the lobes only after it, and no pass reads them across frames. So
+    // the bins share the memory of those four (volume.glsl, LightBins), and the frame clears them before the capture.
+    internal const uint BinsOffset = TraceHitsOffset;
     internal const uint BinsBytes = CellCount * BinsPerCell * BinWords * 4;
 
-    // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 36,350,272 bytes in. The reduce
+    // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 27,937,632 bytes in. The reduce
     // pass (volume_planes.comp) writes every cell's in each frame, so the frame's clear leaves them alone.
-    internal const uint FieldPointsOffset =
-        PlanesOffset
-        + PlanesBytes
-        + DirectLightBytes
-        + VisMaskBytes
-        + TapBytes
-        + SweepPrepBytes
-        + FieldBytes
-        + BounceBytes
-        + FilteredBytes;
+    internal const uint FieldPointsOffset = FieldOffset + FieldLength + BounceBytes + FilteredBytes;
     internal const uint FieldPointsBytes = CellCount * 4;
 
     /// <summary>
@@ -105,34 +91,22 @@ internal sealed unsafe class LightVolumePass : RenderPass
     }
 
     // The planes' center masks (volume.glsl, THE PLANES and THE TWO MASKS), two 16-bit masks to a word, three words per
-    // cell, after the field points: 36,406,368 bytes in. The reduce pass writes every word in each frame.
+    // cell, after the field points: 27,993,728 bytes in. The reduce pass writes every word in each frame.
     internal const uint PlaneCentersOffset = FieldPointsOffset + FieldPointsBytes;
     internal const uint PlaneCentersBytes = CellCount * 3 * 4;
-
-    // The list of border taps (LightGrid.borderTaps), after the planes' center masks: 36,574,656 bytes in.
-    private const uint BorderTapsOffset = PlaneCentersOffset + PlaneCentersBytes;
-
-    // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
-    // grid where the cell's share is below 1.
-    private const int HandoffSlot = 13;
 
     // How near a face, in cells, a cell's share can fall below 1: a grid's corner lies up to half a cell off the camera's
     // middle (GridOrigin), and the snap switch of #75 (DebugVolumeSnap) moves it by less than one cell more.
     private const int FadingShell = 2;
 
-    // vkCmdUpdateBuffer copies at most 65,536 bytes per call.
-    private const int UpdateBytes = 65536;
-
-    private static readonly uint[] BorderTapList = BorderTaps();
-
     /// <summary>
-    /// The size of the volume's buffer in bytes: 36,767,072 (35.06 MiB). Holds grid headers, surfaces, surface places,
-    /// six packed planes per cell, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs, packed
-    /// sweep preparation words and the cell-center field (which the bins share from the capture to the reduce pass),
-    /// bounce-1 face radiances, filtered directional lobes, each cell's field point, the planes' center masks and the list
-    /// of border taps.
+    /// The size of the volume's buffer in bytes: 28,162,016 (26.86 MiB). Holds grid headers, surfaces, surface places,
+    /// six packed planes per cell, per-group direct light, the planes' covers, the trace's occupancy bits and hit words,
+    /// the cell-center field (the bins share the hit words, the field, the bounce-1 radiances and the filtered lobes from
+    /// the capture to the reduce pass), bounce-1 face radiances, filtered directional lobes, each cell's field point and
+    /// the planes' center masks.
     /// </summary>
-    internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
+    internal const uint BufferBytes = PlaneCentersOffset + PlaneCentersBytes;
 
     // The bits of GpuCaptureJob.Flags, as volume_capture.comp reads them: the instance's facts, then what the job
     // captures on its level.
@@ -165,32 +139,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// <summary>The capture's columns along each side of a cell: the paint's samples and the planes' mask bits.</summary>
     private const int ColumnsPerSide = 4;
 
-    /// <summary>
-    /// The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the parallel sweep
-    /// prep, the sweep of each level from the outer grid in, and the filter. Made once, so that a frame without step
-    /// timings allocates nothing.
-    /// </summary>
-    private static readonly string[][] BounceSteps =
-    [
-        .. Enumerable
-            .Range(1, 2)
-            .Select(bounce =>
-                (string[])
-                    [
-                        $"bounce {bounce} prep",
-                        .. Enumerable
-                            .Range(0, Levels)
-                            .Reverse()
-                            .Select(level =>
-                                string.Create(
-                                    CultureInfo.InvariantCulture,
-                                    $"bounce {bounce} sweep of the {0.25 * (1 << level)} m grid"
-                                )
-                            ),
-                        $"bounce {bounce} filter",
-                    ]
-            ),
-    ];
+    // The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the fetch of the hit
+    // words' light into the field and the filter.
+    private static readonly string[][] BounceSteps = [["bounce 1 fetch", "bounce 1 filter"], ["bounce 2 fetch", "bounce 2 filter"]];
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
@@ -215,8 +166,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly List<RestKey> restKeys = [];
     private readonly GpuGridCells[] lastCells = new GpuGridCells[Levels];
 
-    // Whether the buffer holds the list of border taps, which the first frame writes and no frame clears.
-    private bool borderTapsWritten;
     private readonly DescriptorLayouts layouts;
     private readonly DescriptorSet set;
     private readonly Pipeline capture;
@@ -226,11 +175,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline outgoing;
     private readonly Pipeline restrictSurface;
     private readonly Pipeline planes;
-    private readonly Pipeline visibility;
-    private readonly Pipeline source;
-    private readonly Pipeline sourceBorder;
-    private readonly Pipeline prep;
-    private readonly Pipeline sweep;
+    private readonly Pipeline trace;
+    private readonly Pipeline fetch;
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
 
@@ -276,11 +222,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
             outgoing = Compute("volume_outgoing");
             restrictSurface = Compute("volume_restrict");
             planes = Compute("volume_planes");
-            visibility = Compute("volume_vis");
-            source = Compute("volume_source");
-            sourceBorder = Compute("volume_source_border");
-            prep = Compute("volume_prep");
-            sweep = Compute("volume_sweep");
+            trace = Compute("volume_trace");
+            fetch = Compute("volume_fetch");
             filter = Compute("volume_filter");
             bounce = Compute("volume_bounce");
         }
@@ -430,43 +373,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
     /// <summary>
-    /// The taps that volume_source_border.comp computes, one entry each, cell | slot &lt;&lt; 16. The list holds each tap
-    /// whose source cell lies outside its grid, and the handoff tap of each cell within <see cref="FadingShell"/> cells of
-    /// a face of a grid that has a coarser one. The shader still checks each tap's share, so a handoff tap whose share is 1
-    /// in a frame does nothing. The entries go slot by slot, so the invocations of one wave march alike rays.
-    /// </summary>
-    internal static uint[] BorderTaps()
-    {
-        var taps = new List<uint>();
-        for (int slot = 0; slot < Taps; slot++)
-        {
-            (int X, int Y, int Z) v = (slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
-            int first = 0;
-            for (int level = 0; level < Levels; level++)
-            {
-                int side = SideOf(level);
-                for (int i = 0; i < side * side * side; i++)
-                {
-                    (int X, int Y, int Z) c = (i % side, i / side % side, i / (side * side));
-                    bool listed =
-                        slot == HandoffSlot
-                            ? level + 1 < Levels && NearFace(c: c, side: side)
-                            : !Inside(c: (c.X - v.X, c.Y - v.Y, c.Z - v.Z), side: side);
-                    if (listed)
-                        taps.Add((uint)(first + i) | ((uint)slot << 16));
-                }
-                first += side * side * side;
-            }
-        }
-        return [.. taps];
-
-        static bool Inside((int X, int Y, int Z) c, int side) =>
-            c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < side && c.Y < side && c.Z < side;
-        static bool NearFace((int X, int Y, int Z) c, int side) =>
-            !Inside(c: (c.X - FadingShell, c.Y - FadingShell, c.Z - FadingShell), side: side - 2 * FadingShell);
-    }
-
-    /// <summary>
     /// The low corner of a grid along one axis, in camera-relative meters: the grid's cells lie on the lattice of
     /// <paramref name="width"/> through the lattice's origin at <paramref name="latticeOrigin"/>, and its middle is the
     /// lattice point nearest the camera, so the grid snaps by one cell when the camera crosses the middle between two
@@ -498,11 +404,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 dataSize: Levels * 16,
                 pData: data
             );
-        if (!borderTapsWritten)
-        {
-            WriteBorderTaps(context);
-            borderTapsWritten = true;
-        }
         context.Vk.CmdFillBuffer(
             commandBuffer: context.CommandBuffer,
             dstBuffer: Buffer.Handle,
@@ -544,14 +445,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         if (KeepBins)
             return;
 
-        Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: 6);
-        context.TimeStep("face visibility");
-        Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
-        // One invocation per listed tap: most taps lie inside their grid and belong to volume_source.comp, so a dispatch
-        // over every cell and slot would leave most lanes of a wave idle while a few march their rays.
-        uint borderTaps = (uint)BorderTapList.Length;
-        Dispatch(context: context, pipeline: sourceBorder, index: borderTaps, x: WorkGroups((int)borderTaps), y: 1);
-        context.TimeStep("tap visibility");
+        // THE TRACE (volume_trace.glsl): one ray per cell and field direction, once per frame. Each bounce then fetches the
+        // light of the hit words into the field.
+        Dispatch(context: context, pipeline: trace, index: 0, x: WorkGroups(CellCount), y: Directions);
+        context.TimeStep("trace");
         RecordBounces(context);
     }
 
@@ -560,15 +457,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
             string[] steps = BounceSteps[bouncePass];
-            Dispatch(context: context, pipeline: prep, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
+            Dispatch(context: context, pipeline: fetch, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
             context.TimeStep(steps[0]);
-            for (int level = Levels - 1; level >= 0; level--)
-            {
-                Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
-                context.TimeStep(steps[1 + Levels - 1 - level]);
-            }
             Dispatch(context: context, pipeline: filter, index: bouncePass, x: WorkGroups(CellCount), y: 6);
-            context.TimeStep(steps[^1]);
+            context.TimeStep(steps[1]);
             if (bouncePass == 0)
             {
                 Dispatch(context: context, pipeline: bounce, index: 0, x: WorkGroups(CellCount), y: 6);
@@ -1344,25 +1236,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
             dynamicOffsetCount: 0,
             pDynamicOffsets: null
         );
-    }
-
-    // Copies the list of border taps into the buffer, in calls of at most UpdateBytes. The buffer must be a transfer
-    // destination.
-    private void WriteBorderTaps(FrameContext context)
-    {
-        const int perCall = UpdateBytes / sizeof(uint);
-        fixed (uint* data = BorderTapList)
-            for (int start = 0; start < BorderTapList.Length; start += perCall)
-            {
-                int count = Math.Min(perCall, BorderTapList.Length - start);
-                context.Vk.CmdUpdateBuffer(
-                    commandBuffer: context.CommandBuffer,
-                    dstBuffer: Buffer.Handle,
-                    dstOffset: BorderTapsOffset + (ulong)start * sizeof(uint),
-                    dataSize: (ulong)count * sizeof(uint),
-                    pData: data + start
-                );
-            }
     }
 
     private void Use(FrameContext context, BufferUse usage)

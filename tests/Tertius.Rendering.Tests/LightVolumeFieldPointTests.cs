@@ -6,10 +6,10 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space. A cell whose center lies on
 /// one of its planes, within 1/8 cell, moves its field point off that plane to the side that the plane faces, and every
-/// line that reads or carries a cell's light ends at its field point: the reader's lines, the taps and the face
-/// visibility. The lattice of each grid is fixed in the camera's frame, so a floor at a round height can hold a whole row
+/// line that reads or carries a cell's light ends or starts at its field point: the reader's lines and the trace's
+/// rays. The lattice of each grid is fixed in the camera's frame, so a floor at a round height can hold a whole row
 /// of a coarse grid's centers, as the cockpit's floor holds the 1 m grid's: the lines to them ended on the floor, and
-/// their taps from above started on it. A probe (volume_field_point_probe.comp) reads the volume with the camera at the
+/// the light carried to them from above started on it. A probe (volume_field_point_probe.comp) reads the volume with the camera at the
 /// origin, where the 1 m grid's cell centers lie at half meters on each axis, and the field points read back whole.
 /// </summary>
 [Collection(GpuCollection.Name)]
@@ -385,9 +385,9 @@ public sealed class LightVolumeFieldPointTests
 
     /// <summary>
     /// Renders a white floor whose top face lies at <paramref name="top"/> m, 1 m thick and 24 m across, without a sky,
-    /// and gives the taps, the field and the grids.
+    /// and gives the field and the grids.
     /// </summary>
-    private static (uint[] Taps, Vector4[] Field, Vector4[] Grids) VolumeOverAFloor(float top)
+    private static (Vector4[] Field, Vector4[] Grids) VolumeOverAFloor(float top)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -405,7 +405,7 @@ public sealed class LightVolumeFieldPointTests
                 )
             );
             renderer.Render(scene, 1f);
-            return (renderer.ReadVolumeTaps(), renderer.ReadVolumeField(), renderer.ReadVolumeGrids());
+            return (renderer.ReadVolumeField(), renderer.ReadVolumeGrids());
         }
         finally
         {
@@ -413,51 +413,33 @@ public sealed class LightVolumeFieldPointTests
         }
     }
 
-    [Fact]
-    public void AHandOverTapOfACellWhoseCenterLiesOnAFloorTakesTheCoarserLightAboveIt()
+    [Theory]
+    [InlineData(-0.375f, 0, 6)]
+    [InlineData(-8.5f, 2, 0)]
+    public void ARowOfCellsWhoseCentersLieOnAFloorKeepsTheSkyAboveIt(float top, int level, int row)
     {
-        // The 0.25 m grid's centers at y = -0.375 m lie on the floor's top. The cells of the grid's -x face (x = 0, share
-        // 0.5) take the rest of their light from the 0.5 m cell that holds their field point, whose center lies 0.125 m
-        // up, by a hand-over tap (slot 13, volume_source_border.comp). Its line starts at the field point above the
-        // floor, so it meets no plane.
-        (uint[] taps, _, _) = VolumeOverAFloor(top: -0.375f);
-
-        var passes = new List<uint>();
-        for (int z = 4; z < 12; z++)
-            passes.Add(taps[2 * (13 * 14024 + 16 * (6 + 16 * z))] & 0xffff);
-
-        VolumeTestReport.Write($"Field point, hand-over taps of the cells on a floor: {string.Join(", ", passes)}");
-        passes
-            .Should()
-            .OnlyContain(pass => pass == 0xffff, "the line from the field point above the floor passes whole");
-    }
-
-    [Fact]
-    public void TheOuterGridsBottomLayerOnAFloorKeepsTheSkyAboveIt()
-    {
-        // The 1 m grid's bottom layer of centers, at y = -8.5 m, lies on the floor's top. Those cells take the light
-        // beyond the grid (share 0.5) along a direction whose straight ray from the field point leaves the grid's box
-        // without crossing a plane (volume_prep.comp, THE EDGE BY RAYS). Every ray up from above the floor leaves through
-        // the open top face.
-        (_, Vector4[] field, Vector4[] grids) = VolumeOverAFloor(top: -8.5f);
-        Vector4 grid = grids[2];
+        // The 0.25 m grid's centers of row 6 lie at y = −0.375 m, and the 1 m grid's centers of row 0 at y = −8.5 m. A floor
+        // whose top lies there moves their field points up off it (THE FIELD POINT), and every ray up from them leaves the
+        // volume through the open sky (THE TRACE): before the field point, the rays and lines from those centers started
+        // on the floor and crossed it.
+        (Vector4[] field, _) = VolumeOverAFloor(top: top);
+        int side = level == 2 ? 18 : 16;
 
         var fromAbove = new List<float>();
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)
         {
             if (VolumeSweepLayout.DirectionStep(d).Y >= 0)
                 continue;
-            for (int z = 5; z < 13; z++)
-            for (int x = 5; x < 13; x++)
-                fromAbove.Add(field[VolumeSweepLayout.FieldIndex(2, d, VolumeSweepLayout.CellIndex(2, (x, 0, z)))].W);
+            for (int z = 4; z < side - 4; z++)
+            for (int x = 4; x < side - 4; x++)
+                fromAbove.Add(
+                    field[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (x, row, z)))].W
+                );
         }
 
         VolumeTestReport.Write(
-            $"Field point, outer grid's bottom layer on a floor, light from above: least transmission {fromAbove.Min():G4}"
+            $"Field point, level {level}'s row {row} on a floor, light from above: least transmission {fromAbove.Min():G4}"
         );
-        VolumeSweepLayout.CellShare(2, grid, (9, 0, 9)).Should().BeLessThan(1, "the bottom layer fades out");
-        fromAbove
-            .Should()
-            .OnlyContain(w => w > 0.95f, "every ray up from the field points leaves through the open sky");
+        fromAbove.Should().OnlyContain(w => w == 1, "every ray up from the field points leaves through the open sky");
     }
 }

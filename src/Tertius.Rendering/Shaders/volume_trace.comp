@@ -1,0 +1,25 @@
+#version 460
+// THE TRACE (#169, volume_trace.glsl): one invocation per cell and field direction writes the hit word of the cell's ray
+// against the direction's travel.
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+layout(local_size_x = 64) in;
+#define VOLUME_TRACE_WALK
+#include "volume_trace.glsl"
+
+void main()
+{
+    traceLoadOccupancy();
+    int cell = int(gl_GlobalInvocationID.x);
+    int direction = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+    int level = levelOfCell(cell);
+    int local = cell - firstCellOf(level);
+    vec4 grid = volume.grids[level];
+    vec3 start = grid.xyz + fieldPointOf(level, coordinates(level, local)) * grid.w;
+    vec3 r = -normalize(vec3(directionStep(direction)));
+    volume.traceHits[fieldIndex(level, direction, local)] = traceRay(start, r);
+}

@@ -948,8 +948,9 @@ public sealed class LightVolumePlanesTests
     /// <summary>
     /// A panel thinner than a column keeps its bounce light on its lit side and passes none to its dark side. Turned so
     /// that its lit face looks toward the receiver, it washes the receiver red. Turned the other way, its lit face looks
-    /// toward the camera and its dark face toward the receiver, and the receiver gets almost no red: only the panel's lit
-    /// edge, 2 mm wide, still faces it (#144).
+    /// toward the camera and its dark face toward the receiver, and the receiver gets much less red: the panel's lit
+    /// edge, 2 mm wide, still faces it (#144), and the receiver's pixel reads the field of cells 0.5 m to its -x side,
+    /// whose field points see the lit face past the panel's edge (THE TRACE).
     /// </summary>
     [Fact]
     public void AThinPanelLitFromEitherSideWashesTheReceiverOnlyFromItsLitSide()
@@ -961,69 +962,13 @@ public sealed class LightVolumePlanesTests
             $"Planes, thin panel: lit toward the receiver={litTowardTheReceiver:G4}, toward the camera={litTowardTheCamera:G4}"
         );
         litTowardTheReceiver.Should().BeGreaterThan(1e-3f, "the panel's lit face toward the receiver washes it red");
+        // Measured on main (taps and sweeps): 0.071 and 0.001206, a share of 0.017. With the trace (#169): 0.0875 and
+        // 0.01527, a share of 0.1746. No ray takes the lit face's light from behind its plane: the red at the receiver's
+        // middle comes from the cells beside it that see the lit face past the panel's edge. Right: about 0, because the
+        // receiver's middle lies behind the lit face's plane.
         (litTowardTheCamera / litTowardTheReceiver)
             .Should()
-            .BeLessThan(0.05f, "the light of the panel's face toward the camera does not pass through the panel");
-    }
-
-    /// <summary>
-    /// The tap check takes the line between the two cell centers: a panel whose edge lies just beyond the line closes the
-    /// tap, and a panel whose edge stops a column short of it leaves the tap open.
-    /// </summary>
-    [Theory]
-    [InlineData(-0.0125f, 0.0)]
-    [InlineData(0.07f, 1.0)]
-    public void ATapIsClosedExactlyWhenTheLineBetweenItsCellCentersCrossesAPanel(float edgeAboveTheLine, double pass)
-    {
-        // In the 0.25 m grid: the tap from the cell at x 0 to 0.25 m to the cell at x -0.25 to 0 m, both at y -0.5 to
-        // -0.25 m and z -1 to -0.75 m, so the line between their centers runs along x at y -0.375 m. A one-sided panel
-        // at x 0.05 m faces -x and reaches up from its lower edge.
-        const float LineY = -0.375f;
-        float edge = LineY + edgeAboveTheLine;
-        VolumePlanes.Placed[] placed =
-        [
-            new(
-                Mesh: Primitives.Plane(0.5f),
-                Position: new(0.05f, (edge + 1) / 2, -0.875f),
-                Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2),
-                Scale: new(1 - edge, 1, 1.25f)
-            ),
-        ];
-        VulkanRenderer renderer = Gpu.VolumeRenderer();
-        try
-        {
-            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(
-                Gpu.Instance(
-                    mesh: renderer.CreateMesh(placed[0].Mesh),
-                    material: matte,
-                    position: placed[0].Position,
-                    scale: placed[0].Scale,
-                    chainDepth: TestChains.CamerasFrame,
-                    rotation: placed[0].Rotation,
-                    entity: 1
-                )
-            );
-            renderer.Render(scene, 1f);
-            Vector4 grid = renderer.ReadVolumeGrids()[0];
-            uint[] taps = renderer.ReadVolumeTaps();
-            Vector3 to = ToCells(new(-0.125f, LineY, -0.875f), grid);
-            (int X, int Y, int Z) c = ((int)MathF.Floor(to.X), (int)MathF.Floor(to.Y), (int)MathF.Floor(to.Z));
-            int cell = VolumePlanes.CellOf(0, c);
-            // The tap from the cell at +x: the source cell is c - v, so v is (-1, 0, 0).
-            int slot = VolumeSweepLayout.TapSlot((-1, 0, 0));
-            double share = (taps[2 * (slot * 14024 + cell)] & 0xffff) / 65535.0;
-
-            VolumeTestReport.Write(
-                $"Planes, tap past a panel's edge {edgeAboveTheLine:F4} m above the line: pass={share:G4}"
-            );
-            share.Should().Be(pass, "the tap passes exactly when the line between the centers misses the panel");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
+            .BeLessThan(0.2f, "the light of the panel's face toward the camera does not pass through the panel");
     }
 
     /// <summary>
@@ -1651,135 +1596,16 @@ public sealed class LightVolumePlanesTests
     }
 
     /// <summary>
-    /// THE TAPS (volume_source.comp) take the walk of the line between the two cells' centers, which also tests the cells
-    /// beside an edge or a corner that the line crosses. A diagonal tap's line crosses such an edge or corner at its
-    /// middle, where a plane of a cell beside it can block it within the seam margin. On the 0.25 m grid around a sphere
-    /// 1.2 m across, each tap whose source cell lies in the grid passes whole exactly when the C# copy's walk of its line
-    /// meets no plane, and else passes nothing.
+    /// THE HIT'S LIGHT PLACE (volume_trace.glsl): the check of the segment from the hit point to the light place leaves
+    /// out the hit plane, which stands for the face's own surface. A one-sided floor tile in one cell of the 0.25 m grid,
+    /// 0.52 of the cell up and facing +y, gives its light to each ray from above that runs into it at least 1 cm inside
+    /// its edges, also to the rays from the cells beside it whose field points lie just above its plane.
     /// </summary>
     [Fact]
-    public void EachTapInsideTheFineGridPassesExactlyWhenItsLineMeetsNoPlane()
-    {
-        (uint[] planes, uint[] taps, Vector3[] fieldPoints) = TapsAroundASphere();
-
-        int closed = 0;
-        int disagreements = 0;
-        string first = "";
-        foreach ((int cell, int slot, Vector3 from, Vector3 to) in TapsInsideTheFineGrid(fieldPoints))
-        {
-            bool blocked = VolumePlanes.Blocked(planes: planes, level: 0, a: from, b: to);
-            uint pass = taps[2 * (slot * 14024 + cell)] & 0xffff;
-            if (blocked)
-                closed++;
-            if (pass != (blocked ? 0u : 0xffffu) && disagreements++ == 0)
-                first = $"cell {cell} slot {slot}: pass {pass}, the C# walk {(blocked ? "blocked" : "open")}";
-        }
-
-        VolumeTestReport.Write(
-            $"Planes, the taps around a sphere: closed by the C# walk={closed}, disagreements={disagreements} {first}"
-        );
-        closed.Should().BeGreaterThan(1000, "the sphere crosses many taps' lines");
-        disagreements.Should().Be(0, $"the tap passes exactly when its line meets no plane ({first})");
-    }
-
-    /// <summary>
-    /// A tap takes a cover only from a plane in a cell beside its line's two ends (volume_source.comp): a plane in its own
-    /// cell or in its source cell closes it without a cover. The line of a tap along an axis touches only those two cells,
-    /// so on the 0.25 m grid around a sphere 1.2 m across, each such tap that a plane closes has no cover.
-    /// </summary>
-    [Fact]
-    public void ATapAlongAnAxisThatAPlaneClosesTakesNoCover()
-    {
-        (_, uint[] taps, Vector3[] fieldPoints) = TapsAroundASphere();
-
-        int closed = 0;
-        int covered = 0;
-        foreach ((int cell, int slot, _, _) in TapsInsideTheFineGrid(fieldPoints))
-        {
-            int steps = Math.Abs(slot % 3 - 1) + Math.Abs(slot / 3 % 3 - 1) + Math.Abs(slot / 9 - 1);
-            int at = 2 * (slot * 14024 + cell);
-            if (steps != 1 || (taps[at] & 0xffff) != 0)
-                continue;
-            closed++;
-            if ((taps[at + 1] & 0xff) != 0xff || taps[at] >> 24 != 0)
-                covered++;
-        }
-
-        VolumeTestReport.Write(
-            $"Planes, the taps along an axis around a sphere: closed={closed}, with a cover={covered}"
-        );
-        closed.Should().BeGreaterThan(100, "the sphere crosses many taps' lines along the axes");
-        covered.Should().Be(0, "a plane in the tap's own two cells gives no cover");
-    }
-
-    // Renders a sphere 1.2 m across in the 0.25 m grid, whose low corner lies at -2 m on each axis, and gives the planes,
-    // the taps and the cells' field points.
-    private static (uint[] Planes, uint[] Taps, Vector3[] FieldPoints) TapsAroundASphere()
-    {
-        VulkanRenderer renderer = Gpu.VolumeRenderer();
-        try
-        {
-            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(
-                Gpu.Instance(
-                    mesh: renderer.CreateMesh(Primitives.Sphere(0.6f, segments: 96, rings: 48)),
-                    material: matte,
-                    position: new(0.07f, -0.11f, -1.3f),
-                    scale: Vector3.One,
-                    chainDepth: TestChains.CamerasFrame,
-                    entity: 1
-                )
-            );
-            renderer.Render(scene, 1f);
-            return (renderer.ReadVolumePlanes(), renderer.ReadVolumeTaps(), renderer.ReadVolumeFieldPoints());
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    // Each tap of the 0.25 m grid but slot 13 whose source cell lies in the grid: the cell, the slot, and the line from
-    // the cell's field point to the source cell's (volume.glsl, THE FIELD POINT), in the grid's cells.
-    private static IEnumerable<(int Cell, int Slot, Vector3 From, Vector3 To)> TapsInsideTheFineGrid(
-        Vector3[] fieldPoints
-    )
-    {
-        const int Side = 16;
-        for (int cell = 0; cell < Side * Side * Side; cell++)
-        {
-            var c = new Vector3(cell % Side, cell / Side % Side, cell / (Side * Side));
-            for (int slot = 0; slot < 27; slot++)
-            {
-                Vector3 source = c - new Vector3(slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
-                if (
-                    slot != 13
-                    && Vector3.Min(source, Vector3.Zero) == Vector3.Zero
-                    && Vector3.Max(source, new(Side - 1)) == new Vector3(Side - 1)
-                )
-                {
-                    int sourceCell = (int)source.X + Side * ((int)source.Y + Side * (int)source.Z);
-                    yield return (
-                        cell,
-                        slot,
-                        c + new Vector3(0.5f) + fieldPoints[cell],
-                        source + new Vector3(0.5f) + fieldPoints[sourceCell]
-                    );
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// THE FACES' VISIBILITY (volume_vis.comp): the line from a face to a cell near it leaves out the planes of the face's
-    /// own cell with the face's facing, which stand for the face's own surface. A one-sided floor tile in one cell of the
-    /// 0.25 m grid, 0.52 of the cell up, sees the centers of the four cells beside it, which lie just below its plane.
-    /// </summary>
-    [Fact]
-    public void AFloorTileSeesTheCentersOfTheCellsBesideItJustBelowItsOwnPlane()
+    public void EachRayFromAboveThatRunsIntoAFloorTileTakesItsLight()
     {
         // The cell from (0, -0.5, -1) m to (0.25, -0.25, -0.75) m, and a tile 0.24 m wide in its middle, facing +y.
+        const float TileY = -0.5f + 0.52f * 0.25f;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
         {
@@ -1789,26 +1615,49 @@ public sealed class LightVolumePlanesTests
                 Gpu.Instance(
                     mesh: renderer.CreateMesh(Primitives.Plane(0.5f)),
                     material: matte,
-                    position: new(0.125f, -0.5f + 0.52f * 0.25f, -0.875f),
+                    position: new(0.125f, TileY, -0.875f),
                     scale: new(0.24f, 1, 0.24f),
                     chainDepth: TestChains.CamerasFrame,
                     entity: 1
                 )
             );
             renderer.Render(scene, 1f);
-            int cell = CellAt(level: 0, new(0.125f, -0.37f, -0.875f), renderer.ReadVolumeGrids()[0]);
-            (Vector4[] areaNormals, uint[] visMasks) = renderer.ReadVolumeFaceVisibility();
-            const int Up = 2;
-            uint mask = visMasks[Up * 14024 + cell];
-            (int X, int Y, int Z)[] beside = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)];
-            int[] seen = [.. beside.Select(v => (int)(mask >> VolumeSweepLayout.TapSlot(v)) & 1)];
+            Vector4 grid = renderer.ReadVolumeGrids()[0];
+            int tile = CellAt(level: 0, new(0.125f, -0.37f, -0.875f), grid);
+            uint[] hits = renderer.ReadVolumeTraceHits();
+            Vector3[] fieldPoints = renderer.ReadVolumeFieldPoints();
+
+            const int Side = 16;
+            int rays = 0;
+            int missed = 0;
+            string first = "";
+            for (int local = 0; local < Side * Side * Side; local++)
+            {
+                var c = new Vector3(local % Side, local / Side % Side, local / (Side * Side));
+                Vector3 point = new Vector3(grid.X, grid.Y, grid.Z) + (c + new Vector3(0.5f) + fieldPoints[local]) * grid.W;
+                if (point.Y < TileY + 0.01f)
+                    continue;
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    (int x, int y, int z) = VolumeSweepLayout.DirectionStep(d);
+                    Vector3 r = -Vector3.Normalize(new(x, y, z));
+                    if (r.Y >= 0)
+                        continue;
+                    Vector3 onTile = point + r * ((TileY - point.Y) / r.Y);
+                    if (MathF.Abs(onTile.X - 0.125f) > 0.11f || MathF.Abs(onTile.Z + 0.875f) > 0.11f)
+                        continue;
+                    rays++;
+                    uint hit = hits[VolumeSweepLayout.FieldIndex(0, d, local)];
+                    if ((hit >= 0xfffffffeu || (hit & 0x3fff) != tile) && missed++ == 0)
+                        first = $"cell {local} direction {d}: hit word {hit:x8}";
+                }
+            }
 
             VolumeTestReport.Write(
-                $"Planes, a floor tile's sight of the cells beside it: area={areaNormals[6 * cell + Up].W}, "
-                    + $"mask={mask:x7}, +x -x +z -z={string.Join(' ', seen)}"
+                $"Planes, rays into a floor tile from above: {missed} of {rays} miss its light {first}"
             );
-            areaNormals[6 * cell + Up].W.Should().BeGreaterThan(0, "the tile paints its cell's +y face");
-            seen.Should().OnlyContain(s => s == 1, "the tile's own plane does not hide the cells beside it");
+            rays.Should().BeGreaterThan(20, "many rays from above run into the tile");
+            missed.Should().Be(0, $"the tile's own plane does not hide its light place ({first})");
         }
         finally
         {

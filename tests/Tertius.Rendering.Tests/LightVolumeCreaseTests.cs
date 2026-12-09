@@ -341,14 +341,15 @@ public sealed class LightVolumeCreaseTests
 
     [Theory]
     [MemberData(nameof(SlantCases))]
-    public void EveryWholeCellFaceOfALoneSlantedWallSeesEveryNeighborCellCenterClearlyInFrontOfIt(
+    public void EveryRayFromInFrontOfALoneSlantedWallThatRunsIntoItTakesItsLight(
         int level,
         float yawDegrees,
         float pitchDegrees
     )
     {
-        // The wall reaches past every grid, so no rim lies in the grids. A neighbor center clearly in front lies more
-        // than its half cell beyond the face's plane, so its line from the face stays clear of the wall's planes.
+        // The wall reaches past every grid, so no rim lies in the grids. A field point clearly in front lies more than
+        // its half cell beyond the wall's front plane, and a ray from it that runs into the wall within the outer grid
+        // must take the front's light: neither the back plane nor the hit's light place check may block it (THE TRACE).
         int[] distances = [1, 2, 4];
         const float thickness = 0.1f;
         VulkanRenderer renderer = Gpu.VolumeRenderer();
@@ -372,57 +373,45 @@ public sealed class LightVolumeCreaseTests
                 )
             );
             renderer.Render(scene, 1f);
-            (Vector4[] areaNormals, uint[] masks) = renderer.ReadVolumeFaceVisibility();
+            uint[] hits = renderer.ReadVolumeTraceHits();
+            Vector3[] fieldPoints = renderer.ReadVolumeFieldPoints();
             Vector4 grid = renderer.ReadVolumeGrids()[level];
 
-            var wallNormal = Vector3.Transform(Vector3.UnitZ, turn);
-            int cellCount = masks.Length / 6;
+            var n = Vector3.Transform(Vector3.UnitZ, turn);
+            float front = Vector3.Dot(n, center) + thickness / 2;
             int side = level == 2 ? 18 : 16;
-            int first = level * 4096;
-            float largest = 0;
-            for (int k = 6 * first; k < 6 * (first + side * side * side); k++)
-                largest = Math.Max(largest, areaNormals[k].W);
-            int pairs = 0;
+            int rays = 0;
             int missed = 0;
-            for (int k = 6 * first; k < 6 * (first + side * side * side); k++)
+            for (int local = 0; local < side * side * side; local++)
             {
-                if (areaNormals[k].W < largest / 2)
-                    continue;
-                // The face's outward normal, and its plane: the wall's front or back side, thickness / 2 off the center.
-                Vector3 n =
-                    Vector3.Dot(new Vector3(areaNormals[k].X, areaNormals[k].Y, areaNormals[k].Z), wallNormal) > 0
-                        ? wallNormal
-                        : -wallNormal;
-                float plane = Vector3.Dot(n, center) + thickness / 2;
-                int local = k / 6 - first;
                 var c = new Vector3(local % side, local / side % side, local / (side * side));
-                for (int slot = 0; slot < 27; slot++)
+                Vector3 point =
+                    new Vector3(grid.X, grid.Y, grid.Z)
+                    + (c + new Vector3(0.5f) + fieldPoints[level * 4096 + local]) * grid.W;
+                float height = Vector3.Dot(n, point) - front;
+                if (height <= 0.5f * grid.W)
+                    continue;
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
                 {
-                    var delta = new Vector3(slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
-                    Vector3 target = c + delta;
-                    if (
-                        target.X < 0
-                        || target.Y < 0
-                        || target.Z < 0
-                        || target.X >= side
-                        || target.Y >= side
-                        || target.Z >= side
-                    )
+                    (int x, int y, int z) = VolumeSweepLayout.DirectionStep(d);
+                    Vector3 r = -Vector3.Normalize(new(x, y, z));
+                    float toward = Vector3.Dot(n, r);
+                    if (toward >= 0)
                         continue;
-                    Vector3 world = new Vector3(grid.X, grid.Y, grid.Z) + (target + new Vector3(0.5f)) * grid.W;
-                    if (Vector3.Dot(n, world) - plane <= 0.5f * grid.W)
+                    Vector3 onWall = point + r * (height / -toward);
+                    if (MathF.Max(MathF.Abs(onWall.X), MathF.Max(MathF.Abs(onWall.Y), MathF.Abs(onWall.Z))) > 8)
                         continue;
-                    pairs++;
-                    if ((masks[k % 6 * cellCount + k / 6] & (1u << slot)) == 0)
+                    rays++;
+                    if (hits[VolumeSweepLayout.FieldIndex(level, d, local)] >= 0xfffffffeu)
                         missed++;
                 }
             }
 
             VolumeTestReport.Write(
-                $"Lone wall L{level}, yaw={yawDegrees:F0}, pitch={pitchDegrees:G4} deg: {missed} of {pairs} neighbor centers clearly in front unseen"
+                $"Lone wall L{level}, yaw={yawDegrees:F0}, pitch={pitchDegrees:G4} deg: {missed} of {rays} rays from in front miss its light"
             );
-            pairs.Should().BeGreaterThan(100, "the wall crosses the grid");
-            missed.Should().Be(0, "a face of a lone plane sees the open half-space in front of it");
+            rays.Should().BeGreaterThan(100, "the wall crosses the grid");
+            missed.Should().Be(0, "a ray from the open half-space in front of a lone wall takes the wall's light");
         }
         finally
         {

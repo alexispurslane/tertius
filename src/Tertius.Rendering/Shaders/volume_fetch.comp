@@ -1,0 +1,41 @@
+#version 460
+// THE TRACE (#169, volume_trace.glsl): each field entry takes the light of the plane that its ray hit
+// (volume_trace.comp): the radiance of bounce 0 or 1 of the hit cell's face of the plane's facing, times the plane's
+// cover (THE PLANES' COVER in volume_planes.comp), and transmission 0. A blocked ray takes no light and transmission 0.
+// A ray that left the outer grid takes no light and transmission 1, which the read turns into the environment's light
+// in its direction. The hit words do not depend on the light, so one trace serves both bounces.
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_SET 0
+#define VOLUME_ACCESS
+#include "volume.glsl"
+#include "volume_trace.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform Fetch
+{
+    uint bounceNumber;
+}
+pass;
+
+void main()
+{
+    int cell = int(gl_GlobalInvocationID.x);
+    int direction = int(gl_WorkGroupID.y);
+    if (cell >= CellCount)
+        return;
+    int level = levelOfCell(cell);
+    int index = fieldIndex(level, direction, cell - firstCellOf(level));
+    uint word = volume.traceHits[index];
+    vec4 light = vec4(0.0);
+    if (word == TraceSky)
+        light.a = 1.0;
+    else if (word != TraceBlocked)
+    {
+        int hitCell = traceHitCell(word);
+        int plane = hitCell * PlanesPerCell + traceHitSlot(word);
+        int k = hitCell * 6 + planeFacingOf(volume.planes[plane]);
+        int area = volume.surfaces[k].areaNormal.w;
+        if (area > 0)
+            light.rgb = volume.planeCovers[plane] * faceRadiance(k, area, pass.bounceNumber);
+    }
+    volume.field[index] = packHalf4(light);
+}

@@ -10,7 +10,7 @@ const float ReflectanceScale = 64.0;
 // The steps per cell of a surface's place in its cell (SurfacePlaces). One fragment adds at least about 256
 // area units, so a step of 1/256 cell keeps a single fragment's place to at most about 1/65536 cell.
 const float SurfacePlaceScale = 256.0;
-// Largest finite half-float value stored in packed field and tap entries, preventing overflow to Inf on Linux Vulkan.
+// Largest finite half-float value stored in packed field entries, preventing overflow to Inf on Linux Vulkan.
 const float MaxFieldValue = 65504.0;
 // Largest face radiance stored in bounce (matches MaxRadiance in exposure.glsl).
 const float MaxVolumeRadiance = 32256.0;
@@ -58,6 +58,9 @@ struct FaceLight
 };
 // The planes that each cell keeps (THE PLANES).
 const int PlanesPerCell = 6;
+// The words of the trace's occupancy bits (THE TRACE): two per workgroup of 64 cells of the reduce pass
+// (volume_planes.comp), one bit per cell.
+const int TraceOccupancyWords = (CellCount + 63) / 64 * 2;
 #ifndef VOLUME_SET
 #define VOLUME_SET 3
 #endif
@@ -73,15 +76,14 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec2 planes[CellCount * PlanesPerCell];    // six packed planes per cell (THE PLANES), offset 12,116,800
     FaceLight lastingLight[CellCount * 6];      // 32 B each, offset 12,789,952
     FaceLight moversLight[CellCount * 6];       // 32 B each, offset 15,482,560
-    uint visMask[CellCount * 6];                // SoA [side * CellCount + cell] 27-bit visibility mask, offset 18,175,168
-    uvec2 taps[CellCount * Taps];               // SoA [slot * CellCount + cell] transfer packs, offset 18,511,744
-    uvec4 sweepPrep[CellCount * Directions];    // packed emit + parent weight + 4 tap weights, offset 21,540,928
-    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 28,721,216
-    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 32,311,360
-    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
-    uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
-    uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 36,406,368
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,574,656
+    float planeCovers[CellCount * PlanesPerCell]; // each plane's cover (THE TRACE), offset 18,175,168
+    uint traceOccupancy[TraceOccupancyWords];   // one bit per cell that holds a plane (THE TRACE), offset 18,511,744
+    uint traceHits[CellCount * Directions];     // the plane that each field entry's ray takes (THE TRACE), offset 18,513,504
+    uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 20,308,576
+    vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 23,898,720
+    vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 25,245,024
+    uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 27,937,632
+    uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 27,993,728
 }
 volume;
 
@@ -92,8 +94,8 @@ volume;
 // BinNormalScale steps per unit of area; [4..6] the sums of area times the place in the cell from its low corner, at
 // BinPlaceScale steps per cell; [7] two 4 × 4 masks of the columns across the facing's axis: in bits 0 to 15 the touch
 // mask, the columns that the surfaces cross, and in bits 16 to 31 the center mask, the columns whose centers they cover
-// (THE TWO MASKS). The bins live from the capture to the reduce pass, and they share the
-// memory of the sweep's prepared words and the field, which only later passes of the same frame write
+// (THE TWO MASKS). The bins live from the capture to the reduce pass, and they share the memory of the hit words, the
+// field, the bounce-1 radiances and the filtered lobes, which only later passes of the same frame write
 // (LightVolumePass.BinsOffset).
 const int BinsPerCell = 18;
 const int BinWords = 8;
@@ -103,7 +105,7 @@ const float BinPlaceScale = 256.0;
 #ifdef VOLUME_BINS
 layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightBins
 {
-    layout(offset = 21540928) uint binWords[];
+    layout(offset = 18513504) uint binWords[];
 }
 volumeBins;
 #endif
@@ -124,16 +126,6 @@ vec4 fieldOf(uvec2 packed)
     return unpackHalf4(packed);
 }
 
-int visMaskIndexOf(int side, int globalCell)
-{
-    return side * CellCount + globalCell;
-}
-
-int tapIndexOf(int slot, int globalCell)
-{
-    return slot * CellCount + globalCell;
-}
-
 // Captured centroid of cell face `k` in its grid's cell coordinates.
 vec3 faceCentroid(int k, ivec3 c, int area)
 {
@@ -148,57 +140,6 @@ vec3 faceRadiance(int k, int area, uint bounceNumber)
     return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
 }
 
-// Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:
-// tap.x: [0..15] unorm16 passShare, [16..21] visSides, [22..23] hit0/1 inParent, [24..31] unorm8 hit0Frac
-// tap.y: [0..7] hit0Code (0..161 or 255), [8..15] hit1Code, [16..23] unorm8 hit1Frac, [24..31] 0
-uvec2 packTap(
-    float passShare,
-    uint visSides,
-    uint hit0Code,
-    float hit0Frac,
-    bool hit0InParent,
-    uint hit1Code,
-    float hit1Frac,
-    bool hit1InParent
-)
-{
-    uint passWord = uint(round(clamp(passShare, 0.0, 1.0) * 65535.0)) & 0xffffu;
-    uint frac0Word = uint(round(clamp(hit0Frac, 0.0, 1.0) * 255.0)) & 0xffu;
-    uint frac1Word = uint(round(clamp(hit1Frac, 0.0, 1.0) * 255.0)) & 0xffu;
-    uint x = passWord |
-             ((visSides & 0x3fu) << 16u) |
-             (hit0InParent ? (1u << 22u) : 0u) |
-             (hit1InParent ? (1u << 23u) : 0u) |
-             (frac0Word << 24u);
-    uint y = (hit0Code & 0xffu) | ((hit1Code & 0xffu) << 8u) | (frac1Word << 16u);
-    return uvec2(x, y);
-}
-
-float tapPassShare(uvec2 tap)
-{
-    return float(tap.x & 0xffffu) * (1.0 / 65535.0);
-}
-
-uint tapVisSides(uvec2 tap)
-{
-    return (tap.x >> 16u) & 0x3fu;
-}
-
-bool tapHitInParent(uvec2 tap, int h)
-{
-    return ((tap.x >> uint(22 + h)) & 1u) != 0u;
-}
-
-float tapHitFrac(uvec2 tap, int h)
-{
-    return float(h == 0 ? (tap.x >> 24u) : ((tap.y >> 16u) & 0xffu)) * (1.0 / 255.0);
-}
-
-uint tapHitCode(uvec2 tap, int h)
-{
-    return (tap.y >> uint(8 * h)) & 0xffu;
-}
-
 ivec3 directionStep(int d)
 {
     // Four directions per octant: one diagonal, three tilted toward the axes.
@@ -209,30 +150,6 @@ ivec3 directionStep(int d)
     if (major < 3)
         v[major] = 3;
     return v * (ivec3(1) - 2 * ivec3(octant & 1, (octant >> 1) & 1, octant >> 2));
-}
-// The axis along which a sweep in direction `step` advances one cell per slice: the axis of its largest component.
-int majorAxis(ivec3 step)
-{
-    ivec3 magnitude = abs(step);
-    return magnitude.x >= max(magnitude.y, magnitude.z) ? 0 : magnitude.y >= magnitude.z ? 1 : 2;
-}
-// The sweep's stencil (volume_sweep.comp). A cell's incoming light along `step` is the sum, over the taps i = 0 to 3, of
-// the returned weight times the tapped light of the cell at `offset` from it. Each tap lies one cell back along the
-// major axis and 0 or 1 cell back along each minor axis. The weights are bilinear in the slopes of the two minor
-// components and add up to 1, so a tap can have the weight 0.
-float sweepTap(ivec3 step, int i, out ivec3 offset)
-{
-    ivec3 magnitude = abs(step);
-    int axis = majorAxis(step);
-    int u = (axis + 1) % 3, v = (axis + 2) % 3;
-    vec2 shift = vec2(magnitude[u], magnitude[v]) / float(magnitude[axis]);
-    ivec2 corner = ivec2(i % 2, i / 2);
-    vec2 weights = mix(1.0 - shift, shift, vec2(corner));
-    offset = ivec3(0);
-    offset[axis] = -sign(step[axis]);
-    offset[u] = -corner.x * sign(step[u]);
-    offset[v] = -corner.y * sign(step[v]);
-    return weights.x * weights.y;
 }
 vec3 axisNormal(int side)
 {
@@ -319,16 +236,6 @@ float readShare(int level, vec4 grid, vec3 p)
     return shareAt(level, grid, p, 1.5);
 }
 
-vec4 parentOutgoing(ivec3 c, int level, int direction)
-{
-    if (level + 1 == Levels)
-        return vec4(0, 0, 0, 1);
-    vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
-    vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
-    ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
-    return fieldOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
-}
-
 // The positive and negative axial lobes are weighted continuously on the unit sphere.
 vec4 volumeLobes(int first, vec3 n)
 {
@@ -354,9 +261,8 @@ vec4 volumeLobes(int first, vec3 n)
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
 // center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
-// costs it least. The walks that build the light field (the taps, the face visibility, the edge's rays and
-// finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
-// false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
+// costs it least. The rays that build the light field (THE TRACE, volume_trace.glsl) take the touch mask: a leak there
+// spreads light through a solid into every cell beyond it, and a false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
 // black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
 // blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
@@ -450,8 +356,8 @@ float planeCoverPass(float cover)
 }
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
-// or carries a cell's light ends at its field point: the reader's lines (THE READER), the taps (volume_source.comp,
-// volume_source_border.comp), the face visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
+// or carries a cell's light ends or starts at its field point: the reader's lines (THE READER) and the trace's rays (THE
+// TRACE, volume_trace.glsl). The field
 // point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
 // FieldPointClearance on the side that the plane faces. The planes move the point in the cell's order, largest first,
@@ -460,7 +366,8 @@ float planeCoverPass(float cover)
 // from the point and moves nothing: the field point lies past one face, and the wall's two faces close every line to it
 // from the far side. The lattice of each grid is fixed in the camera's frame, so a floor at a round height can hold a
 // whole row of a coarse grid's centers: the cockpit's floor holds the 1 m grid's. There the lines to the centers ended
-// on the floor, their taps from above started on it and crossed it, and the reader saw nothing or read dark light. The
+// on the floor, the light carried to them from above started on it and crossed it, and the reader saw nothing or read
+// dark light. The
 // reduce pass (volume_planes.comp) places the field points after it fits the planes. A field point packs into one word
 // as its offset from the center in signed steps of 1/1024 cell, 10 bits per axis (packFieldPoint;
 // LightVolumePass.UnpackFieldPoint).
@@ -606,12 +513,6 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
     return 0.0;
 }
 
-// Whether a plane blocks the segment from `a` to `b` (planeSegmentPass, by the bits of the masks).
-bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipFacing, out PlaneHit hit)
-{
-    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipFacing, false, hit) == 0.0;
-}
-
 // The antialiased share of the segment from `a` to `b` that passes the planes (planeSegmentPass, soft).
 float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
 {
@@ -619,7 +520,7 @@ float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
     return planeSegmentPass(level, a, b, maxSteps, -1, -1, true, hit);
 }
 
-// The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
+// The cells that planeSegmentPass may walk on a segment of `level` that stays within a few cells.
 const int NearPlaneSteps = 24;
 
 // THE LINES' OCCLUDERS (#146, #158): a line meets, at each of its points, the planes of the finest grid that holds
@@ -628,13 +529,9 @@ const int NearPlaneSteps = 24;
 // closed box's corner on a floor, a 0.5 m cell holds the floor's two faces and two faces of each of three walls, and it
 // drops two faces of one wall. Such a line is one walk that switches grids where it leaves a finer grid's box. Two kinds
 // of line follow the rule:
-// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the faces' visibility
-//   (volume_vis.comp). A coarse tap or face line walks its own level's planes first, which give a closed tap its cover,
-//   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
-//   box's red out through the wall that its cell dropped, onto the floor under the box. The finer planes stand in only
-//   where the coarse cell dropped bins: the reduce pass flags such a cell (THE PLANES), and the walk of the line's own
-//   level gives the span of the line over the flagged cells. Over the whole line, the finer walk cost the cabin's face
-//   visibility 0.18 ms; over that span, 0.07 ms.
+// - Every ray of the trace (THE TRACE, volume_trace.glsl), which carries light into the field. Before #158 the lines
+//   that carried light walked their own level's planes, and a coarse line carried a closed box's red out through the
+//   wall that its cell dropped, onto the floor under the box.
 // - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
 //   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
 //   that its own stand-off puts past a thin occluder.
@@ -697,21 +594,6 @@ float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
         inner = span;
     }
     return pass;
-}
-
-// Whether the planes of a grid finer than `level` block the segment from `a` to `b`, in cells of `level`, inside that
-// grid's box, by the bits of their masks (THE LINES' OCCLUDERS): the test that a line of the volume's own passes adds to
-// the walk of its own level's planes. Only the part of the segment in the cells of `level` that dropped bins meets them:
-// the span `dropped` of its t, which the walk of the level's own planes gave (PlaneHit). Elsewhere a cell keeps a plane
-// of every bin that it holds.
-bool finerPlanesBlock(int level, vec3 a, vec3 b, vec2 dropped)
-{
-    if (level == 0 || dropped.x >= dropped.y)
-        return false;
-    vec4 grid = volume.grids[level];
-    vec3 from = grid.xyz + mix(a, b, max(dropped.x, 0.0)) * grid.w;
-    vec3 to = grid.xyz + mix(a, b, min(dropped.y, 1.0)) * grid.w;
-    return lineTransmission(level - 1, from, to, false) == 0.0;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
