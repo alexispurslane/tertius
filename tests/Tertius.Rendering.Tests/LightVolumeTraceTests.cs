@@ -248,7 +248,11 @@ public sealed class LightVolumeTraceTests
                     int slot = (int)(word >> 14 & 7);
                     // Each ray meets its own level's planes (THE OWN LEVEL'S PLANES), so the coarser grid's rays meet
                     // that grid's planes of the lamp too. The sum takes the planes of the lamp's own grid.
-                    if (!VolumeSweepLayout.TakesLight(word) || light.ContainsKey(word) || Math.Min(hit / 4096, 2) != level)
+                    if (
+                        !VolumeSweepLayout.TakesLight(word)
+                        || light.ContainsKey(word)
+                        || Math.Min(hit / 4096, 2) != level
+                    )
                         continue;
                     VolumePlanes.Plane plane = VolumePlanes.Unpack(
                         frame.Planes[2 * (hit * 6 + slot)],
