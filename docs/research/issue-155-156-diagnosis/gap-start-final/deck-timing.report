@@ -1,0 +1,24 @@
+GPU frame span without the capture pass, ms, per run:
+  head: median 6.975, runs 6.998, 6.990, 6.975, 6.954, 6.964, spread 0.045
+  main: median 6.926, runs 6.938, 6.926, 6.916, 6.924, 6.956, spread 0.040
+  piece: median 6.998, runs 7.008, 6.994, 6.989, 7.002, 6.998, spread 0.019
+
+head against main: +0.049 ms (+0.7%), the runs overlap: within the noise.
+  leaving light: 0.535 -> 0.554 ms (+0.019)
+  contact occlusion: 0.271 -> 0.276 ms (+0.004)
+  direct light: 0.404 -> 0.407 ms (+0.003)
+  directional light volume: 1.026 -> 1.029 ms (+0.003)
+  depth pyramid: 0.114 -> 0.116 ms (+0.002)
+  local shadows: 1.008 -> 1.010 ms (+0.001)
+  composite: 0.166 -> 0.165 ms (-0.001)
+  FSR 3.1: 0.550 -> 0.551 ms (+0.001)
+
+piece against main: +0.072 ms (+1.0%), every run differs.
+  leaving light: 0.535 -> 0.573 ms (+0.038)
+  contact occlusion: 0.271 -> 0.276 ms (+0.004)
+  directional light volume: 1.026 -> 1.030 ms (+0.004)
+  direct light: 0.404 -> 0.408 ms (+0.003)
+  local shadows: 1.008 -> 1.011 ms (+0.002)
+  G-buffer: 0.531 -> 0.533 ms (+0.002)
+  depth pyramid: 0.114 -> 0.116 ms (+0.002)
+  FSR 3.1: 0.550 -> 0.551 ms (+0.001)
