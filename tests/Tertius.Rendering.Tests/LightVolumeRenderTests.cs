@@ -1090,15 +1090,21 @@ public sealed class LightVolumeRenderTests
             scene.Instances.Add(BoxPanel(box, white, new(new(0, -1.75f, 0), new(6.2f, 0.1f, 40.2f), 1)));
             scene.Instances.Add(BoxPanel(box, black, new(new(0, 2.05f, 0), new(6.2f, 0.1f, 40.2f), 2)));
             foreach (float side in new[] { -3.05f, 3.05f })
-                scene.Instances.Add(BoxPanel(box, black, new(new(side, 0.15f, 0), new(0.1f, 4, 40.2f), side < 0 ? 3u : 4u)));
+                scene.Instances.Add(
+                    BoxPanel(box, black, new(new(side, 0.15f, 0), new(0.1f, 4, 40.2f), side < 0 ? 3u : 4u))
+                );
             foreach (float end in new[] { -20.05f, 20.05f })
-                scene.Instances.Add(BoxPanel(box, black, new(new(0, 0.15f, end), new(6.2f, 4, 0.1f), end < 0 ? 5u : 6u)));
+                scene.Instances.Add(
+                    BoxPanel(box, black, new(new(0, 0.15f, end), new(6.2f, 4, 0.1f), end < 0 ? 5u : 6u))
+                );
 
             float floor = CenterRedFrom(renderer, scene, Vector3.Zero);
             for (int frame = 0; frame < 6; frame++)
                 floor = RenderCenterRed(renderer, scene);
 
-            VolumeTestReport.Write($"closed hall over a bright ground, floor {distance} m ahead: red {floor:G4}, open border's brightest red {open:G4}");
+            VolumeTestReport.Write(
+                $"closed hall over a bright ground, floor {distance} m ahead: red {floor:G4}, open border's brightest red {open:G4}"
+            );
             open.Should().BeGreaterThan(1000, "without the hall the border carries the glowing ground's light");
             floor.Should().BeLessThan(1e-3f, "the floor closes every line from the ground");
         }

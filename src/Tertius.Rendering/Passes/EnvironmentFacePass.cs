@@ -259,8 +259,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         if (far is not null)
             ToFarReaders(barriers: context.Barriers, far: far, face: draw.Face);
         context.Barriers.Flush(vk, commandBuffer);
-        if (far is not null)
-            far.State = ResourceUses.Describe(FarReaders);
+        far?.State = ResourceUses.Describe(FarReaders);
     }
 
     /// <summary>Makes the far store's face <paramref name="face"/> ready for its readers, after the light pass's color writes.</summary>
