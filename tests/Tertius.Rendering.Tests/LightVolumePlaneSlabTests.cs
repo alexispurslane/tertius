@@ -20,15 +20,26 @@ public sealed class LightVolumePlaneSlabTests
     // corners than the place on the other side.
     private const float HardStep = 0.25f;
 
+    // A step between neighbor places, 4 mm apart, larger than this is steeper than a penumbra: a whole corner's change
+    // spreads over less than 4 cm.
+    private const float PenumbraStep = 0.1f;
+
+    // The most that a level's seen part may fall over the last 3 cm before the foot of a leaning block: the block hides a
+    // little more of the corners as the place nears it.
+    private const float NearFootFall = 0.15f;
+
     /// <summary>The part of a level's front weight that its own lines and its handed-down lines see at one place.</summary>
     private readonly record struct Seen(float X, int Level, float Own, float Handed);
 
-    private static Seen[] Read(Action<VulkanRenderer, RenderSnapshot> addScene)
+    private static Seen[] Read(
+        Action<VulkanRenderer, RenderSnapshot> addScene,
+        string probeName = "volume_line_shares_probe.comp"
+    )
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
         try
         {
-            var probe = ScreenTraceProbe.On(renderer, "volume_line_shares_probe.comp");
+            var probe = ScreenTraceProbe.On(renderer, probeName);
             RenderSnapshot scene = Gpu.DarkSnapshot();
             addScene(renderer, scene);
             renderer.Render(scene, 1f);
@@ -155,6 +166,141 @@ public sealed class LightVolumePlaneSlabTests
             .OnlyContain(
                 s => s.Own < HardStep && s.Handed < HardStep,
                 "each start crosses the plate's slabs by degrees"
+            );
+    }
+
+    /// <summary>
+    /// A block 20 cm thick whose face stands on the floor 1 mm past the last place, x = 0.471 m, and leans over the places
+    /// by the angle whose sine is <paramref name="sine"/>, as a roof beam's side stands on the cabin's roof panel (#181):
+    /// the face's normal points back at the places and <paramref name="sine"/> down. At a sine of 0.12, a lean of 7°,
+    /// the face lies 8 times farther along the floor's normal than across to it. At 0.29, a lean of 17°, the search's
+    /// test of a coarse level's stand-off left the face out as the place's own sheet. The probe
+    /// (volume_line_shares_near_probe.comp) walks the last 3 cm before the foot, where the search finds the face within
+    /// its reach of 12.7 cm, the face comes within one slab along the floor's normal, 1.6 cm, and the face leans over the
+    /// place's stand-off of 6.4 cm.
+    /// </summary>
+    private static Seen[] ReadFootOfLeaningBlock(float sine)
+    {
+        float cosine = MathF.Sqrt(1 - sine * sine);
+        Vector3 foot = new(0.471f, 0.125f, Floor - 0.002f);
+        Vector3 half = new(0.1f, 0.325f, 0.2f);
+        Vector3 center = foot + new Vector3(half.X * cosine - half.Z * sine, 0, half.X * sine + half.Z * cosine);
+        return Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: center - half,
+                    b: center + half,
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.Asin(sine))
+                );
+            },
+            "volume_line_shares_near_probe.comp"
+        );
+    }
+
+    [Theory]
+    [InlineData(0.12f)]
+    [InlineData(0.29f)]
+    public void AFloorAtTheFootOfALeaningBlockReadsItsCornersSmoothlyWhereTheGapSearchFindsAndLosesTheBlocksFace(
+        float sine
+    )
+    {
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(ReadFootOfLeaningBlock(sine));
+
+        VolumeTestReport.Write(
+            $"Plane slab, a floor at the foot of a block leaning by {sine}, largest steps: {Describe(steps)}"
+        );
+        steps
+            .Should()
+            .OnlyContain(
+                s => s.Own < HardStep && s.Handed < HardStep,
+                "the start of a place's lines moves smoothly as the search finds and loses the block's face"
+            );
+    }
+
+    [Theory]
+    [InlineData(0.12f)]
+    [InlineData(0.29f)]
+    public void AFloorAtTheFootOfALeaningBlockSeesTheCornersInFrontOfTheBlockUpToTheFoot(float sine)
+    {
+        // Where the face leans over a place's stand-off, the start lies behind the face. The start then moves out in
+        // front of the face, so a place 2 mm from the foot sees nearly the corners that a place 3 cm out sees, and the
+        // corner between the floor and the face does not read as a dark band.
+        Seen[] seen = ReadFootOfLeaningBlock(sine);
+        (float Own, float Handed)[] falls =
+        [
+            .. Enumerable
+                .Range(0, 3)
+                .Select(level =>
+                {
+                    Seen[] line = [.. seen.Where(s => s.Level == level)];
+                    return (line[0].Own - line.Min(s => s.Own), line[0].Handed - line.Min(s => s.Handed));
+                }),
+        ];
+
+        VolumeTestReport.Write(
+            $"Plane slab, a floor at the foot of a block leaning by {sine}, falls of the seen part over the last 3 cm: "
+                + string.Join("; ", falls.Select((f, level) => $"level {level}: own {f.Own:G3}, handed {f.Handed:G3}"))
+        );
+        falls
+            .Should()
+            .OnlyContain(f => f.Own < NearFootFall && f.Handed < NearFootFall, "each start stays in front of the face");
+    }
+
+    [Fact]
+    public void AFloorUnderAThinSheetSeesNoCornerAboveIt()
+    {
+        // A sheet 1 mm thick whose underside lies 1.7 slabs of the 0.25 m grid above the floor, 2.7 cm: the start crosses
+        // the slab of the sheet's underside by degrees (startCap), and here it lies in front of the underside, so no
+        // line passes the sheet. A start that stayed at the slab's far side, 2 slabs up, would lie past the sheet.
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: new(-0.6f, -0.4f, Floor + 0.0266f),
+                    b: new(0.8f, 0.65f, Floor + 0.0276f)
+                );
+            }
+        );
+        float largest = seen.Max(s => MathF.Max(s.Own, s.Handed));
+
+        VolumeTestReport.Write($"Plane slab, a floor under a thin sheet, largest seen part: {largest:G3}");
+        largest.Should().BeLessThan(0.1f, "every corner in front of the floor lies above the sheet");
+    }
+
+    [Fact]
+    public void AFloorAFewSpansFromALegReadsTheEdgeOfTheLegsShadowAsAPenumbra()
+    {
+        // A leg 12 cm deep and 22 cm wide stands on the floor 22.5 cm beside the places' line, as a walking person's leg
+        // stands beside the floor behind the foot (#181). A corner of a level stands for the light of a cell around it,
+        // so the edge of the leg's shadow on the corner's line fades over the part of that cell that the leg's edge
+        // hides as the place moves: a 1 m corner's penumbra is wider at the leg than the leg's columns.
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: new(0.08f, 0.35f, Floor),
+                    b: new(0.3f, 0.47f, Floor + 0.85f)
+                );
+            }
+        );
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
+
+        VolumeTestReport.Write($"Plane slab, a floor a few spans from a leg, largest steps: {Describe(steps)}");
+        steps
+            .Should()
+            .OnlyContain(
+                s => s.Own < PenumbraStep && s.Handed < PenumbraStep,
+                "the leg's edge hides a corner's cell by degrees as the place moves"
             );
     }
 
