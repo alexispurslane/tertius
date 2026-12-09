@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  main: median 6.944, runs 6.937, 6.939, 6.970, 6.944, 6.970, spread 0.034
+  masks: median 6.961, runs 6.961, 6.979, 7.017, 6.949, 6.944, spread 0.073
+
+masks against main: +0.017 ms (+0.2%), the runs overlap: within the noise.
+  directional light volume: 1.028 -> 1.030 ms (+0.002)
+  leaving light: 0.535 -> 0.536 ms (+0.001)
+  local shadows: 1.009 -> 1.010 ms (+0.001)
+  composite: 0.166 -> 0.166 ms (+0.001)
+  light pyramid: 0.103 -> 0.104 ms (+0.001)
+  direct light: 0.407 -> 0.408 ms (+0.001)
+  shadow maps: 0.787 -> 0.788 ms (+0.001)
+  key and fill: 0.096 -> 0.096 ms (+0.001)

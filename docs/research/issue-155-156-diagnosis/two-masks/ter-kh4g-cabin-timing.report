@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  main: median 7.813, runs 7.835, 7.803, 7.813, 7.816, 7.778, spread 0.057
+  masks: median 7.848, runs 7.848, 7.779, 7.848, 7.852, 7.771, spread 0.081
+
+masks against main: +0.034 ms (+0.4%), the runs overlap: within the noise.
+  leaving light: 1.304 -> 1.337 ms (+0.033)
+  directional light volume: 1.455 -> 1.459 ms (+0.005)
+  direct light: 0.645 -> 0.642 ms (-0.003)
+  contact occlusion: 0.390 -> 0.392 ms (+0.002)
+  bloom: 0.225 -> 0.224 ms (-0.001)
+  FSR 3.1: 0.567 -> 0.566 ms (-0.001)
+  G-buffer: 0.727 -> 0.727 ms (-0.001)
+  composite: 0.178 -> 0.178 ms (+0.000)
