@@ -69,9 +69,14 @@ internal static class VolumeSweepLayout
         return (weight, (offset[0], offset[1], offset[2]));
     }
 
-    /// <summary>The share of a cell (volume.glsl, cellShare): 1 inside, falling to 0 toward the grid's faces.</summary>
+    /// <summary>
+    /// The share of a cell (volume.glsl, cellShare): 1 inside a finer grid, falling to 0 toward its faces, and 1 in every
+    /// cell of the outer grid, which has no fade.
+    /// </summary>
     public static float CellShare(int level, Vector4 grid, (int X, int Y, int Z) c)
     {
+        if (level == Levels - 1)
+            return 1;
         var offset = Vector3.Abs(
             new Vector3(c.X + 0.5f, c.Y + 0.5f, c.Z + 0.5f) + new Vector3(grid.X, grid.Y, grid.Z) / grid.W
         );

@@ -334,9 +334,12 @@ float shareAt(int level, vec4 grid, vec3 p, float readSpan)
     vec3 offset = abs(p + grid.xyz / grid.w);
     return clamp(0.5 * float(sideOf(level)) - readSpan - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
 }
+// A cell's share of its light in the sweep. A finer level's cells fade into their parent over their outer layer. The
+// outer grid has no parent and no fade (#191): every cell of it holds its whole light, and its border takes the far light
+// (THE BORDER), so no cell hands light over to the sky.
 float cellShare(int level, vec4 grid, vec3 p)
 {
-    return shareAt(level, grid, p, 0.0);
+    return level == Levels - 1 ? 1.0 : shareAt(level, grid, p, 0.0);
 }
 float readShare(int level, vec4 grid, vec3 p)
 {

@@ -18,10 +18,9 @@ uint gatherVisSides(int globalCell, uint tapBit)
 // THE TAPS (#146): a tap of cell C takes the light of the cell S = C - v one cell back along the tap's vector v, and
 // the straight line between the two cells' field points (THE FIELD POINT) decides it. A line that crosses no plane (THE
 // PLANES), of its own level or of a finer grid inside that grid's box (THE LINES' OCCLUDERS), passes the tap whole.
-// A line that crosses one of its own level's planes closes the tap, but for the share of the blocking cell that the outer
-// grid leaves to the open sky. When the first plane from C, the plane that closed the line, lies in a cell beside the
-// line's ends and faces C, the tap takes that plane's light as its cover (a hit), at the weight of the light that the
-// plane holds back. A plane of C or S gives no hit: C's planes send their light into C's own field, and the planes of S
+// A line that crosses one of its own level's planes closes the tap. When the first plane from C, the plane that closed
+// the line, lies in a cell beside the line's ends and faces C, the tap takes that plane's light as its cover (a hit). A
+// plane of C or S gives no hit: C's planes send their light into C's own field, and the planes of S
 // that see C send theirs through the tap (visSides). A line that only a finer grid's plane crosses closes the tap
 // without a cover. Border and parent-handoff taps are written by volume_source_border.comp.
 void main()
@@ -82,14 +81,13 @@ void main()
         volume.taps[tapIndex] = packTap(pass, visSides, 255u, 0.0, false);
         return;
     }
-    float auth = level == Levels - 1 ? cellShare(level, fine, vec3(hit.cell) + 0.5) : 1.0;
     uint code = 255u;
     float frac = 0.0;
-    if (auth > 0.0 && hit.cell != c && hit.cell != sCell
+    if (hit.cell != c && hit.cell != sCell
         && planeFaces(levelFirst + cellIndex(level, hit.cell), hit.slot, cPoint - hit.place))
     {
         code = uint(tapVectorIndex(hit.cell - c) * 6 + hit.slot);
-        frac = auth;
+        frac = 1.0;
     }
-    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, false);
+    volume.taps[tapIndex] = packTap(0.0, visSides, code, frac, false);
 }

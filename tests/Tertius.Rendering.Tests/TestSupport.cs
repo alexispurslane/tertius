@@ -263,11 +263,16 @@ internal static class Gpu
     public static readonly Vector3 StarColor = new(1f, 0.96f, 0.9f);
 
     /// <summary>
-    /// A 64 × 64 headless renderer for the directional light volume's tests: the volume on, no environment map, no
-    /// upscaling and no impostors, at the fixed exposure <paramref name="exposureStops"/>, with the screen tracer only
-    /// when <paramref name="screenTrace"/> asks for it.
+    /// A 64 × 64 headless renderer for the directional light volume's tests: the volume on, no upscaling and no
+    /// impostors, at the fixed exposure <paramref name="exposureStops"/>, with the screen tracer only when
+    /// <paramref name="screenTrace"/> asks for it. No environment map, unless <paramref name="environmentMap"/> asks for
+    /// one of 32 texels a face that draws every face in each frame: then the volume's border takes the far store's light.
     /// </summary>
-    public static VulkanRenderer VolumeRenderer(bool screenTrace = false, float exposureStops = 0) =>
+    public static VulkanRenderer VolumeRenderer(
+        bool screenTrace = false,
+        float exposureStops = 0,
+        bool environmentMap = false
+    ) =>
         CreateHeadless(
             new RendererOptions
             {
@@ -278,7 +283,9 @@ internal static class Gpu
                 Impostors = false,
                 Upscaling = new NoUpscaling(),
                 Exposure = new FixedExposure(exposureStops),
-                EnvironmentMap = new NoEnvironmentMap(),
+                EnvironmentMap = environmentMap
+                    ? SceneEnvironmentMap.Default with { FaceSize = 32, FacesPerFrame = CubeFaces.Count }
+                    : new NoEnvironmentMap(),
                 ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
                 LightVolume = true,
                 ContactOcclusion = false,

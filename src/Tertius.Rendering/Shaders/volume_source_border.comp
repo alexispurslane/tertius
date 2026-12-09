@@ -179,16 +179,15 @@ void main()
     }
 
     vec4 g = volume.grids[owner];
-    float auth = owner == Levels - 1 ? cellShare(owner, g, vec3(hit.cell) + 0.5) : 1.0;
     bool inParent = owner != level;
     uint code = 255u;
     float frac = 0.0;
     ivec3 rel = hit.cell - (inParent ? coarse : c);
-    if (auth > 0.0 && (inParent || hit.cell != c) && all(lessThanEqual(abs(rel), ivec3(1)))
+    if ((inParent || hit.cell != c) && all(lessThanEqual(abs(rel), ivec3(1)))
         && planeFaces(firstCellOf(owner) + cellIndex(owner, hit.cell), hit.slot, lineFrom - (g.xyz + hit.place * g.w)))
     {
         code = uint(tapVectorIndex(rel) * 6 + hit.slot);
-        frac = auth;
+        frac = 1.0;
     }
-    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, inParent);
+    volume.taps[tapIndex] = packTap(0.0, visSides, code, frac, inParent);
 }
