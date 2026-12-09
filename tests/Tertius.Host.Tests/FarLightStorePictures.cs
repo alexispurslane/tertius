@@ -37,7 +37,7 @@ public sealed class FarLightStorePictures
             ? f
             : throw new InvalidOperationException($"Set {FolderVariable} to the output folder.");
         Directory.CreateDirectory(folder);
-        Script script = Script.Load(Path.GetFullPath(scriptPath, RepositoryRoot()));
+        var script = Script.Load(Path.GetFullPath(scriptPath, RepositoryRoot()));
         using var world = new World(new() { DisposePhysics = true }, new JoltPhysicsBackend());
         using var vulkan = VulkanRenderer.CreateHeadless(
             new()
@@ -92,8 +92,24 @@ public sealed class FarLightStorePictures
             (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]) = ((byte)40, (byte)40, (byte)40, (byte)255);
         for (int face = 0; face < CubeFaces.Count; face++)
         {
-            Place(rgba: rgba, width: width, face: far[face], x0: Cross[face].Column * size, y0: Cross[face].Row * size, size: size, scale: scale);
-            Place(rgba: rgba, width: width, face: full[face], x0: (5 + Cross[face].Column) * size, y0: Cross[face].Row * size, size: size, scale: scale);
+            Place(
+                rgba: rgba,
+                width: width,
+                face: far[face],
+                x0: Cross[face].Column * size,
+                y0: Cross[face].Row * size,
+                size: size,
+                scale: scale
+            );
+            Place(
+                rgba: rgba,
+                width: width,
+                face: full[face],
+                x0: (5 + Cross[face].Column) * size,
+                y0: Cross[face].Row * size,
+                size: size,
+                scale: scale
+            );
         }
 
         using FileStream stream = File.Create(path);
@@ -113,19 +129,19 @@ public sealed class FarLightStorePictures
     private static void Place(byte[] rgba, int width, Half[] face, int x0, int y0, int size, float scale)
     {
         for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
+        for (int x = 0; x < size; x++)
+        {
+            int i = (y * size + x) * 4;
+            int o = ((y0 + y) * width + x0 + x) * 4;
+            for (int c = 0; c < 3; c++)
             {
-                int i = (y * size + x) * 4;
-                int o = ((y0 + y) * width + x0 + x) * 4;
-                for (int c = 0; c < 3; c++)
-                {
-                    float v = MathF.Max((float)face[i + c] * scale, 0);
-                    v /= 1 + v;
-                    v = v <= 0.0031308f ? 12.92f * v : 1.055f * MathF.Pow(v, 1 / 2.4f) - 0.055f;
-                    rgba[o + c] = (byte)Math.Clamp((int)MathF.Round(v * 255), 0, 255);
-                }
-
-                rgba[o + 3] = 255;
+                float v = MathF.Max((float)face[i + c] * scale, 0);
+                v /= 1 + v;
+                v = v <= 0.0031308f ? 12.92f * v : 1.055f * MathF.Pow(v, 1 / 2.4f) - 0.055f;
+                rgba[o + c] = (byte)Math.Clamp((int)MathF.Round(v * 255), 0, 255);
             }
+
+            rgba[o + 3] = 255;
+        }
     }
 }
