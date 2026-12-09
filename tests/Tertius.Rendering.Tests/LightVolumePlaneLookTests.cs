@@ -16,6 +16,114 @@ public sealed class LightVolumePlaneLookTests
     private const int HeightBins = VolumePlanes.HeightBins;
 
     /// <summary>
+    /// In the finest grid, where every capture weight is 1, a face's paint and glow after the capture are the sums of its
+    /// facing's three bins' looks: the paint of the surfaces at rest (the face's paint less the movers'), the movers'
+    /// paint, and the glow of both groups. A column's look is its face's words, added once, to the bin of its main sample.
+    /// </summary>
+    [Fact]
+    public void InTheFinestGridAFacesPaintAndGlowAreTheSumsOfItsFacingsThreeBinsLooks()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            AddMixedScene(renderer, scene);
+            renderer.KeepVolumeCapture = true;
+            renderer.Render(scene, 1f);
+            (uint[] faces, uint[] places, _) = renderer.ReadVolumeCapture();
+            uint[] looks = renderer.ReadVolumeLooks();
+
+            var mismatches = new List<string>();
+            long[] paintTotals = new long[2];
+            long glowTotal = 0;
+            for (int cell = 0; cell < VolumePlanes.CellOf(1, (0, 0, 0)); cell++)
+            for (int facing = 0; facing < 6; facing++)
+            {
+                int face = cell * 6 + facing;
+                uint[] expected = new uint[11];
+                for (int third = 0; third < HeightBins; third++)
+                for (int group = 0; group < 2; group++)
+                {
+                    int at = VolumePlanes.LookAt(group, cell, facing * HeightBins + third);
+                    for (int w = 0; w < 4; w++)
+                        expected[group * 4 + w] += looks[at + w];
+                    for (int w = 0; w < 3; w++)
+                        expected[8 + w] += looks[at + 4 + w];
+                }
+                uint[] actual = new uint[11];
+                for (int w = 0; w < 4; w++)
+                {
+                    uint movers = places[face * 24 + 20 + w];
+                    actual[w] = faces[face * 12 + 4 + w] - movers;
+                    actual[4 + w] = movers;
+                }
+                for (int w = 0; w < 3; w++)
+                    actual[8 + w] = faces[face * 12 + 8 + w];
+                paintTotals[0] += actual[3];
+                paintTotals[1] += actual[7];
+                glowTotal += actual[8];
+                if (!actual.SequenceEqual(expected) && mismatches.Count < 8)
+                    mismatches.Add(
+                        $"cell {cell} facing {facing}: [{string.Join(", ", actual)}] against [{string.Join(", ", expected)}]"
+                    );
+            }
+
+            paintTotals[0].Should().BeGreaterThan(0, "the slab and the white sphere at rest lie in the finest grid");
+            paintTotals[1].Should().BeGreaterThan(0, "the red mover reaches into the finest grid");
+            glowTotal.Should().BeGreaterThan(0, "the red mover glows");
+            mismatches.Should().BeEmpty("a face's look is its facing's three bins' looks");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A white mover of 2 m by 2 m, captured with one workgroup per cluster, crosses 64 cells of the finest grid, more bins
+    /// than the workgroup's 32 slots hold, so many of its samples add to the volume at once. Its whole look lies in the
+    /// movers' group all the same.
+    /// </summary>
+    [Fact]
+    public void AMoverThatOverflowsTheWorkgroupsSlotsKeepsItsWholeLookInTheMoversGroup()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            MeshId quad = renderer.CreateMesh(Primitives.Plane(0.5f));
+            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+            RenderInstance mover = Gpu.Instance(
+                mesh: quad,
+                material: white,
+                position: new(0.03f, -0.45f, -0.93f),
+                scale: new(2, 1, 2),
+                chainDepth: TestChains.CamerasFrame,
+                entity: 1
+            );
+            mover.PreviousPosition -= new Vector3(0.01f, 0, 0);
+            scene.Instances.Add(mover);
+            renderer.SpreadCaptureColumns = false;
+            renderer.KeepVolumeCapture = true;
+            renderer.Render(scene, 1f);
+            uint[] looks = renderer.ReadVolumeLooks();
+            long[] gray = new long[2];
+            for (int group = 0; group < 2; group++)
+            for (int cell = 0; cell < VolumePlanes.CellOf(1, (0, 0, 0)); cell++)
+            for (int bin = 0; bin < VolumePlanes.BinsPerCell; bin++)
+                gray[group] += looks[VolumePlanes.LookAt(group, cell, bin) + 3];
+
+            // 32 × 32 columns of 1/16 m, each 256 area units of gray paint 64.
+            gray[1].Should().Be(32L * 32 * 256 * 64, "the mover's whole look lies in the movers' group");
+            gray[0].Should().Be(0, "nothing at rest lies in the finest grid");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// After the capture, a bin without area holds no look, and many bins hold one. After the reduce pass, every bin's
     /// look is zero, in a frame that stops after the reduce pass and in a whole frame, so the next frame's capture starts
     /// from zero looks.

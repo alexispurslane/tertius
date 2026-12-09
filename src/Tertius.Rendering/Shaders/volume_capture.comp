@@ -490,8 +490,8 @@ vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
 }
 
 // Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center, and
-// gives the paint and the glow per unit of area that binColumn adds to the look of the column's bin (THE PLANES' LOOK),
-// or 0 where the sample paints nothing.
+// gives the column's look (THE PLANES' LOOK): the paint and glow words that the sample adds to its face at the weight 1,
+// which binColumn adds to the bin of the column's main sample, or 0 where the sample paints nothing.
 void paintColumn(Job job, uint slot, int px, int py, out vec4 lookPaint, out vec3 lookGlow)
 {
     lookPaint = vec4(0.0);
@@ -593,9 +593,10 @@ void paintColumn(Job job, uint slot, int px, int py, out vec4 lookPaint, out vec
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
     vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, job.holdsLight), vec3(32256));
-    // THE PLANES' LOOK (volume.glsl): binColumn adds the look per unit of area with the column's area to its bin.
-    lookPaint = paint;
-    lookGlow = glow / EmissionScale;
+    // THE PLANES' LOOK (volume.glsl): the face's words of the sample at the weight 1, which binColumn adds to the bin of
+    // the column's main sample. Where the weight is 1, a face's paint and glow are then the sums of its three bins' looks.
+    lookPaint = round(plainArea * paint);
+    lookGlow = round(plainArea * glow / EmissionScale);
     float area = kept * plainArea;
     // Each place sum weighs a sample by the area word that its area sum adds, so a group's place, the place sums over the
     // area sum, is a mean of places in the cell. A sample of the hand-over's band with a capture weight under about 1/500
@@ -777,17 +778,17 @@ void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords)
             atomicAdd(groupBinWords[word + 4u + uint(i)], glowWords[i]);
 }
 
-// Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
-// Adds a column's look to the bin whose first word is `at`, together with the column's area word there: that word times the
-// paint and the glow per unit of area that paintColumn gave (THE PLANES' LOOK). So no look reaches a bin without area.
-void addColumnLook(Job job, int at, uint areaWord, vec4 lookPaint, vec3 lookGlow)
+// Adds a column's look, the words that paintColumn gave, to the bin whose first word is `at`, where the column's main
+// sample adds its area (THE PLANES' LOOK). So no look reaches a bin without area.
+void addColumnLook(Job job, int at, vec4 lookPaint, vec3 lookGlow)
 {
-    uvec4 paintWords = uvec4(round(float(areaWord) * lookPaint));
-    uvec3 glowWords = uvec3(round(float(areaWord) * lookGlow));
+    uvec4 paintWords = uvec4(lookPaint);
+    uvec3 glowWords = uvec3(lookGlow);
     if (any(notEqual(paintWords, uvec4(0u))) || any(notEqual(glowWords, uvec3(0u))))
         addLookToBin(at, (job.flags & DrawAtRest) != 0u ? 0 : 1, paintWords, glowWords);
 }
 
+// Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
 void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, vec4 lookPaint, vec3 lookGlow)
 {
     if (!overlapsSquare(slot, px, py))
@@ -890,7 +891,7 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, ve
         binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
         addToBin(at, inside ? bit | (bit << 16u) : bit, areaWord, normalWords, placeWords);
         if (mainCell && mainKept)
-            addColumnLook(job, at, areaWord, lookPaint, lookGlow);
+            addColumnLook(job, at, lookPaint, lookGlow);
     }
     if (!mainKept || mainDone)
         return;
@@ -904,7 +905,7 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, ve
     binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
     int mainAt = (mainTarget * BinsPerCell + mainBin) * BinWords;
     addToBin(mainAt, 0u, areaWord, normalWords, placeWords);
-    addColumnLook(job, mainAt, areaWord, lookPaint, lookGlow);
+    addColumnLook(job, mainAt, lookPaint, lookGlow);
 }
 
 void main()

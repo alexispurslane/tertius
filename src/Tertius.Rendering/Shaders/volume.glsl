@@ -115,10 +115,13 @@ volumeBins;
 // them (THE TWO GROUPS OF A FACE). A group's look is LookWords words: [0..3] its paint (capturedPaint), and [4..6] its
 // glow, area times emission at EmissionScale. The bins' looks are the capture's scratch, and the reduce pass makes the
 // product:
-// - The capture adds a column's look only together with its area. Where binColumn adds a column's area to the bin of
-//   the column's main sample, it adds the column's look to the same bin: that area word times the material's paint and
-//   glow per unit of area. The faces keep their own paint and glow sums (SurfaceBucket, SurfacePlaces.moversPaint),
-//   because the shading and the outgoing passes read them before the restriction and the reduce pass.
+// - The capture adds a column's look only together with its area. A column's look is the paint and glow words that its
+//   sample adds to its face at the weight 1, and binColumn adds it to the bin of the column's main sample, where the
+//   column adds its area. A column's bit samples, which add an area of 1 to the other cells that it crosses, add no look.
+//   The faces keep their own paint and glow sums (SurfaceBucket, SurfacePlaces.moversPaint), because the shading and the
+//   outgoing passes read them before the restriction and the reduce pass. Where the capture weight is 1, in the finest
+//   grid and in a coarser grid away from the hand-over's band, a face's paint and glow are the sums of its facing's three
+//   bins' looks; in the band the face takes a share of a sample, and the bin all of it or nothing.
 // - The restriction carries a child bin's look only with its shape: to the parent bin that takes the shape, at the
 //   shape's weight, a quarter.
 // - The reduce pass copies the look of each kept plane's bin into volume.planeLooks, and zeroes the look of every bin
