@@ -197,6 +197,7 @@ public sealed class GpuTimingTests
         "outgoing light",
         "plane visibility",
         "tap visibility",
+        "border",
         "bounce 1 prep",
         "bounce 1 sweep of the 1 m grid",
         "bounce 1 sweep of the 0.5 m grid",

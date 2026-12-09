@@ -1,0 +1,76 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "cube_faces.glsl"
+#define VOLUME_ACCESS
+#include "volume.glsl"
+
+// THE BORDER (#191, volume.glsl): the far light that enters the outer grid along each of the volume's directions, one
+// workgroup per direction. Direction d carries light that travels along directionStep(d), so it comes from its source,
+// −normalize(directionStep(d)). Its border light is the far store's mean radiance over the directions whose nearest
+// source is d's (d's cone), weighted by solid angle. The far store holds the eye-independent light of the fragments
+// outside the light volume's box, in the camera's frame's map, whose axes are the world's (SceneBatcher.InterpolateMapAxes:
+// the camera's frame is the first of its own chain).
+//
+// The directions of one octant are four, and every source lies in the octant opposite its step, so a cone lies in its
+// source's octant, on the quadrants of three faces. A sample reads the 2 × 2 texels around one texel corner through the
+// linear sampler: their mean, at the weight of the block's center.
+
+// RGBA16F, the far store (EnvironmentMap.FarLight), one cube, in the light volume set (DescriptorLayouts.VolumeFarLightBinding).
+layout(set = VOLUME_SET, binding = 1) uniform textureCubeArray farLight;
+layout(set = 0, binding = 13) uniform sampler farSampler;
+
+layout(local_size_x = 256) in;
+
+shared vec4 sums[256];
+
+// The source of direction `d`, the unit direction that its light comes from.
+vec3 sourceOf(int d)
+{
+    return -normalize(vec3(directionStep(d)));
+}
+
+void main()
+{
+    int d = int(gl_WorkGroupID.x);
+    vec3 source = sourceOf(d);
+    int first = d - d % 4;
+    int blocks = textureSize(samplerCubeArray(farLight, farSampler), 0).x / 2;
+    int perFace = blocks * blocks;
+    vec4 sum = vec4(0.0);
+    for (int t = int(gl_LocalInvocationID.x); t < 3 * perFace; t += 256)
+    {
+        int axis = t / perFace, block = t % perFace;
+        uint face = uint(2 * axis + (source[axis] < 0.0 ? 1 : 0));
+        vec2 st = (2.0 * vec2(block % blocks, block / blocks) + 1.0) / float(2 * blocks);
+        vec3 ray = faceRay(face, st);
+        if (any(lessThan(ray * source, vec3(0.0))))
+            continue;
+        vec3 unit = normalize(ray);
+        int nearest = first;
+        for (int j = first + 1; j < first + 4; j++)
+            if (dot(unit, sourceOf(j)) > dot(unit, sourceOf(nearest)))
+                nearest = j;
+        if (nearest != d)
+            continue;
+        // The solid angle of the block: its area on the face's plane over the cube of its distance.
+        float r = length(ray);
+        float weight = 1.0 / (r * r * r);
+        sum += weight * vec4(textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0).rgb, 1.0);
+    }
+
+    uint i = gl_LocalInvocationID.x;
+    sums[i] = sum;
+    barrier();
+    for (uint span = 128u; span > 0u; span >>= 1u)
+    {
+        if (i < span)
+            sums[i] += sums[i + span];
+        barrier();
+    }
+    if (i == 0u)
+    {
+        vec4 total = sums[0];
+        volume.borderLight[d] = vec4(total.w > 0.0 ? min(total.rgb / total.w, vec3(MaxFieldValue)) : vec3(0.0), 0.0);
+    }
+}

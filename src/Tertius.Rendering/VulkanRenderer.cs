@@ -1676,6 +1676,24 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return field;
     }
 
+    /// <summary>
+    /// The far light that entered the light volume's outer grid along each direction in the last frame (volume.glsl, THE
+    /// BORDER), in plain radiance, indexed by direction. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector3[] ReadVolumeBorderLight()
+    {
+        uint[] words = ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.BorderLightOffset,
+            bytes: LightVolumePass.BorderLightBytes
+        );
+        ReadOnlySpan<float> floats = MemoryMarshal.Cast<uint, float>(words);
+        var light = new Vector3[floats.Length / 4];
+        for (int d = 0; d < light.Length; d++)
+            light[d] = new(floats[4 * d], floats[4 * d + 1], floats[4 * d + 2]);
+        return light;
+    }
+
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 
     /// <summary>
@@ -2794,7 +2812,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             allocator: Allocator,
             layouts: layouts,
             shaders: shaders,
-            constants: ShadingConstants
+            constants: ShadingConstants,
+            farLight: environmentMap?.FarLight
         );
         // After ShadowPass, LocalShadowPass and GeometryPass write shadows and materials, and before ScreenTrace and Composite.
         Graph.Add(FrameGraph.Stage.ScreenTrace, volume);

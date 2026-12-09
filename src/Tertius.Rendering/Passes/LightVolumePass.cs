@@ -145,8 +145,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint PlaneLooksOffset = LooksOffset + LooksBytes;
     internal const uint PlaneLooksBytes = CellCount * PlanesPerCell * LookGroups * LookWords * 4;
 
-    // The list of border taps (LightGrid.borderTaps), after the planes' looks: 57,105,792 bytes in.
-    private const uint BorderTapsOffset = PlaneLooksOffset + PlaneLooksBytes;
+    // The far light that enters the outer grid along each direction (volume.glsl, THE BORDER), after the planes' looks:
+    // 57,105,792 bytes in, one vec4 per direction, which volume_border.comp writes each frame.
+    internal const uint BorderLightOffset = PlaneLooksOffset + PlaneLooksBytes;
+    internal const uint BorderLightBytes = Directions * 16;
+
+    // The list of border taps (LightGrid.borderTaps), after the border light: 57,106,304 bytes in.
+    private const uint BorderTapsOffset = BorderLightOffset + BorderLightBytes;
 
     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
     // grid where the cell's share is below 1.
@@ -277,16 +282,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
+    private readonly Pipeline border;
+    // The far store (EnvironmentMap.FarLight) that volume_border.comp reads, or null without the environment map.
+    private readonly GpuImage? farLight;
 
     public LightVolumePass(
         VulkanDevice device,
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         ShaderLibrary shaders,
-        ShaderConstants constants
+        ShaderConstants constants,
+        GpuImage? farLight
     )
     {
         this.layouts = layouts;
+        this.farLight = farLight;
         Buffer = GpuBuffer.Create(
             device: device,
             allocator: allocator,
@@ -305,6 +315,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
             restCache = new LightVolumeRestCache(device: device, allocator: allocator, reach: CaptureReach);
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
+            if (farLight is not null)
+                layouts.WriteImage(
+                    set: set,
+                    binding: DescriptorLayouts.VolumeFarLightBinding,
+                    arrayElement: 0,
+                    image: farLight
+                );
 
             // The capture reads each mesh's corners through the geometry buffers' addresses.
             capture = new ComputePipelineDesc
@@ -327,6 +344,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
             bounce = Compute("volume_bounce");
+            border = CacheCompute("volume_border");
         }
         catch
         {
@@ -601,7 +619,32 @@ internal sealed unsafe class LightVolumePass : RenderPass
         uint borderTaps = (uint)BorderTapList.Length;
         Dispatch(context: context, pipeline: sourceBorder, index: borderTaps, x: WorkGroups((int)borderTaps), y: 1);
         context.TimeStep("tap visibility");
+        RecordBorder(context);
+        context.TimeStep("border");
         RecordBounces(context);
+    }
+
+    // THE BORDER (volume.glsl): writes the far light that enters the outer grid along each direction, one workgroup per
+    // direction, from the far store that the environment faces pass drew earlier in the frame. Without a far store, or
+    // before the far store's first face, the border is dark.
+    private void RecordBorder(FrameContext context)
+    {
+        if (farLight is not GpuImage far || far.State.Layout == ImageLayout.Undefined)
+        {
+            Use(context, BufferUse.TransferDestination);
+            context.Vk.CmdFillBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: Buffer.Handle,
+                dstOffset: BorderLightOffset,
+                size: BorderLightBytes,
+                data: 0
+            );
+            return;
+        }
+        Use(context, BufferUse.ComputeWrite);
+        context.Barriers.Image(far, ImageUse.SampledFragmentCompute);
+        context.BeginComputePass(pipeline: border, layout: layouts.VolumeCaptureLayout, passSet: set);
+        context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: Directions, groupCountY: 1, groupCountZ: 1);
     }
 
     // Writes the grids of this frame into the buffer's header and the border taps on the first frame, and clears the

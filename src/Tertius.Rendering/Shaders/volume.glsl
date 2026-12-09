@@ -60,7 +60,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,105,792
+    vec4 borderLight[Directions];                      // the far light that enters the outer grid along each direction (THE BORDER), offset 57,105,792
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,106,304
 }
 volume;
 
@@ -342,10 +343,14 @@ float readShare(int level, vec4 grid, vec3 p)
     return shareAt(level, grid, p, 1.5);
 }
 
+// THE BORDER (#191): the light that enters a level from outside its box along `direction`. A finer level takes its
+// parent's field at the place. The outer grid takes the far light that enters its box along the direction, the same for
+// every cell of its border, with a transmission of 1: volume_border.comp writes it each frame from the far store, the
+// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight).
 vec4 parentOutgoing(ivec3 c, int level, int direction)
 {
     if (level + 1 == Levels)
-        return vec4(0, 0, 0, 1);
+        return vec4(volume.borderLight[direction].rgb, 1.0);
     vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
     vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
     ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
