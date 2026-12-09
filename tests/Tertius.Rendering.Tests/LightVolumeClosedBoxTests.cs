@@ -132,8 +132,6 @@ public sealed class LightVolumeClosedBoxTests
                 )
         );
         inside.Should().Contain(c => c.Level > 0, "the coarser levels' corners reach into the box");
-        passed
-            .Should()
-            .BeEmpty("the box's bottom wall stands between the floor and every field point inside it");
+        passed.Should().BeEmpty("the box's bottom wall stands between the floor and every field point inside it");
     }
 }
