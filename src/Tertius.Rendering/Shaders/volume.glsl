@@ -724,13 +724,13 @@ const int NearPlaneSteps = 24;
 // closed box's corner on a floor, a 0.5 m cell holds the floor's two faces and two faces of each of three walls, and it
 // drops two faces of one wall. Such a line is one walk that switches grids where it leaves a finer grid's box. Two kinds
 // of line follow the rule:
-// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the planes' visibility
-//   (volume_vis.comp). A coarse tap or plane line walks its own level's planes first, which give a closed tap its cover,
-//   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
-//   box's red out through the wall that its cell dropped, onto the floor under the box. The finer planes stand in only
-//   where the coarse cell dropped bins: the reduce pass flags such a cell (THE PLANES), and the walk of the line's own
-//   level gives the span of the line over the flagged cells. Over the whole line, the finer walk cost the cabin's face
-//   visibility (before #171) 0.18 ms; over that span, 0.07 ms.
+// - The taps' lines (volume_source.comp), which the volume draws once per frame. A coarse tap's line walks its own
+//   level's planes first, which give a closed tap its cover, and then the finer grids' planes inside their boxes
+//   (finerPlanesBlock). Without them a coarse tap carried a closed box's red out through the wall that its cell dropped,
+//   onto the floor under the box. The finer planes stand in only where the coarse cell dropped bins: the reduce pass
+//   flags such a cell (THE PLANES), and the walk of the line's own level gives the span of the line over the flagged
+//   cells. The planes' visibility (volume_vis.comp) walked the finer planes too until #184; since a plane is one bin
+//   (#171), the closed box needs them only in the taps.
 // - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
 //   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
 //   that its own stand-off puts past a thin occluder.

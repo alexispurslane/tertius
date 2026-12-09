@@ -6,12 +6,11 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
-// THE PLANES' VISIBILITY (#146, #171): a kept plane sees the field point of a cell near it (THE FIELD POINT) when the
-// straight line to it from a start 0.02 cell in front of the plane's place crosses no plane (THE PLANES): of its own
-// level, and of a finer grid inside that grid's box (THE LINES' OCCLUDERS). The plane itself stands for its own
-// surfaces, so the line leaves it out, and every other plane of its cell can block it. A coarse plane's place is the
-// mean of its surfaces, and at a closed box's wall it can hold the emitter inside and the wall's outer face: its line
-// from inside the box to the outside then meets the wall in the finer grid's planes, if its own cell dropped the wall.
+// THE PLANES' VISIBILITY (#146, #171, #184): a kept plane sees the field point of a cell near it (THE FIELD POINT) when
+// the straight line to it from a start 0.02 cell in front of the plane's place crosses no plane of its own level (THE
+// PLANES). The plane itself stands for its own surfaces, so the line leaves it out, and every other plane of its cell
+// can block it. The line does not walk the finer grids' planes, as the taps' lines do (THE LINES' OCCLUDERS): since a
+// plane is one bin (#171), a closed box's light stays inside without them, and the walk cost the cabin 0.13 ms.
 const float PlaneStart = 0.02;
 
 void main()
@@ -49,8 +48,7 @@ void main()
         if (dot(pointC - planePos, n) <= -0.05)
             continue;
         PlaneHit hit;
-        if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, slot, hit)
-            && !finerPlanesBlock(level, start, pointC, hit.dropped))
+        if (!planeSegmentBlocked(level, start, pointC, NearPlaneSteps, cell, slot, hit))
             mask |= (1u << uint(tap));
     }
 
