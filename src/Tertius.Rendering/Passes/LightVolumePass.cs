@@ -109,8 +109,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint PlaneCentersOffset = FieldPointsOffset + FieldPointsBytes;
     internal const uint PlaneCentersBytes = CellCount * 3 * 4;
 
-    // The list of border taps (LightGrid.borderTaps), after the planes' center masks: 36,574,656 bytes in.
-    private const uint BorderTapsOffset = PlaneCentersOffset + PlaneCentersBytes;
+    /// <summary>The groups of the look (volume.glsl, THE PLANES' LOOK): 0 the surfaces at rest, 1 the movers.</summary>
+    internal const int LookGroups = 2;
+
+    /// <summary>The words of one group's look in a bin: four of paint, three of glow.</summary>
+    internal const int LookWords = 7;
+
+    // The bins' looks (volume.glsl, THE PLANES' LOOK), after the planes' center masks: 36,574,656 bytes in, 14,136,192
+    // bytes. The looks of the group at rest for every bin of every cell, then those of the movers. They outlive the reduce
+    // pass, because a plane carries its bin's look, so they have memory of their own, and the frame clears them before the
+    // capture.
+    internal const uint LooksOffset = PlaneCentersOffset + PlaneCentersBytes;
+    internal const uint LooksBytes = CellCount * BinsPerCell * LookGroups * LookWords * 4;
+
+    // The list of border taps (LightGrid.borderTaps), after the bins' looks: 50,710,848 bytes in.
+    private const uint BorderTapsOffset = LooksOffset + LooksBytes;
 
     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
     // grid where the cell's share is below 1.
@@ -126,11 +139,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 36,767,072 (35.06 MiB). Holds grid headers, surfaces, surface places,
+    /// The size of the volume's buffer in bytes: 50,903,264 (48.54 MiB). Holds grid headers, surfaces, surface places,
     /// six packed planes per cell, per-group direct light, 27-bit face visibility masks, 27-tap transfer packs, packed
     /// sweep preparation words and the cell-center field (which the bins share from the capture to the reduce pass),
-    /// bounce-1 face radiances, filtered directional lobes, each cell's field point, the planes' center masks and the list
-    /// of border taps.
+    /// bounce-1 face radiances, filtered directional lobes, each cell's field point, the planes' center masks, the bins'
+    /// looks and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -489,34 +502,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Span<Vector4> grids = stackalloc Vector4[Levels];
         Span<GpuGridCells> cells = stackalloc GpuGridCells[Levels];
         bool renamed = PlaceGrids(context, grids, cells);
-        Use(context, BufferUse.TransferDestination);
-        fixed (Vector4* data = grids)
-            context.Vk.CmdUpdateBuffer(
-                commandBuffer: context.CommandBuffer,
-                dstBuffer: Buffer.Handle,
-                dstOffset: 0,
-                dataSize: Levels * 16,
-                pData: data
-            );
-        if (!borderTapsWritten)
-        {
-            WriteBorderTaps(context);
-            borderTapsWritten = true;
-        }
-        context.Vk.CmdFillBuffer(
-            commandBuffer: context.CommandBuffer,
-            dstBuffer: Buffer.Handle,
-            dstOffset: CounterOffset,
-            size: ClearBytes,
-            data: 0
-        );
-        context.Vk.CmdFillBuffer(
-            commandBuffer: context.CommandBuffer,
-            dstBuffer: Buffer.Handle,
-            dstOffset: BinsOffset,
-            size: BinsBytes,
-            data: 0
-        );
+        StartFrame(context, grids);
 
         Capture(context: context, grids: grids, cells: cells, renamed: renamed);
         context.TimeStep("capture");
@@ -553,6 +539,38 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Dispatch(context: context, pipeline: sourceBorder, index: borderTaps, x: WorkGroups((int)borderTaps), y: 1);
         context.TimeStep("tap visibility");
         RecordBounces(context);
+    }
+
+    // Writes the grids of this frame into the buffer's header and the border taps on the first frame, and clears the
+    // words that the capture sums into: the faces and their place words, the bins and the bins' looks.
+    private void StartFrame(FrameContext context, ReadOnlySpan<Vector4> grids)
+    {
+        Use(context, BufferUse.TransferDestination);
+        fixed (Vector4* data = grids)
+            context.Vk.CmdUpdateBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: Buffer.Handle,
+                dstOffset: 0,
+                dataSize: Levels * 16,
+                pData: data
+            );
+        if (!borderTapsWritten)
+        {
+            WriteBorderTaps(context);
+            borderTapsWritten = true;
+        }
+        Clear(CounterOffset, ClearBytes);
+        Clear(BinsOffset, BinsBytes);
+        Clear(LooksOffset, LooksBytes);
+
+        void Clear(uint offset, uint bytes) =>
+            context.Vk.CmdFillBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: Buffer.Handle,
+                dstOffset: offset,
+                size: bytes,
+                data: 0
+            );
     }
 
     private void RecordBounces(FrameContext context)
@@ -749,6 +767,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Faces = Buffer.Address + SurfacesOffset,
             Places = Buffer.Address + PlacesOffset,
             Bins = Buffer.Address + BinsOffset,
+            Look = Buffer.Address + LooksOffset,
             Mode = CaptureFrame,
         };
 
@@ -759,6 +778,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Faces = cache.Address,
             Places = cache.Address + LightVolumeRestCache.PlacesOffset,
             Bins = cache.Address + LightVolumeRestCache.BinsOffset,
+            Look = cache.Address + LightVolumeRestCache.LooksOffset,
             Mode = CaptureRest,
         };
 

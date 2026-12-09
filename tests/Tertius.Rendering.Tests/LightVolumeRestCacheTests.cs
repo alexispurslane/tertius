@@ -424,8 +424,11 @@ public sealed class LightVolumeRestCacheTests
                 int faces = Differing(a.Faces, b.Faces);
                 int places = Differing(a.Places, b.Places);
                 int bins = Differing(a.Bins, b.Bins);
-                if (faces + places + bins > 0)
-                    differences.Add($"frame {frame}: {faces} face words, {places} place words, {bins} bin words");
+                int looks = Differing(spread.ReadVolumeLooks(), single.ReadVolumeLooks());
+                if (faces + places + bins + looks > 0)
+                    differences.Add(
+                        $"frame {frame}: {faces} face words, {places} place words, {bins} bin words, {looks} look words"
+                    );
             }
         );
         return differences;
@@ -580,8 +583,11 @@ public sealed class LightVolumeRestCacheTests
                 int faces = Differing(withCache.Faces, inFull.Faces);
                 int places = Differing(withCache.Places, inFull.Places);
                 int bins = Differing(withCache.Bins, inFull.Bins);
-                if (faces + places + bins > 0)
-                    differences.Add($"frame {frame}: {faces} face words, {places} place words, {bins} bin words");
+                int looks = Differing(cached.ReadVolumeLooks(), full.ReadVolumeLooks());
+                if (faces + places + bins + looks > 0)
+                    differences.Add(
+                        $"frame {frame}: {faces} face words, {places} place words, {bins} bin words, {looks} look words"
+                    );
             }
         );
         return differences;
@@ -643,7 +649,9 @@ public sealed class LightVolumeRestCacheTests
             materials =
             [
                 renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1)),
-                renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.9f, y: 0.2f, z: 0.1f, w: 1), 1)),
+                renderer.CreateMaterial(
+                    MaterialDesc.Color(new(x: 0.9f, y: 0.2f, z: 0.1f, w: 1), 1) with { Emissive = new(2, 0.5f, 0) }
+                ),
             ];
         }
 

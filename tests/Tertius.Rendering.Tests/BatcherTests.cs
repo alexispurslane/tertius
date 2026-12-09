@@ -2288,16 +2288,6 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Layer))).Should().Be(64);
         ((int)Marshal.OffsetOf<GpuShadowTile>(nameof(GpuShadowTile.Near))).Should().Be(72);
         Unsafe.SizeOf<DrawPushConstants>().Should().Be(80);
-        Unsafe.SizeOf<GpuCaptureJob>().Should().Be(96, "std430 rounds 92 bytes of members up to the vec4's 16");
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Indices))).Should().Be(48);
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Level))).Should().Be(64);
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.FirstGroup))).Should().Be(80);
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.HoldsLight))).Should().Be(84);
-        Unsafe.SizeOf<CapturePushConstants>().Should().Be(104, "100 bytes of members, rounded up to the ulong's 8");
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cells))).Should().Be(16);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Faces))).Should().Be(64);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cache))).Should().Be(88);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Mode))).Should().Be(96);
         Unsafe.SizeOf<FaceLightPushConstants>().Should().Be(52);
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Map))).Should().Be(48);
         Unsafe.SizeOf<EnvironmentPrefilterLevel>().Should().Be(16);
@@ -2317,6 +2307,22 @@ public sealed class BatcherTests
             .Be(8);
         Unsafe.SizeOf<DrawIndexedIndirectCommand>().Should().Be(20);
         Unsafe.SizeOf<Vertex>().Should().Be(48);
+    }
+
+    [Fact]
+    public void TheLightVolumeCapturesJobAndPushConstantsMatchItsShaderLayout()
+    {
+        Unsafe.SizeOf<GpuCaptureJob>().Should().Be(96, "std430 rounds 92 bytes of members up to the vec4's 16");
+        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Indices))).Should().Be(48);
+        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Level))).Should().Be(64);
+        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.FirstGroup))).Should().Be(80);
+        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.HoldsLight))).Should().Be(84);
+        Unsafe.SizeOf<CapturePushConstants>().Should().Be(112, "108 bytes of members, rounded up to the ulong's 8");
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cells))).Should().Be(16);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Faces))).Should().Be(64);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Look))).Should().Be(88);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cache))).Should().Be(96);
+        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Mode))).Should().Be(104);
     }
 
     [Fact]

@@ -81,7 +81,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
     uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
     uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 36,406,368
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,574,656
+    uint looks[CellCount * 252];                // 2 groups × 18 bins × 7 words per cell (THE PLANES' LOOK), offset 36,574,656
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 50,710,848
 }
 volume;
 
@@ -107,6 +108,27 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
 }
 volumeBins;
 #endif
+
+// THE PLANES' LOOK (#170, step 1 of the one plane model #168). Beside its shape, each bin sums the look of its surfaces,
+// per group: the surfaces at rest (group 0) and the movers (group 1), as a face's two groups split them (THE TWO GROUPS
+// OF A FACE). A group's look is LookWords words: [0..3] its paint, as SurfaceBucket.color sums it (capturedPaint), and
+// [4..6] its glow, area times emission at EmissionScale, as SurfaceBucket.source sums it after the capture. The capture
+// adds each painted sample's words to the bin of the sample's cell, facing and third, where the column's area goes in
+// THE BINS, with the sample's hand-over weight, the same words that it adds to its face. So a face's paint and glow are
+// the sums of the looks of its facing's three bins. The restriction adds a child bin's look to the parent bin that takes
+// the child's shape, at the child cell's share, as it adds a child face's paint to its parent face. A plane names its
+// bin by its facing and its third (THE PLANES), so it carries its bin's look. A bin that the reduce pass drops takes its
+// look with it, as it takes its shape, and a bin without shape has no plane to carry its look.
+//
+// The looks live in volume.looks, group-major: the looks of the group at rest of every bin of every cell, then those of
+// the movers, so that the rest cache's slots hold the group at rest in the same layout. They outlive the reduce pass,
+// so they do not share the bins' memory.
+const int LookWords = 7;
+const int LookGroups = 2;
+int lookIndex(int group, int cell, int bin)
+{
+    return ((group * CellCount + cell) * BinsPerCell + bin) * LookWords;
+}
 
 uvec2 packHalf4(vec4 v)
 {
@@ -346,9 +368,10 @@ vec4 volumeLobes(int first, vec3 n)
 // two planes of a fold or a wall across a cell face leave no gap at the seam.
 // A plane blocks from both sides. An empty touch mask marks an empty slot, and the empty slots come last.
 //
-// The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
-// offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
-// that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). The center masks lie in
+// The packing: x holds the normal as two octahedral coordinates of 12 bits, the facing in bits 24 to 26 and the third of
+// the plane's bin in bits 28 and 29, so that the plane names its bin (THE PLANES' LOOK); y holds the offset as 16 bits
+// over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell that had more bins
+// with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). The center masks lie in
 // volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
 //
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
@@ -361,6 +384,7 @@ vec4 volumeLobes(int first, vec3 n)
 // blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
 const uint PlaneDroppedBinsBit = 1u << 27u;
+const uint PlaneThirdShift = 28u;
 
 vec3 planeNormalOf(uvec2 packed)
 {
@@ -373,6 +397,8 @@ vec3 planeNormalOf(uvec2 packed)
 }
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
+// The bin whose shape the plane fits and whose look it carries (THE PLANES' LOOK).
+int planeBinOf(uvec2 packed) { return planeFacingOf(packed) * HeightBins + int((packed.x >> PlaneThirdShift) & 3u); }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 // The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
 uint planeCentersOf(int globalCell, int s)

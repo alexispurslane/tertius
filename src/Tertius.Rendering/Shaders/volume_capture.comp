@@ -134,9 +134,11 @@ shared uint columnsThrough[GroupSize];
 const uint GroupBinBits = 5u;
 const uint GroupBins = 1u << GroupBinBits;
 const uint GroupBinProbes = 4u;
-// The first word of the bin that each slot holds, or -1 for a free slot, and the slot's sums, as a bin's words.
+// The first word of the bin that each slot holds, or -1 for a free slot, and the slot's sums: a bin's words, then the
+// looks of its two groups (THE PLANES' LOOK), which the paint's samples add through the same slots.
+const uint GroupSlotWords = uint(BinWords + LookGroups * LookWords);
 shared int groupBin[GroupBins];
-shared uint groupBinWords[GroupBins * uint(BinWords)];
+shared uint groupBinWords[GroupBins * GroupSlotWords];
 
 // The job of workgroup g: the last job whose first workgroup is at most g.
 uint jobOf(JobTable table, uint g)
@@ -486,6 +488,9 @@ vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
     return vec3(1.0 - v - w, v, w);
 }
 
+int heightBin(vec3 paint0, vec4 plane, int ca, int cu, int cv);
+void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords);
+
 // Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center.
 void paintColumn(Job job, uint slot, int px, int py)
 {
@@ -597,14 +602,21 @@ void paintColumn(Job job, uint slot, int px, int py)
     // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
     ivec3 normalWords = ivec3(round(area * n));
     uvec4 paintWords = uvec4(round(area * paint));
+    uvec3 glowWords;
+    for (int i = 0; i < 3; ++i)
+        glowWords[i] = uint(round(area * glow[i] / EmissionScale));
     atomicAdd(faces.faces[k].areaNormal.w, int(areaWord));
     for (int i = 0; i < 3; ++i)
     {
         atomicAdd(faces.faces[k].areaNormal[i], normalWords[i]);
-        atomicAdd(faces.faces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
+        atomicAdd(faces.faces[k].source[i], glowWords[i]);
     }
     for (int i = 0; i < 4; ++i)
         atomicAdd(faces.faces[k].color[i], paintWords[i]);
+    // THE PLANES' LOOK (volume.glsl): the same paint and glow words go to the look of the sample's group in the bin of
+    // its cell, facing and third, where binColumn adds the column's area.
+    int bin = side * HeightBins + heightBin(paint0, plane, anchored[a], anchored[u], anchored[v]);
+    addLookToBin((target * BinsPerCell + bin) * BinWords, atRest ? 0 : 1, paintWords, glowWords);
     // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
     for (int i = 0; i < 3; ++i)
         atomicAdd(places.places[k].owned[i], placeWords[i]);
@@ -694,10 +706,9 @@ void addToTargetBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 pl
     }
 }
 
-// Adds the mask bits `bit` and the sums of a sample to the bin whose first word is `at`, through the workgroup's bins
-// (THE WORKGROUP'S BINS): to the slot that holds the bin, or to a free slot that it then takes. A sample whose probes
-// find every slot held by other bins adds to the volume at once.
-void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+// The workgroup's slot of the bin whose first word is `at` (THE WORKGROUP'S BINS): the slot that holds the bin, or a free
+// slot that it then takes, or -1 when its probes find every slot held by other bins.
+int groupSlotOf(int at)
 {
     // Fibonacci hashing of the bin's number to the top bits of 32.
     uint first = (uint(at) / uint(BinWords)) * 2654435769u >> (32u - GroupBinBits);
@@ -706,23 +717,66 @@ void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWor
         uint s = (first + probe) & (GroupBins - 1u);
         int held = atomicCompSwap(groupBin[s], -1, at);
         if (held == -1 || held == at)
+            return int(s);
+    }
+    return -1;
+}
+
+// Adds the mask bits `bit` and the sums of a sample to the bin whose first word is `at`, through the workgroup's bins. A
+// sample whose probes find every slot held by other bins adds to the volume at once.
+void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+{
+    int s = groupSlotOf(at);
+    if (s < 0)
+    {
+        addToTargetBin(at, bit, areaWord, normalWords, placeWords);
+        return;
+    }
+    uint word = uint(s) * GroupSlotWords;
+    if (bit != 0u)
+        atomicOr(groupBinWords[word + 7u], bit);
+    if (areaWord != 0u)
+    {
+        atomicAdd(groupBinWords[word], areaWord);
+        for (int i = 0; i < 3; ++i)
         {
-            uint word = s * uint(BinWords);
-            if (bit != 0u)
-                atomicOr(groupBinWords[word + 7u], bit);
-            if (areaWord != 0u)
-            {
-                atomicAdd(groupBinWords[word], areaWord);
-                for (int i = 0; i < 3; ++i)
-                {
-                    atomicAdd(groupBinWords[word + 1u + uint(i)], uint(normalWords[i]));
-                    atomicAdd(groupBinWords[word + 4u + uint(i)], uint(placeWords[i]));
-                }
-            }
-            return;
+            atomicAdd(groupBinWords[word + 1u + uint(i)], uint(normalWords[i]));
+            atomicAdd(groupBinWords[word + 4u + uint(i)], uint(placeWords[i]));
         }
     }
-    addToTargetBin(at, bit, areaWord, normalWords, placeWords);
+}
+
+// Adds a sample's paint and glow words to the look of `group` in the capture's bin number `bin`, its cell times
+// BinsPerCell plus its bin in the cell (THE PLANES' LOOK in volume.glsl), one atomic operation per word that is not 0.
+void addToTargetLook(int bin, int group, uvec4 paintWords, uvec3 glowWords)
+{
+    WordTarget look = WordTarget(capture.look);
+    uint at = uint(lookIndex(group, 0, 0) + bin * LookWords);
+    for (int i = 0; i < 4; ++i)
+        if (paintWords[i] != 0u)
+            atomicAdd(look.words[at + uint(i)], paintWords[i]);
+    for (int i = 0; i < 3; ++i)
+        if (glowWords[i] != 0u)
+            atomicAdd(look.words[at + 4u + uint(i)], glowWords[i]);
+}
+
+// Adds a sample's paint and glow words to the look of `group` in the bin whose first word is `at`, through the
+// workgroup's bins, as addToBin adds its shape.
+void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords)
+{
+    int s = groupSlotOf(at);
+    if (s < 0)
+    {
+        addToTargetLook(at / BinWords, group, paintWords, glowWords);
+        return;
+    }
+    uint word = uint(s) * GroupSlotWords + uint(BinWords + group * LookWords);
+    for (int i = 0; i < 4; ++i)
+        if (paintWords[i] != 0u)
+            atomicAdd(groupBinWords[word + uint(i)], paintWords[i]);
+    for (int i = 0; i < 3; ++i)
+        if (glowWords[i] != 0u)
+            atomicAdd(groupBinWords[word + 4u + uint(i)], glowWords[i]);
 }
 
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
@@ -868,8 +922,8 @@ void main()
     if (slot < GroupBins)
     {
         groupBin[slot] = -1;
-        for (uint w = 0u; w < uint(BinWords); ++w)
-            groupBinWords[slot * uint(BinWords) + w] = 0u;
+        for (uint w = 0u; w < GroupSlotWords; ++w)
+            groupBinWords[slot * GroupSlotWords + w] = 0u;
     }
     columnsThrough[slot] = tri < job.endTriangle ? prepare(job, tri, slot, fineLo) : 0u;
     barrier();
@@ -899,9 +953,17 @@ void main()
     barrier();
     if (slot < GroupBins && groupBin[slot] >= 0)
     {
-        uint word = slot * uint(BinWords);
+        uint word = slot * GroupSlotWords;
         addToTargetBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
                        ivec3(uvec3(groupBinWords[word + 1u], groupBinWords[word + 2u], groupBinWords[word + 3u])),
                        ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])));
+        for (int g = 0; g < LookGroups; ++g)
+        {
+            uint look = word + uint(BinWords + g * LookWords);
+            addToTargetLook(groupBin[slot] / BinWords, g,
+                            uvec4(groupBinWords[look], groupBinWords[look + 1u], groupBinWords[look + 2u],
+                                  groupBinWords[look + 3u]),
+                            uvec3(groupBinWords[look + 4u], groupBinWords[look + 5u], groupBinWords[look + 6u]));
+        }
     }
 }

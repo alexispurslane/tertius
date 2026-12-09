@@ -3,7 +3,8 @@
 // area, the largest first, ties to the lower bin (volume.glsl, THE BINS and THE PLANES). A kept bin's plane has the
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
-// bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS).
+// bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS). A plane names
+// its bin, so it carries the bin's look (THE PLANES' LOOK), and a dropped bin's look goes with its shape.
 // The pass writes every slot of every cell, so the planes need no clear.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
@@ -21,13 +22,15 @@ vec2 octEncode(vec3 n)
     return p;
 }
 
-uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
+uvec2 packPlane(vec3 n, float offset, int bin, uint mask)
 {
     vec2 o = octEncode(n);
     uint qu = uint(roundEven((o.x * 0.5 + 0.5) * 4095.0));
     uint qv = uint(roundEven((o.y * 0.5 + 0.5) * 4095.0));
     uint qd = uint(roundEven((clamp(offset, -2.0, 2.0) + 2.0) * 0.25 * 65535.0));
-    return uvec2(qu | (qv << 12u) | (uint(facing) << 24u), qd | (mask << 16u));
+    uint facing = uint(bin / HeightBins);
+    uint third = uint(bin % HeightBins);
+    return uvec2(qu | (qv << 12u) | (facing << 24u) | (third << PlaneThirdShift), qd | (mask << 16u));
 }
 
 // The offset of the field point of the global cell `cell` from its center, in its cells (THE FIELD POINT), from the
@@ -87,7 +90,7 @@ void main()
         vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
         volume.planes[cell * PlanesPerCell + s] =
-            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu);
+            packPlane(n, dot(n, local - vec3(0.5)), best, volumeBins.binWords[at + 7] & 0xffffu);
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
     }
     for (int k = 0; k < 3; ++k)

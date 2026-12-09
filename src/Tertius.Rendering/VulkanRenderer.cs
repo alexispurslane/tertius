@@ -1541,6 +1541,20 @@ public sealed unsafe class VulkanRenderer : IRenderer
         );
 
     /// <summary>
+    /// The light volume's bins' looks of the last frame (volume.glsl, THE PLANES' LOOK):
+    /// <see cref="LightVolumePass.LookWords"/> uint words per group and bin, indexed
+    /// <c>((group * CellCount + cell) * BinsPerCell + bin) * LookWords + word</c>, the group at rest first. After a frame
+    /// drawn with <see cref="KeepVolumeCapture"/> they are the capture's, and after any other frame the restriction's. A
+    /// test hook: it waits for the device to be idle.
+    /// </summary>
+    internal uint[] ReadVolumeLooks() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.LooksOffset,
+            bytes: LightVolumePass.LooksBytes
+        );
+
+    /// <summary>
     /// Each cell face's captured oriented area (<c>areaNormal</c>: xyz the area vector, w the area, indexed
     /// <c>cell * 6 + side</c>) and its visibility mask of the 27 neighbor cell centers (<c>visMask</c>, indexed
     /// <c>side * CellCount + cell</c>) of the last frame. A test hook: it waits for the device to be idle.
