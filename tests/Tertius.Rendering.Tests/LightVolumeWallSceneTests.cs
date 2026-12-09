@@ -324,6 +324,156 @@ public sealed class LightVolumeWallSceneTests
         }
     }
 
+    // RESEARCH (#185), never for merge: the C# walk's blockers of the leaking lines into the closed box.
+    [Fact]
+    public void BoxBlockers()
+    {
+        const float cell = 0.25f;
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
+            var kit = Kit.Of(renderer);
+            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
+            Vector3 eye = new Vector3(4, 3, -1) * cell;
+            scene.Camera.Position = eye;
+            scene.Camera.PreviousPosition = eye;
+            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            renderer.Render(scene, 1f);
+            uint[] planes = renderer.ReadVolumePlanes();
+            Vector4[] grids = renderer.ReadVolumeGrids();
+            Vector3[] points = renderer.ReadVolumeFieldPoints();
+            var lines = new List<string> { $"grids {string.Join(" ", grids.Take(3))}" };
+            Vector3 place = new Vector3(0.451f, -0.45f, -1.051f) - eye;
+            Vector3 inLo = lo + new Vector3(inner) - eye, inHi = hi - new Vector3(inner) - eye;
+            Vector4 g1 = grids[0];
+            int side = VolumePlanes.SideOf(0);
+            for (int x = 0; x < side; x++)
+            for (int y = 0; y < side; y++)
+            for (int z = 0; z < side; z++)
+            {
+                Vector3 fp = new Vector3(x, y, z) + new Vector3(0.5f) + points[VolumePlanes.CellOf(0, (x, y, z))];
+                Vector3 world = fp * g1.W + new Vector3(g1.X, g1.Y, g1.Z);
+                if (!(world.X > inLo.X && world.Y > inLo.Y && world.Z > inLo.Z && world.X < inHi.X && world.Y < inHi.Y && world.Z < inHi.Z))
+                    continue;
+                lines.Add($"corner ({x},{y},{z}) at {world + eye}");
+                for (int level = 0; level < 1; level++)
+                {
+                    Vector4 g = grids[level];
+                    Vector3 a = (place - new Vector3(g.X, g.Y, g.Z)) / g.W;
+                    Vector3 e = (world - new Vector3(g.X, g.Y, g.Z)) / g.W;
+                    var trace = new List<string>();
+                    VolumePlanes.Trace = trace.Add;
+                    float pass = VolumePlanes.BundleTransmission(planes: planes, level: level, a: a, b: e, bundle: new(Corner: g1.W / g.W, From: 0, Span: 1), slab: VolumePlanes.Slab);
+                    VolumePlanes.Trace = null;
+                    lines.Add($" level {level}: pass {pass:F4}");
+                    lines.AddRange(trace.Where(t => !t.Contains("block 0.000")));
+                }
+            }
+            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".boxblk", lines);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // RESEARCH (#185), never for merge: where the closed box on a floor leaks, per pixel.
+    [Fact]
+    public void InsideDump()
+    {
+        const float cell = 0.25f;
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_inside_probe.comp");
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
+            var kit = Kit.Of(renderer);
+            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
+            Vector3 eye = new Vector3(4, 3, -1) * cell;
+            scene.Camera.Position = eye;
+            scene.Camera.PreviousPosition = eye;
+            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            renderer.Render(scene, 1f);
+            float[] im = probe.Read();
+            var rows = new List<(float V, string S)>();
+            for (int i = 0; i < im.Length; i += 4)
+                if (im[i + 3] > 0 && im[i + 3] % 10 > 0.001f)
+                    rows.Add((im[i + 3] % 10, $"px {i / 4 % 64},{i / 4 / 64} rel ({im[i]:F3},{im[i + 1]:F3},{im[i + 2]:F3}) world ({im[i] + eye.X:F3},{im[i + 1] + eye.Y:F3},{im[i + 2] + eye.Z:F3}) level {(int)(im[i + 3] / 10)} inside {im[i + 3] % 10:F4}"));
+            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".inside", [$"box lo {lo} hi {hi} inner {inner}", .. rows.OrderByDescending(r => r.V).Take(30).Select(r => r.S)]);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void RedDump()
+    {
+        const float cell = 0.25f;
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_red_probe.comp");
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
+            var kit = Kit.Of(renderer);
+            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
+            Vector3 eye = new Vector3(4, 3, -1) * cell;
+            scene.Camera.Position = eye;
+            scene.Camera.PreviousPosition = eye;
+            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            renderer.Render(scene, 1f);
+            float[] im = probe.Read();
+            var rows = new List<(float V, string S)>();
+            for (int i = 0; i < im.Length; i += 4)
+                if (im[i] + im[i + 1] + im[i + 2] > 0)
+                    rows.Add((im[i] + im[i + 1] + im[i + 2], $"px {i / 4 % 64},{i / 4 / 64} red by level {im[i]:G4} {im[i + 1]:G4} {im[i + 2]:G4} blind {im[i + 3]:F3}"));
+            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".red", [$"box lo {lo} hi {hi} inner {inner}", .. rows.OrderByDescending(r => r.V).Take(30).Select(r => r.S)]);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void InsideHandedDump()
+    {
+        const float cell = 0.25f;
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_inside_handed_probe.comp");
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
+            var kit = Kit.Of(renderer);
+            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
+            Vector3 eye = new Vector3(4, 3, -1) * cell;
+            scene.Camera.Position = eye;
+            scene.Camera.PreviousPosition = eye;
+            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            renderer.Render(scene, 1f);
+            float[] im = probe.Read();
+            var rows = new List<(float V, string S)>();
+            for (int i = 0; i < im.Length; i += 4)
+                if (im[i + 3] > 0 && im[i + 3] % 10 > 0.001f)
+                    rows.Add((im[i + 3] % 10, $"px {i / 4 % 64},{i / 4 / 64} rel ({im[i]:F3},{im[i + 1]:F3},{im[i + 2]:F3}) world ({im[i] + eye.X:F3},{im[i + 1] + eye.Y:F3},{im[i + 2] + eye.Z:F3}) level {(int)(im[i + 3] / 10)} inside {im[i + 3] % 10:F4}"));
+            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".handed", [$"box lo {lo} hi {hi} inner {inner}", .. rows.OrderByDescending(r => r.V).Take(30).Select(r => r.S)]);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Theory]
     [InlineData(0.25f, 0.5f)]
     [InlineData(0.5f, 0.5f)]

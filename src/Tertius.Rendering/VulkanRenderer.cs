@@ -655,11 +655,19 @@ public sealed unsafe class VulkanRenderer : IRenderer
         }
     }
 
+    private DiagProbe? diagProbe;
+
     public void Render(RenderSnapshot snapshot, float alpha)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(disposed, this);
         ApplyPendingResize();
+        string? diagPath = Environment.GetEnvironmentVariable("TERTIUS_DIAG_PROBE");
+        if (diagPath != null && diagProbe == null)
+        {
+            diagProbe = new DiagProbe(this, Environment.GetEnvironmentVariable("TERTIUS_DIAG_SHADER") ?? "screen_trace_diag.comp");
+            Graph.Add(FrameGraph.Stage.ScreenTrace, diagProbe);
+        }
 
         (FrameClock next, float step) = clock.Step(
             snapshotTime: snapshot.Time,
@@ -672,6 +680,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
             if (!DrawFrame(snapshot: snapshot, alpha: alpha, step: step, draw: draw, takeCapture: draw == draws - 1))
                 return;
         clock = next;
+        if (diagPath != null && diagProbe != null)
+        {
+            float[] values = diagProbe.Read();
+            byte[] bytes = new byte[values.Length * 4];
+            System.Buffer.BlockCopy(src: values, srcOffset: 0, dst: bytes, dstOffset: 0, count: bytes.Length);
+            File.WriteAllBytes(diagPath, bytes);
+        }
     }
 
     /// <summary>

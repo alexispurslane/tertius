@@ -6,12 +6,12 @@ const int Places = 200;
 const int PixelsPerPlace = 4;
 
 // The part of the front weight of `corners` that the shares pass, and the front weight.
-vec2 seenPart(vec3 p, vec3 n, VolumeCorners corners, float shares[8])
+vec2 seenPart(int level, vec3 p, vec3 n, VolumeCorners corners, float shares[8])
 {
     float front = 0.0, seen = 0.0;
     for (int i = 0; i < 8; ++i)
     {
-        if (dot(corners.points[i] - p, n) <= 0.0)
+        if (dot(volumeCornerPoint(level, corners, i) - p, n) <= 0.0)
             continue;
         vec3 w = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
         front += w.x * w.y * w.z;
@@ -47,6 +47,6 @@ void main()
     float own[8], handed[8];
     volumeCornerShares(level, p, n, corners, false, own);
     volumeCornerShares(level, p, n, corners, true, handed);
-    vec2 ownPart = seenPart(p, n, corners, own);
-    imageStore(specularSample, pixel, vec4(ownPart.x, seenPart(p, n, corners, handed).x, ownPart.y, 0.0));
+    vec2 ownPart = seenPart(level, p, n, corners, own);
+    imageStore(specularSample, pixel, vec4(ownPart.x, seenPart(level, p, n, corners, handed).x, ownPart.y, 0.0));
 }

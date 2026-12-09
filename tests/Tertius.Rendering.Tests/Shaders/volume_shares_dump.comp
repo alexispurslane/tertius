@@ -1,0 +1,44 @@
+#version 460
+// RESEARCH (#185): per place of line 3 near DIAG_FIRST, 12 pixels: 0 place+light; 1 f + base.y; 2..9 corner i (w, h, own, handed).
+#extension GL_GOOGLE_include_directive : require
+#define LEVEL 2
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    int index = pixel.x + int(frame.viewport.x) * pixel.y;
+    int place = index / 12, slot = index % 12;
+    if (place >= 40) return;
+    float along = mix(4.42, 4.62, float(place) / 39.0);
+    vec3 position = vec3(along, 0.125, -1.5);
+    vec3 n = vec3(0, 0, 1);
+    if (slot == 0)
+    {
+        ShadingInput s = ShadingInput(position, vec3(1), n, n, 0.0, 1.0, 0.0, 0.5, 0.5, 0.01, 0u, ShadingStandard, vec3(0));
+        vec3 light = vec3(0), specular = vec3(0);
+        applyLightVolume(s, normalize(-position), MaterialFactors(vec3(1), vec3(0)), true, light, specular);
+        imageStore(specularSample, pixel, vec4(position, light.r));
+        return;
+    }
+    int level = LEVEL;
+    vec4 grid = volume.grids[level];
+    vec3 p = (position - grid.xyz) / grid.w;
+    VolumeCorners corners = volumeCornersOf(level, p, n);
+    float own[8], handed[8];
+    volumeCornerShares(level, p, n, corners, false, own);
+    volumeCornerShares(level, p, n, corners, true, handed);
+    if (slot == 1) { imageStore(specularSample, pixel, vec4(corners.f, float(corners.base.y))); return; }
+    if (slot >= 2 && slot <= 9)
+    {
+        int i = slot - 2;
+        vec3 w = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
+        vec4 cl = volumeLobes((firstCellOf(level) + cellIndex(level, min(corners.base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(sideOf(level) - 1)))) * 12, n);
+        imageStore(specularSample, pixel, vec4(w.x * w.y * w.z, cl.x, own[i], handed[i]));
+        return;
+    }
+    vec4 lobe = volumeLobes((firstCellOf(level) + cellIndex(level, min(corners.base + ivec3(0, 1, 1), ivec3(sideOf(level) - 1)))) * 12, n);
+    imageStore(specularSample, pixel, lobe);
+}

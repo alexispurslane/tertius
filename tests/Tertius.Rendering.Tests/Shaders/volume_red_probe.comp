@@ -1,0 +1,47 @@
+#version 460
+// RESEARCH (#185), never for merge: per pixel the red that each level's own and handed-down weights add to the volume's
+// diffuse light (x, y, z: level 0, 1, 2) and w: the corner index * 10 + level of the largest single corner's red.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+void main()
+{
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(q), frame.viewport.xy)))
+        return;
+    if (!tracedSurface(q))
+    {
+        imageStore(specularSample, q, vec4(0.0, 0.0, 0.0, -1.0));
+        return;
+    }
+    TracingPixel t = tracingPixelAt(q);
+    vec3 position = t.s.position;
+    vec3 n = t.s.geometricNormal;
+    float remaining = 1.0, blind = 0.0;
+    vec3 perLevel = vec3(0.0);
+    for (int level = 0; level < Levels && remaining > 0.0; ++level)
+    {
+        vec4 grid = volume.grids[level];
+        vec3 p = (position - grid.xyz) / grid.w;
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
+            continue;
+        float shares[8];
+        vec4 ld = vec4(0), bd = vec4(0), g;
+        float seenOwn = 0.0, seenBlind = 0.0;
+        VolumeCorners corners = volumeCornersOf(level, p, n);
+        if (remaining > blind)
+        {
+            volumeCornerShares(level, p, n, corners, false, shares);
+            seenOwn = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, ld, g);
+        }
+        if (blind > 0.0)
+        {
+            volumeCornerShares(level, p, n, corners, true, shares);
+            seenBlind = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, bd, g);
+        }
+        vec2 weight = handDown(share, seenOwn, seenBlind, remaining, blind);
+        perLevel[level] = weight.x * ld.r + weight.y * bd.r;
+    }
+    imageStore(specularSample, q, vec4(perLevel, blind));
+}

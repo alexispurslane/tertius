@@ -953,7 +953,7 @@ internal static class VolumePlanes
     /// that edge or corner.
     /// </summary>
     public static bool Blocked(uint[] planes, int level, Vector3 a, Vector3 b) =>
-        Walk(planes: planes, level: level, a: a, b: b, soft: false) == 0;
+        Walk(planes: planes, level: level, a: a, b: b, soft: false, slab: 0, bundle: Bundle.None) == 0;
 
     /// <summary>
     /// The share of the segment from <paramref name="a"/> to <paramref name="b"/> that passes the planes: the product of
@@ -961,7 +961,7 @@ internal static class VolumePlanes
     /// planeSegmentTransmission).
     /// </summary>
     public static float SegmentTransmission(uint[] planes, int level, Vector3 a, Vector3 b) =>
-        Walk(planes: planes, level: level, a: a, b: b, soft: true);
+        Walk(planes: planes, level: level, a: a, b: b, soft: true, slab: Slab, bundle: Bundle.None);
 
     /// <summary>
     /// The plane that blocks the segment from <paramref name="a"/> to <paramref name="b"/> first in the order of the walk
@@ -977,7 +977,8 @@ internal static class VolumePlanes
     )
     {
         var hit = new Hit();
-        return Walk(planes: planes, level: level, a: a, b: b, soft: false, hit: hit) == 0 && hit.Slot >= 0
+        return Walk(planes: planes, level: level, a: a, b: b, soft: false, slab: 0, bundle: Bundle.None, hit: hit) == 0
+                && hit.Slot >= 0
             ? (hit.Cell, hit.Slot, hit.Den / (b - a).Length())
             : null;
     }
@@ -1034,11 +1035,86 @@ internal static class VolumePlanes
     /// <paramref name="v"/>): 1 up to the cover <see cref="TouchEdge"/>, 0 from <see cref="CoverEdge"/> plus
     /// <see cref="CoverBand"/>, and a smoothstep between them.
     /// </summary>
-    public static float Transmission(uint mask, float u, float v)
+    public static float Transmission(uint mask, float u, float v) => CoverTransmission(cover: Cover(mask, u, v), r: 0.5f);
+
+    /// <summary>
+    /// The share of the box of half-widths <paramref name="ru"/> and <paramref name="rv"/> columns around
+    /// (<paramref name="u"/>, <paramref name="v"/>) that a plane's mask covers, with the box cut to the cell's faces, or to
+    /// the place where it lies past them in the seam margin (volume.glsl, THE BUNDLE, planeMaskBoxCover). Each set column
+    /// covers its square, and the edge columns reach on past the cell's faces. At half a column it is
+    /// <see cref="Cover"/>.
+    /// </summary>
+    public static float BoxCover(uint mask, float u, float v, float ru, float rv)
     {
-        float t = Math.Clamp((Cover(mask, u, v) - TouchEdge) / (CoverEdge + CoverBand - TouchEdge), 0, 1);
-        return 1 - t * t * (3 - 2 * t);
+        float su = u * 4;
+        float sv = v * 4;
+        float loU = MathF.Max(su - ru, MathF.Min(0, su));
+        float hiU = MathF.Min(su + ru, MathF.Max(4, su));
+        float loV = MathF.Max(sv - rv, MathF.Min(0, sv));
+        float hiV = MathF.Min(sv + rv, MathF.Max(4, sv));
+        float sum = 0;
+        for (int j = 0; j < 4; j++)
+        {
+            float across = 0;
+            for (int i = 0; i < 4; i++)
+                if ((mask >> (i + 4 * j) & 1) != 0)
+                    across += ColumnOverlap(lo: loU, hi: hiU, column: i);
+            sum += ColumnOverlap(lo: loV, hi: hiV, column: j) * across;
+        }
+        return sum / ((hiU - loU) * (hiV - loV));
     }
+
+    // The length of [lo, hi] that column `column` of a mask's row holds, in columns: the edge columns reach on past the
+    // cell's faces.
+    private static float ColumnOverlap(float lo, float hi, int column) =>
+        MathF.Max((column == 3 ? hi : MathF.Min(hi, column + 1)) - (column == 0 ? lo : MathF.Max(lo, column)), 0);
+
+    public static float WideTransmission(float cover, float r)
+    {
+        float wide = 1 - 0.5f / r;
+        return 1 - SmoothStep(from: TouchEdge * (1 - wide), to: CoverEdge + CoverBand + (1 - CoverEdge - CoverBand) * wide, x: cover);
+    }
+
+    /// <summary>
+    /// The share of a bundle that passes a plane whose mask covers <paramref name="cover"/> of the bundle's box, for a box
+    /// whose smaller half-width is <paramref name="r"/> columns (volume.glsl, THE BUNDLE, planeCoverPass): 0 from
+    /// <see cref="CoverEdge"/> plus <see cref="CoverBand"/> on, as for a bare line, and 1 up to <see cref="TouchEdge"/>
+    /// times 1 / (2 r), so that the penumbra widens outward from the read's contour as the box widens.
+    /// </summary>
+    public static float CoverTransmission(float cover, float r) =>
+        1 - SmoothStep(from: TouchEdge * 0.5f / r, to: CoverEdge + CoverBand, x: cover);
+
+    private static float SmoothStep(float from, float to, float x)
+    {
+        float t = Math.Clamp((x - from) / (to - from), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    /// <summary>
+    /// The bundle that a reader's line stands for (volume.glsl, THE BUNDLE): the width of the corner's cell in cells of the
+    /// walk's grid, and where the walk's segment lies on the whole line from the start to the corner's field point, from
+    /// <paramref name="From"/> over <paramref name="Span"/> of it. <see cref="None"/> is a bare line.
+    /// </summary>
+    public readonly record struct Bundle(float Corner, float From, float Span)
+    {
+        public static readonly Bundle None = new(Corner: 0, From: 0, Span: 1);
+    }
+
+    /// <summary>
+    /// The share of the segment from <paramref name="a"/> to <paramref name="b"/>, a piece of a reader's line, that passes
+    /// the planes as the line's <paramref name="bundle"/> (volume.glsl, linePiecePass), with planes that are slabs
+    /// <paramref name="slab"/> cells thick behind them (THE SLAB).
+    /// </summary>
+    public static float BundleTransmission(uint[] planes, int level, Vector3 a, Vector3 b, Bundle bundle, float slab) =>
+        Walk(planes: planes, level: level, a: a, b: b, soft: true, slab: slab, bundle: bundle);
+
+    /// <summary>
+    /// How far a field point stands off a plane that covers it, in cells of its grid (volume.glsl, FieldPointClearance):
+    /// the bundle's block at a plane grows from 0 at the field point to whole at this far behind the plane.
+    /// </summary>
+    public const float FieldPointClearance = 0.125f;
+
+    public static Action<string>? Trace;
 
     /// <summary>The cover of a plane's read mask from which the read blocks a line (volume.glsl, ReadCoverEdge).</summary>
     public const float CoverEdge = 0.46875f;
@@ -1056,7 +1132,16 @@ internal static class VolumePlanes
     public const float Slab = 1f / 16;
 
     // The walk of Blocked and SegmentTransmission: the product of the planes' transmissions, binary when `soft` is false.
-    private static float Walk(uint[] planes, int level, Vector3 a, Vector3 b, bool soft, Hit? hit = null)
+    private static float Walk(
+        uint[] planes,
+        int level,
+        Vector3 a,
+        Vector3 b,
+        bool soft,
+        float slab,
+        Bundle bundle,
+        Hit? hit = null
+    )
     {
         Vector3 w = b - a;
         float length = w.Length();
@@ -1109,6 +1194,8 @@ internal static class VolumePlanes
                 tFrom: tIn - margin,
                 tTo: tOut + margin,
                 soft: soft,
+                slab: slab,
+                bundle: bundle,
                 hit: hit
             );
             if (transmission == 0)
@@ -1137,6 +1224,8 @@ internal static class VolumePlanes
                     tFrom: tOut - margin,
                     tTo: tOut + margin,
                     soft: soft,
+                    slab: slab,
+                    bundle: bundle,
                     hit: hit
                 );
                 if (transmission == 0)
@@ -1158,6 +1247,37 @@ internal static class VolumePlanes
     private static bool Within((int X, int Y, int Z) c, int side) =>
         c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < side && c.Y < side && c.Z < side;
 
+    // The share of a reader's bundle that the plane `p` blocks where the segment a + t w crosses it at `x` from the
+    // cell's low corner, `crossed` of it by the slab (volume.glsl, THE BUNDLE, cellPlanesPass).
+    private static float BundleBlock(Plane p, Bundle bundle, Vector3 w, Vector3 x, float den, float t, float crossed)
+    {
+        int axis = p.Facing / 2;
+        float spread = 2 * bundle.Corner * (bundle.From + bundle.Span * t);
+        float slantU = Axis(w, (axis + 1) % 3) / den;
+        float slantV = Axis(w, (axis + 2) % 3) / den;
+        float ru = MathF.Max(0.5f, spread * MathF.Sqrt(1 + slantU * slantU));
+        float rv = MathF.Max(0.5f, spread * MathF.Sqrt(1 + slantV * slantV));
+        uint readMask = ReadMask(touch: p.Mask, centers: p.Centers);
+        float u = Axis(x, (axis + 1) % 3);
+        float v = Axis(x, (axis + 2) % 3);
+        float boxBlock =
+            1 - WideTransmission(cover: BoxCover(mask: readMask, u: u, v: v, ru: ru, rv: rv), r: MathF.Min(ru, rv));
+        if (bundle.Corner > 0)
+            boxBlock *= SmoothStep(
+                from: 0,
+                to: 0.5f * FieldPointClearance * bundle.Corner,
+                x: MathF.Abs(den) * ((1 - bundle.From) / bundle.Span - t)
+            );
+        Vector3 outside = Vector3.Max(Vector3.Max(-x, x - Vector3.One), Vector3.Zero);
+        float away =
+            MathF.Max(
+                MathF.Max(outside.X / MathF.Max(MathF.Abs(w.X), 1e-9f), outside.Y / MathF.Max(MathF.Abs(w.Y), 1e-9f)),
+                outside.Z / MathF.Max(MathF.Abs(w.Z), 1e-9f)
+            ) * w.Length();
+        boxBlock *= 1 - SmoothStep(from: 0.5f * SeamMargin, to: SeamMargin, x: away);
+        return ReadBlock(p) * crossed * boxBlock;
+    }
+
     private static float CellTransmission(
         uint[] planes,
         int level,
@@ -1167,6 +1287,8 @@ internal static class VolumePlanes
         float tFrom,
         float tTo,
         bool soft,
+        float slab,
+        Bundle bundle,
         Hit? hit
     )
     {
@@ -1181,14 +1303,14 @@ internal static class VolumePlanes
             // The read's slab behind the plane: the span of t over which the segment crosses the plane or starts in
             // the slab, the part of the slab between the segment's start and its far side, and the segment's point
             // nearest the plane (volume.glsl, THE SLAB).
-            float slab = soft ? Slab / MathF.Abs(den) : 0;
-            float behindFrom = den < 0 ? t : t - slab;
-            float behindTo = den < 0 ? t + slab : t;
+            float slabT = slab / MathF.Abs(den);
+            float behindFrom = den < 0 ? t : t - slabT;
+            float behindTo = den < 0 ? t + slabT : t;
             float crossedFrom = MathF.Max(MathF.Max(tFrom, 0), behindFrom);
             float crossedTo = MathF.Min(MathF.Min(tTo, 1), behindTo);
             if (t > 1 || crossedFrom > crossedTo)
                 continue;
-            float crossed = soft ? MathF.Min(behindTo / slab, 1) : 1;
+            float crossed = slab > 0 ? MathF.Min(behindTo / slabT, 1) : 1;
             t = Math.Clamp(t, crossedFrom, crossedTo);
             Vector3 x = a + w * t - cell;
             if (
@@ -1206,8 +1328,11 @@ internal static class VolumePlanes
                 return 0;
             }
             if (soft)
-                transmission *=
-                    1 - ReadBlock(p) * crossed * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
+            {
+                float blk = BundleBlock(p: p, bundle: bundle, w: w, x: x, den: den, t: t, crossed: crossed);
+                Trace?.Invoke($"  L{level} cell {c} slot {slot} facing {p.Facing} off {p.Offset:F3} t {t:F3} at {x} bare {1 - Transmission(mask: ReadMask(touch: p.Mask, centers: p.Centers), u: Axis(x, (p.Facing / 2 + 1) % 3), v: Axis(x, (p.Facing / 2 + 2) % 3)):F3} block {blk:F3} mask {p.Mask:x4}");
+                transmission *= 1 - blk;
+            }
             if (transmission == 0)
                 return 0;
         }

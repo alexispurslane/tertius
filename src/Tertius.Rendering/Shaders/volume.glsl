@@ -472,12 +472,54 @@ struct PlaneHit
 // blocks at least nine tenths of every line that the binary test blocks and lets no more light through a closed
 // surface. With the band of a tenth of a column around the contour that the read took before, the edge of a 1 m
 // corner's shadow behind a walking person's leg was a straight-sided wedge on the floor, and the read's share there
-// jumped by 0.17 between places 4 mm apart. A band that grows with the crossing's distance from the start gave the same
-// pictures in the cabin, the seat and the walk, and took the leaving light pass's shader from 192 to 252 vector
-// registers.
+// jumped by 0.17 between places 4 mm apart. Since #185 the band grows with the bundle's box (THE BUNDLE).
 const float ReadCoverEdge = 0.46875;
 const float TouchCoverEdge = 0.25;
 const float PlaneCoverBand = 0.05;
+
+// THE BUNDLE (#185). A corner's line in the read stands for the bundle of lines from the line's start to the corner's
+// cell, a box as wide as that cell around its field point. Where the bundle crosses a plane, it is the corner's cell
+// times the crossing's distance from the start over the line's length wide, and stretched along the line's way across
+// the plane by the line's slant to it. So the read takes a box of the plane's mask with those half-widths in columns,
+// at least half a column, and the plane passes the share of the bundle that the mask leaves open in the box: the
+// smoothstep of THE PENUMBRA for a box of half a column, whose edges move toward 0 and 1 as the box widens. The box is
+// cut to the plane's cell. Its edge columns reach on past the cell's faces, as the cover's do, but a wide box past
+// them would read the cell's edge row as the whole plane beyond it, and a corner's field point at the edge of a lamp's
+// face read the face's top row as half its cell. Two more ends of a plane's block were sharp, and both fade now. A
+// plane through the corner's field point blocked whole on one side of it and not at all on the other, so the block
+// grows from none at the field point to whole FieldPointClearance of the corner's cell behind it: a field point that
+// moved off a plane stands that far from it (THE FIELD POINT). And a plane's block ended where the walk stops testing its
+// cell, a seam margin along the line past the cell's box, so the block fades out over that margin. Before #185 the
+// read's line was a bare line, and the floor beside a walking person read straight-bordered regions at the 1 m cells'
+// scale: a corner's share switched between neighbor pixels where its line crossed the edge of the leg's plane, or left
+// the plane's cell. The open floor of the walk's frame 163 had 514 neighbor pixels whose light differs by more than a
+// quarter of the larger, and the bundle leaves 334. A box cut to the cell and stretched along the line's way, the
+// smoothstep that widens with the box, and the fade at the field point each took 39 to 223 of them more away. The box
+// cost the leaving light pass's shader no vector register once the eight corners' field points load where the shares
+// and the blend use them (VolumeCorners).
+
+// The share of the box of half-widths `r` columns around `x`, in cells on the mask's two axes, that `mask` covers (THE
+// BUNDLE): each set column covers its square, the edge columns reach on past the cell's faces, and the box is cut to
+// the cell's faces, or to `x` where it lies past them in the seam margin. At r = 1/2 it is planeMaskCover.
+float planeMaskBoxCover(uint mask, vec2 x, vec2 r)
+{
+    vec2 s = x * 4.0;
+    vec2 lo = max(s - r, min(vec2(0.0), s));
+    vec2 hi = min(s + r, max(vec2(4.0), s));
+    vec4 columnsLo = vec4(-1e9, 1.0, 2.0, 3.0);
+    vec4 columnsHi = vec4(1.0, 2.0, 3.0, 1e9);
+    vec4 acrossU = max(min(vec4(hi.x), columnsHi) - max(vec4(lo.x), columnsLo), 0.0);
+    vec4 acrossV = max(min(vec4(hi.y), columnsHi) - max(vec4(lo.y), columnsLo), 0.0);
+    float sum = 0.0;
+    for (int j = 0; j < 4; ++j)
+    {
+        uint row = mask >> uint(4 * j);
+        sum += acrossV[j]
+            * dot(vec4(float(row & 1u), float((row >> 1u) & 1u), float((row >> 2u) & 1u), float((row >> 3u) & 1u)),
+                acrossU);
+    }
+    return sum / ((hi.x - lo.x) * (hi.y - lo.y));
+}
 
 // THE SLAB (#177, #179). A fitted plane stands off its surfaces by its fit error: a coarse cell's plane of a two-sided
 // sheet's back side stood 1.9 to 5.2 cm in front of the cabin's roof beams, tilted 11°, and the 1 m cell's plane of a
@@ -502,6 +544,9 @@ const float PlaneCoverBand = 0.05;
 // cleared the cabin's roof, the seat and the walk.
 const float PlaneSlab = 1.0 / 16.0;
 
+// The bundle of a walk whose segment is a bare line (THE BUNDLE): no corner's cell, the whole line.
+const vec3 BareLine = vec3(0.0, 0.0, 1.0);
+
 // Whether the column of `mask` that holds `x`, in cells on the mask's two axes, is set (THE MASK'S COVER, the binary
 // tests).
 bool planeMaskHolds(uint mask, vec2 x)
@@ -522,11 +567,12 @@ float planeMaskCover(uint mask, vec2 x)
     return low + t.y * (high - low);
 }
 
-// The share of a reader's line that passes a plane whose read mask has `cover` where the line crosses it (THE
-// PENUMBRA).
-float planeCoverPass(float cover)
+// The share of a reader's bundle that passes a plane whose read mask covers `cover` of the bundle's box, for a box whose
+// smaller half-width is `r` columns (THE PENUMBRA, THE BUNDLE): a bare line at r = 1/2.
+float planeCoverPass(float cover, float r)
 {
-    return 1.0 - smoothstep(TouchCoverEdge, ReadCoverEdge + PlaneCoverBand, cover);
+    float wide = 1.0 - 0.5 / r;
+    return 1.0 - smoothstep(TouchCoverEdge * (1.0 - wide), mix(ReadCoverEdge + PlaneCoverBand, 1.0, wide), cover);
 }
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
@@ -564,10 +610,12 @@ vec3 fieldPointOf(int level, ivec3 c)
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
 // their masks' cover when it is true (THE MASK'S COVER). A plane is a slab `slab` cells thick behind it when `slab` is
-// above 0 (THE SLAB). The plane of slot `skipSlot` of the cell `skipCell` (a global cell, or -1) is left out. `hit`
-// gets the plane that blocked the segment whole.
+// above 0 (THE SLAB). A soft walk takes the segment as a piece of a reader's line that stands for the bundle `bundle`
+// (THE BUNDLE): the corner's cell in cells of `level`, and the piece's start and length as parts of the whole line. The
+// plane of slot `skipSlot` of the cell `skipCell` (a global cell, or -1) is left out. `hit` gets the plane that blocked
+// the segment whole.
 float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipSlot, bool soft,
-    float slab, inout PlaneHit hit)
+    float slab, vec3 bundle, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
     if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
@@ -605,9 +653,18 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-            pass *= 1.0
-                - planeReadBlock(packed) * crossed
-                    * (1.0 - planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across)));
+        {
+            // THE BUNDLE: the box's half-widths in columns, the mask's cover of it, and the two fades.
+            vec2 slant = vec2(w[(axis + 1) % 3], w[(axis + 2) % 3]) / den;
+            vec2 r = max(vec2(0.5), 2.0 * bundle.x * (bundle.y + bundle.z * t) * sqrt(1.0 + slant * slant));
+            float cover = planeMaskBoxCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across, r);
+            float block = planeReadBlock(packed) * crossed * (1.0 - planeCoverPass(cover, min(r.x, r.y)));
+            vec3 outside = max(max(-x, x - 1.0), 0.0) / max(abs(w), vec3(1e-9));
+            block *= 1.0 - smoothstep(0.0, PlaneSeamMargin, max(outside.x, max(outside.y, outside.z)) * length(w));
+            if (bundle.x > 0.0)
+                block *= smoothstep(0.0, FieldPointClearance * bundle.x, abs(den) * ((1.0 - bundle.y) / bundle.z - t));
+            pass *= 1.0 - block;
+        }
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)
@@ -624,9 +681,10 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
 // edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
 // `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is above 0
-// (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
-float planeSegmentPass(
-    int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab, out PlaneHit hit)
+// (THE SLAB). A soft walk takes the segment as a piece of a reader's line with the bundle `bundle` (cellPlanesPass).
+// `hit` gets the first plane that blocks whole, in the order of the walk.
+float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab,
+    vec3 bundle, out PlaneHit hit)
 {
     hit = PlaneHit(ivec3(0), -1, -1, a, vec2(1.0, 0.0));
     vec3 w = b - a;
@@ -668,7 +726,7 @@ float planeSegmentPass(
     for (int n = 0; n < maxSteps; ++n)
     {
         float tOut = min(min(tMax.x, tMax.y), min(tMax.z, t1));
-        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
+        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, slab, bundle, hit);
         if (pass == 0.0)
             return 0.0;
         if (tOut >= t1)
@@ -684,7 +742,7 @@ float planeSegmentPass(
             if (!withinGrid(level, beside))
                 continue;
             pass *= cellPlanesPass(
-                level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
+                level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipSlot, soft, slab, bundle, hit);
             if (pass == 0.0)
                 return 0.0;
         }
@@ -704,15 +762,15 @@ float planeSegmentPass(
 // Whether a plane blocks the segment from `a` to `b` (planeSegmentPass, by the bits of the masks).
 bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, out PlaneHit hit)
 {
-    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipSlot, false, 0.0, hit) == 0.0;
+    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipSlot, false, 0.0, BareLine, hit) == 0.0;
 }
 
 // The antialiased share of the segment from `a` to `b` that passes the planes, with a slab of PlaneSlab cells of
-// `level` (planeSegmentPass, soft).
+// `level` (planeSegmentPass, soft), as a bare line.
 float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
 {
     PlaneHit hit;
-    return planeSegmentPass(level, a, b, maxSteps, -1, -1, true, PlaneSlab, hit);
+    return planeSegmentPass(level, a, b, maxSteps, -1, -1, true, PlaneSlab, BareLine, hit);
 }
 
 // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
@@ -764,23 +822,25 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
 // The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
 // (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
 // The piece that starts at `a` takes the planes as slabs `slab` cells of `level` thick (THE SLAB), and a piece that
-// starts further on takes them as planes: only the line's start moves through a plane as the place moves.
-float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab)
+// starts further on takes them as planes: only the line's start moves through a plane as the place moves. A soft walk
+// takes the line as the bundle to a corner's cell `corner` meters wide, whose field point is `b` (THE BUNDLE), or as a
+// bare line where `corner` is 0.
+float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab, float corner)
 {
     if (t1 <= t0)
         return 1.0;
     vec4 grid = volume.grids[level];
     PlaneHit hit;
     return planeSegmentPass(level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w,
-        NearPlaneSteps, -1, -1, soft, t0 > 0.0 ? 0.0 : slab, hit);
+        NearPlaneSteps, -1, -1, soft, t0 > 0.0 ? 0.0 : slab, vec3(corner / grid.w, t0, t1 - t0), hit);
 }
 
 // The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
 // OCCLUDERS), by the masks' cover when `soft` is true and by their bits when it is false: each piece of it meets the
 // planes of the finest grid that holds it, from the finest grid up to `coarsest`. A piece that no grid up to `coarsest`
 // holds passes. The grids nest, so the pieces of a grid that no finer grid holds lie before and after the span of the
-// next finer grid.
-float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
+// next finer grid. A soft walk takes the line as the bundle to a corner's cell `corner` meters wide (linePiecePass).
+float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft, float corner)
 {
     float pass = 1.0;
     vec2 inner = vec2(1.0, 0.0);
@@ -790,10 +850,10 @@ float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
         if (span.x >= span.y)
             continue;
         if (inner.x >= inner.y)
-            pass *= linePiecePass(level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0);
+            pass *= linePiecePass(level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0, corner);
         else
-            pass *= linePiecePass(level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0)
-                * linePiecePass(level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0);
+            pass *= linePiecePass(level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0, corner)
+                * linePiecePass(level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0, corner);
         inner = span;
     }
     return pass;
@@ -811,7 +871,7 @@ bool finerPlanesBlock(int level, vec3 a, vec3 b, vec2 dropped)
     vec4 grid = volume.grids[level];
     vec3 from = grid.xyz + mix(a, b, max(dropped.x, 0.0)) * grid.w;
     vec3 to = grid.xyz + mix(a, b, min(dropped.y, 1.0)) * grid.w;
-    return lineTransmission(level - 1, from, to, false) == 0.0;
+    return lineTransmission(level - 1, from, to, false, 0.0) == 0.0;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
@@ -1020,24 +1080,28 @@ ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
 }
 
 // The eight corners that a place `p` reads on one level (THE READER): the cell of corner 0 and the trilinear fraction
-// from readerBase, and the field point of corner i, the cell ivec3(i & 1, (i >> 1) & 1, i >> 2) from the base (THE
-// FIELD POINT). A caller builds them once per place and level, and the shares and the blend read them, so each corner's
-// field point loads once.
+// from readerBase. Corner i is the cell ivec3(i & 1, (i >> 1) & 1, i >> 2) from the base. A caller builds them once per
+// place and level, and the shares and the blend read them. Each loop over the corners loads a corner's field point
+// where it uses it (volumeCornerPoint): eight field points kept from the start of the shares to the end of the blend
+// took the leaving light pass's shader from 192 to 252 vector registers under THE BUNDLE (#185), and a load per loop
+// cost 0.04 ms on the timing cabin before it (#157).
 struct VolumeCorners
 {
     ivec3 base;
     vec3 f;
-    vec3 points[8];
 };
 
 VolumeCorners volumeCornersOf(int level, vec3 p, vec3 geometricNormal)
 {
     VolumeCorners corners;
     corners.base = readerBase(level, p, geometricNormal, corners.f);
-    int last = sideOf(level) - 1;
-    for (int i = 0; i < 8; ++i)
-        corners.points[i] = fieldPointOf(level, min(corners.base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(last)));
     return corners;
+}
+
+// The field point of corner i of `corners` on `level`, in cells of `level` (THE FIELD POINT).
+vec3 volumeCornerPoint(int level, VolumeCorners corners, int i)
+{
+    return fieldPointOf(level, min(corners.base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(sideOf(level) - 1)));
 }
 
 // The shares of the corners `corners` of `p`: share i for corner i, 0 for a corner behind the surface or of weight 0.
@@ -1059,7 +1123,7 @@ void volumeCornerShares(
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
-        vec3 point = corners.points[i];
+        vec3 point = volumeCornerPoint(level, corners, i);
         if (dot(point - p, geometricNormal) <= 0.0)
             continue;
         vec3 w = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
@@ -1067,7 +1131,7 @@ void volumeCornerShares(
             continue;
         vec3 end = grid.xyz + point * grid.w;
         if (handedDown)
-            shares[i] = lineTransmission(level, start, end, true);
+            shares[i] = lineTransmission(level, start, end, true, grid.w);
         else
         {
             // The level's own planes, then the finest planes through the gap (THE START): one call of the walk, so that
@@ -1077,7 +1141,7 @@ void volumeCornerShares(
             float pass = 1.0;
             for (int piece = 0; piece < pieces && pass > 0.0; ++piece)
                 pass *= linePiecePass(piece == 0 ? level : searchGrid, start, end, 0.0,
-                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab);
+                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab, grid.w);
             shares[i] = pass;
         }
     }
@@ -1130,7 +1194,7 @@ float volumeBlendLobes(
     for (int i = 0; i < 8; ++i)
     {
         ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        if (dot(corners.points[i] - p, geometricNormal) <= 0.0)
+        if (dot(volumeCornerPoint(level, corners, i) - p, geometricNormal) <= 0.0)
             continue;
         vec3 w = mix(1.0 - corners.f, corners.f, vec3(corner));
         float wt = w.x * w.y * w.z;

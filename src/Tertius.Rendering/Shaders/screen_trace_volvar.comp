@@ -1,0 +1,64 @@
+#version 460
+// RESEARCH (#185), never for merge: two variants of the volume's diffuse light, by the geometric normal: x with every
+// front corner's share at 1 (no planes), y with the shares as main but C1 weights (smoothstep of the trilinear fraction).
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+float lumaOf(vec3 c) { return dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)); }
+
+float readVariant(vec3 position, vec3 n, int variant)
+{
+    float remaining = 1.0, blind = 0.0;
+    vec4 dsum = vec4(0, 0, 0, 1);
+    for (int level = 0; level < Levels && remaining > 0.0; ++level)
+    {
+        vec4 grid = volume.grids[level];
+        vec3 p = (position - grid.xyz) / grid.w;
+        float share = readShare(level, grid, p);
+        if (remaining * share == 0.0)
+            continue;
+        float shares[8];
+        vec4 ld = vec4(0), bd = vec4(0), g;
+        float seenOwn = 0.0, seenBlind = 0.0;
+        VolumeCorners corners = volumeCornersOf(level, p, n);
+        if (variant == 1)
+            corners.f = smoothstep(0.0, 1.0, corners.f);
+        if (remaining > blind)
+        {
+            volumeCornerShares(level, p, n, corners, false, shares);
+            if (variant == 0)
+                for (int i = 0; i < 8; ++i) shares[i] = 1.0;
+            seenOwn = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, ld, g);
+        }
+        if (blind > 0.0)
+        {
+            volumeCornerShares(level, p, n, corners, true, shares);
+            if (variant == 0)
+                for (int i = 0; i < 8; ++i) shares[i] = 1.0;
+            seenBlind = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, bd, g);
+        }
+        vec2 weight = handDown(share, seenOwn, seenBlind, remaining, blind);
+        dsum += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
+    }
+    return lumaOf(dsum.rgb);
+}
+
+void main()
+{
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(q), frame.viewport.xy)))
+        return;
+    if (!tracedSurface(q))
+    {
+        imageStore(specularSample, q, vec4(0.0, 0.0, 0.0, frame.viewport.x));
+        return;
+    }
+    TracingPixel t = tracingPixelAt(q);
+    vec3 n = t.s.geometricNormal;
+    vec3 an = abs(n);
+    float code = 1.0;
+    if (max(an.x, max(an.y, an.z)) > 0.95)
+        code = 2.0 + float(an.y > 0.95 ? 2 : an.z > 0.95 ? 4 : 0) + float(dot(n, vec3(1.0)) < 0.0);
+    imageStore(specularSample, q, vec4(readVariant(t.s.position, n, 0), readVariant(t.s.position, n, 1), code, frame.viewport.x));
+}

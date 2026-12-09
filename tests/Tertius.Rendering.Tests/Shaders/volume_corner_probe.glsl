@@ -31,7 +31,7 @@ void main()
     vec4 grid = volume.grids[level];
     vec3 p = (position - grid.xyz) / grid.w;
     VolumeCorners corners = volumeCornersOf(level, p, n);
-    vec3 point = corners.points[corner];
+    vec3 point = volumeCornerPoint(level, corners, corner);
     if (((slot - 1) & 1) == 0)
     {
         imageStore(specularSample, pixel, vec4(grid.xyz + point * grid.w, dot(point - p, n) > 0.0 ? 1.0 : 0.0));

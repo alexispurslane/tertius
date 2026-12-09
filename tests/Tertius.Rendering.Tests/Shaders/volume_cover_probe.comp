@@ -28,6 +28,6 @@ void main()
     float v = float(seed >> 8u) / 16777216.0 * 1.25 - 0.125;
     float cover = planeMaskCover(mask, vec2(u, v));
     vec4 result = (index & 1) == 0 ? vec4(u, v, float(mask), 0.0)
-                                   : vec4(cover, planeCoverPass(cover), planeMaskHolds(mask, vec2(u, v)) ? 1.0 : 0.0, 0.0);
+                                   : vec4(cover, planeCoverPass(cover, 0.5), planeMaskHolds(mask, vec2(u, v)) ? 1.0 : 0.0, 0.0);
     imageStore(specularSample, pixel, result);
 }

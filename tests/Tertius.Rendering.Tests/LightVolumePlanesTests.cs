@@ -1654,6 +1654,83 @@ public sealed class LightVolumePlanesTests
     }
 
     /// <summary>
+    /// The shader's walk of a reader's line as a corner's bundle (volume.glsl, linePiecePass, THE BUNDLE) gives the line,
+    /// and a piece of it that starts further on, the same share as the C# copy. The bundle probe
+    /// (volume_bundle_probe.comp) walks 2,048 lines from 0.3 cells inside the box of
+    /// <see cref="TheShadersAntialiasedWalkGivesASegmentAcrossABoxsEdgeTheCSharpCopysShare"/> to 2.3 cells outside it, as
+    /// lines to the field point of a 1 m corner, 4 cells of the 0.25 m grid wide.
+    /// </summary>
+    [Fact]
+    public void TheShadersWalkOfACornersBundleGivesALineAcrossABoxsEdgeTheCSharpCopysShare()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_bundle_probe.comp");
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: matte,
+                    position: new(0.07f, -0.11f, -1.3f),
+                    scale: new(0.85f),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            renderer.ReadVolumeGrids()[0].Should().Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f));
+            float[] image = probe.Read();
+            uint[] planes = renderer.ReadVolumePlanes();
+
+            int lines = image.Length / 8;
+            int partial = 0;
+            float largestGap = 0;
+            for (int i = 0; i < lines; i++)
+            {
+                var a = new Vector3(image[8 * i], image[8 * i + 1], image[8 * i + 2]);
+                var b = new Vector3(image[8 * i + 4], image[8 * i + 5], image[8 * i + 6]);
+                float line = VolumePlanes.BundleTransmission(
+                    planes: planes,
+                    level: 0,
+                    a: a,
+                    b: b,
+                    bundle: new(Corner: 4, From: 0, Span: 1),
+                    slab: VolumePlanes.Slab
+                );
+                float piece = VolumePlanes.BundleTransmission(
+                    planes: planes,
+                    level: 0,
+                    a: Vector3.Lerp(a, b, 0.25f),
+                    b: b,
+                    bundle: new(Corner: 4, From: 0.25f, Span: 0.75f),
+                    slab: 0
+                );
+                if (line is > 0 and < 1)
+                    partial++;
+                largestGap = MathF.Max(
+                    largestGap,
+                    MathF.Max(MathF.Abs(image[8 * i + 3] - line), MathF.Abs(image[8 * i + 7] - piece))
+                );
+            }
+
+            VolumeTestReport.Write(
+                $"Planes, the shader's walk of a corner's bundle across a box's edges: lines={lines}, partial={partial}, "
+                    + $"largest gap={largestGap}"
+            );
+            partial
+                .Should()
+                .BeGreaterThan(0, "the lines cross the box's edges, where a share lies between 0 and 1");
+            largestGap.Should().BeLessThan(1e-3f, "the shader's walk of a bundle and the C# copy's agree");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// THE TAPS (volume_source.comp) take the walk of the line between the two cells' centers, which also tests the cells
     /// beside an edge or a corner that the line crosses. A diagonal tap's line crosses such an edge or corner at its
     /// middle, where a plane of a cell beside it can block it within the seam margin. On the 0.25 m grid around a sphere

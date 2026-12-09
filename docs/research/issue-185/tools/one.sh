@@ -1,0 +1,3 @@
+# one.sh <name> <shader>: build the research tree and run one probe of walk frame 163
+cd $(git rev-parse --show-toplevel) && nix develop --command bash -c 'dotnet build src/Tertius.Demo -c Release' > ${SCRATCH:?set SCRATCH to a work folder}/build-diag.log 2>&1 || { echo buildfail > ${SCRATCH:?set SCRATCH to a work folder}/runs/$1.exit; exit 1; }
+rm -rf ${SCRATCH:?set SCRATCH to a work folder}/runs/$1.*; nix develop $(git rev-parse --show-toplevel) --command bash $(git rev-parse --show-toplevel)/docs/research/issue-185/tools/run.sh $(git rev-parse --show-toplevel) ${SCRATCH:?set SCRATCH to a work folder}/runs/$1 $(git rev-parse --show-toplevel)/docs/research/issue-185/tools/walk163.json cockpit-000163 $2

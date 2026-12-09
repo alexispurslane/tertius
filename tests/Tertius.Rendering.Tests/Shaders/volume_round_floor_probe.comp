@@ -1,0 +1,7 @@
+#version 460
+// Test tool: volume_open_floor_probe.glsl for the floor of LightVolumeRoundFloorTests, on the plane of the 1 m grid's cell centers, at z = -1.5 m.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+#define OPEN_FLOOR_Z -1.5
+#include "volume_open_floor_probe.glsl"
