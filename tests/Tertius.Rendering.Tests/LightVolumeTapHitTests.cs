@@ -40,9 +40,13 @@ public sealed class LightVolumeTapHitTests
                 continue;
             int cell = VolumePlanes.CellOf(0, (x, y, z));
             Vector3 cPoint = new Vector3(x, y, z) + new Vector3(0.5f) + fieldPoints[cell];
-            Vector3 sPoint =
-                new Vector3(s.X, s.Y, s.Z) + new Vector3(0.5f) + fieldPoints[VolumePlanes.CellOf(0, s)];
-            ((int X, int Y, int Z) Cell, int Slot, float Cosine)? hit = VolumePlanes.FirstHit(planes: planes, level: 0, a: cPoint, b: sPoint);
+            Vector3 sPoint = new Vector3(s.X, s.Y, s.Z) + new Vector3(0.5f) + fieldPoints[VolumePlanes.CellOf(0, s)];
+            ((int X, int Y, int Z) Cell, int Slot, float Cosine)? hit = VolumePlanes.FirstHit(
+                planes: planes,
+                level: 0,
+                a: cPoint,
+                b: sPoint
+            );
             if (hit is not { } h || h.Cell == (x, y, z) || h.Cell == s || MathF.Abs(h.Cosine) < GrazingCosine)
                 continue;
             int index = h.Cell.X - x + 1 + 3 * (h.Cell.Y - y + 1) + 9 * (h.Cell.Z - z + 1);

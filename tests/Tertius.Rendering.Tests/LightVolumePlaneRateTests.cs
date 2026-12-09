@@ -78,7 +78,7 @@ public sealed class LightVolumePlaneRateTests
                 for (int x = 0; x < 16; x++)
                 {
                     float centerX = grid.X + (x + 0.5f) * grid.W;
-                    if (centerX < 0.53f + 0.25f || centerX > 0.53f + 1.0f)
+                    if (centerX is < (0.53f + 0.25f) or > (0.53f + 1.0f))
                         continue;
                     float red = field[VolumeSweepLayout.FieldIndex(0, d, VolumeSweepLayout.CellIndex(0, (x, y, z)))].X;
                     (step.X == 3 ? steep : slanted).Add(red / Radiance);
