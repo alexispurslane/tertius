@@ -20,6 +20,10 @@ public sealed class LightVolumePlaneSlabTests
     // corners than the place on the other side.
     private const float HardStep = 0.25f;
 
+    // A step between neighbor places, 4 mm apart, larger than this is steeper than a penumbra: a whole corner's change
+    // spreads over less than 4 cm.
+    private const float PenumbraStep = 0.1f;
+
     // The most that a level's seen part may fall over the last 3 cm before the foot of a leaning block: the block hides a
     // little more of the corners as the place nears it.
     private const float NearFootFall = 0.15f;
@@ -236,6 +240,36 @@ public sealed class LightVolumePlaneSlabTests
         falls
             .Should()
             .OnlyContain(f => f.Own < NearFootFall && f.Handed < NearFootFall, "each start stays in front of the face");
+    }
+
+    [Fact]
+    public void AFloorAFewSpansFromALegReadsTheEdgeOfTheLegsShadowAsAPenumbra()
+    {
+        // A leg 12 cm deep and 22 cm wide stands on the floor 22.5 cm beside the places' line, as a walking person's leg
+        // stands beside the floor behind the foot (#181). A corner of a level stands for the light of a cell around it,
+        // so the edge of the leg's shadow on the corner's line fades over the part of that cell that the leg's edge
+        // hides as the place moves: a 1 m corner's penumbra is wider at the leg than the leg's columns.
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: new(0.08f, 0.35f, Floor),
+                    b: new(0.3f, 0.47f, Floor + 0.85f)
+                );
+            }
+        );
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
+
+        VolumeTestReport.Write($"Plane slab, a floor a few spans from a leg, largest steps: {Describe(steps)}");
+        steps
+            .Should()
+            .OnlyContain(
+                s => s.Own < PenumbraStep && s.Handed < PenumbraStep,
+                "the leg's edge hides a corner's cell by degrees as the place moves"
+            );
     }
 
     /// <summary>

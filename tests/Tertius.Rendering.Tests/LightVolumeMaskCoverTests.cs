@@ -117,20 +117,25 @@ public sealed class LightVolumeMaskCoverTests
     }
 
     [Fact]
-    public void TheTransmissionThroughAPlaneFallsFromOneToZeroWithinATenthOfAColumnAroundTheContour()
+    public void TheTransmissionThroughAPlaneFallsFromOneAtTheTouchContourToZeroJustInsideTheReadContour()
     {
+        // A corner of the volume stands for the light of a cell around it, so the edge of a plane's shadow on a line to
+        // it is a penumbra that lies outside the surface's edge: it starts where the touch mask's contour runs, a quarter
+        // column past the set column, and the line passes nothing from just inside the read contour.
         uint mask = Bit(1, 2);
         float v = Center(2);
         float At(float columnsFromCenter) => VolumePlanes.Transmission(mask, Center(1) + columnsFromCenter * Column, v);
-        float contour = 1 - VolumePlanes.CoverEdge;
-        At(contour - 0.06f).Should().Be(0, "inside the contour's band the plane blocks fully");
-        At(contour).Should().BeApproximately(0.5f, 0.01f, "the contour lies in the middle of the band");
-        At(contour + 0.06f).Should().Be(1, "outside the band the plane lets the line through");
-        At(contour - 0.03f).Should().BeLessThan(At(contour + 0.03f), "the transmission rises across the band");
+        float touch = 1 - VolumePlanes.TouchEdge;
+        float read = 1 - VolumePlanes.CoverEdge;
+        At(touch + 0.01f).Should().Be(1, "outside the touch contour the plane lets the line through");
+        At(read - VolumePlanes.CoverBand - 0.01f).Should().Be(0, "just inside the read contour the plane blocks fully");
+        float[] across = [.. Enumerable.Range(0, 11).Select(k => At(read - VolumePlanes.CoverBand + k * 0.03f))];
+        across.Should().BeInAscendingOrder("the transmission rises across the penumbra");
+        across[5].Should().BeInRange(0.05f, 0.95f, "the penumbra is wider than a tenth of a column");
     }
 
     [Fact]
-    public void ABinaryTestBlocksExactlyWhereTheTransmissionIsBelowOneHalf()
+    public void TheSoftReadsPenumbraLiesOutsideTheBinaryTestsContour()
     {
         uint mask = Bit(1, 1) | Bit(2, 2) | Bit(1, 2);
         for (int i = 0; i <= 40; i++)
@@ -139,9 +144,10 @@ public sealed class LightVolumeMaskCoverTests
             float u = i / 40f;
             float v = j / 40f;
             float transmission = VolumePlanes.Transmission(mask, u, v);
-            if (MathF.Abs(transmission - 0.5f) < 1e-3f)
-                continue;
-            VolumePlanes.Covers(mask, u, v).Should().Be(transmission < 0.5f, $"at ({u}, {v})");
+            if (VolumePlanes.Covers(mask, u, v))
+                transmission.Should().BeLessThanOrEqualTo(0.1f, $"the binary test blocks at ({u}, {v})");
+            if (VolumePlanes.Cover(mask, u, v) <= VolumePlanes.TouchEdge)
+                transmission.Should().Be(1, $"({u}, {v}) lies outside the touch contour");
         }
     }
 }

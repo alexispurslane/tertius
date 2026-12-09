@@ -457,15 +457,27 @@ struct PlaneHit
 // set columns it is the row's edge. For one set column alone, the cover is (1 − |du|)(1 − |dv|) in columns from its center,
 // and the contour of 1/2 runs through the middle of each edge of its square and cuts its corners. Two squares that
 // touch at a corner meet at that corner (a cover of 1/2), and a concave corner fills with a curve. So the edge of a
-// plane's shadow is a smooth curve, not the columns' stairs. The read lets the line through with a smoothstep over
-// PlaneCoverBand on each side of the contour, about a tenth of a column, to antialias that edge. The binary walks take
-// the bit of the touch mask's column that holds the crossing: they test lines between cell centers and faces, which
-// draw no stairs on a pixel. The field point (THE FIELD POINT) moves off a plane where the touch mask's cover is at
-// least TouchCoverEdge, 1/4, whose contour runs a quarter column past each set column. ReadCoverEdge sits a
-// thirty-second of a column outside the contour of 1/2, so the read's shadow reaches that much past the surface's edge.
-// At 1/2 the read let a closed box's red through its corners (0.0039 of the light inside, against 0.00069 at
-// every lower edge), and 15/32 is the lowest edge of a sweep from 1/4 whose blind pixels in the cabin, the seat and the
-// cockpit stay within 0.05 percentage points of 1/2's (#156).
+// plane's shadow is a smooth curve, not the columns' stairs. The binary walks take the bit of the touch mask's column
+// that holds the crossing: they test lines between cell centers and faces, which draw no stairs on a pixel. The field
+// point (THE FIELD POINT) moves off a plane where the touch mask's cover is at least TouchCoverEdge, 1/4, whose contour
+// runs a quarter column past each set column. ReadCoverEdge sits a thirty-second of a column outside the contour of
+// 1/2, so the read's shadow reaches that much past the surface's edge. At 1/2 the read let a closed box's red through
+// its corners (0.0039 of the light inside, against 0.00069 at every lower edge), and 15/32 is the lowest edge of a
+// sweep from 1/4 whose blind pixels in the cabin, the seat and the cockpit stay within 0.05 percentage points of 1/2's
+// (#156).
+//
+// THE PENUMBRA (#181). A corner of the volume stands for the light of a cell around it, so the edge of a plane's shadow
+// on the line to a corner is a penumbra: as the place moves, the plane's edge hides that cell by degrees. At the plane,
+// the penumbra is as wide as the cell times the crossing's distance from the start over the line's length. Past a few
+// centimeters from the start that is wider than the cover can show, since the cover falls from 1/2 to 0 within half a
+// column outside a surface's edge. So the read lets the line through by a smoothstep from 1 at the touch contour,
+// TouchCoverEdge, to 0 at PlaneCoverBand past ReadCoverEdge. The penumbra lies outside the binary contour, so the read
+// blocks at least nine tenths of every line that the binary test blocks and lets no more light through a closed
+// surface. With the band of a tenth of a column around the contour that the read took before, the edge of a 1 m
+// corner's shadow behind a walking person's leg was a straight-sided wedge on the floor, and the read's share there
+// jumped by 0.17 between places 4 mm apart. A band that grows with the crossing's distance from the start gave the same
+// pictures in the cabin, the seat and the walk, and took the leaving light pass's shader from 192 to 252 vector
+// registers.
 const float ReadCoverEdge = 0.46875;
 const float TouchCoverEdge = 0.25;
 const float PlaneCoverBand = 0.05;
@@ -513,10 +525,11 @@ float planeMaskCover(uint mask, vec2 x)
     return low + t.y * (high - low);
 }
 
-// The share of a reader's line that passes a plane whose read mask has `cover` where the line crosses it (THE MASK'S COVER).
+// The share of a reader's line that passes a plane whose read mask has `cover` where the line crosses it (THE
+// PENUMBRA).
 float planeCoverPass(float cover)
 {
-    return 1.0 - smoothstep(ReadCoverEdge - PlaneCoverBand, ReadCoverEdge + PlaneCoverBand, cover);
+    return 1.0 - smoothstep(TouchCoverEdge, ReadCoverEdge + PlaneCoverBand, cover);
 }
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads

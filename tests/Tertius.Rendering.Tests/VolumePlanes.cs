@@ -998,26 +998,29 @@ internal static class VolumePlanes
     /// <summary>
     /// Whether the reader's line through a plane with <paramref name="mask"/> at (<paramref name="u"/>,
     /// <paramref name="v"/>) lies inside the contour of the plane's shadow: where its <see cref="Cover"/> is at least
-    /// <see cref="CoverEdge"/>, the middle of <see cref="Transmission"/>'s band.
+    /// <see cref="CoverEdge"/>, where <see cref="Transmission"/> is below a tenth.
     /// </summary>
     public static bool Covers(uint mask, float u, float v) => Cover(mask, u, v) >= CoverEdge;
 
     /// <summary>
     /// The share of a line that passes a plane with <paramref name="mask"/> where it crosses it at (<paramref name="u"/>,
-    /// <paramref name="v"/>): 1 below the band of <see cref="CoverBand"/> around <see cref="CoverEdge"/>, 0 above it,
-    /// and a smoothstep across it.
+    /// <paramref name="v"/>): 1 up to the cover <see cref="TouchEdge"/>, 0 from <see cref="CoverEdge"/> plus
+    /// <see cref="CoverBand"/>, and a smoothstep between them.
     /// </summary>
     public static float Transmission(uint mask, float u, float v)
     {
-        float t = Math.Clamp((Cover(mask, u, v) - (CoverEdge - CoverBand)) / (2 * CoverBand), 0, 1);
+        float t = Math.Clamp((Cover(mask, u, v) - TouchEdge) / (CoverEdge + CoverBand - TouchEdge), 0, 1);
         return 1 - t * t * (3 - 2 * t);
     }
 
     /// <summary>The cover of a plane's read mask from which the read blocks a line (volume.glsl, ReadCoverEdge).</summary>
     public const float CoverEdge = 0.46875f;
 
-    /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
+    /// <summary>How far past <see cref="CoverEdge"/> the cover reaches where <see cref="Transmission"/> reaches 0.</summary>
     public const float CoverBand = 0.05f;
+
+    /// <summary>The cover of a plane's touch mask from which the field point moves off the plane (volume.glsl, TouchCoverEdge).</summary>
+    public const float TouchEdge = 0.25f;
 
     /// <summary>
     /// How far a plane's slab in the read reaches to each side of the plane along its normal, in cells (volume.glsl,
