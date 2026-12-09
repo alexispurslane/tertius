@@ -22,7 +22,8 @@ public sealed class LightVolumePlaneMaskTests
     {
         uint center = Bit(1, 1) | Bit(2, 1) | Bit(1, 2) | Bit(2, 2);
         uint ring = 0xffffu & ~center;
-        VolumePlanes.ReadMask(touch: center | ring, centers: center)
+        VolumePlanes
+            .ReadMask(touch: center | ring, centers: center)
             .Should()
             .Be(center, "the surface ends inside the ring of columns around its covered centers");
     }
@@ -38,7 +39,8 @@ public sealed class LightVolumePlaneMaskTests
     public void APartTooThinToCoverACenterKeepsItsTouchedColumns()
     {
         uint rail = Bit(0, 2) | Bit(1, 2) | Bit(2, 2) | Bit(3, 2);
-        VolumePlanes.ReadMask(touch: rail, centers: 0)
+        VolumePlanes
+            .ReadMask(touch: rail, centers: 0)
             .Should()
             .Be(rail, "a beam narrower than a column covers no center, and its line of columns must stay closed");
     }
@@ -56,7 +58,8 @@ public sealed class LightVolumePlaneMaskTests
     {
         uint center = Bit(0, 1);
         uint far = Bit(3, 1);
-        VolumePlanes.ReadMask(touch: center | far, centers: center)
+        VolumePlanes
+            .ReadMask(touch: center | far, centers: center)
             .Should()
             .Be(center | far, "the dilation of a column does not wrap around the row");
     }

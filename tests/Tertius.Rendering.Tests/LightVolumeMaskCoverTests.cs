@@ -24,8 +24,14 @@ public sealed class LightVolumeMaskCoverTests
         for (int i = 0; i <= 20; i++)
         {
             float u = i / 20f;
-            VolumePlanes.Covers(mask, u, Center(1) + 0.45f * Column).Should().BeTrue($"({u}) lies in the row's squares");
-            VolumePlanes.Covers(mask, u, Center(1) - 0.45f * Column).Should().BeTrue($"({u}) lies in the row's squares");
+            VolumePlanes
+                .Covers(mask, u, Center(1) + 0.45f * Column)
+                .Should()
+                .BeTrue($"({u}) lies in the row's squares");
+            VolumePlanes
+                .Covers(mask, u, Center(1) - 0.45f * Column)
+                .Should()
+                .BeTrue($"({u}) lies in the row's squares");
             VolumePlanes
                 .Covers(mask, u, Center(1) + 0.55f * Column)
                 .Should()

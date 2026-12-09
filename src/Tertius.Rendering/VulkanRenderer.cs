@@ -1429,7 +1429,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal uint[] ReadVolumePlanes()
     {
         GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        uint[] planes = ReadBufferWords(buffer, offset: LightVolumePass.PlanesOffset, bytes: LightVolumePass.PlanesBytes);
+        uint[] planes = ReadBufferWords(
+            buffer,
+            offset: LightVolumePass.PlanesOffset,
+            bytes: LightVolumePass.PlanesBytes
+        );
         uint[] centers = ReadBufferWords(
             buffer,
             offset: LightVolumePass.PlaneCentersOffset,

@@ -58,14 +58,22 @@ public sealed class LightVolumeOpenAirTests
                     }
                 ),
             ];
-            Vector3 axis = Vector3.Normalize(B - A);
+            var axis = Vector3.Normalize(B - A);
             float angle = MathF.Acos(Math.Clamp(axis.Y, -1, 1));
-            Vector3 about = Vector3.Cross(Vector3.UnitY, axis);
+            var about = Vector3.Cross(Vector3.UnitY, axis);
             Quaternion turn =
                 about.LengthSquared() > 1e-12f
                     ? Quaternion.CreateFromAxisAngle(Vector3.Normalize(about), angle)
                     : Quaternion.Identity;
-            return new(Mesh: sphere with { Vertices = vertices }, Position: 0.5f * (A + B), Rotation: turn, Scale: Vector3.One);
+            return new(
+                Mesh: sphere with
+                {
+                    Vertices = vertices,
+                },
+                Position: 0.5f * (A + B),
+                Rotation: turn,
+                Scale: Vector3.One
+            );
         }
     }
 
@@ -76,7 +84,7 @@ public sealed class LightVolumeOpenAirTests
         float least = float.MaxValue;
         for (int i = 0; i <= steps; i++)
         {
-            Vector3 p = Vector3.Lerp(a, b, i / (float)steps);
+            var p = Vector3.Lerp(a, b, i / (float)steps);
             foreach (ISolid s in solids)
                 least = MathF.Min(least, s.Distance(p));
         }
@@ -141,10 +149,14 @@ public sealed class LightVolumeOpenAirTests
         Vector3 low = new Vector3(cellX, cellY, cellZ) * s;
         // The wall's face lies 0.1 cell into the cell; the capsule, of radius 0.24 cell, stands 0.12 cell in front of it.
         float face = low.Z + 0.1f * s;
-        var wall = new Box(Center: new(low.X + 0.5f * s, low.Y + 0.5f * s, face - 0.2f * s), Half: new(1.5f * s, 1.5f * s, 0.2f * s), Turn: Quaternion.Identity);
+        var wall = new Box(
+            Center: new(low.X + 0.5f * s, low.Y + 0.5f * s, face - 0.2f * s),
+            Half: new(1.5f * s, 1.5f * s, 0.2f * s),
+            Turn: Quaternion.Identity
+        );
         float radius = 0.24f * s;
         Vector3 axisCenter = new(low.X + 0.45f * s, low.Y + 0.5f * s, face + 0.12f * s + radius);
-        Vector3 axis = Vector3.Transform(Vector3.UnitY, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, tilt));
+        var axis = Vector3.Transform(Vector3.UnitY, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, tilt));
         var capsule = new Capsule(A: axisCenter - 0.2f * s * axis, B: axisCenter + 0.2f * s * axis, Radius: radius);
         ISolid[] solids = [wall, capsule];
         (uint[] planes, _, Vector4[] grids) = LightVolumePlanesTests.Capture([wall.Placed(), capsule.Placed()]);
@@ -157,8 +169,18 @@ public sealed class LightVolumeOpenAirTests
         string first = "";
         for (int i = 0; i < 6000; i++)
         {
-            Vector3 a = OpenPoint(random: random, low: low - new Vector3(0.5f * s, 0.5f * s, 0), high: low + new Vector3(1.5f * s), solids: solids);
-            Vector3 b = OpenPoint(random: random, low: low - new Vector3(0.5f * s, 0.5f * s, 0), high: low + new Vector3(1.5f * s), solids: solids);
+            Vector3 a = OpenPoint(
+                random: random,
+                low: low - new Vector3(0.5f * s, 0.5f * s, 0),
+                high: low + new Vector3(1.5f * s),
+                solids: solids
+            );
+            Vector3 b = OpenPoint(
+                random: random,
+                low: low - new Vector3(0.5f * s, 0.5f * s, 0),
+                high: low + new Vector3(1.5f * s),
+                solids: solids
+            );
             if (Clearance(a, b, solids) <= Eighth * s)
                 continue;
             open++;
@@ -166,14 +188,19 @@ public sealed class LightVolumeOpenAirTests
                 first = $"{a} to {b}";
         }
 
-        VolumeTestReport.Write($"Open air, capsule beside a wall L{level} seed {seed}: blocked={blocked} of {open} {first}");
+        VolumeTestReport.Write(
+            $"Open air, capsule beside a wall L{level} seed {seed}: blocked={blocked} of {open} {first}"
+        );
         open.Should().BeGreaterThan(1000, "the box holds many lines in open air");
         // Measured with one mask per plane, whose touch bits block a whole column (#146): 255 to 415 of about 3,800. With
         // two masks per plane (volume.glsl, THE TWO MASKS) and the read's cover edge of 15/32: 0 in four cases and 2 at
         // L1 seed 4. Right: 0.
         blocked
             .Should()
-            .BeLessThanOrEqualTo(4, $"a plane blocks almost only within 1/8 cell of its surface (first blocked line {first})");
+            .BeLessThanOrEqualTo(
+                4,
+                $"a plane blocks almost only within 1/8 cell of its surface (first blocked line {first})"
+            );
     }
 
     // A roof frame like the cabin's, on one level: a ceiling panel, an I-beam under it (two flanges and a web) and a
@@ -232,7 +259,10 @@ public sealed class LightVolumeOpenAirTests
         // per plane (volume.glsl, THE TWO MASKS) and the read's cover edge of 15/32: 31, 43 and 21. Right: 0.
         blocked
             .Should()
-            .BeLessThanOrEqualTo(50, $"a plane blocks almost only within 1/8 cell of its surface (first blocked line {first})");
+            .BeLessThanOrEqualTo(
+                50,
+                $"a plane blocks almost only within 1/8 cell of its surface (first blocked line {first})"
+            );
     }
 
     [Theory]

@@ -1527,7 +1527,9 @@ public sealed class LightVolumePlanesTests
             // touch bits away from them, and where the sphere's surface folds between two bins inside a cell, neither bin
             // covers the column centers along the fold. At every read cover edge from 1/4 to 1/2 the read lets some of the
             // 2,048 segments through, 26 at 15/32 (#156). Right: 0.
-            softLeaks.Should().BeLessThanOrEqualTo(30, "the read lets light through the folds of the closed sphere");
+            softLeaks
+                .Should()
+                .BeLessThanOrEqualTo(30, "the read lets light through the folds of the closed sphere");
             largestSoftGap.Should().BeLessThan(1e-3f, "the shader's antialiased walk and the C# copy's agree");
         }
         finally
