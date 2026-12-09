@@ -342,7 +342,8 @@ public sealed class FarLightStoreTests
 
             Action read = () => renderer.ReadFarLightFace(CubeFace.PositiveZ);
 
-            read.Should().Throw<InvalidOperationException>("only the light volume reads the far store, so only it makes one");
+            read.Should()
+                .Throw<InvalidOperationException>("only the light volume reads the far store, so only it makes one");
         }
         finally
         {
