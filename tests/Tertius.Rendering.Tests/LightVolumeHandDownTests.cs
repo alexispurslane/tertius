@@ -42,7 +42,7 @@ public sealed class LightVolumeHandDownTests
     );
 
     /// <summary>The scene of one test, its box mesh and its two materials.</summary>
-    private sealed class Kit(RenderSnapshot scene, MeshId box, MeshId sheet, MaterialId white, MaterialId glow)
+    private sealed class Kit(RenderSnapshot scene, MeshId box, MeshId sheet, MeshId ball, MaterialId white, MaterialId glow)
     {
         public RenderSnapshot Scene => scene;
 
@@ -82,6 +82,19 @@ public sealed class LightVolumeHandDownTests
                 )
             );
 
+        /// <summary>Adds a white ball of <paramref name="radius"/> (m) around <paramref name="center"/>.</summary>
+        public void WhiteBall(Vector3 center, float radius) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: ball,
+                    material: white,
+                    position: center,
+                    scale: new(2 * radius),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+
         /// <summary>Adds a box of the red emitter from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
         public void Glow(Vector3 min, Vector3 max) => Add(material: glow, min: min, max: max);
 
@@ -110,12 +123,13 @@ public sealed class LightVolumeHandDownTests
             var probe = ScreenTraceProbe.On(renderer, "volume_hand_down_probe.comp");
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MeshId sheet = renderer.CreateMesh(TwoSided(Primitives.Plane(0.5f)));
+            MeshId ball = renderer.CreateMesh(Primitives.Sphere(0.5f, segments: 48, rings: 24));
             MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            build(new Kit(scene: scene, box: box, sheet: sheet, white: white, glow: glow));
+            build(new Kit(scene: scene, box: box, sheet: sheet, ball: ball, white: white, glow: glow));
             renderer.Render(scene, 1f);
             renderer
                 .ReadVolumeGrids()[0]
@@ -236,6 +250,33 @@ public sealed class LightVolumeHandDownTests
             .Min(p => (double)p.Light)
             .Should()
             .BeGreaterThan(0.25 * open, "the 0.5 m grid's line passes around the plate");
+    }
+
+    [Fact]
+    public void ABallsCurvedPlanesBlockTheReadsLinesInPart()
+    {
+        // A ball 0.4 m across hovers 0.1 m over the receiver, over the probe's line. A flat plate there would block every
+        // line of the 0.25 m grid near x = 0.06 m. In a cell of that grid, the ball's surface curves by tens of degrees, so
+        // each of its planes stands centimeters off it, and the read blocks a line at such a plane in part, by its bin's
+        // flatness (volume.glsl, THE CURVED PLANES): the ball's shadow in the read has no hard edge.
+        Place[] places = Probe(
+            kit =>
+            {
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.WhiteBall(new(0.06f, 0.1f, Face + 0.3f), 0.2f);
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+        Place[] under = [.. places.Where(p => p.Position.X is > -0.04f and < 0.15f)];
+        Place darkest = under.MinBy(p => p.FinestSeen);
+
+        VolumeTestReport.Write(
+            $"Hand-down, under a ball: {under.Length} places, darkest at x = {darkest.Position.X:G4} sees "
+                + $"{darkest.FinestSeen:G4} of the 0.25 m grid's weight, brightest {under.Max(p => p.FinestSeen):G4}"
+        );
+        under.Length.Should().BeGreaterThan(20);
+        darkest.FinestSeen.Should().BeGreaterThan(0.05f, "the ball's curved planes block the read's lines in part");
     }
 
     [Fact]

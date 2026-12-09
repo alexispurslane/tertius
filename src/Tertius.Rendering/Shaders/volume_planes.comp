@@ -2,6 +2,7 @@
 // The reduce pass of the light volume's planes (#146): each cell keeps the planes of its PlanesPerCell bins of largest
 // area, the largest first, ties to the lower bin (volume.glsl, THE BINS and THE PLANES). A kept bin's plane has the
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
+// It keeps the bin's bend, 1 − its flatness (THE CURVED PLANES).
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
 // bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS).
 // The pass writes every slot of every cell, so the planes need no clear.
@@ -86,8 +87,11 @@ void main()
         vec3 n = dot(sums, sums) > 0.0 ? normalize(sums) : axisNormal(facing);
         vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
+        float flatness = sqrt(dot(sums, sums)) / (float(bestArea) * BinNormalScale);
+        uint bend = min(15u, uint(roundEven(max(0.0, 1.0 - flatness) * PlaneBendSteps)));
         volume.planes[cell * PlanesPerCell + s] =
-            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu);
+            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu)
+            | uvec2(bend << 28u, 0u);
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
     }
     for (int k = 0; k < 3; ++k)

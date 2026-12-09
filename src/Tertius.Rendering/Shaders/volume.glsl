@@ -348,8 +348,18 @@ vec4 volumeLobes(int first, vec3 n)
 //
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
 // offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
-// that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). The center masks lie in
+// that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). Bits 28 to 31 of x hold
+// the bin's bend, 1 − its flatness in steps of 1/PlaneBendSteps (THE CURVED PLANES). The center masks lie in
 // volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
+//
+// THE CURVED PLANES (#155). A bin's flatness is the length of its summed area times normal over its area: 1 where its
+// surfaces are flat, less where they curve inside the cell. One plane cannot follow a curved surface, so a curved bin's
+// plane stands off the surface at the ends of its patch, by centimeters on a person's shoulder in a 0.25 m cell, and
+// blocks lines in the open air there. The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
+// planeReadBlock: whole at a flatness of 1, falling linearly to 0 at CurvedPlaneFlatness. A curved surface's shadow in
+// the read then has soft edges, not the hard polygons of its planes' edges, and it lets part of the light through a
+// curved solid. The walks that build the light field block whole at every plane, so no light enters the field
+// through a curved solid.
 //
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
@@ -361,6 +371,10 @@ vec4 volumeLobes(int first, vec3 n)
 // blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
 const uint PlaneDroppedBinsBit = 1u << 27u;
+// The steps of a plane's bend in its 4 bits (THE PLANES, the packing): 1/30 each, up to 1/2.
+const float PlaneBendSteps = 30.0;
+// The flatness at which a plane's block in the read falls to 0 (THE CURVED PLANES).
+const float CurvedPlaneFlatness = 0.8;
 
 vec3 planeNormalOf(uvec2 packed)
 {
@@ -373,6 +387,10 @@ vec3 planeNormalOf(uvec2 packed)
 }
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
+float planeBendOf(uvec2 packed) { return float(packed.x >> 28u) / PlaneBendSteps; }
+// The share of a line that a plane blocks in the read where its mask covers the line whole (THE CURVED PLANES): exactly
+// 1 for a flat plane, whose bend is 0.
+float planeReadBlock(uvec2 packed) { return clamp(1.0 - planeBendOf(packed) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0); }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 // The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
 uint planeCentersOf(int globalCell, int s)
@@ -515,7 +533,9 @@ float cellPlanesPass(
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-            pass *= planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across));
+            pass *= 1.0
+                - planeReadBlock(packed)
+                    * (1.0 - planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across)));
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)
