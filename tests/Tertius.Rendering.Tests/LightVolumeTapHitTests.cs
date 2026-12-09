@@ -99,24 +99,28 @@ public sealed class LightVolumeTapHitTests
             int down = Enumerable
                 .Range(0, VolumeSweepLayout.Directions)
                 .Single(d => VolumeSweepLayout.DirectionStep(d) == (-1, -1, -1));
-            Vector3 up = Vector3.Normalize(Vector3.One);
+            var up = Vector3.Normalize(Vector3.One);
             var held = new List<float>();
             for (int k = 0; k < 5; k++)
             {
                 (int X, int Y, int Z) c = (11 - k, 10 - k, 5 - k);
                 Vector3 point =
                     new Vector3(grid.X, grid.Y, grid.Z)
-                    + (new Vector3(c.X, c.Y, c.Z) + new Vector3(0.5f) + fieldPoints[VolumePlanes.CellOf(0, c)]) * grid.W;
+                    + (new Vector3(c.X, c.Y, c.Z) + new Vector3(0.5f) + fieldPoints[VolumePlanes.CellOf(0, c)])
+                        * grid.W;
                 RayToBody(from: point, dir: up, body: glowing)
                     .Should()
                     .BePositive($"cell {c} sees the box up the line, so its light is the box's radiance");
                 held.Add(field[VolumeSweepLayout.FieldIndex(0, down, VolumeSweepLayout.CellIndex(0, c))].X / radiance);
             }
 
-            VolumeTestReport.Write($"a glowing box's light down a line of cells: {string.Join(", ", held.Select(h => h.ToString("G3")))}");
+            VolumeTestReport.Write(
+                $"a glowing box's light down a line of cells: {string.Join(", ", held.Select(h => h.ToString("G3")))}"
+            );
             held.Should()
                 .AllSatisfy(h =>
-                    h.Should().BeInRange(0.9f, 1.1f, "a hit gives its cell the face's light, and empty cells pass it on")
+                    h.Should()
+                        .BeInRange(0.9f, 1.1f, "a hit gives its cell the face's light, and empty cells pass it on")
                 );
         }
         finally
@@ -173,7 +177,7 @@ public sealed class LightVolumeTapHitTests
                 ? new(Range(0.3f, 1.2f), 0.02f, Range(0.3f, 1.2f))
                 : new(Range(0.1f, 0.9f), Range(0.1f, 0.9f), Range(0.1f, 0.9f));
             Vector3 position = new(Range(-1.5f, 1.5f), Range(-1.5f, 1.5f), Range(-1.5f, 1.5f));
-            Quaternion rotation = Quaternion.CreateFromYawPitchRoll(Range(-3, 3), Range(-3, 3), Range(-3, 3));
+            var rotation = Quaternion.CreateFromYawPitchRoll(Range(-3, 3), Range(-3, 3), Range(-3, 3));
             yield return new(Position: position, Scale: scale, Rotation: rotation);
         }
     }
@@ -181,10 +185,11 @@ public sealed class LightVolumeTapHitTests
     // The distance in meters along the unit direction `dir` from `from` to `body`, or −1 when the ray misses it.
     private static float RayToBody(Vector3 from, Vector3 dir, Body body)
     {
-        Quaternion inverse = Quaternion.Inverse(body.Rotation);
+        var inverse = Quaternion.Inverse(body.Rotation);
         Vector3 o = Vector3.Transform(from - body.Position, inverse) / body.Scale;
         Vector3 d = Vector3.Transform(dir, inverse) / body.Scale;
-        float near = float.NegativeInfinity, far = float.PositiveInfinity;
+        float near = float.NegativeInfinity,
+            far = float.PositiveInfinity;
         for (int axis = 0; axis < 3; axis++)
         {
             if (MathF.Abs(d[axis]) < 1e-9f)
@@ -193,7 +198,8 @@ public sealed class LightVolumeTapHitTests
                     return -1;
                 continue;
             }
-            float t1 = (-0.5f - o[axis]) / d[axis], t2 = (0.5f - o[axis]) / d[axis];
+            float t1 = (-0.5f - o[axis]) / d[axis],
+                t2 = (0.5f - o[axis]) / d[axis];
             near = MathF.Max(near, MathF.Min(t1, t2));
             far = MathF.Min(far, MathF.Max(t1, t2));
         }

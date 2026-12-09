@@ -510,7 +510,9 @@ public sealed class LightVolumeWallSceneTests
             inside: p => Ahead(p) is var d && d > 0.1f * cell && d < 1.1f * cell && MathF.Abs(p.Y) < 1.5f * cell,
             (wall, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle))
         );
-        Report($"wash along a wall turned by {degrees} degrees, cell {cell}: measured / arithmetic = {measured / exact:G4}");
+        Report(
+            $"wash along a wall turned by {degrees} degrees, cell {cell}: measured / arithmetic = {measured / exact:G4}"
+        );
         return measured / exact;
     }
 
@@ -542,9 +544,7 @@ public sealed class LightVolumeWallSceneTests
         // at 45°, so the 45° cases fail.
         double turned = SlantedWash(cell: cell, degrees: degrees) / StraightWash(cell);
         Report($"wash along a wall turned by {degrees} degrees over the straight wall's, cell {cell}: {turned:G4}");
-        turned
-            .Should()
-            .BeInRange(0.8, 1.2, "a wall washes the floor in front of it alike at every angle to the grid");
+        turned.Should().BeInRange(0.8, 1.2, "a wall washes the floor in front of it alike at every angle to the grid");
     }
 
     [Theory]
