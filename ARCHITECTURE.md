@@ -2147,7 +2147,7 @@ The first version kept step 1's depth and drew only the fragments inside the box
 
 The pipelines of the surfaces take the clip as the specialization constant `faceClip`. The faces of every other map, and every face without the light volume, draw once with `FaceClip.All`, as before. The far store has one cube, not one per map, because only the camera's frame's map serves the volume. Its faces have the map's face size: a far store of W / 4 texels a side cost the same. Its faces are drawn with that map's faces, so a face of the far store is as old as the face of that map, up to ⌈6M / F⌉ − 1 frames. The far store records no box. The box snaps by 1 m with the camera, and a face can be drawn with an older box than the volume's of this frame. A reader that needs the old box, if one does, records it then.
 
-`LightVolumePass.Prepare` places the grids before any pass records and writes `VolumeBox`, because the faces record before the light volume pass. No pass reads the far store yet. Each face ends in the use `SampledFragmentCompute` for its readers.
+`LightVolumePass.Prepare` places the grids before any pass records and writes `VolumeBox`, because the faces record before the light volume pass. No pass reads the far store yet. Each face ends in the use `SampledFragmentCompute` for its readers. On aleph at 2/3 render scale and one face per frame, the first rendering of the near range added 0.051 ms to the faces pass of the deck and 0.026 ms to the crowd's, and each frame time stayed within the noise (wiki page environment-map, "The two stores of the camera's frame's map").
 
 #### Which faces a frame draws
 
