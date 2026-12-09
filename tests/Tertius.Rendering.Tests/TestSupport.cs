@@ -284,7 +284,11 @@ internal static class Gpu
                 Upscaling = new NoUpscaling(),
                 Exposure = new FixedExposure(exposureStops),
                 EnvironmentMap = environmentMap
-                    ? SceneEnvironmentMap.Default with { FaceSize = 32, FacesPerFrame = CubeFaces.Count }
+                    ? SceneEnvironmentMap.Default with
+                    {
+                        FaceSize = 32,
+                        FacesPerFrame = CubeFaces.Count,
+                    }
                     : new NoEnvironmentMap(),
                 ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
                 LightVolume = true,

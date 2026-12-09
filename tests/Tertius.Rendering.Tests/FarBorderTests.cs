@@ -177,7 +177,13 @@ public sealed class FarBorderTests
             first.Should().Be(Vector3.Zero, "the first frame's map holds no capture to light the wall with");
             // The wall's white matte paint (0.8) reflects most of the light that arrives on it, and its highlight is no
             // part of the eye-independent light.
-            (settled.X / toward.X).Should().BeInRange(0.5f, 0.85f, $"the wall reflects its surroundings' light (read {settled}, irradiance {toward})");
+            (settled.X / toward.X)
+                .Should()
+                .BeInRange(
+                    0.5f,
+                    0.85f,
+                    $"the wall reflects its surroundings' light (read {settled}, irradiance {toward})"
+                );
         }
         finally
         {
@@ -220,7 +226,10 @@ public sealed class FarBorderTests
                 Half[] far = renderer.ReadFarLightFace((CubeFace)face);
                 float brightest = 0;
                 for (int i = 0; i < far.Length; i += 4)
-                    brightest = MathF.Max(brightest, MathF.Max((float)far[i], MathF.Max((float)far[i + 1], (float)far[i + 2])));
+                    brightest = MathF.Max(
+                        brightest,
+                        MathF.Max((float)far[i], MathF.Max((float)far[i + 1], (float)far[i + 2]))
+                    );
                 brightest.Should().BeLessThan(1e-3f, $"face {face} of the far store shows the hall's unlit walls");
             }
         }

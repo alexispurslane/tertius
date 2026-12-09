@@ -122,7 +122,11 @@ public sealed class LightVolumeOuterEdgeTests
         int side = VolumeSweepLayout.SideOf(Outer);
         (8.2f - eye)
             .Should()
-            .BeInRange(grid.Y + (side - 1) * grid.W, grid.Y + side * grid.W, "the roof lies in the outer grid's top layer");
+            .BeInRange(
+                grid.Y + (side - 1) * grid.W,
+                grid.Y + side * grid.W,
+                "the roof lies in the outer grid's top layer"
+            );
         var fromAbove = new List<float>();
         var besideTheBell = new List<float>();
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)
