@@ -848,8 +848,8 @@ int finestGridAt(vec3 world, int level)
 //
 // A plane that faces the place at a grazing angle is no gap in front of the place: a roof beam's side that stands on
 // the roof panel and leans over it lies 8 times farther along the panel's normal than across to it. The search leaves
-// such a plane out of the gap only where its slab's far side lies within the stand-off (ownSheetPlane). The other
-// grazing planes lean over the start: at the beam's foot, the start at the stand-off lay behind the beam's side, every
+// a plane out of the gap as the place's own sheet only where the plane faces the place nearly squarely
+// (ownSheetPlane). The other planes lean over the start: at the beam's foot, the start at the stand-off lay behind the beam's side, every
 // line to the corners beyond it crossed the side, and the corner between the panel and the beam read as a dark band 5
 // pixels wide, whose edges were 31 hard edges of the blind weight (#181). So the search keeps the grazing plane that
 // lies nearest the place along its own normal, and the start moves out along that normal onto the plane where it lies
@@ -867,15 +867,18 @@ int finestGridAt(vec3 world, int level)
 // slowed the pass by a fifth.
 
 // Whether the search may leave out a plane that faces the place within one slab along `n` as part of the place's own
-// sheet (THE START): `den` is the dot product of the plane's normal and `n` (below 0), and `standOff` the start's
-// stand-off, in cells. Leaving the plane out puts the start at the stand-off, so it may only where the stand-off lies
-// past the far side of the plane's slab, slab (1 + 1 / |den|) along `n`: there the read of a start at the stand-off and
-// of a start at the slab's far side are the same as far as the plane goes (THE SLAB). A plane that faces the place at
-// a grazing angle, such as a roof beam's side beside its roof panel, lies 1 / |den| times farther along `n` than across
-// to it, and its slab's far side lies past the stand-off, so the search always counts it (#181).
-bool ownSheetPlane(float den, float standOff)
+// sheet (THE START): `den` is the dot product of the plane's normal and `n` (below 0). Leaving the plane out puts the
+// start at the stand-off, so it may only where the finest stand-off, a quarter cell, lies past the far side of the
+// plane's slab, slab (1 + 1 / |den|) along `n`: there the read of a start at the stand-off and of a start at the slab's
+// far side are the same as far as the plane goes (THE SLAB). That holds where |den| is at least 1/3. A plane that faces
+// the place at a grazing angle, such as a roof beam's side beside its roof panel, lies 1 / |den| times farther along
+// `n` than across to it, and its slab's far side lies past the stand-off, so the search always counts it (#181). The
+// coarser levels' lines start 2 and 4 times farther out, but a start that lies past the plane can lie inside the
+// solid behind it: by a test of the start grid's own stand-off, the search left out a face that leans over the place
+// by 17°, and the 0.5 m level's start at the face's foot lay inside the block.
+bool ownSheetPlane(float den)
 {
-    return standOff * abs(den) >= PlaneSlab * (1.0 + abs(den));
+    return abs(den) * (0.25 - PlaneSlab) >= PlaneSlab;
 }
 
 // How far along `n` the start of a place's lines may lie in front of a plane that faces the place (THE START), in
@@ -898,7 +901,7 @@ float startCap(float t, float den)
 // on entry. A grazing plane counts from one slab behind `p` along `n`: `graze` gets the normal and the distance of `p`
 // in front of it along that normal, in cells, of the nearest such plane, where it is nearer than `graze.w` on entry.
 // `p` and `c` are in cells of the level from its low corner.
-void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, float standOff, inout float gap, inout float cap, inout vec4 graze)
+void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, inout float gap, inout float cap, inout vec4 graze)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
     vec3 cell = vec3(c);
@@ -912,7 +915,7 @@ void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, float standOff, inout floa
         if (den >= 0.0)
             continue;
         float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
-        bool ownSheet = ownSheetPlane(den, standOff);
+        bool ownSheet = ownSheetPlane(den);
         float across0 = -t * den;
         if (ownSheet ? (t < PlaneSlab || 0.5 * t >= cap) : (t < -PlaneSlab || across0 >= graze.w))
             continue;
@@ -954,7 +957,7 @@ vec2 planeGapAlong(int level, vec3 p, vec3 n, float standOff, out vec4 graze)
     vec3 tMax = (vec3(c) + vec3(greaterThan(n, vec3(0.0))) - p) * vec3(stepDir) / an;
     for (int step = 0; step < 8; ++step)
     {
-        cellGapAlong(level, c, p, n, standOff, gap, cap, graze);
+        cellGapAlong(level, c, p, n, gap, cap, graze);
         float tOut = min(tMax.x, min(tMax.y, tMax.z));
         if (tOut >= 2.0 * cap)
             break;

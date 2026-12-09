@@ -171,15 +171,16 @@ public sealed class LightVolumePlaneSlabTests
 
     /// <summary>
     /// A block 20 cm thick whose face stands on the floor 1 mm past the last place, x = 0.471 m, and leans over the places
-    /// by 7°, as a roof beam's side stands on the cabin's roof panel (#181): the face's normal points back at the places
-    /// and 0.12 down, so the face lies 8 times farther along the floor's normal than across to it. The probe
+    /// by the angle whose sine is <paramref name="sine"/>, as a roof beam's side stands on the cabin's roof panel (#181):
+    /// the face's normal points back at the places and <paramref name="sine"/> down. At a sine of 0.12, a lean of 7°,
+    /// the face lies 8 times farther along the floor's normal than across to it. At 0.29, a lean of 17°, the search's
+    /// test of a coarse level's stand-off left the face out as the place's own sheet. The probe
     /// (volume_line_shares_near_probe.comp) walks the last 3 cm before the foot, where the search finds the face within
     /// its reach of 12.7 cm, the face comes within one slab along the floor's normal, 1.6 cm, and the face leans over the
     /// place's stand-off of 6.4 cm.
     /// </summary>
-    private static Seen[] ReadFootOfLeaningBlock()
+    private static Seen[] ReadFootOfLeaningBlock(float sine)
     {
-        float sine = 0.12f;
         float cosine = MathF.Sqrt(1 - sine * sine);
         Vector3 foot = new(0.471f, 0.125f, Floor - 0.002f);
         Vector3 half = new(0.1f, 0.325f, 0.2f);
@@ -200,12 +201,18 @@ public sealed class LightVolumePlaneSlabTests
         );
     }
 
-    [Fact]
-    public void AFloorAtTheFootOfALeaningBlockReadsItsCornersSmoothlyWhereTheGapSearchFindsAndLosesTheBlocksFace()
+    [Theory]
+    [InlineData(0.12f)]
+    [InlineData(0.29f)]
+    public void AFloorAtTheFootOfALeaningBlockReadsItsCornersSmoothlyWhereTheGapSearchFindsAndLosesTheBlocksFace(
+        float sine
+    )
     {
-        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(ReadFootOfLeaningBlock());
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(ReadFootOfLeaningBlock(sine));
 
-        VolumeTestReport.Write($"Plane slab, a floor at the foot of a leaning block, largest steps: {Describe(steps)}");
+        VolumeTestReport.Write(
+            $"Plane slab, a floor at the foot of a block leaning by {sine}, largest steps: {Describe(steps)}"
+        );
         steps
             .Should()
             .OnlyContain(
@@ -214,13 +221,15 @@ public sealed class LightVolumePlaneSlabTests
             );
     }
 
-    [Fact]
-    public void AFloorAtTheFootOfALeaningBlockSeesTheCornersInFrontOfTheBlockUpToTheFoot()
+    [Theory]
+    [InlineData(0.12f)]
+    [InlineData(0.29f)]
+    public void AFloorAtTheFootOfALeaningBlockSeesTheCornersInFrontOfTheBlockUpToTheFoot(float sine)
     {
         // Where the face leans over a place's stand-off, the start lies behind the face. The start then moves out in
         // front of the face, so a place 2 mm from the foot sees nearly the corners that a place 3 cm out sees, and the
         // corner between the floor and the face does not read as a dark band.
-        Seen[] seen = ReadFootOfLeaningBlock();
+        Seen[] seen = ReadFootOfLeaningBlock(sine);
         (float Own, float Handed)[] falls =
         [
             .. Enumerable
@@ -233,12 +242,36 @@ public sealed class LightVolumePlaneSlabTests
         ];
 
         VolumeTestReport.Write(
-            "Plane slab, a floor at the foot of a leaning block, falls of the seen part over the last 3 cm: "
+            $"Plane slab, a floor at the foot of a block leaning by {sine}, falls of the seen part over the last 3 cm: "
                 + string.Join("; ", falls.Select((f, level) => $"level {level}: own {f.Own:G3}, handed {f.Handed:G3}"))
         );
         falls
             .Should()
             .OnlyContain(f => f.Own < NearFootFall && f.Handed < NearFootFall, "each start stays in front of the face");
+    }
+
+    [Fact]
+    public void AFloorUnderAThinSheetSeesNoCornerAboveIt()
+    {
+        // A sheet 1 mm thick whose underside lies 1.7 slabs of the 0.25 m grid above the floor, 2.7 cm: the start crosses
+        // the slab of the sheet's underside by degrees (startCap), and here it lies in front of the underside, so no
+        // line passes the sheet. A start that stayed at the slab's far side, 2 slabs up, would lie past the sheet.
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: new(-0.6f, -0.4f, Floor + 0.0266f),
+                    b: new(0.8f, 0.65f, Floor + 0.0276f)
+                );
+            }
+        );
+        float largest = seen.Max(s => MathF.Max(s.Own, s.Handed));
+
+        VolumeTestReport.Write($"Plane slab, a floor under a thin sheet, largest seen part: {largest:G3}");
+        largest.Should().BeLessThan(0.1f, "every corner in front of the floor lies above the sheet");
     }
 
     [Fact]
