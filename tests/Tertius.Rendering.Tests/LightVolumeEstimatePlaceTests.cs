@@ -75,8 +75,10 @@ public sealed class LightVolumeEstimatePlaceTests
         );
 
     /// <summary>
-    /// The receiver's red minus its green at its center pixel, with the receiver at <paramref name="receiverZ"/> and
-    /// <paramref name="panels"/>.
+    /// The receiver's red minus its green at the pixel 0.25 m above the red panel's middle, at x 0.125 m and y −0.5 m, with
+    /// the receiver at <paramref name="receiverZ"/> and <paramref name="panels"/>. The receiver's points there read the
+    /// cells in front of them whose rays (±1, ±1, 3) meet the red panel (THE TRACE, volume_trace.glsl), and the camera sees
+    /// them past the panel. The receiver's center, 0.76 m from the panel, reads cells whose rays all pass it.
     /// </summary>
     private static float ReceiverRedWash(IEnumerable<Panel> panels, float receiverZ = -3)
     {
@@ -120,7 +122,7 @@ public sealed class LightVolumeEstimatePlaceTests
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
             Vector2 pixel = Gpu.Project(
-                point: new(0, 0, receiver.Center.Z + receiver.Size.Z / 2),
+                point: new(RedPanel.Center.X, -0.5f, receiver.Center.Z + receiver.Size.Z / 2),
                 width: 64,
                 height: 64
             );
@@ -200,12 +202,18 @@ public sealed class LightVolumeEstimatePlaceTests
     /// -5.23 m from a place a tenth of the cell (10 cm) off it. On the Mac (#73), a black plate's shadow reached about
     /// 4.5 cm past its edge at that height: a plate beyond z -5.22 m shadowed the 5 cm place and one beyond -5.23 m did
     /// not; a plate nearer than -5.13 m shadowed it and one nearer than -5.12 m did not.
+    /// The panel reaches from x 0.05 to 0.55 m, so that the rays (±1, ±1, 3) of the 1 m grid's cells meet it (THE TRACE,
+    /// volume_trace.glsl). The 0.15 m panel of the tests above lay between them.
     /// </summary>
     [Fact]
     public void TheEstimateStandsFiveCentimetresOffItsSurfaceAlsoInTheMetreGrid()
     {
         const float receiverZ = -5.75f;
-        Panel red = RedPanel with { Center = RedPanel.Center + new Vector3(0, 0, -2.5f) };
+        Panel red = RedPanel with
+        {
+            Center = RedPanel.Center + new Vector3(0.175f, 0, -2.5f),
+            Size = RedPanel.Size with { X = 0.5f },
+        };
         static Panel PlateAlongZ(float from, float to) =>
             new(new(0.25f, -1.05f, (from + to) / 2), new(0.7f, 0.02f, to - from), new(x: 0, y: 0, z: 0, w: 1));
 
