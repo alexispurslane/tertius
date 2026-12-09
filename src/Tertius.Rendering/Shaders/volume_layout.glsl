@@ -8,6 +8,8 @@ const int Levels = 3;
 const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
+// THE RAYS OF A DIRECTION (#169, volume_trace.glsl): how many rays each cell casts per field direction.
+const int TraceRays = 1;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex

@@ -13,13 +13,14 @@ void main()
 {
     traceLoadOccupancy();
     int cell = int(gl_GlobalInvocationID.x);
-    int direction = int(gl_WorkGroupID.y);
+    int direction = int(gl_WorkGroupID.y) / TraceRays;
+    int ray = int(gl_WorkGroupID.y) % TraceRays;
     if (cell >= CellCount)
         return;
     int level = levelOfCell(cell);
     int local = cell - firstCellOf(level);
     vec4 grid = volume.grids[level];
     vec3 start = grid.xyz + fieldPointOf(level, coordinates(level, local)) * grid.w;
-    vec3 r = -normalize(vec3(directionStep(direction)));
-    volume.traceHits[fieldIndex(level, direction, local)] = traceRay(start, r, level);
+    vec3 r = traceRayDirection(direction, ray);
+    volume.traceHits[ray * CellCount * Directions + fieldIndex(level, direction, local)] = traceRay(start, r, level);
 }

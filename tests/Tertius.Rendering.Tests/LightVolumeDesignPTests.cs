@@ -599,6 +599,7 @@ public sealed class LightVolumeDesignPTests
 
                 double through = CenterPatchRed(renderer, scene, halfPatch: Size / 2);
                 worstDoor = Math.Min(worstDoor, through);
+                VolumeTestReport.Write(FormattableString.Invariant($"door L{level} ix={ix} iz={iz} share={through / open:G4}"));
                 // The whole receiver's light through the doorway, as a share of the open light. Main (taps and sweeps):
                 // 12% to 18% in L0 and 1.6% to 3.7% in L1 over the 16 offsets. The trace (#169): 15% to 22% in L0 and
                 // 0.39% to 2.8% in L1. Each cell casts one ray per direction, and the four rays nearest the wall's

@@ -27,12 +27,15 @@ void main()
         return;
     int level = levelOfCell(cell);
     int index = fieldIndex(level, direction, cell - firstCellOf(level));
-    uint word = volume.traceHits[index];
     vec4 light = vec4(0.0);
-    if (word == TraceSky)
-        light.a = 1.0;
-    else
+    for (int ray = 0; ray < TraceRays; ++ray)
     {
+        uint word = volume.traceHits[ray * CellCount * Directions + index];
+        if (word == TraceSky)
+        {
+            light.a += 1.0;
+            continue;
+        }
         int hitCell = traceHitCell(word);
         int hitLevel = levelOfCell(hitCell);
         ivec3 c = coordinates(hitLevel, hitCell - firstCellOf(hitLevel));
@@ -41,8 +44,9 @@ void main()
         int k = hitCell * 6 + planeFacingOf(volume.planes[plane]);
         int area = volume.surfaces[k].areaNormal.w;
         if ((word & TraceBlockedBit) == 0u && area > 0)
-            light.rgb = share * volume.planeCovers[plane] * faceRadiance(k, area, pass.bounceNumber);
-        light.a = 1.0 - share;
+            light.rgb += share * volume.planeCovers[plane] * faceRadiance(k, area, pass.bounceNumber);
+        light.a += 1.0 - share;
     }
+    light /= float(TraceRays);
     volume.field[index] = packHalf4(light);
 }

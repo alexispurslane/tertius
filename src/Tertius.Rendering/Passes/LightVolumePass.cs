@@ -15,6 +15,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int OuterSide = 18;
     private const int OuterWidth = 1;
     private const int Directions = 32;
+
+    // The rays that each cell casts per field direction (volume_layout.glsl, TraceRays).
+    internal const int TraceRays = 1;
     private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
@@ -55,7 +58,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint PlaneCoversBytes = CellCount * PlanesPerCell * 4;
     private const uint OccupancyBytes = (CellCount + 63) / 64 * 2 * 4;
     internal const uint TraceHitsOffset = PlaneCoversOffset + PlaneCoversBytes + OccupancyBytes;
-    internal const uint TraceHitsBytes = CellCount * Directions * 4;
+    internal const uint TraceHitsBytes = CellCount * Directions * TraceRays * 4;
 
     // The field, for the test hook VulkanRenderer.ReadVolumeField.
     internal const uint FieldOffset = TraceHitsOffset + TraceHitsBytes;
@@ -451,7 +454,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
         // THE TRACE (volume_trace.glsl): one ray per cell and field direction, once per frame. Each bounce then fetches the
         // light of the hit words into the field.
-        Dispatch(context: context, pipeline: trace, index: 0, x: WorkGroups(CellCount), y: Directions);
+        Dispatch(context: context, pipeline: trace, index: 0, x: WorkGroups(CellCount), y: Directions * TraceRays);
         context.TimeStep("trace");
         RecordBounces(context);
     }

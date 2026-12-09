@@ -78,7 +78,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     FaceLight moversLight[CellCount * 6];       // 32 B each, offset 15,482,560
     float planeCovers[CellCount * PlanesPerCell]; // each plane's cover (THE TRACE), offset 18,175,168
     uint traceOccupancy[TraceOccupancyWords];   // one bit per cell that holds a plane (THE TRACE), offset 18,511,744
-    uint traceHits[CellCount * Directions];     // the plane that each field entry's ray takes (THE TRACE), offset 18,513,504
+    uint traceHits[CellCount * Directions * TraceRays]; // the planes that each field entry's rays take (THE TRACE), offset 18,513,504
     uvec2 field[CellCount * Directions];        // half4 cell-center directional light field, offset 20,308,576
     vec4 bounce[CellCount * 6];                 // bounce-1 face radiance (rad1.rgb, 0), offset 23,898,720
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 25,245,024
