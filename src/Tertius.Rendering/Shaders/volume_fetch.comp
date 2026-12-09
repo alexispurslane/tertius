@@ -1,7 +1,12 @@
 #version 460
-// THE TRACE (#168, research): each field entry takes the light of the plane that its ray hit (volume_trace.comp): for
-// now the radiance of the hit cell's face of the plane's facing, of bounce 0 or 1, and 0 with no sky. A ray that left
-// the outer grid takes the sky: no light, and a transmission of 1, which the read turns into the environment's light.
+// THE TRACE (#168, research): each field entry takes the light of the plane that its ray hit (volume_trace.comp): the
+// radiance of the hit cell's face of the plane's facing, of bounce 0 or 1, times the plane's cover, and 0 with no sky. A ray
+// that left the outer grid takes the sky: no light, and a transmission of 1, which the read turns into the environment's
+// light.
+//
+// THE PLANES' LOOK (#168, research): with the index's bit 2, the radiance of bounce 0 is the plane's own: its bin's glow
+// and its bin's paint of each group times that group's light of the face (volume_capture.comp, THE PLANES' LOOK). Bounce
+// 1 adds the face's bounce light over its bounce 0 to it.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
@@ -24,6 +29,34 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer TraceCoverWord
     layout(offset = 20306816) float covers[];
 }
 traceCover;
+// LightVolumePass.LookOffset: the look bins, 12 words each, then each plane's bin.
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer LookWords
+{
+    layout(offset = 67108864) uint words[];
+}
+look;
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer PlaneBinWords
+{
+    layout(offset = 79225600) uint bins[];
+}
+planeBins;
+
+// The plane's own radiance of bounce 0 (THE PLANES' LOOK), or none where its bin holds no area.
+vec3 planeRadiance(int cell, int slot, int k)
+{
+    uint at = (uint(cell * BinsPerCell) + planeBins.bins[cell * PlanesPerCell + slot]) * 12u;
+    uint area = look.words[at + 7u];
+    if (area == 0u)
+        return vec3(0.0);
+    uvec4 paint = uvec4(look.words[at], look.words[at + 1u], look.words[at + 2u], look.words[at + 3u]);
+    uvec4 movers = uvec4(look.words[at + 8u], look.words[at + 9u], look.words[at + 10u], look.words[at + 11u]);
+    vec3 rad = vec3(look.words[at + 4u], look.words[at + 5u], look.words[at + 6u]) * EmissionScale;
+    FaceLight lasting = volume.lastingLight[k];
+    FaceLight moving = volume.moversLight[k];
+    rad += reflectedLight(paint - movers, lasting.total.rgb, lasting.grayKept.rgb);
+    rad += reflectedLight(movers, moving.total.rgb, moving.grayKept.rgb);
+    return clamp(rad / float(area), vec3(0.0), vec3(MaxFieldValue));
+}
 
 void main()
 {
@@ -34,17 +67,29 @@ void main()
     int level = levelOfCell(cell);
     int index = fieldIndex(level, direction, cell - firstCellOf(level));
     uint word = traceHits.words[index];
+    // Research: bit 3 takes bounce 0's radiance in the pass of bounce 1.
+    uint bounceNumber = (pass.bounceNumber & 8u) != 0u ? 0u : pass.bounceNumber & 1u;
+    bool ownLook = (pass.bounceNumber & 4u) != 0u;
     vec4 light = vec4(0.0);
     if (word == TraceSky)
         light.a = 1.0;
     else if (word != TraceBlocked)
     {
         int hitCell = traceHitCell(word);
-        int facing = planeFacingOf(volume.planes[hitCell * PlanesPerCell + traceHitSlot(word)]);
+        int slot = traceHitSlot(word);
+        int facing = planeFacingOf(volume.planes[hitCell * PlanesPerCell + slot]);
         int k = hitCell * 6 + facing;
         int area = volume.surfaces[k].areaNormal.w;
-        if (area > 0)
-            light.rgb = traceCover.covers[hitCell * PlanesPerCell + traceHitSlot(word)] * faceRadiance(k, area, pass.bounceNumber);
+        vec3 rad = vec3(0.0);
+        if (ownLook)
+        {
+            rad = planeRadiance(hitCell, slot, k);
+            if (bounceNumber != 0u && area > 0)
+                rad += max(faceRadiance(k, area, 1u) - faceRadiance(k, area, 0u), vec3(0.0));
+        }
+        else if (area > 0)
+            rad = faceRadiance(k, area, bounceNumber);
+        light.rgb = traceCover.covers[hitCell * PlanesPerCell + slot] * rad;
     }
     volume.field[index] = packHalf4(light);
 }

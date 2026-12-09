@@ -786,6 +786,9 @@ internal struct CapturePushConstants
 
     /// <summary>0 for a frame's capture, 1 for the rest capture into the cache's dirty slots (volume_rest_cache.glsl).</summary>
     public uint Mode;
+
+    /// <summary>Research (#168): the device address of the bins' look words, or 0 (THE PLANES' LOOK).</summary>
+    public ulong Look;
 }
 
 /// <summary>

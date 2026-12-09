@@ -81,6 +81,14 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Mes
 // or the rest cache's (THE REST CACHE, volume_rest_cache.glsl).
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer FaceTarget { SurfaceBucket faces[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer PlaceTarget { SurfacePlaces places[]; };
+// THE PLANES' LOOK (#168, research): LookWords words per bin, at ((cell × BinsPerCell + bin) × LookWords): [0..3] the paint sums
+// of the restraint (SurfaceBucket.color's units), [4..6] area times glow (SurfaceBucket.source's units), [7] the area word
+// and [8..11] the movers' paint sums.
+// A sample adds to them only where no finer grid holds its place: there the trace's rays meet this level's planes
+// (THE LINES' OCCLUDERS), so its weight is 1. The bin is the bin of the sample's main cell (binColumn).
+const uint LookWords = 12u;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer LookTarget { uint words[]; };
+int heightBin(vec3 paint0, vec4 plane, int ca, int cu, int cv);
 
 const uint VertexWords = 13u;
 // The bits of Job.flags, as LightVolumePass writes them.
@@ -525,6 +533,7 @@ void paintColumn(Job job, uint slot, int px, int py)
     // sub-voxels of this level, and the integer tests decide the two weights that do not follow the camera (#151): a
     // sample outside the finer grid has the weight 1, and a cell inside the finer grid's inner cells, whose share is 1,
     // takes nothing, not even the plain sums, which no pass reads in a face without paint of its own.
+    bool inFiner = false;
     float kept = 1.0;
     if (finerGridCounts(level))
     {
@@ -532,6 +541,7 @@ void paintColumn(Job job, uint slot, int px, int py)
         ivec3 fine = ivec3(floor(place * 0.5)) - finer.xyz;
         if (withinGrid(level - 1, fine))
         {
+            inFiner = true;
             ivec3 firstChild = 2 * anchored - finer.xyz;
             if (all(greaterThanEqual(firstChild, ivec3(finer.w)))
                 && all(lessThanEqual(firstChild + 1, ivec3(sideOf(level - 1) - 1 - finer.w))))
@@ -608,6 +618,20 @@ void paintColumn(Job job, uint slot, int px, int py)
     // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
     for (int i = 0; i < 3; ++i)
         atomicAdd(places.places[k].owned[i], placeWords[i]);
+    if (any(notEqual(capture.look, uvec2(0u))) && !inFiner)
+    {
+        int bin = side * HeightBins + heightBin(paint0, plane, anchored[a], anchored[u], anchored[v]);
+        LookTarget look = LookTarget(capture.look);
+        uint at = uint(target * BinsPerCell + bin) * LookWords;
+        for (int i = 0; i < 4; ++i)
+            atomicAdd(look.words[at + uint(i)], paintWords[i]);
+        for (int i = 0; i < 3; ++i)
+            atomicAdd(look.words[at + 4u + uint(i)], uint(round(area * glow[i] / EmissionScale)));
+        atomicAdd(look.words[at + 7u], uint(areaWord));
+        if (!atRest)
+            for (int i = 0; i < 4; ++i)
+                atomicAdd(look.words[at + 8u + uint(i)], paintWords[i]);
+    }
     // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
     // paint is exactly its part of the face's paint and its place is where that paint lies.
     if (atRest)

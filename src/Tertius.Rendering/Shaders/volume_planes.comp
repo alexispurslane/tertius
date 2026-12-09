@@ -60,6 +60,18 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer TraceCoverWord
     layout(offset = 20306816) float covers[];
 }
 traceCover;
+// THE PLANES' LOOK (#168, research): with the mode 1, each kept plane's bin, which volume_fetch.comp reads the look of
+// (volume_capture.comp, THE PLANES' LOOK). The look's region starts at LightVolumePass.LookOffset.
+layout(push_constant) uniform Planes
+{
+    uint mode;
+}
+pass;
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) buffer PlaneBinWords
+{
+    layout(offset = 79225600) uint bins[];
+}
+planeBins;
 
 void reduceCell(int cell)
 {
@@ -91,6 +103,8 @@ void reduceCell(int cell)
         vec3 n = dot(sums, sums) > 0.0 ? normalize(sums) : axisNormal(facing);
         vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
+        if (pass.mode == 1u)
+            planeBins.bins[cell * PlanesPerCell + s] = uint(best);
         volume.planes[cell * PlanesPerCell + s] =
             packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu);
         uint touch = volumeBins.binWords[at + 7] & 0xffffu;

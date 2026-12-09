@@ -241,6 +241,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal static readonly bool Trace = Environment.GetEnvironmentVariable("TERTIUS_VOLUME_TRACE") != "0";
     // Research: the trace's debug mode (volume_trace.comp), TERTIUS_VOLUME_TRACE_MODE.
     private static readonly uint TraceMode = uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_TRACE_MODE"), out uint m) ? m : 0;
+    // THE PLANES' LOOK (#168, research): TERTIUS_VOLUME_PLANE_LOOK=1 gives each plane its own bin's paint and glow
+    // (volume_capture.comp, volume_fetch.comp) and turns the rest cache off. It needs the trace.
+    internal static readonly bool PlaneLook = Trace && Environment.GetEnvironmentVariable("TERTIUS_VOLUME_PLANE_LOOK") == "1";
+    // Research: TERTIUS_VOLUME_FETCH_DEBUG=8 takes bounce 0's radiance in the fetch of bounce 1.
+    private static readonly uint FetchDebug = uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_FETCH_DEBUG"), out uint f) ? f : 0;
+    // The look's region past the volume's other words: the look bins, 12 words each, then each plane's bin. The shaders
+    // name these offsets as numbers.
+    internal const uint LookOffset = 64u << 20;
+    private const uint LookBinBytes = CellCount * BinsPerCell * 12 * 4;
+    private const uint LookBytes = LookBinBytes + CellCount * PlanesPerCell * 4;
 
     public LightVolumePass(
         VulkanDevice device,
@@ -250,11 +260,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         ShaderConstants constants
     )
     {
+        if (PlaneLook && BufferBytes > LookOffset)
+            throw new InvalidOperationException("The look's region overlaps the volume's words.");
         this.layouts = layouts;
         Buffer = GpuBuffer.Create(
             device: device,
             allocator: allocator,
-            size: BufferBytes,
+            size: PlaneLook ? LookOffset + LookBytes : BufferBytes,
             // The capture writes the faces' records, their place words and the bins through their addresses, so that the
             // same capture fills the rest cache.
             usage: BufferUsageFlags.StorageBufferBit
@@ -527,6 +539,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
             size: BinsBytes,
             data: 0
         );
+        if (PlaneLook)
+            context.Vk.CmdFillBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: Buffer.Handle,
+                dstOffset: LookOffset,
+                size: LookBinBytes,
+                data: 0
+            );
 
         Capture(context: context, grids: grids, cells: cells, renamed: renamed);
         context.TimeStep("capture");
@@ -549,7 +569,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             );
         }
         context.TimeStep("transfer to the coarser grids");
-        Dispatch(context: context, pipeline: planes, index: 0, x: WorkGroups(CellCount), y: 1);
+        Dispatch(context: context, pipeline: planes, index: PlaneLook ? 1u : 0u, x: WorkGroups(CellCount), y: 1);
         context.TimeStep("planes");
         if (KeepBins)
             return;
@@ -579,7 +599,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             string[] steps = BounceSteps[bouncePass];
             if (Trace)
             {
-                Dispatch(context: context, pipeline: fetch, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
+                Dispatch(context: context, pipeline: fetch, index: bouncePass | (PlaneLook ? 4u : 0u) | FetchDebug, x: WorkGroups(CellCount), y: Directions);
                 context.TimeStep(bouncePass == 0 ? "bounce 1 fetch" : "bounce 2 fetch");
             }
             else
@@ -704,7 +724,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         bool renamed
     )
     {
-        bool cached = UseRestCache;
+        bool cached = UseRestCache && !PlaneLook;
         restSurfaces.Clear();
         restKeys.Clear();
         int count = 0;
@@ -774,6 +794,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Faces = Buffer.Address + SurfacesOffset,
             Places = Buffer.Address + PlacesOffset,
             Bins = Buffer.Address + BinsOffset,
+            Look = PlaneLook ? Buffer.Address + LookOffset : 0,
             Mode = CaptureFrame,
         };
 
@@ -784,6 +805,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             Faces = cache.Address,
             Places = cache.Address + LightVolumeRestCache.PlacesOffset,
             Bins = cache.Address + LightVolumeRestCache.BinsOffset,
+            Look = 0,
             Mode = CaptureRest,
         };
 

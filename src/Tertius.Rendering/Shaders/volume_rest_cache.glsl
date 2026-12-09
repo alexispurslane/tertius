@@ -34,6 +34,8 @@ layout(push_constant) uniform Capture
     // The rest cache's first word.
     uvec2 cache;
     uint mode;  // CaptureFrame or CaptureRest
+    // Research (#168, THE PLANES' LOOK in volume_capture.comp): where the capture adds each bin's paint and glow, or 0.
+    uvec2 look;
 }
 capture;
 

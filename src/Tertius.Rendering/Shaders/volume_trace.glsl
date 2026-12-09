@@ -51,6 +51,17 @@ void traceCellPlanes(int level, ivec3 c, vec3 a, vec3 r, float tFrom, float tTo,
         return;
     if (traceDebugMode == 4u)
         return;
+    // Research: the mode 16 blocks a ray where it enters a cell that dropped bins.
+    if (traceDebugMode == 16u && (volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+    {
+        float meters = tFrom * volume.grids[level].w;
+        if (meters < hit.t)
+        {
+            hit.t = meters;
+            hit.word = TraceBlocked;
+        }
+        return;
+    }
     vec3 cell = vec3(c);
     for (int s = 0; s < PlanesPerCell; ++s)
     {
@@ -187,6 +198,50 @@ void tracePiece(int level, vec3 start, vec3 r, float t0, float t1, inout TraceHi
     traceLevel(level, (start - grid.xyz) / grid.w, r, t0 / grid.w, t1 / grid.w, hit);
 }
 
+// THE HIT'S LIGHT PLACE: a hit takes the light of its cell's face, which the shading pass lights at the face's place, the
+// mean place of all of the face's surfaces in the cell. One bin can hold surfaces on both sides of a thin wall, such as a
+// floor outside a closed box and the box's own floor slab 2 cm above it inside. Its face's place then lies inside the box
+// and takes the lamp inside. So a hit takes its light only when the segment from the hit point to the face's place crosses
+// no other plane of the hit cell. Otherwise the ray is blocked, and that light is lost. It is the trace's form of the face
+// visibility, which carries a face's light only along lines from the face's place.
+bool traceLightPlaceClear(uint word, vec3 point)
+{
+    int globalCell = traceHitCell(word);
+    int slot = traceHitSlot(word);
+    int level = levelOfCell(globalCell);
+    ivec3 c = coordinates(level, globalCell - firstCellOf(level));
+    int k = globalCell * 6 + planeFacingOf(volume.planes[globalCell * PlanesPerCell + slot]);
+    int area = volume.surfaces[k].areaNormal.w;
+    if (area <= 0)
+        return true;
+    vec4 grid = volume.grids[level];
+    vec3 cell = vec3(c);
+    vec3 x = (point - grid.xyz) / grid.w - cell;
+    vec3 p = faceCentroid(k, c, area) - cell;
+    for (int s = 0; s < PlanesPerCell; ++s)
+    {
+        uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+        uint mask = planeMaskOf(packed);
+        if (mask == 0u)
+            break;
+        if (s == slot)
+            continue;
+        vec3 n = planeNormalOf(packed);
+        float d = planeOffsetOf(packed);
+        float fx = dot(n, x - vec3(0.5)) - d;
+        float fp = dot(n, p - vec3(0.5)) - d;
+        if (fx * fp >= 0.0)
+            continue;
+        vec3 y = x + (p - x) * (fx / (fx - fp));
+        if (min(y.x, min(y.y, y.z)) < -PlaneSeamMargin || max(y.x, max(y.y, y.z)) > 1.0 + PlaneSeamMargin)
+            continue;
+        int axis = planeFacingOf(packed) / 2;
+        if (planeMaskHolds(mask, vec2(y[(axis + 1) % 3], y[(axis + 2) % 3])))
+            return false;
+    }
+    return true;
+}
+
 // The word of the plane that the ray from `start` (meters, in the grids' frame) along the unit `r` takes (THE TRACE).
 uint traceRay(vec3 start, vec3 r)
 {
@@ -214,7 +269,11 @@ uint traceRay(vec3 start, vec3 r)
         tracePiece(level, start, r, spans[level - 1].y, spans[level].y, hit);
     if (hit.word == TraceSky)
         return TraceSky;
-    return hit.tFront <= hit.t + TraceFrontWindow ? hit.frontWord : hit.word;
+    bool front = hit.tFront <= hit.t + TraceFrontWindow;
+    uint word = front ? hit.frontWord : hit.word;
+    if (word == TraceBlocked || traceDebugMode == 32u)
+        return word;
+    return traceLightPlaceClear(word, start + r * (front ? hit.tFront : hit.t)) ? word : TraceBlocked;
 }
 #endif
 
