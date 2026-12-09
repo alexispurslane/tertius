@@ -188,6 +188,14 @@ uvec2 packTap(float passShare, uint visSides, uint hitCode, float hitFrac, bool 
     return uvec2(x, hitCode & 0xffu);
 }
 
+// Whether the plane of slot `slot` of the global cell `globalCell` faces along `toward`: whether its surfaces' summed
+// normal (THE PLANE'S SURFACE) points that way. A tap takes the light of the plane that closed its line only when the
+// plane faces the tap's cell (THE TAPS in volume_source.comp).
+bool planeFaces(int globalCell, int slot, vec3 toward)
+{
+    return dot(volume.planeSurfaces[planeSlotIndex(globalCell, slot)].areaNormal.xyz, toward) > 0.0;
+}
+
 // A tap that passes whole and takes no plane's light: packTap(1.0, 0u, 255u, 0.0, false).
 const uvec2 ClearTap = uvec2(0x0000ffffu, 0x000000ffu);
 
