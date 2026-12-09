@@ -34,8 +34,8 @@ public sealed class LightVolumeFieldPointTests
     /// </summary>
     private readonly record struct GuardPlace(Vector3 Position, float OwnShare, float HandedShare, int Corners);
 
-    /// <summary>What one render gives: the probe's image and each cell's field point.</summary>
-    private readonly record struct Frame(float[] Image, Vector3[] FieldPoints);
+    /// <summary>What one render gives: the probe's image, each cell's field point and the planes.</summary>
+    private readonly record struct Frame(float[] Image, Vector3[] FieldPoints, uint[] Planes);
 
     private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
     {
@@ -90,7 +90,7 @@ public sealed class LightVolumeFieldPointTests
                 .Should()
                 .Be(new Vector4(x: -4, y: -4, z: -4, w: 0.5f), "the probe's places are given for this grid");
             grids[2].Should().Be(new Vector4(x: -9, y: -9, z: -9, w: 1), "the probe's places are given for this grid");
-            return new(probe.Read(), renderer.ReadVolumeFieldPoints());
+            return new(probe.Read(), renderer.ReadVolumeFieldPoints(), renderer.ReadVolumePlanes());
         }
         finally
         {
@@ -319,8 +319,9 @@ public sealed class LightVolumeFieldPointTests
     [InlineData(2)]
     public void AThinWallThroughACenterMovesItsFieldPointPastOneFaceOnly(int level)
     {
-        // The slab's two faces lie 1 cm from the center, on either side. The larger plane moves the field point past
-        // itself, and the other face then lies an eighth of a cell and the slab's thickness from it and moves nothing.
+        // The slab's two faces lie 1 cm from the center, on either side. The nearer face, or the larger at a tie, moves the
+        // field point past itself, and the other face then lies an eighth of a cell and the slab's thickness from it
+        // and moves nothing.
         float width = 0.25f * (1 << level);
         float middle = 0.125f * (1 << level);
         Frame frame = SlabThroughCenters(level, emitterAbove: true).Frame;
@@ -459,5 +460,174 @@ public sealed class LightVolumeFieldPointTests
         fromAbove
             .Should()
             .OnlyContain(w => w > 0.95f, "every ray up from the field points leaves through the open sky");
+    }
+
+    /// <summary>
+    /// The planes of a slab across y in a cell, each whole over the cell: its top face <paramref name="top"/> cells over
+    /// the cell's center, facing +y, and its bottom face <paramref name="bottom"/> cells over it, facing −y.
+    /// <paramref name="bottomFirst"/> puts the bottom face in the first slot, as when its area is the larger.
+    /// </summary>
+    private static VolumePlanes.Plane[] Slab(float top, float bottom, bool bottomFirst)
+    {
+        VolumePlanes.Plane up = new(Normal: Vector3.UnitY, Offset: top, Facing: 2, Mask: 0xffff);
+        VolumePlanes.Plane down = new(Normal: -Vector3.UnitY, Offset: -bottom, Facing: 3, Mask: 0xffff);
+        return bottomFirst ? [down, up] : [up, down];
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACenterOnASlabsTopFaceMovesItsFieldPointOverTheSlabWhicheverFaceIsTheLargerPlane(bool bottomFirst)
+    {
+        // The top face's plane lies 0.004 cell over the center, as a floor's plane lies 1 mm in front of it at the 0.25 m
+        // grid, and the bottom face 0.1 cell under it. The center lies on the top face, so the slab's top is the nearer
+        // surface. Before #196, the larger plane moved the point first: where the bottom face was the larger, it moved
+        // the point through the slab to 0.225 cell under the center.
+        Vector3 point = VolumePlanes.FieldPointOffset(Slab(top: 0.004f, bottom: -0.1f, bottomFirst: bottomFirst));
+
+        point
+            .Y.Should()
+            .BeApproximately(
+                0.004f + VolumePlanes.FieldPointClearance,
+                1e-5f,
+                "the point moves 1/8 cell over the top face"
+            );
+        point.X.Should().Be(0, "the faces move it along their normals only");
+        point.Z.Should().Be(0, "the faces move it along their normals only");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACenterJustInsideASlabsBottomFaceMovesItsFieldPointUnderTheSlabWhicheverFaceIsTheLargerPlane(
+        bool bottomFirst
+    )
+    {
+        // The center lies 0.01 cell over the bottom face and 0.1 cell under the top face: the bottom face is the nearer
+        // surface.
+        Vector3 point = VolumePlanes.FieldPointOffset(Slab(top: 0.1f, bottom: -0.01f, bottomFirst: bottomFirst));
+
+        point
+            .Y.Should()
+            .BeApproximately(
+                -0.01f - VolumePlanes.FieldPointClearance,
+                1e-5f,
+                "the point moves 1/8 cell under the bottom face"
+            );
+    }
+
+    [Theory]
+    [InlineData(-0.07f, 0.03f, false)]
+    [InlineData(-0.07f, 0.03f, true)]
+    [InlineData(-0.24f, -0.12f, false)]
+    [InlineData(-0.24f, -0.12f, true)]
+    public void ACenterNearAGapNarrowerThanTwoClearancesMovesItsFieldPointToTheMiddleOfTheGap(
+        float floor,
+        float ceiling,
+        bool ceilingFirst
+    )
+    {
+        // A floor's top face `floor` cells over the center, facing +y, and a ceiling's bottom face `ceiling` cells over it,
+        // facing −y: a gap 0.1 or 0.12 cell high, narrower than two clearances (1/4 cell). The point cannot stand 1/8 cell
+        // in front of both faces, so it stands in the middle. In the second case the center lies behind the ceiling's
+        // face, as under #196's hanging plate. Before, the second face moved the point back behind the first.
+        VolumePlanes.Plane up = new(Normal: Vector3.UnitY, Offset: floor, Facing: 2, Mask: 0xffff);
+        VolumePlanes.Plane down = new(Normal: -Vector3.UnitY, Offset: -ceiling, Facing: 3, Mask: 0xffff);
+
+        Vector3 point = VolumePlanes.FieldPointOffset(ceilingFirst ? [down, up] : [up, down]);
+
+        point.Y.Should().BeApproximately((floor + ceiling) / 2, 1e-5f, "the point stands in the middle of the gap");
+    }
+
+    [Fact]
+    public void AFieldPointUnderAHangingPlateANarrowGapOverAFloorStandsInTheMiddleOfTheGap()
+    {
+        // LightVolumePlaneSlabTests' hanging plate: a plate 1 cm thick across x at x = 0.07 m, from 3 cm to 60 cm over a
+        // floor whose top lies at z = -0.935 m. In the 0.25 m cell centered at (0.125, 0.125, -0.875) m, the floor's top
+        // plane lies 0.236 cell under the center and the plate's bottom plane 0.125 cell under it, and the plate's bottom
+        // face covers the center at the edge of its mask. The plate's bottom face, the nearer, moves the point under the
+        // floor's top, and the floor's top moves it back up: before, to 0.005 cell behind the plate's bottom face. The
+        // point stands in the middle of the gap, 0.18 cell under the center.
+        Vector3 center = new(0.125f, 0.125f, -0.875f);
+        const float floor = -0.935f;
+        Frame frame = Render(
+            kit =>
+            {
+                kit.White(new(-1, -0.75f, floor - 0.04f), new(1, 0.75f, floor));
+                kit.White(new(0.065f, -0.3f, floor + 0.03f), new(0.075f, 0.55f, floor + 0.6f));
+            },
+            sky: false
+        );
+        int cell = GlobalCellOf(0, center);
+        Vector3 point = center + frame.FieldPoints[cell] * 0.25f;
+
+        VolumeTestReport.Write($"Field point, under the hanging plate: {point}");
+        point.Z.Should().BeApproximately(-0.92f, 0.0025f, "the field point stands in the middle of the gap");
+        Enumerable
+            .Range(0, frame.FieldPoints.Length)
+            .Where(c =>
+                Vector3.Distance(frame.FieldPoints[c], VolumePlanes.FieldPointOffset(frame.Planes, c)) > 2f / 1024
+            )
+            .Should()
+            .BeEmpty("the C# copy of the rule places every field point where the GPU does");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AFloorWhoseTopFaceHoldsACenterMovesItsFieldPointOverTheFloorWhenItsBottomFaceIsTheLargerPlane(int level)
+    {
+        // A floor 0.1 cell thick whose top face lies on a row of the level's centers, and a block in the low corner of one
+        // of those cells that covers 0.3 by 0.3 cell of the floor's top. The block makes the floor's bottom face the
+        // cell's largest plane, as the lamp and the leg did in #196's lamp cell (13, 9, 7) of the 1 m grid. The cell's
+        // field point moves 1/8 cell over the floor's top, where the floor reads it. Before #196, the bottom face moved
+        // it under the floor.
+        float width = 0.25f * (1 << level);
+        Vector3 center = WallCenter(level) with { Z = WallCenter(level).Y };
+        Vector3 low = center - new Vector3(width / 2);
+        Frame frame = Render(
+            kit =>
+            {
+                kit.White(new(-8, center.Y - 0.1f * width, -8), new(8, center.Y, 8));
+                kit.White(
+                    new(low.X, center.Y, low.Z),
+                    new(low.X + 0.3f * width, center.Y + 0.3f * width, low.Z + 0.3f * width)
+                );
+            },
+            sky: false
+        );
+        int cell = GlobalCellOf(level, center);
+        Vector3 point = center + frame.FieldPoints[cell] * width;
+        VolumePlanes.Plane first = VolumePlanes.PlanesOf(frame.Planes, cell)[0];
+
+        VolumeTestReport.Write(
+            $"Field point, a floor's top face on a center of level {level} under a block: first plane {first.Normal}, field point {point}"
+        );
+        first.Normal.Y.Should().BeLessThan(-0.99f, "the block makes the floor's bottom face the largest plane");
+        point
+            .Y.Should()
+            .BeApproximately(center.Y + 0.125f * width, 0.01f * width, "the field point moves 1/8 cell over the floor");
+        Enumerable
+            .Range(0, frame.FieldPoints.Length)
+            .Where(c =>
+                Vector3.Distance(frame.FieldPoints[c], VolumePlanes.FieldPointOffset(frame.Planes, c)) > 2f / 1024
+            )
+            .Should()
+            .BeEmpty("the C# copy of the rule places every field point where the GPU does");
+    }
+
+    /// <summary>The global cell of <paramref name="level"/> that holds <paramref name="place"/> (m), with the camera at the origin.</summary>
+    private static int GlobalCellOf(int level, Vector3 place)
+    {
+        float width = 0.25f * (1 << level);
+        float origin = level switch
+        {
+            0 => -2,
+            1 => -4,
+            _ => -9,
+        };
+        int Of(float x) => (int)MathF.Floor((x - origin) / width);
+        return VolumePlanes.CellOf(level, (Of(place.X), Of(place.Y), Of(place.Z)));
     }
 }

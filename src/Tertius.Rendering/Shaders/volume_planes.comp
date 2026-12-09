@@ -36,24 +36,46 @@ uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
 }
 
 // The offset of the field point of the global cell `cell` from its center, in its cells (THE FIELD POINT), from the
-// planes that the pass has written.
+// planes that the pass has written: the plane nearest the point moves it first, each plane moves it once, and a plane
+// that moved it before and faces against the move keeps it at least as far in front of itself as of the moving plane.
 vec3 fieldPointOffset(int cell)
 {
     vec3 point = vec3(0.5);
-    for (int s = 0; s < PlanesPerCell; ++s)
+    uint moved = 0u;
+    for (int move = 0; move < PlanesPerCell; ++move)
     {
-        uvec2 packed = volume.planes[cell * PlanesPerCell + s];
-        uint mask = planeMaskOf(packed);
-        if (mask == 0u)
+        int nearest = -1;
+        float nearestHeight = FieldPointClearance;
+        for (int s = 0; s < PlanesPerCell; ++s)
+        {
+            uvec2 packed = volume.planes[cell * PlanesPerCell + s];
+            uint mask = planeMaskOf(packed);
+            if (mask == 0u)
+                break;
+            float height = dot(planeNormalOf(packed), point - vec3(0.5)) - planeOffsetOf(packed);
+            if (((moved >> uint(s)) & 1u) != 0u || abs(height) >= abs(nearestHeight))
+                continue;
+            int axis = planeFacingOf(packed) / 2;
+            if (planeMaskCover(mask, vec2(point[(axis + 1) % 3], point[(axis + 2) % 3])) < TouchCoverEdge)
+                continue;
+            nearest = s;
+            nearestHeight = height;
+        }
+        if (nearest < 0)
             break;
-        vec3 n = planeNormalOf(packed);
-        float height = dot(n, point - vec3(0.5)) - planeOffsetOf(packed);
-        if (abs(height) >= FieldPointClearance)
-            continue;
-        int axis = planeFacingOf(packed) / 2;
-        if (planeMaskCover(mask, vec2(point[(axis + 1) % 3], point[(axis + 2) % 3])) < TouchCoverEdge)
-            continue;
-        point += (FieldPointClearance - height) * n;
+        vec3 normal = planeNormalOf(volume.planes[cell * PlanesPerCell + nearest]);
+        float distance = FieldPointClearance - nearestHeight;
+        for (int s = 0; s < PlanesPerCell; ++s)
+        {
+            uvec2 packed = volume.planes[cell * PlanesPerCell + s];
+            float facing = dot(planeNormalOf(packed), normal);
+            if (((moved >> uint(s)) & 1u) == 0u || facing >= 0.0)
+                continue;
+            float height = dot(planeNormalOf(packed), point - vec3(0.5)) - planeOffsetOf(packed);
+            distance = min(distance, (height - nearestHeight) / (1.0 - facing));
+        }
+        moved |= 1u << uint(nearest);
+        point += max(distance, 0.0) * normal;
     }
     return point - vec3(0.5);
 }
