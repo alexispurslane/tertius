@@ -598,8 +598,8 @@ void paintColumn(Job job, uint slot, int px, int py)
     // cell (#93's hardening).
     float areaWord = round(area);
     uvec3 placeWords = surfacePlaceWords(areaWord, local);
-    // The face's sums and the movers' sums add the same words, so the lasting group's normal and paint, the face's less
-    // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
+    // The face's sums and the movers' sums add the same words, so the lasting group's normal, the face's less the movers',
+    // can never fall below 0 (volume.glsl, lastingSums).
     ivec3 normalWords = ivec3(round(area * n));
     uvec4 paintWords = uvec4(round(area * paint));
     uvec3 glowWords;
@@ -607,21 +607,16 @@ void paintColumn(Job job, uint slot, int px, int py)
         glowWords[i] = uint(round(area * glow[i] / EmissionScale));
     atomicAdd(faces.faces[k].areaNormal.w, int(areaWord));
     for (int i = 0; i < 3; ++i)
-    {
         atomicAdd(faces.faces[k].areaNormal[i], normalWords[i]);
-        atomicAdd(faces.faces[k].source[i], glowWords[i]);
-    }
-    for (int i = 0; i < 4; ++i)
-        atomicAdd(faces.faces[k].color[i], paintWords[i]);
-    // THE PLANES' LOOK (volume.glsl): the same paint and glow words go to the look of the sample's group in the bin of
-    // its cell, facing and third, where binColumn adds the column's area.
+    // THE PLANES' LOOK (volume.glsl): the paint and glow words go only to the look of the sample's group in the bin of its
+    // cell, facing and third, where binColumn adds the column's area. The face reads them there (THE FACE'S LOOK).
     int bin = side * HeightBins + heightBin(paint0, plane, anchored[a], anchored[u], anchored[v]);
     addLookToBin((target * BinsPerCell + bin) * BinWords, atRest ? 0 : 1, paintWords, glowWords);
     // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
     for (int i = 0; i < 3; ++i)
         atomicAdd(places.places[k].owned[i], placeWords[i]);
-    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
-    // paint is exactly its part of the face's paint and its place is where that paint lies.
+    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's place
+    // is where its paint lies.
     if (atRest)
         return;
     atomicAdd(places.places[k].movers.w, uint(areaWord));
@@ -630,8 +625,6 @@ void paintColumn(Job job, uint slot, int px, int py)
         atomicAdd(places.places[k].movers[i], placeWords[i]);
         atomicAdd(places.places[k].moversNormal[i], normalWords[i]);
     }
-    for (int i = 0; i < 4; ++i)
-        atomicAdd(places.places[k].moversPaint[i], paintWords[i]);
 }
 
 // Whether the triangle in `slot`, in (u, v), overlaps the square [px, px + 1] × [py, py + 1] of a column: its bounds and

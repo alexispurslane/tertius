@@ -1,0 +1,22 @@
+#version 460
+// Test tool: six pixels per cell face of the light volume, row after row of the probe's image, for the face at
+// bucketIndex k from pixel 6k: the lasting group's paint (groupPaint), the movers' paint and the face's glow (faceGlow)
+// in xyz, each as two pixels, the low 16 bits of each word and then its high 16 bits, so that every value is a float's
+// exact integer. The probe runs after every pass of the light volume, so it reads each face as the later passes do.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    int p = pixel.x + int(frame.viewport.x) * pixel.y;
+    int k = p / 6;
+    if (k >= CellCount * 6)
+        return;
+    int part = (p % 6) / 2;
+    uvec4 words = part == 2 ? uvec4(faceGlow(k), 0u) : groupPaint(k, part);
+    uvec4 bits = p % 2 == 0 ? words & 0xFFFFu : words >> 16u;
+    imageStore(specularSample, pixel, vec4(bits));
+}

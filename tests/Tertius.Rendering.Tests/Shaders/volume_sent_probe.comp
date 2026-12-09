@@ -1,7 +1,7 @@
 #version 460
 // Test tool: one pixel per cell face of the light volume, at bucketIndex k, row after row of the probe's image. The pixel
 // holds the face's own outgoing light (SurfaceBucket.source, red, after the outgoing pass) in x, the gray paint of both
-// groups (SurfaceBucket.color.w) in y, the movers' group's gray paint (SurfacePlaces.moversPaint.w) in z, and what gray
+// groups (facePaint, w) in y, the movers' group's gray paint (groupPaint, w) in z, and what gray
 // paint keeps of the lasting group's light (lastingLight.grayKept, red) in w. The probe runs after the restriction, which
 // adds the finer grid's sums to a coarser face, so the values are the face's own only where no finer cell restricts into
 // it: a cell of the finest grid, or one beyond the finer grid's stored cells.
@@ -17,6 +17,6 @@ void main()
     if (k >= CellCount * 6)
         return;
     float sent = volume.surfaces[k].areaNormal.w > 0 ? uintBitsToFloat(volume.surfaces[k].source.r) : 0.0;
-    imageStore(specularSample, pixel, vec4(sent, float(volume.surfaces[k].color.w),
-        float(volume.surfacePlaces[k].moversPaint.w), volume.lastingLight[k].grayKept.r));
+    imageStore(specularSample, pixel, vec4(sent, float(facePaint(k).w),
+        float(groupPaint(k, MoversGroup).w), volume.lastingLight[k].grayKept.r));
 }

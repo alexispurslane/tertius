@@ -17,19 +17,17 @@ const float MaxVolumeRadiance = 32256.0;
 struct SurfaceBucket
 {
     ivec4 areaNormal; // xyz oriented area vector, w area
-    // The paint sums of the restraint (capturedPaint), in ReflectanceScale steps per unit of area x reflectance: rgb
-    // area times the paints' weighted colored parts, w area times their gray levels.
+    // Unused since #170, and always 0: a face's paint is the sum of its facing's three bins' looks (THE FACE'S LOOK).
+    // The one plane model (#171) drops the faces' records.
     uvec4 color;
-    // rgb holds one of two things, by pass. After the capture (volume_capture.comp): area times emission, as integers
-    // at EmissionScale. After the outgoing pass (volume_outgoing.comp): area times total outgoing radiance, as float
-    // bits, in every bucket with area. A raster write adds at least the 256 units of one sample's projected area, so a
-    // bucket with nonzero emission words has area, and the restriction, bounce and source passes read only float bits.
-    // w is unused.
+    // rgb: area times total outgoing radiance, as float bits, written by the outgoing pass (volume_outgoing.comp) in
+    // every bucket with area, from the face's glow and paint (THE FACE'S LOOK) and its light. The capture leaves it 0.
+    // The restriction, bounce and source passes read only these float bits. w is unused.
     uvec4 source;
 };
 // THE TWO GROUPS OF A FACE (#93). A cell face sends, for each of its groups, the group's paint times the lamps' light at
 // the group's place: the surfaces at rest in the lattice's frame (PreparedInstance.AtRest) and the movers. The class
-// chooses the sample. Paint, cover and glow stay per face (SurfaceBucket). ARCHITECTURE.md ("Directional light volume")
+// chooses the sample. The area stays per face (SurfaceBucket), and the paint and the glow are per bin (THE FACE'S LOOK). ARCHITECTURE.md ("Directional light volume")
 // holds the model's reasons and its named misbehaviors.
 struct SurfacePlaces
 {
@@ -44,7 +42,8 @@ struct SurfacePlaces
     // xyz the same fragments' sums of area times their outward normal; w is unused.
     ivec4 plainNormal;
     // The movers' group: the owned sums of the fragments that are not at rest. xyz area times place, as `owned`, and w
-    // the area; xyz area times outward normal; and the paint, as SurfaceBucket.color, a part of it.
+    // the area; and xyz area times outward normal. moversPaint is unused since #170 and always 0: the movers' paint is
+    // in their group's looks (THE FACE'S LOOK).
     uvec4 movers;
     ivec4 moversNormal;
     uvec4 moversPaint;
@@ -111,14 +110,14 @@ volumeBins;
 
 // THE PLANES' LOOK (#170, step 1 of the one plane model #168). Beside its shape, each bin sums the look of its surfaces,
 // per group: the surfaces at rest (group 0) and the movers (group 1), as a face's two groups split them (THE TWO GROUPS
-// OF A FACE). A group's look is LookWords words: [0..3] its paint, as SurfaceBucket.color sums it (capturedPaint), and
-// [4..6] its glow, area times emission at EmissionScale, as SurfaceBucket.source sums it after the capture. The capture
-// adds each painted sample's words to the bin of the sample's cell, facing and third, where the column's area goes in
-// THE BINS, with the sample's hand-over weight, the same words that it adds to its face. So a face's paint and glow are
-// the sums of the looks of its facing's three bins. The restriction adds a child bin's look to the parent bin that takes
-// the child's shape, at the child cell's share, as it adds a child face's paint to its parent face. A plane names its
-// bin by its facing and its third (THE PLANES), so it carries its bin's look. A bin that the reduce pass drops takes its
-// look with it, as it takes its shape, and a bin without shape has no plane to carry its look.
+// OF A FACE). A group's look is LookWords words: [0..3] its paint (capturedPaint), and [4..6] its glow, area times
+// emission at EmissionScale. The capture adds each painted sample's words, at the sample's hand-over weight, to the bin
+// of the sample's cell, facing and third, where the column's area goes in THE BINS. It is the only sum of the look: a
+// face's paint and glow are the sums of its facing's three bins (THE FACE'S LOOK). The restriction adds each child bin's
+// look to the parent bin that takes the child's shape, at a quarter of the child cell's share, and the look of a child
+// bin without shape to the parent third that holds the child third's middle. A plane names its bin by its facing and
+// its third (THE PLANES), so it carries its bin's look. A bin that the reduce pass drops takes its look with it, as it
+// takes its shape, and a bin without shape has no plane to carry its look.
 //
 // The looks live in volume.looks, group-major: the looks of the group at rest of every bin of every cell, then those of
 // the movers, so that the rest cache's slots hold the group at rest in the same layout. They outlive the reduce pass,
@@ -286,13 +285,34 @@ vec4 lastingSums(int k, out vec3 normalSums)
 // The two groups of a face (THE TWO GROUPS OF A FACE, above).
 const int LastingGroup = 0;
 const int MoversGroup = 1;
-// The paint of one group of the cell face `k`, in SurfaceBucket.color's units: the movers' own sums, and the face's
-// paint less those for the lasting group. Both hold only before the restriction adds a finer grid's paint to a parent
-// face; the shading and the outgoing passes run before it.
+// THE FACE'S LOOK (#170): a face's paint and glow are the sums of the looks of its facing's three bins (THE PLANES'
+// LOOK), so the capture sums each sample's look once, into its bin, and the faces keep no paint or glow of their own.
+// The restriction carries the looks per group, so these hold on every level after it too. Every pass reads a face's
+// paint and glow only through these functions. The paint of one group of the cell face `k` is in capturedPaint's units.
 uvec4 groupPaint(int k, int group)
 {
-    uvec4 movers = volume.surfacePlaces[k].moversPaint;
-    return group == MoversGroup ? movers : volume.surfaces[k].color - movers;
+    int at = lookIndex(group, k / 6, (k % 6) * HeightBins);
+    uvec4 paint = uvec4(0u);
+    for (int hb = 0; hb < HeightBins; ++hb, at += LookWords)
+        paint += uvec4(volume.looks[at], volume.looks[at + 1], volume.looks[at + 2], volume.looks[at + 3]);
+    return paint;
+}
+// Both groups' paint of the cell face `k`.
+uvec4 facePaint(int k)
+{
+    return groupPaint(k, LastingGroup) + groupPaint(k, MoversGroup);
+}
+// Both groups' glow of the cell face `k`: area times emission, as integers at EmissionScale.
+uvec3 faceGlow(int k)
+{
+    uvec3 glow = uvec3(0u);
+    for (int group = LastingGroup; group <= MoversGroup; ++group)
+    {
+        int at = lookIndex(group, k / 6, (k % 6) * HeightBins) + 4;
+        for (int hb = 0; hb < HeightBins; ++hb, at += LookWords)
+            glow += uvec3(volume.looks[at], volume.looks[at + 1], volume.looks[at + 2]);
+    }
+    return glow;
 }
 bool holdsPaint(uvec4 paint)
 {
@@ -322,7 +342,7 @@ GroupSurface groupSurface(int k, int group)
 // Whether the cell face `k` reflects direct light: the paint sums of its own captured surface are not zero.
 bool reflectsDirectLight(int k)
 {
-    return any(notEqual(volume.surfaces[k].color, uvec4(0)));
+    return holdsPaint(facePaint(k));
 }
 
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the

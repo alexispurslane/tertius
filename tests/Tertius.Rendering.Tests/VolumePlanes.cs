@@ -708,7 +708,9 @@ internal static class VolumePlanes
     /// <summary>
     /// The looks that the restriction must leave (volume_restrict.comp, THE PLANES' LOOK): on the finest level the
     /// captured looks, and on a coarser level the captured looks plus, for each bin, the looks of the child bins whose
-    /// shapes the restriction adds to it, each at a quarter of its child cell's share, rounded once per bin and word.
+    /// shapes the restriction adds to it and of the child bins without shape whose third's middle it holds, each at a
+    /// quarter of its child cell's share. Each parent face's word rounds once, and its bins and groups split it: each the
+    /// floor of its sum, and the largest the rest.
     /// <paramref name="bins"/> are the bins after the restriction, which hold each child's shape as the restriction read
     /// it, <paramref name="captured"/> the looks after the capture and <paramref name="restricted"/> the looks after the
     /// restriction, whose children of each level it reads, as the shader does.
@@ -764,6 +766,7 @@ internal static class VolumePlanes
             return;
         int a = facing / 2;
         float[] sums = new float[HeightBins * LookGroups * LookWords];
+        float[] faceLook = new float[LookWords];
         for (int i = 0; i < 8; i++)
         {
             Vector3 oct = new(i & 1, (i >> 1) & 1, i >> 2);
@@ -774,34 +777,76 @@ internal static class VolumePlanes
             if (weight == 0)
                 continue;
             int childCell = CellOf(r.Level - 1, c);
+            uint[] childFace = new uint[LookWords];
             for (int hb = 0; hb < HeightBins; hb++)
             {
                 int bin = facing * HeightBins + hb;
                 int at = (childCell * BinsPerCell + bin) * BinWords;
-                if (r.Bins[at] == 0)
-                    continue;
-                float childArea = r.Bins[at];
-                Vector3 childNormal = new((int)r.Bins[at + 1], (int)r.Bins[at + 2], (int)r.Bins[at + 3]);
-                Vector3 childPlace =
-                    new Vector3((int)r.Bins[at + 4], (int)r.Bins[at + 5], (int)r.Bins[at + 6])
-                    / (childArea * PlaceScale);
-                int parentBin = RestrictedHeightBin(childNormal, (oct + childPlace) * 0.5f, a);
+                int parentBin = r.Bins[at] == 0
+                    ? EmptyChildsParentBin(oct, a, hb)
+                    : ShapesParentBin(bins: r.Bins, at: at, oct: oct, a: a);
                 for (int g = 0; g < LookGroups; g++)
                 for (int w = 0; w < LookWords; w++)
-                    sums[(parentBin * LookGroups + g) * LookWords + w] +=
-                        weight * r.Children[LookAt(g, childCell, bin) + w];
+                {
+                    uint word = r.Children[LookAt(g, childCell, bin) + w];
+                    unchecked
+                    {
+                        childFace[w] += word;
+                    }
+                    sums[(parentBin * LookGroups + g) * LookWords + w] += weight * word;
+                }
             }
+            for (int w = 0; w < LookWords; w++)
+                faceLook[w] += weight * childFace[w];
         }
-        int parentCell = CellOf(r.Level, pc);
-        for (int hb = 0; hb < HeightBins; hb++)
-        for (int g = 0; g < LookGroups; g++)
-        for (int w = 0; w < LookWords; w++)
-            unchecked
-            {
-                r.Looks[LookAt(g, parentCell, facing * HeightBins + hb) + w] += (uint)
-                    MathF.Round(sums[(hb * LookGroups + g) * LookWords + w], MidpointRounding.AwayFromZero);
-            }
+        WriteRestrictedLook(
+            looks: r.Looks,
+            parentCell: CellOf(r.Level, pc),
+            facing: facing,
+            sums: sums,
+            faceLook: faceLook
+        );
     }
+
+    // Adds a parent face's restricted look to its bins (volume_restrict.comp, writeRestrictedLook): the face's word rounds
+    // once, and its bins and groups split it, each the floor of its sum and the largest the rest.
+    private static void WriteRestrictedLook(uint[] looks, int parentCell, int facing, float[] sums, float[] faceLook)
+    {
+        for (int w = 0; w < LookWords; w++)
+        {
+            uint rest = (uint)MathF.Round(faceLook[w], MidpointRounding.AwayFromZero);
+            int largest = 0;
+            for (int e = 0; e < HeightBins * LookGroups; e++)
+            {
+                unchecked
+                {
+                    rest -= (uint)MathF.Floor(sums[e * LookWords + w]);
+                }
+                if (sums[e * LookWords + w] > sums[largest * LookWords + w])
+                    largest = e;
+            }
+            for (int e = 0; e < HeightBins * LookGroups; e++)
+                unchecked
+                {
+                    looks[LookAt(e % LookGroups, parentCell, facing * HeightBins + e / LookGroups) + w] +=
+                        (uint)MathF.Floor(sums[e * LookWords + w]) + (e == largest ? rest : 0u);
+                }
+        }
+    }
+
+    // The parent third that takes a child bin's shape: where the child's plane crosses the parent's middle line.
+    private static int ShapesParentBin(uint[] bins, int at, Vector3 oct, int a)
+    {
+        float childArea = bins[at];
+        Vector3 childNormal = new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]);
+        Vector3 childPlace =
+            new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (childArea * PlaceScale);
+        return RestrictedHeightBin(childNormal, (oct + childPlace) * 0.5f, a);
+    }
+
+    // The parent third that holds the middle of the child's third hb of a bin without shape, whose look has no plane to
+    // follow (volume_restrict.comp, restrictBins).
+    private static int EmptyChildsParentBin(Vector3 oct, int a, int hb) => ((3 * (int)oct[a]) + hb) / 2;
 
     // A child's two masks restricted into the parent's quarter of the face at the child's place (ou, ov): each 2 × 2
     // block of child columns sets the parent column's touch bit when any of its touch bits is set, and its center bit

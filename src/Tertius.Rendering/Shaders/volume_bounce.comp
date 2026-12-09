@@ -20,8 +20,9 @@ void main()
     if (an.w <= 0)
         return;
     vec3 rad0 = uintBitsToFloat(bucket.source.rgb) / float(an.w);
+    uvec4 paint = facePaint(k);
     vec3 incoming = vec3(0.0);
-    if (any(notEqual(bucket.color, uvec4(0u))))
+    if (holdsPaint(paint))
     {
         int level = levelOfCell(cell);
         int local = cell - firstCellOf(level);
@@ -33,7 +34,7 @@ void main()
         incoming = max(diffuse.rgb, vec3(0.0));
     }
     vec3 rad1 = min(
-        max(rad0, vec3(0.0)) + reflectedLight(bucket.color, incoming, grayPaintKeeps(incoming)) / float(an.w),
+        max(rad0, vec3(0.0)) + reflectedLight(paint, incoming, grayPaintKeeps(incoming)) / float(an.w),
         vec3(MaxVolumeRadiance)
     );
     volume.bounce[k] = vec4(rad1, 0.0);

@@ -42,8 +42,36 @@ uint restrictedMask(uint childMask, int ou, int ov)
     return parent;
 }
 
+// Adds the restricted look of the parent cell's face `facing` to its bins (THE PLANES' LOOK). The face's word w rounds
+// once, round(faceLook[w]), as the face's own sums did before #170, so a face's look (THE FACE'S LOOK) is the same on
+// every level. Its three bins and two groups split it: each takes the floor of its sum `look`, and the largest takes
+// the rest, which is never below 0.
+void writeRestrictedLook(int parentCell, int facing, float look[HeightBins * LookGroups * LookWords],
+                         float faceLook[LookWords])
+{
+    for (int w = 0; w < LookWords; ++w)
+    {
+        uint rest = uint(round(faceLook[w]));
+        int largest = 0;
+        for (int e = 0; e < HeightBins * LookGroups; ++e)
+        {
+            rest -= uint(floor(look[e * LookWords + w]));
+            if (look[e * LookWords + w] > look[largest * LookWords + w])
+                largest = e;
+        }
+        for (int e = 0; e < HeightBins * LookGroups; ++e)
+        {
+            uint word = uint(floor(look[e * LookWords + w])) + (e == largest ? rest : 0u);
+            if (word != 0u)
+                volume.looks[lookIndex(e % LookGroups, parentCell, facing * HeightBins + e / LookGroups) + w] += word;
+        }
+    }
+}
+
 // Adds the bins of `facing` of the eight children from `first` (cells of level - 1) to the parent cell `parentCell`, and
-// their looks (THE PLANES' LOOK) at the weight of each child's share in the finer grid `finer`.
+// their looks (THE PLANES' LOOK) at the weight of each child's share in the finer grid `finer`. A child bin's look goes to
+// the parent bin that takes its shape, or, for a bin without shape, to the parent third that holds the child third's
+// middle, so that every child face's look reaches its parent face (THE FACE'S LOOK).
 void restrictBins(int level, int parentCell, ivec3 first, int facing, vec4 finer)
 {
     int a = facing / 2;
@@ -54,8 +82,10 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing, vec4 finer
     vec3 place[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     uint mask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
     float look[HeightBins * LookGroups * LookWords];
-    for (int w = 0; w < HeightBins * LookGroups * LookWords; ++w)
-        look[w] = 0.0;
+    for (int e = 0; e < HeightBins * LookGroups * LookWords; ++e)
+        look[e] = 0.0;
+    // The look of the whole face, summed as the faces' own sums were before #170: each child face's words, at its weight.
+    float faceLook[LookWords] = float[LookWords](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = 0; i < 8; ++i)
     {
         ivec3 oct = ivec3(i & 1, (i >> 1) & 1, i >> 2);
@@ -64,35 +94,48 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing, vec4 finer
             continue;
         int childCell = firstCellOf(level - 1) + cellIndex(level - 1, c);
         float weight = 0.25 * cellShare(level - 1, finer, vec3(c) + 0.5);
+        uint childFace[LookWords] = uint[LookWords](0u, 0u, 0u, 0u, 0u, 0u, 0u);
         for (int hb = 0; hb < HeightBins; ++hb)
         {
             int at = (childCell * BinsPerCell + facing * HeightBins + hb) * BinWords;
             uint areaWord = volumeBins.binWords[at];
-            if (areaWord == 0u)
-                continue;
-            float childArea = float(areaWord);
-            vec3 childNormal = vec3(int(volumeBins.binWords[at + 1]), int(volumeBins.binWords[at + 2]),
-                                    int(volumeBins.binWords[at + 3]));
-            vec3 childPlace = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
-                                   int(volumeBins.binWords[at + 6])) / (childArea * BinPlaceScale);
-            vec3 local = (vec3(oct) + childPlace) * 0.5;
-            int parentBin = restrictedHeightBin(childNormal, local, a);
-            float share = childArea * 0.25;
-            area[parentBin] += share;
-            normal[parentBin] += childNormal * 0.25;
-            place[parentBin] += share * BinPlaceScale * local;
-            mask[parentBin] |= restrictedMask(volumeBins.binWords[at + 7], oct[u], oct[v]);
-            // The look follows the shape to its parent bin, at the weight at which the child face's paint restricts.
+            // The parent third that holds the middle of the child's third hb: (oct[a] + (hb + 0.5) / 3) / 2 of the cell.
+            int parentBin = (3 * oct[a] + hb) / 2;
+            if (areaWord != 0u)
+            {
+                float childArea = float(areaWord);
+                vec3 childNormal = vec3(int(volumeBins.binWords[at + 1]), int(volumeBins.binWords[at + 2]),
+                                        int(volumeBins.binWords[at + 3]));
+                vec3 childPlace = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
+                                       int(volumeBins.binWords[at + 6])) / (childArea * BinPlaceScale);
+                vec3 local = (vec3(oct) + childPlace) * 0.5;
+                parentBin = restrictedHeightBin(childNormal, local, a);
+                float share = childArea * 0.25;
+                area[parentBin] += share;
+                normal[parentBin] += childNormal * 0.25;
+                place[parentBin] += share * BinPlaceScale * local;
+                mask[parentBin] |= restrictedMask(volumeBins.binWords[at + 7], oct[u], oct[v]);
+            }
+            // The look follows the shape to its parent bin, at the weight at which the child face's sums restrict.
             if (weight == 0.0)
                 continue;
             for (int g = 0; g < LookGroups; ++g)
             {
                 int from = lookIndex(g, childCell, facing * HeightBins + hb);
                 for (int w = 0; w < LookWords; ++w)
-                    look[(parentBin * LookGroups + g) * LookWords + w] += weight * float(volume.looks[from + w]);
+                {
+                    uint word = volume.looks[from + w];
+                    childFace[w] += word;
+                    look[(parentBin * LookGroups + g) * LookWords + w] += weight * float(word);
+                }
             }
         }
+        if (weight == 0.0)
+            continue;
+        for (int w = 0; w < LookWords; ++w)
+            faceLook[w] += weight * float(childFace[w]);
     }
+    writeRestrictedLook(parentCell, facing, look, faceLook);
     for (int hb = 0; hb < HeightBins; ++hb)
     {
         if (area[hb] <= 0.0)
@@ -108,12 +151,6 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing, vec4 finer
             volumeBins.binWords[at + 4 + i] += uint(int(roundEven(placeWords[i])));
         }
         volumeBins.binWords[at + 7] |= mask[hb];
-        for (int g = 0; g < LookGroups; ++g)
-        {
-            int to = lookIndex(g, parentCell, facing * HeightBins + hb);
-            for (int w = 0; w < LookWords; ++w)
-                volume.looks[to + w] += uint(round(look[(hb * LookGroups + g) * LookWords + w]));
-        }
     }
 }
 
@@ -130,7 +167,6 @@ void main()
     if (any(lessThan(first, ivec3(-1))) || any(greaterThanEqual(first, ivec3(sideOf(level - 1)))))
         return;
     vec4 areaNormal = vec4(0);
-    vec4 color = vec4(0);
     vec3 source = vec3(0);
     vec3 ownedPlace = vec3(0);
     // Each child face adds its sums at the weight of the child level's share at its cell (the capture's hand-over,
@@ -149,7 +185,6 @@ void main()
         int childBucket = bucketIndex(level - 1, c, side);
         SurfaceBucket sampleBucket = volume.surfaces[childBucket];
         areaNormal += weight * vec4(sampleBucket.areaNormal);
-        color += weight * vec4(sampleBucket.color);
         source += weight * uintBitsToFloat(sampleBucket.source.rgb);
         if (sampleBucket.areaNormal.w > 0)
         {
@@ -159,7 +194,6 @@ void main()
     }
     int target = bucketIndex(level, coordinates(level, cell), side);
     volume.surfaces[target].areaNormal += ivec4(round(areaNormal));
-    volume.surfaces[target].color += uvec4(round(color));
     volume.surfaces[target].source.rgb = floatBitsToUint(uintBitsToFloat(volume.surfaces[target].source.rgb) + source);
     volume.surfacePlaces[target].owned.xyz += uvec3(round(ownedPlace));
 
@@ -167,6 +201,6 @@ void main()
     // facing, in the third where the child's plane crosses the parent's middle line, with its place moved into the
     // parent's cell, and ORs each 2 × 2 block of its mask into one bit of the parent's quarter of the face at the child's
     // place. A child bin's weight is its whole area: its mask and its plane stand for the same surface on every level.
-    // Its look goes with its shape, at the weight of the child face's paint above (THE PLANES' LOOK).
+    // Its look goes with its shape, at the weight of the child face's sums above (THE PLANES' LOOK).
     restrictBins(level, firstCellOf(level) + cell, first, side, finer);
 }

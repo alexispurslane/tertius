@@ -112,7 +112,7 @@ bool bucketRates(
     rateCross = min(1.0, ap / (wCross > 1e-6 ? wCross : wVis));
     rateExcess = (ap > wVis && wCorner > 1e-6) ? min(1.0, (ap - wVis) / wCorner) : 0.0;
     selfV = (mask & (1u << 13u)) != 0u;
-    hasPaint = bounceNumber == 0u && any(notEqual(volume.surfaces[k].color, uvec4(0u)));
+    hasPaint = bounceNumber == 0u && holdsPaint(facePaint(k));
     rad = faceRadiance(k, an.w, bounceNumber);
     return true;
 }

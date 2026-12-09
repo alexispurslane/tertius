@@ -16,66 +16,66 @@ public sealed class LightVolumePlaneLookTests
     private const int CellCount = 14024;
     private const int HeightBins = VolumePlanes.HeightBins;
 
-    // The words of a face's record (volume.glsl, SurfaceBucket) and of its place words (SurfacePlaces).
-    private const int FaceWords = 12;
-    private const int PlaceWords = 24;
-    private const int FaceColor = 4;
-    private const int FaceSource = 8;
-    private const int PlaceMoversPaint = 20;
+    // The pixels of one face in volume_face_look_probe.comp: two for each of its two groups' paint and two for its glow.
+    private const int ProbePixelsPerFace = 6;
 
     /// <summary>
-    /// Over the three thirds of each facing of each cell on every level, the captured look sums to its face's sums: the
-    /// two groups' paint to the face's paint, the movers' paint to the face's movers' paint, and the two groups' glow to
-    /// the face's glow. So the look is the faces' paint and glow, split by bin and group.
+    /// A face's paint and glow, as every later pass of the light volume reads them (groupPaint and faceGlow in
+    /// volume.glsl), are the sums of the looks of its facing's three bins: each group's paint the sum of that group's
+    /// paint, and the glow the sum of both groups' glow. This holds on every level after the restriction too, so the
+    /// faces need no paint or glow sums of their own.
     /// </summary>
     [Fact]
-    public void TheCapturedLookOfAFacingsThreeBinsSumsToItsFacesPaintMoversPaintAndGlow()
+    public void AFacesPaintAndGlowAreTheSumsOfItsFacingsThreeBinsPerGroup()
     {
-        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        VulkanRenderer renderer = Gpu.Headless(
+            width: 800,
+            height: 640,
+            screenTrace: ScreenTrace.Default,
+            warmUpFrames: 0,
+            lightVolume: true
+        );
         try
         {
+            var probe = ScreenTraceProbe.On(renderer, "volume_face_look_probe.comp");
             RenderSnapshot scene = Gpu.DarkSnapshot();
             AddMixedScene(renderer, scene);
-            renderer.KeepVolumeCapture = true;
             renderer.Render(scene, 1f);
-            (uint[] faces, uint[] places, _) = renderer.ReadVolumeCapture();
+            float[] read = probe.Read();
             uint[] looks = renderer.ReadVolumeLooks();
 
+            read.Length.Should().BeGreaterThanOrEqualTo(CellCount * 6 * ProbePixelsPerFace * 4, "every face has its pixels");
             var mismatches = new List<string>();
-            ulong[] totals = new ulong[2];
+            ulong[] glowTotals = new ulong[2];
             for (int cell = 0; cell < CellCount; cell++)
             for (int facing = 0; facing < 6; facing++)
             {
                 int face = cell * 6 + facing;
-                uint[] paint = new uint[4];
-                uint[] moversPaint = new uint[4];
-                uint[] glow = new uint[3];
+                uint[] expected = new uint[3 * 4];
                 for (int third = 0; third < HeightBins; third++)
+                for (int group = 0; group < 2; group++)
                 {
-                    int bin = facing * HeightBins + third;
-                    for (int group = 0; group < 2; group++)
-                    {
-                        int at = VolumePlanes.LookAt(group, cell, bin);
-                        for (int w = 0; w < 4; w++)
-                            paint[w] += looks[at + w];
-                        for (int w = 0; w < 3; w++)
-                            glow[w] += looks[at + 4 + w];
-                        totals[group] += looks[at + 4];
-                    }
+                    int at = VolumePlanes.LookAt(group, cell, facing * HeightBins + third);
                     for (int w = 0; w < 4; w++)
-                        moversPaint[w] += looks[VolumePlanes.LookAt(1, cell, bin) + w];
+                        expected[group * 4 + w] += looks[at + w];
+                    for (int w = 0; w < 3; w++)
+                        expected[8 + w] += looks[at + 4 + w];
+                    glowTotals[group] += looks[at + 4];
                 }
-                bool equal =
-                    paint.SequenceEqual(faces.AsSpan(face * FaceWords + FaceColor, 4).ToArray())
-                    && moversPaint.SequenceEqual(places.AsSpan(face * PlaceWords + PlaceMoversPaint, 4).ToArray())
-                    && glow.SequenceEqual(faces.AsSpan(face * FaceWords + FaceSource, 3).ToArray());
-                if (!equal && mismatches.Count < 8)
-                    mismatches.Add($"cell {cell} facing {facing}");
+                uint[] actual = new uint[3 * 4];
+                for (int part = 0; part < 3; part++)
+                for (int w = 0; w < 4; w++)
+                {
+                    int low = ((face * ProbePixelsPerFace) + (2 * part)) * 4 + w;
+                    actual[part * 4 + w] = (uint)read[low] | ((uint)read[low + 4] << 16);
+                }
+                if (!actual.SequenceEqual(expected) && mismatches.Count < 8)
+                    mismatches.Add($"cell {cell} facing {facing}: [{string.Join(", ", actual)}] against [{string.Join(", ", expected)}]");
             }
 
-            mismatches.Should().BeEmpty("the look and the face add the same words of each sample");
-            totals[0].Should().BeGreaterThan(0, "a glowing sphere at rest adds glow to the group at rest");
-            totals[1].Should().BeGreaterThan(0, "a glowing mover adds glow to the movers' group");
+            mismatches.Should().BeEmpty("a face's look is its facing's three bins' looks");
+            glowTotals[0].Should().BeGreaterThan(0, "a glowing sphere at rest adds glow to the group at rest");
+            glowTotals[1].Should().BeGreaterThan(0, "a glowing mover adds glow to the movers' group");
         }
         finally
         {
@@ -86,7 +86,7 @@ public sealed class LightVolumePlaneLookTests
     /// <summary>
     /// A white floor at rest and a glowing red mover lie side by side in one third of one cell of the finest grid, both
     /// facing up. The cell keeps one plane that faces up, and its bin's look holds the floor's paint in the group at rest
-    /// and the mover's paint and glow in the movers' group, as the cell's upward face sums them.
+    /// and the mover's paint and glow in the movers' group, each the quad's area times its paint and glow.
     /// </summary>
     [Fact]
     public void APlaneCarriesTheLookOfAMoverAndOfAWallAtRestInItsBinEachInItsOwnGroup()
@@ -95,28 +95,9 @@ public sealed class LightVolumePlaneLookTests
         try
         {
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            MeshId quad = renderer.CreateMesh(Primitives.Plane(0.5f));
-            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
-            MaterialId red = renderer.CreateMaterial(
-                new(
-                    BaseColor: new(x: 0.8f, y: 0.1f, z: 0.1f, w: 1),
-                    Roughness: 1,
-                    Reflectance: 0,
-                    Emissive: new(3, 0, 0)
-                )
-            );
-            // The cell from (0.5, -0.5, -1) to (0.75, -0.25, -0.75) m: the floor fills its low half along x at 0.2 of
-            // its height, the mover its high half at 0.24.
-            scene.Instances.Add(Quad(quad: quad, material: white, place: new(0.5625f, -0.45f, -0.875f), entity: 1));
-            RenderInstance mover = Quad(quad: quad, material: red, place: new(0.6875f, -0.44f, -0.875f), entity: 2);
-            mover.PreviousPosition -= new Vector3(0.01f, 0, 0);
-            scene.Instances.Add(mover);
+            AddFloorAndMover(renderer, scene);
             int cell = VolumePlanes.CellOf(0, (10, 6, 4));
 
-            renderer.KeepVolumeCapture = true;
-            renderer.Render(scene, 1f);
-            (uint[] faces, uint[] places, _) = renderer.ReadVolumeCapture();
-            renderer.KeepVolumeCapture = false;
             renderer.KeepVolumeBins = true;
             renderer.Render(scene, 1f);
             uint[] looks = renderer.ReadVolumeLooks();
@@ -130,26 +111,27 @@ public sealed class LightVolumePlaneLookTests
                 .Should()
                 .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the cell's index assumes this grid");
             up.Should().ContainSingle("the floor and the mover share one bin");
-            int face = cell * 6 + 2;
-            uint[] facePaint = faces.AsSpan(face * FaceWords + FaceColor, 4).ToArray();
-            uint[] moversPaint = places.AsSpan(face * PlaceWords + PlaceMoversPaint, 4).ToArray();
-            uint[] restPaint = [.. facePaint.Zip(moversPaint, (all, moving) => all - moving)];
+            // Each quad covers the centers of 2 × 4 columns of 1/16 m, each column 256 area units.
+            const uint columns = 8;
+            const uint area = columns * 256;
+            // capturedPaint at 64 steps per unit: white is all gray, and the red mover's colored part is 0.7 of red over
+            // a gray of 0.1. EmissionScale is 4, so an emission of 3 adds 3/4 of the area.
+            uint[] floorPaint = [0, 0, 0, 64 * area];
+            uint[] moverPaint = [columns * 11469, 0, 0, columns * 1638];
             int restAt = VolumePlanes.LookAt(0, cell, up[0].Bin);
             int moversAt = VolumePlanes.LookAt(1, cell, up[0].Bin);
-            restPaint[3].Should().BeGreaterThan(0, "the floor at rest has paint");
-            moversPaint[3].Should().BeGreaterThan(0, "the mover has paint");
-            looks.AsSpan(restAt, 4).ToArray().Should().Equal(restPaint, "the group at rest holds the floor's paint");
+            looks.AsSpan(restAt, 4).ToArray().Should().Equal(floorPaint, "the group at rest holds the floor's paint");
             looks
                 .AsSpan(moversAt, 4)
                 .ToArray()
                 .Should()
-                .Equal(moversPaint, "the movers' group holds the mover's paint");
+                .Equal(moverPaint, "the movers' group holds the mover's paint");
             looks.AsSpan(restAt + 4, 3).ToArray().Should().Equal([0u, 0u, 0u], "the floor does not glow");
             looks
                 .AsSpan(moversAt + 4, 3)
                 .ToArray()
                 .Should()
-                .Equal(faces.AsSpan(face * FaceWords + FaceSource, 3).ToArray(), "the mover's glow is the face's glow");
+                .Equal([area * 3 / 4, 0u, 0u], "the mover glows red");
         }
         finally
         {
@@ -262,6 +244,24 @@ public sealed class LightVolumePlaneLookTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Adds a white floor tile at rest and a red tile that glows with an emission of 3 and moves, side by side in the
+    /// cell from (0.5, -0.5, -1) to (0.75, -0.25, -0.75) m of the finest grid, both facing up: the floor fills the cell's
+    /// low half along x at 0.2 of its height, the mover its high half at 0.24.
+    /// </summary>
+    private static void AddFloorAndMover(VulkanRenderer renderer, RenderSnapshot scene)
+    {
+        MeshId quad = renderer.CreateMesh(Primitives.Plane(0.5f));
+        MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+        MaterialId red = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.8f, y: 0.1f, z: 0.1f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(3, 0, 0))
+        );
+        scene.Instances.Add(Quad(quad: quad, material: white, place: new(0.5625f, -0.45f, -0.875f), entity: 1));
+        RenderInstance mover = Quad(quad: quad, material: red, place: new(0.6875f, -0.44f, -0.875f), entity: 2);
+        mover.PreviousPosition -= new Vector3(0.01f, 0, 0);
+        scene.Instances.Add(mover);
     }
 
     // A floor tile, a quad of a quarter of a cell by a cell facing up, at rest at `place`.

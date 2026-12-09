@@ -1,8 +1,8 @@
 #version 460
 // Test tool: one pixel per cell face of the light volume, at bucketIndex k, row after row of the probe's image. The pixel
 // holds the place in its cell at which the shading pass evaluates the face's movers' group (groupSurface) in xyz, and
-// the movers' group's gray paint (SurfacePlaces.moversPaint.w) in w. The restriction leaves the groups' words alone, so
-// both are the face's own capture's in every grid.
+// the movers' group's gray paint (groupPaint, w) in w. The restriction leaves the groups' place words alone, so the place
+// is the face's own capture's in every grid. In a coarser grid the paint also holds the finer grid's movers under it.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -14,5 +14,5 @@ void main()
     int k = pixel.x + int(frame.viewport.x) * pixel.y;
     if (k >= CellCount * 6)
         return;
-    imageStore(specularSample, pixel, vec4(groupSurface(k, MoversGroup).place, float(volume.surfacePlaces[k].moversPaint.w)));
+    imageStore(specularSample, pixel, vec4(groupSurface(k, MoversGroup).place, float(groupPaint(k, MoversGroup).w)));
 }
