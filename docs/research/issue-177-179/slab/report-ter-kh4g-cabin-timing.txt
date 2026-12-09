@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  head: median 8.173, runs 8.149, 8.196, 8.137, 8.183, 8.173, spread 0.059
+  main: median 8.123, runs 8.079, 8.097, 8.159, 8.123, 8.140, spread 0.080
+
+head against main: +0.050 ms (+0.6%), the runs overlap: within the noise.
+  leaving light: 1.474 -> 1.545 ms (+0.071)
+  directional light volume: bounce 1 bounce: 0.121 -> 0.128 ms (+0.007)
+  contact occlusion: 0.391 -> 0.385 ms (-0.006)
+  direct light: 0.638 -> 0.633 ms (-0.005)
+  FSR 3.1: 0.564 -> 0.562 ms (-0.002)
+  depth pyramid: 0.116 -> 0.115 ms (-0.001)
+  composite: 0.181 -> 0.179 ms (-0.001)
+  directional light volume: plane visibility: 0.310 -> 0.310 ms (+0.001)
