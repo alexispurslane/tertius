@@ -44,13 +44,13 @@ public sealed class LightVolumeDesignPTests
         int mid = Size / 2;
         if (Environment.GetEnvironmentVariable("DIAG_PNG") is { } diagPng)
         {
-            var rgba = new byte[hdr.Length];
+            byte[] rgba = new byte[hdr.Length];
             for (int i = 0; i < hdr.Length; i += 4)
             {
                 rgba[i] = (byte)Math.Clamp(255 * Math.Sqrt(hdr[i] / 0.5), 0, 255);
                 rgba[i + 3] = 255;
             }
-            Capture.FromRgba(Size, Size, rgba).Save(diagPng + "-" + (diagCount++) + ".png");
+            Capture.FromRgba(Size, Size, rgba).Save(diagPng + "-" + diagCount++ + ".png");
         }
         double sum = 0;
         int count = 0;
@@ -611,7 +611,9 @@ public sealed class LightVolumeDesignPTests
 
                 double through = CenterPatchRed(renderer, scene, halfPatch: Size / 2);
                 worstDoor = Math.Min(worstDoor, through);
-                VolumeTestReport.Write(FormattableString.Invariant($"door L{level} ix={ix} iz={iz} share={through / open:G4}"));
+                VolumeTestReport.Write(
+                    FormattableString.Invariant($"door L{level} ix={ix} iz={iz} share={through / open:G4}")
+                );
                 // The whole receiver's light through the doorway, as a share of the open light. Main (taps and sweeps):
                 // 12% to 18% in L0 and 1.6% to 3.7% in L1 over the 16 offsets. The trace (#169): 15% to 22% in L0 and
                 // 0.39% to 2.8% in L1. Each cell casts one ray per direction, and the four rays nearest the wall's

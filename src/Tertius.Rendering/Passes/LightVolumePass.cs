@@ -457,7 +457,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
         // THE TRACE (volume_trace.glsl): one ray per cell and field direction, once per frame. Each bounce then fetches the
         // light of the hit words into the field.
-        Dispatch(context: context, pipeline: trace, index: 0, x: WorkGroups(CellCount), y: Directions * (TraceCone ? 1 : TraceRays));
+        Dispatch(
+            context: context,
+            pipeline: trace,
+            index: 0,
+            x: WorkGroups(CellCount),
+            y: Directions * (TraceCone ? 1 : TraceRays)
+        );
         context.TimeStep("trace");
         RecordBounces(context);
     }
