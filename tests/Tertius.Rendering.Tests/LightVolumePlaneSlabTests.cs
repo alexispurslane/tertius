@@ -157,4 +157,57 @@ public sealed class LightVolumePlaneSlabTests
                 "each start crosses the plate's slabs by degrees"
             );
     }
+
+    /// <summary>
+    /// Only the line's start takes the slab: a piece of a line that starts further on, at a grid's box, meets each plane
+    /// alone. Such a piece's start does not move through a plane as the place moves, and a slab there would let a line
+    /// that leaves a closed surface just past a grid's box through by the part of the slab behind its piece's start. A
+    /// probe (volume_piece_probe.comp) walks 2,048 pieces out of a sphere 1.2 m across, each from 0.04 cell (1 cm)
+    /// inside its surface, which lies in the slab of most of the sphere's planes.
+    /// </summary>
+    [Fact]
+    public void APieceOfALineThatStartsAtAGridsBoxJustInsideASurfaceIsBlockedWhereItLeavesTheSurface()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_piece_probe.comp");
+            MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Sphere(0.6f, segments: 96, rings: 48)),
+                    material: matte,
+                    position: new(0.07f, -0.11f, -1.3f),
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            renderer
+                .ReadVolumeGrids()[0]
+                .Should()
+                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the probe takes this grid as given");
+            float[] image = probe.Read();
+
+            int pieces = image.Length / 8;
+            int laterLeaks = Enumerable.Range(0, pieces).Count(i => image[8 * i + 3] > 0.5f);
+            int firstLeaks = Enumerable.Range(0, pieces).Count(i => image[8 * i + 7] > 0.5f);
+
+            VolumeTestReport.Write(
+                $"Plane slab, pieces out of a sphere from 0.04 cell inside: pieces={pieces}, leaks of later pieces={laterLeaks}, "
+                    + $"leaks of the same pieces as a line's start={firstLeaks}"
+            );
+            pieces.Should().Be(2048);
+            // Today 38 later pieces pass by more than half, at the sphere's folds (as in the sphere walk of
+            // LightVolumePlanesTests) and probably where a plane's fit lies more than 1 cm inside the surface, so that the
+            // piece starts in front of it. With the slab, a later piece passes as a line's start does: 600 of them.
+            laterLeaks.Should().BeLessThanOrEqualTo(60, "a piece that starts further on meets each plane alone");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }
