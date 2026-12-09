@@ -727,6 +727,70 @@ int finestGridAt(vec3 world, int level)
     return level;
 }
 
+// THE START (#155): a line of the reader starts in front of the place, so that it clears the place's own surface. The
+// start lies a stand-off in front: a quarter cell of the grid whose planes the line meets first, and the capture's
+// inset. Where another surface faces the place across a gap narrower than two stand-offs, such as a seat's back behind
+// a person, the start goes to the middle of the gap instead, so that it always lies in the free space on the place's
+// side. A start past that surface's plane made every line cross the plane, and the place went black. The search for
+// that surface is part of the read, so it tests a plane as the read does: by the cover of its center mask at
+// ReadCoverEdge (THE TWO MASKS). It leaves out the read mask's touch bits of thin parts. A thin part, such as the 1 cm
+// end face of a plate that leans over the place, covers no column center, and its touch bits reach past it: the
+// search took that face for a surface over the places beside the plate's foot, started their lines low and blacked
+// them.
+
+// The distance in cells of `level`, along the unit vector `n` from `p` (in cells of the level from its low corner), to
+// the first plane that faces back along `n` and whose center mask covers the crossing (THE START), or `reach` when
+// no such plane lies within `reach`. A plane faces back when its normal points against `n`: the place's own surface
+// faces along `n`. `reach` is at most about half a cell, so the cells that the segment touches lie in a box of
+// 2 × 2 × 2 cells.
+float planeGapAlong(int level, vec3 p, vec3 n, float reach)
+{
+    float gap = reach;
+    vec3 q = p + n * reach;
+    ivec3 low = max(ivec3(floor(min(p, q) - PlaneSeamMargin)), ivec3(0));
+    ivec3 high = min(ivec3(floor(max(p, q) + PlaneSeamMargin)), ivec3(sideOf(level) - 1));
+    for (int z = low.z; z <= high.z; ++z)
+        for (int y = low.y; y <= high.y; ++y)
+            for (int x = low.x; x <= high.x; ++x)
+            {
+                int globalCell = firstCellOf(level) + cellIndex(level, ivec3(x, y, z));
+                vec3 cell = vec3(x, y, z);
+                for (int s = 0; s < PlanesPerCell; ++s)
+                {
+                    uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+                    uint mask = planeMaskOf(packed);
+                    if (mask == 0u)
+                        break;
+                    vec3 normal = planeNormalOf(packed);
+                    float den = dot(normal, n);
+                    if (den >= 0.0)
+                        continue;
+                    float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
+                    if (t < 0.0 || t >= gap)
+                        continue;
+                    vec3 at = p + n * t - cell;
+                    if (min(at.x, min(at.y, at.z)) < -PlaneSeamMargin
+                        || max(at.x, max(at.y, at.z)) > 1.0 + PlaneSeamMargin)
+                        continue;
+                    int axis = planeFacingOf(packed) / 2;
+                    vec2 across = vec2(at[(axis + 1) % 3], at[(axis + 2) % 3]);
+                    if (planeMaskCover(planeCentersOf(globalCell, s), across) >= ReadCoverEdge)
+                        gap = t;
+                }
+            }
+    return gap;
+}
+
+// The start of the lines of a place at `world` (in meters, in the grids' frame) on a surface with the unit normal
+// `geometricNormal`, whose lines meet the planes of `startGrid` first (THE START).
+vec3 lineStart(int startGrid, vec3 world, vec3 geometricNormal)
+{
+    vec4 grid = volume.grids[startGrid];
+    float standOff = 0.25 * grid.w + CaptureInset;
+    float gap = planeGapAlong(startGrid, (world - grid.xyz) / grid.w, geometricNormal, 2.0 * standOff / grid.w) * grid.w;
+    return world + min(standOff, 0.5 * gap) * geometricNormal;
+}
+
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
 // exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
 // cell boundaries where all four shared corners have vis == 0.
@@ -735,12 +799,12 @@ const float VisRegularization = 0.25;
 // THE READER (#146): a place `p` (in `level` cells) reads the eight cells around the point 0.45 cells in front of it
 // along `geometricNormal`, with trilinear weights. A corner cell counts when its center lies in front of the surface and
 // its weight is above 0, by its share: the share of the straight line to its center from the start that passes the
-// planes. The level's own line starts 0.25 cell in front of the surface and meets the level's own planes. The line of
-// handed-down weight starts 0.25 cell of the finest grid that holds the place in front of the surface and meets the
-// finest planes (lineTransmission, THE LINES' OCCLUDERS). The share is 1 or 0 except within about a tenth of a column of
-// a plane's edge (THE MASK'S COVER). volumeCornerShares tests the lines, and volumeBlendLobes blends the
-// lobes of the corners by their shares. The two split so that a caller can keep a place's corners and blend them again
-// in another direction (#137).
+// planes. A line starts at a stand-off in front of the surface, or in the middle of a narrower gap (THE START). The
+// level's own line takes the level's stand-off and meets the level's own planes. The line of handed-down weight takes the
+// stand-off of the finest grid that holds the place and meets the finest planes (lineTransmission, THE LINES'
+// OCCLUDERS). The share is 1 or 0 except within about a tenth of a column of a plane's edge (THE MASK'S COVER).
+// volumeCornerShares tests the lines, and volumeBlendLobes blends the lobes of the corners by their shares. The two
+// split so that a caller can keep a place's corners and blend them again in another direction (#137).
 
 // The lowest of the eight corner cells that `p` reads, and its trilinear weights' fractions.
 ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
@@ -780,7 +844,7 @@ void volumeCornerShares(
     vec4 grid = volume.grids[level];
     vec3 world = grid.xyz + p * grid.w;
     int startGrid = handedDown ? finestGridAt(world, level) : level;
-    vec3 start = world + (0.25 * volume.grids[startGrid].w + CaptureInset) * geometricNormal;
+    vec3 start = lineStart(startGrid, world, geometricNormal);
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;

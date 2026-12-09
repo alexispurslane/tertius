@@ -49,6 +49,22 @@ public sealed class LightVolumeHandDownTests
         /// <summary>Adds a white box from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
         public void White(Vector3 min, Vector3 max) => Add(material: white, min: min, max: max);
 
+        /// <summary>
+        /// Adds a white box of <paramref name="size"/> (m) around <paramref name="center"/>, turned by <paramref name="rotation"/>.
+        /// </summary>
+        public void WhiteTurned(Vector3 center, Vector3 size, Quaternion rotation) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: center,
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: rotation,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+
         /// <summary>Adds a box of the red emitter from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
         public void Glow(Vector3 min, Vector3 max) => Add(material: glow, min: min, max: max);
 
@@ -316,5 +332,82 @@ public sealed class LightVolumeHandDownTests
         light.Should().BeLessThan(1e-4f, "no level sees out of the closed pocket");
         open.Should().BeLessThan(1e-4f, "a share that no level sees never goes to the environment (#100)");
         glossyOpen.Should().BeLessThan(1e-4f, "nor to the environment's specular light");
+    }
+
+    /// <summary>
+    /// A plate 1 cm thick, 0.6 m long, that leans 60° over the receiver: its lower edge lies <paramref name="height"/> over
+    /// the receiver at x = <see cref="WedgeEdge"/>, and its underside rises toward +x. Between the edge and the place where
+    /// the underside lies one stand-off of the 0.25 m grid over the receiver, the gap is narrower than the stand-off.
+    /// </summary>
+    private static Place[] UnderALeaningPlate(float height) =>
+        Probe(
+            kit =>
+            {
+                Vector3 edge = new(WedgeEdge, 0.1f, Face + height);
+                Vector3 along = new(MathF.Cos(WedgeLean), 0, MathF.Sin(WedgeLean));
+                Vector3 up = new(-MathF.Sin(WedgeLean), 0, MathF.Cos(WedgeLean));
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.WhiteTurned(
+                    center: edge + 0.3f * along + 0.005f * up,
+                    size: new(0.6f, 1.5f, 0.01f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, -WedgeLean)
+                );
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+
+    private const float WedgeEdge = -0.1f;
+
+    private const float WedgeLean = MathF.PI / 3;
+
+    // The 0.25 m grid's stand-off: a quarter cell and the capture's inset (m).
+    private const float FineStandOff = 0.0635f;
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.01f)]
+    public void APlaceInAGapNarrowerThanTheStandOffSeesTheCornersOnItsSideOfTheOccluder(float height)
+    {
+        Place[] places = UnderALeaningPlate(height);
+        float narrowEnd = WedgeEdge + (FineStandOff - height) / MathF.Tan(WedgeLean);
+        Place[] narrow = [.. places.Where(p => p.Position.X > WedgeEdge + 0.002f && p.Position.X < narrowEnd - 0.002f)];
+        Place darkest = narrow.MinBy(p => p.FinestSeen);
+
+        VolumeTestReport.Write(
+            $"Gap start, under a plate leaning 60° from {height} m: {narrow.Length} places in the narrow gap, darkest at "
+                + $"x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight, light {darkest.Light:G4}"
+        );
+        narrow.Length.Should().BeGreaterThan(4);
+        // Near the plate's edge only the corner under the plate lies on the place's side, at a trilinear weight of about
+        // 0.1, so the place sees about 0.1 / 0.25 of the grid's weight (THE READER, the regularization): 0.477 at 0.01 m.
+        darkest
+            .FinestSeen
+            .Should()
+            .BeGreaterThan(
+                0f,
+                "a line's start lies in the gap on the place's side of the plate, so the corners under the plate stay seen"
+            );
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.01f)]
+    public void APlaceBesideTheFootOfALeaningPlateKeepsTheCornersOnItsOpenSide(float height)
+    {
+        // Left of the plate's lower edge, the air above the receiver is open up to the emitter. A gap search that took a
+        // plane of the plate's thin end face for a surface over these places would start their lines low and black them.
+        Place[] places = UnderALeaningPlate(height);
+        Place[] open = [.. places.Where(p => p.Position.X < WedgeEdge - 0.002f)];
+        Place darkest = open.MinBy(p => p.FinestSeen);
+        Place[] blind = [.. open.Where(p => p.FinestSeen < 0.5f)];
+
+        VolumeTestReport.Write(
+            $"Gap start, beside a plate leaning 60° from {height} m: {open.Length} places on the open side, darkest at "
+                + $"x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight, light {darkest.Light:G4}"
+                + (blind.Length == 0 ? "" : $"; {blind.Length} see less than half, x from {blind.Min(p => p.Position.X):G4} to {blind.Max(p => p.Position.X):G4}")
+        );
+        open.Length.Should().BeGreaterThan(4);
+        darkest.FinestSeen.Should().BeGreaterThan(0.5f, "the plate stands on the other side of these places");
     }
 }
