@@ -42,7 +42,7 @@ public sealed class FarLightStoreTests
     /// <summary>Asserts that <paramref name="actual"/> lies within <paramref name="tolerance"/> of <paramref name="expected"/> in every channel.</summary>
     private static void ShouldBeNear(Vector3 actual, Vector3 expected, float tolerance, string because)
     {
-        Vector3 off = Vector3.Abs(actual - expected);
+        var off = Vector3.Abs(actual - expected);
         MathF.Max(off.X, MathF.Max(off.Y, off.Z)).Should().BeLessThanOrEqualTo(tolerance, $"{because} (read {actual})");
     }
 
@@ -86,9 +86,24 @@ public sealed class FarLightStoreTests
             );
             Vector3 radiance = EnvironmentScenes.Center(EnvironmentScenes.Face(renderer, CubeFace.PositiveZ));
 
-            ShouldBeNear(actual: far, expected: FarGlow, tolerance: 0.02f, because: "the far store leaves out the wall inside the box");
-            ShouldBeNear(actual: full, expected: NearGlow, tolerance: 0.002f, because: "the full store holds the wall in front of the glow");
-            ShouldBeNear(actual: radiance, expected: NearGlow, tolerance: 0.002f, because: "the radiance cube holds the wall too");
+            ShouldBeNear(
+                actual: far,
+                expected: FarGlow,
+                tolerance: 0.02f,
+                because: "the far store leaves out the wall inside the box"
+            );
+            ShouldBeNear(
+                actual: full,
+                expected: NearGlow,
+                tolerance: 0.002f,
+                because: "the full store holds the wall in front of the glow"
+            );
+            ShouldBeNear(
+                actual: radiance,
+                expected: NearGlow,
+                tolerance: 0.002f,
+                because: "the radiance cube holds the wall too"
+            );
         }
         finally
         {
@@ -129,9 +144,24 @@ public sealed class FarLightStoreTests
             );
             // Row 17's direction falls by t = 1 − 2 · 17.5 / 32 ≈ −0.094, so it meets the ground about 21 m out. Row 30's
             // falls by 0.84, so it meets the ground 2.4 m out.
-            ShouldBeNear(actual: At(far, x: size / 2, y: 17), expected: FarGlow, tolerance: 0.02f, because: "the ground 21 m out lies beyond the box");
-            ShouldBeNear(actual: At(far, x: size / 2, y: 30), expected: Vector3.Zero, tolerance: 0.002f, because: "the ground 2.4 m out lies inside it");
-            ShouldBeNear(actual: At(full, x: size / 2, y: 30), expected: FarGlow, tolerance: 0.02f, because: "the full store keeps every fragment");
+            ShouldBeNear(
+                actual: At(far, x: size / 2, y: 17),
+                expected: FarGlow,
+                tolerance: 0.02f,
+                because: "the ground 21 m out lies beyond the box"
+            );
+            ShouldBeNear(
+                actual: At(far, x: size / 2, y: 30),
+                expected: Vector3.Zero,
+                tolerance: 0.002f,
+                because: "the ground 2.4 m out lies inside it"
+            );
+            ShouldBeNear(
+                actual: At(full, x: size / 2, y: 30),
+                expected: FarGlow,
+                tolerance: 0.02f,
+                because: "the full store keeps every fragment"
+            );
         }
         finally
         {

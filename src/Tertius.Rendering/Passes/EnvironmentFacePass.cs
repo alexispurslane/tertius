@@ -225,7 +225,13 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// Records one rendering of range <paramref name="range"/> of a face into the surface record, with the pipelines of
     /// <paramref name="clip"/>. The far range starts the record anew, and every other rendering draws over it.
     /// </summary>
-    private void RecordRange(FrameContext context, in EnvironmentFaceDraw draw, int range, FaceClip clip, DepthKept depth)
+    private void RecordRange(
+        FrameContext context,
+        in EnvironmentFaceDraw draw,
+        int range,
+        FaceClip clip,
+        DepthKept depth
+    )
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
