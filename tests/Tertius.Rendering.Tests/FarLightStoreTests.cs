@@ -241,7 +241,10 @@ public sealed class FarLightStoreTests
             var eye = new Vector3(0.4f, 0, 0);
             snapshot.Camera.Position = eye;
             snapshot.Camera.PreviousPosition = eye;
-            foreach ((Vector3 axis, float distance) in (ReadOnlySpan<(Vector3 Axis, float Distance)>)[(Vector3.UnitX, 8.8f), (-Vector3.UnitX, 9.2f)])
+            foreach (
+                (Vector3 axis, float distance) in (ReadOnlySpan<(Vector3 Axis, float Distance)>)
+                    [(Vector3.UnitX, 8.8f), (-Vector3.UnitX, 9.2f)]
+            )
             {
                 snapshot.Instances.Add(
                     EnvironmentScenes.Facing(
