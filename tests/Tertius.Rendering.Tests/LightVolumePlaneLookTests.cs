@@ -277,16 +277,16 @@ public sealed class LightVolumePlaneLookTests
             {
                 int[] kept = VolumePlanes.KeptBins(bins, cell);
                 for (int slot = 0; slot < kept.Length; slot++)
-                    for (int g = 0; g < VolumePlanes.LookGroups; g++)
-                    for (int w = 0; w < VolumePlanes.LookWords; w++)
-                    {
-                        uint want = expected[VolumePlanes.LookAt(g, cell, kept[slot]) + w];
-                        uint got = looks[VolumePlanes.PlaneLookAt(g, cell, slot) + w];
-                        if (want != captured[VolumePlanes.LookAt(g, cell, kept[slot]) + w])
-                            restricted[VolumePlanes.LevelOfCell(cell)]++;
-                        if (Math.Abs((long)got - want) > 1 && mismatches.Count < 8)
-                            mismatches.Add($"cell {cell} slot {slot} group {g} word {w}: {got} against {want}");
-                    }
+                for (int g = 0; g < VolumePlanes.LookGroups; g++)
+                for (int w = 0; w < VolumePlanes.LookWords; w++)
+                {
+                    uint want = expected[VolumePlanes.LookAt(g, cell, kept[slot]) + w];
+                    uint got = looks[VolumePlanes.PlaneLookAt(g, cell, slot) + w];
+                    if (want != captured[VolumePlanes.LookAt(g, cell, kept[slot]) + w])
+                        restricted[VolumePlanes.LevelOfCell(cell)]++;
+                    if (Math.Abs((long)got - want) > 1 && mismatches.Count < 8)
+                        mismatches.Add($"cell {cell} slot {slot} group {g} word {w}: {got} against {want}");
+                }
             }
 
             restricted[1].Should().BeGreaterThan(100, "the finest grid's looks reach many planes of the middle grid");
@@ -324,13 +324,14 @@ public sealed class LightVolumePlaneLookTests
             uint[] planes = renderer.ReadVolumePlanes();
             uint[] looks = renderer.ReadVolumePlaneLooks();
             int[] kept = VolumePlanes.KeptBins(renderer.ReadVolumeBins(), cell);
-            long planesPaint = Enumerable.Range(0, kept.Length).Sum(s => (long)looks[VolumePlanes.PlaneLookAt(0, cell, s) + 3]);
+            long planesPaint = Enumerable
+                .Range(0, kept.Length)
+                .Sum(s => (long)looks[VolumePlanes.PlaneLookAt(0, cell, s) + 3]);
             long sidesPaint = kept.Sum(bin => (long)captured[VolumePlanes.LookAt(0, cell, bin) + 3]);
 
             VolumePlanes.DroppedBins(planes, cell).Should().BeTrue("the cell holds seven bins with area");
             VolumePlanes.PlanesOf(planes, cell).Should().HaveCount(kept.Length, "each kept bin has a plane slot");
-            kept.Should()
-                .BeEquivalentTo([2, 3, 8, 9, 14, 15], "the box's six sides keep their bins");
+            kept.Should().BeEquivalentTo([2, 3, 8, 9, 14, 15], "the box's six sides keep their bins");
             captured[VolumePlanes.LookAt(0, cell, tileBin) + 3]
                 .Should()
                 .BeGreaterThan(0, "the tile has paint in its bin");
