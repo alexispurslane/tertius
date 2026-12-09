@@ -111,8 +111,10 @@ public sealed class LightVolumeOuterEdgeTests
     /// origin, in the outer grid's top layer, as the deck's roof lies over the cabin. The camera stands 0.1 to 0.4 m
     /// above the origin, so the top layer's share lies between 0.6 and 0.9. A tap closed by the roof passes one less the
     /// roof cell's share, and without the rounding that part of the top layer's sky ran down through the roof into
-    /// every layer below: 0.18 of the sky at a share of 0.6, 0.11 at 0.75 and 0.04 at 0.9, on 2026-12-09. Where the
-    /// share falls below 1/2, the top layer hands its roof over to the open sky (THE SHARE), which this test leaves out.
+    /// every layer below: 0.18 of the sky at a share of 0.6, 0.11 at 0.75 and 0.04 at 0.9, on 2026-12-09. The test holds
+    /// for shares of 1/2 and above only. Below 1/2 the rounded pass is 1, the top layer hands its roof over to the open
+    /// sky, and up to 0.24 (share 0.49) to 0.92 (share 0.05) of the sky reaches the cells under the roof. Issue #189
+    /// records those values for the closed-room leak. Beside the bell, the same layers take the full sky from above.
     /// </summary>
     [Theory]
     [InlineData(0.1f)]
@@ -125,11 +127,13 @@ public sealed class LightVolumeOuterEdgeTests
         VolumeSweepLayout
             .CellShare(Outer, grid, (side / 2, side - 1, side / 2))
             .Should()
-            .BeInRange(0.55f, 0.95f, "the roof's layer keeps more than half of its cells' light");
+            .BeInRange(0.55f, 0.95f, "the test holds where the roof's layer keeps at least half of its cells' light");
         var fromAbove = new List<float>();
+        var besideTheBell = new List<float>();
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)
         {
-            if (VolumeSweepLayout.DirectionStep(d).Y >= 0)
+            (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
+            if (step.Y >= 0)
                 continue;
             for (int y = 1; y < side - 1; y++)
             for (int z = 0; z < side; z++)
@@ -137,16 +141,23 @@ public sealed class LightVolumeOuterEdgeTests
             {
                 float centerX = grid.X + (x + 0.5f) * grid.W;
                 float centerZ = grid.Z + (z + 0.5f) * grid.W;
-                if (MathF.Abs(centerX) > 4.5f || MathF.Abs(centerZ) > 4.5f)
-                    continue;
                 int local = VolumeSweepLayout.CellIndex(Outer, (x, y, z));
-                fromAbove.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
+                if (MathF.Abs(centerX) <= 4.5f && MathF.Abs(centerZ) <= 4.5f)
+                    fromAbove.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
+                // The control: outside the bell's +x wall, a ray up and away from the bell meets nothing.
+                else if (centerX > 6.5f && MathF.Abs(centerZ) <= 4.5f && step.X <= 0)
+                    besideTheBell.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
             }
         }
 
         VolumeTestReport.Write(
-            $"Roof in the outer grid's last layer, eye {eye} m: largest transmission from above {fromAbove.Max():G4}"
+            $"Roof in the outer grid's last layer, eye {eye} m: largest transmission from above {fromAbove.Max():G4}, "
+                + $"least beside the bell {besideTheBell.Min():G4}"
         );
+        besideTheBell.Should().HaveCountGreaterThan(100);
+        besideTheBell
+            .Should()
+            .OnlyContain(w => w > 0.9f, "the same layers take the sky from above where no roof covers them");
         fromAbove.Should().HaveCountGreaterThan(1000);
         fromAbove
             .Should()
