@@ -9,8 +9,8 @@ namespace Tertius.Rendering.Tests;
 /// shows what lies behind a near surface. The full store is the map as before: the radiance cube and the eye-independent
 /// light cube of every fragment.
 /// <para>
-/// The camera sits at the origin. The light volume's box is its outer grid's box: 18 cells of 1 m on each axis, from −9 m
-/// to 9 m, because the grids' lattice runs through the 1 m point nearest the eye.
+/// The camera sits at the origin unless a test says otherwise. The light volume's box is its outer grid's box: 18 cells
+/// of 1 m on each axis around the 1 m lattice point nearest the eye, so from −9 m to 9 m around an eye at the origin.
 /// </para>
 /// </summary>
 [Collection(GpuCollection.Name)]
@@ -217,6 +217,68 @@ public sealed class FarLightStoreTests
                     tolerance: 0.02f,
                     because: $"face {face}'s wall at {distance} m lies {(shows ? "outside" : "inside")} the box"
                 );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void TheBoxStandsWhereTheEyesCellPutsIt()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            MaterialId near = EnvironmentScenes.Emissive(renderer, NearGlow);
+            MaterialId far = EnvironmentScenes.Emissive(renderer, FarGlow);
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            // The eye 0.4 m along +X from the lattice point at the origin, whose 1 m cells the outer grid keeps: the box runs
+            // from −9 m to 9 m around that point, so from −9.4 m to 8.6 m around the eye. A wall 8.8 m from the eye along
+            // +X lies outside it, and a wall 9.2 m from the eye along −X inside it, the other way round from a box
+            // centered on the eye.
+            var eye = new Vector3(0.4f, 0, 0);
+            snapshot.Camera.Position = eye;
+            snapshot.Camera.PreviousPosition = eye;
+            foreach ((Vector3 axis, float distance) in (ReadOnlySpan<(Vector3 Axis, float Distance)>)[(Vector3.UnitX, 8.8f), (-Vector3.UnitX, 9.2f)])
+            {
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Facing(
+                        plane: plane,
+                        material: near,
+                        center: eye + axis * distance,
+                        normal: -axis,
+                        halfSize: 1,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Facing(
+                        plane: plane,
+                        material: far,
+                        center: eye + axis * 40,
+                        normal: -axis,
+                        halfSize: 30,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+            }
+
+            EnvironmentScenes.Still(renderer, snapshot, time: 1);
+
+            ShouldBeNear(
+                actual: EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.PositiveX)),
+                expected: NearGlow,
+                tolerance: 0.02f,
+                because: "the wall 8.8 m along +X lies beyond the box's side at 8.6 m"
+            );
+            ShouldBeNear(
+                actual: EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.NegativeX)),
+                expected: FarGlow,
+                tolerance: 0.02f,
+                because: "the wall 9.2 m along −X lies within the box's side at 9.4 m"
+            );
         }
         finally
         {

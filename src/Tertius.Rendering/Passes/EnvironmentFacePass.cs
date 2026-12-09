@@ -159,12 +159,14 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         context.BindSceneSets();
         context.SetViewport(FaceExtent);
         GeometryPass.BindGeometry(context);
-        // The far store follows the camera's frame's map, the last served map, while the frame has the light volume's box.
-        GpuImage? far = context.Scene.Constants.VolumeBox.W > 0 ? map.FarLight : null;
+        // The far store exists while the light volume is on, and follows the camera's frame's map, the last served map.
         int cameraMap = context.Scene.MapCount - 1;
         foreach (EnvironmentFaceDraw face in faces)
         {
-            RecordSurfaces(context: context, draw: face, far: face.Map == cameraMap ? far : null);
+            if (face.Map == cameraMap && map.FarLight is GpuImage far)
+                RecordSurfacesAndFarLight(context: context, draw: face, far: far);
+            else
+                RecordSurfaces(context: context, draw: face);
             RecordLight(context, face);
         }
 
@@ -176,22 +178,27 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
 
     /// <summary>
     /// Records the surfaces of one face into the surface record: the three depth ranges, far to near. The far range
-    /// starts the record anew, and each later range draws over the ranges behind it. With a far store <paramref name="far"/>,
-    /// a first rendering of the near range keeps only the fragments outside the light volume's box, and the far light pass
-    /// lights that record into the far store before the near range draws as without it.
+    /// starts the record anew, and each later range draws over the ranges behind it.
     /// </summary>
-    private void RecordSurfaces(FrameContext context, in EnvironmentFaceDraw draw, GpuImage? far)
+    private void RecordSurfaces(FrameContext context, in EnvironmentFaceDraw draw)
     {
         for (int range = DepthRanges.Far; range <= DepthRanges.Near; range++)
-        {
-            if (far is not null && range == DepthRanges.Near)
-            {
-                RecordRange(context: context, draw: draw, range: range, clip: FaceClip.OutsideBox);
-                RecordFarLight(context: context, draw: draw, far: far);
-            }
-
             RecordRange(context: context, draw: draw, range: range, clip: FaceClip.All);
-        }
+    }
+
+    /// <summary>
+    /// Records the surfaces of one face as <see cref="RecordSurfaces"/> does, and lights the far store's face
+    /// <paramref name="far"/> on the way: a first rendering of the near range keeps only the fragments outside the light
+    /// volume's box, and the far light pass lights that record into the far store. The near range then draws as in
+    /// <see cref="RecordSurfaces"/>, over every texel that the first rendering wrote, so the record ends the same.
+    /// </summary>
+    private void RecordSurfacesAndFarLight(FrameContext context, in EnvironmentFaceDraw draw, GpuImage far)
+    {
+        for (int range = DepthRanges.Far; range < DepthRanges.Near; range++)
+            RecordRange(context: context, draw: draw, range: range, clip: FaceClip.All);
+        RecordRange(context: context, draw: draw, range: DepthRanges.Near, clip: FaceClip.OutsideBox);
+        RecordFarLight(context: context, draw: draw, far: far);
+        RecordRange(context: context, draw: draw, range: DepthRanges.Near, clip: FaceClip.All);
     }
 
     /// <summary>
