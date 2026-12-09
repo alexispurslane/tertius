@@ -1640,8 +1640,8 @@ public sealed class LightVolumePlanesTests
                 $"Planes, the shader's antialiased walk across a box's edges: segments={segments}, partial={partial}, "
                     + $"largest gap={largestGap}"
             );
-            // The band is a tenth of a column wide, 6 mm at 0.25 m, so few segments end with a share between 0 and 1: 2 on
-            // aleph's RX 9060 XT.
+            // A segment ends with a share between 0 and 1 where it crosses a plane's penumbra or starts in its slab: 189
+            // of the 2,048 on aleph's RX 9060 XT.
             partial
                 .Should()
                 .BeGreaterThan(0, "the segments cross the box's edges, where a share lies between 0 and 1");
