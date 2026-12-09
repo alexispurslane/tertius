@@ -534,13 +534,16 @@ float planeCoverPass(float cover)
 // volume_source_border.comp), the plane visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
 // point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
-// FieldPointClearance on the side that the plane faces. The planes move the point in the cell's order, largest first,
-// each while the point still lies within FieldPointClearance of it. So at a thin wall through the center, the first of
-// its two faces moves the point past itself, and the other face then lies FieldPointClearance plus the wall's thickness
-// from the point and moves nothing: the field point lies past one face, and the wall's two faces close every line to it
-// from the far side. The lattice of each grid is fixed in the camera's frame, so a floor at a round height can hold a
-// whole row of a coarse grid's centers: the cockpit's floor holds the 1 m grid's. There the lines to the centers ended
-// on the floor, their taps from above started on it and crossed it, and the reader saw nothing or read dark light. The
+// FieldPointClearance on the side that the plane faces. The plane nearest the point moves it first, then the nearest of
+// the rest, each plane once, while a plane still lies within FieldPointClearance of the point (#196): the field point
+// leaves a surface the shortest way, on the side of the surface that the center lies on. So at a thin wall through
+// the center, the face nearer the center, or the first at a tie, moves the point past itself, and the other face then
+// lies FieldPointClearance plus the wall's thickness from the point and moves nothing: the field point lies past one
+// face, and the wall's two faces close every line to it from the far side. In the planes' order, largest first, a center
+// on a floor's top face went under the floor wherever the floor's bottom face was the larger plane, and the floor read
+// none of that cell's light. The lattice of each grid is fixed in the camera's frame, so a floor at a round height can
+// hold a whole row of a coarse grid's centers: the cockpit's floor holds the 1 m grid's. There the lines to the centers
+// ended on the floor, their taps from above started on it and crossed it, and the reader saw nothing or read dark light. The
 // reduce pass (volume_planes.comp) places the field points after it fits the planes. A field point packs into one word
 // as its offset from the center in signed steps of 1/1024 cell, 10 bits per axis (packFieldPoint;
 // LightVolumePass.UnpackFieldPoint).
