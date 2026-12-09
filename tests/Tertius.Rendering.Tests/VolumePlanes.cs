@@ -1003,7 +1003,8 @@ internal static class VolumePlanes
             if (!soft && Holds(p.Mask, u, v))
                 return 0;
             if (soft)
-                transmission *= 1 - ReadBlock(p) * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
+                transmission *=
+                    1 - ReadBlock(p) * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
             if (transmission == 0)
                 return 0;
         }

@@ -42,7 +42,14 @@ public sealed class LightVolumeHandDownTests
     );
 
     /// <summary>The scene of one test, its box mesh and its two materials.</summary>
-    private sealed class Kit(RenderSnapshot scene, MeshId box, MeshId sheet, MeshId ball, MaterialId white, MaterialId glow)
+    private sealed class Kit(
+        RenderSnapshot scene,
+        MeshId box,
+        MeshId sheet,
+        MeshId ball,
+        MaterialId white,
+        MaterialId glow
+    )
     {
         public RenderSnapshot Scene => scene;
 
