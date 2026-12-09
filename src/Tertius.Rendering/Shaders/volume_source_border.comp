@@ -11,49 +11,6 @@ layout(push_constant) uniform Border
     uint tapCount;
 };
 
-// The plane slot of the cell `hCell` of `owner` whose light a hit border tap takes as its cover, as pickInGridHitPlane
-// in volume_source.comp picks it: the slot `entrySlot` that the line met, or the plane that faces C and leans most along
-// `refDir`. The visibility masks count only for a cell of the tap's own level `srcLevel` beside C. -1 when no plane
-// qualifies.
-int pickHitPlane(int owner, ivec3 hCell, int entrySlot, vec3 refDir, vec3 towardC, int srcLevel, ivec3 c)
-{
-    if (!withinGrid(owner, hCell))
-        return -1;
-    int hGlobal = firstCellOf(owner) + cellIndex(owner, hCell);
-    bool checkVis = (owner == srcLevel) && all(lessThanEqual(abs(c - hCell), ivec3(1)));
-    uint visBit = checkVis ? (1u << uint(tapVectorIndex(c - hCell))) : 0u;
-    float maxArea = 0.0;
-    int best = -1;
-    float bestScore = 0.0;
-    for (int s = 0; s < PlanesPerCell; ++s)
-    {
-        int k = planeSlotIndex(hGlobal, s);
-        if (planeMaskOf(volume.planes[k]) == 0u)
-            break;
-        vec4 an = volume.planeSurfaces[k].areaNormal;
-        maxArea = max(maxArea, an.w);
-        if (checkVis && (volume.visMask[visMaskIndexOf(s, hGlobal)] & visBit) == 0u)
-            continue;
-        if (dot(an.xyz, towardC) <= 0.0)
-            continue;
-        float score = dot(an.xyz, refDir);
-        if (score > bestScore)
-        {
-            bestScore = score;
-            best = s;
-        }
-    }
-    if (entrySlot >= 0)
-    {
-        vec4 an = volume.planeSurfaces[planeSlotIndex(hGlobal, entrySlot)].areaNormal;
-        if (an.w * 4.0 >= maxArea &&
-            (!checkVis || (volume.visMask[visMaskIndexOf(entrySlot, hGlobal)] & visBit) != 0u) &&
-            dot(an.xyz, towardC) > 0.0)
-            return entrySlot;
-    }
-    return best;
-}
-
 // Whether the piece [tFrom, tTo] of the line from `from` to `to` (camera-relative meters) crosses a plane of `owner`.
 bool pieceBlocked(int owner, vec3 from, vec3 to, float tFrom, float tTo, out PlaneHit hit)
 {
@@ -105,9 +62,10 @@ bool lineBlocked(int level, bool hasParent, vec3 boxLo, vec3 boxHi, vec3 from, v
 // skip. A tap takes its light from the center of the coarser level's cell at the source's place, and the straight line
 // to it from the tap's field point (THE FIELD POINT), through the source's own center when that lies outside the grid,
 // decides it as for the taps inside the grid (volume_source.comp): the finer level's planes inside its box and the
-// coarser level's outside. A plane in the tap's own cell closes the tap without a hit. The line ends at the coarser
-// cell's center, not its field point: the finer grid's snap moves its border across the coarser cells, and a coarser
-// field point past a thin baffle then gave the border cells beside the baffle's edge light from behind it on one side of
+// coarser level's outside. A plane in the tap's own cell closes the tap without a hit. Any other plane that closes the
+// line gives the tap its light when it faces the tap's cell, as inside the grid. The line ends at the coarser cell's
+// center, not its field point: the finer grid's snap moves its border across the coarser cells, and a coarser field
+// point past a thin baffle then gave the border cells beside the baffle's edge light from behind it on one side of
 // the snap only, a step of 2.3% of an end wall's light at the 0.25 m grid's snap against the snap rule's 0.2%
 // (AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt, with the baffle).
 void main()
@@ -169,7 +127,7 @@ void main()
     vec3 w2 = from - handoffMid;
     if (dot(w1, w1) <= 1e-12 && (!twoSegment || dot(w2, w2) <= 1e-12))
     {
-        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false);
         return;
     }
 
@@ -197,7 +155,7 @@ void main()
     }
     if (!anyBorderPlanes)
     {
-        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false);
         return;
     }
 
@@ -216,7 +174,7 @@ void main()
     }
     if (!blocked)
     {
-        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false);
         return;
     }
 
@@ -226,15 +184,11 @@ void main()
     uint code = 255u;
     float frac = 0.0;
     ivec3 rel = hit.cell - (inParent ? coarse : c);
-    if (auth > 0.0 && (inParent || hit.cell != c) && all(lessThanEqual(abs(rel), ivec3(1))))
+    if (auth > 0.0 && (inParent || hit.cell != c) && all(lessThanEqual(abs(rel), ivec3(1)))
+        && planeFaces(firstCellOf(owner) + cellIndex(owner, hit.cell), hit.slot, lineFrom - (g.xyz + hit.place * g.w)))
     {
-        vec3 place = g.xyz + hit.place * g.w;
-        int hitSide = pickHitPlane(owner, hit.cell, hit.slot, lineFrom - lineTo, lineFrom - place, level, c);
-        if (hitSide >= 0)
-        {
-            code = uint(tapVectorIndex(rel) * 6 + hitSide);
-            frac = auth;
-        }
+        code = uint(tapVectorIndex(rel) * 6 + hit.slot);
+        frac = auth;
     }
-    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, inParent, 255u, 0.0, false);
+    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, inParent);
 }

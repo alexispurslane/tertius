@@ -964,6 +964,33 @@ internal static class VolumePlanes
         Walk(planes: planes, level: level, a: a, b: b, soft: true);
 
     /// <summary>
+    /// The plane that blocks the segment from <paramref name="a"/> to <paramref name="b"/> first in the order of the walk
+    /// of <see cref="Blocked"/>, or null when the segment passes (volume.glsl, the hit of planeSegmentBlocked): its cell
+    /// in cells of <paramref name="level"/>, its slot, and the cosine between its normal and the segment's direction,
+    /// below 0 where the plane faces <paramref name="a"/>.
+    /// </summary>
+    public static ((int X, int Y, int Z) Cell, int Slot, float Cosine)? FirstHit(
+        uint[] planes,
+        int level,
+        Vector3 a,
+        Vector3 b
+    )
+    {
+        var hit = new Hit();
+        return Walk(planes: planes, level: level, a: a, b: b, soft: false, hit: hit) == 0 && hit.Slot >= 0
+            ? (hit.Cell, hit.Slot, hit.Den / (b - a).Length())
+            : null;
+    }
+
+    // The plane that blocked a binary walk: its cell, its slot and the dot product of its normal with the segment.
+    private sealed class Hit
+    {
+        public (int X, int Y, int Z) Cell;
+        public int Slot = -1;
+        public float Den;
+    }
+
+    /// <summary>
     /// The cover of a plane's mask at (<paramref name="u"/>, <paramref name="v"/>), in cells on the mask's two axes: the
     /// bilinear field of the 4 × 4 bits as samples at the column centers, with the place clamped to the outermost
     /// centers, so that a surface that goes on into the next cell stays covered to the cell's face (volume.glsl,
@@ -1029,7 +1056,7 @@ internal static class VolumePlanes
     public const float Slab = 1f / 16;
 
     // The walk of Blocked and SegmentTransmission: the product of the planes' transmissions, binary when `soft` is false.
-    private static float Walk(uint[] planes, int level, Vector3 a, Vector3 b, bool soft)
+    private static float Walk(uint[] planes, int level, Vector3 a, Vector3 b, bool soft, Hit? hit = null)
     {
         Vector3 w = b - a;
         float length = w.Length();
@@ -1081,7 +1108,8 @@ internal static class VolumePlanes
                 w: w,
                 tFrom: tIn - margin,
                 tTo: tOut + margin,
-                soft: soft
+                soft: soft,
+                hit: hit
             );
             if (transmission == 0)
                 return 0;
@@ -1108,7 +1136,8 @@ internal static class VolumePlanes
                     w: w,
                     tFrom: tOut - margin,
                     tTo: tOut + margin,
-                    soft: soft
+                    soft: soft,
+                    hit: hit
                 );
                 if (transmission == 0)
                     return 0;
@@ -1137,12 +1166,13 @@ internal static class VolumePlanes
         Vector3 w,
         float tFrom,
         float tTo,
-        bool soft
+        bool soft,
+        Hit? hit
     )
     {
         Vector3 cell = new(c.X, c.Y, c.Z);
         float transmission = 1;
-        foreach (Plane p in PlanesOf(planes, CellOf(level, c)))
+        foreach ((int slot, Plane p) in SlotsOf(planes, CellOf(level, c)))
         {
             float den = Vector3.Dot(p.Normal, w);
             if (MathF.Abs(den) < 1e-9f)
@@ -1170,7 +1200,11 @@ internal static class VolumePlanes
             float u = Axis(x, (axis + 1) % 3);
             float v = Axis(x, (axis + 2) % 3);
             if (!soft && Holds(p.Mask, u, v))
+            {
+                if (hit != null)
+                    (hit.Cell, hit.Slot, hit.Den) = (c, slot, den);
                 return 0;
+            }
             if (soft)
                 transmission *=
                     1 - ReadBlock(p) * crossed * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));

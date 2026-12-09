@@ -176,31 +176,28 @@ vec3 planeRadiance(int k, float area, uint bounceNumber)
     return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
 }
 
-// Packs Design P2 per-tap visibility and top-2 corner/boundary hits into 64 bits:
-// tap.x: [0..15] unorm16 passShare, [16..21] visSides, [22..23] hit0/1 inParent, [24..31] unorm8 hit0Frac
-// tap.y: [0..7] hit0Code (0..161 or 255), [8..15] hit1Code, [16..23] unorm8 hit1Frac, [24..31] 0
-uvec2 packTap(
-    float passShare,
-    uint visSides,
-    uint hit0Code,
-    float hit0Frac,
-    bool hit0InParent,
-    uint hit1Code,
-    float hit1Frac,
-    bool hit1InParent
-)
+// Packs a tap (THE TAPS in volume_source.comp) into 64 bits: its pass share, the slots of the source cell's planes that
+// see the tap's cell, and its hit, the plane that its line met and whose light the tap takes as its cover:
+// tap.x: [0..15] unorm16 passShare, [16..21] visSides, [22] hit in the coarser level, [24..31] unorm8 hitFrac
+// tap.y: [0..7] hitCode (tapVectorIndex * 6 + slot, or 255 for no hit), [8..31] 0
+uvec2 packTap(float passShare, uint visSides, uint hitCode, float hitFrac, bool hitInParent)
 {
     uint passWord = uint(round(clamp(passShare, 0.0, 1.0) * 65535.0)) & 0xffffu;
-    uint frac0Word = uint(round(clamp(hit0Frac, 0.0, 1.0) * 255.0)) & 0xffu;
-    uint frac1Word = uint(round(clamp(hit1Frac, 0.0, 1.0) * 255.0)) & 0xffu;
-    uint x = passWord |
-             ((visSides & 0x3fu) << 16u) |
-             (hit0InParent ? (1u << 22u) : 0u) |
-             (hit1InParent ? (1u << 23u) : 0u) |
-             (frac0Word << 24u);
-    uint y = (hit0Code & 0xffu) | ((hit1Code & 0xffu) << 8u) | (frac1Word << 16u);
-    return uvec2(x, y);
+    uint fracWord = uint(round(clamp(hitFrac, 0.0, 1.0) * 255.0)) & 0xffu;
+    uint x = passWord | ((visSides & 0x3fu) << 16u) | (hitInParent ? (1u << 22u) : 0u) | (fracWord << 24u);
+    return uvec2(x, hitCode & 0xffu);
 }
+
+// Whether the plane of slot `slot` of the global cell `globalCell` faces along `toward`: whether its surfaces' summed
+// normal (THE PLANE'S SURFACE) points that way. A tap takes the light of the plane that closed its line only when the
+// plane faces the tap's cell (THE TAPS in volume_source.comp).
+bool planeFaces(int globalCell, int slot, vec3 toward)
+{
+    return dot(volume.planeSurfaces[planeSlotIndex(globalCell, slot)].areaNormal.xyz, toward) > 0.0;
+}
+
+// A tap that passes whole and takes no plane's light: packTap(1.0, 0u, 255u, 0.0, false).
+const uvec2 ClearTap = uvec2(0x0000ffffu, 0x000000ffu);
 
 float tapPassShare(uvec2 tap)
 {
@@ -212,19 +209,19 @@ uint tapVisSides(uvec2 tap)
     return (tap.x >> 16u) & 0x3fu;
 }
 
-bool tapHitInParent(uvec2 tap, int h)
+bool tapHitInParent(uvec2 tap)
 {
-    return ((tap.x >> uint(22 + h)) & 1u) != 0u;
+    return ((tap.x >> 22u) & 1u) != 0u;
 }
 
-float tapHitFrac(uvec2 tap, int h)
+float tapHitFrac(uvec2 tap)
 {
-    return float(h == 0 ? (tap.x >> 24u) : ((tap.y >> 16u) & 0xffu)) * (1.0 / 255.0);
+    return float(tap.x >> 24u) * (1.0 / 255.0);
 }
 
-uint tapHitCode(uvec2 tap, int h)
+uint tapHitCode(uvec2 tap)
 {
-    return (tap.y >> uint(8 * h)) & 0xffu;
+    return tap.y & 0xffu;
 }
 
 ivec3 directionStep(int d)
@@ -727,13 +724,13 @@ const int NearPlaneSteps = 24;
 // closed box's corner on a floor, a 0.5 m cell holds the floor's two faces and two faces of each of three walls, and it
 // drops two faces of one wall. Such a line is one walk that switches grids where it leaves a finer grid's box. Two kinds
 // of line follow the rule:
-// - Every line that the volume's own passes draw once per frame: the taps (volume_source.comp) and the planes' visibility
-//   (volume_vis.comp). A coarse tap or plane line walks its own level's planes first, which give a closed tap its cover,
-//   and then the finer grids' planes inside their boxes (finerPlanesBlock). Without them a coarse tap carried a closed
-//   box's red out through the wall that its cell dropped, onto the floor under the box. The finer planes stand in only
-//   where the coarse cell dropped bins: the reduce pass flags such a cell (THE PLANES), and the walk of the line's own
-//   level gives the span of the line over the flagged cells. Over the whole line, the finer walk cost the cabin's face
-//   visibility (before #171) 0.18 ms; over that span, 0.07 ms.
+// - The taps' lines (volume_source.comp), which the volume draws once per frame. A coarse tap's line walks its own
+//   level's planes first, which give a closed tap its cover, and then the finer grids' planes inside their boxes
+//   (finerPlanesBlock). Without them a coarse tap carried a closed box's red out through the wall that its cell dropped,
+//   onto the floor under the box. The finer planes stand in only where the coarse cell dropped bins: the reduce pass
+//   flags such a cell (THE PLANES), and the walk of the line's own level gives the span of the line over the flagged
+//   cells. The planes' visibility (volume_vis.comp) walked the finer planes too until #184; since a plane is one bin
+//   (#171), the closed box needs them only in the taps.
 // - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
 //   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
 //   that its own stand-off puts past a thin occluder.
