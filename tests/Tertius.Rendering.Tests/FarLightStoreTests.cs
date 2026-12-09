@@ -169,6 +169,187 @@ public sealed class FarLightStoreTests
         }
     }
 
+    [Theory]
+    [InlineData(8.5f, false)]
+    [InlineData(9.5f, true)]
+    public void AWallShowsInTheFarStoreOnlyBeyondNineMetresAlongEveryAxis(float distance, bool shows)
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            MaterialId near = EnvironmentScenes.Emissive(renderer, NearGlow);
+            MaterialId far = EnvironmentScenes.Emissive(renderer, FarGlow);
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            // Along each face's axis: a wall at the distance, facing the eye, and a glow 40 m out behind it. The box runs
+            // from −9 m to 9 m on each axis, so a wall at 8.5 m lies inside it and a wall at 9.5 m outside it.
+            for (int face = 0; face < CubeFaces.Count; face++)
+            {
+                Vector3 axis = CubeFaces.Basis((CubeFace)face).Forward;
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Facing(
+                        plane: plane,
+                        material: near,
+                        center: axis * distance,
+                        normal: -axis,
+                        halfSize: 1,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Facing(
+                        plane: plane,
+                        material: far,
+                        center: axis * 40,
+                        normal: -axis,
+                        halfSize: 30,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+            }
+
+            EnvironmentScenes.Still(renderer, snapshot, time: 1);
+
+            for (int face = 0; face < CubeFaces.Count; face++)
+                ShouldBeNear(
+                    actual: EnvironmentScenes.Center(renderer.ReadFarLightFace((CubeFace)face)),
+                    expected: shows ? NearGlow : FarGlow,
+                    tolerance: 0.02f,
+                    because: $"face {face}'s wall at {distance} m lies {(shows ? "outside" : "inside")} the box"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void OnlyTheCameraFramesMapWritesTheFarStore()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            // The camera's frame under the root: two maps, whose six faces each take one frame of the schedule. A wall of
+            // the camera's frame 20 m along +Z, outside the box, stands in front of a glow of the root 40 m out. The root's
+            // map leaves out the camera's frame, so its face +Z would show the glow.
+            TestChains.Of(snapshot, (1, Quaternion.Identity), (0, Quaternion.Identity));
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: plane,
+                    material: EnvironmentScenes.Emissive(renderer, NearGlow),
+                    center: new(0, 0, 20),
+                    halfSize: 5,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: plane,
+                    material: EnvironmentScenes.Emissive(renderer, FarGlow),
+                    center: new(0, 0, 40),
+                    halfSize: 60,
+                    chainDepth: TestChains.Root
+                )
+            );
+
+            // The first frame refreshes both maps. Each later frame draws the six faces of one map in turn.
+            for (int frame = 0; frame < 3; frame++)
+            {
+                EnvironmentScenes.Still(renderer, snapshot, time: 1 + frame / 60.0);
+                ShouldBeNear(
+                    actual: EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.PositiveZ)),
+                    expected: NearGlow,
+                    tolerance: 0.002f,
+                    because: $"after frame {frame}, the far store holds the camera's frame's map, which draws the wall"
+                );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void WithNothingInsideTheBoxTheFarStoreIsTheFullStoresEyeIndependentLight()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            // A sky under a low sun, a sunlit ground that starts beyond the box, and a lit tower outside it.
+            RenderSnapshot snapshot = Gpu.Snapshot(starDirection: Vector3.Normalize(new(1, 0.2f, 0.3f)));
+            var medium = new PlanetMedium(
+                Radius: 3_389_500,
+                SurfaceDensity: 0.02f,
+                ScaleHeight: 11_100,
+                Drag: 2,
+                SkyRadiance: new(0.6f, 0.4f, 0.25f)
+            );
+            var airCenter = new Vector3(0, -(float)medium.Radius, 0);
+            snapshot.Atmosphere = new(Center: airCenter, PreviousCenter: airCenter, Medium: medium, Sun: 0);
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: plane,
+                    material: EnvironmentScenes.Matte(renderer),
+                    center: new(0, -2, -45),
+                    normal: Vector3.UnitY,
+                    halfSize: 30,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: plane,
+                    material: EnvironmentScenes.Matte(renderer),
+                    center: new(0, 2, -25),
+                    halfSize: 6,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            EnvironmentScenes.Still(renderer, snapshot, time: 1);
+
+            for (int face = 0; face < CubeFaces.Count; face++)
+            {
+                Half[] full = renderer.ReadEnvironmentFace(
+                    map: 0,
+                    face: (CubeFace)face,
+                    level: 0,
+                    image: EnvironmentImage.EyeIndependentLight
+                );
+                renderer
+                    .ReadFarLightFace((CubeFace)face)
+                    .Should()
+                    .Equal(full, $"face {face} of the far store lights the same texels in the same directions");
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void WithoutTheLightVolumeTheMapHasNoFarStore()
+    {
+        VulkanRenderer renderer = Renderer(lightVolume: false);
+        try
+        {
+            EnvironmentScenes.Still(renderer, EnvironmentScenes.Dark(), time: 1);
+
+            Action read = () => renderer.ReadFarLightFace(CubeFace.PositiveZ);
+
+            read.Should().Throw<InvalidOperationException>("only the light volume reads the far store, so only it makes one");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Fact]
     public void TheFullStoreAndTheMapsDiffuseLightAreTheSameWithTheFarStoreAsWithout()
     {
