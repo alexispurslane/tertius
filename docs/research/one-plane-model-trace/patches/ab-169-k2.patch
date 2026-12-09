@@ -1,0 +1,55 @@
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 6a03d9796..7c2860077 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -17,7 +17,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     private const int Directions = 32;
+ 
+     // The rays that each cell casts per field direction (volume_layout.glsl, TraceRays).
+-    internal const int TraceRays = 1;
++    internal const int TraceRays = 2;
+     private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
+ 
+     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
+diff --git a/src/Tertius.Rendering/Shaders/volume_layout.glsl b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+index b30a4f087..79e8cab45 100644
+--- a/src/Tertius.Rendering/Shaders/volume_layout.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+@@ -9,7 +9,7 @@ const int FineSide = 16;
+ const int MaxSide = 18;
+ const int Directions = 32;
+ // THE RAYS OF A DIRECTION (#169, volume_trace.glsl): how many rays each cell casts per field direction.
+-const int TraceRays = 1;
++const int TraceRays = 2;
+ // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
+ const int CellCount = 14024;
+ // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
+index c7a6f2526..16dba9b6b 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
+@@ -34,12 +34,24 @@ public sealed class LightVolumeDesignPTests
+             entity: entity
+         );
+ 
++    private static int diagCount;
++
+     private static double CenterPatchRed(VulkanRenderer renderer, RenderSnapshot scene, int halfPatch = 4)
+     {
+         scene.Time += 1.0 / 60;
+         renderer.Render(scene, 1f);
+         float[] hdr = renderer.ReadHdr();
+         int mid = Size / 2;
++        if (Environment.GetEnvironmentVariable("DIAG_PNG") is { } diagPng)
++        {
++            var rgba = new byte[hdr.Length];
++            for (int i = 0; i < hdr.Length; i += 4)
++            {
++                rgba[i] = (byte)Math.Clamp(255 * Math.Sqrt(hdr[i] / 0.5), 0, 255);
++                rgba[i + 3] = 255;
++            }
++            Capture.FromRgba(Size, Size, rgba).Save(diagPng + "-" + (diagCount++) + ".png");
++        }
+         double sum = 0;
+         int count = 0;
+         for (int py = mid - halfPatch; py < mid + halfPatch; py++)

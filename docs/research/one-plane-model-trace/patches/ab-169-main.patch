@@ -1,0 +1,160 @@
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
+index 8826deba1..d86758b1d 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
+@@ -599,6 +599,7 @@ public sealed class LightVolumeDesignPTests
+ 
+                 double through = CenterPatchRed(renderer, scene);
+                 worstDoor = Math.Min(worstDoor, through);
++                VolumeTestReport.Write(FormattableString.Invariant($"door L{level} ix={ix} iz={iz} share={through / open:G4}"));
+                 // Worst L1 straddling offset transmits ~0.89% of open (0.0507 vs open=5.72, solid=0.0); require >0.5%.
+                 if (through > 0.005 * open)
+                     passed++;
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs
+index fc103145a..f098e35ea 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs
+@@ -5,12 +5,11 @@ namespace Tertius.Rendering.Tests;
+ 
+ /// <summary>
+ /// THE LINES' OCCLUDERS (#158): a cell keeps at most 6 planes and drops the rest of its surface bins, so a coarse cell's
+-/// planes miss surfaces that the finer grids' planes hold. The lines that the volume's own passes draw once per frame, the
+-/// taps of the sweep and the faces' visibility, meet the finest planes that hold each of their points, so no coarse line
+-/// passes a wall that its cell dropped. The scene is a closed box with a red emitter inside on a white floor half a cell
+-/// under it, as in <see cref="LightVolumeWallSceneTests"/>: a coarse cell at the box's corner holds the floor's two faces
+-/// and two faces of each of three walls. Each test reads the volume's records of one frame and names every line that
+-/// joins the inside of the box to its outside.
++/// planes miss surfaces that the finer grids' planes hold. The trace's rays meet the finest planes that hold each of
++/// their points (THE TRACE), so no ray of a coarse cell passes a wall that its cell dropped. The scene is a closed box with
++/// a red emitter inside on a white floor half a cell under it, as in <see cref="LightVolumeWallSceneTests"/>: a coarse
++/// cell at the box's corner holds the floor's two faces and two faces of each of three walls. The test reads the field of
++/// one frame and names every field entry outside the box that takes the box's red.
+ /// </summary>
+ [Collection(GpuCollection.Name)]
+ public sealed class LightVolumeDroppedPlanesTests
+@@ -28,10 +27,7 @@ public sealed class LightVolumeDroppedPlanesTests
+         Vector3 OuterHi,
+         Vector4[] Grids,
+         Vector3[] FieldPoints,
+-        uint[] Taps,
+-        Vector4[] AreaNormals,
+-        uint[] VisMasks,
+-        uint[] Places
++        Vector4[] Field
+     )
+     {
+         public bool Inside(Vector3 p) =>
+@@ -68,9 +64,6 @@ public sealed class LightVolumeDroppedPlanesTests
+             World(level, cell + new Vector3(0.5f) + FieldPoints[GlobalOf(level, cell)]);
+     }
+ 
+-    // The tap vector of a slot, each component -1, 0 or 1 (volume_layout.glsl, tapVector).
+-    private static Vector3 TapVector(int slot) => new(slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
+-
+     /// <summary>
+     /// Renders the box of <see cref="AddClosedBoxOnAFloor"/> in cells of <paramref name="cell"/> m with the camera at (4,
+     /// 3, −1) cells, and reads the volume's records.
+@@ -89,7 +82,6 @@ public sealed class LightVolumeDroppedPlanesTests
+             Vector3 eye = new Vector3(4, 3, -1) * cell;
+             scene.Camera.Position = scene.Camera.PreviousPosition = eye;
+             renderer.Render(scene, 1f);
+-            (Vector4[] areaNormals, uint[] visMasks) = renderer.ReadVolumeFaceVisibility();
+             return new(
+                 InnerLo: lo + inner - eye,
+                 InnerHi: hi - inner - eye,
+@@ -97,10 +89,7 @@ public sealed class LightVolumeDroppedPlanesTests
+                 OuterHi: hi - eye,
+                 Grids: renderer.ReadVolumeGrids(),
+                 FieldPoints: renderer.ReadVolumeFieldPoints(),
+-                Taps: renderer.ReadVolumeTaps(),
+-                AreaNormals: areaNormals,
+-                VisMasks: visMasks,
+-                Places: renderer.ReadVolumeCapture().Places
++                Field: renderer.ReadVolumeField()
+             );
+         }
+         finally
+@@ -165,64 +154,34 @@ public sealed class LightVolumeDroppedPlanesTests
+     [InlineData(0.25f)]
+     [InlineData(0.5f)]
+     [InlineData(1f)]
+-    public void NoTapJoinsTheInsideOfAClosedBoxToItsOutside(float cell)
++    public void NoRayFromOutsideAClosedBoxTakesTheRedOfItsInside(float cell)
+     {
+         Frame frame = ClosedBoxOnAFloor(cell);
+-        var joins = new List<string>();
++        float inside = 0;
++        float worst = 0;
++        var leaks = new List<string>();
+         for (int global = 0; global < CellCount; global++)
+         {
+             (int level, Vector3 c) = Frame.CellOf(global);
+-            for (int slot = 0; slot < 27; slot++)
+-            {
+-                // The tap of the cell C at the slot of v takes the light of the cell C − v; its pass share is the low 16
+-                // bits of its first word (volume.glsl, packTap).
+-                Vector3 source = c - TapVector(slot);
+-                if (slot == 13 || !Frame.WithinGrid(level, source))
+-                    continue;
+-                float pass = (frame.Taps[2 * (slot * CellCount + global)] & 0xffff) / 65535f;
+-                Vector3 from = frame.FieldPointOf(level, source),
+-                    to = frame.FieldPointOf(level, c);
+-                if (
+-                    pass >= 0.5f
+-                    && (frame.Inside(from) && frame.Outside(to) || frame.Outside(from) && frame.Inside(to))
+-                )
+-                    joins.Add($"level {level}: {source} -> {c}");
+-            }
+-        }
+-
+-        VolumeTestReport.Write($"closed box, cell {cell}: {joins.Count} taps join its inside to its outside");
+-        joins.Should().BeEmpty("the box's walls close every line between its inside and its outside");
+-    }
+-
+-    [Theory]
+-    [InlineData(0.25f)]
+-    [InlineData(0.5f)]
+-    [InlineData(1f)]
+-    public void NoFaceInsideAClosedBoxSeesAFieldPointOutsideIt(float cell)
+-    {
+-        Frame frame = ClosedBoxOnAFloor(cell);
+-        var sights = new List<string>();
+-        for (int face = 0; face < CellCount * 6; face++)
+-        {
+-            float area = frame.AreaNormals[face].W;
+-            if (area <= 0)
+-                continue;
+-            (int level, Vector3 c) = Frame.CellOf(face / 6);
+-            // The face's place: its owned sums of area times place, at 256 steps per cell (volume.glsl, faceCentroid).
+-            Vector3 owned = new(frame.Places[24 * face], frame.Places[24 * face + 1], frame.Places[24 * face + 2]);
+-            Vector3 place = frame.World(level, c + Vector3.Clamp(owned / (256 * area), Vector3.Zero, Vector3.One));
+-            if (!frame.Inside(place))
++            Vector3 point = frame.FieldPointOf(level, c);
++            bool isInside = frame.Inside(point);
++            if (!isInside && !frame.Outside(point))
+                 continue;
+-            uint mask = frame.VisMasks[face % 6 * CellCount + face / 6];
+-            for (int slot = 0; slot < 27; slot++)
++            int side = Sides[level];
++            int local = global - FirstCells[level];
++            for (int d = 0; d < 32; d++)
+             {
+-                Vector3 target = c + TapVector(slot);
+-                if ((mask >> slot & 1) != 0 && frame.Outside(frame.FieldPointOf(level, target)))
+-                    sights.Add($"level {level}: face {face % 6} of {c} sees {target}");
++                float red = frame.Field[32 * FirstCells[level] + d * side * side * side + local].X;
++                if (isInside)
++                    inside = MathF.Max(inside, red);
++                else if (red > 1e-3f * Radiance)
++                    leaks.Add($"level {level}: {c} direction {d} takes {red:G3}");
++                if (!isInside) worst = MathF.Max(worst, red);
+             }
+         }
+ 
+-        VolumeTestReport.Write($"closed box, cell {cell}: {sights.Count} faces inside see a field point outside");
+-        sights.Should().BeEmpty("the box's walls close every line from its inside to its outside");
++        VolumeTestReport.Write($"closed box, cell {cell}: red inside up to {inside:G4}, {leaks.Count} rays outside take red, the most {worst:G4}");
++        inside.Should().BeGreaterThan(0.01f * Radiance, "the rays inside the box take the emitter's red");
++        leaks.Should().BeEmpty("the box's walls close every ray between its inside and its outside");
+     }
+ }

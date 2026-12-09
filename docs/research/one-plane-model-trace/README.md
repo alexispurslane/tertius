@@ -70,3 +70,7 @@ When the trace comes back, these tests need pins or new scenes for the trace's r
 - `tables/measure-k1.txt`, `measure-k2.txt`, `measure-k4.txt`, `measure-cone.txt`: each variant's doorway shares and corridor walks.
 - `tables/corridor-main.txt`, `tables/corridor-own-level.txt`: the corridor walks of main and of the own-level walk with one ray. The report lines name no row. Rows that failed before their report are missing.
 - `tables/volume-time.txt`: the volume time of each run, from tools/ab-timing.
+
+## Dropped (2026-12-09)
+
+The user chose the sweeps as the light volume's permanent transport, and the trace is dropped. `patches/` holds the uncommitted changes of the A/B trees: `ab-169-k1`, `ab-169-k2` and `ab-169-k4` apply to 842095011 on this branch, and `ab-169-main` (the doorway test's dumps) applies to main bd6eabef3. The cone variant B is on the branch `research-169-cone`.

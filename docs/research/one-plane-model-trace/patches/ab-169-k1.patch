@@ -1,0 +1,29 @@
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
+index c7a6f2526..16dba9b6b 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeDesignPTests.cs
+@@ -34,12 +34,24 @@ public sealed class LightVolumeDesignPTests
+             entity: entity
+         );
+ 
++    private static int diagCount;
++
+     private static double CenterPatchRed(VulkanRenderer renderer, RenderSnapshot scene, int halfPatch = 4)
+     {
+         scene.Time += 1.0 / 60;
+         renderer.Render(scene, 1f);
+         float[] hdr = renderer.ReadHdr();
+         int mid = Size / 2;
++        if (Environment.GetEnvironmentVariable("DIAG_PNG") is { } diagPng)
++        {
++            var rgba = new byte[hdr.Length];
++            for (int i = 0; i < hdr.Length; i += 4)
++            {
++                rgba[i] = (byte)Math.Clamp(255 * Math.Sqrt(hdr[i] / 0.5), 0, 255);
++                rgba[i + 3] = 255;
++            }
++            Capture.FromRgba(Size, Size, rgba).Save(diagPng + "-" + (diagCount++) + ".png");
++        }
+         double sum = 0;
+         int count = 0;
+         for (int py = mid - halfPatch; py < mid + halfPatch; py++)
