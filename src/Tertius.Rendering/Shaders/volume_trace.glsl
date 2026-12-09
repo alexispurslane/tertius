@@ -153,10 +153,34 @@ void traceEnterCell(int level, vec3 a, vec3 r, float t, out ivec3 c, out vec3 tM
     }
 }
 
+// The spans of a walk over cells that dropped bins, in meters along the ray (THE OWN LEVEL'S PLANES). Spans that touch
+// merge, and past TraceDroppedSpans the last span grows to hold the rest.
+const int TraceDroppedSpans = 8;
+struct TraceDropped
+{
+    float from[TraceDroppedSpans];
+    float to[TraceDroppedSpans];
+    int count;
+};
+
+void traceNoteDropped(float from, float to, inout TraceDropped dropped)
+{
+    if (dropped.count > 0 && from <= dropped.to[dropped.count - 1])
+        dropped.to[dropped.count - 1] = max(dropped.to[dropped.count - 1], to);
+    else if (dropped.count < TraceDroppedSpans)
+    {
+        dropped.from[dropped.count] = from;
+        dropped.to[dropped.count] = to;
+        ++dropped.count;
+    }
+    else
+        dropped.to[TraceDroppedSpans - 1] = max(dropped.to[TraceDroppedSpans - 1], to);
+}
+
 // Walks the ray a + t r, t in cells of `level` from tFrom to tTo, through the cells of `level` (Amanatides and Woo, one
-// axis at a time: THE ONE-AXIS STEP), and keeps its crossings in `hit`. It stops once it passed the nearest crossing by
-// the seam margin.
-void traceLevel(int level, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHit hit)
+// axis at a time: THE ONE-AXIS STEP), keeps its crossings in `hit`, and notes in `dropped` the span of each cell that
+// dropped bins, in meters. It stops once it passed the nearest crossing by the seam margin.
+void traceLevelSpans(int level, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHit hit, inout TraceDropped dropped)
 {
     if (tTo <= tFrom)
         return;
@@ -193,6 +217,7 @@ void traceLevel(int level, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHi
         int globalCell = firstCellOf(level) + cellIndex(level, c);
         if (traceCellOccupied(globalCell)
             && (volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+        {
             for (int k = 0; k < 6; ++k)
             {
                 ivec3 beside = c;
@@ -200,6 +225,9 @@ void traceLevel(int level, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHi
                 if (withinGrid(level, beside))
                     traceCellPlanes(level, beside, a, r, tA, tB, hit);
             }
+            if (level > 0)
+                traceNoteDropped(tA * w, tB * w, dropped);
+        }
         if (tOut >= tTo)
             return;
         // THE ONE-AXIS STEP: the walk steps one axis at a time, the axis that the ray crosses first, the lower axis on a
@@ -215,16 +243,69 @@ void traceLevel(int level, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHi
     }
 }
 
+// The walk of `level` alone, which notes no spans.
+void traceLevel(int level, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHit hit)
+{
+    TraceDropped unused;
+    unused.count = 0;
+    traceLevelSpans(level, a, r, tFrom, tTo, hit, unused);
+}
+
 // Walks the piece from t0 to t1 meters of the ray from `start` along the unit `r` (meters, in the grids' frame) on the
-// planes of `level`, and TracePieceOverlap past each end but the ray's start.
-void tracePiece(int level, vec3 start, vec3 r, float t0, float t1, inout TraceHit hit)
+// planes of `level`, and TracePieceOverlap past each end but the ray's start. It notes the spans of the cells that
+// dropped bins in `dropped`.
+void tracePieceSpans(int level, vec3 start, vec3 r, float t0, float t1, inout TraceHit hit, inout TraceDropped dropped)
 {
     if (t1 <= t0 || t0 > hit.t + TraceFrontWindow)
         return;
     t0 = t0 > 0.0 ? t0 - TracePieceOverlap : t0;
     t1 += TracePieceOverlap;
     vec4 grid = volume.grids[level];
-    traceLevel(level, (start - grid.xyz) / grid.w, r, t0 / grid.w, t1 / grid.w, hit);
+    traceLevelSpans(level, (start - grid.xyz) / grid.w, r, t0 / grid.w, t1 / grid.w, hit, dropped);
+}
+
+void tracePiece(int level, vec3 start, vec3 r, float t0, float t1, inout TraceHit hit)
+{
+    TraceDropped unused;
+    unused.count = 0;
+    tracePieceSpans(level, start, r, t0, t1, hit, unused);
+}
+
+// Walks the part from t0 to t1 meters of the ray from `start` along `r` on the finest planes of the grids up to
+// `coarsest` (THE LINES' OCCLUDERS): each level from `coarsest` in to where the next finer box starts, then the finest
+// box that the part enters, then each coarser level out from where the finer box ends.
+void traceFinest(int coarsest, vec3 start, vec3 r, float t0, float t1, inout TraceHit hit)
+{
+    vec2 spans[Levels];
+    for (int level = 0; level <= coarsest; ++level)
+        spans[level] = t0 + gridSpan(level, start + r * t0, start + r * t1) * (t1 - t0);
+    if (spans[coarsest].x >= spans[coarsest].y)
+        return;
+    int finest = coarsest;
+    while (finest > 0 && spans[finest - 1].x < spans[finest - 1].y)
+        --finest;
+    for (int level = coarsest; level > finest; --level)
+        tracePiece(level, start, r, spans[level].x, spans[level - 1].x, hit);
+    tracePiece(finest, start, r, spans[finest].x, spans[finest].y, hit);
+    for (int level = finest + 1; level <= coarsest; ++level)
+        tracePiece(level, start, r, spans[level - 1].y, spans[level].y, hit);
+}
+
+// THE OWN LEVEL'S PLANES (#169, after #163's rule for the taps): a ray of `level` walks its own level's planes inside its
+// own grid's box, and each coarser level's planes past it, and the finest planes (traceFinest) only over the cells of
+// its walk that dropped bins. A coarse cell that keeps a plane of every bin that it holds stands for its surfaces, so
+// the light of a coarse cell does not change where a finer grid's box moves at that grid's snap. Before, every point of
+// a ray met the finest planes that held it, and an end wall lit along a corridor stepped by 16% at the 0.25 m grid's
+// snap, where a baffle passed from the fine grid's planes to the 0.5 m grid's, whose masks reach twice as far past an
+// edge.
+void traceOwnPiece(int level, vec3 start, vec3 r, float t0, float t1, inout TraceHit hit)
+{
+    TraceDropped dropped;
+    dropped.count = 0;
+    tracePieceSpans(level, start, r, t0, t1, hit, dropped);
+    for (int i = 0; i < dropped.count; ++i)
+        if (dropped.from[i] <= hit.t + TraceFrontWindow)
+            traceFinest(level - 1, start, r, max(dropped.from[i], t0), min(dropped.to[i], t1), hit);
 }
 
 // THE HIT'S LIGHT PLACE: a hit takes the light of its cell's face of the plane's facing, which the shading pass lit at
@@ -288,10 +369,10 @@ bool traceLightPlaceClear(uint word, vec3 point)
     return !traceCellOccupied(holderCell) || !traceLightPlaceCrosses(holderCell, -1, x - vec3(holder), p - vec3(holder));
 }
 
-// The hit word of the ray from `start` (meters, in the grids' frame) along the unit `r` (THE TRACE). The ray walks each
-// level from the coarsest in to where the next finer box starts, then the finest box that it enters, then each coarser
-// level out from where the finer box ends, so that each of its points meets the finest planes that hold it.
-uint traceRay(vec3 start, vec3 r)
+// The hit word of the ray of a cell of `own` from `start` (meters, in the grids' frame) along the unit `r` (THE TRACE). The
+// ray walks its own level's planes to where it leaves its own box, then each coarser level's planes out to where it
+// leaves that level's box, each with the finest planes over the cells that dropped bins (THE OWN LEVEL'S PLANES).
+uint traceRay(vec3 start, vec3 r, int own)
 {
     const int outer = Levels - 1;
     vec4 grid = volume.grids[outer];
@@ -305,14 +386,9 @@ uint traceRay(vec3 start, vec3 r)
     for (int level = 0; level < Levels; ++level)
         spans[level] = gridSpan(level, start, start + r * exit) * exit;
     TraceHit hit = TraceHit(1e30, 1e30, TraceSky, TraceSky);
-    int finest = outer;
-    while (finest > 0 && spans[finest - 1].x < spans[finest - 1].y)
-        --finest;
-    for (int level = outer; level > finest; --level)
-        tracePiece(level, start, r, spans[level].x, spans[level - 1].x, hit);
-    tracePiece(finest, start, r, spans[finest].x, spans[finest].y, hit);
-    for (int level = finest + 1; level <= outer; ++level)
-        tracePiece(level, start, r, spans[level - 1].y, spans[level].y, hit);
+    traceOwnPiece(own, start, r, 0.0, spans[own].y, hit);
+    for (int level = own + 1; level <= outer; ++level)
+        traceOwnPiece(level, start, r, spans[level - 1].y, spans[level].y, hit);
     if (hit.word == TraceSky)
         return TraceSky;
     bool front = hit.tFront <= hit.t + TraceFrontWindow;
