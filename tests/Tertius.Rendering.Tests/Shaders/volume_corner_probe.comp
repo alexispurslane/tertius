@@ -1,0 +1,52 @@
+#version 460
+// Test tool: the corners that the light volume's read (THE READER in volume.glsl) takes at places of a floor, for
+// LightVolumeClosedBoxTests. 80 places walk the line y = 0.125 m, z = -0.935 m, from x = -0.4 m to 0.5 m, on a floor
+// that faces +z. 49 pixels per place, place after place, row after row. The first holds the place in xyz, in meters. Then
+// for each of the three levels and each of its eight corners, two pixels: the first holds the corner's field point in
+// xyz, in meters, and in w 1 when it lies in front of the floor, else 0; the second holds in x the share of the corner
+// that the level's own line passes, in y the share that the line of handed-down weight passes, and in z the corner's
+// trilinear weight.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int Places = 80;
+const int PixelsPerPlace = 49;
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    int index = pixel.x + int(frame.viewport.x) * pixel.y;
+    int place = index / PixelsPerPlace;
+    int slot = index % PixelsPerPlace;
+    if (place >= Places)
+    {
+        imageStore(specularSample, pixel, vec4(0.0));
+        return;
+    }
+    vec3 position = vec3(mix(-0.4, 0.5, (float(place) + 0.5) / float(Places)), 0.125, -0.935);
+    vec3 n = vec3(0, 0, 1);
+    if (slot == 0)
+    {
+        imageStore(specularSample, pixel, vec4(position, 0.0));
+        return;
+    }
+    int level = (slot - 1) / 16;
+    int corner = ((slot - 1) % 16) / 2;
+    vec4 grid = volume.grids[level];
+    vec3 p = (position - grid.xyz) / grid.w;
+    VolumeCorners corners = volumeCornersOf(level, p, n);
+    vec3 point = corners.points[corner];
+    if (((slot - 1) & 1) == 0)
+    {
+        imageStore(specularSample, pixel, vec4(grid.xyz + point * grid.w, dot(point - p, n) > 0.0 ? 1.0 : 0.0));
+        return;
+    }
+    float own[8], handed[8];
+    volumeCornerShares(level, p, n, corners, false, own);
+    volumeCornerShares(level, p, n, corners, true, handed);
+    vec3 w = mix(1.0 - corners.f, corners.f, vec3(corner & 1, (corner >> 1) & 1, corner >> 2));
+    imageStore(specularSample, pixel, vec4(own[corner], handed[corner], w.x * w.y * w.z, 0.0));
+}
