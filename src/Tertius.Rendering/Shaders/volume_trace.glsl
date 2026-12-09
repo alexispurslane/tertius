@@ -22,6 +22,27 @@
 // last cells their share (THE OUTER SHELL in volume_fetch.comp).
 const uint TraceSky = 0xffffffffu;
 const uint TraceBlockedBit = 1u << 17u;
+// THE RAYS OF A DIRECTION (#169, remedy A): a direction covers about 0.39 sr, a cone of about 20.4 degrees half-angle.
+// Its TraceRays rays spread over that cone in a fixed pattern that follows the direction's lattice step, and the
+// fetch averages their light. With 2 rays each takes the middle of a half of the cone, 8.6 degrees off its axis; with
+// 4 each takes the middle of a quarter, 12.2 degrees off. The entry of ray i lies at i × CellCount × Directions plus the
+// field index.
+vec3 traceRayDirection(int direction, int ray)
+{
+    ivec3 step = directionStep(direction);
+    vec3 u = -normalize(vec3(step));
+    if (TraceRays == 1)
+        return u;
+    int major = direction % 4 < 3 ? direction % 4 : 2;
+    vec3 axis = vec3(0.0);
+    axis[major] = 1.0;
+    vec3 t1 = normalize(cross(u, axis));
+    vec3 t2 = cross(u, t1);
+    float off = radians(TraceRays == 2 ? 8.6 : 12.2);
+    float turn = TraceRays == 2 ? 3.14159265 * float(ray) : 1.57079633 * (float(ray) + 0.5);
+    vec3 side = cos(turn) * t1 + sin(turn) * t2;
+    return normalize(cos(off) * u + sin(off) * side);
+}
 // How far behind the nearest crossing a front crossing still wins, in meters: half of the thinnest wall of the test
 // scenes (2 cm), so that a ray from inside a closed box still meets the box's inner face first.
 const float TraceFrontWindow = 0.01;
@@ -177,6 +198,18 @@ void traceNoteDropped(float from, float to, inout TraceDropped dropped)
         dropped.to[TraceDroppedSpans - 1] = max(dropped.to[TraceDroppedSpans - 1], to);
 }
 
+// Whether the next finer grid's box holds the whole cell `c` of `level`.
+bool traceFinerHolds(int level, ivec3 c)
+{
+    if (level == 0)
+        return false;
+    vec4 grid = volume.grids[level];
+    vec4 finer = volume.grids[level - 1];
+    vec3 low = (grid.xyz + vec3(c) * grid.w - finer.xyz) / finer.w;
+    vec3 high = low + grid.w / finer.w;
+    return all(greaterThanEqual(low, vec3(-1e-3))) && all(lessThanEqual(high, vec3(float(sideOf(level - 1)) + 1e-3)));
+}
+
 // Walks the ray a + t r, t in cells of `level` from tFrom to tTo, through the cells of `level` (Amanatides and Woo, one
 // axis at a time: THE ONE-AXIS STEP), keeps its crossings in `hit`, and notes in `dropped` the span of each cell that
 // dropped bins, in meters. It stops once it passed the nearest crossing by the seam margin.
@@ -210,13 +243,23 @@ void traceLevelSpans(int level, vec3 a, vec3 r, float tFrom, float tTo, inout Tr
         float tOut = min(min(tMax.x, tMax.y), min(tMax.z, tTo));
         float tA = max(tIn - PlaneSeamMargin, tFrom);
         float tB = min(tOut + PlaneSeamMargin, tTo);
-        traceCellPlanes(level, c, a, r, tA, tB, hit);
+        int globalCell = firstCellOf(level) + cellIndex(level, c);
+        bool cellDropped = traceCellOccupied(globalCell)
+            && (volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u;
+        // THE OWN LEVEL'S PLANES: a cell that dropped bins and that the next finer grid's box holds gives way to the
+        // finer planes (traceFinest), which hold its surfaces apart. Its own planes miss surfaces, and each of its faces
+        // takes the light of every surface of its facing in it, as a floor beside a closed box takes the red of the
+        // box's lit inner floor.
+        if (cellDropped && traceFinerHolds(level, c))
+        {
+            traceNoteDropped(tA * w, tB * w, dropped);
+        }
+        else
+            traceCellPlanes(level, c, a, r, tA, tB, hit);
         // THE DROPPED CELL'S NEIGHBORS: a cell that dropped bins can have lost the planes of a surface that the ray
         // crosses in it, such as the front wall of a closed box in the box's corner cell. The cells beside it hold that
         // surface's planes, which reach into this cell by the seam margin, so the walk tests them too here.
-        int globalCell = firstCellOf(level) + cellIndex(level, c);
-        if (traceCellOccupied(globalCell)
-            && (volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+        if (cellDropped && !traceFinerHolds(level, c))
         {
             for (int k = 0; k < 6; ++k)
             {
