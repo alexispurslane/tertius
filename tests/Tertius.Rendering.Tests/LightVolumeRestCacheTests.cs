@@ -419,16 +419,10 @@ public sealed class LightVolumeRestCacheTests
             cached,
             (frame, spread, single) =>
             {
-                (uint[] Faces, uint[] Places, uint[] Bins) a = spread.ReadVolumeCapture();
-                (uint[] Faces, uint[] Places, uint[] Bins) b = single.ReadVolumeCapture();
-                int faces = Differing(a.Faces, b.Faces);
-                int places = Differing(a.Places, b.Places);
-                int bins = Differing(a.Bins, b.Bins);
+                int bins = Differing(spread.ReadVolumeBins(), single.ReadVolumeBins());
                 int looks = Differing(spread.ReadVolumeLooks(), single.ReadVolumeLooks());
-                if (faces + places + bins + looks > 0)
-                    differences.Add(
-                        $"frame {frame}: {faces} face words, {places} place words, {bins} bin words, {looks} look words"
-                    );
+                if (bins + looks > 0)
+                    differences.Add($"frame {frame}: {bins} bin words, {looks} look words");
             }
         );
         return differences;
@@ -578,16 +572,10 @@ public sealed class LightVolumeRestCacheTests
                 {
                     differences.Add($"frame {frame}: {failure.Message}");
                 }
-                (uint[] Faces, uint[] Places, uint[] Bins) withCache = cached.ReadVolumeCapture();
-                (uint[] Faces, uint[] Places, uint[] Bins) inFull = full.ReadVolumeCapture();
-                int faces = Differing(withCache.Faces, inFull.Faces);
-                int places = Differing(withCache.Places, inFull.Places);
-                int bins = Differing(withCache.Bins, inFull.Bins);
+                int bins = Differing(cached.ReadVolumeBins(), full.ReadVolumeBins());
                 int looks = Differing(cached.ReadVolumeLooks(), full.ReadVolumeLooks());
-                if (faces + places + bins + looks > 0)
-                    differences.Add(
-                        $"frame {frame}: {faces} face words, {places} place words, {bins} bin words, {looks} look words"
-                    );
+                if (bins + looks > 0)
+                    differences.Add($"frame {frame}: {bins} bin words, {looks} look words");
             }
         );
         return differences;

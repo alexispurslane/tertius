@@ -5,10 +5,10 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// THE PLANES' LOOK (#170, step 1 of the one plane model #168; volume.glsl): each bin of a light volume cell sums the
-/// look of its surfaces beside their shape, per group (the surfaces at rest and the movers): the paint and the glow. The
-/// capture adds a look only with its area, the restriction carries a child bin's look with its shape, and the reduce
-/// pass copies each kept plane's bin's look into the planes' looks and zeroes the bins' looks. The faces still give all
-/// the light, so these tests read the volume's words, not its picture.
+/// look of its surfaces beside their shape, per group (the surfaces at rest and the movers): the paint and the glow, and
+/// the movers' shape. The capture adds a look only with its area, the restriction carries a child bin's look with its
+/// shape, and the reduce pass copies each kept plane's bin's look into the planes' looks and zeroes the bins' looks.
+/// These tests read the volume's words, not its picture.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumePlaneLookTests
@@ -16,12 +16,58 @@ public sealed class LightVolumePlaneLookTests
     private const int HeightBins = VolumePlanes.HeightBins;
 
     /// <summary>
-    /// In the finest grid, where every capture weight is 1, a face's paint and glow after the capture are the sums of its
-    /// facing's three bins' looks: the paint of the surfaces at rest (the face's paint less the movers'), the movers'
-    /// paint, and the glow of both groups. A column's look is its face's words, added once, to the bin of its main sample.
+    /// The movers' shape of a bin (volume.glsl, THE PLANES' LOOK) sums the area, normal and place words of the movers'
+    /// samples in the bin, as the bin sums those of all its samples. A white mover of 2 m by 2 m alone, captured with one
+    /// workgroup per cluster, crosses 64 cells of the finest grid, more bins than the workgroup's 32 slots hold, so its
+    /// samples reach the bins both through the workgroup's slots and at once. Every bin's movers' shape is then the bin's
+    /// own shape, word for word.
     /// </summary>
     [Fact]
-    public void InTheFinestGridAFacesPaintAndGlowAreTheSumsOfItsFacingsThreeBinsLooks()
+    public void ABinOfAMoverAloneHoldsItsWholeShapeInItsMoversShape()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            AddLargeMover(renderer, scene);
+            renderer.SpreadCaptureColumns = false;
+            renderer.KeepVolumeCapture = true;
+            renderer.Render(scene, 1f);
+            uint[] bins = renderer.ReadVolumeBins();
+            uint[] looks = renderer.ReadVolumeLooks();
+
+            int withArea = 0;
+            var mismatches = new List<string>();
+            for (int cell = 0; cell < VolumePlanes.CellOf(1, (0, 0, 0)); cell++)
+            for (int bin = 0; bin < VolumePlanes.BinsPerCell; bin++)
+            {
+                int at = (cell * VolumePlanes.BinsPerCell + bin) * VolumePlanes.BinWords;
+                uint[] shape = bins.AsSpan(at, 7).ToArray();
+                uint[] movers = looks
+                    .AsSpan(VolumePlanes.LookAt(VolumePlanes.MoversShapeBlock, cell, bin), 7)
+                    .ToArray();
+                withArea += shape[0] != 0 ? 1 : 0;
+                if (!movers.SequenceEqual(shape) && mismatches.Count < 8)
+                    mismatches.Add(
+                        $"cell {cell} bin {bin}: [{string.Join(", ", movers)}] against [{string.Join(", ", shape)}]"
+                    );
+            }
+
+            withArea.Should().BeGreaterThan(64, "the mover crosses 64 cells of the finest grid");
+            mismatches.Should().BeEmpty("the mover's every sample adds to its bin's movers' shape");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The surfaces at rest of the mixed scene add their shape to the bins and nothing to the movers' shapes, and the red
+    /// mover adds to both: the movers' shapes hold some area, less than the bins'.
+    /// </summary>
+    [Fact]
+    public void TheMoversShapesHoldTheMoversAreaAndNotTheAreaAtRest()
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -30,48 +76,24 @@ public sealed class LightVolumePlaneLookTests
             AddMixedScene(renderer, scene);
             renderer.KeepVolumeCapture = true;
             renderer.Render(scene, 1f);
-            (uint[] faces, uint[] places, _) = renderer.ReadVolumeCapture();
+            uint[] bins = renderer.ReadVolumeBins();
             uint[] looks = renderer.ReadVolumeLooks();
-
-            var mismatches = new List<string>();
-            long[] paintTotals = new long[2];
-            long glowTotal = 0;
-            for (int cell = 0; cell < VolumePlanes.CellOf(1, (0, 0, 0)); cell++)
-            for (int facing = 0; facing < 6; facing++)
+            long binArea = 0,
+                moversArea = 0;
+            int larger = 0;
+            for (int cell = 0; cell < 14024; cell++)
+            for (int bin = 0; bin < VolumePlanes.BinsPerCell; bin++)
             {
-                int face = cell * 6 + facing;
-                uint[] expected = new uint[11];
-                for (int third = 0; third < HeightBins; third++)
-                for (int group = 0; group < 2; group++)
-                {
-                    int at = VolumePlanes.LookAt(group, cell, facing * HeightBins + third);
-                    for (int w = 0; w < 4; w++)
-                        expected[group * 4 + w] += looks[at + w];
-                    for (int w = 0; w < 3; w++)
-                        expected[8 + w] += looks[at + 4 + w];
-                }
-                uint[] actual = new uint[11];
-                for (int w = 0; w < 4; w++)
-                {
-                    uint movers = places[face * 24 + 20 + w];
-                    actual[w] = faces[face * 12 + 4 + w] - movers;
-                    actual[4 + w] = movers;
-                }
-                for (int w = 0; w < 3; w++)
-                    actual[8 + w] = faces[face * 12 + 8 + w];
-                paintTotals[0] += actual[3];
-                paintTotals[1] += actual[7];
-                glowTotal += actual[8];
-                if (!actual.SequenceEqual(expected) && mismatches.Count < 8)
-                    mismatches.Add(
-                        $"cell {cell} facing {facing}: [{string.Join(", ", actual)}] against [{string.Join(", ", expected)}]"
-                    );
+                uint area = bins[(cell * VolumePlanes.BinsPerCell + bin) * VolumePlanes.BinWords];
+                uint movers = looks[VolumePlanes.LookAt(VolumePlanes.MoversShapeBlock, cell, bin)];
+                binArea += area;
+                moversArea += movers;
+                larger += movers > area ? 1 : 0;
             }
 
-            paintTotals[0].Should().BeGreaterThan(0, "the slab and the white sphere at rest lie in the finest grid");
-            paintTotals[1].Should().BeGreaterThan(0, "the red mover reaches into the finest grid");
-            glowTotal.Should().BeGreaterThan(0, "the red mover glows");
-            mismatches.Should().BeEmpty("a face's look is its facing's three bins' looks");
+            moversArea.Should().BeGreaterThan(0, "the red mover adds its area to its bins' movers' shapes");
+            moversArea.Should().BeLessThan(binArea / 2, "the slab and the sphere at rest add none");
+            larger.Should().Be(0, "a bin's movers' shape is a part of its shape");
         }
         finally
         {
@@ -91,18 +113,7 @@ public sealed class LightVolumePlaneLookTests
         try
         {
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            MeshId quad = renderer.CreateMesh(Primitives.Plane(0.5f));
-            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
-            RenderInstance mover = Gpu.Instance(
-                mesh: quad,
-                material: white,
-                position: new(0.03f, -0.45f, -0.93f),
-                scale: new(2, 1, 2),
-                chainDepth: TestChains.CamerasFrame,
-                entity: 1
-            );
-            mover.PreviousPosition -= new Vector3(0.01f, 0, 0);
-            scene.Instances.Add(mover);
+            AddLargeMover(renderer, scene);
             renderer.SpreadCaptureColumns = false;
             renderer.KeepVolumeCapture = true;
             renderer.Render(scene, 1f);
@@ -341,6 +352,25 @@ public sealed class LightVolumePlaneLookTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Adds a white quad of 2 m by 2 m that moves, facing up across the finest grid at a height of -0.45 m.
+    /// </summary>
+    private static void AddLargeMover(VulkanRenderer renderer, RenderSnapshot scene)
+    {
+        MeshId quad = renderer.CreateMesh(Primitives.Plane(0.5f));
+        MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+        RenderInstance mover = Gpu.Instance(
+            mesh: quad,
+            material: white,
+            position: new(0.03f, -0.45f, -0.93f),
+            scale: new(2, 1, 2),
+            chainDepth: TestChains.CamerasFrame,
+            entity: 1
+        );
+        mover.PreviousPosition -= new Vector3(0.01f, 0, 0);
+        scene.Instances.Add(mover);
     }
 
     // The planes' looks of the kept slots of every cell, in slot order, without the stale looks of the empty slots.

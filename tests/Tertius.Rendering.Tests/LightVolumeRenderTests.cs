@@ -45,7 +45,9 @@ public sealed class LightVolumeRenderTests
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
             int center = 4 * (32 * 64 + 32);
-            renderer.ReadVolumeLightEvaluations().Should().BeInRange(1u, 200u);
+            // One evaluation per painted plane of every grid: the red panel's two sides and its rims in the 0.25 m grid's cells,
+            // and again in the coarser grids, whose planes the restriction fills (#171). The black receiver holds no paint.
+            renderer.ReadVolumeLightEvaluations().Should().BeInRange(1u, 300u);
             if (broad)
                 hdr[center].Should().BeGreaterThan(hdr[center + 1] + 0.005f);
             else

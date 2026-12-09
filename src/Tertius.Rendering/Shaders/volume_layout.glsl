@@ -11,9 +11,9 @@ const int Directions = 32;
 const int Taps = 27;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
-// The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex
-// (volume_shade.frag): 21 rows of 4096 cover the 84,144 faces.
-const int FaceColumns = 4096;
+// The pixels per row of the shading pass's raster, which holds one pixel per plane slot at planeSlotIndex
+// (volume_shade.frag): 21 rows of 4096 cover the 84,144 slots.
+const int PlaneColumns = 4096;
 // THE CELL OF A FRAGMENT (#101): how far in front of its surface, along the surface's outward normal, in meters, the
 // capture (volume_capture.comp) shifts a surface point before picking its cell or sub-voxel.
 const float CaptureInset = 0.001;
@@ -47,11 +47,6 @@ int cellIndex(int level, ivec3 c)
 {
     int side = sideOf(level);
     return c.x + side * (c.y + side * c.z);
-}
-// The surface bucket of a cell face: each cell holds six, one for each signed axis.
-int bucketIndex(int level, ivec3 c, int side)
-{
-    return (firstCellOf(level) + cellIndex(level, c)) * 6 + side;
 }
 ivec3 coordinates(int level, int i)
 {

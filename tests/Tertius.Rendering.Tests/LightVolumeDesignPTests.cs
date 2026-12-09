@@ -5,7 +5,7 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The acceptance bars of the directional light volume's cell-center light field (issues #100 and #68), whose taps,
-/// face visibility and reader test their lines against each cell's planes (volume.glsl, THE PLANES), and whose closed
+/// plane visibility and reader test their lines against each cell's planes (volume.glsl, THE PLANES), and whose closed
 /// taps take the light of the surface that they meet. Covers Bar 1 (closed straight and slanted rooms under sky and
 /// exterior emitters), Bar 2 (moving thin wall across a cell), Bar 3 (lit horizontal floor across 16 vertical offsets),
 /// Bar 4 (0.8 m x 2.2 m doorway across lattice offsets in L0 and L1), and slanted lit wall uniformity.

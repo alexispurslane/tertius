@@ -1,6 +1,6 @@
 #version 460
 // The capture of the light volume (issue #100, Design P2): one dispatch takes every captured triangle into the grids'
-// bins and paint.
+// bins and their looks.
 //
 // THE BINS (#146; volume.glsl). A triangle adds samples to the bins of the cells that it crosses. It samples itself at
 // the sub-voxel columns along its dominant axis whose squares it overlaps, so a triangle smaller than a column still
@@ -14,9 +14,9 @@
 // it covers. On a coarser level, the bins inside the finer grid are left to volume_restrict.comp, which adds the finer
 // grid's bins into them.
 //
-// The paint adds the triangle's surface to the cell sides that it faces (volume.glsl, the surface sums). It samples the
-// surface at the centers of the sub-voxel columns along the triangle's axis. A center that the triangle covers adds the
-// area of one column, projected on the surface, at the place CaptureInset in front of the surface there.
+// THE PLANES' LOOK (volume.glsl). A column whose center the triangle covers and whose main sample a bin keeps also adds
+// the sample's paint and glow, read from the material at the column's center, to that bin's look of the job's group: the
+// surfaces at rest or the movers. A mover's samples also add their shape words to the bin's movers' shape.
 //
 // One dispatch covers every job of the frame. A job is a run of one instance's triangles on one level (GpuCaptureJob):
 // the clusters of 64 triangles, in the order of the mesh's indices, whose boxes reach the level's grid
@@ -24,8 +24,7 @@
 // workgroups takes one cluster, or a part of its columns (THE SPREAD). Each invocation first prepares one triangle and
 // counts its columns: the sub-voxel columns along the triangle's dominant axis that its 2D bounds reach. Then the
 // workgroup's invocations share the columns of all 64 triangles, so a triangle that reaches thousands of columns spreads
-// over the whole workgroup and a triangle smaller than a sub-voxel costs one column. Each column takes the triangle's
-// paint, its bins or both, as the job's flags say.
+// over the whole workgroup and a triangle smaller than a sub-voxel costs one column.
 //
 // THE SPREAD (#162; LightVolumePass.WorkgroupsOfCluster). A cluster of large triangles can reach thousands of columns,
 // which one workgroup walks 64 at a time while the rest of the GPU waits: on the deck, three hull and terrain clusters of
@@ -40,8 +39,8 @@
 // (LightVolumePass.CapturedLevelOf). The coarse grids so take far fewer triangles.
 //
 // The same shader fills the rest cache (THE REST CACHE, volume_rest_cache.glsl). It writes through the addresses of the
-// push constants (capture.faces, capture.places and capture.bins): the volume's words in a frame's capture, the cache's in
-// the rest capture. The rest capture takes the surfaces at rest at the weight 1 into the cache's dirty slots, as if no
+// push constants (capture.bins and capture.look): the volume's words in a frame's capture, the cache's in the rest
+// capture. The rest capture takes the surfaces at rest at the weight 1 into the cache's dirty slots, as if no
 // finer grid existed (fillsCache). In a frame's capture with the cache, a job of a surface at rest (CaptureBand) writes
 // only the cells that the cache does not give.
 #extension GL_GOOGLE_include_directive : require
@@ -65,7 +64,7 @@ struct Job
     uvec2 vertices;  // the device address of the mesh's first vertex
     uint level;
     uint material;
-    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePaint | CapturePlanes | CaptureBand
+    uint flags;       // DrawMirrored | DrawAtRest | DrawCutout | CapturePlanes | CaptureBand
     uint endTriangle; // the triangle after the job's last, in the order of the indices of its level of detail
     uint firstGroup;  // the job's first workgroup: the workgroups of every job before it
     uint holdsLight;  // 1 when the instance holds a light (glowSent)
@@ -77,23 +76,16 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Jo
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MeshWords { uint words[]; };
 
-// Where the capture writes (capture.faces, capture.places and capture.bins): the volume's records, place words and bins,
-// or the rest cache's (THE REST CACHE, volume_rest_cache.glsl).
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer FaceTarget { SurfaceBucket faces[]; };
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer PlaceTarget { SurfacePlaces places[]; };
-
 const uint VertexWords = 13u;
 // The bits of Job.flags, as LightVolumePass writes them.
 const uint DrawMirrored = 1u;
 const uint DrawAtRest = 2u;
 const uint DrawCutout = 4u;
-const uint CapturePaint = 8u;
 const uint CapturePlanes = 16u;
 // A job of a surface at rest in a frame that starts from the rest cache: it writes only the cells that the cache does not
 // give (restCacheGives).
 const uint CaptureBand = 32u;
-// The bits above the axis in triangleAxis: the prepared triangle takes its paint, its bins.
-const uint TrianglePaints = 4u;
+// The bit above the axis in triangleAxis: the prepared triangle takes its bins.
 const uint TriangleBins = 8u;
 // The bit of triangleAxis for a triangle whose paint corners turn clockwise.
 const uint TriangleTurnsClockwise = 16u;
@@ -105,11 +97,11 @@ const float ReachEps = 1e-5;
 const float FineGuard = 0.05;
 // A sliver: a triangle whose cross product, squared, is at most this share of its longest edge to the fourth power, so
 // its width is under 1/10,000 of its length. Its normal is mostly the rounding of its corners, which differs from one
-// machine to the next, and it holds no surface worth a bin or paint.
+// machine to the next, and it holds no surface worth a bin.
 const float SliverShare = 1e-8;
 
 // The prepared triangles of the workgroup, by invocation: the corners in sub-voxels of the level, in the order (u, v, a)
-// of the triangle's axis a; the axis and the bits TrianglePaints, TriangleBins and TriangleTurnsClockwise; the plane
+// of the triangle's axis a; the axis and the bits TriangleBins and TriangleTurnsClockwise; the plane
 // terms (n.u / n.a, n.v / n.a, and the plane's span along a across half a column, (|n.u| + |n.v|) / 2|n.a|); the outward
 // normal; the first column and the columns per row; the corners' texture coordinates and the texture coordinate's change
 // per sub-voxel along u (xy) and along v (zw).
@@ -135,8 +127,8 @@ const uint GroupBinBits = 5u;
 const uint GroupBins = 1u << GroupBinBits;
 const uint GroupBinProbes = 4u;
 // The first word of the bin that each slot holds, or -1 for a free slot, and the slot's sums: a bin's words, then the
-// look of the job's group (THE PLANES' LOOK), which the paint's samples add through the same slots. A workgroup takes one
-// job, so its samples add to one group.
+// look of the job's group (THE PLANES' LOOK), which the main samples add through the same slots. A workgroup takes one
+// job, so its samples add to one group, and a mover's slot words go to the bin's movers' shape too.
 const uint GroupSlotWords = uint(BinWords + LookWords);
 shared int groupBin[GroupBins];
 shared uint groupBinWords[GroupBins * GroupSlotWords];
@@ -162,9 +154,9 @@ uint jobOf(JobTable table, uint g)
 // grid enters only as its low cell from the anchor, an integer (capture.cells). A sub-voxel is a power of two of
 // meters, so the scaling of a corner into sub-voxels is exact. So the words that a still surface writes into a cell
 // depend on the surface, the cell and the grids' placement alone, and stay the same while the camera moves inside one
-// placement. The hand-over's share is the one exception: it follows the camera, so the paint of the band cells changes
-// with it. Outside the band, the words of a surface at rest depend on the surface and the cell alone, so the rest cache
-// keeps them from frame to frame (THE REST CACHE).
+// placement. The finer grid's box is the one exception: a coarser level leaves the samples inside it to the restriction,
+// and the box moves with the finer grid's snaps. Outside the cells that touch it, the words of a surface at rest depend
+// on the surface and the cell alone, so the rest cache keeps them from frame to frame (THE REST CACHE).
 
 // The width of a sub-voxel of the level in meters, a quarter of its cells: a power of two.
 float subVoxelOf(int level)
@@ -286,22 +278,9 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     if (any(lessThan(cMax, vec3(gridLo) - reach)) || any(greaterThan(cMin, vec3(gridLo + maxVox) + reach)))
         return 0u;
 
-    // A band job's triangle wholly inside the finer grid's inner cells writes nothing (paintColumn and binColumn leave
-    // those cells to the restriction), so it takes no column (THE REST CACHE). A cell a of this level holds the finer
-    // cells 2a and 2a + 1, and the inner cells run from w to sideOf(level - 1) - 1 - w of the finer grid.
-    if ((job.flags & CaptureBand) != 0u)
-    {
-        ivec4 finer = capture.cells[level - 1];
-        ivec3 innerFirst = (finer.xyz + finer.w + 1) >> 1;
-        ivec3 innerLast = (finer.xyz + sideOf(level - 1) - 2 - finer.w) >> 1;
-        if (all(greaterThan(cMin, vec3(4 * innerFirst) + reach)) && all(lessThan(cMax, vec3(4 * innerLast + 4) - reach)))
-            return 0u;
-    }
-
     bool binned = (job.flags & CapturePlanes) != 0u;
-    bool paints = (job.flags & CapturePaint) != 0u;
-    // A triangle wholly inside the finer grid touches only bins that volume_restrict.comp writes. Its paint still counts
-    // here: the hand-over weighs it by the finer level's share, and a surface at rest places the lasting surface.
+    // A triangle wholly inside the finer grid touches only bins that volume_restrict.comp writes, so it takes no column. A
+    // band job's triangle in the finer grid's inner cells is one (THE REST CACHE).
     if (binned && finerGridCounts(level))
     {
         vec3 fineHi = vec3(fineLo) + float(2 * sideOf(level - 1));
@@ -328,8 +307,7 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     if (det == 0.0)
         return 0u;
 
-    // The bins' columns: those whose squares the triangle's 2D bounds reach. The paint's: those whose centers lie within
-    // the triangle's 2D bounds, a part of the bins'. Both clamped to the level.
+    // The bins' columns: those whose squares the triangle's 2D bounds reach, clamped to the level.
     vec2 paintMin = min(paint0.xy, min(paint1.xy, paint2.xy));
     vec2 paintMax = max(paint0.xy, max(paint1.xy, paint2.xy));
     ivec2 levelLo = ivec2(gridLo[u], gridLo[v]);
@@ -338,11 +316,6 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
     {
         lo = ivec2(floor(paintMin));
         hi = ivec2(floor(paintMax));
-    }
-    if (paints)
-    {
-        lo = min(lo, ivec2(ceil(paintMin - 0.5)));
-        hi = max(hi, ivec2(floor(paintMax - 0.5)));
     }
     lo = max(lo, levelLo);
     hi = min(hi, levelLo + maxVox - 1);
@@ -357,19 +330,18 @@ uint prepare(Job job, uint tri, uint slot, ivec3 fineLo)
         lo = max(lo, ivec2(bandLo[u], bandLo[v]));
         hi = min(hi, ivec2(bandHi[u], bandHi[v]));
     }
-    if (!(binned || paints) || any(lessThan(hi, lo)))
+    if (!binned || any(lessThan(hi, lo)))
         return 0u;
 
     trianglePaint0[slot] = paint0;
     trianglePaint1[slot] = paint1;
     trianglePaint2[slot] = paint2;
-    triangleAxis[slot] = domAxis | (paints ? TrianglePaints : 0u) | (binned ? TriangleBins : 0u)
-                         | (det < 0.0 ? TriangleTurnsClockwise : 0u);
+    triangleAxis[slot] = domAxis | TriangleBins | (det < 0.0 ? TriangleTurnsClockwise : 0u);
     trianglePlane[slot] = vec4(n.x / n.z, n.y / n.z, 0.5 * (abs(n.x) + abs(n.y)) / abs(n.z), 0.0);
     triangleOutward[slot] = outward;
     triangleFirstColumn[slot] = lo;
     triangleRowColumns[slot] = uint(hi.x - lo.x + 1);
-    if (paints || (job.flags & DrawCutout) != 0u)
+    // The texture coordinates serve the look's material reads and a cutout's alpha.
     {
         vec2 uv0 = uvAt(job, w0);
         vec2 uv1 = uvAt(job, w1);
@@ -489,148 +461,40 @@ vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
     return vec3(1.0 - v - w, v, w);
 }
 
-// Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center, and
-// gives the column's look (THE PLANES' LOOK): the paint and glow words that the sample adds to its face at the weight 1,
-// which binColumn adds to the bin of the column's main sample, or 0 where the sample paints nothing.
-void paintColumn(Job job, uint slot, int px, int py, out vec4 lookPaint, out vec3 lookGlow)
+// The look of the column (px, py) of the triangle in `slot`, which covers the column's center (THE PLANES' LOOK): the
+// paint and glow words of a column's area of the surface, read from the material at the center. False where the
+// material's alpha falls below its cutoff, so the column adds no look.
+bool columnLook(Job job, uint slot, int px, int py, out uvec4 paintWords, out uvec3 glowWords)
 {
-    lookPaint = vec4(0.0);
-    lookGlow = vec3(0.0);
+    paintWords = uvec4(0u);
+    glowWords = uvec3(0u);
     vec3 paint0 = trianglePaint0[slot];
-    vec3 paint1 = trianglePaint1[slot];
-    vec3 paint2 = trianglePaint2[slot];
     vec2 center = vec2(float(px) + 0.5, float(py) + 0.5);
-
-    int level = int(job.level);
-    float h = subVoxelOf(level);
     int a = int(triangleAxis[slot] & 3u);
-    int u = (a + 1) % 3;
-    int v = (a + 2) % 3;
-    vec4 plane = trianglePlane[slot];
-    vec3 n = triangleOutward[slot];
-    bool atRest = (job.flags & DrawAtRest) != 0u;
-
-    // The place by which the capture picks the sample's cells and its place in its cell, CaptureInset in front of the
-    // surface, in sub-voxels of the level from the anchor.
-    vec3 place;
-    place[u] = center.x;
-    place[v] = center.y;
-    place[a] = paint0.z + plane.x * (paint0.x - center.x) + plane.y * (paint0.y - center.y);
-    place += (CaptureInset / h) * n;
-    // The sample's cell from the anchor, and in the grid.
-    ivec3 anchored = ivec3(floor(place * 0.25));
-    int target = targetCellOf(job, level, anchored);
-    if (target < 0)
-        return;
-
-    // The capture's hand-over (the share, volume.glsl): a coarser level owns a surface at the weight 1 - share of the
-    // next finer level, taken at the center of the finer cell that holds the sample, and the restriction
-    // (volume_restrict.comp) adds the finer level's capture of the same cell at the weight share. So each sample's weights
-    // add up to 1. The owned sums scale with the weighted area. The plain sums of the lasting surface (volume.glsl,
-    // SurfacePlaces) take every sample at rest at its plain area, so a sample that the finer level owns whole still
-    // places it; a mover's such sample adds nothing, to its face's paint nor to its movers' group. A finer cell is 2
-    // sub-voxels of this level, and the integer tests decide the two weights that do not follow the camera (#151): a
-    // sample outside the finer grid has the weight 1, and a cell inside the finer grid's inner cells, whose share is 1,
-    // takes nothing, not even the plain sums, which no pass reads in a face without paint of its own.
-    float kept = 1.0;
-    if (finerGridCounts(level))
-    {
-        ivec4 finer = capture.cells[level - 1];
-        ivec3 fine = ivec3(floor(place * 0.5)) - finer.xyz;
-        if (withinGrid(level - 1, fine))
-        {
-            ivec3 firstChild = 2 * anchored - finer.xyz;
-            if (all(greaterThanEqual(firstChild, ivec3(finer.w)))
-                && all(lessThanEqual(firstChild + 1, ivec3(sideOf(level - 1) - 1 - finer.w))))
-                return;
-            kept = 1.0 - cellShare(level - 1, volume.grids[level - 1], vec3(fine) + 0.5);
-        }
-    }
-    bool owns = kept > 0.0;
-    if (!owns && !atRest)
-        return;
-
     vec4 slopes = triangleUvSlopes[slot];
     vec2 uv = triangleUv[slot * 3u] + slopes.xy * (center.x - paint0.x) + slopes.zw * (center.y - paint0.y);
     GpuMaterial m = materials[job.material];
     // The metal's read goes out beside the base color's, so that their waits overlap. A material whose metallic factor is 0
     // holds no metal, so it reads no map.
     float metal = 0.0;
-    if (owns && m.metallic != 0.0)
+    if (m.metallic != 0.0)
         metal = m.metallic
                 * textureGrad(sampler2D(textures[nonuniformEXT(m.metallicRoughnessMap)], materialSampler), uv, slopes.xy,
                               slopes.zw)
                       .b;
-    // A sample that only places the lasting surface needs the base color's texture only for a material's cutoff.
-    vec4 base = m.baseColor;
-    if (owns || m.alphaCutoff > 0.0)
-        base *= textureGrad(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, slopes.xy,
-                            slopes.zw);
+    vec4 base = m.baseColor
+                * textureGrad(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, slopes.xy,
+                              slopes.zw);
     if (base.a < m.alphaCutoff)
-        return;
+        return false;
     // A column's cross-section is 1/16 of a cell side, 256 of the sums' 4096, and the surface in it is larger by
     // 1 / |n.a|.
-    float plainArea = 256.0 / abs(n[a]);
-    vec3 local = place * 0.25 - vec3(anchored);
-    int side = a * 2 + int(n[a] < 0.0);
-    int k = target * 6 + side;
-    FaceTarget faces = FaceTarget(capture.faces);
-    PlaceTarget places = PlaceTarget(capture.places);
-    // The lasting surface's plain sums, in the coarser levels (volume.glsl, lastingSums).
-    if (atRest && level > 0)
-    {
-        float plainWord = round(plainArea);
-        uvec3 placeWords = surfacePlaceWords(plainWord, local);
-        atomicAdd(places.places[k].plain.w, uint(plainWord));
-        for (int i = 0; i < 3; ++i)
-        {
-            atomicAdd(places.places[k].plain[i], placeWords[i]);
-            atomicAdd(places.places[k].plainNormal[i], int(round(plainArea * n[i])));
-        }
-    }
-    if (!owns)
-        return;
+    float area = 256.0 / abs(triangleOutward[slot][a]);
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
-    vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, job.holdsLight), vec3(32256));
-    // THE PLANES' LOOK (volume.glsl): the face's words of the sample at the weight 1, which binColumn adds to the bin of
-    // the column's main sample. Where the weight is 1, a face's paint and glow are then the sums of its three bins' looks.
-    lookPaint = round(plainArea * paint);
-    lookGlow = round(plainArea * glow / EmissionScale);
-    float area = kept * plainArea;
-    // Each place sum weighs a sample by the area word that its area sum adds, so a group's place, the place sums over the
-    // area sum, is a mean of places in the cell. A sample of the hand-over's band with a capture weight under about 1/500
-    // adds an area word of 0 and paint that is not 0; weighed by its unrounded area, it put its group's place outside the
-    // cell (#93's hardening).
-    float areaWord = round(area);
-    uvec3 placeWords = surfacePlaceWords(areaWord, local);
-    // The face's sums and the movers' sums add the same words, so the lasting group's normal and paint, the face's less
-    // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
-    ivec3 normalWords = ivec3(round(area * n));
-    uvec4 paintWords = uvec4(round(area * paint));
-    atomicAdd(faces.faces[k].areaNormal.w, int(areaWord));
-    for (int i = 0; i < 3; ++i)
-    {
-        atomicAdd(faces.faces[k].areaNormal[i], normalWords[i]);
-        atomicAdd(faces.faces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
-    }
-    for (int i = 0; i < 4; ++i)
-        atomicAdd(faces.faces[k].color[i], paintWords[i]);
-    // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
-    for (int i = 0; i < 3; ++i)
-        atomicAdd(places.places[k].owned[i], placeWords[i]);
-    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
-    // paint is exactly its part of the face's paint and its place is where that paint lies.
-    if (atRest)
-        return;
-    atomicAdd(places.places[k].movers.w, uint(areaWord));
-    for (int i = 0; i < 3; ++i)
-    {
-        atomicAdd(places.places[k].movers[i], placeWords[i]);
-        atomicAdd(places.places[k].moversNormal[i], normalWords[i]);
-    }
-    for (int i = 0; i < 4; ++i)
-        atomicAdd(places.places[k].moversPaint[i], paintWords[i]);
+    paintWords = uvec4(round(area * capturedPaint(diffuse)));
+    glowWords = uvec3(round(area * glow / EmissionScale));
+    return true;
 }
 
 // Whether the triangle in `slot`, in (u, v), overlaps the square [px, px + 1] × [py, py + 1] of a column: its bounds and
@@ -688,21 +552,39 @@ void binSampleWords(float area, vec3 n, vec3 local, out uint areaWord, out ivec3
 }
 
 // Adds the mask bits `bit` and the sums of a sample to the capture's bin whose first word is `at` (capture.bins), one
-// atomic operation per word that is not 0.
-void addToTargetBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+// atomic operation per word that is not 0. A mover's sums go to the bin's movers' shape too (THE PLANES' LOOK): the rest
+// capture takes no mover, so only a frame's capture writes a movers' shape.
+void addToTargetBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords, bool mover)
 {
     WordTarget bins = WordTarget(capture.bins);
     if (bit != 0u)
         atomicOr(bins.words[at + 7], bit);
-    if (areaWord != 0u)
+    if (areaWord == 0u)
+        return;
+    atomicAdd(bins.words[at], areaWord);
+    for (int i = 0; i < 3; ++i)
     {
-        atomicAdd(bins.words[at], areaWord);
-        for (int i = 0; i < 3; ++i)
-        {
-            atomicAdd(bins.words[at + 1 + i], uint(normalWords[i]));
-            atomicAdd(bins.words[at + 4 + i], uint(placeWords[i]));
-        }
+        atomicAdd(bins.words[at + 1 + i], uint(normalWords[i]));
+        atomicAdd(bins.words[at + 4 + i], uint(placeWords[i]));
     }
+    if (!mover)
+        return;
+    WordTarget shapes = WordTarget(capture.look);
+    uint shape = uint(lookIndex(MoversShapeBlock, 0, 0) + (at / BinWords) * LookWords);
+    atomicAdd(shapes.words[shape], areaWord);
+    for (int i = 0; i < 3; ++i)
+    {
+        if (normalWords[i] != 0)
+            atomicAdd(shapes.words[shape + 1u + uint(i)], uint(normalWords[i]));
+        if (placeWords[i] != 0)
+            atomicAdd(shapes.words[shape + 4u + uint(i)], uint(placeWords[i]));
+    }
+}
+
+// Whether the job's samples belong to the movers' group (THE TWO GROUPS in volume.glsl).
+bool isMover(Job job)
+{
+    return (job.flags & DrawAtRest) == 0u;
 }
 
 // The workgroup's slot of the bin whose first word is `at` (THE WORKGROUP'S BINS): the slot that holds the bin, or a free
@@ -723,12 +605,12 @@ int groupSlotOf(int at)
 
 // Adds the mask bits `bit` and the sums of a sample to the bin whose first word is `at`, through the workgroup's bins. A
 // sample whose probes find every slot held by other bins adds to the volume at once.
-void addToBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
+void addToBin(Job job, int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords)
 {
     int s = groupSlotOf(at);
     if (s < 0)
     {
-        addToTargetBin(at, bit, areaWord, normalWords, placeWords);
+        addToTargetBin(at, bit, areaWord, normalWords, placeWords, isMover(job));
         return;
     }
     uint word = uint(s) * GroupSlotWords;
@@ -778,18 +660,19 @@ void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords)
             atomicAdd(groupBinWords[word + 4u + uint(i)], glowWords[i]);
 }
 
-// Adds a column's look, the words that paintColumn gave, to the bin whose first word is `at`, where the column's main
-// sample adds its area (THE PLANES' LOOK). So no look reaches a bin without area.
-void addColumnLook(Job job, int at, vec4 lookPaint, vec3 lookGlow)
+// Adds the look of column (px, py) of the triangle in `slot` (columnLook) to the bin whose first word is `at`, where the
+// column's main sample adds its area (THE PLANES' LOOK). So no look reaches a bin without area.
+void addColumnLook(Job job, uint slot, int px, int py, int at)
 {
-    uvec4 paintWords = uvec4(lookPaint);
-    uvec3 glowWords = uvec3(lookGlow);
-    if (any(notEqual(paintWords, uvec4(0u))) || any(notEqual(glowWords, uvec3(0u))))
-        addLookToBin(at, (job.flags & DrawAtRest) != 0u ? 0 : 1, paintWords, glowWords);
+    uvec4 paintWords;
+    uvec3 glowWords;
+    if (columnLook(job, slot, px, py, paintWords, glowWords)
+        && (any(notEqual(paintWords, uvec4(0u))) || any(notEqual(glowWords, uvec3(0u)))))
+        addLookToBin(at, isMover(job) ? 1 : 0, paintWords, glowWords);
 }
 
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
-void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, vec4 lookPaint, vec3 lookGlow)
+void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
 {
     if (!overlapsSquare(slot, px, py))
         return;
@@ -889,9 +772,9 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, ve
         uint areaWord;
         ivec3 normalWords, placeWords;
         binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
-        addToBin(at, inside ? bit | (bit << 16u) : bit, areaWord, normalWords, placeWords);
+        addToBin(job, at, inside ? bit | (bit << 16u) : bit, areaWord, normalWords, placeWords);
         if (mainCell && mainKept)
-            addColumnLook(job, at, lookPaint, lookGlow);
+            addColumnLook(job, slot, px, py, at);
     }
     if (!mainKept || mainDone)
         return;
@@ -904,8 +787,8 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, ve
     ivec3 normalWords, placeWords;
     binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
     int mainAt = (mainTarget * BinsPerCell + mainBin) * BinWords;
-    addToBin(mainAt, 0u, areaWord, normalWords, placeWords);
-    addColumnLook(job, mainAt, lookPaint, lookGlow);
+    addToBin(job, mainAt, 0u, areaWord, normalWords, placeWords);
+    addColumnLook(job, slot, px, py, mainAt);
 }
 
 void main()
@@ -954,14 +837,7 @@ void main()
         uint column = k - (owner == 0u ? 0u : columnsThrough[owner - 1u]);
         uint rowColumns = triangleRowColumns[owner];
         ivec2 pixel = triangleFirstColumn[owner] + ivec2(int(column % rowColumns), int(column / rowColumns));
-        uint kind = triangleAxis[owner];
-        bool covers = coversCenter(owner, pixel.x, pixel.y);
-        vec4 lookPaint = vec4(0.0);
-        vec3 lookGlow = vec3(0.0);
-        if ((kind & TrianglePaints) != 0u && covers)
-            paintColumn(job, owner, pixel.x, pixel.y, lookPaint, lookGlow);
-        if ((kind & TriangleBins) != 0u)
-            binColumn(job, owner, pixel.x, pixel.y, fineLo, covers, lookPaint, lookGlow);
+        binColumn(job, owner, pixel.x, pixel.y, fineLo, coversCenter(owner, pixel.x, pixel.y));
     }
     // The workgroup's bins go to the volume once every column has added to them.
     barrier();
@@ -970,9 +846,9 @@ void main()
         uint word = slot * GroupSlotWords;
         addToTargetBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
                        ivec3(uvec3(groupBinWords[word + 1u], groupBinWords[word + 2u], groupBinWords[word + 3u])),
-                       ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])));
+                       ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])), isMover(job));
         uint look = word + uint(BinWords);
-        addToTargetLook(groupBin[slot] / BinWords, (job.flags & DrawAtRest) != 0u ? 0 : 1,
+        addToTargetLook(groupBin[slot] / BinWords, isMover(job) ? 1 : 0,
                         uvec4(groupBinWords[look], groupBinWords[look + 1u], groupBinWords[look + 2u],
                               groupBinWords[look + 3u]),
                         uvec3(groupBinWords[look + 4u], groupBinWords[look + 5u], groupBinWords[look + 6u]));

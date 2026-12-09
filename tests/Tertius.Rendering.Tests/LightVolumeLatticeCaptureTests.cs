@@ -14,8 +14,8 @@ namespace Tertius.Rendering.Tests;
 /// <remarks>
 /// A coarser level's cell is of one of three kinds, by the next finer grid. An owned cell holds no part of the finer grid.
 /// An inner cell lies wholly inside the finer grid's inner cells, which every cell of the finer grid but its outermost
-/// layer is. A band cell is every other cell that overlaps the finer grid. A band cell's paint is weighed by the finer
-/// grid's share, which follows the camera's place continuously, so its weighed words change with every camera move.
+/// layer is. A band cell is every other cell that overlaps the finer grid. Every word of the capture, the bins and their
+/// looks, weighs each sample by 1 on every level (volume.glsl, THE PLANES' LOOK), so no word follows the camera.
 /// </remarks>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeLatticeCaptureTests
@@ -38,20 +38,15 @@ public sealed class LightVolumeLatticeCaptureTests
     private static readonly Vector3 D = A + new Vector3(-0.0021f, 0.0012f, 0.0017f);
 
     private const int Levels = 3;
-    private const int FaceWords = 12;
-    private const int PlaceWords = 24;
     private const int BinsPerCell = 18;
     private const int BinWords = 8;
-
-    // The words of a face's place sums that weigh no sample by the share: the plain sums of the lasting surface and their
-    // normal (volume.glsl, SurfacePlaces.plain and plainNormal).
-    private const int FirstPlainWord = 4;
-    private const int EndPlainWord = 12;
+    private const int LookBlocks = 3;
+    private const int LookWords = VolumePlanes.LookWords;
 
     /// <summary>
     /// A still sphere of small triangles and a still slab of large ones, which together reach every level, stand still
-    /// while the camera moves 1 to 3 mm in one placement of the grids. Every bin, every word of every owned and inner
-    /// cell, and the plain sums of every band cell stay the same, on every level.
+    /// while the camera moves 1 to 3 mm in one placement of the grids. Every bin and every word of the bins' looks stay the
+    /// same, on every level.
     /// </summary>
     [Fact]
     public void AStillSurfaceGivesTheSameCaptureWordsWhereverTheCameraStandsInOneGridPlacement()
@@ -64,8 +59,8 @@ public sealed class LightVolumeLatticeCaptureTests
     }
 
     /// <summary>
-    /// The camera steps every grid away and comes back into the first placement at another place. Every bin, every word
-    /// of every owned and inner cell, and the plain sums of every band cell are the same as before the step.
+    /// The camera steps every grid away and comes back into the first placement at another place. Every bin and every word
+    /// of the bins' looks are the same as before the step.
     /// </summary>
     [Fact]
     public void AStillSurfaceGivesTheSameWordsInALatticeCellAfterTheGridStepsAwayAndBack()
@@ -80,8 +75,8 @@ public sealed class LightVolumeLatticeCaptureTests
 
     /// <summary>
     /// A coarser level's cell inside the finer grid's inner cells takes all of its light from the finer grid through the
-    /// restriction. The capture writes no word there, neither paint, nor the plain sums of the lasting surface, nor a bin,
-    /// though the still sphere crosses such cells.
+    /// restriction. The capture writes no word there, neither a bin nor a look, though the still sphere
+    /// crosses such cells.
     /// </summary>
     [Fact]
     public void ACoarserLevelWritesNothingIntoACellInsideTheFinerGridsInnerCells()
@@ -98,14 +93,13 @@ public sealed class LightVolumeLatticeCaptureTests
                 if (FinerChildrenHoldSurface(capture, level, cell))
                     innerCellsWithFinerSurface++;
                 int global = FirstCellOf(level) + cell;
-                for (int side = 0; side < 6; side++)
-                {
-                    int face = global * 6 + side;
-                    if (Words(capture.Faces, face, FaceWords).Any(word => word != 0))
-                        written.Add($"level {level} cell {cell} side {side}: face record");
-                    if (Words(capture.Places, face, PlaceWords).Any(word => word != 0))
-                        written.Add($"level {level} cell {cell} side {side}: place words");
-                }
+                for (int block = 0; block < LookBlocks; block++)
+                    if (
+                        capture
+                            .Looks.AsSpan(VolumePlanes.LookAt(block, global, 0), BinsPerCell * LookWords)
+                            .IndexOfAnyExcept(0u) >= 0
+                    )
+                        written.Add($"level {level} cell {cell}: look block {block}");
                 if (Words(capture.Bins, global, BinsPerCell * BinWords).Any(word => word != 0))
                     written.Add($"level {level} cell {cell}: bins");
             }
@@ -151,7 +145,7 @@ public sealed class LightVolumeLatticeCaptureTests
     private sealed record Stop(Vector3 Eye, long Shifts = 0, Double3 LastShift = default, Double3 Moved = default);
 
     /// <summary>The capture's words of one frame and the grids that the frame placed.</summary>
-    private sealed record Capture(uint[] Faces, uint[] Places, uint[] Bins, Vector4[] Grids, Vector3 Eye);
+    private sealed record Capture(uint[] Bins, uint[] Looks, Vector4[] Grids, Vector3 Eye);
 
     private enum CellKind
     {
@@ -232,9 +226,13 @@ public sealed class LightVolumeLatticeCaptureTests
                     );
                 }
                 renderer.Render(scene, 1f);
-                (uint[] faces, uint[] places, uint[] bins) = renderer.ReadVolumeCapture();
                 captures.Add(
-                    new(Faces: faces, Places: places, Bins: bins, Grids: renderer.ReadVolumeGrids(), Eye: stop.Eye)
+                    new(
+                        Bins: renderer.ReadVolumeBins(),
+                        Looks: renderer.ReadVolumeLooks(),
+                        Grids: renderer.ReadVolumeGrids(),
+                        Eye: stop.Eye
+                    )
                 );
             }
             return [.. captures];
@@ -246,9 +244,8 @@ public sealed class LightVolumeLatticeCaptureTests
     }
 
     /// <summary>
-    /// The words that differ between two captures in one placement of the grids, but for the weighed words of the band
-    /// cells: every bin, every face record and place word of an owned or inner cell, and the plain sums of a band cell.
-    /// The list ends with the share of the used bins that changed on each level, as the issue measured it.
+    /// The words that differ between two captures in one placement of the grids: every bin and every word of the bins'
+    /// looks. The list ends with the share of the used bins that changed on each level, as the issue measured it.
     /// </summary>
     private static List<string> ChangedWords(Capture before, Capture after)
     {
@@ -261,29 +258,16 @@ public sealed class LightVolumeLatticeCaptureTests
             {
                 int global = FirstCellOf(level) + cell;
                 CellKind kind = KindOf(before.Grids, level, cell);
-                for (int side = 0; side < 6; side++)
-                {
-                    int face = global * 6 + side;
-                    if (
-                        kind != CellKind.Band
-                        && !Words(before.Faces, face, FaceWords).SequenceEqual(Words(after.Faces, face, FaceWords))
-                    )
-                        changed.Add($"level {level} cell {cell} ({kind}) side {side}: face record");
-                    uint[] placesBefore = Words(before.Places, face, PlaceWords);
-                    uint[] placesAfter = Words(after.Places, face, PlaceWords);
-                    bool placesKept =
-                        kind == CellKind.Band
-                            ? placesBefore
-                                .AsSpan(FirstPlainWord..EndPlainWord)
-                                .SequenceEqual(placesAfter.AsSpan(FirstPlainWord..EndPlainWord))
-                            : placesBefore.SequenceEqual(placesAfter);
-                    if (!placesKept)
-                        changed.Add($"level {level} cell {cell} ({kind}) side {side}: place words");
-                }
                 for (int bin = 0; bin < BinsPerCell; bin++)
                 {
                     uint[] binBefore = Words(before.Bins, global * BinsPerCell + bin, BinWords);
                     uint[] binAfter = Words(after.Bins, global * BinsPerCell + bin, BinWords);
+                    for (int block = 0; block < LookBlocks; block++)
+                    {
+                        int at = VolumePlanes.LookAt(block, global, bin);
+                        if (!before.Looks.AsSpan(at, LookWords).SequenceEqual(after.Looks.AsSpan(at, LookWords)))
+                            changed.Add($"level {level} cell {cell} ({kind}) bin {bin}: look block {block}");
+                    }
                     if (binBefore.All(word => word == 0) && binAfter.All(word => word == 0))
                         continue;
                     usedBins++;
@@ -300,7 +284,7 @@ public sealed class LightVolumeLatticeCaptureTests
     // The changed bins of each level and the number of the other changed words.
     private static string Summary(List<string> changed) =>
         string.Join("; ", changed.Where(line => line.Contains("used bins", StringComparison.Ordinal)))
-        + $"; {changed.Count(line => !line.Contains("used bins", StringComparison.Ordinal))} face records and place words changed";
+        + $"; {changed.Count(line => !line.Contains("used bins", StringComparison.Ordinal))} look blocks changed";
 
     /// <summary>
     /// The kind of <paramref name="cell"/> of <paramref name="level"/> by the next finer grid: the finer grid lies a whole
@@ -330,7 +314,7 @@ public sealed class LightVolumeLatticeCaptureTests
         return inner ? CellKind.Inner : CellKind.Band;
     }
 
-    // Whether a finer cell inside the coarser cell holds captured area on a face.
+    // Whether a finer cell inside the coarser cell holds captured area in a bin.
     private static bool FinerChildrenHoldSurface(Capture capture, int level, int cell)
     {
         Vector4 grid = capture.Grids[level],
@@ -348,8 +332,8 @@ public sealed class LightVolumeLatticeCaptureTests
                 y = first[1] + (child >> 1 & 1),
                 z = first[2] + (child >> 2);
             int global = FirstCellOf(level - 1) + x + finerSide * (y + finerSide * z);
-            for (int side6 = 0; side6 < 6; side6++)
-                if (capture.Faces[(global * 6 + side6) * FaceWords + 3] != 0)
+            for (int bin = 0; bin < BinsPerCell; bin++)
+                if (capture.Bins[(global * BinsPerCell + bin) * BinWords] != 0)
                     return true;
         }
         return false;

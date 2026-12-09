@@ -4,9 +4,9 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// Where the directional light volume evaluates the lights for a surface's first bounce (issue #73): once per cell face
-/// with paint, at the area-weighted place of the face's surface in its cell, 5 cm off the surface. These
-/// tests pin what that one place gives a face that holds two surfaces.
+/// Where the directional light volume evaluates the lights for a surface's first bounce (issues #73, #80 and #171): once
+/// per group with paint of each kept plane, at the area-weighted place of the group's surfaces in its cell, 5 cm off the
+/// surface. These tests pin what that place gives two surfaces in one cell.
 ///
 /// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. The 0.5 m cell at
 /// x 0 to 0.5 m, y -1 to -0.5 m and z -2.5 to -2 m, just beyond the 0.25 m grid, holds two thin panels that face the
@@ -25,6 +25,9 @@ public sealed class LightVolumeEstimatePlaceTests
     private readonly record struct Panel(Vector3 Center, Vector3 Size, Vector4 Color)
     {
         public Quaternion? Rotation { get; init; }
+
+        /// <summary>Whether the panel moves: it stood 1 cm further along -x a tick ago, so it is not at rest.</summary>
+        public bool Moves { get; init; }
     }
 
     /// <summary>The red panel: its face toward the receiver at z -2.48 m, x 0.05 to 0.2 m, y -0.95 to -0.55 m.</summary>
@@ -101,19 +104,20 @@ public sealed class LightVolumeEstimatePlaceTests
             foreach (Panel panel in panels.Prepend(receiver))
             {
                 MaterialId material = renderer.CreateMaterial(new(BaseColor: panel.Color, Roughness: 1));
-                scene.Instances.Add(
-                    Gpu.Instance(
-                        mesh: box,
-                        material: material,
-                        position: panel.Center,
-                        scale: panel.Size,
-                        rotation: panel.Rotation,
-                        chainDepth: TestChains.CamerasFrame,
-                        flags: RenderFlags.CastsShadow,
-                        radius: 0.5f * panel.Size.Length(),
-                        entity: entity++
-                    )
+                RenderInstance instance = Gpu.Instance(
+                    mesh: box,
+                    material: material,
+                    position: panel.Center,
+                    scale: panel.Size,
+                    rotation: panel.Rotation,
+                    chainDepth: TestChains.CamerasFrame,
+                    flags: RenderFlags.CastsShadow,
+                    radius: 0.5f * panel.Size.Length(),
+                    entity: entity++
                 );
+                if (panel.Moves)
+                    instance.PreviousPosition -= new Vector3(0.01f, 0, 0);
+                scene.Instances.Add(instance);
             }
 
             scene.Time += 1.0 / 60;
@@ -134,14 +138,14 @@ public sealed class LightVolumeEstimatePlaceTests
     }
 
     /// <summary>
-    /// A PIN of the known limit, not a wish: the right value is near 0. Alone in its cell, the shadowed red panel's face
-    /// takes its light at its own place, in the plate's shadow. With the gray panel in the same cell and on the same side,
-    /// the face's one place is the two surfaces' mean, beside the plate's shadow, so the red panel sends most of its
-    /// lit wash. A change that gives each surface its own light fails here; then this test becomes the statement that
-    /// the shadowed red panel sends no wash beside the gray panel either. Issue #80 tracks this limit.
+    /// Issue #80: the red panel near the cell's far side and the gray panel near its near side face the same way in one
+    /// cell, but they lie in different thirds of the cell along their facing's axis, so each has its own plane, lit at
+    /// its own place (volume.glsl, THE PLANE'S SURFACE). In the plate's shadow, the red panel sends little of its lit wash
+    /// beside the gray panel, as it does alone. The faces before #171 lit both panels at their mean place, beside the
+    /// shadow: 0.57 of the lit wash on the Mac (#73).
     /// </summary>
     [Fact]
-    public void TwoSurfacesOfOneSideInOneCellShareTheLightAtTheirMeanPlace()
+    public void TwoSurfacesOfOneSideInOneCellKeepTheirOwnLight()
     {
         float lit = ReceiverRedWash([RedPanel, GrayPanel]);
         lit.Should().BeGreaterThan(1e-3f, "a sunlit red panel washes the receiver red");
@@ -150,11 +154,41 @@ public sealed class LightVolumeEstimatePlaceTests
         float beside = ReceiverRedWash([RedPanel, GrayPanel, Plate]);
 
         (alone / lit).Should().BeLessThan(0.2f, "alone in its cell, the red panel takes the light of its own place");
-        // Measured 0.57 on the Mac (#73): less than the whole lit wash, because the mean place's light is partly in the
-        // plate's filtered shadow, but well above the red panel's own light.
         (beside / lit)
             .Should()
-            .BeGreaterThan(0.4f, "beside the gray panel, the red panel takes the light of the two panels' mean place");
+            .BeLessThan(0.2f, "beside the gray panel, the red panel keeps the light of its own place");
+    }
+
+    /// <summary>
+    /// The gray panel moved beside the red panel: its face toward the receiver at z -2.48 m, in the red panel's third of
+    /// the cell, at x 0.25 to 0.45 m, so the two panels share one bin and one plane.
+    /// </summary>
+    private static readonly Panel GrayPanelInTheRedPanelsBin = GrayPanel with { Center = new(0.35f, -0.75f, -2.4775f) };
+
+    /// <summary>
+    /// Issue #93 within one plane: a moving red panel and a gray wall at rest share one bin, and so one plane, but each
+    /// group of the plane takes the light at its own place (volume.glsl, THE TWO GROUPS). The plate's shadow covers the red
+    /// panel's place and not the gray panel's, so the moving red panel sends little of its lit wash. Both at rest, the two
+    /// panels share one group and its light at their mean place, beside the shadow: a PIN of the bin's known limit, not a
+    /// wish; a change that gives each surface of one bin its own light fails here.
+    /// </summary>
+    [Fact]
+    public void AMoverBesideALitWallInOnePlaneKeepsItsOwnLight()
+    {
+        Panel moving = RedPanel with { Moves = true };
+        float lit = ReceiverRedWash([moving, GrayPanelInTheRedPanelsBin]);
+        lit.Should().BeGreaterThan(1e-3f, "a sunlit moving red panel washes the receiver red");
+
+        float mover = ReceiverRedWash([moving, GrayPanelInTheRedPanelsBin, PlateLeftOfTheCellsCenter]);
+        float atRest = ReceiverRedWash([RedPanel, GrayPanelInTheRedPanelsBin, PlateLeftOfTheCellsCenter]);
+
+        (mover / lit).Should().BeLessThan(0.2f, "the moving red panel takes the light of its own place in the shadow");
+        (atRest / lit)
+            .Should()
+            .BeGreaterThan(
+                0.4f,
+                "at rest, the red panel takes the light of the two panels' mean place, beside the shadow"
+            );
     }
 
     /// <summary>
@@ -170,13 +204,13 @@ public sealed class LightVolumeEstimatePlaceTests
     );
 
     /// <summary>
-    /// The face's place holds all three axes, not only the one along its normal (#73's three words): the red panel alone
+    /// The plane's place holds all three axes, not only the one along its normal (#73's three words): the red panel alone
     /// in its cell, with a shadow edge that runs across the face between the panel and the cell's center, takes the light
     /// of its own place in the shadow. A place along the normal alone, with the cell's center across the face, as the
     /// one-word place of c54fa78d4 had, would stand outside the shadow and send most of the lit wash.
     /// </summary>
     [Fact]
-    public void AFaceTakesItsLightAtItsSurfacesPlaceAcrossTheFaceNotAtTheCellsCenter()
+    public void APlaneTakesItsLightAtItsSurfacesPlaceAcrossTheCellNotAtTheCellsCenter()
     {
         float lit = ReceiverRedWash([RedPanel]);
         lit.Should().BeGreaterThan(1e-3f, "a sunlit red panel washes the receiver red");
@@ -231,7 +265,7 @@ public sealed class LightVolumeEstimatePlaceTests
     }
 
     /// <summary>
-    /// A face takes its light on the summed normal of its captured surface, not on its cell face's axis (#73): the
+    /// A plane takes its light on the summed normal of its captured surface, not on its facing's axis (#73): the
     /// shading's diffuse cosine reads that normal. A red panel 0.2 m tall, alone in its cell, faces the receiver
     /// upright and then tilted 30° toward the star, about x. Upright, its normal (0, 0, -1) meets the light at a cosine
     /// of 0.447. Tilted, its normal (0, -0.5, -0.866) meets it at 0.834, while its cell face's axis stays -Z. On the Mac

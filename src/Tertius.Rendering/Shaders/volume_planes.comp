@@ -5,10 +5,11 @@
 // It keeps the bin's bend, 1 − its flatness (THE CURVED PLANES).
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
 // bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS). The pass
-// copies each kept bin's look into its plane slot's look in volume.planeLooks (THE PLANES' LOOK). Then it zeroes the
-// look of every bin with area, so a dropped bin's look goes with its shape, and the next frame's capture starts from
-// zero looks. A bin without area holds no look, so the pass reads no look there. The pass writes every plane slot of
-// every cell, so the planes need no clear; the look of an empty slot is stale.
+// copies each kept bin's look into its plane slot's look in volume.planeLooks, and writes the slot's surface from the bin's
+// shape and its movers' shape (THE PLANES' LOOK, THE PLANE'S SURFACE). Then it zeroes the look and the movers' shape of
+// every bin with area, so a dropped bin's look goes with its shape, and the next frame's capture starts from zero. A bin
+// without area holds no look, so the pass reads no look there. The pass writes every plane slot of every cell, so the
+// planes need no clear; the look and the surface of an empty slot are stale.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
@@ -99,13 +100,24 @@ void main()
         for (int g = 0; g < LookGroups; ++g)
             for (int w = 0; w < LookWords; ++w)
                 volume.planeLooks[planeLookIndex(cell, s) + g * LookWords + w] = volume.looks[lookIndex(g, cell, best) + w];
+        // THE PLANE'S SURFACE: the bin's shape in area units, and its movers' shape. The places stay as the sums give them: a
+        // bin of bit samples alone (THE BINS) has its place on its plane outside the cell, and the readers clamp it.
+        int shape = lookIndex(MoversShapeBlock, cell, best);
+        float moversArea = float(volume.looks[shape]);
+        vec3 moversNormal = vec3(int(volume.looks[shape + 1]), int(volume.looks[shape + 2]), int(volume.looks[shape + 3]));
+        vec3 moversPlace = vec3(int(volume.looks[shape + 4]), int(volume.looks[shape + 5]), int(volume.looks[shape + 6]));
+        volume.planeSurfaces[planeSlotIndex(cell, s)] = PlaneSurface(
+            vec4(sums / BinNormalScale, float(bestArea)),
+            vec4(local, 0.0),
+            vec4(moversArea > 0.0 ? moversPlace / (moversArea * BinPlaceScale) : local, moversArea),
+            vec4(moversNormal / BinNormalScale, 0.0));
     }
-    // The bins' looks are scratch from here on: zero every look that a bin with area may hold.
+    // The bins' looks and movers' shapes are scratch from here on: zero every word that a bin with area may hold.
     for (int b = 0; b < BinsPerCell; ++b)
         if (areas[b] > 0u)
-            for (int g = 0; g < LookGroups; ++g)
+            for (int block = 0; block < LookBlocks; ++block)
                 for (int w = 0; w < LookWords; ++w)
-                    volume.looks[lookIndex(g, cell, b) + w] = 0u;
+                    volume.looks[lookIndex(block, cell, b) + w] = 0u;
     for (int k = 0; k < 3; ++k)
         volume.planeCenters[cell * 3 + k] = centers[k];
     bool dropped = false;

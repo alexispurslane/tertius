@@ -43,14 +43,29 @@ uint restrictedMask(uint childMask, int ou, int ov)
     return parent;
 }
 
-// The look's sums of one parent third: each group's LookWords words. The restriction keeps one array per third, so that
-// every index is a constant once the loops unroll, and the sums stay in registers.
-const int ThirdLookWords = LookGroups * LookWords;
+// The look's sums of one parent third: the LookWords words of each of the LookBlocks blocks, the two groups' looks and the
+// movers' shape (THE PLANES' LOOK in volume.glsl). The restriction keeps one array per third, so that every index is a
+// constant once the loops unroll, and the sums stay in registers.
+const int ThirdLookWords = LookBlocks * LookWords;
+const int ShapeAt = MoversShapeBlock * LookWords;
 
 // Adds a parent third's restricted look `sums` to the parent bin whose look starts at lookIndex(0, parentCell, bin),
-// each word rounded once.
+// each word rounded once. The movers' shape rounds as the bin's shape does: a shape of less than one area unit counts as
+// one, and its place sums grow with it, so that its mean place stays. Its normal and place words are signed.
 void addRestrictedLook(int parentCell, int bin, float sums[ThirdLookWords])
 {
+    if (sums[ShapeAt] > 0.0)
+    {
+        int to = lookIndex(MoversShapeBlock, parentCell, bin);
+        float areaWord = max(1.0, roundEven(sums[ShapeAt]));
+        float grow = areaWord / sums[ShapeAt];
+        volume.looks[to] += uint(areaWord);
+        [[unroll]] for (int i = 0; i < 3; ++i)
+        {
+            volume.looks[to + 1 + i] += uint(int(roundEven(sums[ShapeAt + 1 + i])));
+            volume.looks[to + 4 + i] += uint(int(roundEven(sums[ShapeAt + 4 + i] * grow)));
+        }
+    }
     [[unroll]] for (int g = 0; g < LookGroups; ++g)
     {
         int to = lookIndex(g, parentCell, bin);
@@ -64,8 +79,9 @@ void addRestrictedLook(int parentCell, int bin, float sums[ThirdLookWords])
 }
 
 // Adds the bins of `facing` of the eight children from `first` (cells of level - 1) to the parent cell `parentCell`. A
-// child bin's look goes with its shape, to the parent bin that takes it, at the shape's weight (THE PLANES' LOOK). A
-// child bin without area holds no look, so the restriction reads no look there.
+// child bin's look and movers' shape go with its shape, to the parent bin that takes it, at the shape's weight (THE
+// PLANES' LOOK). The movers' place moves into the parent's cell as the bin's place does. A child bin without area holds
+// no look, so the restriction reads no look there.
 void restrictBins(int level, int parentCell, ivec3 first, int facing)
 {
     int a = facing / 2;
@@ -114,6 +130,17 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
                 [[unroll]] for (int w = 0; w < LookWords; ++w)
                     child[g * LookWords + w] = 0.25 * float(volume.looks[from + w]);
             }
+            // The movers' shape: a quarter of its area and normal, and its place sums moved into the parent's cell as
+            // `place` takes the bin's, share · BinPlaceScale · (oct + childPlace) / 2 with share = area / 4.
+            int shape = lookIndex(MoversShapeBlock, childCell, facing * HeightBins + hb);
+            float moversArea = float(volume.looks[shape]);
+            child[ShapeAt] = 0.25 * moversArea;
+            [[unroll]] for (int i = 0; i < 3; ++i)
+            {
+                child[ShapeAt + 1 + i] = 0.25 * float(int(volume.looks[shape + 1 + i]));
+                child[ShapeAt + 4 + i] = 0.125 * (float(oct[i]) * moversArea * BinPlaceScale
+                                                  + float(int(volume.looks[shape + 4 + i])));
+            }
             if (parentBin == 0)
                 [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
                     look0[e] += child[e];
@@ -158,40 +185,6 @@ void main()
     ivec3 first = 2 * coordinates(level, cell) + ivec3(round((parent.xyz - finer.xyz) / finer.w));
     if (any(lessThan(first, ivec3(-1))) || any(greaterThanEqual(first, ivec3(sideOf(level - 1)))))
         return;
-    vec4 areaNormal = vec4(0);
-    vec4 color = vec4(0);
-    vec3 source = vec3(0);
-    vec3 ownedPlace = vec3(0);
-    // Each child face adds its sums at the weight of the child level's share at its cell (the capture's hand-over,
-    // volume_capture.comp), and one parent face covers four child faces. Owned place sums restrict into parent cell
-    // coordinates so volume_bounce.comp reads bounce-0 irradiance at the combined surface's place, leaving plain,
-    // movers and L0 owned unchanged.
-    for (int i = 0; i < 8; ++i)
-    {
-        ivec3 oct = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-        ivec3 c = first + oct;
-        if (!withinGrid(level - 1, c))
-            continue;
-        float weight = 0.25 * cellShare(level - 1, finer, vec3(c) + 0.5);
-        if (weight == 0.0)
-            continue;
-        int childBucket = bucketIndex(level - 1, c, side);
-        SurfaceBucket sampleBucket = volume.surfaces[childBucket];
-        areaNormal += weight * vec4(sampleBucket.areaNormal);
-        color += weight * vec4(sampleBucket.color);
-        source += weight * uintBitsToFloat(sampleBucket.source.rgb);
-        if (sampleBucket.areaNormal.w > 0)
-        {
-            vec3 childOwned = vec3(volume.surfacePlaces[childBucket].owned.xyz);
-            ownedPlace += weight * 0.5 * (vec3(oct) * float(sampleBucket.areaNormal.w) * SurfacePlaceScale + childOwned);
-        }
-    }
-    int target = bucketIndex(level, coordinates(level, cell), side);
-    volume.surfaces[target].areaNormal += ivec4(round(areaNormal));
-    volume.surfaces[target].color += uvec4(round(color));
-    volume.surfaces[target].source.rgb = floatBitsToUint(uintBitsToFloat(volume.surfaces[target].source.rgb) + source);
-    volume.surfacePlaces[target].owned.xyz += uvec3(round(ownedPlace));
-
     // The bins of the side's facing (THE BINS): each child bin adds a quarter of its sums to the parent's bin of the same
     // facing, in the third where the child's plane crosses the parent's middle line, with its place moved into the
     // parent's cell, and ORs each 2 × 2 block of its mask into one bit of the parent's quarter of the face at the child's

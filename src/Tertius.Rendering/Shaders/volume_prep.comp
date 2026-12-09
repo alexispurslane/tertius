@@ -46,9 +46,12 @@ ivec3 parentCellOf(ivec3 c, int level)
     return clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
 }
 
-bool bucketRates(
+// The sweep rates of plane slot `slot` of the global cell `gCell` along `step` (THE PLANE'S SURFACE): its projected area
+// along the direction over the visible taps' weights, its radiance `rad` of bounce `bounceNumber`, and whether it
+// holds paint. False for an empty slot or a plane that sends nothing along the direction.
+bool planeRates(
     int gCell,
-    int side,
+    int slot,
     ivec3 step,
     vec3 projectedDir,
     uint bounceNumber,
@@ -67,14 +70,16 @@ bool bucketRates(
     hasPaint = false;
     rad = vec3(0.0);
 
-    int k = gCell * 6 + side;
-    ivec4 an = volume.surfaces[k].areaNormal;
-    if (an.w <= 0)
+    int k = planeSlotIndex(gCell, slot);
+    if (planeMaskOf(volume.planes[k]) == 0u)
         return false;
-    uint mask = volume.visMask[visMaskIndexOf(side, gCell)];
+    vec4 an = volume.planeSurfaces[k].areaNormal;
+    if (an.w <= 0.0)
+        return false;
+    uint mask = volume.visMask[visMaskIndexOf(slot, gCell)];
     if (mask == 0u)
         return false;
-    vec3 areaVec = vec3(an.xyz) * (1.0 / 4096.0);
+    vec3 areaVec = an.xyz * (1.0 / 4096.0);
     float ap = dot(areaVec, projectedDir);
     if (ap <= 0.0)
         return false;
@@ -112,8 +117,8 @@ bool bucketRates(
     rateCross = min(1.0, ap / (wCross > 1e-6 ? wCross : wVis));
     rateExcess = (ap > wVis && wCorner > 1e-6) ? min(1.0, (ap - wVis) / wCorner) : 0.0;
     selfV = (mask & (1u << 13u)) != 0u;
-    hasPaint = bounceNumber == 0u && any(notEqual(volume.surfaces[k].color, uvec4(0u)));
-    rad = faceRadiance(k, an.w, bounceNumber);
+    hasPaint = bounceNumber == 0u && holdsPaint(planePaint(k));
+    rad = planeRadiance(k, an.w, bounceNumber);
     return true;
 }
 
@@ -146,11 +151,11 @@ void accumulateTapHits(
         if (!withinGrid(hLevel, hCoord))
             continue;
         int hCell = firstCellOf(hLevel) + cellIndex(hLevel, hCoord);
-        int hSide = int(code % 6u);
+        int hSlot = int(code % 6u);
         float rSelf, rCross, rExcess;
         bool selfV, hasPaint;
         vec3 rad;
-        if (bucketRates(hCell, hSide, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
+        if (planeRates(hCell, hSlot, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
         {
             float rate = inGrid ? rExcess : rCross;
             float share = frac * rate;
@@ -245,7 +250,7 @@ void main()
                     float rSelf, rCross, rExcess;
                     bool selfV, hasPaint;
                     vec3 rad;
-                    if (bucketRates(sGlobal, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
+                    if (planeRates(sGlobal, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
                     {
                         float shareTerm = (selfV ? (1.0 - passShare) * rCross : rCross) * sAuth;
                         tapEmit += shareTerm * rad;
@@ -291,7 +296,7 @@ void main()
             float rSelf, rCross, rExcess;
             bool selfV, hasPaint;
             vec3 rad;
-            if (bucketRates(cell, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
+            if (planeRates(cell, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
             {
                 selfEmit += rSelf * rad;
                 selfCov += rSelf;

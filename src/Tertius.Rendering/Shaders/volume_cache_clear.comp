@@ -12,13 +12,8 @@ void main()
     if (!restSlotDirty(int(slot)))
         return;
     WordTarget cache = WordTarget(capture.cache);
-    for (uint word = gl_LocalInvocationID.x; word < 72u; word += 64u)
-        cache.words[slot * 72u + word] = 0u;
-    for (uint word = gl_LocalInvocationID.x; word < 144u; word += 64u)
-    {
-        cache.words[RestPlacesWord + slot * 144u + word] = 0u;
-        cache.words[RestBinsWord + slot * 144u + word] = 0u;
-    }
+    for (uint word = gl_LocalInvocationID.x; word < RestBinWords; word += 64u)
+        cache.words[RestBinsWord + slot * RestBinWords + word] = 0u;
     for (uint word = gl_LocalInvocationID.x; word < RestLookWords; word += 64u)
         cache.words[RestLookWord + slot * RestLookWords + word] = 0u;
     if (gl_LocalInvocationID.x == 0u)

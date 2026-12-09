@@ -6,35 +6,33 @@
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
-// Gathers bounce-0 diffuse irradiance onto each painted cell face using the same visibility-masked reader as screen
-// pixels, and writes bounce-1 face radiance into volume.bounce without mutating surfaces[].source.
+// Gathers bounce-0 diffuse irradiance onto each painted plane (workgroup row `slot`) with the same visibility-masked
+// reader as screen pixels, at the plane's place and normal (THE PLANE'S SURFACE), and writes the plane's bounce-1
+// radiance into volume.bounce. planeSent stays as the outgoing pass wrote it.
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
-    int side = int(gl_WorkGroupID.y);
+    int slot = int(gl_WorkGroupID.y);
     if (cell >= CellCount)
         return;
-    int k = cell * 6 + side;
-    SurfaceBucket bucket = volume.surfaces[k];
-    ivec4 an = bucket.areaNormal;
-    if (an.w <= 0)
+    int k = planeSlotIndex(cell, slot);
+    if (planeMaskOf(volume.planes[k]) == 0u)
         return;
-    vec3 rad0 = uintBitsToFloat(bucket.source.rgb) / float(an.w);
+    vec4 an = volume.planeSurfaces[k].areaNormal;
+    float area = max(an.w, 1.0);
+    vec3 rad0 = volume.planeSent[k].rgb / area;
+    uvec4 paint = planePaint(k);
     vec3 incoming = vec3(0.0);
-    if (any(notEqual(bucket.color, uvec4(0u))))
+    if (holdsPaint(paint))
     {
         int level = levelOfCell(cell);
-        int local = cell - firstCellOf(level);
-        ivec3 c = coordinates(level, local);
-        vec3 faceLocal = faceCentroid(k, c, an.w);
-        vec3 n = normalizedOr(vec3(an.xyz), axisNormal(side));
+        ivec3 c = coordinates(level, cell - firstCellOf(level));
+        vec3 n = normalizedOr(an.xyz, planeNormalOf(volume.planes[k]));
         vec4 diffuse, unusedGlossy;
-        volumeSampleLobes(level, faceLocal, n, true, n, false, n, diffuse, unusedGlossy);
+        volumeSampleLobes(level, planePlaceOf(k, c), n, true, n, false, n, diffuse, unusedGlossy);
         incoming = max(diffuse.rgb, vec3(0.0));
     }
-    vec3 rad1 = min(
-        max(rad0, vec3(0.0)) + reflectedLight(bucket.color, incoming, grayPaintKeeps(incoming)) / float(an.w),
-        vec3(MaxVolumeRadiance)
-    );
+    vec3 rad1 = min(max(rad0, vec3(0.0)) + reflectedLight(paint, incoming, grayPaintKeeps(incoming)) / area,
+                    vec3(MaxVolumeRadiance));
     volume.bounce[k] = vec4(rad1, 0.0);
 }

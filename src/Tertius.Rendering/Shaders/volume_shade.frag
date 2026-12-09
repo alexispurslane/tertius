@@ -10,7 +10,7 @@
 #define VOLUME_JUDGES_LAMPS
 #include "lighting.glsl"
 
-// How far the place where a face's light is evaluated stands off its surface along the surface's normal, in meters. The
+// How far the place where a plane's light is evaluated stands off its surface along the surface's normal, in meters. The
 // stand-off keeps the shadow lookups clear of the surface itself, which is a matter of the shadow map's filtered
 // footprint, a length in the world, so it is one length in every grid and does not grow with the cell. #73's replay
 // of the three-word place gave the wrong first-bounce light per grid (0.25, 0.5 and 1 m) at 5 cm: 0.8%, 1.5% and
@@ -18,22 +18,24 @@
 // grid gave 0.8%, 1.5% and 13.9%, and 23.3%, 2.4% and 16.6%.
 const float SurfaceStandOff = 0.05;
 
-// The light of one group of the cell face `k` (bucketIndex), whose surface the capture stored: the scene's lights at
-// the area-weighted place in its cell of the group's surface (groupSurface), a stand-off along that surface's normal.
-FaceLight groupLightAt(int k, int group)
+// The light of one group of plane slot `k` (planeSlotIndex): the scene's lights at the area-weighted place in its cell
+// of the group's surface (groupSurface), a stand-off along that surface's normal.
+GroupLight groupLightAt(int k, int group)
 {
-    FaceLight none = FaceLight(vec4(0), vec4(0));
+    GroupLight none = GroupLight(vec4(0), vec4(0));
     if (frame.counts.x == 0u)
         return none;
-    int cell = k / 6, side = k % 6;
+    int cell = k / PlanesPerCell;
     int level = levelOfCell(cell);
     vec4 g = volume.grids[level];
+    ivec3 c = coordinates(level, cell - firstCellOf(level));
     GroupSurface surface = groupSurface(k, group);
-    vec3 local = vec3(coordinates(level, cell - firstCellOf(level))) + surface.place;
+    vec3 n = normalizedOr(surface.normalSums, planeNormalOf(volume.planes[k]));
+    vec3 lit = vec3(c) + surface.place + (SurfaceStandOff / g.w) * n;
 
     ShadingInput s;
-    s.normal = normalizedOr(surface.normalSums, axisNormal(side));
-    s.position = g.xyz + local * g.w + SurfaceStandOff * s.normal;
+    s.normal = n;
+    s.position = g.xyz + lit * g.w;
     s.geometricNormal = s.normal;
     s.metallic = 0;
     s.baseColor = vec3(1);
@@ -43,23 +45,23 @@ FaceLight groupLightAt(int k, int group)
     s.model = ShadingStandard;
     atomicAdd(volume.stats.x, 1u);
     DirectTerms light = directLight(s, lobesOf(s, s.normal), s.normal, ShadowMapsHolding, (MainView - 1u));
-    return FaceLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
+    return GroupLight(vec4(min(light.diffuse, vec3(MaxRadiance)), 0), vec4(min(light.grayKept, vec3(MaxRadiance)), 0));
 }
 
-// One pixel per cell face. Before the restriction, a face's paint and places are those of the surface captured in its
-// own cell, so a face without paint there reflects no direct light and needs none. Each group that holds paint gets
-// its own light (volume.glsl, THE TWO GROUPS OF A FACE); a face with no movers runs one evaluation, as before the
-// groups. The loop keeps one call site of directLight, which the shader inlines.
+// One pixel per plane slot. The shading pass runs after the reduce pass (THE PLANES), so each kept plane holds its
+// record and its look. A slot without a plane and a group without paint reflect no direct light and need none. Each
+// group that holds paint gets its own light (THE TWO GROUPS); a plane with no movers runs one evaluation. The loop keeps
+// one call site of directLight, which the shader inlines.
 void main()
 {
-    int k = int(gl_FragCoord.y) * FaceColumns + int(gl_FragCoord.x);
-    if (gl_HelperInvocation || k >= CellCount * 6 || !reflectsDirectLight(k))
+    int k = int(gl_FragCoord.y) * PlaneColumns + int(gl_FragCoord.x);
+    if (gl_HelperInvocation || k >= CellCount * PlanesPerCell || planeMaskOf(volume.planes[k]) == 0u)
         return;
     for (int group = LastingGroup; group <= MoversGroup; ++group)
     {
         if (!holdsPaint(groupPaint(k, group)))
             continue;
-        FaceLight light = groupLightAt(k, group);
+        GroupLight light = groupLightAt(k, group);
         if (group == MoversGroup)
             volume.moversLight[k] = light;
         else

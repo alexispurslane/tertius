@@ -3,8 +3,8 @@
 // cell, where the cache gives the cell. The frame cleared the volume's words before, so a cell that the cache does not
 // give, and a cell whose slot is empty, stays at 0. One workgroup per cell of the volume: its invocations copy
 // consecutive words, so the reads and the writes of a workgroup are contiguous. The slot and the cell share one layout,
-// 72 words of faces' records, 144 place words, 144 bin words and RestLookWords words of the looks of the group at rest,
-// and capture.faces, capture.places, capture.bins and capture.look address the volume's.
+// RestBinWords bin words and RestLookWords words of the looks of the group at rest, and capture.bins and capture.look
+// address the volume's.
 #extension GL_GOOGLE_include_directive : require
 #include "volume_rest_cache.glsl"
 
@@ -21,21 +21,14 @@ void main()
     WordTarget cache = WordTarget(capture.cache);
     if (cache.words[RestOccupancyWord + slot] == 0u)
         return;
-    WordTarget faces = WordTarget(capture.faces);
-    WordTarget places = WordTarget(capture.places);
     WordTarget bins = WordTarget(capture.bins);
     uint to = uint(cell);
-    for (uint word = gl_LocalInvocationID.x; word < 72u; word += 64u)
-        faces.words[to * 72u + word] = cache.words[slot * 72u + word];
-    for (uint word = gl_LocalInvocationID.x; word < 144u; word += 64u)
-    {
-        places.words[to * 144u + word] = cache.words[RestPlacesWord + slot * 144u + word];
-        bins.words[to * 144u + word] = cache.words[RestBinsWord + slot * 144u + word];
-    }
+    for (uint word = gl_LocalInvocationID.x; word < RestBinWords; word += 64u)
+        bins.words[to * RestBinWords + word] = cache.words[RestBinsWord + slot * RestBinWords + word];
     WordTarget look = WordTarget(capture.look);
     // The reduce pass of the last frame left every look at 0, and a bin without area holds no look (THE PLANES' LOOK), so
     // only the looks of the bins with area need a copy.
     for (uint word = gl_LocalInvocationID.x; word < RestLookWords; word += 64u)
-        if (cache.words[RestBinsWord + slot * 144u + (word / 7u) * 8u] != 0u)
+        if (cache.words[RestBinsWord + slot * RestBinWords + (word / 7u) * 8u] != 0u)
             look.words[to * RestLookWords + word] = cache.words[RestLookWord + slot * RestLookWords + word];
 }
