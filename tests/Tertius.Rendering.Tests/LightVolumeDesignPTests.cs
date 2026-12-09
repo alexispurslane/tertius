@@ -1077,5 +1077,4 @@ public sealed class LightVolumeDesignPTests
             return normal.Y >= 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
         return Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, Vector3.Dot(Vector3.UnitY, normal)));
     }
-
 }

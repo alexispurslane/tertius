@@ -71,7 +71,7 @@ public sealed class LightVolumeTraceTests
             int facing = VolumePlanes.Unpack(Planes[2 * (cell * 6 + slot)], Planes[2 * (cell * 6 + slot) + 1]).Facing;
             int face = cell * 6 + facing;
             float steps = 256 * MathF.Max(Areas[face].W, 1);
-            var place = new Vector3(Places[face * 24], Places[face * 24 + 1], Places[face * 24 + 2]) / steps;
+            Vector3 place = new Vector3(Places[face * 24], Places[face * 24 + 1], Places[face * 24 + 2]) / steps;
             Vector4 grid = Grids[level];
             return new Vector3(grid.X, grid.Y, grid.Z)
                 + (new Vector3(local % side, local / side % side, local / (side * side)) + place) * grid.W;
@@ -187,8 +187,19 @@ public sealed class LightVolumeTraceTests
                 + $"green up to {red.Max(e => e.Y):G4}; {green.Count} rays past it, green {green.Min(e => e.Y):G4} to "
                 + $"{green.Max(e => e.Y):G4}, red up to {green.Max(e => e.X):G4}"
         );
-        red.Should().NotBeEmpty().And.OnlyContain(e => MathF.Abs(e.X - Radiance) < 0.03f * Radiance && e.Y < 0.001f * Radiance, "a ray takes the panel's light where it crosses the panel");
-        green.Should().NotBeEmpty().And.OnlyContain(e => MathF.Abs(e.Y - Radiance) < 0.03f * Radiance && e.X < 0.001f * Radiance, "a ray that passes the panel takes the wall's light behind it");
+        red.Should()
+            .NotBeEmpty()
+            .And.OnlyContain(
+                e => MathF.Abs(e.X - Radiance) < 0.03f * Radiance && e.Y < 0.001f * Radiance,
+                "a ray takes the panel's light where it crosses the panel"
+            );
+        green
+            .Should()
+            .NotBeEmpty()
+            .And.OnlyContain(
+                e => MathF.Abs(e.Y - Radiance) < 0.03f * Radiance && e.X < 0.001f * Radiance,
+                "a ray that passes the panel takes the wall's light behind it"
+            );
     }
 
     [Theory]
@@ -216,7 +227,7 @@ public sealed class LightVolumeTraceTests
         float cell = 0.25f * (1 << level);
         float z = level == 1 ? -3.25f : -6.5f;
         const int shifts = 8;
-        var kept = new double[shifts];
+        double[] kept = new double[shifts];
         for (int k = 0; k < shifts; k++)
         {
             float offset = (k + 0.5f) / shifts * cell - 0.5f * cell;
@@ -230,20 +241,21 @@ public sealed class LightVolumeTraceTests
             );
             var light = new Dictionary<uint, double>();
             foreach ((int l, (int X, int Y, int Z) c, Vector3 _) in frame.Cells())
-            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
-            {
-                uint word = frame.Hits[VolumeSweepLayout.FieldIndex(l, d, VolumeSweepLayout.CellIndex(l, c))];
-                int hit = (int)(word & 0x3fff);
-                int slot = (int)(word >> 14 & 7);
-                if (!VolumeSweepLayout.TakesLight(word) || light.ContainsKey(word))
-                    continue;
-                VolumePlanes.Plane plane = VolumePlanes.Unpack(
-                    frame.Planes[2 * (hit * 6 + slot)],
-                    frame.Planes[2 * (hit * 6 + slot) + 1]
-                );
-                if (plane.Normal.Z > 0.99f)
-                    light[word] = frame.EntryOf(l, d, c).X * BitOperations.PopCount(plane.Mask) * (cell / 4) * (cell / 4);
-            }
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    uint word = frame.Hits[VolumeSweepLayout.FieldIndex(l, d, VolumeSweepLayout.CellIndex(l, c))];
+                    int hit = (int)(word & 0x3fff);
+                    int slot = (int)(word >> 14 & 7);
+                    if (!VolumeSweepLayout.TakesLight(word) || light.ContainsKey(word))
+                        continue;
+                    VolumePlanes.Plane plane = VolumePlanes.Unpack(
+                        frame.Planes[2 * (hit * 6 + slot)],
+                        frame.Planes[2 * (hit * 6 + slot) + 1]
+                    );
+                    if (plane.Normal.Z > 0.99f)
+                        light[word] =
+                            frame.EntryOf(l, d, c).X * BitOperations.PopCount(plane.Mask) * (cell / 4) * (cell / 4);
+                }
             kept[k] = light.Values.Sum() / (Radiance * lampSide * lampSide);
         }
 
@@ -263,11 +275,7 @@ public sealed class LightVolumeTraceTests
         // whose field point lies 0.2 m or more inside it meets the back of one of its faces first.
         Frame frame = Render(
             (renderer, boxes) =>
-                boxes.Add(
-                    Glowing(renderer, new(Radiance, 0, 0)),
-                    new(-0.5f, -0.5f, -2),
-                    new(0.5f, 0.5f, -1)
-                )
+                boxes.Add(Glowing(renderer, new(Radiance, 0, 0)), new(-0.5f, -0.5f, -2), new(0.5f, 0.5f, -1))
         );
 
         var inside = new List<Vector4>();
@@ -275,7 +283,7 @@ public sealed class LightVolumeTraceTests
         int lit = 0;
         foreach ((int level, (int X, int Y, int Z) c, Vector3 point) in frame.Cells())
         {
-            Vector3 depth = Vector3.Min(point - new Vector3(-0.5f, -0.5f, -2), new Vector3(0.5f, 0.5f, -1) - point);
+            var depth = Vector3.Min(point - new Vector3(-0.5f, -0.5f, -2), new Vector3(0.5f, 0.5f, -1) - point);
             if (MathF.Min(depth.X, MathF.Min(depth.Y, depth.Z)) < 0.2f)
                 continue;
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
@@ -343,8 +351,12 @@ public sealed class LightVolumeTraceTests
             $"Trace, over a floor: {up.Count} rays up, transmission {up.Min(e => e.W):G4} to {up.Max(e => e.W):G4}; "
                 + $"{down.Count} rays down, transmission up to {down.Max(e => e.W):G4}; {open} open, the first {firstDown}"
         );
-        up.Should().NotBeEmpty().And.OnlyContain(e => e == Vector4.UnitW, "a ray up leaves the volume into the open sky");
-        down.Should().NotBeEmpty().And.OnlyContain(e => e.W == 0, "a ray down meets the floor before it leaves the volume");
+        up.Should()
+            .NotBeEmpty()
+            .And.OnlyContain(e => e == Vector4.UnitW, "a ray up leaves the volume into the open sky");
+        down.Should()
+            .NotBeEmpty()
+            .And.OnlyContain(e => e.W == 0, "a ray down meets the floor before it leaves the volume");
     }
 
     // A closed box of 2 cm gray walls, 1 m on a side, on a gray floor whose top lies at y = −1 m, a lattice plane of every
@@ -368,12 +380,16 @@ public sealed class LightVolumeTraceTests
                 boxes.Add(gray, new(lo.X + t, lo.Y + t, lo.Z), new(hi.X - t, hi.Y - t, lo.Z + t));
                 boxes.Add(gray, new(lo.X + t, lo.Y + t, hi.Z - t), new(hi.X - t, hi.Y - t, hi.Z));
                 boxes.Scene.Lights.Add(
-                    Gpu.Lamp(position: (lo + hi) / 2, color: new(1, 0.02f, 0.02f), intensity: 2, chainDepth: TestChains.CamerasFrame)
-                        with
-                        {
-                            Radius = 0.02f,
-                            CastsShadow = true,
-                        }
+                    Gpu.Lamp(
+                        position: (lo + hi) / 2,
+                        color: new(1, 0.02f, 0.02f),
+                        intensity: 2,
+                        chainDepth: TestChains.CamerasFrame
+                    ) with
+                    {
+                        Radius = 0.02f,
+                        CastsShadow = true,
+                    }
                 );
             }
         );
@@ -413,7 +429,9 @@ public sealed class LightVolumeTraceTests
             }
         }
 
-        VolumeTestReport.Write($"Trace, closed box: {placesInside} of {hits} hits from outside take a light place inside {first}");
+        VolumeTestReport.Write(
+            $"Trace, closed box: {placesInside} of {hits} hits from outside take a light place inside {first}"
+        );
         hits.Should().BeGreaterThan(10000, "the rays from outside hit the floor and the box");
         placesInside.Should().Be(0, $"no ray from outside takes the light of a place inside the box ({first})");
     }

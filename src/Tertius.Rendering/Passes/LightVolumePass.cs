@@ -141,7 +141,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // The names of the steps of each bounce, for the step timings (RendererOptions.StepTimestamps): the fetch of the hit
     // words' light into the field and the filter.
-    private static readonly string[][] BounceSteps = [["bounce 1 fetch", "bounce 1 filter"], ["bounce 2 fetch", "bounce 2 filter"]];
+    private static readonly string[][] BounceSteps =
+    [
+        ["bounce 1 fetch", "bounce 1 filter"],
+        ["bounce 2 fetch", "bounce 2 filter"],
+    ];
 
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();

@@ -178,7 +178,9 @@ public sealed class LightVolumeDroppedPlanesTests
             }
         }
 
-        VolumeTestReport.Write($"closed box, cell {cell}: red inside up to {inside:G4}, {leaks.Count} rays outside take red");
+        VolumeTestReport.Write(
+            $"closed box, cell {cell}: red inside up to {inside:G4}, {leaks.Count} rays outside take red"
+        );
         inside.Should().BeGreaterThan(0.01f * Radiance, "the rays inside the box take the emitter's red");
         leaks.Should().BeEmpty("the box's walls close every ray between its inside and its outside");
     }

@@ -1634,7 +1634,8 @@ public sealed class LightVolumePlanesTests
             for (int local = 0; local < Side * Side * Side; local++)
             {
                 var c = new Vector3(local % Side, local / Side % Side, local / (Side * Side));
-                Vector3 point = new Vector3(grid.X, grid.Y, grid.Z) + (c + new Vector3(0.5f) + fieldPoints[local]) * grid.W;
+                Vector3 point =
+                    new Vector3(grid.X, grid.Y, grid.Z) + (c + new Vector3(0.5f) + fieldPoints[local]) * grid.W;
                 if (point.Y < TileY + 0.01f)
                     continue;
                 for (int d = 0; d < VolumeSweepLayout.Directions; d++)
