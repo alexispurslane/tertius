@@ -17,7 +17,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int Directions = 32;
 
     // The rays that each cell casts per field direction (volume_layout.glsl, TraceRays).
-    internal const int TraceRays = 1;
+    internal const int TraceRays = 4;
+
+    // Remedy B (volume_layout.glsl, TRACE_CONE): one cone per field direction, whose four words fill the rays' room.
+    internal const bool TraceCone = true;
     private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     // The shading pass's raster: one pixel per cell face, FaceColumns to a row (volume_layout.glsl). The row is at most
@@ -454,7 +457,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
         // THE TRACE (volume_trace.glsl): one ray per cell and field direction, once per frame. Each bounce then fetches the
         // light of the hit words into the field.
-        Dispatch(context: context, pipeline: trace, index: 0, x: WorkGroups(CellCount), y: Directions * TraceRays);
+        Dispatch(context: context, pipeline: trace, index: 0, x: WorkGroups(CellCount), y: Directions * (TraceCone ? 1 : TraceRays));
         context.TimeStep("trace");
         RecordBounces(context);
     }

@@ -28,6 +28,23 @@ void main()
     int level = levelOfCell(cell);
     int index = fieldIndex(level, direction, cell - firstCellOf(level));
     vec4 light = vec4(0.0);
+#if TRACE_CONE
+    for (int k = 0; k < 3; ++k)
+    {
+        uint word = volume.traceHits[k * CellCount * Directions + index];
+        if (word == TraceSky)
+            continue;
+        int plane = int(word & 0x1ffffu);
+        int hitCell = plane / PlanesPerCell;
+        int face = hitCell * 6 + planeFacingOf(volume.planes[plane]);
+        int area = volume.surfaces[face].areaNormal.w;
+        if (area > 0)
+            light.rgb += float(word >> 17u) / 32767.0 * faceRadiance(face, area, pass.bounceNumber);
+    }
+    light.a = uintBitsToFloat(volume.traceHits[3 * CellCount * Directions + index]);
+    volume.field[index] = packHalf4(light);
+    return;
+#endif
     for (int ray = 0; ray < TraceRays; ++ray)
     {
         uint word = volume.traceHits[ray * CellCount * Directions + index];

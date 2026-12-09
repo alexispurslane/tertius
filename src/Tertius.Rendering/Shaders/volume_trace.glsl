@@ -90,6 +90,81 @@ struct TraceHit
     uint frontWord;
 };
 
+#ifdef VOLUME_TRACE_CONE
+// REMEDY B (#169), THE CONE: each field entry is one cone of about 20.4 degrees half-angle around its direction. Its axis
+// walks the planes as a ray does, and each plane that the axis crosses takes the share of the cone's footprint that its
+// touch mask covers, times its cover: the footprint is a square of 2 × TraceConeSlope × distance on a side, clamped
+// into the crossed cell. Past about 2.7 m the footprint is wider than the coarsest cell (1 m), so the square fills the
+// cell, and the cone acts as a beam one coarse cell wide that takes each plane by its mask's share of the whole cell.
+// The crossings are sorted front to back: a lit front crossing gives its share of the light left and lets the rest
+// through; a back crossing with the axis inside the mask stops the cone, so no cone passes a solid's wall.
+const float TraceConeSlope = 0.372;
+const int ConeCrossings = 16;
+float coneMeters[ConeCrossings];
+float coneFraction[ConeCrossings];
+uint coneWord[ConeCrossings];
+int coneCount = 0;
+
+// The share of the square of side s (cells), centered at uv and clamped into the cell, that the columns of `mask` cover.
+float coneFootprint(uint mask, vec2 uv, float s)
+{
+    if (s < 1e-3)
+        return planeMaskHolds(mask, uv) ? 1.0 : 0.0;
+    vec2 low = clamp(uv - 0.5 * s, vec2(0.0), vec2(1.0 - s));
+    vec2 high = low + s;
+    float sum = 0.0;
+    for (int bit = 0; bit < 16; ++bit)
+        if (((mask >> uint(bit)) & 1u) != 0u)
+        {
+            vec2 c0 = vec2(float(bit & 3), float(bit >> 2)) * 0.25;
+            vec2 o = max(min(high, c0 + 0.25) - max(low, c0), vec2(0.0));
+            sum += o.x * o.y;
+        }
+    return sum / (s * s);
+}
+
+// Keeps a crossing of the cone's axis with the plane in slot s of the cell c of `level`. A crossing that stops the
+// cone sets hit.t, so that the walks end there.
+void coneCross(int level, ivec3 c, int globalCell, int s, uint mask, vec2 uv, float meters, bool front, bool dropped,
+               inout TraceHit hit)
+{
+    if (meters > hit.t + TraceFrontWindow)
+        return;
+    float w = volume.grids[level].w;
+    int plane = globalCell * PlanesPerCell + s;
+    float share = level == Levels - 1 ? cellShare(level, volume.grids[level], vec3(c) + 0.5) : 1.0;
+    float fraction = share * min(1.0, volume.planeCovers[plane])
+        * coneFootprint(mask, uv, min(1.0, 2.0 * TraceConeSlope * meters / w));
+    bool axisIn = planeMaskHolds(mask, uv);
+    bool lit = front && (!dropped || planeMaskHolds(planeReadMask(mask, planeCentersOf(globalCell, s)), uv));
+    bool stops = axisIn && !lit;
+    if (fraction <= 0.0 && !stops)
+        return;
+    if (stops)
+    {
+        fraction = share;
+        if (share >= 1.0)
+            hit.t = min(hit.t, meters);
+    }
+    uint word = traceHitWord(globalCell, s) | (lit ? 0u : TraceBlockedBit) | (axisIn ? 0x80000000u : 0u);
+    int slot = coneCount;
+    if (coneCount == ConeCrossings)
+    {
+        slot = 0;
+        for (int i = 1; i < ConeCrossings; ++i)
+            if (coneMeters[i] > coneMeters[slot])
+                slot = i;
+        if (coneMeters[slot] <= meters)
+            return;
+    }
+    else
+        ++coneCount;
+    coneMeters[slot] = meters;
+    coneFraction[slot] = fraction;
+    coneWord[slot] = word;
+}
+#endif
+
 // Keeps the crossings of the planes of the cell `c` of `level` by the ray a + t r, t in cells of `level` from tFrom to
 // tTo, in `hit`.
 void traceCellPlanes(int level, ivec3 c, vec3 a, vec3 r, float tFrom, float tTo, inout TraceHit hit)
@@ -118,6 +193,10 @@ void traceCellPlanes(int level, ivec3 c, vec3 a, vec3 r, float tFrom, float tTo,
             continue;
         int axis = planeFacingOf(packed) / 2;
         vec2 uv = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
+#ifdef VOLUME_TRACE_CONE
+        coneCross(level, c, globalCell, s, mask, uv, t * w, den < 0.0, dropped, hit);
+        continue;
+#endif
         if (!planeMaskHolds(mask, uv))
             continue;
         float meters = t * w;
@@ -440,6 +519,95 @@ uint traceRay(vec3 start, vec3 r, int own)
         return word;
     return traceLightPlaceClear(word, start + r * (front ? hit.tFront : hit.t)) ? word : word | TraceBlockedBit;
 }
+
+#ifdef VOLUME_TRACE_CONE
+// The cone's distance where it moves on to the grid of `level`: where its footprint's radius, TraceConeSlope × the
+// distance, is the geometric mean of the cell widths of `level` - 1 and `level`.
+float coneLevelFrom(int level)
+{
+    return volume.grids[level].w * 0.70710678 / TraceConeSlope;
+}
+
+// The four words of the cone of a cell of `own` from `start` along the unit `r` (REMEDY B): words 0 to 2 the lit planes
+// that give the most light, each the plane's index (global cell × PlanesPerCell + slot) in bits 0 to 16 and its weight
+// in 15 bits from bit 17, or TraceSky; word 3 the sky's transmission as float bits. The cone walks the grid whose cell
+// width is nearest its footprint's radius, never finer than its own level, and coarser where it leaves that grid's box.
+uvec4 traceConeWords(vec3 start, vec3 r, int own)
+{
+    const int outer = Levels - 1;
+    vec4 grid = volume.grids[outer];
+    vec3 high = grid.xyz + float(sideOf(outer)) * grid.w;
+    float exit = 1e30;
+    for (int k = 0; k < 3; ++k)
+        if (abs(r[k]) > 1e-9)
+            exit = min(exit, ((r[k] > 0.0 ? high[k] : grid.xyz[k]) - start[k]) / r[k]);
+    exit = max(exit, 0.0);
+    TraceHit hit = TraceHit(1e30, 1e30, TraceSky, TraceSky);
+    coneCount = 0;
+    float from = 0.0;
+    for (int level = own; level <= outer && from < exit; ++level)
+    {
+        float boxEnd = (gridSpan(level, start, start + r * exit) * exit).y;
+        float to = level == outer ? boxEnd : min(boxEnd, max(from, coneLevelFrom(level + 1)));
+        traceOwnPiece(level, start, r, from, to, hit);
+        from = max(from, to);
+    }
+    // Front to back: a lit crossing wins over a nearer back crossing within TraceFrontWindow (THE TRACE).
+    for (int i = 1; i < coneCount; ++i)
+    {
+        float m = coneMeters[i];
+        float f = coneFraction[i];
+        uint wd = coneWord[i];
+        float key = m - ((wd & TraceBlockedBit) == 0u ? TraceFrontWindow : 0.0);
+        int j = i - 1;
+        while (j >= 0 && coneMeters[j] - ((coneWord[j] & TraceBlockedBit) == 0u ? TraceFrontWindow : 0.0) > key)
+        {
+            coneMeters[j + 1] = coneMeters[j];
+            coneFraction[j + 1] = coneFraction[j];
+            coneWord[j + 1] = coneWord[j];
+            --j;
+        }
+        coneMeters[j + 1] = m;
+        coneFraction[j + 1] = f;
+        coneWord[j + 1] = wd;
+    }
+    float left = 1.0;
+    uvec4 words = uvec4(TraceSky);
+    float weights[3] = float[3](0.0, 0.0, 0.0);
+    for (int i = 0; i < coneCount && left > 0.0; ++i)
+    {
+        uint wd = coneWord[i];
+        bool axisIn = (wd & 0x80000000u) != 0u;
+        bool lit = (wd & TraceBlockedBit) == 0u;
+        // A lit crossing whose light place lies behind another plane, seen from the axis's point, gives no light: the
+        // footprint of a cone that passes beside a closed box reaches the masks of the box's inner faces.
+        if (lit && !traceLightPlaceClear(wd, start + r * coneMeters[i]))
+        {
+            if (axisIn)
+            {
+                left = 0.0;
+                break;
+            }
+            lit = false;
+        }
+        float weight = left * coneFraction[i];
+        left -= weight;
+        if (left < 0.01)
+            left = 0.0;
+        if (!lit)
+            continue;
+        int least = weights[0] <= weights[1] && weights[0] <= weights[2] ? 0 : (weights[1] <= weights[2] ? 1 : 2);
+        if (weight > weights[least])
+        {
+            weights[least] = weight;
+            int plane = traceHitCell(wd) * PlanesPerCell + traceHitSlot(wd);
+            words[least] = uint(plane) | (uint(clamp(weight, 0.0, 1.0) * 32767.0 + 0.5) << 17u);
+        }
+    }
+    words.w = floatBitsToUint(left);
+    return words;
+}
+#endif
 #endif
 
 #endif

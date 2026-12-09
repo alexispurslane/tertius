@@ -9,7 +9,10 @@ const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
 // THE RAYS OF A DIRECTION (#169, volume_trace.glsl): how many rays each cell casts per field direction.
-const int TraceRays = 1;
+const int TraceRays = 4;
+// Remedy B (#169): 1 makes each field entry one cone, whose four words hold three lit planes with their weights and the
+// sky's transmission.
+#define TRACE_CONE 1
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
 // The pixels per row of the shading pass's raster, which holds one pixel per cell face at bucketIndex

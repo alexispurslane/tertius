@@ -1,26 +1,40 @@
 #version 460
-// THE TRACE (#169, volume_trace.glsl): one invocation per cell and field direction writes the hit word of the cell's ray
-// against the direction's travel.
+// THE TRACE (#169, volume_trace.glsl): one invocation per cell and field direction (and per ray of the direction, or one
+// cone per direction with TRACE_CONE) writes the hit words of the cell's rays against the direction's travel.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 #define VOLUME_TRACE_WALK
+#if TRACE_CONE
+#define VOLUME_TRACE_CONE
+#endif
 #include "volume_trace.glsl"
 
 void main()
 {
     traceLoadOccupancy();
     int cell = int(gl_GlobalInvocationID.x);
+#if TRACE_CONE
+    int direction = int(gl_WorkGroupID.y);
+    int ray = 0;
+#else
     int direction = int(gl_WorkGroupID.y) / TraceRays;
     int ray = int(gl_WorkGroupID.y) % TraceRays;
+#endif
     if (cell >= CellCount)
         return;
     int level = levelOfCell(cell);
     int local = cell - firstCellOf(level);
     vec4 grid = volume.grids[level];
     vec3 start = grid.xyz + fieldPointOf(level, coordinates(level, local)) * grid.w;
-    vec3 r = traceRayDirection(direction, ray);
-    volume.traceHits[ray * CellCount * Directions + fieldIndex(level, direction, local)] = traceRay(start, r, level);
+    int index = fieldIndex(level, direction, local);
+#if TRACE_CONE
+    uvec4 words = traceConeWords(start, -normalize(vec3(directionStep(direction))), level);
+    for (int k = 0; k < 4; ++k)
+        volume.traceHits[k * CellCount * Directions + index] = words[k];
+#else
+    volume.traceHits[ray * CellCount * Directions + index] = traceRay(start, traceRayDirection(direction, ray), level);
+#endif
 }
