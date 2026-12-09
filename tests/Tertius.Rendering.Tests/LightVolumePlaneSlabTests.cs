@@ -169,7 +169,9 @@ public sealed class LightVolumePlaneSlabTests
             );
     }
 
-    [Fact(Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges.")]
+    [Fact(
+        Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges."
+    )]
     public void AFloorUnderAPlateTiltedByFiftyDegreesReadsItsCornersSmoothlyUpToThePlatesFoot()
     {
         // A plate 1 cm thick whose lower edge stands 2 mm above the floor 2 mm past the probe's first place, x = 0.442 m,
@@ -245,7 +247,10 @@ public sealed class LightVolumePlaneSlabTests
     [InlineData(0.12f)]
     [InlineData(0.29f)]
     [InlineData(0.5f)]
-    [InlineData(0.77f, Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges.")]
+    [InlineData(
+        0.77f,
+        Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges."
+    )]
     public void AFloorAtTheFootOfALeaningBlockReadsItsCornersSmoothlyWhereTheGapSearchFindsAndLosesTheBlocksFace(
         float sine
     )
@@ -266,8 +271,14 @@ public sealed class LightVolumePlaneSlabTests
     [Theory]
     [InlineData(0.12f)]
     [InlineData(0.29f)]
-    [InlineData(0.5f, Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges.")]
-    [InlineData(0.77f, Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges.")]
+    [InlineData(
+        0.5f,
+        Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges."
+    )]
+    [InlineData(
+        0.77f,
+        Skip = "Issue #183: the search takes a face that leans over the place by more than 19° for the place's own sheet and starts the lines inside the solid behind it; neither a test of the plane's bend nor of a twin plane kept the cabin's roof at main's hard edges."
+    )]
     public void AFloorAtTheFootOfALeaningBlockSeesTheCornersInFrontOfTheBlockUpToTheFoot(float sine)
     {
         // Where the face leans over a place's stand-off, the start lies behind the face. The start then moves out in
