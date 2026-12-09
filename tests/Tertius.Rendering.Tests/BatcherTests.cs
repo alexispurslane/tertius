@@ -2227,7 +2227,7 @@ public sealed class BatcherTests
     [Fact]
     public void TheFrameConstantsMatchTheShadersFrameBlock()
     {
-        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3808);
+        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3824);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.RenderParams))).Should().Be(288);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.OutputViewport))).Should().Be(304);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.PreviousJitter))).Should().Be(320);

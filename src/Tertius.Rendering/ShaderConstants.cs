@@ -30,6 +30,15 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of contactOcclusionSlices in contact_occlusion.comp.</summary>
     public const uint ContactOcclusionSlicesId = 14;
 
+    /// <summary>The constant_id of faceClip in environment_face.frag.</summary>
+    public const uint FaceClipId = 15;
+
+    /// <summary>
+    /// Which fragments an environment face's surface pipeline keeps against the light volume's box
+    /// (<see cref="Rendering.FaceClip"/>): every fragment, or only those outside it, or only those inside it.
+    /// </summary>
+    public FaceClip FaceClip { get; init; }
+
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -151,6 +160,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (LightVolumeOnId, VkBool(values.LightVolumeOn)),
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
+            (FaceClipId, (uint)values.FaceClip),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -182,7 +192,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 14;
+    public const int Count = 15;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

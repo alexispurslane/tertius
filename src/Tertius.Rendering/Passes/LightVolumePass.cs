@@ -250,6 +250,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly List<RestKey> restKeys = [];
     private readonly GpuGridCells[] lastCells = new GpuGridCells[Levels];
 
+    // This frame's grids, finest first, as Prepare placed them (PlaceGrids), and whether the anchor started over or stepped.
+    private readonly Vector4[] frameGrids = new Vector4[Levels];
+    private readonly GpuGridCells[] frameCells = new GpuGridCells[Levels];
+    private bool frameRenamed;
+
     // Whether the buffer holds the list of border taps, which the first frame writes and no frame clears.
     private bool borderTapsWritten;
 
@@ -539,14 +544,25 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal static double GridLowCell(double latticeOrigin, float width, int side, double snap) =>
         -Math.Round((latticeOrigin - snap * width) / width) - side / 2;
 
+    /// <summary>
+    /// Places this frame's grids around the eye, before any pass records, and writes the outer grid's box into the frame
+    /// constants (<see cref="GpuFrameConstants.VolumeBox"/>): the environment faces, which record before this pass, clip
+    /// their fragments by it (https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture").
+    /// </summary>
+    public override void Prepare(FrameContext context)
+    {
+        frameRenamed = PlaceGrids(context, frameGrids, frameCells);
+        Vector4 outer = frameGrids[Levels - 1];
+        context.Scene.Constants.VolumeBox = new(x: outer.X, y: outer.Y, z: outer.Z, w: OuterSide * outer.W);
+    }
+
     public override void Record(FrameContext context)
     {
-        Span<Vector4> grids = stackalloc Vector4[Levels];
-        Span<GpuGridCells> cells = stackalloc GpuGridCells[Levels];
-        bool renamed = PlaceGrids(context, grids, cells);
+        ReadOnlySpan<Vector4> grids = frameGrids;
+        ReadOnlySpan<GpuGridCells> cells = frameCells;
         StartFrame(context, grids);
 
-        Capture(context: context, grids: grids, cells: cells, renamed: renamed);
+        Capture(context: context, grids: grids, cells: cells, renamed: frameRenamed);
         context.TimeStep("capture");
         if (KeepCapture)
         {

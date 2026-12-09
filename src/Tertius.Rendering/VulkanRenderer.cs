@@ -2008,6 +2008,40 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// Reads face <paramref name="face"/> of the far store (<see cref="EnvironmentMap.FarLight"/>) back to the CPU: row by
+    /// row from the top, RGBA halves. A test hook: it waits for the device to be idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The environment map or the light volume is off.</exception>
+    internal Half[] ReadFarLightFace(CubeFace face)
+    {
+        GpuImage cube =
+            environmentMap?.FarLight
+            ?? throw new InvalidOperationException("The far store needs the environment map and the light volume.");
+        int size = (int)cube.Extent.Width;
+        int count = size * size * 4;
+        using var buffer = GpuBuffer.Create(
+            device: device,
+            allocator: Allocator,
+            size: (ulong)(count * 2),
+            usage: BufferUsageFlags.TransferDstBit,
+            memoryUsage: MemoryUsage.Readback,
+            name: "far light readback"
+        );
+        SubmitAndWait(commandBuffer =>
+            CopyLayer(
+                commandBuffer: commandBuffer,
+                image: cube,
+                aspect: ImageAspectFlags.ColorBit,
+                layer: (int)face,
+                mip: 0,
+                extent: new((uint)size, (uint)size),
+                buffer: buffer
+            )
+        );
+        return new ReadOnlySpan<Half>(buffer.Mapped, count).ToArray();
+    }
+
+    /// <summary>
     /// The last level of map <paramref name="map"/>'s irradiance cube that the prefilter last wrote. A test hook: it waits
     /// for the device to be idle and submits its own copies.
     /// </summary>
@@ -2648,7 +2682,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
                     allocator: Allocator,
                     layouts: layouts,
                     setting: setting,
-                    framesInFlight: options.FramesInFlight
+                    framesInFlight: options.FramesInFlight,
+                    farLight: options.LightVolume
                 )
             ),
             NoEnvironmentMap => null,

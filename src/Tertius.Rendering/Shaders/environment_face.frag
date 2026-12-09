@@ -19,8 +19,25 @@ layout(location = 3) in vec2 inTexCoord;
 layout(location = 4) flat in uvec4 inInstanceWords;  // x: the material. z: GpuInstance.holdsLight. A face reads no
                                                      // instance map and no card code (see mesh.vert)
 
+// Which fragments the pipeline keeps against the light volume's box, frame.volumeBox (FaceClip in EnvironmentFacePass.cs):
+// 0 every fragment, 1 only those outside the box, 2 only those inside it. The camera's frame's map draws the near range
+// twice: first the fragments outside the box, whose light the far store takes, then the fragments inside it on top. The
+// box is convex and holds the eye, so along each ray every point inside it lies nearer than every point outside it, and
+// the two renderings leave the record that one rendering of every fragment leaves.
+layout(constant_id = 15) const int faceClip = 0;
+const int FaceClipInsideBox = 2;
+
+// Whether the camera-relative place p lies inside the light volume's box. The box is half open, as its cells are.
+bool insideVolumeBox(vec3 p)
+{
+    vec3 q = p - frame.volumeBox.xyz;
+    return all(greaterThanEqual(q, vec3(0.0))) && all(lessThan(q, vec3(frame.volumeBox.w)));
+}
+
 void main()
 {
+    if (faceClip != 0 && insideVolumeBox(inPosition) != (faceClip == FaceClipInsideBox))
+        discard;
     // A face's eye is the camera's, at the origin (draw.eye is 0). A surface there has no direction toward it, and one
     // whose vertex normal has no direction faces the eye.
     vec3 V = towardEye(inPosition);
