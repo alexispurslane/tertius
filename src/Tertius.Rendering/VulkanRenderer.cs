@@ -1581,8 +1581,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The light volume's hit words of the last frame (volume_trace.glsl, THE TRACE): one per cell and direction,
-    /// indexed as the field, the hit plane's global cell in bits 0 to 13 and its slot in bits 14 to 16, or 0xfffffffe for
-    /// a blocked ray and 0xffffffff for a ray that left the volume. A test hook: it waits for the device to be idle.
+    /// indexed as the field: the hit plane's global cell in bits 0 to 13, its slot in bits 14 to 16 and bit 17 for a
+    /// blocked ray, or 0xffffffff for a ray that left the volume. A test hook: it waits for the device to be idle.
     /// </summary>
     internal uint[] ReadVolumeTraceHits() =>
         ReadBufferWords(

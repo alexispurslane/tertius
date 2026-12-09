@@ -1648,7 +1648,7 @@ public sealed class LightVolumePlanesTests
                         continue;
                     rays++;
                     uint hit = hits[VolumeSweepLayout.FieldIndex(0, d, local)];
-                    if ((hit >= 0xfffffffeu || (hit & 0x3fff) != tile) && missed++ == 0)
+                    if ((!VolumeSweepLayout.TakesLight(hit) || (hit & 0x3fff) != tile) && missed++ == 0)
                         first = $"cell {local} direction {d}: hit word {hit:x8}";
                 }
             }

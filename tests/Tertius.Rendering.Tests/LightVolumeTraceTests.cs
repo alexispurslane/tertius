@@ -51,8 +51,8 @@ public sealed class LightVolumeTraceTests
             string hit = word switch
             {
                 0xffffffffu => "sky",
-                0xfffffffeu => "blocked",
-                _ => $"cell {word & 0x3fff} (level {(word & 0x3fff) / 4096}) slot {word >> 14}",
+                _ => $"cell {word & 0x3fff} (level {(word & 0x3fff) / 4096}) slot {word >> 14 & 7}"
+                    + (VolumeSweepLayout.TakesLight(word) ? "" : ", blocked"),
             };
             return $"L{level} {c} d{d} from {FieldPointOf(level, c)} along {RayOf(d)}: {hit}";
         }
@@ -236,7 +236,7 @@ public sealed class LightVolumeTraceTests
     {
         // A white floor 24 m across whose top lies at y = −1.03 m, under no light. A ray up from a field point above it
         // leaves the outer grid: transmission 1 and no light of its own. A ray down from a field point within 2 m of the
-        // camera across that meets the floor 0.5 m or more inside the outer grid's sides takes transmission 0.
+        // camera across that meets the floor a cell or more inside the outer grid's sides takes transmission 0.
         Frame frame = Render(
             (renderer, boxes) =>
                 boxes.Add(
@@ -249,9 +249,9 @@ public sealed class LightVolumeTraceTests
         var up = new List<Vector4>();
         var down = new List<Vector4>();
         string firstDown = "";
-        // The outer grid's middle in x and z, and its half side less 0.5 m.
+        // The outer grid's middle in x and z, and its half side less one cell: its last cells fade (THE OUTER SHELL).
         Vector4 grid = frame.Grids[2];
-        var outer = new Vector3(grid.X + 9 * grid.W, grid.Z + 9 * grid.W, 9 * grid.W - 0.5f);
+        var outer = new Vector3(grid.X + 9 * grid.W, grid.Z + 9 * grid.W, 8 * grid.W);
         int open = 0;
         foreach ((int level, (int X, int Y, int Z) c, Vector3 point) in frame.Cells())
         {
@@ -340,7 +340,7 @@ public sealed class LightVolumeTraceTests
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
             {
                 uint word = frame.Hits[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, c))];
-                if (word >= 0xfffffffeu)
+                if (!VolumeSweepLayout.TakesLight(word))
                     continue;
                 hits++;
                 if (Inside(point: frame.LightPlaceOf(word), lo: lo, hi: hi, margin: 0.005f) && placesInside++ == 0)

@@ -402,7 +402,7 @@ public sealed class LightVolumeCreaseTests
                     if (MathF.Max(MathF.Abs(onWall.X), MathF.Max(MathF.Abs(onWall.Y), MathF.Abs(onWall.Z))) > 8)
                         continue;
                     rays++;
-                    if (hits[VolumeSweepLayout.FieldIndex(level, d, local)] >= 0xfffffffeu)
+                    if (!VolumeSweepLayout.TakesLight(hits[VolumeSweepLayout.FieldIndex(level, d, local)]))
                         missed++;
                 }
             }

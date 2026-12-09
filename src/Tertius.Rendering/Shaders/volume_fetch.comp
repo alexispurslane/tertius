@@ -4,6 +4,9 @@
 // cover (THE PLANES' COVER in volume_planes.comp), and transmission 0. A blocked ray takes no light and transmission 0.
 // A ray that left the outer grid takes no light and transmission 1, which the read turns into the environment's light
 // in its direction. The hit words do not depend on the light, so one trace serves both bounces.
+// THE OUTER SHELL: the outer grid's cells fade out toward its faces (cellShare), as the coarser grids' cells fade in
+// the capture, so that a snap of the grid moves no surface in or out of the volume at once. A hit or a block in such a
+// cell takes its share of the light, and the rest of the ray goes on to the sky: transmission 1 less the share.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
@@ -28,14 +31,18 @@ void main()
     vec4 light = vec4(0.0);
     if (word == TraceSky)
         light.a = 1.0;
-    else if (word != TraceBlocked)
+    else
     {
         int hitCell = traceHitCell(word);
+        int hitLevel = levelOfCell(hitCell);
+        ivec3 c = coordinates(hitLevel, hitCell - firstCellOf(hitLevel));
+        float share = hitLevel == Levels - 1 ? cellShare(hitLevel, volume.grids[hitLevel], vec3(c) + 0.5) : 1.0;
         int plane = hitCell * PlanesPerCell + traceHitSlot(word);
         int k = hitCell * 6 + planeFacingOf(volume.planes[plane]);
         int area = volume.surfaces[k].areaNormal.w;
-        if (area > 0)
-            light.rgb = volume.planeCovers[plane] * faceRadiance(k, area, pass.bounceNumber);
+        if ((word & TraceBlockedBit) == 0u && area > 0)
+            light.rgb = share * volume.planeCovers[plane] * faceRadiance(k, area, pass.bounceNumber);
+        light.a = 1.0 - share;
     }
     volume.field[index] = packHalf4(light);
 }

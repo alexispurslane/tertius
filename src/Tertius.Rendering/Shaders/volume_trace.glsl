@@ -17,9 +17,11 @@
 #ifndef TERTIUS_VOLUME_TRACE_GLSL
 #define TERTIUS_VOLUME_TRACE_GLSL
 
-// The hit words: the global cell of the hit plane in bits 0 to 13 and its slot in bits 14 to 16, or one of two codes.
+// The hit words: the global cell of the hit plane in bits 0 to 13, its slot in bits 14 to 16, and TraceBlockedBit when
+// the ray takes no light there, or TraceSky. A blocked word keeps its cell, so that the fetch can give the outer grid's
+// last cells their share (THE OUTER SHELL in volume_fetch.comp).
 const uint TraceSky = 0xffffffffu;
-const uint TraceBlocked = 0xfffffffeu;
+const uint TraceBlockedBit = 1u << 17u;
 // How far behind the nearest crossing a front crossing still wins, in meters: half of the thinnest wall of the test
 // scenes (2 cm), so that a ray from inside a closed box still meets the box's inner face first.
 const float TraceFrontWindow = 0.01;
@@ -57,7 +59,7 @@ bool traceCellOccupied(int globalCell)
     return ((traceOccupied[globalCell >> 5] >> uint(globalCell & 31)) & 1u) != 0u;
 }
 
-// The nearest crossing of a ray so far, in meters from the ray's start, with its hit word (TraceBlocked for a back
+// The nearest crossing of a ray so far, in meters from the ray's start, with its hit word (TraceBlockedBit for a back
 // crossing), and the nearest front crossing with its word.
 struct TraceHit
 {
@@ -103,7 +105,7 @@ void traceCellPlanes(int level, ivec3 c, vec3 a, vec3 r, float tFrom, float tTo,
         if (meters < hit.t)
         {
             hit.t = meters;
-            hit.word = lit ? word : TraceBlocked;
+            hit.word = lit ? word : word | TraceBlockedBit;
         }
         if (lit && meters < hit.tFront)
         {
@@ -315,9 +317,9 @@ uint traceRay(vec3 start, vec3 r)
         return TraceSky;
     bool front = hit.tFront <= hit.t + TraceFrontWindow;
     uint word = front ? hit.frontWord : hit.word;
-    if (word == TraceBlocked)
+    if ((word & TraceBlockedBit) != 0u)
         return word;
-    return traceLightPlaceClear(word, start + r * (front ? hit.tFront : hit.t)) ? word : TraceBlocked;
+    return traceLightPlaceClear(word, start + r * (front ? hit.tFront : hit.t)) ? word : word | TraceBlockedBit;
 }
 #endif
 

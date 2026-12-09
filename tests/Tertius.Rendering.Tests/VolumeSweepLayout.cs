@@ -13,6 +13,12 @@ internal static class VolumeSweepLayout
     public const int Directions = 32;
     public const int CellCount = 14024;
 
+    /// <summary>
+    /// Whether the trace's hit word <paramref name="word"/> takes a plane's light (volume_trace.glsl): not the sky's
+    /// 0xffffffff, and without the blocked bit 17.
+    /// </summary>
+    public static bool TakesLight(uint word) => word != 0xffffffffu && (word & (1u << 17)) == 0;
+
     /// <summary>The cells per axis of <paramref name="level"/>'s grid.</summary>
     public static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
 
