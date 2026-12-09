@@ -33,6 +33,9 @@ void main()
         bins.words[to * 144u + word] = cache.words[RestBinsWord + slot * 144u + word];
     }
     WordTarget look = WordTarget(capture.look);
+    // The reduce pass of the last frame left every look at 0, and a bin without area holds no look (THE PLANES' LOOK), so
+    // only the looks of the bins with area need a copy.
     for (uint word = gl_LocalInvocationID.x; word < RestLookWords; word += 64u)
-        look.words[to * RestLookWords + word] = cache.words[RestLookWord + slot * RestLookWords + word];
+        if (cache.words[RestBinsWord + slot * 144u + (word / 7u) * 8u] != 0u)
+            look.words[to * RestLookWords + word] = cache.words[RestLookWord + slot * RestLookWords + word];
 }

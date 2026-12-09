@@ -135,8 +135,9 @@ const uint GroupBinBits = 5u;
 const uint GroupBins = 1u << GroupBinBits;
 const uint GroupBinProbes = 4u;
 // The first word of the bin that each slot holds, or -1 for a free slot, and the slot's sums: a bin's words, then the
-// looks of its two groups (THE PLANES' LOOK), which the paint's samples add through the same slots.
-const uint GroupSlotWords = uint(BinWords + LookGroups * LookWords);
+// look of the job's group (THE PLANES' LOOK), which the paint's samples add through the same slots. A workgroup takes one
+// job, so its samples add to one group.
+const uint GroupSlotWords = uint(BinWords + LookWords);
 shared int groupBin[GroupBins];
 shared uint groupBinWords[GroupBins * GroupSlotWords];
 
@@ -767,7 +768,7 @@ void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords)
         addToTargetLook(at / BinWords, group, paintWords, glowWords);
         return;
     }
-    uint word = uint(s) * GroupSlotWords + uint(BinWords + group * LookWords);
+    uint word = uint(s) * GroupSlotWords + uint(BinWords);
     for (int i = 0; i < 4; ++i)
         if (paintWords[i] != 0u)
             atomicAdd(groupBinWords[word + uint(i)], paintWords[i]);
@@ -969,13 +970,10 @@ void main()
         addToTargetBin(groupBin[slot], groupBinWords[word + 7u], groupBinWords[word],
                        ivec3(uvec3(groupBinWords[word + 1u], groupBinWords[word + 2u], groupBinWords[word + 3u])),
                        ivec3(uvec3(groupBinWords[word + 4u], groupBinWords[word + 5u], groupBinWords[word + 6u])));
-        for (int g = 0; g < LookGroups; ++g)
-        {
-            uint look = word + uint(BinWords + g * LookWords);
-            addToTargetLook(groupBin[slot] / BinWords, g,
-                            uvec4(groupBinWords[look], groupBinWords[look + 1u], groupBinWords[look + 2u],
-                                  groupBinWords[look + 3u]),
-                            uvec3(groupBinWords[look + 4u], groupBinWords[look + 5u], groupBinWords[look + 6u]));
-        }
+        uint look = word + uint(BinWords);
+        addToTargetLook(groupBin[slot] / BinWords, (job.flags & DrawAtRest) != 0u ? 0 : 1,
+                        uvec4(groupBinWords[look], groupBinWords[look + 1u], groupBinWords[look + 2u],
+                              groupBinWords[look + 3u]),
+                        uvec3(groupBinWords[look + 4u], groupBinWords[look + 5u], groupBinWords[look + 6u]));
     }
 }
