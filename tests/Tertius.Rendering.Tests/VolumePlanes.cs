@@ -1060,7 +1060,9 @@ internal static class VolumePlanes
 
     /// <summary>
     /// The field point of a cell with <paramref name="planes"/> in its slot order, as its offset from the cell's center
-    /// in cells: the plane nearest the point moves it first, the earlier slot at a tie, and each plane moves it once.
+    /// in cells: the plane nearest the point moves it first, the earlier slot at a tie, and each plane moves it once. A
+    /// plane that moved it before and faces against the move keeps it at least as far in front of itself as of the moving
+    /// plane, so in a gap narrower than two clearances the point stands in the middle.
     /// </summary>
     public static Vector3 FieldPointOffset(Plane[] planes)
     {
@@ -1085,8 +1087,18 @@ internal static class VolumePlanes
             }
             if (nearest < 0)
                 break;
+            Vector3 normal = planes[nearest].Normal;
+            float distance = FieldPointClearance - nearestHeight;
+            for (int s = 0; s < planes.Length; s++)
+            {
+                float facing = Vector3.Dot(planes[s].Normal, normal);
+                if (!moved[s] || facing >= 0)
+                    continue;
+                float height = Vector3.Dot(planes[s].Normal, point) - planes[s].Offset;
+                distance = MathF.Min(distance, (height - nearestHeight) / (1 - facing));
+            }
             moved[nearest] = true;
-            point += (FieldPointClearance - nearestHeight) * planes[nearest].Normal;
+            point += MathF.Max(distance, 0) * normal;
         }
         return point;
     }

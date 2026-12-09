@@ -536,8 +536,11 @@ float planeCoverPass(float cover)
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
 // FieldPointClearance on the side that the plane faces. The plane nearest the point moves it first, then the nearest of
 // the rest, each plane once, while a plane still lies within FieldPointClearance of the point (#196): the field point
-// leaves a surface the shortest way, on the side of the surface that the center lies on. So at a thin wall through
-// the center, the face nearer the center, or the first at a tie, moves the point past itself, and the other face then
+// leaves the surface nearest it through that surface's front. A plane that moved the point before and faces against a
+// later move limits that move, so that the point stays at least as far in front of it as of the moving plane: in a gap
+// narrower than two clearances, such as under a plate that hangs 3 cm over a floor at the 0.25 m grid, the point stands
+// in the middle of the gap, where it stood behind the first plane before. At a thin wall through the center, the face
+// nearer the center, or the first at a tie, moves the point past itself, and the other face then
 // lies FieldPointClearance plus the wall's thickness from the point and moves nothing: the field point lies past one
 // face, and the wall's two faces close every line to it from the far side. In the planes' order, largest first, a center
 // on a floor's top face went under the floor wherever the floor's bottom face was the larger plane, and the floor read

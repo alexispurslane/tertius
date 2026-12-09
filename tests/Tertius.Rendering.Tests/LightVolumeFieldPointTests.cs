@@ -517,6 +517,62 @@ public sealed class LightVolumeFieldPointTests
     }
 
     [Theory]
+    [InlineData(-0.07f, 0.03f, false)]
+    [InlineData(-0.07f, 0.03f, true)]
+    [InlineData(-0.24f, -0.12f, false)]
+    [InlineData(-0.24f, -0.12f, true)]
+    public void ACenterNearAGapNarrowerThanTwoClearancesMovesItsFieldPointToTheMiddleOfTheGap(
+        float floor,
+        float ceiling,
+        bool ceilingFirst
+    )
+    {
+        // A floor's top face `floor` cells over the center, facing +y, and a ceiling's bottom face `ceiling` cells over it,
+        // facing −y: a gap 0.1 or 0.12 cell high, narrower than two clearances (1/4 cell). The point cannot stand 1/8 cell
+        // in front of both faces, so it stands in the middle. In the second case the center lies behind the ceiling's
+        // face, as under #196's hanging plate. Before, the second face moved the point back behind the first.
+        VolumePlanes.Plane up = new(Normal: Vector3.UnitY, Offset: floor, Facing: 2, Mask: 0xffff);
+        VolumePlanes.Plane down = new(Normal: -Vector3.UnitY, Offset: -ceiling, Facing: 3, Mask: 0xffff);
+
+        Vector3 point = VolumePlanes.FieldPointOffset(ceilingFirst ? [down, up] : [up, down]);
+
+        point.Y.Should().BeApproximately((floor + ceiling) / 2, 1e-5f, "the point stands in the middle of the gap");
+    }
+
+    [Fact]
+    public void AFieldPointUnderAHangingPlateANarrowGapOverAFloorStandsInTheMiddleOfTheGap()
+    {
+        // LightVolumePlaneSlabTests' hanging plate: a plate 1 cm thick across x at x = 0.07 m, from 3 cm to 60 cm over a
+        // floor whose top lies at z = -0.935 m. In the 0.25 m cell centered at (0.125, 0.125, -0.875) m, the floor's top
+        // plane lies 0.236 cell under the center and the plate's bottom plane 0.125 cell under it, and the plate's bottom
+        // face covers the center at the edge of its mask. The plate's bottom face, the nearer, moves the point under the
+        // floor's top, and the floor's top moves it back up: before, to 0.005 cell behind the plate's bottom face. The
+        // point stands in the middle of the gap, 0.18 cell under the center.
+        Vector3 center = new(0.125f, 0.125f, -0.875f);
+        const float floor = -0.935f;
+        Frame frame = Render(
+            kit =>
+            {
+                kit.White(new(-1, -0.75f, floor - 0.04f), new(1, 0.75f, floor));
+                kit.White(new(0.065f, -0.3f, floor + 0.03f), new(0.075f, 0.55f, floor + 0.6f));
+            },
+            sky: false
+        );
+        int cell = GlobalCellOf(0, center);
+        Vector3 point = center + frame.FieldPoints[cell] * 0.25f;
+
+        VolumeTestReport.Write($"Field point, under the hanging plate: {point}");
+        point.Z.Should().BeApproximately(-0.92f, 0.0025f, "the field point stands in the middle of the gap");
+        Enumerable
+            .Range(0, frame.FieldPoints.Length)
+            .Where(c =>
+                Vector3.Distance(frame.FieldPoints[c], VolumePlanes.FieldPointOffset(frame.Planes, c)) > 2f / 1024
+            )
+            .Should()
+            .BeEmpty("the C# copy of the rule places every field point where the GPU does");
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]

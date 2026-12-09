@@ -20,13 +20,6 @@ public sealed class LightVolumePlaneSlabTests
     // corners than the place on the other side.
     private const float HardStep = 0.25f;
 
-    // The bound of HardStep for the hanging plate. With the field point off its nearest plane first (#196), the 0.25 m
-    // grid's own seen part steps by 0.277 at x = 0.074 m, under the plate. That step is in one level's part only:
-    // the hand-down passes the unseen weight to the next coarser level, and the eye sees the weight that no level sees
-    // (the blind weight). On a grid of 64 x 64 places of this floor, 7.5 mm by 15.6 mm apart around the plate, the largest
-    // step of the blind weight between neighbor places was 0.026 (0.045 with the old rule), far below a hard edge's 1/2.
-    private const float HangingPlateStep = 0.3f;
-
     // A step between neighbor places, 4 mm apart, larger than this is steeper than a penumbra: a whole corner's change
     // spreads over less than 4 cm.
     private const float PenumbraStep = 0.1f;
@@ -171,7 +164,7 @@ public sealed class LightVolumePlaneSlabTests
         steps
             .Should()
             .OnlyContain(
-                s => s.Own < HangingPlateStep && s.Handed < HangingPlateStep,
+                s => s.Own < HardStep && s.Handed < HardStep,
                 "each start crosses the plate's slabs by degrees"
             );
     }
