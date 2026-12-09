@@ -1059,6 +1059,55 @@ public sealed class LightVolumeRenderTests
         return red;
     }
 
+    /// <summary>
+    /// A closed hall of black walls, 6 m wide, 4 m high and 40 m long, around the camera, with a white floor 1.7 m below the
+    /// eye, and no lamp. 30 m below the hall a ground glows red with a radiance of 10,000, as the sunlit Earth below the orbit
+    /// cabin (#191). Without the hall the border carries the ground's light upward. With it, the floor's top, seen at
+    /// <paramref name="distance"/> m ahead, takes none of that light. Until the far store's mask, the far store showed the
+    /// ground behind the near floor, and every border cell took it, also the cells inside the hall: the floor took red 0.33,
+    /// 15.2 and 34.4 at 1.7, 4.7 and 6.3 m ahead.
+    /// </summary>
+    [Theory]
+    [InlineData(1.7f)]
+    [InlineData(4.7f)]
+    [InlineData(6.3f)]
+    public void TheFloorOfAClosedHallTakesNoLightFromABrightGroundBelowIt(float distance)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(environmentMap: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            MaterialId glow = EnvironmentScenes.Emissive(renderer, new(10_000, 0, 0));
+            RenderSnapshot scene = Gpu.Snapshot(starDirection: Vector3.UnitY, starIrradiance: 0);
+            scene.Ambient = default;
+            scene.Camera.Rotation = Gpu.PitchDown(MathF.Atan2(1.7f, distance));
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            scene.Instances.Add(BoxPanel(box, glow, new(new(0, -30, 0), new(400, 0.1f, 400), 7)));
+            CenterRedFrom(renderer, scene, Vector3.Zero);
+            float open = renderer.ReadVolumeBorderLight().Max(light => light.X);
+            scene.Instances.Add(BoxPanel(box, white, new(new(0, -1.75f, 0), new(6.2f, 0.1f, 40.2f), 1)));
+            scene.Instances.Add(BoxPanel(box, black, new(new(0, 2.05f, 0), new(6.2f, 0.1f, 40.2f), 2)));
+            foreach (float side in new[] { -3.05f, 3.05f })
+                scene.Instances.Add(BoxPanel(box, black, new(new(side, 0.15f, 0), new(0.1f, 4, 40.2f), side < 0 ? 3u : 4u)));
+            foreach (float end in new[] { -20.05f, 20.05f })
+                scene.Instances.Add(BoxPanel(box, black, new(new(0, 0.15f, end), new(6.2f, 4, 0.1f), end < 0 ? 5u : 6u)));
+
+            float floor = CenterRedFrom(renderer, scene, Vector3.Zero);
+            for (int frame = 0; frame < 6; frame++)
+                floor = RenderCenterRed(renderer, scene);
+
+            VolumeTestReport.Write($"closed hall over a bright ground, floor {distance} m ahead: red {floor:G4}, open border's brightest red {open:G4}");
+            open.Should().BeGreaterThan(1000, "without the hall the border carries the glowing ground's light");
+            floor.Should().BeLessThan(1e-3f, "the floor closes every line from the ground");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     private static float RenderCenterRedFrom(VulkanRenderer renderer, RenderSnapshot scene, Vector3 eye)
     {
         scene.Camera.Position = eye;

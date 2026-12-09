@@ -194,7 +194,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// </summary>
     public GpuImage? FarLight { get; }
 
-    /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the far light pass's color attachment.</summary>
+    /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the third color attachment of the light pass of the camera's frame's map.</summary>
     public ImageView FarFaceView(CubeFace face) => farFaceViews[(int)face];
 
     /// <summary>The depth target of a face: D32, reversed, cleared for each depth range. The faces draw one after another.</summary>
@@ -453,7 +453,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         );
 
     /// <summary>
-    /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the far light pass draws
+    /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the light pass of the camera's frame's map draws
     /// face by face, its readers sample, and the test hook copies.
     /// </summary>
     private static GpuImage CreateFarLight(VulkanDevice device, DeviceAllocator allocator, int faceSize) =>

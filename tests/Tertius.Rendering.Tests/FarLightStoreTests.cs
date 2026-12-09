@@ -5,9 +5,9 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The two stores of the camera's frame's environment map (https://github.com/alexispurslane/tertius/wiki/environment-map,
-/// "The capture"). The far store holds the eye-independent light of the fragments outside the light volume's box, so it
-/// shows what lies behind a near surface. The full store is the map as before: the radiance cube and the eye-independent
-/// light cube of every fragment.
+/// "The capture"). The far store is the eye-independent light of the full store, masked: black where the eye's first
+/// surface lies inside the light volume's box (#191). The full store is the map as before: the radiance cube and the
+/// eye-independent light cube of every fragment.
 /// <para>
 /// The camera sits at the origin unless a test says otherwise. The light volume's box is its outer grid's box: 18 cells
 /// of 1 m on each axis around the 1 m lattice point nearest the eye, so from −9 m to 9 m around an eye at the origin.
@@ -47,7 +47,7 @@ public sealed class FarLightStoreTests
     }
 
     [Fact]
-    public void BehindANearWallTheFarStoreShowsTheFarObjectAndTheFullStoreShowsTheWall()
+    public void BehindANearWallTheFarStoreIsBlackAndTheFullStoreShowsTheWall()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -88,9 +88,9 @@ public sealed class FarLightStoreTests
 
             ShouldBeNear(
                 actual: far,
-                expected: FarGlow,
-                tolerance: 0.02f,
-                because: "the far store leaves out the wall inside the box"
+                expected: Vector3.Zero,
+                tolerance: 0.002f,
+                because: "the eye's first surface, the wall, lies inside the box, so the far store gives no light there"
             );
             ShouldBeNear(
                 actual: full,
@@ -213,7 +213,7 @@ public sealed class FarLightStoreTests
             for (int face = 0; face < CubeFaces.Count; face++)
                 ShouldBeNear(
                     actual: EnvironmentScenes.Center(renderer.ReadFarLightFace((CubeFace)face)),
-                    expected: shows ? NearGlow : FarGlow,
+                    expected: shows ? NearGlow : Vector3.Zero,
                     tolerance: 0.02f,
                     because: $"face {face}'s wall at {distance} m lies {(shows ? "outside" : "inside")} the box"
                 );
@@ -278,8 +278,8 @@ public sealed class FarLightStoreTests
             );
             ShouldBeNear(
                 actual: EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.NegativeX)),
-                expected: FarGlow,
-                tolerance: 0.02f,
+                expected: Vector3.Zero,
+                tolerance: 0.002f,
                 because: "the wall 9.2 m along −X lies within the box's side at 9.4 m"
             );
         }
