@@ -19,6 +19,8 @@ void main()
         cache.words[RestPlacesWord + slot * 144u + word] = 0u;
         cache.words[RestBinsWord + slot * 144u + word] = 0u;
     }
+    for (uint word = gl_LocalInvocationID.x; word < RestLookWords; word += 64u)
+        cache.words[RestLookWord + slot * RestLookWords + word] = 0u;
     if (gl_LocalInvocationID.x == 0u)
         cache.words[RestOccupancyWord + slot] = 0u;
 }

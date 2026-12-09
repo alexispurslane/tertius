@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #define VOLUME_BINS
@@ -42,7 +43,29 @@ uint restrictedMask(uint childMask, int ou, int ov)
     return parent;
 }
 
-// Adds the bins of `facing` of the eight children from `first` (cells of level - 1) to the parent cell `parentCell`.
+// The look's sums of one parent third: each group's LookWords words. The restriction keeps one array per third, so that
+// every index is a constant once the loops unroll, and the sums stay in registers.
+const int ThirdLookWords = LookGroups * LookWords;
+
+// Adds a parent third's restricted look `sums` to the parent bin whose look starts at lookIndex(0, parentCell, bin),
+// each word rounded once.
+void addRestrictedLook(int parentCell, int bin, float sums[ThirdLookWords])
+{
+    [[unroll]] for (int g = 0; g < LookGroups; ++g)
+    {
+        int to = lookIndex(g, parentCell, bin);
+        [[unroll]] for (int w = 0; w < LookWords; ++w)
+        {
+            uint word = uint(round(sums[g * LookWords + w]));
+            if (word != 0u)
+                volume.looks[to + w] += word;
+        }
+    }
+}
+
+// Adds the bins of `facing` of the eight children from `first` (cells of level - 1) to the parent cell `parentCell`. A
+// child bin's look goes with its shape, to the parent bin that takes it, at the shape's weight (THE PLANES' LOOK). A
+// child bin without area holds no look, so the restriction reads no look there.
 void restrictBins(int level, int parentCell, ivec3 first, int facing)
 {
     int a = facing / 2;
@@ -52,6 +75,13 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
     vec3 normal[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     vec3 place[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     uint mask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
+    float look0[ThirdLookWords], look1[ThirdLookWords], look2[ThirdLookWords];
+    [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+    {
+        look0[e] = 0.0;
+        look1[e] = 0.0;
+        look2[e] = 0.0;
+    }
     for (int i = 0; i < 8; ++i)
     {
         ivec3 oct = ivec3(i & 1, (i >> 1) & 1, i >> 2);
@@ -77,6 +107,22 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
             normal[parentBin] += childNormal * 0.25;
             place[parentBin] += share * BinPlaceScale * local;
             mask[parentBin] |= restrictedMask(volumeBins.binWords[at + 7], oct[u], oct[v]);
+            float child[ThirdLookWords];
+            [[unroll]] for (int g = 0; g < LookGroups; ++g)
+            {
+                int from = lookIndex(g, childCell, facing * HeightBins + hb);
+                [[unroll]] for (int w = 0; w < LookWords; ++w)
+                    child[g * LookWords + w] = 0.25 * float(volume.looks[from + w]);
+            }
+            if (parentBin == 0)
+                [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+                    look0[e] += child[e];
+            else if (parentBin == 1)
+                [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+                    look1[e] += child[e];
+            else
+                [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+                    look2[e] += child[e];
         }
     }
     for (int hb = 0; hb < HeightBins; ++hb)
@@ -95,6 +141,9 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
         }
         volumeBins.binWords[at + 7] |= mask[hb];
     }
+    addRestrictedLook(parentCell, facing * HeightBins, look0);
+    addRestrictedLook(parentCell, facing * HeightBins + 1, look1);
+    addRestrictedLook(parentCell, facing * HeightBins + 2, look2);
 }
 
 void main()

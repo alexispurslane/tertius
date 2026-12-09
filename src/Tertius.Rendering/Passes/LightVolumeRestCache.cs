@@ -34,8 +34,11 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
     private const int Levels = 3;
     private const int CellCount = 14024;
 
-    /// <summary>The bytes of a slot: six faces' records of 48 bytes, their place words of 96 bytes and 18 bins of 32.</summary>
-    private const ulong SlotBytes = 1440;
+    /// <summary>
+    /// The bytes of a slot: six faces' records of 48 bytes, their place words of 96 bytes, 18 bins of 32 and the 18 bins'
+    /// looks of the group at rest, 28 bytes each (volume.glsl, THE PLANES' LOOK).
+    /// </summary>
+    private const ulong SlotBytes = 1944;
 
     /// <summary>Where the slots' place words start, after every slot's faces' records.</summary>
     internal const ulong PlacesOffset = CellCount * 6UL * 48;
@@ -43,7 +46,13 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
     /// <summary>Where the slots' bins start, after every slot's place words.</summary>
     internal const ulong BinsOffset = PlacesOffset + CellCount * 6UL * 96;
 
-    /// <summary>Where the slots' occupancy words start, after every slot's bins.</summary>
+    /// <summary>
+    /// Where the slots' looks of the group at rest start, after every slot's bins, in the layout of the volume's looks of
+    /// that group: the rest capture takes no mover.
+    /// </summary>
+    internal const ulong LooksOffset = BinsOffset + CellCount * 18UL * 32;
+
+    /// <summary>Where the slots' occupancy words start, after every slot's looks.</summary>
     internal const ulong OccupancyOffset = CellCount * SlotBytes;
 
     /// <summary>Where the dirty bits start, after the occupancy words.</summary>
@@ -51,7 +60,7 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
 
     private const int DirtyWords = (CellCount + 31) / 32;
 
-    /// <summary>The size of the cache's buffer: 20,251,756 bytes (19.3 MiB).</summary>
+    /// <summary>The size of the cache's buffer: 27,320,508 bytes (26.05 MiB).</summary>
     internal const ulong Bytes = DirtyOffset + DirtyWords * 4UL;
 
     private readonly VulkanDevice device;
@@ -263,7 +272,8 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
             words.AsSpan((int)(first / 4), count).IndexOfAnyExcept(0u) < 0;
         return Zero(words, (ulong)slot * 6 * 48, 72)
             && Zero(words, PlacesOffset + (ulong)slot * 6 * 96, 144)
-            && Zero(words, BinsOffset + (ulong)slot * 18 * 32, 144);
+            && Zero(words, BinsOffset + (ulong)slot * 18 * 32, 144)
+            && Zero(words, LooksOffset + (ulong)slot * 18 * 28, 126);
     }
 
     private GpuBuffer Create(string name) =>

@@ -4,7 +4,8 @@
 // the level's side along each axis (slotOf), so each cell of a grid has its own slot, and a grid step reuses the slots
 // of the cells that leave. A slot holds the words that a weight-1 capture writes into its cell: the capture of the
 // surfaces at rest as if no finer grid existed (volume_capture.comp, fillsCache). It holds its six faces' records
-// (SurfaceBucket), their place words (SurfacePlaces) and its 18 bins, in the layout of the volume's buffer, then a word
+// (SurfaceBucket), their place words (SurfacePlaces), its 18 bins and their looks of the group at rest (THE PLANES' LOOK
+// in volume.glsl), in the layout of the volume's buffer, then a word
 // that is not 0 when the slot may hold a word that is not 0 (its occupancy), and a bit per slot that marks the slots that
 // this frame clears and captures again (dirty).
 //
@@ -31,6 +32,9 @@ layout(push_constant) uniform Capture
     uvec2 faces;
     uvec2 places;
     uvec2 bins;
+    // Where the capture adds the bins' looks (THE PLANES' LOOK in volume.glsl): the volume's, or the rest cache's, which
+    // hold the group at rest only, because the rest capture takes no mover.
+    uvec2 look;
     // The rest cache's first word.
     uvec2 cache;
     uint mode;  // CaptureFrame or CaptureRest
@@ -42,11 +46,15 @@ const uint CaptureFrame = 0u;
 // The weight-1 capture of the surfaces at rest, into the rest cache's dirty slots.
 const uint CaptureRest = 1u;
 
-// The words of a slot: six SurfaceBucket of 12 words, six SurfacePlaces of 24 words and 18 bins of 8 words.
-const uint RestSlotWords = 360u;
-// The words of the slots' faces, and of their faces and places, from the cache's first word.
+// The words of a slot: six SurfaceBucket of 12 words, six SurfacePlaces of 24 words, 18 bins of 8 words and the looks of
+// the group at rest of its 18 bins, 7 words each (RestLookWords).
+const uint RestLookWords = 126u;
+const uint RestSlotWords = 360u + RestLookWords;
+// The words of the slots' faces, of their faces and places, and of their faces, places and bins, from the cache's first
+// word. The looks lie in the layout of the volume's looks of the group at rest (lookIndex).
 const uint RestPlacesWord = uint(CellCount) * 72u;
 const uint RestBinsWord = uint(CellCount) * 216u;
+const uint RestLookWord = uint(CellCount) * 360u;
 // The slots' occupancy, one word each, and the dirty bits, one bit each, after the slots.
 const uint RestOccupancyWord = uint(CellCount) * RestSlotWords;
 const uint RestDirtyWord = RestOccupancyWord + uint(CellCount);

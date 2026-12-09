@@ -81,7 +81,9 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 filtered[CellCount * 12];              // directional diffuse and broad specular integrals, offset 33,657,664
     uint fieldPoints[CellCount];                // each cell's field point (THE FIELD POINT), offset 36,350,272
     uint planeCenters[CellCount * 3];           // the planes' center masks (THE PLANES), offset 36,406,368
-    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 36,574,656
+    uint looks[CellCount * 252];                // the bins' looks, 2 groups × 18 bins × 7 words (THE PLANES' LOOK), offset 36,574,656
+    uint planeLooks[CellCount * 84];            // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 50,710,848
+    uint borderTaps[];                          // cell | slot << 16 of each tap of volume_source_border.comp, offset 55,422,912
 }
 volume;
 
@@ -107,6 +109,42 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
 }
 volumeBins;
 #endif
+
+// THE PLANES' LOOK (#170, step 1 of the one plane model #168). Each plane that the reduce pass keeps carries the look of
+// its bin's surfaces, per group: the surfaces at rest (group 0) and the movers (group 1), as a face's two groups split
+// them (THE TWO GROUPS OF A FACE). A group's look is LookWords words: [0..3] its paint (capturedPaint), and [4..6] its
+// glow, area times emission at EmissionScale. The bins' looks are the capture's scratch, and the reduce pass makes the
+// product:
+// - The capture adds a column's look only together with its area. A column's look is the paint and glow words that its
+//   sample adds to its face at the weight 1, and binColumn adds it to the bin of the column's main sample, where the
+//   column adds its area. A column's bit samples, which add an area of 1 to the other cells that it crosses, add no look.
+//   The faces keep their own paint and glow sums (SurfaceBucket, SurfacePlaces.moversPaint), because the shading and the
+//   outgoing passes read them before the restriction and the reduce pass. Where the capture weight is 1, in the finest
+//   grid and in a coarser grid away from the hand-over's band, a face's paint and glow are the sums of its facing's three
+//   bins' looks; in the band the face takes a share of a sample, and the bin all of it or nothing.
+// - The restriction carries a child bin's look only with its shape: to the parent bin that takes the shape, at the
+//   shape's weight, a quarter.
+// - The reduce pass copies the look of each kept plane's bin into volume.planeLooks, and zeroes the look of every bin
+//   with area. A dropped bin's look goes with its shape, and no plane carries it.
+// So a bin without area holds no look at every point of the frame (the look's invariant, checked by
+// LightVolumePass.AssertLookInvariant, a test hook), and the reduce pass leaves every bin's look 0 for the next frame's
+// capture without a fill of the 14 MB. A frame that stops before the reduce pass, at a test hook, has the next frame
+// fill them (LightVolumePass.StartFrame).
+//
+// The bins' looks live in volume.looks, group-major: the looks of the group at rest of every bin of every cell, then
+// those of the movers, so that the rest cache's slots hold the group at rest in the same layout. They must be 0 at the
+// start of each frame, so they share no memory. A plane's look lies at planeLookIndex, its two groups one after the
+// other; the look of an empty plane slot is stale.
+const int LookWords = 7;
+const int LookGroups = 2;
+int lookIndex(int group, int cell, int bin)
+{
+    return ((group * CellCount + cell) * BinsPerCell + bin) * LookWords;
+}
+int planeLookIndex(int cell, int slot)
+{
+    return (cell * PlanesPerCell + slot) * LookGroups * LookWords;
+}
 
 uvec2 packHalf4(vec4 v)
 {
