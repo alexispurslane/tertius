@@ -4,8 +4,10 @@
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
 // bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS). A plane names
-// its bin, so it carries the bin's look (THE PLANES' LOOK), and a dropped bin's look goes with its shape.
-// The pass writes every slot of every cell, so the planes need no clear.
+// its bin, and the pass copies the bin's look into volume.planeLooks (THE PLANES' LOOK). Then it zeroes the look of every
+// bin with area, so a dropped bin's look goes with its shape, and the next frame's capture starts from zero looks. A bin
+// without area holds no look, so the pass reads no look there. The pass writes every plane slot of every cell, so the
+// planes need no clear; the look of an empty slot is stale.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
@@ -92,7 +94,16 @@ void main()
         volume.planes[cell * PlanesPerCell + s] =
             packPlane(n, dot(n, local - vec3(0.5)), best, volumeBins.binWords[at + 7] & 0xffffu);
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
+        for (int g = 0; g < LookGroups; ++g)
+            for (int w = 0; w < LookWords; ++w)
+                volume.planeLooks[planeLookIndex(cell, s) + g * LookWords + w] = volume.looks[lookIndex(g, cell, best) + w];
     }
+    // The bins' looks are scratch from here on: zero every look that a bin with area may hold.
+    for (int b = 0; b < BinsPerCell; ++b)
+        if (areas[b] > 0u)
+            for (int g = 0; g < LookGroups; ++g)
+                for (int w = 0; w < LookWords; ++w)
+                    volume.looks[lookIndex(g, cell, b) + w] = 0u;
     for (int k = 0; k < 3; ++k)
         volume.planeCenters[cell * 3 + k] = centers[k];
     bool dropped = false;

@@ -1511,6 +1511,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .AssertRestCacheInvariants((buffer, bytes) => ReadBufferWords(buffer, offset: 0, bytes: bytes));
 
     /// <summary>
+    /// Checks the invariant of the light volume's bins' looks (LightVolumePass.AssertLookInvariant): a bin without area
+    /// holds no look. A test hook, for any build: it waits for the device to be idle.
+    /// </summary>
+    internal void AssertVolumeLookInvariant() =>
+        Graph
+            .Passes.OfType<LightVolumePass>()
+            .Single()
+            .AssertLookInvariant((buffer, bytes) => ReadBufferWords(buffer, offset: 0, bytes: bytes));
+
+    /// <summary>
     /// The words that the light volume's capture wrote in the last frame, which must be drawn with
     /// <see cref="KeepVolumeCapture"/>: each cell face's record (volume.glsl, SurfaceBucket: 12 words, indexed
     /// <c>face * 12 + word</c>), its place words (SurfacePlaces: 24 words, indexed <c>face * 24 + word</c>) and the bins
@@ -1544,14 +1554,27 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// The light volume's bins' looks of the last frame (volume.glsl, THE PLANES' LOOK):
     /// <see cref="LightVolumePass.LookWords"/> uint words per group and bin, indexed
     /// <c>((group * CellCount + cell) * BinsPerCell + bin) * LookWords + word</c>, the group at rest first. After a frame
-    /// drawn with <see cref="KeepVolumeCapture"/> they are the capture's, and after any other frame the restriction's. A
-    /// test hook: it waits for the device to be idle.
+    /// drawn with <see cref="KeepVolumeCapture"/> they are the capture's. After any other frame they are zero, because the
+    /// reduce pass zeroes them. A test hook: it waits for the device to be idle.
     /// </summary>
     internal uint[] ReadVolumeLooks() =>
         ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
             offset: LightVolumePass.LooksOffset,
             bytes: LightVolumePass.LooksBytes
+        );
+
+    /// <summary>
+    /// The light volume's planes' looks of the last frame (volume.glsl, THE PLANES' LOOK): both groups' looks of each plane
+    /// slot, indexed <c>((cell * PlanesPerCell + slot) * LookGroups + group) * LookWords + word</c>. The reduce pass copies
+    /// each kept slot's look from its bin, and an empty slot's look is stale. A test hook: it waits for the device to be
+    /// idle.
+    /// </summary>
+    internal uint[] ReadVolumePlaneLooks() =>
+        ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.PlaneLooksOffset,
+            bytes: LightVolumePass.PlaneLooksBytes
         );
 
     /// <summary>

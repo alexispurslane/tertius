@@ -121,9 +121,12 @@ internal static class VolumePlanes
     public static bool DroppedBins(uint[] planes, int cell) => (planes[2 * cell * PlanesPerCell] & DroppedBinsBit) != 0;
 
     /// <summary>The planes of a cell that the GPU or <see cref="Reduce"/> wrote, empty slots left out.</summary>
-    public static Plane[] PlanesOf(uint[] planes, int cell)
+    public static Plane[] PlanesOf(uint[] planes, int cell) => [.. SlotsOf(planes, cell).Select(s => s.Plane)];
+
+    /// <summary>The kept slots of a cell that the GPU or <see cref="Reduce"/> wrote, each with its plane.</summary>
+    public static (int Slot, Plane Plane)[] SlotsOf(uint[] planes, int cell)
     {
-        var kept = new List<Plane>();
+        var kept = new List<(int Slot, Plane Plane)>();
         for (int s = 0; s < PlanesPerCell; s++)
         {
             int i = 2 * (cell * PlanesPerCell + s);
@@ -131,7 +134,7 @@ internal static class VolumePlanes
                 continue;
             uint centers =
                 planes.Length > CentersStart ? planes[CentersStart + 3 * cell + s / 2] >> (16 * (s & 1)) & 0xffffu : 0;
-            kept.Add(Unpack(planes[i], planes[i + 1]) with { Centers = centers });
+            kept.Add((s, Unpack(planes[i], planes[i + 1]) with { Centers = centers }));
         }
         return [.. kept];
     }
@@ -706,16 +709,20 @@ internal static class VolumePlanes
     public static int LookAt(int group, int cell, int bin) => ((group * 14024 + cell) * BinsPerCell + bin) * LookWords;
 
     /// <summary>
-    /// The looks that the restriction must leave (volume_restrict.comp, THE PLANES' LOOK): on the finest level the
-    /// captured looks, and on a coarser level the captured looks plus, for each bin, the looks of the child bins whose
-    /// shapes the restriction adds to it and of the child bins without shape whose third's middle it holds, each at a
-    /// quarter of its child cell's share. Each parent face's word rounds once, and its bins and groups split it: each the
-    /// floor of its sum, and the largest the rest.
-    /// <paramref name="bins"/> are the bins after the restriction, which hold each child's shape as the restriction read
-    /// it, <paramref name="captured"/> the looks after the capture and <paramref name="restricted"/> the looks after the
-    /// restriction, whose children of each level it reads, as the shader does.
+    /// The first word of the look of <paramref name="group"/> in the plane slot <paramref name="slot"/> of
+    /// <paramref name="cell"/>, as VulkanRenderer.ReadVolumePlaneLooks reads the planes' looks.
     /// </summary>
-    public static uint[] RestrictedLooks(uint[] bins, uint[] captured, uint[] restricted, Vector4[] grids)
+    public static int PlaneLookAt(int group, int cell, int slot) =>
+        ((cell * PlanesPerCell + slot) * LookGroups + group) * LookWords;
+
+    /// <summary>
+    /// The looks that the restriction must leave (volume_restrict.comp, THE PLANES' LOOK): on the finest level the
+    /// captured looks, and on a coarser level the captured looks plus, for each bin, a quarter of the look of every child
+    /// bin whose shape the restriction adds to it, the shape's own weight. A child bin without area holds no look, so it
+    /// adds none. Each parent bin's word rounds once. <paramref name="bins"/> are the bins after the restriction, which
+    /// hold each child's shape as the restriction read it, and <paramref name="captured"/> the looks after the capture.
+    /// </summary>
+    public static uint[] RestrictedLooks(uint[] bins, uint[] captured, Vector4[] grids)
     {
         uint[] looks = (uint[])captured.Clone();
         for (int level = 1; level < 3; level++)
@@ -733,8 +740,10 @@ internal static class VolumePlanes
             for (int px = 0; px < side; px++)
             for (int facing = 0; facing < 6; facing++)
                 RestrictCellLook(
-                    r: new LookRestriction(Bins: bins, Children: restricted, Looks: looks, Level: level, Finer: finer),
-                    pc: (px, py, pz),
+                    bins: bins,
+                    looks: looks,
+                    level: level,
+                    parentCell: CellOf(level, (px, py, pz)),
                     first: (2 * px + offset.X, 2 * py + offset.Y, 2 * pz + offset.Z),
                     facing: facing
                 );
@@ -742,23 +751,18 @@ internal static class VolumePlanes
         return looks;
     }
 
-    // The words that one parent's restriction of the look reads and writes.
-    private readonly record struct LookRestriction(
-        uint[] Bins,
-        uint[] Children,
-        uint[] Looks,
-        int Level,
-        Vector4 Finer
-    );
-
+    // Adds the looks of the bins of `facing` of the eight children from `first` to the parent cell, each to the parent
+    // bin that takes its shape.
     private static void RestrictCellLook(
-        LookRestriction r,
-        (int X, int Y, int Z) pc,
+        uint[] bins,
+        uint[] looks,
+        int level,
+        int parentCell,
         (int X, int Y, int Z) first,
         int facing
     )
     {
-        int childSide = SideOf(r.Level - 1);
+        int childSide = SideOf(level - 1);
         if (
             Math.Min(first.X, Math.Min(first.Y, first.Z)) < -1
             || Math.Max(first.X, Math.Max(first.Y, first.Z)) >= childSide
@@ -766,73 +770,33 @@ internal static class VolumePlanes
             return;
         int a = facing / 2;
         float[] sums = new float[HeightBins * LookGroups * LookWords];
-        float[] faceLook = new float[LookWords];
         for (int i = 0; i < 8; i++)
         {
             Vector3 oct = new(i & 1, (i >> 1) & 1, i >> 2);
             (int X, int Y, int Z) c = (first.X + (i & 1), first.Y + ((i >> 1) & 1), first.Z + (i >> 2));
             if (c.X < 0 || c.Y < 0 || c.Z < 0 || c.X >= childSide || c.Y >= childSide || c.Z >= childSide)
                 continue;
-            float weight = 0.25f * VolumeSweepLayout.CellShare(r.Level - 1, r.Finer, c);
-            if (weight == 0)
-                continue;
-            int childCell = CellOf(r.Level - 1, c);
-            uint[] childFace = new uint[LookWords];
+            int childCell = CellOf(level - 1, c);
             for (int hb = 0; hb < HeightBins; hb++)
             {
                 int bin = facing * HeightBins + hb;
                 int at = (childCell * BinsPerCell + bin) * BinWords;
-                int parentBin =
-                    r.Bins[at] == 0
-                        ? EmptyChildsParentBin(oct, a, hb)
-                        : ShapesParentBin(bins: r.Bins, at: at, oct: oct, a: a);
+                if (bins[at] == 0)
+                    continue;
+                int parentBin = ShapesParentBin(bins: bins, at: at, oct: oct, a: a);
                 for (int g = 0; g < LookGroups; g++)
                 for (int w = 0; w < LookWords; w++)
-                {
-                    uint word = r.Children[LookAt(g, childCell, bin) + w];
-                    unchecked
-                    {
-                        childFace[w] += word;
-                    }
-                    sums[(parentBin * LookGroups + g) * LookWords + w] += weight * word;
-                }
+                    sums[(parentBin * LookGroups + g) * LookWords + w] += 0.25f * looks[LookAt(g, childCell, bin) + w];
             }
-            for (int w = 0; w < LookWords; w++)
-                faceLook[w] += weight * childFace[w];
         }
-        WriteRestrictedLook(
-            looks: r.Looks,
-            parentCell: CellOf(r.Level, pc),
-            facing: facing,
-            sums: sums,
-            faceLook: faceLook
-        );
-    }
-
-    // Adds a parent face's restricted look to its bins (volume_restrict.comp, writeRestrictedLook): the face's word rounds
-    // once, and its bins and groups split it, each the floor of its sum and the largest the rest.
-    private static void WriteRestrictedLook(uint[] looks, int parentCell, int facing, float[] sums, float[] faceLook)
-    {
+        for (int hb = 0; hb < HeightBins; hb++)
+        for (int g = 0; g < LookGroups; g++)
         for (int w = 0; w < LookWords; w++)
-        {
-            uint rest = (uint)MathF.Round(faceLook[w], MidpointRounding.AwayFromZero);
-            int largest = 0;
-            for (int e = 0; e < HeightBins * LookGroups; e++)
+            unchecked
             {
-                unchecked
-                {
-                    rest -= (uint)MathF.Floor(sums[e * LookWords + w]);
-                }
-                if (sums[e * LookWords + w] > sums[largest * LookWords + w])
-                    largest = e;
+                looks[LookAt(g, parentCell, facing * HeightBins + hb) + w] += (uint)
+                    MathF.Round(sums[(hb * LookGroups + g) * LookWords + w], MidpointRounding.AwayFromZero);
             }
-            for (int e = 0; e < HeightBins * LookGroups; e++)
-                unchecked
-                {
-                    looks[LookAt(e % LookGroups, parentCell, facing * HeightBins + e / LookGroups) + w] +=
-                        (uint)MathF.Floor(sums[e * LookWords + w]) + (e == largest ? rest : 0u);
-                }
-        }
     }
 
     // The parent third that takes a child bin's shape: where the child's plane crosses the parent's middle line.
@@ -844,10 +808,6 @@ internal static class VolumePlanes
             new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (childArea * PlaceScale);
         return RestrictedHeightBin(childNormal, (oct + childPlace) * 0.5f, a);
     }
-
-    // The parent third that holds the middle of the child's third hb of a bin without shape, whose look has no plane to
-    // follow (volume_restrict.comp, restrictBins).
-    private static int EmptyChildsParentBin(Vector3 oct, int a, int hb) => ((3 * (int)oct[a]) + hb) / 2;
 
     // A child's two masks restricted into the parent's quarter of the face at the child's place (ou, ov): each 2 × 2
     // block of child columns sets the parent column's touch bit when any of its touch bits is set, and its center bit

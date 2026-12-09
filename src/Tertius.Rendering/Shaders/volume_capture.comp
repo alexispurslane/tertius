@@ -488,12 +488,13 @@ vec3 closestBarycentric2D(vec2 a, vec2 b, vec2 c)
     return vec3(1.0 - v - w, v, w);
 }
 
-int heightBin(vec3 paint0, vec4 plane, int ca, int cu, int cv);
-void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords);
-
-// Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center.
-void paintColumn(Job job, uint slot, int px, int py)
+// Adds the paint of the triangle in `slot` at the center of column (px, py), when the triangle covers that center, and
+// gives the paint and the glow per unit of area that binColumn adds to the look of the column's bin (THE PLANES' LOOK),
+// or 0 where the sample paints nothing.
+void paintColumn(Job job, uint slot, int px, int py, out vec4 lookPaint, out vec3 lookGlow)
 {
+    lookPaint = vec4(0.0);
+    lookGlow = vec3(0.0);
     vec3 paint0 = trianglePaint0[slot];
     vec3 paint1 = trianglePaint1[slot];
     vec3 paint2 = trianglePaint2[slot];
@@ -591,6 +592,9 @@ void paintColumn(Job job, uint slot, int px, int py)
     vec3 diffuse = clamp(base.rgb * (1.0 - metal), 0.0, 1.0);
     vec4 paint = capturedPaint(diffuse);
     vec3 glow = min(glowSent(m.emissive, job.holdsLight), vec3(32256));
+    // THE PLANES' LOOK (volume.glsl): binColumn adds the look per unit of area with the column's area to its bin.
+    lookPaint = paint;
+    lookGlow = glow / EmissionScale;
     float area = kept * plainArea;
     // Each place sum weighs a sample by the area word that its area sum adds, so a group's place, the place sums over the
     // area sum, is a mean of places in the cell. A sample of the hand-over's band with a capture weight under about 1/500
@@ -598,25 +602,23 @@ void paintColumn(Job job, uint slot, int px, int py)
     // cell (#93's hardening).
     float areaWord = round(area);
     uvec3 placeWords = surfacePlaceWords(areaWord, local);
-    // The face's sums and the movers' sums add the same words, so the lasting group's normal, the face's less the movers',
-    // can never fall below 0 (volume.glsl, lastingSums).
+    // The face's sums and the movers' sums add the same words, so the lasting group's normal and paint, the face's less
+    // the movers', can never fall below 0 (volume.glsl, lastingSums and groupPaint).
     ivec3 normalWords = ivec3(round(area * n));
     uvec4 paintWords = uvec4(round(area * paint));
-    uvec3 glowWords;
-    for (int i = 0; i < 3; ++i)
-        glowWords[i] = uint(round(area * glow[i] / EmissionScale));
     atomicAdd(faces.faces[k].areaNormal.w, int(areaWord));
     for (int i = 0; i < 3; ++i)
+    {
         atomicAdd(faces.faces[k].areaNormal[i], normalWords[i]);
-    // THE PLANES' LOOK (volume.glsl): the paint and glow words go only to the look of the sample's group in the bin of its
-    // cell, facing and third, where binColumn adds the column's area. The face reads them there (THE FACE'S LOOK).
-    int bin = side * HeightBins + heightBin(paint0, plane, anchored[a], anchored[u], anchored[v]);
-    addLookToBin((target * BinsPerCell + bin) * BinWords, atRest ? 0 : 1, paintWords, glowWords);
+        atomicAdd(faces.faces[k].source[i], uint(round(area * glow[i] / EmissionScale)));
+    }
+    for (int i = 0; i < 4; ++i)
+        atomicAdd(faces.faces[k].color[i], paintWords[i]);
     // All three levels record owned place sums so volume_restrict.comp and volume_bounce.comp can place bounce-1 reads.
     for (int i = 0; i < 3; ++i)
         atomicAdd(places.places[k].owned[i], placeWords[i]);
-    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's place
-    // is where its paint lies.
+    // The movers' group (volume.glsl, THE TWO GROUPS OF A FACE): the same owned sums once more, so that the group's
+    // paint is exactly its part of the face's paint and its place is where that paint lies.
     if (atRest)
         return;
     atomicAdd(places.places[k].movers.w, uint(areaWord));
@@ -625,6 +627,8 @@ void paintColumn(Job job, uint slot, int px, int py)
         atomicAdd(places.places[k].movers[i], placeWords[i]);
         atomicAdd(places.places[k].moversNormal[i], normalWords[i]);
     }
+    for (int i = 0; i < 4; ++i)
+        atomicAdd(places.places[k].moversPaint[i], paintWords[i]);
 }
 
 // Whether the triangle in `slot`, in (u, v), overlaps the square [px, px + 1] × [py, py + 1] of a column: its bounds and
@@ -773,7 +777,17 @@ void addLookToBin(int at, int group, uvec4 paintWords, uvec3 glowWords)
 }
 
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
-void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
+// Adds a column's look to the bin whose first word is `at`, together with the column's area word there: that word times the
+// paint and the glow per unit of area that paintColumn gave (THE PLANES' LOOK). So no look reaches a bin without area.
+void addColumnLook(Job job, int at, uint areaWord, vec4 lookPaint, vec3 lookGlow)
+{
+    uvec4 paintWords = uvec4(round(float(areaWord) * lookPaint));
+    uvec3 glowWords = uvec3(round(float(areaWord) * lookGlow));
+    if (any(notEqual(paintWords, uvec4(0u))) || any(notEqual(glowWords, uvec3(0u))))
+        addLookToBin(at, (job.flags & DrawAtRest) != 0u ? 0 : 1, paintWords, glowWords);
+}
+
+void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside, vec4 lookPaint, vec3 lookGlow)
 {
     if (!overlapsSquare(slot, px, py))
         return;
@@ -874,6 +888,8 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
         ivec3 normalWords, placeWords;
         binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
         addToBin(at, inside ? bit | (bit << 16u) : bit, areaWord, normalWords, placeWords);
+        if (mainCell && mainKept)
+            addColumnLook(job, at, areaWord, lookPaint, lookGlow);
     }
     if (!mainKept || mainDone)
         return;
@@ -885,8 +901,9 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     uint areaWord;
     ivec3 normalWords, placeWords;
     binSampleWords(mainArea, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
-    addToBin((mainTarget * BinsPerCell + mainBin) * BinWords, 0u, areaWord,
-             normalWords, placeWords);
+    int mainAt = (mainTarget * BinsPerCell + mainBin) * BinWords;
+    addToBin(mainAt, 0u, areaWord, normalWords, placeWords);
+    addColumnLook(job, mainAt, areaWord, lookPaint, lookGlow);
 }
 
 void main()
@@ -937,10 +954,12 @@ void main()
         ivec2 pixel = triangleFirstColumn[owner] + ivec2(int(column % rowColumns), int(column / rowColumns));
         uint kind = triangleAxis[owner];
         bool covers = coversCenter(owner, pixel.x, pixel.y);
+        vec4 lookPaint = vec4(0.0);
+        vec3 lookGlow = vec3(0.0);
         if ((kind & TrianglePaints) != 0u && covers)
-            paintColumn(job, owner, pixel.x, pixel.y);
+            paintColumn(job, owner, pixel.x, pixel.y, lookPaint, lookGlow);
         if ((kind & TriangleBins) != 0u)
-            binColumn(job, owner, pixel.x, pixel.y, fineLo, covers);
+            binColumn(job, owner, pixel.x, pixel.y, fineLo, covers, lookPaint, lookGlow);
     }
     // The workgroup's bins go to the volume once every column has added to them.
     barrier();
