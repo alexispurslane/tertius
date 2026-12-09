@@ -449,6 +449,32 @@ struct PlaneHit
     vec2 dropped;
 };
 
+#ifdef VOLUME_DIAG
+// RESEARCH (#177, #179), never for merge: the plane that blocks the most of the last soft line, and the start.
+float diagBlock;
+int diagLevel;
+int diagSlot;
+ivec3 diagCell;
+vec3 diagPlace;
+float diagCover;
+float diagBend;
+float diagCornerBlock[8];
+int diagCornerLevel[8];
+int diagCornerSlot[8];
+ivec3 diagCornerCell[8];
+vec3 diagCornerPlace[8];
+float diagCornerCover[8];
+float diagCornerBend[8];
+vec3 diagStart;
+float diagGap;
+int diagSearchGrid;
+bool diagThroughGap;
+float diagCandT;
+float diagCandCover;
+float diagCandBox;
+int diagCandSlot;
+#endif
+
 // THE MASK'S COVER. The 4 × 4 bits of a plane's mask are samples at the column centers, and the cover is their bilinear
 // field, with the place clamped to the outermost centers, so that a surface that goes on into the next cell stays
 // covered to the cell's face. The read (THE TWO MASKS) blocks a line where the read mask's cover is at least
@@ -562,9 +588,23 @@ float cellPlanesPass(
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-            pass *= 1.0
-                - planeReadBlock(packed)
-                    * (1.0 - planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across)));
+        {
+            float diagCov = planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across);
+            float diagB = planeReadBlock(packed) * (1.0 - planeCoverPass(diagCov));
+#ifdef VOLUME_DIAG
+            if (diagB > diagBlock)
+            {
+                diagBlock = diagB;
+                diagLevel = level;
+                diagSlot = s;
+                diagCell = c;
+                diagPlace = volume.grids[level].xyz + (a + w * t) * volume.grids[level].w;
+                diagCover = diagCov;
+                diagBend = planeBendOf(packed);
+            }
+#endif
+            pass *= 1.0 - diagB;
+        }
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)
@@ -828,6 +868,17 @@ float cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, float gap)
         if (den >= 0.0)
             continue;
         float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
+#ifdef VOLUME_DIAG
+        if (t >= OwnSheetDepth && t < diagCandT)
+        {
+            vec3 at0 = p + n * t - cell;
+            int axis0 = planeFacingOf(packed) / 2;
+            diagCandT = t;
+            diagCandSlot = s;
+            diagCandBox = max(-min(at0.x, min(at0.y, at0.z)), max(at0.x, max(at0.y, at0.z)) - 1.0);
+            diagCandCover = planeMaskCover(planeCentersOf(globalCell, s), vec2(at0[(axis0 + 1) % 3], at0[(axis0 + 2) % 3]));
+        }
+#endif
         if (t < OwnSheetDepth || t >= gap)
             continue;
         vec3 at = p + n * t - cell;
@@ -889,6 +940,12 @@ vec3 lineStart(int startGrid, vec3 world, vec3 geometricNormal, out int searchGr
     vec3 inFinest = (world - finest.xyz) / finest.w;
     bool inBox = all(greaterThanEqual(inFinest, vec3(0.0))) && all(lessThanEqual(inFinest, vec3(float(sideOf(0)))));
     searchGrid = inBox ? 0 : startGrid;
+#ifdef VOLUME_DIAG
+    diagCandT = 1e9;
+    diagCandCover = -1.0;
+    diagCandBox = 9.0;
+    diagCandSlot = -1;
+#endif
     vec4 grid = volume.grids[searchGrid];
     gap = planeGapAlong(searchGrid, (world - grid.xyz) / grid.w, geometricNormal, 2.0 * standOff / grid.w) * grid.w;
     return world + min(standOff, 0.5 * gap) * geometricNormal;
@@ -952,9 +1009,26 @@ void volumeCornerShares(
     float gap;
     vec3 start = lineStart(startGrid, world, geometricNormal, searchGrid, gap);
     bool throughGap = !handedDown && level > searchGrid && gap < 2.0 * standOffOf(startGrid);
+#ifdef VOLUME_DIAG
+    diagStart = start;
+    diagGap = gap;
+    diagSearchGrid = searchGrid;
+    diagThroughGap = throughGap;
+#endif
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
+#ifdef VOLUME_DIAG
+        diagBlock = 0.0;
+        diagLevel = -1;
+        diagSlot = -1;
+        diagCell = ivec3(-1);
+        diagPlace = vec3(0.0);
+        diagCover = 0.0;
+        diagBend = 0.0;
+        diagCornerBlock[i] = -1.0;
+        diagCornerLevel[i] = -1;
+#endif
         vec3 point = corners.points[i];
         if (dot(point - p, geometricNormal) <= 0.0)
             continue;
@@ -976,6 +1050,15 @@ void volumeCornerShares(
                     piece == 0 ? level : searchGrid, start, end, 0.0, piece == 0 ? 1.0 : min(1.0, gap / rise), true);
             shares[i] = pass;
         }
+#ifdef VOLUME_DIAG
+        diagCornerBlock[i] = diagBlock;
+        diagCornerLevel[i] = diagLevel;
+        diagCornerSlot[i] = diagSlot;
+        diagCornerCell[i] = diagCell;
+        diagCornerPlace[i] = diagPlace;
+        diagCornerCover[i] = diagCover;
+        diagCornerBend[i] = diagBend;
+#endif
     }
 }
 

@@ -1,0 +1,93 @@
+#version 460
+// RESEARCH (#177, #179), never for merge: the blocker readout. For each sample pixel (diag_samples.glsl), the read of
+// every level, own and handed-down, and each corner line with the plane that blocks it most.
+#extension GL_GOOGLE_include_directive : require
+#define VOLUME_DIAG
+#include "screen_trace.glsl"
+#include "diag_samples.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int Head = 4;
+const int LevelHead = 4;
+const int CornerRec = 4;
+const int LevelRec = LevelHead + 2 * 8 * CornerRec + 1;
+const int SampleRec = Head + 3 * LevelRec;
+
+void put(int idx, vec4 v)
+{
+    int width = int(frame.viewport.x);
+    imageStore(specularSample, ivec2(idx % width, idx / width), v);
+}
+
+void main()
+{
+    if (gl_GlobalInvocationID.x >= uint(Samples) || gl_GlobalInvocationID.y != 0u)
+        return;
+    int i = int(gl_GlobalInvocationID.x);
+    int base = i * SampleRec;
+    ivec2 q = ivec2((SamplePixel[i] + 0.5) / StillSize * frame.viewport.xy);
+    if (!tracedSurface(q))
+    {
+        put(base, vec4(0.0, 0.0, 0.0, -1.0));
+        return;
+    }
+    TracingPixel t = tracingPixelAt(q);
+    vec3 position = t.s.position;
+    vec3 n = t.s.geometricNormal;
+    float remaining = 1.0, blind = 0.0;
+    vec4 dsum = vec4(0, 0, 0, 1);
+    for (int level = 0; level < Levels; ++level)
+    {
+        int lb = base + Head + level * LevelRec;
+        vec4 grid = volume.grids[level];
+        vec3 p = (position - grid.xyz) / grid.w;
+        float share = readShare(level, grid, p);
+        VolumeCorners corners = volumeCornersOf(level, p, n);
+        float seen[2];
+        vec4 lobes[2];
+        vec3 starts[2];
+        vec4 g;
+        float gaps[2];
+        int sg[2];
+        bool tg[2];
+        for (int kind = 0; kind < 2; ++kind)
+        {
+            float shares[8];
+            volumeCornerShares(level, p, n, corners, kind == 1, shares);
+            starts[kind] = diagStart;
+            gaps[kind] = diagGap;
+            sg[kind] = diagSearchGrid;
+            tg[kind] = diagThroughGap;
+            if (kind == 0)
+                put(lb + LevelHead + 16 * CornerRec, vec4(diagCandT * volume.grids[diagSearchGrid].w, diagCandCover, diagCandBox, float(diagCandSlot)));
+            seen[kind] = volumeBlendLobes(level, p, n, corners, shares, true, t.s.normal, false, n, lobes[kind], g);
+            for (int c = 0; c < 8; ++c)
+            {
+                int cb = lb + LevelHead + (kind * 8 + c) * CornerRec;
+                vec3 w = mix(1.0 - corners.f, corners.f, vec3(c & 1, (c >> 1) & 1, c >> 2));
+                bool front = dot(corners.points[c] - p, n) > 0.0;
+                put(cb, vec4(shares[c], w.x * w.y * w.z, front ? 1.0 : 0.0, diagCornerBlock[c]));
+                put(cb + 1, vec4(diagCornerPlace[c], float(diagCornerLevel[c] * 100 + diagCornerSlot[c])));
+                put(cb + 2, vec4(vec3(diagCornerCell[c]), diagCornerCover[c] + 10.0 * diagCornerBend[c]));
+                put(cb + 3, vec4(grid.xyz + corners.points[c] * grid.w, 0.0));
+            }
+        }
+        bool reads = remaining > 0.0 && remaining * share > 0.0;
+        float seenOwn = reads && remaining > blind ? seen[0] : 0.0;
+        float seenBlind = reads && blind > 0.0 ? seen[1] : 0.0;
+        vec2 weight = vec2(0.0);
+        if (reads)
+        {
+            weight = handDown(share, seenOwn, seenBlind, remaining, blind);
+            dsum += weight.x * (lobes[0] - vec4(0, 0, 0, seenOwn)) + weight.y * (lobes[1] - vec4(0, 0, 0, seenBlind));
+        }
+        put(lb, vec4(share, seen[0], seen[1], reads ? 1.0 : 0.0));
+        put(lb + 1, vec4(weight, remaining, blind));
+        put(lb + 2, vec4(starts[0], gaps[0]));
+        put(lb + 3, vec4(starts[1], float(sg[0]) + (tg[0] ? 10.0 : 0.0)));
+    }
+    put(base, vec4(position, 1.0));
+    put(base + 1, vec4(n, blind));
+    put(base + 2, dsum);
+    put(base + 3, vec4(t.s.normal, float(q.x + q.y * 10000)));
+}

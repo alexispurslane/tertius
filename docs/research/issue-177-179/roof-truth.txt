@@ -1,0 +1,39 @@
+sample 8 pos [-2.466  0.882  3.54 ] n [ 0.526 -0.688  0.501]
+   true hit at  -0.00 cm along n, tri normal [ 0.53 -0.69  0.5 ] dot n +1.00 job 50
+   true hit at  -0.00 cm along n, tri normal [-0.53  0.69 -0.5 ] dot n -1.00 job 50
+   L2 own corner 5 blocked by L2 slot 0 cell [ 6  9 13]: plane n [ 0.555 -0.701  0.447] offset -27.8 cm; place's offset -91.3 cm
+      true tris with normal +pn: offset cm -> area cm2: -88:27604, -79:18122, -63:22313, -32:22982, -27:12052
+      true tris with normal -pn: offset cm -> area cm2: -88:27604, -79:18122, -63:22313
+sample 9 pos [-2.573  0.911  3.692] n [ 0.526 -0.688  0.501]
+   true hit at  -0.00 cm along n, tri normal [ 0.53 -0.69  0.5 ] dot n +1.00 job 50
+   true hit at  -0.00 cm along n, tri normal [-0.53  0.69 -0.5 ] dot n -1.00 job 50
+   L1 own corner 1 blocked by L1 slot 0 cell [ 2  9 15]: plane n [-0.53   0.75  -0.396] offset -0.2 cm; place's offset 1.7 cm
+      true tris with normal +pn: offset cm -> area cm2: -21:22313, -2:18122, -1:27604, 1:28573
+      true tris with normal -pn: offset cm -> area cm2: -59:12052, -21:22313, -2:18122, -1:27604, 1:28573
+   L2 own corner 1 blocked by L2 slot 3 cell [ 5  9 12]: plane n [-0.465  0.796 -0.388] offset -1.8 cm; place's offset 2.7 cm
+      true tris with normal +pn: offset cm -> area cm2: -17:22313, -2:28573, 6:27604, 9:18122
+      true tris with normal -pn: offset cm -> area cm2: -55:12052, -17:22313, -2:28573, 6:27604, 9:18122
+sample 12 pos [-2.654  0.912  3.805] n [ 0.637 -0.754  0.158]
+   true hit at  -0.00 cm along n, tri normal [ 0.64 -0.75  0.16] dot n +1.00 job 50
+   true hit at  -0.00 cm along n, tri normal [-0.64  0.75 -0.16] dot n -1.00 job 50
+   L1 own corner 1 blocked by L1 slot 0 cell [ 2  9 15]: plane n [-0.53   0.75  -0.396] offset -0.2 cm; place's offset 1.6 cm
+      true tris with normal +pn: offset cm -> area cm2: -21:22313, -2:18122, -1:27604, 1:28573
+      true tris with normal -pn: offset cm -> area cm2: -59:12052, -21:22313, -2:18122, -1:27604, 1:28573
+   L2 own corner 1 blocked by L2 slot 3 cell [ 5  9 12]: plane n [-0.465  0.796 -0.388] offset -1.8 cm; place's offset 2.1 cm
+      true tris with normal +pn: offset cm -> area cm2: -17:22313, -2:28573, 6:27604, 9:18122
+      true tris with normal -pn: offset cm -> area cm2: -55:12052, -17:22313, -2:28573, 6:27604, 9:18122
+sample 32 pos [-1.912  0.497  2.325] n [ 0.386 -0.842  0.377]
+   true hit at  -0.00 cm along n, tri normal [ 0.39 -0.84  0.38] dot n +1.00 job 50
+   true hit at  -0.00 cm along n, tri normal [-0.39  0.84 -0.38] dot n -1.00 job 50
+   L2 own corner 3 blocked by L2 slot 1 cell [ 7  9 11]: plane n [ 0.59  -0.695  0.411] offset -20.4 cm; place's offset -56.9 cm
+      true tris with normal +pn: offset cm -> area cm2: -73:38404, -64:2420, -60:27604, -8:16656
+      true tris with normal -pn: offset cm -> area cm2: -73:38404, -64:2420, -60:27604
+sample 33 pos [-1.944  0.499  2.363] n [ 0.386 -0.842  0.377]
+   true hit at  -0.00 cm along n, tri normal [ 0.39 -0.84  0.38] dot n +1.00 job 50
+   true hit at  -0.00 cm along n, tri normal [-0.39  0.84 -0.38] dot n -1.00 job 50
+   L1 own corner 1 blocked by L1 slot 0 cell [ 4  9 13]: plane n [-0.504  0.717 -0.482] offset 2.7 cm; place's offset 5.8 cm
+      true tris with normal +pn: offset cm -> area cm2: 5:27604, 19:28573
+      true tris with normal -pn: offset cm -> area cm2: -44:16656, 5:27604, 19:28573
+   L2 own corner 3 blocked by L2 slot 1 cell [ 7  9 11]: plane n [ 0.59  -0.695  0.411] offset -20.4 cm; place's offset -57.4 cm
+      true tris with normal +pn: offset cm -> area cm2: -73:38404, -64:2420, -60:27604, -8:16656
+      true tris with normal -pn: offset cm -> area cm2: -73:38404, -64:2420, -60:27604

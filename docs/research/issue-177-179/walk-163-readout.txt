@@ -1,0 +1,195 @@
+  0 px(450,410) blind 0.000 d 0.0892 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 29.1cm cov0.00 box-0.20 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.5cm cov0.00 box-0.10 |
+  1 px(450,411) blind 0.000 d 0.0857 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 24.8cm cov0.00 box-0.16 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.4cm cov0.00 box-0.08 |
+  2 px(450,412) blind 0.000 d 0.0840 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 20.5cm cov0.00 box-0.13 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.2cm cov0.00 box-0.07 |
+  3 px(450,413) blind 0.000 d 0.0830 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 16.3cm cov0.00 box-0.10 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.0cm cov0.00 box-0.05 |
+  4 px(450,414) blind 0.000 d 0.0649 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 12.1cm cov0.00 box-0.07 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 28.9cm cov0.00 box-0.03 |
+  5 px(450,415) blind 0.000 d 0.0642 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand  7.9cm cov0.00 box-0.04 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 28.7cm cov0.00 box-0.02 |
+  6 px(450,416) blind 0.000 d 0.0636 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand  3.8cm cov0.00 box-0.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 28.5cm cov0.00 box-0.00 |
+  7 px(450,417) blind 0.000 d 0.0620 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.71 sb0.71 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.5cm cov0.00 box-0.01 |
+  8 px(450,418) blind 0.000 d 0.0671 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.67 sb0.67 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.03 |
+  9 px(450,419) blind 0.000 d 0.0792 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.66 sb0.66 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.04 |
+    pos [ 0.24626195 -2.4499638  -3.5025709 ] n [0. 1. 0.]
+   L0 own start off 6.35 cm along n, gap 12.70 cm; handed start off 6.35 cm
+     own  c0 w0.513 share 1.000
+     own  c1 w0.487 share 1.000
+     hand c0 w0.513 share 1.000
+     hand c1 w0.487 share 1.000
+   L1 own start off 12.60 cm along n, gap 25.20 cm; handed start off 12.60 cm
+     own  c2 w0.003 share 0.000 blocked 1.00 by L1 slot 1 cell [8 3 0] at 15.3 cm along n, 19.9 cm away, cover 0.726 bend 0.00
+     own  c3 w0.390 share 0.165 blocked 0.83 by L1 slot 4 cell [8 3 1] at 15.5 cm along n, 17.0 cm away, cover 0.854 bend 0.00
+     own  c6 w0.004 share 0.250 blocked 0.50 by L1 slot 1 cell [8 3 1] at 16.4 cm along n, 23.2 cm away, cover 1.811 bend 0.00
+     own  c7 w0.554 share 0.167 blocked 0.83 by L1 slot 5 cell [8 3 1] at 12.8 cm along n, 12.8 cm away, cover 0.854 bend 0.00
+     hand c2 w0.003 share 0.000 blocked 1.00 by L1 slot 1 cell [8 3 0] at 15.3 cm along n, 19.9 cm away, cover 0.726 bend 0.00
+     hand c3 w0.390 share 0.165 blocked 0.83 by L1 slot 4 cell [8 3 1] at 15.5 cm along n, 17.0 cm away, cover 0.854 bend 0.00
+     hand c6 w0.004 share 0.250 blocked 0.50 by L1 slot 1 cell [8 3 1] at 16.4 cm along n, 23.2 cm away, cover 1.811 bend 0.00
+     hand c7 w0.554 share 0.167 blocked 0.83 by L1 slot 5 cell [8 3 1] at 12.8 cm along n, 12.8 cm away, cover 0.854 bend 0.00
+   L2 own start off 25.10 cm along n, gap 50.20 cm; handed start off 12.60 cm
+     own  c0 w0.064 share 0.000 blocked 1.00 by L2 slot 2 cell [9 6 4] at 25.1 cm along n, 25.1 cm away, cover 1.000 bend 0.00
+     own  c1 w0.187 share 1.000
+     own  c2 w0.052 share 0.000 blocked 1.00 by L2 slot 2 cell [9 6 4] at 25.3 cm along n, 25.3 cm away, cover 1.000 bend 0.00
+     own  c3 w0.153 share 0.095 blocked 0.83 by L2 slot 1 cell [9 7 4] at 46.7 cm along n, 49.6 cm away, cover 1.333 bend 0.00
+     own  c4 w0.076 share 0.001 blocked 0.83 by L2 slot 4 cell [9 6 5] at 23.8 cm along n, 25.5 cm away, cover 1.156 bend 0.00
+     own  c5 w0.223 share 0.331 blocked 0.67 by L2 slot 3 cell [9 6 5] at 24.7 cm along n, 24.8 cm away, cover 0.480 bend 0.00
+     own  c6 w0.062 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 39.0 cm along n, 42.2 cm away, cover 1.000 bend 0.00
+     own  c7 w0.183 share 0.096 blocked 0.81 by L2 slot 3 cell [9 6 5] at 26.8 cm along n, 26.8 cm away, cover 0.491 bend 0.00
+     hand c0 w0.064 share 0.000 blocked 1.00 by L1 slot 3 cell [7 3 0] at 12.6 cm along n, 37.3 cm away, cover 0.588 bend 0.00
+     hand c1 w0.187 share 1.000
+     hand c2 w0.052 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 0] at 22.0 cm along n, 24.1 cm away, cover 0.738 bend 0.00
+     hand c3 w0.153 share 0.155 blocked 0.83 by L1 slot 5 cell [8 3 1] at 13.6 cm along n, 13.6 cm away, cover 0.918 bend 0.00
+     hand c4 w0.076 share 0.351 blocked 0.48 by L1 slot 1 cell [8 3 1] at 12.6 cm along n, 21.4 cm away, cover 1.508 bend 0.00
+     hand c5 w0.223 share 0.193 blocked 0.81 by L1 slot 5 cell [8 3 1] at 12.6 cm along n, 12.6 cm away, cover 0.841 bend 0.00
+     hand c6 w0.062 share 0.399 blocked 0.50 by L1 slot 2 cell [8 3 1] at 18.0 cm along n, 18.9 cm away, cover 1.873 bend 0.00
+     hand c7 w0.183 share 0.167 blocked 0.83 by L1 slot 5 cell [8 3 1] at 12.9 cm along n, 12.9 cm away, cover 0.862 bend 0.00
+ 10 px(450,420) blind 0.190 d 0.0795 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so0.81 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.06 |
+ 11 px(450,421) blind 0.000 d 0.0340 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.07 |
+    pos [ 0.24440831 -2.449964   -3.4725142 ] n [0. 1. 0.]
+   L0 own start off 6.35 cm along n, gap 12.70 cm; handed start off 6.35 cm
+     own  c0 w0.521 share 1.000
+     own  c1 w0.479 share 1.000
+     hand c0 w0.521 share 1.000
+     hand c1 w0.479 share 1.000
+   L1 own start off 12.60 cm along n, gap 25.20 cm; handed start off 12.60 cm
+     own  c2 w0.003 share 0.000 blocked 1.00 by L1 slot 1 cell [8 3 0] at 15.5 cm along n, 20.6 cm away, cover 0.737 bend 0.00
+     own  c3 w0.332 share 0.023 blocked 0.83 by L1 slot 4 cell [8 3 1] at 16.0 cm along n, 18.3 cm away, cover 0.863 bend 0.00
+     own  c6 w0.006 share 0.062 blocked 0.83 by L1 slot 5 cell [8 3 1] at 12.9 cm along n, 13.0 cm away, cover 0.868 bend 0.00
+     own  c7 w0.608 share 1.000
+     hand c2 w0.003 share 0.000 blocked 1.00 by L1 slot 1 cell [8 3 0] at 15.5 cm along n, 20.6 cm away, cover 0.737 bend 0.00
+     hand c3 w0.332 share 0.023 blocked 0.83 by L1 slot 4 cell [8 3 1] at 16.0 cm along n, 18.3 cm away, cover 0.863 bend 0.00
+     hand c6 w0.006 share 0.062 blocked 0.83 by L1 slot 5 cell [8 3 1] at 12.9 cm along n, 13.0 cm away, cover 0.868 bend 0.00
+     hand c7 w0.608 share 1.000
+   L2 own start off 25.10 cm along n, gap 50.20 cm; handed start off 12.60 cm
+     own  c0 w0.060 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 25.0 cm along n, 25.0 cm away, cover 0.541 bend 0.00
+     own  c1 w0.175 share 0.000 blocked 1.00 by L2 slot 2 cell [9 6 4] at 25.1 cm along n, 25.1 cm away, cover 1.000 bend 0.00
+     own  c2 w0.049 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 25.8 cm along n, 25.8 cm away, cover 0.549 bend 0.00
+     own  c3 w0.143 share 0.067 blocked 0.83 by L2 slot 1 cell [9 7 4] at 48.8 cm along n, 52.5 cm away, cover 1.333 bend 0.00
+     own  c4 w0.080 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 24.6 cm along n, 24.8 cm away, cover 0.641 bend 0.00
+     own  c5 w0.235 share 1.000
+     own  c6 w0.066 share 0.056 blocked 0.83 by L2 slot 1 cell [8 6 5] at 46.2 cm along n, 52.2 cm away, cover 1.333 bend 0.00
+     own  c7 w0.192 share 0.167 blocked 0.67 by L2 slot 4 cell [9 7 5] at 46.6 cm along n, 48.7 cm away, cover 1.383 bend 0.00
+     hand c0 w0.060 share 0.000 blocked 1.00 by L1 slot 3 cell [7 3 0] at 12.6 cm along n, 37.9 cm away, cover 0.665 bend 0.00
+     hand c1 w0.175 share 1.000
+     hand c2 w0.049 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 0] at 21.4 cm along n, 23.4 cm away, cover 0.785 bend 0.00
+     hand c3 w0.143 share 0.957 blocked 0.04 by L1 slot 4 cell [8 3 1] at 17.3 cm along n, 17.6 cm away, cover 0.766 bend 0.00
+     hand c4 w0.080 share 0.100 blocked 0.81 by L1 slot 5 cell [8 3 1] at 12.6 cm along n, 12.7 cm away, cover 0.841 bend 0.00
+     hand c5 w0.235 share 1.000
+     hand c6 w0.066 share 0.083 blocked 0.83 by L1 slot 5 cell [8 3 1] at 14.9 cm along n, 15.1 cm away, cover 1.028 bend 0.00
+     hand c7 w0.192 share 1.000
+ 12 px(450,422) blind 0.000 d 0.0335 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.09 |
+ 13 px(450,423) blind 0.000 d 0.0383 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.10 |
+ 14 px(450,424) blind 0.000 d 0.0343 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.6cm cov0.00 box-0.12 |
+ 15 px(450,425) blind 0.000 d 0.0463 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.13 |
+ 16 px(450,426) blind 0.000 d 0.0453 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.15 |
+ 17 px(450,427) blind 0.000 d 0.0444 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.16 |
+ 18 px(450,428) blind 0.000 d 0.0421 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.18 |
+ 19 px(450,429) blind 0.000 d 0.0412 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.19 |
+ 20 px(450,430) blind 0.000 d 0.0387 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.20 |
+ 21 px(450,431) blind 0.000 d 0.0379 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.7cm cov0.00 box-0.22 |
+ 22 px(450,432) blind 0.000 d 0.0372 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.8cm cov0.00 box-0.23 |
+ 23 px(450,433) blind 0.000 d 0.0361 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.8cm cov0.00 box-0.23 |
+ 24 px(450,434) blind 0.000 d 0.0305 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.8cm cov0.00 box-0.23 |
+ 25 px(450,435) blind 0.000 d 0.0304 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand  8.8cm cov0.00 box+0.41 |
+ 26 px(450,436) blind 0.000 d 0.0292 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand  3.4cm cov0.00 box+0.47 |
+ 27 px(450,437) blind 0.000 d 0.0285 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.01 so1.00 sb1.00 w(0.01,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(0.99,0.00) gap 50.2cm sg2 cand 13.8cm cov0.00 box-0.23 |
+ 28 px(450,438) blind 0.000 d 0.0273 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.03 so1.00 sb1.00 w(0.03,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(0.97,0.00) gap 50.2cm sg2 cand 13.8cm cov0.00 box-0.23 |
+ 29 px(450,439) blind 0.000 d 0.0262 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.06 so1.00 sb1.00 w(0.06,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(0.94,0.00) gap 50.2cm sg2 cand 13.9cm cov0.00 box-0.23 |
+ 30 px(450,440) blind 0.000 d 0.0251 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.08 so1.00 sb1.00 w(0.08,0.00) gap 25.2cm sg1 cand49999998976.0cm cov-1.00 box+9.00 | L2 sh1.00 so1.00 sb1.00 w(0.92,0.00) gap 50.2cm sg2 cand 13.9cm cov0.00 box-0.23 |
+ 31 px(424,405) blind 0.000 d 0.0648 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 41.6cm cov0.00 box-0.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.4cm cov0.00 box-0.00 |
+ 32 px(424,406) blind 0.026 d 0.0746 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 40.2cm cov0.00 box-0.00 | L2 sh1.00 so0.97 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.2cm cov0.00 box-0.00 |
+ 33 px(424,407) blind 0.050 d 0.0727 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 38.8cm cov0.00 box-0.00 | L2 sh1.00 so0.95 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 29.0cm cov0.00 box-0.00 |
+ 34 px(424,408) blind 0.075 d 0.0708 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 37.0cm cov0.00 box-0.00 | L2 sh1.00 so0.93 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 28.9cm cov0.00 box-0.00 |
+ 35 px(424,409) blind 0.099 d 0.0690 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 32.7cm cov0.00 box-0.00 | L2 sh1.00 so0.90 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 28.7cm cov0.00 box-0.00 |
+ 36 px(424,410) blind 0.123 d 0.0672 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 28.4cm cov0.00 box-0.00 | L2 sh1.00 so0.88 sb0.87 w(1.00,0.00) gap 50.2cm sg2 cand 28.5cm cov0.00 box-0.00 |
+ 37 px(424,411) blind 0.147 d 0.0653 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand 24.1cm cov0.00 box-0.00 | L2 sh1.00 so0.85 sb0.66 w(1.00,0.00) gap 50.2cm sg2 cand 28.4cm cov0.00 box-0.00 |
+ 38 px(424,412) blind 0.170 d 0.0635 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.78 sb0.78 w(0.00,0.00) gap 25.2cm sg1 cand 19.8cm cov0.00 box-0.00 | L2 sh1.00 so0.83 sb0.69 w(1.00,0.00) gap 50.2cm sg2 cand 28.2cm cov0.00 box-0.00 |
+ 39 px(424,413) blind 0.301 d 0.0513 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.40 sb0.40 w(0.00,0.00) gap 25.2cm sg1 cand 15.6cm cov0.00 box-0.00 | L2 sh1.00 so0.70 sb0.67 w(1.00,0.00) gap 50.2cm sg2 cand 28.0cm cov0.00 box-0.00 |
+ 40 px(424,414) blind 0.593 d 0.0232 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.38 sb0.38 w(0.00,0.00) gap 25.2cm sg1 cand 11.4cm cov0.00 box-0.00 | L2 sh1.00 so0.41 sb0.66 w(1.00,0.00) gap 50.2cm sg2 cand 27.9cm cov0.00 box-0.00 |
+ 41 px(424,415) blind 0.799 d 0.0036 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so0.36 sb0.36 w(0.00,0.00) gap 25.2cm sg1 cand  7.2cm cov0.00 box-0.00 | L2 sh1.00 so0.20 sb0.64 w(1.00,0.00) gap 50.2cm sg2 cand 27.7cm cov0.00 box-0.00 |
+ 42 px(424,416) blind 0.816 d 0.0025 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand  3.1cm cov0.00 box-0.00 | L2 sh1.00 so0.18 sb0.50 w(1.00,0.00) gap 50.2cm sg2 cand 27.5cm cov0.00 box-0.00 |
+ 43 px(424,417) blind 0.957 d 0.0004 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand381.4cm cov0.00 box+6.63 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 44 px(424,418) blind 0.958 d 0.0004 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand390.9cm cov0.00 box+6.82 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand  7.9cm cov0.00 box+0.42 |
+ 45 px(424,419) blind 0.958 d 0.0004 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand400.3cm cov0.00 box+7.01 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 46 px(424,420) blind 0.975 d 0.0001 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand409.7cm cov0.00 box+7.19 | L2 sh1.00 so0.02 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 47 px(424,421) blind 0.969 d 0.0001 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand418.9cm cov0.00 box+7.38 | L2 sh1.00 so0.03 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 48 px(424,422) blind 0.965 d 0.0001 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand428.1cm cov0.00 box+7.56 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 49 px(424,423) blind 0.962 d 0.0001 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand437.2cm cov0.00 box+7.74 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 50 px(424,424) blind 0.962 d 0.0001 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand446.3cm cov0.00 box+7.93 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 51 px(424,425) blind 0.961 d 0.0001 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand455.3cm cov0.00 box+8.11 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.2cm cov0.00 box-0.00 |
+ 52 px(424,426) blind 0.958 d 0.0005 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand464.2cm cov0.00 box+8.28 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 53 px(424,427) blind 0.957 d 0.0005 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand473.1cm cov0.00 box+8.46 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 54 px(424,428) blind 0.956 d 0.0004 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand481.9cm cov0.00 box+8.64 | L2 sh1.00 so0.04 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 55 px(424,429) blind 0.936 d 0.0004 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand490.6cm cov0.00 box+8.81 | L2 sh1.00 so0.06 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 56 px(424,430) blind 0.189 d 0.0007 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand499.3cm cov0.00 box+8.99 | L2 sh1.00 so0.81 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 57 px(424,431) blind 0.000 d 0.0007 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand507.9cm cov0.00 box+9.16 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 58 px(424,432) blind 0.000 d 0.0007 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand516.4cm cov0.00 box+9.33 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 59 px(424,433) blind 0.000 d 0.0006 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand524.9cm cov0.00 box+9.50 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 13.5cm cov0.00 box+0.37 |
+ 60 px(424,434) blind 0.165 d 0.0006 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand533.3cm cov0.00 box+9.67 | L2 sh1.00 so0.83 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand  8.1cm cov0.00 box+0.42 |
+    pos [-1.18694334e-04 -2.44996405e+00 -3.28763437e+00] n [0. 1. 0.]
+   L0 own start off 6.35 cm along n, gap 12.70 cm; handed start off 6.35 cm
+     own  c0 w0.499 share 1.000
+     own  c1 w0.501 share 1.000
+     hand c0 w0.499 share 1.000
+     hand c1 w0.501 share 1.000
+   L1 own start off 12.60 cm along n, gap 25.20 cm; handed start off 12.60 cm
+     own  c2 w0.466 share 1.000
+     own  c3 w0.468 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 14.8 cm along n, 15.5 cm away, cover 0.683 bend 0.00
+     own  c6 w0.008 share 1.000
+     own  c7 w0.008 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 13.3 cm along n, 13.7 cm away, cover 0.566 bend 0.00
+     hand c2 w0.466 share 1.000
+     hand c3 w0.468 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 14.8 cm along n, 15.5 cm away, cover 0.683 bend 0.00
+     hand c6 w0.008 share 1.000
+     hand c7 w0.008 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 13.3 cm along n, 13.7 cm away, cover 0.566 bend 0.00
+   L2 own start off 25.10 cm along n, gap 50.20 cm; handed start off 12.60 cm
+     own  c0 w0.066 share 0.001 blocked 0.83 by L2 slot 1 cell [8 6 5] at 23.1 cm along n, 27.2 cm away, cover 1.333 bend 0.00
+     own  c1 w0.066 share 0.000 blocked 1.00 by L2 slot 2 cell [9 6 4] at 19.1 cm along n, 47.7 cm away, cover 1.000 bend 0.00
+     own  c2 w0.054 share 0.000 blocked 0.83 by L2 slot 1 cell [8 6 5] at 41.3 cm along n, 45.6 cm away, cover 1.333 bend 0.00
+     own  c3 w0.054 share 0.005 blocked 0.83 by L2 slot 4 cell [9 6 5] at 33.1 cm along n, 34.4 cm away, cover 1.113 bend 0.00
+     own  c4 w0.208 share 1.000
+     own  c5 w0.209 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 25.1 cm along n, 25.1 cm away, cover 1.000 bend 0.00
+     own  c6 w0.171 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 26.6 cm along n, 26.7 cm away, cover 1.000 bend 0.00
+     own  c7 w0.171 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 25.3 cm along n, 25.3 cm away, cover 1.000 bend 0.00
+     hand c0 w0.066 share 0.314 blocked 0.66 by L1 slot 5 cell [7 3 0] at 12.6 cm along n, 34.0 cm away, cover 0.823 bend 0.00
+     hand c1 w0.066 share 0.007 blocked 0.97 by L1 slot 3 cell [8 3 0] at 12.6 cm along n, 30.8 cm away, cover 0.508 bend 0.00
+     hand c2 w0.054 share 0.001 blocked 0.83 by L1 slot 5 cell [7 3 1] at 33.6 cm along n, 39.8 cm away, cover 1.178 bend 0.00
+     hand c3 w0.054 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 0] at 48.9 cm along n, 61.2 cm away, cover 1.000 bend 0.00
+     hand c4 w0.208 share 1.000
+     hand c5 w0.209 share 0.032 blocked 0.97 by L1 slot 3 cell [8 3 1] at 12.6 cm along n, 13.1 cm away, cover 0.508 bend 0.00
+     hand c6 w0.171 share 1.000
+     hand c7 w0.171 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 16.7 cm along n, 16.8 cm away, cover 0.832 bend 0.00
+ 61 px(424,435) blind 0.000 d 0.0209 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand541.7cm cov0.00 box+9.83 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+    pos [-1.18057425e-04 -2.44996428e+00 -3.27412701e+00] n [0. 1. 0.]
+   L0 own start off 6.35 cm along n, gap 12.70 cm; handed start off 6.35 cm
+     own  c0 w0.499 share 1.000
+     own  c1 w0.501 share 1.000
+     hand c0 w0.499 share 1.000
+     hand c1 w0.501 share 1.000
+   L1 own start off 12.60 cm along n, gap 25.20 cm; handed start off 12.60 cm
+     own  c2 w0.454 share 1.000
+     own  c3 w0.455 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 14.2 cm along n, 14.6 cm away, cover 0.635 bend 0.00
+     own  c6 w0.021 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 13.7 cm along n, 14.6 cm away, cover 0.600 bend 0.00
+     own  c7 w0.021 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 13.1 cm along n, 13.3 cm away, cover 0.549 bend 0.00
+     hand c2 w0.454 share 1.000
+     hand c3 w0.455 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 14.2 cm along n, 14.6 cm away, cover 0.635 bend 0.00
+     hand c6 w0.021 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 13.7 cm along n, 14.6 cm away, cover 0.600 bend 0.00
+     hand c7 w0.021 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 13.1 cm along n, 13.3 cm away, cover 0.549 bend 0.00
+   L2 own start off 25.10 cm along n, gap 50.20 cm; handed start off 12.60 cm
+     own  c0 w0.063 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 25.0 cm along n, 25.0 cm away, cover 1.000 bend 0.00
+     own  c1 w0.063 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 24.7 cm along n, 24.9 cm away, cover 1.000 bend 0.00
+     own  c2 w0.051 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 26.1 cm along n, 26.1 cm away, cover 1.000 bend 0.00
+     own  c3 w0.051 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 33.7 cm along n, 35.2 cm away, cover 1.000 bend 0.00
+     own  c4 w0.212 share 0.000 blocked 1.00 by L2 slot 3 cell [9 6 5] at 24.4 cm along n, 24.6 cm away, cover 1.000 bend 0.00
+     own  c5 w0.212 share 1.000
+     own  c6 w0.174 share 0.505 blocked 0.50 by L2 slot 5 cell [8 7 5] at 63.1 cm along n, 69.0 cm away, cover 1.152 bend 0.00
+     own  c7 w0.174 share 1.000
+     hand c0 w0.063 share 0.267 blocked 0.66 by L1 slot 5 cell [7 3 0] at 12.6 cm along n, 35.2 cm away, cover 0.823 bend 0.00
+     hand c1 w0.063 share 0.008 blocked 0.97 by L1 slot 3 cell [8 3 0] at 12.6 cm along n, 31.3 cm away, cover 0.508 bend 0.00
+     hand c2 w0.051 share 0.000 blocked 1.00 by L1 slot 4 cell [7 3 1] at 48.6 cm along n, 61.1 cm away, cover 1.000 bend 0.00
+     hand c3 w0.051 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 0] at 49.1 cm along n, 61.8 cm away, cover 1.000 bend 0.00
+     hand c4 w0.212 share 1.000
+     hand c5 w0.212 share 0.032 blocked 0.97 by L1 slot 3 cell [8 3 1] at 12.6 cm along n, 12.9 cm away, cover 0.508 bend 0.00
+     hand c6 w0.174 share 1.000
+     hand c7 w0.174 share 0.000 blocked 1.00 by L1 slot 3 cell [8 3 1] at 15.4 cm along n, 15.5 cm away, cover 0.734 bend 0.00
+ 62 px(424,436) blind 0.000 d 0.0219 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 25.2cm sg1 cand550.0cm cov0.00 box+10.00 | L2 sh1.00 so1.00 sb1.00 w(1.00,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 63 px(424,437) blind 0.000 d 0.0221 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.01 so1.00 sb1.00 w(0.01,0.00) gap 25.2cm sg1 cand558.2cm cov0.00 box+10.16 | L2 sh1.00 so1.00 sb0.96 w(0.99,0.00) gap 50.2cm sg2 cand 15.3cm cov0.00 box-0.00 |
+ 64 px(424,438) blind 0.000 d 0.0218 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.03 so1.00 sb1.00 w(0.03,0.00) gap 25.2cm sg1 cand566.4cm cov0.00 box+10.33 | L2 sh1.00 so1.00 sb1.00 w(0.97,0.00) gap 50.2cm sg2 cand 15.4cm cov0.00 box-0.00 |
+ 65 px(424,439) blind 0.000 d 0.0148 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.06 so1.00 sb1.00 w(0.06,0.00) gap 25.2cm sg1 cand574.5cm cov0.00 box+10.49 | L2 sh1.00 so1.00 sb1.00 w(0.94,0.00) gap 50.2cm sg2 cand 15.4cm cov0.00 box-0.00 |
+ 66 px(424,440) blind 0.000 d 0.0145 n (+0.00,+1.00,+0.00) | L0 sh0.00 so1.00 sb1.00 w(0.00,0.00) gap 12.7cm sg0 cand24999999488.0cm cov-1.00 box+9.00 | L1 sh0.08 so1.00 sb1.00 w(0.08,0.00) gap 25.2cm sg1 cand582.6cm cov0.00 box+10.65 | L2 sh1.00 so1.00 sb1.00 w(0.92,0.00) gap 50.2cm sg2 cand 15.4cm cov0.00 box-0.00 |

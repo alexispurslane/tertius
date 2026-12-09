@@ -1,0 +1,266 @@
+{
+ "scene": "demo-exit",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "cabin-camera"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "person"
+   },
+   "event": "LeaveShip",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 399
+  },
+  {
+   "do": "capture",
+   "name": "still-000000"
+  },
+  {
+   "do": "capture",
+   "name": "still-000001"
+  },
+  {
+   "do": "capture",
+   "name": "still-000002"
+  },
+  {
+   "do": "capture",
+   "name": "still-000003"
+  },
+  {
+   "do": "capture",
+   "name": "still-000004"
+  },
+  {
+   "do": "capture",
+   "name": "still-000005"
+  },
+  {
+   "do": "capture",
+   "name": "still-000006"
+  },
+  {
+   "do": "capture",
+   "name": "still-000007"
+  },
+  {
+   "do": "capture",
+   "name": "still-000008"
+  },
+  {
+   "do": "capture",
+   "name": "still-000009"
+  },
+  {
+   "do": "capture",
+   "name": "still-000010"
+  },
+  {
+   "do": "capture",
+   "name": "still-000011"
+  },
+  {
+   "do": "capture",
+   "name": "still-000012"
+  },
+  {
+   "do": "capture",
+   "name": "still-000013"
+  },
+  {
+   "do": "capture",
+   "name": "still-000014"
+  },
+  {
+   "do": "capture",
+   "name": "still-000015"
+  },
+  {
+   "do": "capture",
+   "name": "still-000016"
+  },
+  {
+   "do": "capture",
+   "name": "still-000017"
+  },
+  {
+   "do": "capture",
+   "name": "still-000018"
+  },
+  {
+   "do": "capture",
+   "name": "still-000019"
+  },
+  {
+   "do": "capture",
+   "name": "still-000020"
+  },
+  {
+   "do": "capture",
+   "name": "still-000021"
+  },
+  {
+   "do": "capture",
+   "name": "still-000022"
+  },
+  {
+   "do": "capture",
+   "name": "still-000023"
+  },
+  {
+   "do": "capture",
+   "name": "still-000024"
+  },
+  {
+   "do": "capture",
+   "name": "still-000025"
+  },
+  {
+   "do": "capture",
+   "name": "still-000026"
+  },
+  {
+   "do": "capture",
+   "name": "still-000027"
+  },
+  {
+   "do": "capture",
+   "name": "still-000028"
+  },
+  {
+   "do": "capture",
+   "name": "still-000029"
+  },
+  {
+   "do": "capture",
+   "name": "still-000030"
+  },
+  {
+   "do": "capture",
+   "name": "still-000031"
+  },
+  {
+   "do": "capture",
+   "name": "still-000032"
+  },
+  {
+   "do": "capture",
+   "name": "still-000033"
+  },
+  {
+   "do": "capture",
+   "name": "still-000034"
+  },
+  {
+   "do": "capture",
+   "name": "still-000035"
+  },
+  {
+   "do": "capture",
+   "name": "still-000036"
+  },
+  {
+   "do": "capture",
+   "name": "still-000037"
+  },
+  {
+   "do": "capture",
+   "name": "still-000038"
+  },
+  {
+   "do": "capture",
+   "name": "still-000039"
+  },
+  {
+   "do": "capture",
+   "name": "still-000040"
+  },
+  {
+   "do": "capture",
+   "name": "still-000041"
+  },
+  {
+   "do": "capture",
+   "name": "still-000042"
+  },
+  {
+   "do": "capture",
+   "name": "still-000043"
+  },
+  {
+   "do": "capture",
+   "name": "still-000044"
+  },
+  {
+   "do": "capture",
+   "name": "still-000045"
+  },
+  {
+   "do": "capture",
+   "name": "still-000046"
+  },
+  {
+   "do": "capture",
+   "name": "still-000047"
+  },
+  {
+   "do": "capture",
+   "name": "still-000048"
+  },
+  {
+   "do": "capture",
+   "name": "still-000049"
+  },
+  {
+   "do": "capture",
+   "name": "still-000050"
+  },
+  {
+   "do": "capture",
+   "name": "still-000051"
+  },
+  {
+   "do": "capture",
+   "name": "still-000052"
+  },
+  {
+   "do": "capture",
+   "name": "still-000053"
+  },
+  {
+   "do": "capture",
+   "name": "still-000054"
+  },
+  {
+   "do": "capture",
+   "name": "still-000055"
+  },
+  {
+   "do": "capture",
+   "name": "still-000056"
+  },
+  {
+   "do": "capture",
+   "name": "still-000057"
+  },
+  {
+   "do": "capture",
+   "name": "still-000058"
+  },
+  {
+   "do": "capture",
+   "name": "still-000059"
+  }
+ ]
+}

@@ -655,6 +655,70 @@ public sealed unsafe class VulkanRenderer : IRenderer
         }
     }
 
+    private bool diagMeshBuffersDumped;
+
+    // RESEARCH (#155, #156), never for merge: the frame's capture jobs, the grids, their cells from the anchor, the planes,
+    // the field points, and once the whole index and vertex buffers, so that a script can test lines against the true
+    // triangles (TERTIUS_DIAG_MESH).
+    private void DumpDiagMesh(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        LightVolumePass pass = Graph.Passes.OfType<LightVolumePass>().Single();
+        using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "jobs.bin"))))
+            foreach ((GpuCaptureJob job, ulong full, uint triangles) in LightVolumePass.DiagJobs)
+            {
+                foreach (Vector4 r in new[] { job.Row0, job.Row1, job.Row2 })
+                {
+                    w.Write(r.X);
+                    w.Write(r.Y);
+                    w.Write(r.Z);
+                    w.Write(r.W);
+                }
+                w.Write(job.Vertices);
+                w.Write(full);
+                w.Write(triangles);
+                w.Write(job.Level);
+                w.Write(job.Flags);
+                w.Write(job.Material);
+            }
+        using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "grids.bin"))))
+        {
+            foreach (Vector4 g in ReadVolumeGrids())
+            {
+                w.Write(g.X);
+                w.Write(g.Y);
+                w.Write(g.Z);
+                w.Write(g.W);
+            }
+            foreach (GpuGridCells c in pass.DiagCells)
+            {
+                w.Write(c.X);
+                w.Write(c.Y);
+                w.Write(c.Z);
+                w.Write(c.InnerFrom);
+            }
+            w.Write(geometry.IndexBuffer.Address);
+            w.Write(geometry.VertexBuffer.Address);
+        }
+        File.WriteAllBytes(Path.Combine(dir, "planes.bin"), MemoryMarshal.AsBytes(ReadVolumePlanes().AsSpan()).ToArray());
+        File.WriteAllBytes(
+            Path.Combine(dir, "fieldpoints.bin"),
+            MemoryMarshal
+                .AsBytes(
+                    ReadBufferWords(pass.Buffer, offset: LightVolumePass.FieldPointsOffset, bytes: LightVolumePass.FieldPointsBytes)
+                        .AsSpan()
+                )
+                .ToArray()
+        );
+        if (diagMeshBuffersDumped)
+            return;
+        diagMeshBuffersDumped = true;
+        File.WriteAllBytes(Path.Combine(dir, "index.bin"), MemoryMarshal.AsBytes(ReadBufferWords(geometry.IndexBuffer).AsSpan()).ToArray());
+        File.WriteAllBytes(Path.Combine(dir, "vertex.bin"), MemoryMarshal.AsBytes(ReadBufferWords(geometry.VertexBuffer).AsSpan()).ToArray());
+    }
+
+    private DiagProbe? diagProbe;
+
     public void Render(RenderSnapshot snapshot, float alpha)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -665,6 +729,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
             snapshotTime: snapshot.Time,
             wallSeconds: Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency
         );
+        string? diagPath = Environment.GetEnvironmentVariable("TERTIUS_DIAG_PROBE");
+        if (Environment.GetEnvironmentVariable("TERTIUS_DIAG_MESH") != null)
+            UseRestCache = false;
+        if (diagPath != null && diagProbe == null)
+        {
+            diagProbe = new DiagProbe(this, Environment.GetEnvironmentVariable("TERTIUS_DIAG_SHADER") ?? "screen_trace_diag.comp");
+            Graph.Add(FrameGraph.Stage.ScreenTrace, diagProbe);
+        }
         // A draw that continues the last frame is 1 draw, and a headless still adds its warm-up draws before the shown draw
         // (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The still rule"). Only the shown draw takes the capture.
         int draws = history.DrawsOf(step);
@@ -672,6 +744,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
             if (!DrawFrame(snapshot: snapshot, alpha: alpha, step: step, draw: draw, takeCapture: draw == draws - 1))
                 return;
         clock = next;
+        if (diagPath != null && diagProbe != null)
+        {
+            float[] values = diagProbe.Read();
+            byte[] bytes = new byte[values.Length * 4];
+            System.Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
+            File.WriteAllBytes(diagPath, bytes);
+        }
+        string? meshDir = Environment.GetEnvironmentVariable("TERTIUS_DIAG_MESH");
+        if (meshDir != null)
+            DumpDiagMesh(meshDir);
     }
 
     /// <summary>
