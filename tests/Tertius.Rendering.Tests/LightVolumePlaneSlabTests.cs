@@ -39,11 +39,11 @@ public sealed class LightVolumePlaneSlabTests
             float[] image = probe.Read();
             var seen = new List<Seen>();
             for (int place = 0; place < 200; place++)
-                for (int level = 0; level < 3; level++)
-                {
-                    int at = 4 * (4 * place + 1 + level);
-                    seen.Add(new(X: image[4 * 4 * place], Level: level, Own: image[at], Handed: image[at + 1]));
-                }
+            for (int level = 0; level < 3; level++)
+            {
+                int at = 4 * (4 * place + 1 + level);
+                seen.Add(new(X: image[4 * 4 * place], Level: level, Own: image[at], Handed: image[at + 1]));
+            }
             return [.. seen];
         }
         finally
@@ -53,7 +53,13 @@ public sealed class LightVolumePlaneSlabTests
     }
 
     /// <summary>A box of the white matte material between the corners <paramref name="a"/> and <paramref name="b"/>.</summary>
-    private static void AddBox(VulkanRenderer renderer, RenderSnapshot scene, Vector3 a, Vector3 b, Quaternion? rotation = null)
+    private static void AddBox(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        Vector3 a,
+        Vector3 b,
+        Quaternion? rotation = null
+    )
     {
         MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
         scene.Instances.Add(
@@ -77,14 +83,23 @@ public sealed class LightVolumePlaneSlabTests
                 .Select(level =>
                 {
                     Seen[] line = [.. seen.Where(s => s.Level == level)];
-                    var steps = line.Zip(line.Skip(1), (a, b) => (Own: MathF.Abs(b.Own - a.Own), Handed: MathF.Abs(b.Handed - a.Handed), a.X)).ToArray();
-                    var own = steps.MaxBy(s => s.Own);
+                    (float Own, float Handed, float X)[] steps =
+                    [
+                        .. line.Zip(
+                            line.Skip(1),
+                            (a, b) => (Own: MathF.Abs(b.Own - a.Own), Handed: MathF.Abs(b.Handed - a.Handed), a.X)
+                        ),
+                    ];
+                    (float Own, float Handed, float X) own = steps.MaxBy(s => s.Own);
                     return (own.Own, steps.Max(s => s.Handed), own.X);
                 }),
         ];
 
     private static string Describe((float Own, float Handed, float OwnAt)[] steps) =>
-        string.Join("; ", steps.Select((s, level) => $"level {level}: own {s.Own:G3} at x = {s.OwnAt:G3} m, handed {s.Handed:G3}"));
+        string.Join(
+            "; ",
+            steps.Select((s, level) => $"level {level}: own {s.Own:G3} at x = {s.OwnAt:G3} m, handed {s.Handed:G3}")
+        );
 
     [Fact]
     public void AFloorUnderATiltedPlateReadsItsCornersSmoothlyWhereTheGapUnderThePlateGrowsPastOneSlab()
@@ -110,7 +125,9 @@ public sealed class LightVolumePlaneSlabTests
         (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
 
         VolumeTestReport.Write($"Plane slab, a floor under a tilted plate, largest steps: {Describe(steps)}");
-        steps.Should().OnlyContain(s => s.Own < HardStep && s.Handed < HardStep, "the start crosses the plate's slab by degrees");
+        steps
+            .Should()
+            .OnlyContain(s => s.Own < HardStep && s.Handed < HardStep, "the start crosses the plate's slab by degrees");
     }
 
     [Fact]
@@ -122,12 +139,22 @@ public sealed class LightVolumePlaneSlabTests
             (renderer, scene) =>
             {
                 AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
-                AddBox(renderer: renderer, scene: scene, a: new(0.065f, -0.3f, Floor + 0.03f), b: new(0.075f, 0.55f, Floor + 0.6f));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: new(0.065f, -0.3f, Floor + 0.03f),
+                    b: new(0.075f, 0.55f, Floor + 0.6f)
+                );
             }
         );
         (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
 
         VolumeTestReport.Write($"Plane slab, a floor under a hanging plate, largest steps: {Describe(steps)}");
-        steps.Should().OnlyContain(s => s.Own < HardStep && s.Handed < HardStep, "each start crosses the plate's slabs by degrees");
+        steps
+            .Should()
+            .OnlyContain(
+                s => s.Own < HardStep && s.Handed < HardStep,
+                "each start crosses the plate's slabs by degrees"
+            );
     }
 }
