@@ -1,0 +1,54 @@
+#version 460
+// Test tool: the shader's walk of a piece of a line that starts further on than the line's start (linePiecePass in
+// volume.glsl), on the 2,048 segments of volume_segment_probe.comp around the same sphere in the cells of the 0.25 m
+// grid (LightVolumePlaneSlabTests). Each segment runs out of the sphere from `depth` cells inside its surface to 0.3
+// cells outside, and the piece is the part of a longer line from 0.3 cells further inside, so that the piece starts at
+// t0 > 0, as a piece starts at a grid's box. Two pixels per segment, row after row: the first holds the piece's start in
+// the grid's cells in xyz, and in w the share of the piece that the antialiased walk lets through. The second holds the
+// piece's end in xyz, and in w the share that the same walk lets through when the piece starts the line (t0 = 0).
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float depth = 0.04;
+
+uint pcgHash(uint v)
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// The next number of the sequence `seed`, in [-1, 1).
+float nextSigned(inout uint seed)
+{
+    seed = pcgHash(seed);
+    return float(seed >> 8u) / 8388608.0 - 1.0;
+}
+
+vec3 nextVector(inout uint seed)
+{
+    float x = nextSigned(seed);
+    float y = nextSigned(seed);
+    return vec3(x, y, nextSigned(seed));
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    int index = pixel.x + int(frame.viewport.x) * pixel.y;
+    uint seed = uint(index / 2) * 16u + 146u;
+    vec3 outward = normalize(nextVector(seed));
+    vec3 on = vec3(8.28, 7.56, 2.8) + 2.4 * outward;
+    vec3 direction = normalize(outward + 0.5 * nextVector(seed));
+    vec3 a = on - depth * direction;
+    vec3 b = on + 0.3 * direction;
+    vec3 before = a - 0.3 * direction;
+    vec4 grid = volume.grids[0];
+    float t0 = 0.3 / (0.3 + depth + 0.3);
+    float later = linePiecePass(0, before * grid.w + grid.xyz, b * grid.w + grid.xyz, t0, 1.0, true, PlaneSlab);
+    float first = linePiecePass(0, a * grid.w + grid.xyz, b * grid.w + grid.xyz, 0.0, 1.0, true, PlaneSlab);
+    imageStore(specularSample, pixel, (index & 1) == 0 ? vec4(a, later) : vec4(b, first));
+}
