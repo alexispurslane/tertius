@@ -151,7 +151,11 @@ public sealed class LightVolumeHandDownTests
     /// </summary>
     private static MeshData TwoSided(MeshData mesh)
     {
-        Vertex[] vertices = [.. mesh.Vertices, .. mesh.Vertices.Select(v => v with { Normal = -v.Normal, Tangent = v.Tangent with { W = -v.Tangent.W } })];
+        Vertex[] vertices =
+        [
+            .. mesh.Vertices,
+            .. mesh.Vertices.Select(v => v with { Normal = -v.Normal, Tangent = v.Tangent with { W = -v.Tangent.W } }),
+        ];
         uint back = (uint)mesh.Vertices.Length;
         uint[] indices =
         [
