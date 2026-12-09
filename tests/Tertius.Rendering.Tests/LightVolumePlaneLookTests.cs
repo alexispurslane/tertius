@@ -274,17 +274,17 @@ public sealed class LightVolumePlaneLookTests
             int[] restricted = new int[3];
             var mismatches = new List<string>();
             for (int cell = 0; cell < 14024; cell++)
-            foreach ((int slot, VolumePlanes.Plane plane) in VolumePlanes.SlotsOf(planes, cell))
-            for (int g = 0; g < VolumePlanes.LookGroups; g++)
-            for (int w = 0; w < VolumePlanes.LookWords; w++)
-            {
-                uint want = expected[VolumePlanes.LookAt(g, cell, plane.Bin) + w];
-                uint got = looks[VolumePlanes.PlaneLookAt(g, cell, slot) + w];
-                if (want != captured[VolumePlanes.LookAt(g, cell, plane.Bin) + w])
-                    restricted[VolumePlanes.LevelOfCell(cell)]++;
-                if (Math.Abs((long)got - want) > 1 && mismatches.Count < 8)
-                    mismatches.Add($"cell {cell} slot {slot} group {g} word {w}: {got} against {want}");
-            }
+                foreach ((int slot, VolumePlanes.Plane plane) in VolumePlanes.SlotsOf(planes, cell))
+                    for (int g = 0; g < VolumePlanes.LookGroups; g++)
+                    for (int w = 0; w < VolumePlanes.LookWords; w++)
+                    {
+                        uint want = expected[VolumePlanes.LookAt(g, cell, plane.Bin) + w];
+                        uint got = looks[VolumePlanes.PlaneLookAt(g, cell, slot) + w];
+                        if (want != captured[VolumePlanes.LookAt(g, cell, plane.Bin) + w])
+                            restricted[VolumePlanes.LevelOfCell(cell)]++;
+                        if (Math.Abs((long)got - want) > 1 && mismatches.Count < 8)
+                            mismatches.Add($"cell {cell} slot {slot} group {g} word {w}: {got} against {want}");
+                    }
 
             restricted[1].Should().BeGreaterThan(100, "the finest grid's looks reach many planes of the middle grid");
             restricted[2].Should().BeGreaterThan(100, "the middle grid's looks reach many planes of the outer grid");
@@ -328,7 +328,9 @@ public sealed class LightVolumePlaneLookTests
             kept.Select(s => s.Plane.Bin)
                 .Should()
                 .BeEquivalentTo([2, 3, 8, 9, 14, 15], "the box's six sides keep their bins");
-            captured[VolumePlanes.LookAt(0, cell, tileBin) + 3].Should().BeGreaterThan(0, "the tile has paint in its bin");
+            captured[VolumePlanes.LookAt(0, cell, tileBin) + 3]
+                .Should()
+                .BeGreaterThan(0, "the tile has paint in its bin");
             planesPaint.Should().Be(sidesPaint, "the planes carry the six sides' paint and not the tile's");
         }
         finally
@@ -342,8 +344,10 @@ public sealed class LightVolumePlaneLookTests
     {
         var kept = new List<uint>();
         for (int cell = 0; cell < 14024; cell++)
-        foreach ((int slot, _) in VolumePlanes.SlotsOf(planes, cell))
-            kept.AddRange(looks.AsSpan(VolumePlanes.PlaneLookAt(0, cell, slot), 2 * VolumePlanes.LookWords).ToArray());
+            foreach ((int slot, _) in VolumePlanes.SlotsOf(planes, cell))
+                kept.AddRange(
+                    looks.AsSpan(VolumePlanes.PlaneLookAt(0, cell, slot), 2 * VolumePlanes.LookWords).ToArray()
+                );
         return [.. kept];
     }
 
