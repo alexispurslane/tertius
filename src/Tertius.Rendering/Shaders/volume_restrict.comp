@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #define VOLUME_BINS
@@ -42,26 +43,32 @@ uint restrictedMask(uint childMask, int ou, int ov)
     return parent;
 }
 
+// The look's sums of one parent third: each group's LookWords words. The restriction keeps one array per third, so that
+// every index is a constant once the loops unroll, and the sums stay in registers.
+const int ThirdLookWords = LookGroups * LookWords;
+
 // Adds the restricted look of the parent cell's face `facing` to its bins (THE PLANES' LOOK). The face's word w rounds
 // once, round(faceLook[w]), as the face's own sums did before #170, so a face's look (THE FACE'S LOOK) is the same on
-// every level. Its three bins and two groups split it: each takes the floor of its sum `look`, and the largest takes
-// the rest, which is never below 0.
-void writeRestrictedLook(int parentCell, int facing, float look[HeightBins * LookGroups * LookWords],
-                         float faceLook[LookWords])
+// every level. Its three bins and two groups split it: each takes the floor of its sum, and the largest takes the rest,
+// which is never below 0.
+void writeRestrictedLook(int parentCell, int facing, float look0[ThirdLookWords], float look1[ThirdLookWords],
+                         float look2[ThirdLookWords], float faceLook[LookWords])
 {
-    for (int w = 0; w < LookWords; ++w)
+    [[unroll]] for (int w = 0; w < LookWords; ++w)
     {
+        float sums[HeightBins * LookGroups] = float[HeightBins * LookGroups](
+            look0[w], look0[LookWords + w], look1[w], look1[LookWords + w], look2[w], look2[LookWords + w]);
         uint rest = uint(round(faceLook[w]));
         int largest = 0;
-        for (int e = 0; e < HeightBins * LookGroups; ++e)
+        [[unroll]] for (int e = 0; e < HeightBins * LookGroups; ++e)
         {
-            rest -= uint(floor(look[e * LookWords + w]));
-            if (look[e * LookWords + w] > look[largest * LookWords + w])
+            rest -= uint(floor(sums[e]));
+            if (sums[e] > sums[largest])
                 largest = e;
         }
-        for (int e = 0; e < HeightBins * LookGroups; ++e)
+        [[unroll]] for (int e = 0; e < HeightBins * LookGroups; ++e)
         {
-            uint word = uint(floor(look[e * LookWords + w])) + (e == largest ? rest : 0u);
+            uint word = uint(floor(sums[e])) + (e == largest ? rest : 0u);
             if (word != 0u)
                 volume.looks[lookIndex(e % LookGroups, parentCell, facing * HeightBins + e / LookGroups) + w] += word;
         }
@@ -81,9 +88,13 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing, vec4 finer
     vec3 normal[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     vec3 place[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     uint mask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
-    float look[HeightBins * LookGroups * LookWords];
-    for (int e = 0; e < HeightBins * LookGroups * LookWords; ++e)
-        look[e] = 0.0;
+    float look0[ThirdLookWords], look1[ThirdLookWords], look2[ThirdLookWords];
+    [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+    {
+        look0[e] = 0.0;
+        look1[e] = 0.0;
+        look2[e] = 0.0;
+    }
     // The look of the whole face, summed as the faces' own sums were before #170: each child face's words, at its weight.
     float faceLook[LookWords] = float[LookWords](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = 0; i < 8; ++i)
@@ -119,23 +130,33 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing, vec4 finer
             // The look follows the shape to its parent bin, at the weight at which the child face's sums restrict.
             if (weight == 0.0)
                 continue;
-            for (int g = 0; g < LookGroups; ++g)
+            float child[ThirdLookWords];
+            [[unroll]] for (int g = 0; g < LookGroups; ++g)
             {
                 int from = lookIndex(g, childCell, facing * HeightBins + hb);
-                for (int w = 0; w < LookWords; ++w)
+                [[unroll]] for (int w = 0; w < LookWords; ++w)
                 {
                     uint word = volume.looks[from + w];
                     childFace[w] += word;
-                    look[(parentBin * LookGroups + g) * LookWords + w] += weight * float(word);
+                    child[g * LookWords + w] = weight * float(word);
                 }
             }
+            if (parentBin == 0)
+                [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+                    look0[e] += child[e];
+            else if (parentBin == 1)
+                [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+                    look1[e] += child[e];
+            else
+                [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+                    look2[e] += child[e];
         }
         if (weight == 0.0)
             continue;
-        for (int w = 0; w < LookWords; ++w)
+        [[unroll]] for (int w = 0; w < LookWords; ++w)
             faceLook[w] += weight * float(childFace[w]);
     }
-    writeRestrictedLook(parentCell, facing, look, faceLook);
+    writeRestrictedLook(parentCell, facing, look0, look1, look2, faceLook);
     for (int hb = 0; hb < HeightBins; ++hb)
     {
         if (area[hb] <= 0.0)
