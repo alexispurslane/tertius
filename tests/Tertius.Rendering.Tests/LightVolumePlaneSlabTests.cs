@@ -169,12 +169,52 @@ public sealed class LightVolumePlaneSlabTests
             );
     }
 
+    [Fact]
+    public void AFloorUnderAPlateTiltedByFiftyDegreesReadsItsCornersSmoothlyUpToThePlatesFoot()
+    {
+        // A plate 1 cm thick whose lower edge stands 2 mm above the floor 2 mm past the probe's first place, x = 0.442 m,
+        // and which rises over the places at 50°: its underside leans over each place's stand-off by 40°, well past the
+        // 19° at which the search took it for the place's own sheet (#183). The probe
+        // (volume_line_shares_near_probe.comp) walks the 3 cm from the edge, under the plate.
+        float angle = 50 * MathF.PI / 180;
+        Vector3 edge = new(0.442f, 0.125f, Floor + 0.002f);
+        Vector3 half = new(0.3f, 0.45f, 0.005f);
+        Vector3 along = new(MathF.Cos(angle), 0, MathF.Sin(angle));
+        Vector3 up = new(-MathF.Sin(angle), 0, MathF.Cos(angle));
+        Vector3 center = edge + half.X * along + half.Z * up;
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: center - half,
+                    b: center + half,
+                    rotation: Quaternion.CreateFromAxisAngle(-Vector3.UnitY, angle)
+                );
+            },
+            "volume_line_shares_near_probe.comp"
+        );
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
+
+        VolumeTestReport.Write($"Plane slab, a floor under a plate tilted by 50°, largest steps: {Describe(steps)}");
+        steps
+            .Should()
+            .OnlyContain(
+                s => s.Own < HardStep && s.Handed < HardStep,
+                "each start stays in front of the plate's underside"
+            );
+    }
+
     /// <summary>
     /// A block 20 cm thick whose face stands on the floor 1 mm past the last place, x = 0.471 m, and leans over the places
     /// by the angle whose sine is <paramref name="sine"/>, as a roof beam's side stands on the cabin's roof panel (#181):
     /// the face's normal points back at the places and <paramref name="sine"/> down. At a sine of 0.12, a lean of 7°,
     /// the face lies 8 times farther along the floor's normal than across to it. At 0.29, a lean of 17°, the search's
-    /// test of a coarse level's stand-off left the face out as the place's own sheet. The probe
+    /// test of a coarse level's stand-off left the face out as the place's own sheet. At 0.5 and 0.77, leans of 30° and
+    /// 50°, the face leans over the place by more than 19°, the lean past which the search took it for the place's own
+    /// sheet (#183). The probe
     /// (volume_line_shares_near_probe.comp) walks the last 3 cm before the foot, where the search finds the face within
     /// its reach of 12.7 cm, the face comes within one slab along the floor's normal, 1.6 cm, and the face leans over the
     /// place's stand-off of 6.4 cm.
@@ -204,6 +244,8 @@ public sealed class LightVolumePlaneSlabTests
     [Theory]
     [InlineData(0.12f)]
     [InlineData(0.29f)]
+    [InlineData(0.5f)]
+    [InlineData(0.77f)]
     public void AFloorAtTheFootOfALeaningBlockReadsItsCornersSmoothlyWhereTheGapSearchFindsAndLosesTheBlocksFace(
         float sine
     )
@@ -224,6 +266,8 @@ public sealed class LightVolumePlaneSlabTests
     [Theory]
     [InlineData(0.12f)]
     [InlineData(0.29f)]
+    [InlineData(0.5f)]
+    [InlineData(0.77f)]
     public void AFloorAtTheFootOfALeaningBlockSeesTheCornersInFrontOfTheBlockUpToTheFoot(float sine)
     {
         // Where the face leans over a place's stand-off, the start lies behind the face. The start then moves out in
