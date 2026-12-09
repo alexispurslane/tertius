@@ -43,17 +43,21 @@ public sealed class LightVolumeWallTests
     // x = 1.1 c, outside the wall's cell layer. Most of the light that reaches the receiver travels in the directions
     // (−1, ±1, −3): tilted toward the wall's plane, and crossing it. The emitter lies where the grid's share is 1 (#75):
     // at z = 6 c, where it lay before, the share is 0, and the coarser grid gives its light, in whose cells the emitter
-    // lies inside the wall's layer and leaks along it (#68).
+    // lies inside the wall's layer and leaks along it (#68). The emitter reaches 8 c up and down: each cell casts one ray
+    // per direction (THE TRACE, volume_trace.glsl), and the rays (1, ±1, 3) from the receiver's cells climb or fall about
+    // 3 c on their way to it. An emitter 2 c tall lay between them, and the open light was 1.3e-5 of what it is now.
     private static readonly Layout Along = new(
         ReceiverMin: new(-2.4f, -1, -4.48f),
         ReceiverMax: new(-1.2f, 1, -4.32f),
         EmitterCenter: new(2.05f, 0, 4.9f),
         EmitterTurn: Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2),
-        EmitterSize: new(1.9f, 2)
+        EmitterSize: new(1.9f, 16)
     );
 
     // Inside the wall's layer: the receiver of Along, and a narrow emitter that faces −z from behind the camera, as in
-    // Along, but on the wall's far side inside the wall's own layer of cells, 0.30 c < x < c. A line from it to the
+    // Along, but on the wall's far side inside the wall's own layer of cells, 0.30 c < x < c. The rays (1, ±1, 3) from the
+    // receiver's cells meet the emitter's plane at about x = 0.63 c and 1.3 c, so an emitter from 0.55 c to 0.85 c meets
+    // them, and one from 0.65 c to 0.95 c met none. A line from it to the
     // receiver crosses the wall, so the right value is 0. The layer rule passes the light along the layer (#68).
     private static Layout InsideTheLayer(float place) =>
         new(
@@ -61,7 +65,7 @@ public sealed class LightVolumeWallTests
             ReceiverMax: Along.ReceiverMax,
             EmitterCenter: new(place, 0, Along.EmitterCenter.Z),
             EmitterTurn: Along.EmitterTurn,
-            EmitterSize: new(0.3f, 2)
+            EmitterSize: new(0.3f, 16)
         );
 
     /// <summary>The wall between the emitter and the receiver.</summary>
@@ -183,8 +187,9 @@ public sealed class LightVolumeWallTests
 
     // Main at 4163e5a3b let light through a wall across its cells along the tilted directions: a cell with a wall across
     // it passed 2/3 of the light along (1, 3, 1) through an x wall. Measured there: 0.433 of the open light along the
-    // wall at both cell sizes, and 1.03e-3 across it at 0.25 m. The layer rule (#47) drops the taps that cross a wall's
-    // layer, so no line through the wall carries light.
+    // wall at both cell sizes, and 1.03e-3 across it at 0.25 m. The layer rule (#47) dropped the taps that cross a wall's
+    // layer. Each ray of the trace (#169) stops at the wall's plane, so no line through the wall carries light: measured
+    // 1.3e-5 of the open light along the wall and 2.0e-5 across it, at both cell sizes.
     [Theory]
     [InlineData("across", 0.25f)]
     [InlineData("across", 0.5f)]
@@ -230,7 +235,7 @@ public sealed class LightVolumeWallTests
     {
         // A plane blocks from both sides (volume.glsl, THE PLANES), so a one-sided surface stops light from behind as
         // from the front. The card is 1.2 c wide, so it crosses the lines through the cell centers along which the
-        // sweep's taps run.
+        // trace's rays run.
         double open = ReceiverLight(layout: Across, cell: cell, wall: WallKind.None);
         double front = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheEmitter);
         double back = ReceiverLight(layout: Across, cell: cell, wall: WallKind.CardFacingTheReceiver);
@@ -246,11 +251,11 @@ public sealed class LightVolumeWallTests
 
     [Theory]
     [InlineData(0.25f, 0.5f)]
-    [InlineData(0.25f, 0.8f)]
+    [InlineData(0.25f, 0.7f)]
     [InlineData(0.5f, 0.5f)]
-    [InlineData(0.5f, 0.8f)]
+    [InlineData(0.5f, 0.7f)]
     [InlineData(1.0f, 0.5f)]
-    [InlineData(1.0f, 0.8f)]
+    [InlineData(1.0f, 0.7f)]
     public void ASourceInsideAWallsLayerOnItsFarSideSendsNoLightAcrossTheWall(float cell, float place)
     {
         Layout layout = InsideTheLayer(place);
