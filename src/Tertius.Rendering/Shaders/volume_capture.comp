@@ -671,6 +671,29 @@ void addColumnLook(Job job, uint slot, int px, int py, int at)
         addLookToBin(at, isMover(job) ? 1 : 0, paintWords, glowWords);
 }
 
+// RESEARCH (#171's replay): records a main sample of the bin whose first word is `at` in a frame's capture.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer ResearchSampleTarget { vec4 samples[]; };
+uvec2 researchAddress(uint delta)
+{
+    uint lo = capture.bins.x + delta;
+    return uvec2(lo, capture.bins.y + (lo < capture.bins.x ? 1u : 0u));
+}
+void researchSample(Job job, int at, vec3 inCell, vec3 n, float area)
+{
+    if (fillsCache())
+        return;
+    // capture.bins is the volume's address plus 16,155,712 (BinsOffset); the research starts at 57,298,208.
+    WordTarget counts = WordTarget(researchAddress(41142496u));
+    int bin = at / BinWords;
+    uint i = atomicAdd(counts.words[bin], 1u);
+    if (i >= uint(ResearchSamples))
+        return;
+    ResearchSampleTarget samples = ResearchSampleTarget(researchAddress(41142496u + 1009728u));
+    uint s = (uint(bin) * uint(ResearchSamples) + i) * 2u;
+    samples.samples[s] = vec4(inCell, area);
+    samples.samples[s + 1u] = vec4(n, isMover(job) ? 1.0 : 0.0);
+}
+
 // Adds the triangle in `slot` to the bins of the cells that it crosses in column (px, py) (THE BINS).
 void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
 {
@@ -774,7 +797,10 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
         binSampleWords(area, n, place * 0.25 - vec3(cell), areaWord, normalWords, placeWords);
         addToBin(job, at, inside ? bit | (bit << 16u) : bit, areaWord, normalWords, placeWords);
         if (mainCell && mainKept)
+        {
             addColumnLook(job, slot, px, py, at);
+            researchSample(job, at, place * 0.25 - vec3(cell), n, mainArea);
+        }
     }
     if (!mainKept || mainDone)
         return;
@@ -789,6 +815,7 @@ void binColumn(Job job, uint slot, int px, int py, ivec3 fineLo, bool inside)
     int mainAt = (mainTarget * BinsPerCell + mainBin) * BinWords;
     addToBin(job, mainAt, 0u, areaWord, normalWords, placeWords);
     addColumnLook(job, slot, px, py, mainAt);
+    researchSample(job, mainAt, place * 0.25 - vec3(cell), n, mainArea);
 }
 
 void main()

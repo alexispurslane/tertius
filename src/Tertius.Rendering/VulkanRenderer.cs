@@ -655,10 +655,85 @@ public sealed unsafe class VulkanRenderer : IRenderer
         }
     }
 
+    // RESEARCH (#171's replay, never for merge): with TERTIUS_R171 set, each Render first reads the last frame's research
+    // results and prints, per grid, the wrong light over the right light of the planes and of the face model on the same
+    // samples: the sum over groups of area x |estimate - mean over samples| (summed over rgb) over the sum of area x mean.
+    // Cells whose box touches the next finer grid's box are left out, because the restriction fills their bins.
+    private static readonly bool researchOn = Environment.GetEnvironmentVariable("TERTIUS_R171") != null;
+    private int researchFrame;
+
+    private void ReportResearch()
+    {
+        if (!researchOn)
+            return;
+        researchFrame++;
+        if (researchFrame == 1)
+            return;
+        LightVolumePass pass = Graph.Passes.OfType<LightVolumePass>().Single();
+        float[] grids = MemoryMarshal.Cast<uint, float>(ReadBufferWords(pass.Buffer, offset: 0, bytes: 48)).ToArray();
+        float[] results = MemoryMarshal
+            .Cast<uint, float>(
+                ReadBufferWords(pass.Buffer, offset: LightVolumePass.ResearchPlanesOffset, bytes: 2 * LightVolumePass.ResearchResultBytes)
+            )
+            .ToArray();
+        int[] sides = [16, 16, 18];
+        int[] first = [0, 4096, 8192];
+        var line = new System.Text.StringBuilder($"r171 frame {researchFrame - 1}");
+        for (int model = 0; model < 2; model++)
+        {
+            line.Append(model == 0 ? " planes" : " faces");
+            for (int level = 0; level < 3; level++)
+            {
+                double wrong = 0, right = 0, area = 0;
+                int entries = 0;
+                for (int local = 0; local < sides[level] * sides[level] * sides[level]; local++)
+                {
+                    int cell = first[level] + local;
+                    int side = sides[level];
+                    int x = local % side, y = local / side % side, z = local / (side * side);
+                    if (level > 0)
+                    {
+                        // The cell's box against the finer grid's box, both in meters from the camera.
+                        float h = grids[level * 4 + 3], fh = grids[(level - 1) * 4 + 3];
+                        int fs = sides[level - 1];
+                        bool touches = true;
+                        int[] c = [x, y, z];
+                        for (int a = 0; a < 3; a++)
+                        {
+                            float lo = grids[level * 4 + a] + c[a] * h, hi = lo + h;
+                            float flo = grids[(level - 1) * 4 + a], fhi = flo + fs * fh;
+                            if (hi < flo - 1e-4f || lo > fhi + 1e-4f)
+                                touches = false;
+                        }
+                        if (touches)
+                            continue;
+                    }
+                    for (int e = cell * 12; e < cell * 12 + 12; e++)
+                    {
+                        int at = model * (int)(LightVolumePass.ResearchResultBytes / 4) + e * 8;
+                        float a = results[at + 3];
+                        if (a <= 0)
+                            continue;
+                        entries++;
+                        area += a;
+                        for (int ch = 0; ch < 3; ch++)
+                        {
+                            wrong += a * Math.Abs(results[at + ch] - results[at + 4 + ch]);
+                            right += a * results[at + 4 + ch];
+                        }
+                    }
+                }
+                line.Append($" L{level} {(right > 0 ? wrong / right : 0):F4} n {entries} area {area:F0} right {right:E3}");
+            }
+        }
+        Console.Error.WriteLine(line.ToString());
+    }
+
     public void Render(RenderSnapshot snapshot, float alpha)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(disposed, this);
+        ReportResearch();
         ApplyPendingResize();
 
         (FrameClock next, float step) = clock.Step(

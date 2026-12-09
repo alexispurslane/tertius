@@ -14,6 +14,7 @@
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #define VOLUME_BINS
+#define VOLUME_RESEARCH
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
@@ -84,6 +85,7 @@ void main()
             continue;
         }
         taken |= 1u << uint(best);
+        research.researchSlotBin[cell * PlanesPerCell + s] = best;
         int at = (cell * BinsPerCell + best) * BinWords;
         vec3 sums = vec3(int(volumeBins.binWords[at + 1]), int(volumeBins.binWords[at + 2]),
                          int(volumeBins.binWords[at + 3]));

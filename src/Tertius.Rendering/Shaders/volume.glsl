@@ -93,6 +93,22 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
 volumeBins;
 #endif
 
+// RESEARCH (#171's replay, never for merge): each bin's first ResearchSamples main samples (place in the cell and area,
+// outward normal and group), the bin that each plane slot keeps, and the shading pass's light at each plane's and each
+// emulated face's estimate beside the mean light over their samples. LightVolumePass.ResearchOffset, after borderTaps.
+const int ResearchSamples = 16;
+#ifdef VOLUME_RESEARCH
+layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightResearch
+{
+    layout(offset = 57298208) uint researchCounts[CellCount * 18];
+    vec4 researchSamples[CellCount * 18 * ResearchSamples * 2];
+    int researchSlotBin[CellCount * 6];
+    vec4 researchPlanes[CellCount * 6 * 2 * 2];
+    vec4 researchFaces[CellCount * 6 * 2 * 2];
+}
+research;
+#endif
+
 // THE PLANES' LOOK (#170 and #171, the one plane model #168). Each plane that the reduce pass keeps carries the look of
 // its bin's surfaces, per group: the surfaces at rest in the lattice's frame (group 0, PreparedInstance.AtRest) and the
 // movers (group 1). A group's look is LookWords words: [0..3] its paint (capturedPaint), and [4..6] its glow, area times

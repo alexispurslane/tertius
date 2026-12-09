@@ -168,7 +168,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
     /// masks, the bins' looks and movers' shapes, the planes' looks and the list of border taps.
     /// </summary>
-    internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
+    // RESEARCH (#171's replay): volume.glsl, LightResearch.
+    internal const uint ResearchOffset = 57_298_208;
+    internal const uint ResearchCountsBytes = CellCount * 18 * 4;
+    internal const uint ResearchPlanesOffset = ResearchOffset + 130_591_488;
+    internal const uint ResearchResultBytes = CellCount * 6 * 2 * 32;
+    internal const uint ResearchBytes = 141_361_920;
+    internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4 + ResearchBytes;
 
     // The bits of GpuCaptureJob.Flags, as volume_capture.comp reads them: the instance's facts, then what the job
     // captures on its level.
@@ -376,7 +382,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// Whether the capture starts from the rest cache (THE REST CACHE, LightVolumeRestCache): on by default. Without it,
     /// each frame captures every surface, and the cache forgets what it held (VulkanRenderer.UseRestCache).
     /// </summary>
-    internal bool UseRestCache { get; set; } = true;
+    internal bool UseRestCache { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_R171") == null;
 
     /// <summary>
     /// Whether each frame also fills the cache's scratch buffer with a fresh weight-1 capture of every slot, which
@@ -609,6 +615,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         }
         Clear(CounterOffset, ClearBytes);
         Clear(BinsOffset, BinsBytes);
+        Clear(ResearchOffset, ResearchCountsBytes);
+        Clear(ResearchPlanesOffset, 2 * ResearchResultBytes);
         if (!looksZero)
             Clear(LooksOffset, LooksBytes);
 
