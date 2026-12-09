@@ -505,7 +505,7 @@ internal struct GpuPuff
     public uint Map;
 }
 
-/// <summary>The frame uniform block (std140). 3,808 bytes.</summary>
+/// <summary>The frame uniform block (std140). 3,824 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuFrameConstants
 {
@@ -599,6 +599,12 @@ internal struct GpuFrameConstants
 
     /// <summary>The automatic geometry enclosures in each map's axes, relative to the eye, in meters.</summary>
     public MapBoxArray MapBoxes;
+
+    /// <summary>
+    /// The light volume's box, its outer grid's box of this frame: xyz its low corner relative to the eye, in m and world
+    /// axes, w its side in m. A w of 0 marks a frame without the light volume. <see cref="LightVolumePass"/> writes it.
+    /// </summary>
+    public Vector4 VolumeBox;
 }
 
 /// <summary>A projection enclosure. Minimum.w is 1 for a populated box and 0 for no geometry.</summary>

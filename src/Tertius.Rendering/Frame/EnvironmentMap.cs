@@ -66,6 +66,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <summary>The served maps of each slot's last submitted frame, whose cubes' last level its readback buffer holds.</summary>
     private readonly int[] readbackMaps;
 
+    /// <summary>The views of <see cref="FarLight"/>'s faces, empty without it.</summary>
+    private readonly ImageView[] farFaceViews = [];
+
     private readonly IrradianceReading?[] readings = new IrradianceReading?[EnvironmentChain.MaxMaps];
     private readonly long[] drawnFor = new long[EnvironmentChain.MaxMaps];
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
@@ -82,7 +85,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         SceneEnvironmentMap setting,
-        int framesInFlight
+        int framesInFlight,
+        bool farLight = false
     )
     {
         this.device = device;
@@ -107,6 +111,13 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 faceSize: setting.FaceSize
             );
             CreateReadbacks(device: device, allocator: allocator, readbacks: readbacks);
+            if (farLight)
+            {
+                FarLight = CreateFarLight(device: device, allocator: allocator, faceSize: setting.FaceSize);
+                farFaceViews = new ImageView[CubeFaces.Count];
+                for (int face = 0; face < CubeFaces.Count; face++)
+                    farFaceViews[face] = FarLight.CreateLayerView((uint)face);
+            }
             images = new MapImages(device: device, allocator: allocator, setting: setting, levels: Levels, maps: 1);
             // The pool frees the sets when the descriptor layouts are disposed.
             PrefilterSet = layouts.AllocateEnvironmentPrefilterSet();
@@ -171,6 +182,19 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>The six capture faces' contributions to every irradiance texel, with the blend end draw of each face.</summary>
     public GpuBuffer IrradianceContributions => images.IrradianceContributions;
+
+    /// <summary>
+    /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of
+    /// the map's face size and one level: a smaller far store cost the same. Each face holds the eye-independent light of the
+    /// fragments outside the light volume's box that the face of the camera's frame's map last drew, and the sky where no
+    /// such fragment lies, with the open-sky share in alpha. So it shows what lies behind a near surface. It is drawn with
+    /// that map's faces, so a face is as old as that map's face (https://github.com/alexispurslane/tertius/wiki/environment-map,
+    /// "The capture"). No pass reads it yet: the light volume's outer border will (#191).
+    /// </summary>
+    public GpuImage? FarLight { get; }
+
+    /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the far light pass's color attachment.</summary>
+    public ImageView FarFaceView(CubeFace face) => farFaceViews[(int)face];
 
     /// <summary>The depth target of a face: D32, reversed, cleared for each depth range. The faces draw one after another.</summary>
     public GpuImage FaceDepth { get; }
@@ -419,6 +443,23 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         );
 
     /// <summary>
+    /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the far light pass draws
+    /// face by face, its readers sample, and the test hook copies.
+    /// </summary>
+    private static GpuImage CreateFarLight(VulkanDevice device, DeviceAllocator allocator, int faceSize) =>
+        GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            extent: new((uint)faceSize, (uint)faceSize),
+            format: RadianceFormat,
+            usage: ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit,
+            mipLevels: 1,
+            name: "environment far light",
+            arrayLayers: CubeFaces.Count,
+            cubeArray: true
+        );
+
+    /// <summary>
     /// Fills <paramref name="readbacks"/> with one readback buffer per frame slot. The map's own disposal frees the buffers
     /// made before a failure.
     /// </summary>
@@ -507,6 +548,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     public void Dispose()
     {
         images?.Dispose();
+        foreach (ImageView view in farFaceViews)
+            if (view.Handle != 0)
+                device.Vk.DestroyImageView(device.Device, view, null);
+        FarLight?.Dispose();
         foreach (GpuBuffer? readback in readbacks)
             readback?.Dispose();
         FaceDepth?.Dispose();
