@@ -1,0 +1,13 @@
+{
+  "scene": "trace-panels",
+  "window": { "width": 1280, "height": 720 },
+  "steps": [
+    { "do": "camera", "entity": "person" },
+    { "do": "run", "ticks": 60 },
+    { "do": "film", "name": "still", "frames": 20, "every": 1 },
+    { "do": "post", "to": { "kind": "topic", "name": "input" }, "event": "InputEvent", "payload": { "kind": "keyDown", "code": 68 } },
+    { "do": "film", "name": "walk", "frames": 240, "every": 1 },
+    { "do": "post", "to": { "kind": "topic", "name": "input" }, "event": "InputEvent", "payload": { "kind": "keyUp", "code": 68 } },
+    { "do": "film", "name": "end", "frames": 20, "every": 1 }
+  ]
+}

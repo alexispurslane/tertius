@@ -1,0 +1,8 @@
+{
+  "scene": "trace-box",
+  "window": { "width": 1280, "height": 720 },
+  "steps": [
+    { "do": "run", "ticks": 30 },
+    { "do": "film", "name": "box", "frames": 60, "every": 1 }
+  ]
+}
