@@ -89,7 +89,7 @@ void main()
         if (!hasParent || cellShare(level, fine, vec3(c) + 0.5) >= 1.0)
         {
             uint visSides = gatherVisSides(cell, 1u << 13u);
-            volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false, 255u, 0.0, false);
+            volume.taps[tapIndex] = packTap(1.0, visSides, 255u, 0.0, false);
         }
         return;
     }
@@ -110,7 +110,7 @@ void main()
     }
     if (!anyPlanes)
     {
-        volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false, 255u, 0.0, false);
+        volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false);
         return;
     }
 
@@ -124,7 +124,7 @@ void main()
         // The level's own planes pass the line, and a finer grid's planes close it without a cover (THE LINES'
         // OCCLUDERS).
         float pass = finerPlanesBlock(level, cPoint, sPoint, hit.dropped) ? 0.0 : 1.0;
-        volume.taps[tapIndex] = packTap(pass, visSides, 255u, 0.0, false, 255u, 0.0, false);
+        volume.taps[tapIndex] = packTap(pass, visSides, 255u, 0.0, false);
         return;
     }
     float auth = level == Levels - 1 ? cellShare(level, fine, vec3(hit.cell) + 0.5) : 1.0;
@@ -139,5 +139,5 @@ void main()
             frac = auth;
         }
     }
-    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, false, 255u, 0.0, false);
+    volume.taps[tapIndex] = packTap(1.0 - auth, visSides, code, frac, false);
 }
