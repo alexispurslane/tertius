@@ -238,4 +238,82 @@ public sealed class FarBorderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>
+    /// A closed cube room of white matte walls, 5 m on a side, from <paramref name="near"/> to <paramref name="near"/> + 5 m
+    /// along +X and 2.5 m to each side of the eye's level, under the uniform sky. The eye stands in the open and sees the sky
+    /// around the room. The room's floor inside the box takes the light of the outer grid's cells in the room, read as the
+    /// filter reads a floor's lobe: no cell in a closed room may hold the sky's light. At 2 m the room lies wholly inside
+    /// the box. A room that straddles a face of the box still fails, because its border cells take, along each direction,
+    /// the light that the eye sees past the room (THE FAR MASK, the parallax residual). The straddling case at 7 m belongs
+    /// to that bug's issue.
+    /// </summary>
+    [Theory]
+    [InlineData(2f)]
+    public void AClosedRoomTakesNoSkyLightOnItsFloorInsideTheBox(float near)
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            MaterialId matte = EnvironmentScenes.Matte(renderer);
+            RenderSnapshot snapshot = UniformSky();
+            var center = new Vector3(near + 2.5f, 0, 0);
+            foreach (Vector3 axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+            foreach (float side in new[] { -1f, 1f })
+                snapshot.Instances.Add(
+                    EnvironmentScenes.Facing(
+                        plane: plane,
+                        material: matte,
+                        center: center + 2.5f * side * axis,
+                        normal: side * axis,
+                        halfSize: 2.55f,
+                        chainDepth: TestChains.CamerasFrame
+                    )
+                );
+            Settle(renderer, snapshot);
+
+            Vector4[] field = renderer.ReadVolumeField();
+            Vector4 grid = renderer.ReadVolumeGrids()[VolumeSweepLayout.Levels - 1];
+            int level = VolumeSweepLayout.Levels - 1;
+            int cells = VolumeSweepLayout.SideOf(level);
+            float brightest = 0;
+            var rows = new List<(float Y, string Text)>();
+            for (int cx = 0; cx < cells; cx++)
+            for (int cz = 0; cz < cells; cz++)
+            for (int cy = 0; cy < cells; cy++)
+            {
+                var place = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
+                Vector3 inRoom = Vector3.Abs(place - center);
+                // Only the cells wholly inside the room: a cell that holds a wall holds the light of its outer face.
+                if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > 2.5f - grid.W)
+                    continue;
+                // The floor's lobe: the cosine-weighted mean over the directions whose light comes from above.
+                float sum = 0, weights = 0;
+                int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
+                    float cosine = -step.Y / new Vector3(step.X, step.Y, step.Z).Length();
+                    if (cosine <= 0)
+                        continue;
+                    sum += cosine * field[VolumeSweepLayout.FieldIndex(level, d, local)].X;
+                    weights += cosine;
+                }
+                float floor = sum / weights / Sky.X;
+                brightest = MathF.Max(brightest, floor);
+                rows.Add((place.Y, $"({place.X:F1}, {place.Y:F1}, {place.Z:F1}) {floor:G3}"));
+            }
+
+            VolumeTestReport.Write(
+                $"closed room from {near} m: brightest floor lobe {brightest:G4} of the sky; cells "
+                    + string.Join("; ", rows.OrderBy(r => r.Y).Select(r => r.Text))
+            );
+            brightest.Should().BeLessThan(1e-3f, "no line from the sky reaches a cell inside the closed room");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }
