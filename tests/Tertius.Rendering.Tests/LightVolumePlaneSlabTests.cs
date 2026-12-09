@@ -1,0 +1,133 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// THE SLAB (#177, #179, volume.glsl): a fitted plane stands off its surfaces by its fit error, so the per-pixel read
+/// gives it a slab behind it. A line that starts in the slab blocks there by the part of the slab between its start and
+/// the slab's far side, and the start of a place's lines crosses the slab of a plane that faces it by degrees. So the
+/// part of a level's corner weight that the read sees changes smoothly as a place moves, also where a line's start
+/// passes through a plane. A probe (volume_line_shares_probe.comp) reads that part at 200 places 4 mm apart on a floor.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class LightVolumePlaneSlabTests
+{
+    // The floor's top face (m), as the probe reads it.
+    private const float Floor = -0.935f;
+
+    // A step between neighbor places larger than this is a hard edge: the place on one side reads a different set of
+    // corners than the place on the other side.
+    private const float HardStep = 0.25f;
+
+    /// <summary>The part of a level's front weight that its own lines and its handed-down lines see at one place.</summary>
+    private readonly record struct Seen(float X, int Level, float Own, float Handed);
+
+    private static Seen[] Read(Action<VulkanRenderer, RenderSnapshot> addScene)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "volume_line_shares_probe.comp");
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            addScene(renderer, scene);
+            renderer.Render(scene, 1f);
+            renderer
+                .ReadVolumeGrids()[0]
+                .Should()
+                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the scene is given on this grid");
+            float[] image = probe.Read();
+            var seen = new List<Seen>();
+            for (int place = 0; place < 200; place++)
+                for (int level = 0; level < 3; level++)
+                {
+                    int at = 4 * (4 * place + 1 + level);
+                    seen.Add(new(X: image[4 * 4 * place], Level: level, Own: image[at], Handed: image[at + 1]));
+                }
+            return [.. seen];
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>A box of the white matte material between the corners <paramref name="a"/> and <paramref name="b"/>.</summary>
+    private static void AddBox(VulkanRenderer renderer, RenderSnapshot scene, Vector3 a, Vector3 b, Quaternion? rotation = null)
+    {
+        MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                material: white,
+                position: (a + b) / 2,
+                scale: Vector3.Abs(b - a),
+                chainDepth: TestChains.CamerasFrame,
+                rotation: rotation,
+                entity: (uint)scene.Instances.Count + 1
+            )
+        );
+    }
+
+    /// <summary>The largest step of each level's seen part between neighbor places, own lines and handed-down lines.</summary>
+    private static (float Own, float Handed, float OwnAt)[] LargestSteps(Seen[] seen) =>
+        [
+            .. Enumerable
+                .Range(0, 3)
+                .Select(level =>
+                {
+                    Seen[] line = [.. seen.Where(s => s.Level == level)];
+                    var steps = line.Zip(line.Skip(1), (a, b) => (Own: MathF.Abs(b.Own - a.Own), Handed: MathF.Abs(b.Handed - a.Handed), a.X)).ToArray();
+                    var own = steps.MaxBy(s => s.Own);
+                    return (own.Own, steps.Max(s => s.Handed), own.X);
+                }),
+        ];
+
+    private static string Describe((float Own, float Handed, float OwnAt)[] steps) =>
+        string.Join("; ", steps.Select((s, level) => $"level {level}: own {s.Own:G3} at x = {s.OwnAt:G3} m, handed {s.Handed:G3}"));
+
+    [Fact]
+    public void AFloorUnderATiltedPlateReadsItsCornersSmoothlyWhereTheGapUnderThePlateGrowsPastOneSlab()
+    {
+        // A plate 1 cm thick, tilted by 0.05 along x, so its underside stands 0.2 cm above the floor at x = -0.3 m and
+        // 4.2 cm at x = 0.5 m. The gap passes through one and two slabs of the 0.25 m grid, 1.6 and 3.1 cm, where the
+        // gap search starts to find the plate and the start crosses the plate's slab.
+        float angle = MathF.Atan(0.05f);
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                Vector3 middle = new(0.1f, 0.125f, Floor + 0.027f);
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: middle - new Vector3(0.6f, 0.45f, 0.005f),
+                    b: middle + new Vector3(0.6f, 0.45f, 0.005f),
+                    rotation: Quaternion.CreateFromAxisAngle(-Vector3.UnitY, angle)
+                );
+            }
+        );
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
+
+        VolumeTestReport.Write($"Plane slab, a floor under a tilted plate, largest steps: {Describe(steps)}");
+        steps.Should().OnlyContain(s => s.Own < HardStep && s.Handed < HardStep, "the start crosses the plate's slab by degrees");
+    }
+
+    [Fact]
+    public void AFloorUnderAHangingPlateReadsItsCornersSmoothlyWhereItsLinesStartInThePlatesPlane()
+    {
+        // A plate 1 cm thick across x at x = 0.07 m, hanging from 3 cm to 60 cm above the floor: the starts of all three
+        // levels' lines, a quarter cell above the floor, pass through its planes as the place moves along x.
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(renderer: renderer, scene: scene, a: new(0.065f, -0.3f, Floor + 0.03f), b: new(0.075f, 0.55f, Floor + 0.6f));
+            }
+        );
+        (float Own, float Handed, float OwnAt)[] steps = LargestSteps(seen);
+
+        VolumeTestReport.Write($"Plane slab, a floor under a hanging plate, largest steps: {Describe(steps)}");
+        steps.Should().OnlyContain(s => s.Own < HardStep && s.Handed < HardStep, "each start crosses the plate's slabs by degrees");
+    }
+}

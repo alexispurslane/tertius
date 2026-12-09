@@ -470,6 +470,29 @@ const float ReadCoverEdge = 0.46875;
 const float TouchCoverEdge = 0.25;
 const float PlaneCoverBand = 0.05;
 
+// THE SLAB (#177, #179). A fitted plane stands off its surfaces by its fit error: a coarse cell's plane of a two-sided
+// sheet's back side stood 1.9 to 5.2 cm in front of the cabin's roof beams, tilted 11°, and the 1 m cell's plane of a
+// walking person's legs ran down to the floor beside the feet. A place's lines start near it, and as the place moves,
+// their start moves through such a plane: before the slab, the floor beside the walking person read the corners on the
+// far side of the legs' plane in one pixel and not in the next, and the fill in the person's shadow ended at a sharp
+// line (#179). So the per-pixel read (THE READER) gives each plane a slab behind it, PlaneSlab cells of the grid that
+// the start's search reads deep (THE START), 1.6 cm on the 0.25 m grid. A line that crosses the plane blocks there as
+// at a plane. A line that starts in the slab blocks by the part of the slab between its start and the slab's far side,
+// times the mask's cover and the plane's bend, whichever way it runs. So a line's block falls from whole to none as its
+// start moves from the plane to the slab's far side. A line that starts in front of a plane still blocks whole. The
+// slab lies at the start alone: the corner's end of a line meets the plane alone, and so do the pieces of a line that
+// start further on, at a grid's box. The start of a place's lines crosses the slab of the plane that faces the place
+// by degrees (lineStart), so the read changes smoothly where the gap search finds or loses a surface (#177).
+// PlaneSlab is the only depth that kept every test: at 1/32 and 3/64 cell the start under a tilted plate still jumped,
+// and at 3/32 and 1/8 cell a start beside a closed box's 2 cm wall reached past the wall's inner face. The slab
+// takes the search's grid because a coarse level's own slab, 3.1 cm on the 0.5 m grid, held the start under the
+// closed box, 2.5 cm in front of the box's bottom. The walks that build the light field keep the hard plane: their
+// lines run between cell centers, field points and a plane's start 0.02 cell off it, which no place's move carries
+// through a plane, and a part of a slab that let light pass would leak it into the field. A depth per plane, from the
+// spread of its surfaces along its normal, would need that spread in the bins and new bits in the plane: one depth
+// cleared the cabin's roof, the seat and the walk.
+const float PlaneSlab = 1.0 / 16.0;
+
 // Whether the column of `mask` that holds `x`, in cells on the mask's two axes, is set (THE MASK'S COVER, the binary
 // tests).
 bool planeMaskHolds(uint mask, vec2 x)
@@ -530,10 +553,11 @@ vec3 fieldPointOf(int level, ivec3 c)
 
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
-// their masks' cover when it is true (THE MASK'S COVER). The plane of slot `skipSlot` of the cell `skipCell` (a global
-// cell, or -1) is left out. `hit` gets the plane that blocked the segment whole.
-float cellPlanesPass(
-    int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipSlot, bool soft, inout PlaneHit hit)
+// their masks' cover when it is true (THE MASK'S COVER). A plane is a slab `slab` cells thick behind it when `slab` is
+// above 0 (THE SLAB). The plane of slot `skipSlot` of the cell `skipCell` (a global cell, or -1) is left out. `hit`
+// gets the plane that blocked the segment whole.
+float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo, int skipCell, int skipSlot, bool soft,
+    float slab, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
     if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
@@ -554,8 +578,17 @@ float cellPlanesPass(
         if (abs(den) < 1e-9)
             continue;
         float t = (planeOffsetOf(packed) - dot(n, a - cell - vec3(0.5))) / den;
-        if (t < 0.0 || t > 1.0 || t < tFrom || t > tTo)
+        // THE SLAB: the segment meets the plane where it crosses it or starts in the slab behind it, and blocks by the
+        // part of the slab between its start and its far side, the span of t `behind`; it is tested at its point
+        // nearest the plane. A segment that ends before the plane does not meet it.
+        float slabT = slab / abs(den);
+        vec2 behind = den < 0.0 ? vec2(t, t + slabT) : vec2(t - slabT, t);
+        float crossedFrom = max(max(tFrom, 0.0), behind.x);
+        float crossedTo = min(min(tTo, 1.0), behind.y);
+        if (t > 1.0 || crossedFrom > crossedTo)
             continue;
+        float crossed = slab > 0.0 ? min(behind.y / slabT, 1.0) : 1.0;
+        t = clamp(t, crossedFrom, crossedTo);
         vec3 x = a + w * t - cell;
         if (min(x.x, min(x.y, x.z)) < -PlaneSeamMargin || max(x.x, max(x.y, x.z)) > 1.0 + PlaneSeamMargin)
             continue;
@@ -563,7 +596,7 @@ float cellPlanesPass(
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
             pass *= 1.0
-                - planeReadBlock(packed)
+                - planeReadBlock(packed) * crossed
                     * (1.0 - planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across)));
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
@@ -580,8 +613,10 @@ float cellPlanesPass(
 // cells that it touches (THE PLANES): 0 or 1 when `soft` is false. The walk goes along the cells of the segment from `a`
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
 // edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
-// `maxSteps` cells passes nothing. `hit` gets the first plane that blocks whole, in the order of the walk.
-float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, out PlaneHit hit)
+// `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is above 0
+// (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
+float planeSegmentPass(
+    int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab, out PlaneHit hit)
 {
     hit = PlaneHit(ivec3(0), -1, -1, a, vec2(1.0, 0.0));
     vec3 w = b - a;
@@ -623,7 +658,7 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
     for (int n = 0; n < maxSteps; ++n)
     {
         float tOut = min(min(tMax.x, tMax.y), min(tMax.z, t1));
-        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, hit);
+        pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
         if (pass == 0.0)
             return 0.0;
         if (tOut >= t1)
@@ -638,7 +673,8 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
             ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
             if (!withinGrid(level, beside))
                 continue;
-            pass *= cellPlanesPass(level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipSlot, soft, hit);
+            pass *= cellPlanesPass(
+                level, beside, a, w, tOut - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
             if (pass == 0.0)
                 return 0.0;
         }
@@ -658,14 +694,15 @@ float planeSegmentPass(int level, vec3 a, vec3 b, int maxSteps, int skipCell, in
 // Whether a plane blocks the segment from `a` to `b` (planeSegmentPass, by the bits of the masks).
 bool planeSegmentBlocked(int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, out PlaneHit hit)
 {
-    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipSlot, false, hit) == 0.0;
+    return planeSegmentPass(level, a, b, maxSteps, skipCell, skipSlot, false, 0.0, hit) == 0.0;
 }
 
-// The antialiased share of the segment from `a` to `b` that passes the planes (planeSegmentPass, soft).
+// The antialiased share of the segment from `a` to `b` that passes the planes, with a slab of PlaneSlab cells of
+// `level` (planeSegmentPass, soft).
 float planeSegmentTransmission(int level, vec3 a, vec3 b, int maxSteps)
 {
     PlaneHit hit;
-    return planeSegmentPass(level, a, b, maxSteps, -1, -1, true, hit);
+    return planeSegmentPass(level, a, b, maxSteps, -1, -1, true, PlaneSlab, hit);
 }
 
 // The cells that planeSegmentBlocked may walk on a segment of `level` that stays within a few cells.
@@ -716,14 +753,16 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
 
 // The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
 // (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
-float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft)
+// The piece that starts at `a` takes the planes as slabs `slab` cells of `level` thick (THE SLAB), and a piece that
+// starts further on takes them as planes: only the line's start moves through a plane as the place moves.
+float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab)
 {
     if (t1 <= t0)
         return 1.0;
     vec4 grid = volume.grids[level];
     PlaneHit hit;
-    return planeSegmentPass(
-        level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w, NearPlaneSteps, -1, -1, soft, hit);
+    return planeSegmentPass(level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w,
+        NearPlaneSteps, -1, -1, soft, t0 > 0.0 ? 0.0 : slab, hit);
 }
 
 // The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
@@ -741,9 +780,10 @@ float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
         if (span.x >= span.y)
             continue;
         if (inner.x >= inner.y)
-            pass *= linePiecePass(level, a, b, span.x, span.y, soft);
+            pass *= linePiecePass(level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0);
         else
-            pass *= linePiecePass(level, a, b, span.x, inner.x, soft) * linePiecePass(level, a, b, inner.y, span.y, soft);
+            pass *= linePiecePass(level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0)
+                * linePiecePass(level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0);
         inner = span;
     }
     return pass;
@@ -786,8 +826,8 @@ int finestGridAt(vec3 world, int level)
 // ReadCoverEdge (THE TWO MASKS). It leaves out the read mask's touch bits of thin parts. A thin part, such as the 1 cm
 // end face of a plate that leans over the place, covers no column center, and its touch bits reach past it: the
 // search took that face for a surface over the places beside the plate's foot, started their lines low and blacked
-// them. The search also leaves out the planes within OwnSheetDepth of the place: they belong to the back of the place's
-// own sheet. A double-sided mesh, such as the cabin's roof panels, holds a back side on its front side. The capture's
+// them. The search also leaves out the planes whose slab holds the place (THE SLAB): they belong to the back of the
+// place's own sheet, or stand off it by their fit error. A double-sided mesh, such as the cabin's roof panels, holds a back side on its front side. The capture's
 // inset moves the back side's plane 1 mm behind the sheet, but a traced place can lie a millimeter or more behind its
 // sheet, so that plane stands just in front of the place and faces it. The search took it for a surface across a gap,
 // started the place's lines under it and blacked the panels in hard polygons.
@@ -803,16 +843,9 @@ int finestGridAt(vec3 world, int level)
 // raised the leaving light pass's shader from 192 to 252 vector registers, cut its waves per SIMD from 8 to 6 and
 // slowed the pass by a fifth.
 
-// How far in front of a place, in cells of the grid that the search reads, a plane that faces back still belongs to
-// the place's own sheet (THE START): 7.8 mm on the 0.25 m grid. A traced place's error from its surface grows with
-// its distance from the camera, and so does the cell of the finest grid that holds it. The roof panels' back planes
-// stood 0.2 to 6 mm in front of their places. The real gaps that the start must find, behind a person on a seat,
-// measure 1 to 8 cm.
-const float OwnSheetDepth = 1.0 / 32.0;
-
 // The distance in cells of `level`, along the unit vector `n` from `p`, to the first plane of cell `c` past
-// OwnSheetDepth and nearer than `gap` that faces back along `n` and whose center mask covers the crossing (THE START),
-// or `gap` when no such plane lies in the cell. `p` and `c` are in cells of the level from its low corner. A plane
+// PlaneSlab (THE SLAB) and nearer than `gap` that faces back along `n` and whose center mask covers the crossing
+// (THE START), or `gap` when no such plane lies in the cell. `p` and `c` are in cells of the level from its low corner. A plane
 // faces back when its normal points against `n`: the place's own surface faces along `n`.
 float cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, float gap)
 {
@@ -828,7 +861,7 @@ float cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, float gap)
         if (den >= 0.0)
             continue;
         float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
-        if (t < OwnSheetDepth || t >= gap)
+        if (t < PlaneSlab || t >= gap)
             continue;
         vec3 at = p + n * t - cell;
         if (min(at.x, min(at.y, at.z)) < -PlaneSeamMargin || max(at.x, max(at.y, at.z)) > 1.0 + PlaneSeamMargin)
@@ -878,8 +911,11 @@ float standOffOf(int level)
 }
 
 // The start of the lines of a place at `world` (in meters, in the grids' frame) on a surface with the unit normal
-// `geometricNormal`, at the stand-off of `startGrid`, capped by the gap in front of the place (THE START). The search
-// reads `searchGrid`: the 0.25 m grid when the place lies in its box, and `startGrid` otherwise. It looks up to two
+// `geometricNormal`, at the stand-off of `startGrid`, capped by the gap in front of the place (THE START): at the gap's
+// middle where the gap is at least two slabs (THE SLAB). Between one slab and two, the start lies 3 slabs minus the gap
+// off the place: it crosses the slab behind the plane that the search found from the slab's far side, at a gap of one
+// slab, to the plane, at one and a half, so that the read changes smoothly where the search finds or loses the plane.
+// The search reads `searchGrid`: the 0.25 m grid when the place lies in its box, and `startGrid` otherwise. It looks up to two
 // stand-offs far, and `gap` gets the distance (in meters) to the surface that it found, or two stand-offs when it found
 // none.
 vec3 lineStart(int startGrid, vec3 world, vec3 geometricNormal, out int searchGrid, out float gap)
@@ -891,7 +927,8 @@ vec3 lineStart(int startGrid, vec3 world, vec3 geometricNormal, out int searchGr
     searchGrid = inBox ? 0 : startGrid;
     vec4 grid = volume.grids[searchGrid];
     gap = planeGapAlong(searchGrid, (world - grid.xyz) / grid.w, geometricNormal, 2.0 * standOff / grid.w) * grid.w;
-    return world + min(standOff, 0.5 * gap) * geometricNormal;
+    float slab = PlaneSlab * grid.w;
+    return world + min(standOff, max(0.5 * gap, 3.0 * slab - gap)) * geometricNormal;
 }
 
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
@@ -952,6 +989,9 @@ void volumeCornerShares(
     float gap;
     vec3 start = lineStart(startGrid, world, geometricNormal, searchGrid, gap);
     bool throughGap = !handedDown && level > searchGrid && gap < 2.0 * standOffOf(startGrid);
+    // The level's own line takes the slab of the grid that the start's search read (THE SLAB), so that a start in
+    // front of the surface that the search found stays in front of that surface's planes on the level.
+    float ownSlab = PlaneSlab * volume.grids[searchGrid].w / grid.w;
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
@@ -972,8 +1012,8 @@ void volumeCornerShares(
             int pieces = throughGap && rise > 0.0 ? 2 : 1;
             float pass = 1.0;
             for (int piece = 0; piece < pieces && pass > 0.0; ++piece)
-                pass *= linePiecePass(
-                    piece == 0 ? level : searchGrid, start, end, 0.0, piece == 0 ? 1.0 : min(1.0, gap / rise), true);
+                pass *= linePiecePass(piece == 0 ? level : searchGrid, start, end, 0.0,
+                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab);
             shares[i] = pass;
         }
     }

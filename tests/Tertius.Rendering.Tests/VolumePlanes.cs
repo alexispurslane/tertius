@@ -1019,6 +1019,12 @@ internal static class VolumePlanes
     /// <summary>Half the width of the cover's band over which <see cref="Transmission"/> falls from 1 to 0.</summary>
     public const float CoverBand = 0.05f;
 
+    /// <summary>
+    /// How far a plane's slab in the read reaches to each side of the plane along its normal, in cells (volume.glsl,
+    /// PlaneSlab): a soft walk blocks at a plane by the part of the slab's thickness that its segment crosses.
+    /// </summary>
+    public const float Slab = 1f / 16;
+
     // The walk of Blocked and SegmentTransmission: the product of the planes' transmissions, binary when `soft` is false.
     private static float Walk(uint[] planes, int level, Vector3 a, Vector3 b, bool soft)
     {
@@ -1139,8 +1145,18 @@ internal static class VolumePlanes
             if (MathF.Abs(den) < 1e-9f)
                 continue;
             float t = (p.Offset - Vector3.Dot(p.Normal, a - cell - new Vector3(0.5f))) / den;
-            if (t < 0 || t > 1 || t < tFrom || t > tTo)
+            // The read's slab behind the plane: the span of t over which the segment crosses the plane or starts in
+            // the slab, the part of the slab between the segment's start and its far side, and the segment's point
+            // nearest the plane (volume.glsl, THE SLAB).
+            float slab = soft ? Slab / MathF.Abs(den) : 0;
+            float behindFrom = den < 0 ? t : t - slab;
+            float behindTo = den < 0 ? t + slab : t;
+            float crossedFrom = MathF.Max(MathF.Max(tFrom, 0), behindFrom);
+            float crossedTo = MathF.Min(MathF.Min(tTo, 1), behindTo);
+            if (t > 1 || crossedFrom > crossedTo)
                 continue;
+            float crossed = soft ? MathF.Min(behindTo / slab, 1) : 1;
+            t = Math.Clamp(t, crossedFrom, crossedTo);
             Vector3 x = a + w * t - cell;
             if (
                 MathF.Min(x.X, MathF.Min(x.Y, x.Z)) < -SeamMargin
@@ -1154,7 +1170,7 @@ internal static class VolumePlanes
                 return 0;
             if (soft)
                 transmission *=
-                    1 - ReadBlock(p) * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
+                    1 - ReadBlock(p) * crossed * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
             if (transmission == 0)
                 return 0;
         }
