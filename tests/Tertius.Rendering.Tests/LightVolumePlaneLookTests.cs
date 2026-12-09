@@ -44,7 +44,8 @@ public sealed class LightVolumePlaneLookTests
             float[] read = probe.Read();
             uint[] looks = renderer.ReadVolumeLooks();
 
-            read.Length.Should().BeGreaterThanOrEqualTo(CellCount * 6 * ProbePixelsPerFace * 4, "every face has its pixels");
+            read.Length.Should()
+                .BeGreaterThanOrEqualTo(CellCount * 6 * ProbePixelsPerFace * 4, "every face has its pixels");
             var mismatches = new List<string>();
             ulong[] glowTotals = new ulong[2];
             for (int cell = 0; cell < CellCount; cell++)
@@ -70,7 +71,9 @@ public sealed class LightVolumePlaneLookTests
                     actual[part * 4 + w] = (uint)read[low] | ((uint)read[low + 4] << 16);
                 }
                 if (!actual.SequenceEqual(expected) && mismatches.Count < 8)
-                    mismatches.Add($"cell {cell} facing {facing}: [{string.Join(", ", actual)}] against [{string.Join(", ", expected)}]");
+                    mismatches.Add(
+                        $"cell {cell} facing {facing}: [{string.Join(", ", actual)}] against [{string.Join(", ", expected)}]"
+                    );
             }
 
             mismatches.Should().BeEmpty("a face's look is its facing's three bins' looks");
@@ -121,17 +124,9 @@ public sealed class LightVolumePlaneLookTests
             int restAt = VolumePlanes.LookAt(0, cell, up[0].Bin);
             int moversAt = VolumePlanes.LookAt(1, cell, up[0].Bin);
             looks.AsSpan(restAt, 4).ToArray().Should().Equal(floorPaint, "the group at rest holds the floor's paint");
-            looks
-                .AsSpan(moversAt, 4)
-                .ToArray()
-                .Should()
-                .Equal(moverPaint, "the movers' group holds the mover's paint");
+            looks.AsSpan(moversAt, 4).ToArray().Should().Equal(moverPaint, "the movers' group holds the mover's paint");
             looks.AsSpan(restAt + 4, 3).ToArray().Should().Equal([0u, 0u, 0u], "the floor does not glow");
-            looks
-                .AsSpan(moversAt + 4, 3)
-                .ToArray()
-                .Should()
-                .Equal([area * 3 / 4, 0u, 0u], "the mover glows red");
+            looks.AsSpan(moversAt + 4, 3).ToArray().Should().Equal([area * 3 / 4, 0u, 0u], "the mover glows red");
         }
         finally
         {

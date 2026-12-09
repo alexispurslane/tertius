@@ -782,9 +782,10 @@ internal static class VolumePlanes
             {
                 int bin = facing * HeightBins + hb;
                 int at = (childCell * BinsPerCell + bin) * BinWords;
-                int parentBin = r.Bins[at] == 0
-                    ? EmptyChildsParentBin(oct, a, hb)
-                    : ShapesParentBin(bins: r.Bins, at: at, oct: oct, a: a);
+                int parentBin =
+                    r.Bins[at] == 0
+                        ? EmptyChildsParentBin(oct, a, hb)
+                        : ShapesParentBin(bins: r.Bins, at: at, oct: oct, a: a);
                 for (int g = 0; g < LookGroups; g++)
                 for (int w = 0; w < LookWords; w++)
                 {
