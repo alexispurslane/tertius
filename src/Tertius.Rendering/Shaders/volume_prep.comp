@@ -46,26 +46,24 @@ ivec3 parentCellOf(ivec3 c, int level)
     return clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
 }
 
-// The sweep rates of plane slot `slot` of the global cell `gCell` along `step` (THE PLANE'S SURFACE): its projected area
-// along the direction over the visible taps' weights, its radiance `rad` of bounce `bounceNumber`, and whether it
-// holds paint. False for an empty slot or a plane that sends nothing along the direction.
+// The sweep rate of plane slot `slot` of the global cell `gCell` along `step` (THE PLANE'S SURFACE): its projected area
+// along the direction over the weights of the taps that it sees, its radiance `rad` of bounce `bounceNumber`, and
+// whether it holds paint. One rate serves every cell that takes the plane's light: its own cell, the cells that see it
+// through a tap, and the cells whose taps it closes (#184). False for an empty slot or a plane that sends nothing along
+// the direction.
 bool planeRates(
     int gCell,
     int slot,
     ivec3 step,
     vec3 projectedDir,
     uint bounceNumber,
-    out float rateSelf,
-    out float rateCross,
-    out float rateExcess,
+    out float rate,
     out bool selfV,
     out bool hasPaint,
     out vec3 rad
 )
 {
-    rateSelf = 0.0;
-    rateCross = 0.0;
-    rateExcess = 0.0;
+    rate = 0.0;
     selfV = false;
     hasPaint = false;
     rad = vec3(0.0);
@@ -83,14 +81,7 @@ bool planeRates(
     float ap = dot(areaVec, projectedDir);
     if (ap <= 0.0)
         return false;
-    float len2 = dot(areaVec, areaVec);
-    if (len2 <= 1e-12)
-        return false;
-
-    vec3 n = areaVec * inversesqrt(len2);
     float wVis = 0.0;
-    float wCross = 0.0;
-    float wCorner = 0.0;
     for (int ti = 0; ti < 4; ++ti)
     {
         ivec3 tapOff;
@@ -101,21 +92,11 @@ bool planeRates(
         if ((mask & (1u << uint(tapVectorIndex(tv)))) == 0u)
             continue;
         wVis += wi;
-        if (dot(vec3(tv), n) > 1e-4)
-            wCross += wi;
-        int posAxes =
-            int(float(tv.x) * n.x > 1e-3) +
-            int(float(tv.y) * n.y > 1e-3) +
-            int(float(tv.z) * n.z > 1e-3);
-        if (posAxes >= 2)
-            wCorner += wi;
     }
     if (wVis <= 1e-6)
         return false;
 
-    rateSelf = min(1.0, ap / wVis);
-    rateCross = min(1.0, ap / (wCross > 1e-6 ? wCross : wVis));
-    rateExcess = (ap > wVis && wCorner > 1e-6) ? min(1.0, (ap - wVis) / wCorner) : 0.0;
+    rate = min(1.0, ap / wVis);
     selfV = (mask & (1u << 13u)) != 0u;
     hasPaint = bounceNumber == 0u && holdsPaint(planePaint(k));
     rad = planeRadiance(k, an.w, bounceNumber);
@@ -132,7 +113,6 @@ void accumulateTapHit(
     ivec3 step,
     vec3 projectedDir,
     uint bounceNumber,
-    bool inGrid,
     inout vec3 tapEmit,
     inout float tapCov,
     inout bool hasBounce2
@@ -152,12 +132,11 @@ void accumulateTapHit(
         return;
     int hCell = firstCellOf(hLevel) + cellIndex(hLevel, hCoord);
     int hSlot = int(code % 6u);
-    float rSelf, rCross, rExcess;
+    float rate;
     bool selfV, hasPaint;
     vec3 rad;
-    if (planeRates(hCell, hSlot, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
+    if (planeRates(hCell, hSlot, step, projectedDir, bounceNumber, rate, selfV, hasPaint, rad))
     {
-        float rate = inGrid ? rExcess : rCross;
         float share = frac * rate;
         tapEmit += share * rad;
         tapCov += share;
@@ -245,12 +224,12 @@ void main()
                 {
                     int s = findLSB(vis);
                     vis &= vis - 1u;
-                    float rSelf, rCross, rExcess;
+                    float rate;
                     bool selfV, hasPaint;
                     vec3 rad;
-                    if (planeRates(sGlobal, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
+                    if (planeRates(sGlobal, s, step, projectedDir, bounceNumber, rate, selfV, hasPaint, rad))
                     {
-                        float shareTerm = (selfV ? (1.0 - passShare) * rCross : rCross) * sAuth;
+                        float shareTerm = (selfV ? (1.0 - passShare) * rate : rate) * sAuth;
                         tapEmit += shareTerm * rad;
                         tapCov += shareTerm;
                         if (hasPaint && shareTerm > 0.0)
@@ -259,12 +238,12 @@ void main()
                 }
             }
             if (tapHitCode(tap) < 162u)
-                accumulateTapHit(tap, level, c, ivec3(0), step, projectedDir, bounceNumber, true, tapEmit, tapCov, hasBounce2);
+                accumulateTapHit(tap, level, c, ivec3(0), step, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
         }
         else if (tapHitCode(tap) < 162u)
         {
             ivec3 coarse = hasParent ? parentCellOf(sCell, level) : ivec3(0);
-            accumulateTapHit(tap, level, c, coarse, step, projectedDir, bounceNumber, false, tapEmit, tapCov, hasBounce2);
+            accumulateTapHit(tap, level, c, coarse, step, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
         }
 
         if (tapCov > 1.0)
@@ -291,14 +270,14 @@ void main()
         {
             int s = findLSB(selfVis);
             selfVis &= selfVis - 1u;
-            float rSelf, rCross, rExcess;
+            float rate;
             bool selfV, hasPaint;
             vec3 rad;
-            if (planeRates(cell, s, step, projectedDir, bounceNumber, rSelf, rCross, rExcess, selfV, hasPaint, rad))
+            if (planeRates(cell, s, step, projectedDir, bounceNumber, rate, selfV, hasPaint, rad))
             {
-                selfEmit += rSelf * rad;
-                selfCov += rSelf;
-                if (hasPaint && rSelf > 0.0)
+                selfEmit += rate * rad;
+                selfCov += rate;
+                if (hasPaint && rate > 0.0)
                     hasBounce2 = true;
             }
         }
@@ -319,7 +298,7 @@ void main()
         if (hasParent && tapHitCode(selfTap) < 162u)
         {
             ivec3 coarse = parentCellOf(c, level);
-            accumulateTapHit(selfTap, level, c, coarse, step, projectedDir, bounceNumber, false, hEmit, hCov, hasBounce2);
+            accumulateTapHit(selfTap, level, c, coarse, step, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
         }
         if (hCov > 1.0)
         {
