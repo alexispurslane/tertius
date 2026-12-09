@@ -537,7 +537,9 @@ public sealed class LightVolumeWallSceneTests
         // volume_prep.comp), and 0.877 to 0.891 when a plane also sees the field points behind it (volume_vis.comp).
         double turned = SlantedWash(cell) / StraightWash(cell);
         Report($"wash along a wall turned by 30 degrees over the straight wall's, cell {cell}: {turned:G4}");
-        turned.Should().BeInRange(0.85, 1.15, "a wall washes the floor in front of it alike at every angle to the grid");
+        turned
+            .Should()
+            .BeInRange(0.85, 1.15, "a wall washes the floor in front of it alike at every angle to the grid");
     }
 
     [Theory]
