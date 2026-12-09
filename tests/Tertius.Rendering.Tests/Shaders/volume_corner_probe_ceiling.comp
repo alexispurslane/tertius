@@ -1,0 +1,8 @@
+#version 460
+// Test tool: volume_corner_probe.comp at places of a ceiling at z = 0.035 m that faces -z, for
+// LightVolumeClosedBoxTests. The pixels hold what that probe's pixels hold.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+#define ProbeFaceZ 0.035
+#define ProbeFaceSign -1.0
+#include "volume_corner_probe.glsl"
