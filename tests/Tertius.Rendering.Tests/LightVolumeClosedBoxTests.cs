@@ -41,68 +41,82 @@ public sealed class LightVolumeClosedBoxTests
         try
         {
             var probe = ScreenTraceProbe.On(renderer, "volume_corner_probe.comp");
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
-            MaterialId glow = renderer.CreateMaterial(
-                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
-            );
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            void Add(MaterialId material, Vector3 min, Vector3 max) =>
-                scene.Instances.Add(
-                    Gpu.Instance(
-                        mesh: box,
-                        material: material,
-                        position: (min + max) / 2,
-                        scale: max - min,
-                        chainDepth: TestChains.CamerasFrame,
-                        entity: (uint)scene.Instances.Count + 1
-                    )
-                );
-            Add(white, new(-1, -0.75f, Floor - 0.04f), new(1, 0.75f, Floor));
-            Vector3 outer0 = new(Low - HalfWall, Low - HalfWall, Bottom - HalfWall),
-                outer1 = new(High + HalfWall, High + HalfWall, Top + HalfWall),
-                inner0 = new(Low + HalfWall, Low + HalfWall, Bottom + HalfWall),
-                inner1 = new(High - HalfWall, High - HalfWall, Top - HalfWall);
-            Add(white, outer0, outer1 with { X = inner0.X });
-            Add(white, outer0 with { X = inner1.X }, outer1);
-            Add(white, outer0, outer1 with { Y = inner0.Y });
-            Add(white, outer0 with { Y = inner1.Y }, outer1);
-            Add(white, outer0, outer1 with { Z = inner0.Z });
-            Add(white, outer0 with { Z = inner1.Z }, outer1);
-            Add(glow, new(0.05f, 0.05f, -0.7f), new(0.2f, 0.2f, -0.55f));
-            renderer.Render(scene, 1f);
+            renderer.Render(Scene(renderer), 1f);
             renderer
                 .ReadVolumeGrids()[0]
                 .Should()
                 .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the box's walls are given on this grid");
-            float[] image = probe.Read();
-            var corners = new List<Corner>();
-            for (int place = 0; place < 80; place++)
-            {
-                int at = 4 * 49 * place;
-                Vector3 position = new(image[at], image[at + 1], image[at + 2]);
-                for (int k = 0; k < 24; k++)
-                {
-                    int a = at + 4 + 8 * k;
-                    corners.Add(
-                        new(
-                            Place: position,
-                            Level: k / 8,
-                            Point: new(image[a], image[a + 1], image[a + 2]),
-                            InFront: image[a + 3] > 0.5f,
-                            Own: image[a + 4],
-                            Handed: image[a + 5],
-                            Weight: image[a + 6]
-                        )
-                    );
-                }
-            }
-            return [.. corners];
+            return Corners(probe.Read());
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>The floor, the box's six walls and the red lamp inside the box.</summary>
+    private static RenderSnapshot Scene(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+        MaterialId glow = renderer.CreateMaterial(
+            new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(8, 0, 0))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        void Add(MaterialId material, Vector3 min, Vector3 max) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: material,
+                    position: (min + max) / 2,
+                    scale: max - min,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+        Add(white, new(-1, -0.75f, Floor - 0.04f), new(1, 0.75f, Floor));
+        Vector3 outer0 = new(Low - HalfWall, Low - HalfWall, Bottom - HalfWall),
+            outer1 = new(High + HalfWall, High + HalfWall, Top + HalfWall),
+            inner0 = new(Low + HalfWall, Low + HalfWall, Bottom + HalfWall),
+            inner1 = new(High - HalfWall, High - HalfWall, Top - HalfWall);
+        Add(white, outer0, outer1 with { X = inner0.X });
+        Add(white, outer0 with { X = inner1.X }, outer1);
+        Add(white, outer0, outer1 with { Y = inner0.Y });
+        Add(white, outer0 with { Y = inner1.Y }, outer1);
+        Add(white, outer0, outer1 with { Z = inner0.Z });
+        Add(white, outer0 with { Z = inner1.Z }, outer1);
+        Add(glow, new(0.05f, 0.05f, -0.7f), new(0.2f, 0.2f, -0.55f));
+        return scene;
+    }
+
+    /// <summary>
+    /// The corners in the probe's image: 49 pixels per place, the place in the first, then two pixels per corner of each
+    /// level (volume_corner_probe.comp).
+    /// </summary>
+    private static Corner[] Corners(float[] image)
+    {
+        var corners = new List<Corner>();
+        for (int place = 0; place < 80; place++)
+        {
+            int at = 4 * 49 * place;
+            Vector3 position = new(image[at], image[at + 1], image[at + 2]);
+            for (int k = 0; k < 24; k++)
+            {
+                int a = at + 4 + 8 * k;
+                corners.Add(
+                    new(
+                        Place: position,
+                        Level: k / 8,
+                        Point: new(image[a], image[a + 1], image[a + 2]),
+                        InFront: image[a + 3] > 0.5f,
+                        Own: image[a + 4],
+                        Handed: image[a + 5],
+                        Weight: image[a + 6]
+                    )
+                );
+            }
+        }
+        return [.. corners];
     }
 
     private static bool InsideTheBox(Vector3 point) =>
