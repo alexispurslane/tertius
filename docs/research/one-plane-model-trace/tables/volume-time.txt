@@ -1,0 +1,23 @@
+ab-deck
+  k1: volume median 0.616 ms, runs 0.614, 0.628, 0.619, 0.616, 0.616
+  k2: volume median 0.905 ms, runs 0.902, 0.913, 0.922, 0.905, 0.899
+  k4: volume median 1.517 ms, runs 1.511, 1.517, 1.521, 1.520, 1.516
+  main: volume median 0.937 ms, runs 0.934, 0.946, 0.946, 0.937, 0.937
+ab2-deck
+  b: volume median 0.819 ms, runs 0.828, 0.833, 0.819, 0.815, 0.813
+  k2: volume median 0.905 ms, runs 0.903, 0.921, 0.913, 0.905, 0.900
+  main: volume median 0.939 ms, runs 0.936, 0.943, 0.939, 0.939, 0.939
+ab2-cabin
+  b: volume median 1.340 ms, runs 1.340, 1.786, 1.332, 1.330, 1.342
+  k2: volume median 1.260 ms, runs 1.265, 1.260, 1.257, 1.263, 1.255
+  main: volume median 1.064 ms, runs 1.076, 1.064, 1.574, 1.055, 1.054
+ab2-crowd
+  b: volume median 1.150 ms, runs 1.150, 1.150, 1.141, 1.140, 1.150
+  k2: volume median 1.183 ms, runs 1.187, 1.187, 1.183, 1.178, 1.179
+  main: volume median 1.184 ms, runs 1.186, 1.184, 1.184, 1.180, 1.179
+ab3-cabin
+  k1: volume median 0.842 ms, runs 0.846, 0.843, 0.842, 0.842, 0.842
+  main: volume median 1.057 ms, runs 1.059, 1.057, 1.058, 1.055, 1.055
+ab3-crowd
+  k1: volume median 0.880 ms, runs 0.880, 0.879, 0.880, 0.880, 0.880
+  main: volume median 1.184 ms, runs 1.185, 1.186, 1.184, 1.184, 1.184

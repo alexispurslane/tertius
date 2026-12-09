@@ -1,0 +1,35 @@
+snap walk: step at the snap 0, largest beside 0, bound 3.898E-06; 0.001949, 0.001949, 0.001949, 0.001949, 0.001949, 0.001949, 0.001949, 0.001949, 0.001949, 0.001949
+snap walk: step at the snap 4.366E-09, largest beside 3.706E-05, bound 4.066E-05; 0.00195, 0.00195, 0.00195, 0.001876, 0.001802, 0.001728, 0.001654, 0.00158, 0.001506, 0.001432
+snap walk: step at the snap 6.936E-05, largest beside 0.0002035, bound 0.000233; 0.01434, 0.01435, 0.01434, 0.01434, 0.01475, 0.01531, 0.01586, 0.01642, 0.01697, 0.01753
+door L0 ix=0 iz=0 share=0.1053
+door L0 ix=0 iz=1 share=0.1021
+door L0 ix=0 iz=2 share=0.1057
+door L0 ix=0 iz=3 share=0.1057
+door L0 ix=1 iz=0 share=0.1118
+door L0 ix=1 iz=1 share=0.1105
+door L0 ix=1 iz=2 share=0.1142
+door L0 ix=1 iz=3 share=0.1142
+door L0 ix=2 iz=0 share=0.1406
+door L0 ix=2 iz=1 share=0.1386
+door L0 ix=2 iz=2 share=0.1423
+door L0 ix=2 iz=3 share=0.1423
+door L0 ix=3 iz=0 share=0.1383
+door L0 ix=3 iz=1 share=0.1368
+door L0 ix=3 iz=2 share=0.1412
+door L0 ix=3 iz=3 share=0.1412
+door L1 ix=0 iz=0 share=0.0008928
+door L1 ix=0 iz=1 share=0.0005728
+door L1 ix=0 iz=2 share=0.0004997
+door L1 ix=0 iz=3 share=0.0001327
+door L1 ix=1 iz=0 share=0.004813
+door L1 ix=1 iz=1 share=0.007863
+door L1 ix=1 iz=2 share=0.007123
+door L1 ix=1 iz=3 share=0.001479
+door L1 ix=2 iz=0 share=0.008033
+door L1 ix=2 iz=1 share=0.009057
+door L1 ix=2 iz=2 share=0.007509
+door L1 ix=2 iz=3 share=0.001456
+door L1 ix=3 iz=0 share=0.01508
+door L1 ix=3 iz=1 share=0.01991
+door L1 ix=3 iz=2 share=0.0198
+door L1 ix=3 iz=3 share=0.01455
