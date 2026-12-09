@@ -382,8 +382,7 @@ public sealed class LightVolumeHandDownTests
         // Near the plate's edge only the corner under the plate lies on the place's side, at a trilinear weight of about
         // 0.1, so the place sees about 0.1 / 0.25 of the grid's weight (THE READER, the regularization): 0.477 at 0.01 m.
         darkest
-            .FinestSeen
-            .Should()
+            .FinestSeen.Should()
             .BeGreaterThan(
                 0f,
                 "a line's start lies in the gap on the place's side of the plate, so the corners under the plate stay seen"
@@ -405,7 +404,11 @@ public sealed class LightVolumeHandDownTests
         VolumeTestReport.Write(
             $"Gap start, beside a plate leaning 60° from {height} m: {open.Length} places on the open side, darkest at "
                 + $"x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight, light {darkest.Light:G4}"
-                + (blind.Length == 0 ? "" : $"; {blind.Length} see less than half, x from {blind.Min(p => p.Position.X):G4} to {blind.Max(p => p.Position.X):G4}")
+                + (
+                    blind.Length == 0
+                        ? ""
+                        : $"; {blind.Length} see less than half, x from {blind.Min(p => p.Position.X):G4} to {blind.Max(p => p.Position.X):G4}"
+                )
         );
         open.Length.Should().BeGreaterThan(4);
         darkest.FinestSeen.Should().BeGreaterThan(0.5f, "the plate stands on the other side of these places");
