@@ -42,7 +42,7 @@ public sealed class LightVolumeHandDownTests
     );
 
     /// <summary>The scene of one test, its box mesh and its two materials.</summary>
-    private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
+    private sealed class Kit(RenderSnapshot scene, MeshId box, MeshId sheet, MaterialId white, MaterialId glow)
     {
         public RenderSnapshot Scene => scene;
 
@@ -56,6 +56,23 @@ public sealed class LightVolumeHandDownTests
             scene.Instances.Add(
                 Gpu.Instance(
                     mesh: box,
+                    material: white,
+                    position: center,
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: rotation,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+
+        /// <summary>
+        /// Adds a white two-sided square sheet of <paramref name="size"/> (m) around <paramref name="center"/>, turned by
+        /// <paramref name="rotation"/>. The sheet lies in its local xz plane, and its front faces its local +y.
+        /// </summary>
+        public void WhiteSheet(Vector3 center, Vector3 size, Quaternion rotation) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: sheet,
                     material: white,
                     position: center,
                     scale: size,
@@ -92,12 +109,13 @@ public sealed class LightVolumeHandDownTests
         {
             var probe = ScreenTraceProbe.On(renderer, "volume_hand_down_probe.comp");
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId sheet = renderer.CreateMesh(TwoSided(Primitives.Plane(0.5f)));
             MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            build(new Kit(scene: scene, box: box, white: white, glow: glow));
+            build(new Kit(scene: scene, box: box, sheet: sheet, white: white, glow: glow));
             renderer.Render(scene, 1f);
             renderer
                 .ReadVolumeGrids()[0]
@@ -125,6 +143,22 @@ public sealed class LightVolumeHandDownTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="mesh"/> with a reversed copy of each triangle on the same place, as the glTF reader makes a mesh
+    /// whose material is double-sided.
+    /// </summary>
+    private static MeshData TwoSided(MeshData mesh)
+    {
+        Vertex[] vertices = [.. mesh.Vertices, .. mesh.Vertices.Select(v => v with { Normal = -v.Normal, Tangent = v.Tangent with { W = -v.Tangent.W } })];
+        uint back = (uint)mesh.Vertices.Length;
+        uint[] indices =
+        [
+            .. mesh.Indices,
+            .. mesh.Indices.Chunk(3).SelectMany(t => new[] { t[0] + back, t[2] + back, t[1] + back }),
+        ];
+        return new(vertices, indices);
     }
 
     /// <summary>
@@ -387,6 +421,38 @@ public sealed class LightVolumeHandDownTests
                 0f,
                 "a line's start lies in the gap on the place's side of the plate, so the corners under the plate stay seen"
             );
+    }
+
+    [Theory]
+    [InlineData(0.0015f)]
+    [InlineData(0.002f)]
+    public void APlaceJustBehindItsOwnTwoSidedSheetKeepsTheCornersInFrontOfIt(float depth)
+    {
+        // A sheet with no thickness and triangles on both sides, as the glTF reader makes a double-sided mesh, faces the
+        // emitter. Its back side's plane lies on its front side's plane. The places lie `depth` (m) behind the sheet, as a
+        // traced position lies 0.2 to 0.6 mm behind the cabin's two-sided roof panels, so the back side's plane stands
+        // over them and faces them. A gap search that took it for a surface across a gap would start their lines under
+        // it and black them.
+        Place[] places = Probe(
+            kit =>
+            {
+                kit.WhiteSheet(
+                    center: new(0, 0, Face + depth),
+                    size: new(2, 1, 1.5f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2)
+                );
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+        Place darkest = places.MinBy(p => p.FinestSeen);
+        int blind = places.Count(p => p.FinestSeen < 0.5f);
+
+        VolumeTestReport.Write(
+            $"Gap start, {depth} m behind a two-sided sheet: {places.Length} places, {blind} see less than half, darkest "
+                + $"at x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight"
+        );
+        darkest.FinestSeen.Should().BeGreaterThan(0.5f, "nothing but the emitter stands in front of the sheet");
     }
 
     [Theory]

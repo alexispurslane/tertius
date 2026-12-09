@@ -736,13 +736,23 @@ int finestGridAt(vec3 world, int level)
 // ReadCoverEdge (THE TWO MASKS). It leaves out the read mask's touch bits of thin parts. A thin part, such as the 1 cm
 // end face of a plate that leans over the place, covers no column center, and its touch bits reach past it: the
 // search took that face for a surface over the places beside the plate's foot, started their lines low and blacked
-// them.
+// them. The search also leaves out the planes within OwnSheetDepth of the place: they belong to the back of the place's
+// own sheet. A double-sided mesh, such as the cabin's roof panels, holds a back side on its front side. The capture's
+// inset moves the back side's plane 1 mm behind the sheet, but a traced place can lie a millimeter or more behind its
+// sheet, so that plane stands just in front of the place and faces it. The search took it for a surface across a gap,
+// started the place's lines under it and blacked the panels in hard polygons.
+
+// How far in front of a place, in cells of the start grid, a plane that faces back still belongs to the place's own
+// sheet (THE START): 7.8 mm on the 0.25 m grid. A traced place's error from its surface grows with its distance from the
+// camera, and so does the cell of the finest grid that holds it. The roof panels' back planes stood 0.2 to 6 mm in front
+// of their places. The real gaps that the start must find, behind a person on a seat, measure 1 to 8 cm.
+const float OwnSheetDepth = 1.0 / 32.0;
 
 // The distance in cells of `level`, along the unit vector `n` from `p` (in cells of the level from its low corner), to
-// the first plane that faces back along `n` and whose center mask covers the crossing (THE START), or `reach` when
-// no such plane lies within `reach`. A plane faces back when its normal points against `n`: the place's own surface
-// faces along `n`. `reach` is at most about half a cell, so the cells that the segment touches lie in a box of
-// 2 × 2 × 2 cells.
+// the first plane past OwnSheetDepth that faces back along `n` and whose center mask covers the crossing (THE START),
+// or `reach` when no such plane lies within `reach`. A plane faces back when its normal points against `n`: the place's
+// own surface faces along `n`. `reach` is at most about half a cell, so the cells that the segment touches lie in a box
+// of 2 × 2 × 2 cells.
 float planeGapAlong(int level, vec3 p, vec3 n, float reach)
 {
     float gap = reach;
@@ -766,7 +776,7 @@ float planeGapAlong(int level, vec3 p, vec3 n, float reach)
                     if (den >= 0.0)
                         continue;
                     float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
-                    if (t < 0.0 || t >= gap)
+                    if (t < OwnSheetDepth || t >= gap)
                         continue;
                     vec3 at = p + n * t - cell;
                     if (min(at.x, min(at.y, at.z)) < -PlaneSeamMargin
