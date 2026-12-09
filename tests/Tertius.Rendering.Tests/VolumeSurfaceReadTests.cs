@@ -494,7 +494,10 @@ public sealed class VolumeSurfaceReadTests
         // The card tilted 60° from −z, n = (0.866, 0, −0.5), and the receiver 78° off its normal, along (−1, 0, −3). Its
         // light arrives along (−1, ±1, −3), 79° off the card's normal. The source rule sends along (−1, 1, −3) the
         // projected area n · step / 3 = 0.211 of the card's area, and the known answer is CardIrradiance's quadrature over
-        // the read square. Measured on main at 4163e5a3b: 0.958 to 1.006. Few of the 32 directions lie near a grazing
+        // the read square. Measured on main at 4163e5a3b: 0.958 to 1.006. At fd5e8dc11 on 2026-12-09: 1.048 to 1.099,
+        // and 1.047 to 1.101 with the behind-plane rule removed (the line `if (dot(pointC - planePos, n) <= -0.05)
+        // continue;` in volume_vis.comp). On that head the bound states the grazing light alone, not that rule (#188).
+        // The change between the two heads is not traced. Few of the 32 directions lie near a grazing
         // receiver, so a 2 × 2 card's beams land unevenly on the read square: 75° and 86° off the normals of the other
         // cards measured 0.27 to 0.84 and 1.5 to 2.9 (#47), so this test keeps the 60° card at 78°.
         TiltedCardRatio(cell: cell, tilt: "60 degrees", angle: 78)

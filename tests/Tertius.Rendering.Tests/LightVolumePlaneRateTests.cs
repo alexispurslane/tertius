@@ -9,7 +9,7 @@ namespace Tertius.Rendering.Tests;
 /// takes the light when the plane sees the cell's field point, and the cells downstream of it take it when the plane
 /// does not. Before #184 the downstream cells took it by a second rate over the taps in front of the plane alone, and a
 /// hit's light by a third, so a card through a row of cell centers sent 3.5% more light than the same card a quarter
-/// cell beside them.
+/// cell beside them. A plane's light goes only to the field points in front of it (volume_vis.comp, issue #188).
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumePlaneRateTests
@@ -94,6 +94,85 @@ public sealed class LightVolumePlaneRateTests
             steep.Should().OnlyContain(r => r > 0.95f && r < 1.05f, "the wall covers every steep line out of it");
             slanted.Should().OnlyContain(r => r < 1.05f, "no line out of the wall takes more than the wall's light");
             slanted.Average().Should().BeGreaterThan(0.85f, "the wall covers the slanted lines out of it");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f, 20)]
+    [InlineData(0.25f, 30)]
+    [InlineData(0.25f, 45)]
+    [InlineData(0.5f, 45)]
+    [InlineData(1f, 45)]
+    public void AGlowingCardTurnedAgainstTheGridSendsNoLightIntoTheSpaceBehindIt(float cell, int degrees)
+    {
+        // A one-sided glowing card of 6 × 4 cells, upright, turned by `degrees` about z from facing −x, in the grid of
+        // `cell`. No light of a face reaches the space behind its plane, its dark side. A plane sees no field point more
+        // than 0.05 cell behind it (volume_vis.comp, THE PLANES' VISIBILITY). Without that rule, on 2026-12-09, the field
+        // points within half a cell behind the card took up to the card's whole radiance along some directions, and
+        // the dark side of a lit panel in the cabin doubled in brightness.
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            float angle = degrees * MathF.PI / 180;
+            Vector3 normal = new(-MathF.Cos(angle), MathF.Sin(angle), 0),
+                along = Vector3.Cross(Vector3.UnitZ, normal),
+                middle = new Vector3(1.7f, 0, -2.32f) * cell;
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: plane,
+                    material: glow,
+                    position: middle,
+                    scale: new(6 * cell, 1, 4 * cell),
+                    chainDepth: TestChains.CamerasFrame,
+                    // The plane mesh faces +y; the turn takes +y onto `normal`.
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2 - angle),
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            Vector4[] field = renderer.ReadVolumeField();
+            Vector3[] fieldPoints = renderer.ReadVolumeFieldPoints();
+            int level = Array.IndexOf([0.25f, 0.5f, 1f], cell);
+            Vector4 grid = renderer.ReadVolumeGrids()[level];
+            int side = VolumeSweepLayout.SideOf(level);
+            var behind = new List<float>();
+            var front = new List<float>();
+            for (int z = 0; z < side; z++)
+            for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                Vector3 offset =
+                    new Vector3(x, y, z) + new Vector3(0.5f) + fieldPoints[VolumePlanes.CellOf(level, (x, y, z))];
+                Vector3 fromMiddle = (new Vector3(grid.X, grid.Y, grid.Z) + offset * grid.W - middle) / cell;
+                float ahead = Vector3.Dot(fromMiddle, normal);
+                if (MathF.Abs(Vector3.Dot(fromMiddle, along)) > 2.5f || MathF.Abs(fromMiddle.Z) > 1.5f)
+                    continue;
+                int local = VolumeSweepLayout.CellIndex(level, (x, y, z));
+                List<float>? group = ahead switch
+                {
+                    < -0.05f and > -1.5f => behind,
+                    > 0.1f and < 1.1f => front,
+                    _ => null,
+                };
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                    group?.Add(field[VolumeSweepLayout.FieldIndex(level, d, local)].X / Radiance);
+            }
+
+            VolumeTestReport.Write(
+                $"glowing card turned {degrees} degrees, cell {cell}: behind it at most {behind.Max():G4} of its radiance, in front {front.Average():G4} on average"
+            );
+            front.Average().Should().BeGreaterThan(0.1f, "the card's light fills the field in front of it");
+            behind.Should().HaveCountGreaterThan(100);
+            behind.Should().OnlyContain(r => r < 1e-3f, "no light of the card reaches the space behind its plane");
         }
         finally
         {
