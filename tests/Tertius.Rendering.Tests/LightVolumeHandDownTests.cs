@@ -476,22 +476,25 @@ public sealed class LightVolumeHandDownTests
     }
 
     [Theory]
-    [InlineData(0.0015f)]
-    [InlineData(0.002f)]
-    public void APlaceJustBehindItsOwnTwoSidedSheetKeepsTheCornersInFrontOfIt(float depth)
+    [InlineData(0.0015f, 0f)]
+    [InlineData(0.002f, 0f)]
+    [InlineData(0.002f, 20f)]
+    public void APlaceJustBehindItsOwnTwoSidedSheetKeepsTheCornersInFrontOfIt(float depth, float tilt)
     {
         // A sheet with no thickness and triangles on both sides, as the glTF reader makes a double-sided mesh, faces the
         // emitter. Its back side's plane lies on its front side's plane. The places lie `depth` (m) behind the sheet, as a
         // traced position lies 0.2 to 0.6 mm behind the cabin's two-sided roof panels, so the back side's plane stands
         // over them and faces them. A gap search that took it for a surface across a gap would start their lines under
-        // it and black them.
+        // it and black them. The sheet turns by `tilt` (degrees) about the line of the places, so it stays `depth` above
+        // each of them and its back side's plane faces them at that angle, as the plane fitted to a panel's back side in a
+        // cell can lean off the place's normal (#183).
         Place[] places = Probe(
             kit =>
             {
                 kit.WhiteSheet(
-                    center: new(0, 0, Face + depth),
+                    center: new(0, 0.1f, Face + depth),
                     size: new(2, 1, 1.5f),
-                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2)
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2 + tilt * MathF.PI / 180)
                 );
                 kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
             },
@@ -501,7 +504,7 @@ public sealed class LightVolumeHandDownTests
         int blind = places.Count(p => p.FinestSeen < 0.5f);
 
         VolumeTestReport.Write(
-            $"Gap start, {depth} m behind a two-sided sheet: {places.Length} places, {blind} see less than half, darkest "
+            $"Gap start, {depth} m behind a two-sided sheet tilted by {tilt}°: {places.Length} places, {blind} see less than half, darkest "
                 + $"at x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight"
         );
         darkest.FinestSeen.Should().BeGreaterThan(0.5f, "nothing but the emitter stands in front of the sheet");

@@ -846,14 +846,15 @@ int finestGridAt(vec3 world, int level)
 // The search took it for a surface across a gap, started the place's lines under it and blacked the panels in hard
 // polygons.
 //
-// A plane that faces the place at a grazing angle is no gap in front of the place: a roof beam's side that stands on
-// the roof panel and leans over it lies 8 times farther along the panel's normal than across to it. The search leaves
-// a plane out of the gap as the place's own sheet only where the plane faces the place nearly squarely
-// (ownSheetPlane). The other planes lean over the start: at the beam's foot, the start at the stand-off lay behind the beam's side, every
-// line to the corners beyond it crossed the side, and the corner between the panel and the beam read as a dark band 5
-// pixels wide, whose edges were 31 hard edges of the blind weight (#181). So the search keeps the grazing plane that
-// lies nearest the place along its own normal, and the start moves out along that normal onto the plane where it lies
-// behind it. The start then stays in the open air of the corner as the place nears the foot.
+// A plane that leans over the place is no gap in front of the place: a roof beam's side that stands on the roof panel
+// and leans over it lies 8 times farther along the panel's normal than across to it. The search leaves a plane out of
+// the gap as the place's own sheet only where the plane faces the place nearly squarely (ownSheetPlane). The other
+// planes lean over the start: at the beam's foot, the start at the stand-off lay behind the beam's side, every line to
+// the corners beyond it crossed the side, and the corner between the panel and the beam read as a dark band 5 pixels
+// wide, whose edges were 31 hard edges of the blind weight (#181). So the search keeps the leaning plane that lies
+// nearest the place along its own normal, and the start moves out along that normal onto the plane where it lies
+// behind it. The start then stays in the open air of the corner as the place nears the foot, at every lean of the
+// face.
 //
 // The search reads the planes of the 0.25 m grid when the place lies in its box, as the lines do (THE LINES'
 // OCCLUDERS), and otherwise the planes of the start's own grid. A coarse cell can drop the surface: the 0.5 m cell
@@ -866,19 +867,25 @@ int finestGridAt(vec3 world, int level)
 // raised the leaving light pass's shader from 192 to 252 vector registers, cut its waves per SIMD from 8 to 6 and
 // slowed the pass by a fifth.
 
-// Whether the search may leave out a plane that faces the place within one slab along `n` as part of the place's own
-// sheet (THE START): `den` is the dot product of the plane's normal and `n` (below 0). Leaving the plane out puts the
-// start at the stand-off, so it may only where the finest stand-off, a quarter cell, lies past the far side of the
-// plane's slab, slab (1 + 1 / |den|) along `n`: there the read of a start at the stand-off and of a start at the slab's
-// far side are the same as far as the plane goes (THE SLAB). That holds where |den| is at least 1/3. A plane that faces
-// the place at a grazing angle, such as a roof beam's side beside its roof panel, lies 1 / |den| times farther along
-// `n` than across to it, and its slab's far side lies past the stand-off, so the search always counts it (#181). The
-// coarser levels' lines start 2 and 4 times farther out, but a start that lies past the plane can lie inside the
-// solid behind it: by a test of the start grid's own stand-off, the search left out a face that leans over the place
-// by 17°, and the 0.5 m level's start at the face's foot lay inside the block.
+// The least |dot product| of a plane's normal and a place's normal at which the plane can be the back of the place's own
+// sheet (ownSheetPlane): a tilt of 26° off facing the place squarely.
+const float OwnSheetFacing = 0.9;
+
+// Whether a plane that faces the place may be the back of the place's own sheet (THE START), which the search leaves
+// out within one slab along `n` and whose slab the start crosses by degrees within two (startCap): `den` is the dot
+// product of the plane's normal and `n` (below 0). The back of a double-sided panel faces the place squarely, |den| =
+// 1, and the plane fitted to it in a cell leans off the place's normal only by the panel's bend within the cell. Every
+// other plane that faces the place leans over it, and the start stays in front of it (lineStart). A plane tilted by
+// 20° still counts as the own sheet, and a face that leans over the place by 40° does not: OwnSheetFacing lies between
+// them. The finest stand-off, a quarter cell, lies past the far side of an own sheet's slab, slab (1 + 1 / |den|) along
+// `n`, so a start at the stand-off reads the sheet's slab as a start at its far side does (THE SLAB). #181 took every
+// plane with |den| of at least 1/3 for the own sheet, the least |den| at which that holds: the search then left out a
+// face that leans over the place by 30° or 50° within one slab and crossed it within two, the start of the place's
+// lines lay up to 19 cm inside the solid behind the face, and the seen part fell by up to 0.57 over the last 3 cm
+// before the face's foot (#183).
 bool ownSheetPlane(float den)
 {
-    return abs(den) * (0.25 - PlaneSlab) >= PlaneSlab;
+    return abs(den) >= OwnSheetFacing;
 }
 
 // How far along `n` the start of a place's lines may lie in front of a plane that faces the place (THE START), in
@@ -895,13 +902,17 @@ float startCap(float t, float den)
 
 // The planes of cell `c` that face the place (THE START): each plane that faces back along the unit vector `n` and
 // whose center mask covers the point where the line along `n` from `p` crosses it. A plane faces back when its normal
-// points against `n`: the place's own surface faces along `n`. A plane that the search may leave out (ownSheetPlane)
-// counts past PlaneSlab along `n` (THE SLAB): `gap` gets the distance to the nearest such plane, and `cap` the nearest
-// start that any of them allows (startCap), both in cells of `level` along `n`, where they are nearer than their values
-// on entry. A grazing plane counts from one slab behind `p` along `n`: `graze` gets the normal and the distance of `p`
-// in front of it along that normal, in cells, of the nearest such plane, where it is nearer than `graze.w` on entry.
-// `p` and `c` are in cells of the level from its low corner.
-void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, inout float gap, inout float cap, inout vec4 graze)
+// points against `n`: the place's own surface faces along `n`. A plane that may be the back of the place's own sheet
+// (ownSheetPlane) counts past PlaneSlab along `n` (THE SLAB), and `cap` gets the nearest start that any of them allows
+// (startCap). Every other plane leans over the place and counts from one slab behind `p` along `n`: `lean` gets the
+// normal and the distance of `p` in front of it along that normal of the nearest such plane, where it is nearer than
+// `lean.w` on entry. `gap` gets the distance to the nearest plane of either kind in front of `p`, so that a coarse
+// level's line meets the searched grid's planes up to a leaning plane too: under a 2 mm sheet that leans over a floor
+// by 30°, which the 0.5 m cells drop, a search that found no gap there let the 0.5 m level's own line see 0.999 more
+// of its corners than its handed-down line (#183). All distances are in cells of `level`, `gap` and `cap` along `n`,
+// and they change where they are nearer than their values on entry. `p` and `c` are in cells of the level from its low
+// corner.
+void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, inout float gap, inout float cap, inout vec4 lean)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
     vec3 cell = vec3(c);
@@ -917,7 +928,7 @@ void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, inout float gap, inout flo
         float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
         bool ownSheet = ownSheetPlane(den);
         float across0 = -t * den;
-        if (ownSheet ? (t < PlaneSlab || 0.5 * t >= cap) : (t < -PlaneSlab || across0 >= graze.w))
+        if (ownSheet ? (t < PlaneSlab || 0.5 * t >= cap) : (t < -PlaneSlab || (across0 >= lean.w && t >= gap)))
             continue;
         vec3 at = p + n * t - cell;
         if (min(at.x, min(at.y, at.z)) < -PlaneSeamMargin || max(at.x, max(at.y, at.z)) > 1.0 + PlaneSeamMargin)
@@ -932,23 +943,27 @@ void cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, inout float gap, inout flo
                 cap = min(cap, startCap(t, den));
             }
             else
-                graze = vec4(normal, across0);
+            {
+                gap = min(gap, max(t, 0.0));
+                if (across0 < lean.w)
+                    lean = vec4(normal, across0);
+            }
         }
     }
 }
 
 // The search for the planes that face the place along the unit vector `n` from `p` (in cells of `level` from its low
 // corner), up to two stand-offs, `standOff` cells (cellGapAlong): x gets the distance to the nearest such plane, or two
-// stand-offs when there is none, and y the start's cap, at most the stand-off. `graze` gets the nearest grazing plane
+// stand-offs when there is none, and y the start's cap, at most the stand-off. `lean` gets the nearest leaning plane
 // (cellGapAlong), or a distance of 10⁹ when there is none. The search walks the cells that the
 // segment from `p` crosses, nearest first, until no plane in a farther cell can lower the cap, whose planes lie at least
 // twice the cap away. Two stand-offs are at most about two cells, the reach of the 1 m grid's stand-off in cells of the
 // 0.25 m grid, so the walk tests at most 8 cells, 1 or 2 on most places.
-vec2 planeGapAlong(int level, vec3 p, vec3 n, float standOff, out vec4 graze)
+vec2 planeGapAlong(int level, vec3 p, vec3 n, float standOff, out vec4 lean)
 {
     float gap = 2.0 * standOff;
     float cap = standOff;
-    graze = vec4(0.0, 0.0, 0.0, 1e9);
+    lean = vec4(0.0, 0.0, 0.0, 1e9);
     int side = sideOf(level);
     ivec3 c = clamp(ivec3(floor(p)), ivec3(0), ivec3(side - 1));
     ivec3 stepDir = ivec3(n.x > 0.0 ? 1 : -1, n.y > 0.0 ? 1 : -1, n.z > 0.0 ? 1 : -1);
@@ -957,7 +972,7 @@ vec2 planeGapAlong(int level, vec3 p, vec3 n, float standOff, out vec4 graze)
     vec3 tMax = (vec3(c) + vec3(greaterThan(n, vec3(0.0))) - p) * vec3(stepDir) / an;
     for (int step = 0; step < 8; ++step)
     {
-        cellGapAlong(level, c, p, n, gap, cap, graze);
+        cellGapAlong(level, c, p, n, gap, cap, lean);
         float tOut = min(tMax.x, min(tMax.y, tMax.z));
         if (tOut >= 2.0 * cap)
             break;
@@ -979,7 +994,7 @@ float standOffOf(int level)
 
 // The start of the lines of a place at `world` (in meters, in the grids' frame) on a surface with the unit normal
 // `geometricNormal`, at the stand-off of `startGrid`, capped by the gap in front of the place (THE START, startCap), and
-// moved out along the normal of the nearest grazing plane onto it where it lies behind that plane. The search reads
+// moved out along the normal of the nearest leaning plane onto it where it lies behind that plane. The search reads
 // `searchGrid`: the 0.25 m grid when the place lies in its box, and `startGrid` otherwise. It looks up to two
 // stand-offs far, and `gap` gets the distance (in meters) to the surface that it found, or two stand-offs when it found
 // none.
@@ -991,11 +1006,11 @@ vec3 lineStart(int startGrid, vec3 world, vec3 geometricNormal, out int searchGr
     bool inBox = all(greaterThanEqual(inFinest, vec3(0.0))) && all(lessThanEqual(inFinest, vec3(float(sideOf(0)))));
     searchGrid = inBox ? 0 : startGrid;
     vec4 grid = volume.grids[searchGrid];
-    vec4 graze;
-    vec2 found = planeGapAlong(searchGrid, (world - grid.xyz) / grid.w, geometricNormal, standOff / grid.w, graze) * grid.w;
+    vec4 lean;
+    vec2 found = planeGapAlong(searchGrid, (world - grid.xyz) / grid.w, geometricNormal, standOff / grid.w, lean) * grid.w;
     gap = found.x;
-    float depth = found.y * -dot(graze.xyz, geometricNormal) - graze.w * grid.w;
-    return world + found.y * geometricNormal + max(depth, 0.0) * graze.xyz;
+    float depth = found.y * -dot(lean.xyz, geometricNormal) - lean.w * grid.w;
+    return world + found.y * geometricNormal + max(depth, 0.0) * lean.xyz;
 }
 
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls

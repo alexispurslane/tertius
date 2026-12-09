@@ -294,6 +294,50 @@ public sealed class LightVolumePlaneSlabTests
             .OnlyContain(f => f.Own < NearFootFall && f.Handed < NearFootFall, "each start stays in front of the face");
     }
 
+    [Theory]
+    [InlineData(30f)]
+    [InlineData(50f)]
+    public void AFloorUnderAThinSheetThatLeansOverItSeesNoCoarseCornerThroughTheSheet(float tilt)
+    {
+        // A sheet 2 mm thick whose lower edge stands 2 mm above the floor at x = -0.33 m and which rises over the places by
+        // `tilt` degrees. The 0.5 m and 1 m cells drop so thin a sheet, so a level's own line meets the 0.25 m grid's
+        // planes through the gap that the search found in front of the place (THE START), as the handed-down line meets
+        // them all along. A level's own line then sees at most a tenth more of its corners than its handed-down line does:
+        // 0.066 where the sheet lies at the edge of the 0.5 m level's reach, two stand-offs above the place, past which the
+        // search finds no gap. A search that found no gap at a leaning sheet let the 0.5 m level see 0.999 more than its
+        // handed-down line under a sheet tilted by 30° (#183).
+        float angle = tilt * MathF.PI / 180;
+        Vector3 edge = new(-0.33f, 0.125f, Floor + 0.002f);
+        Vector3 half = new(0.6f, 0.45f, 0.001f);
+        Vector3 along = new(MathF.Cos(angle), 0, MathF.Sin(angle));
+        Vector3 up = new(-MathF.Sin(angle), 0, MathF.Cos(angle));
+        Vector3 center = edge + half.X * along + half.Z * up;
+        Seen[] seen = Read(
+            (renderer, scene) =>
+            {
+                AddBox(renderer: renderer, scene: scene, a: new(-1, -0.75f, Floor - 0.04f), b: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    a: center - half,
+                    b: center + half,
+                    rotation: Quaternion.CreateFromAxisAngle(-Vector3.UnitY, angle)
+                );
+            }
+        );
+        Seen most = seen.MaxBy(s => s.Own - s.Handed);
+
+        VolumeTestReport.Write(
+            $"Plane slab, a floor under a thin sheet tilted by {tilt}°: own line sees at most {most.Own - most.Handed:G3} "
+                + $"more than the handed-down line, level {most.Level} at x = {most.X:G3} m"
+        );
+        seen.Should()
+            .OnlyContain(
+                s => s.Own - s.Handed < 0.1f,
+                "the 0.25 m grid's planes hold the sheet that the coarse cells drop"
+            );
+    }
+
     [Fact]
     public void AFloorUnderAThinSheetSeesNoCornerAboveIt()
     {
