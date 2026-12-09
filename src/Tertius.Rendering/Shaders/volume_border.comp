@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "cube_faces.glsl"
+#include "sky.glsl"
 #define VOLUME_ACCESS
 #include "volume.glsl"
 
@@ -56,7 +57,10 @@ void main()
         // The solid angle of the block: its area on the face's plane over the cube of its distance.
         float r = length(ray);
         float weight = 1.0 / (r * r * r);
-        sum += weight * vec4(textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0).rgb, 1.0);
+        // A sky texel (alpha 1) adds the stars' mean radiance, which the map adds to its sky in closed form
+        // (environmentSpecular, reflectedStars) and the far store does not hold.
+        vec4 texel = textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0);
+        sum += weight * vec4(texel.rgb + texel.a * starMeanRadiance(unit), 1.0);
     }
 
     uint i = gl_LocalInvocationID.x;
@@ -71,6 +75,7 @@ void main()
     if (i == 0u)
     {
         vec4 total = sums[0];
-        volume.borderLight[d] = vec4(total.w > 0.0 ? min(total.rgb / total.w, vec3(MaxFieldValue)) : vec3(0.0), 0.0);
+        // w 1: the border carries the far light this frame (THE READ). The pass clears the border to 0 without a far store.
+        volume.borderLight[d] = vec4(total.w > 0.0 ? min(total.rgb / total.w, vec3(MaxFieldValue)) : vec3(0.0), 1.0);
     }
 }

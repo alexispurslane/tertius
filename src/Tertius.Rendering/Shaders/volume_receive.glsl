@@ -166,14 +166,23 @@ void applyLightVolumeSplit(
         d += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
         g += weight.x * (lg - vec4(0, 0, 0, seenOwn)) + weight.y * (bg - vec4(0, 0, 0, seenBlind));
     }
+    // THE READ (#191): the map lights the far light that the field does not hold. When the border carries the far light
+    // (THE BORDER, `carried` 1), a broad read, the diffuse and the broad glossy, takes the field alone where the levels
+    // read it, and the map lights only the weight that no level reads, `remaining` − `blind`: 0 inside the outer grid's
+    // read reach and 1 beyond it. When the border is dark (`carried` 0: no environment map, whose hemisphere has an up per
+    // instance, or no far store yet), the map lights the transmission, which counts the weight that no level reads too.
+    // A read along one sharp direction, the glossy part that no trace replaces here and the tracer's miss
+    // (volumeTransmissionAt), keeps the map through the transmission, because the field's 32 directions do not resolve it.
+    float carried = volume.borderLight[0].a;
+    float unread = clamp(remaining - blind, 0.0, 1.0);
     d.a -= blind;
     g.a -= blind;
-    diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    diffuse = mix(clamp(d.a, 0.0, 1.0), unread, carried) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     broadSpecular = specular;
     if (needsSpecular)
     {
         float open = clamp(g.a, 0.0, 1.0);
-        broadSpecular = open * specular + factors.specular * max(g.rgb, vec3(0));
+        broadSpecular = mix(open, unread, carried) * specular + factors.specular * max(g.rgb, vec3(0));
         // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
         specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
     }

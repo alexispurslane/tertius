@@ -86,6 +86,71 @@ public sealed class FarBorderTests
         }
     }
 
+    /// <summary>
+    /// Open space with no sky light and no lamp: the eye sees the stars alone. The map adds the stars to its sky in closed
+    /// form (environmentSpecular, reflectedStars), and the far store does not hold them, so the border adds their mean
+    /// radiance M on the far store's sky (THE BORDER): each direction carries M's solid-angle mean over its cone. Without
+    /// them, a broad read inside the read's reach would lose the stars that the map gives beyond it.
+    /// </summary>
+    [Fact]
+    public void InOpenSpaceEveryDirectionOfTheBorderTakesTheStarsMeanOverItsCone()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            snapshot.Ambient = default;
+            Settle(renderer, snapshot);
+            Vector3[] border = renderer.ReadVolumeBorderLight();
+
+            // The cones: the sphere's directions, each with the direction of its octant whose source lies nearest.
+            Vector3 SourceOf(int d)
+            {
+                (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
+                return -Vector3.Normalize(new(step.X, step.Y, step.Z));
+            }
+            float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
+            var sums = new Vector3[VolumeSweepLayout.Directions];
+            var counts = new int[VolumeSweepLayout.Directions];
+            const int Samples = 200_000;
+            for (int i = 0; i < Samples; i++)
+            {
+                // A Fibonacci sphere: equal solid angle per sample.
+                float y = 1 - 2 * (i + 0.5f) / Samples;
+                float ring = MathF.Sqrt(1 - y * y);
+                float turn = i * MathF.PI * (3 - MathF.Sqrt(5));
+                var unit = new Vector3(ring * MathF.Cos(turn), y, ring * MathF.Sin(turn));
+                int nearest = -1;
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    Vector3 source = SourceOf(d);
+                    if (unit.X * source.X < 0 || unit.Y * source.Y < 0 || unit.Z * source.Z < 0)
+                        continue;
+                    if (nearest < 0 || Vector3.Dot(unit, source) > Vector3.Dot(unit, SourceOf(nearest)))
+                        nearest = d;
+                }
+                sums[nearest] += StarField.MeanRadiance(unit, pixelAngle);
+                counts[nearest]++;
+            }
+
+            var rows = new List<string>();
+            for (int d = 0; d < border.Length; d++)
+            {
+                Vector3 expected = sums[d] / counts[d];
+                rows.Add($"{d}: {border[d].X / expected.X:F3}");
+                expected.X.Should().BeGreaterThan(0, "every cone holds stars");
+                (border[d].X / expected.X)
+                    .Should()
+                    .BeInRange(0.95f, 1.05f, $"direction {d} carries the stars' mean over its cone (read {border[d]}, expected {expected})");
+            }
+            VolumeTestReport.Write($"stars' border over cone mean: {string.Join("; ", rows)}");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Fact]
     public void InOpenSpaceUnderAUniformSkyTheVolumesLightInEveryCellAndDirectionIsTheMapsIrradiance()
     {
@@ -312,6 +377,96 @@ public sealed class FarBorderTests
                     + string.Join("; ", rows.OrderBy(r => r.Y).Select(r => r.Text))
             );
             brightest.Should().BeLessThan(1e-3f, "no line from the sky reaches a cell inside the closed room");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// An open floor <paramref name="below"/> under the eye and the uniform sky, seen at <paramref name="distance"/> along
+    /// the view. With the light volume, the floor's pixel takes the light that it takes from the map alone, within 2%:
+    /// inside the read's reach the field carries the sky through the border and the map lights nothing
+    /// (volume_receive.glsl, THE READ), and beyond it the map lights the weight that no level reads. Before the read, the
+    /// pixel took the field's sky and the map's sky through the transmission, twice the light inside the reach (0.956
+    /// against 0.491 at 2 m). A glossy floor checks that the broad glossy read counts the sky once too, within 3%: its
+    /// reflected direction rises 14 degrees at 7 m, and the field's cones of about 0.4 sr around it take in some of the
+    /// floor below the horizon (2.5% at 7 m). A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6% where that
+    /// grid reads it, and nothing beyond 4 m.
+    /// </summary>
+    [Theory]
+    [InlineData(1.7f, 1f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 2f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 5f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 6.25f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 7f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 8.25f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 2f, 0.35f, 0.03f)]
+    [InlineData(1.7f, 7f, 0.35f, 0.03f)]
+    [InlineData(2.5f, 3f, 0.9f, 0.03f)]
+    [InlineData(2.5f, 6.25f, 0.9f, 0.02f)]
+    public void AnOpenFloorTakesTheSkysLightOnceAtEveryDistance(float below, float distance, float roughness, float tolerance)
+    {
+        float alone = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: false);
+        float volume = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: true);
+
+        VolumeTestReport.Write(
+            $"open floor {below} m below, {distance} m ahead, roughness {roughness}: red {volume:G4} with the volume, {alone:G4} with the map alone"
+        );
+        alone.Should().BeGreaterThan(0.05f, "the sky lights the open floor");
+        (volume / alone).Should().BeInRange(1 - tolerance, 1 + tolerance, "the volume's sky and the map's sky are the same light");
+    }
+
+    /// <summary>The mean red of the 4 × 4 center pixels of a settled view of an open white floor <paramref name="below"/> under the eye and <paramref name="distance"/> ahead, under the uniform sky.</summary>
+    private static float OpenFloorRed(float below, float distance, float roughness, bool lightVolume)
+    {
+        VulkanRenderer renderer = Gpu.CreateHeadless(
+            new RendererOptions
+            {
+                Width = 64,
+                Height = 64,
+                WarmUpFrames = 0,
+                Validation = true,
+                Impostors = false,
+                Upscaling = new NoUpscaling(),
+                Exposure = new FixedExposure(0),
+                EnvironmentMap = SceneEnvironmentMap.Default with
+                {
+                    FaceSize = EnvironmentScenes.FaceSize,
+                    FacesPerFrame = CubeFaces.Count,
+                },
+                ScreenTrace = new NoScreenTrace(),
+                LightVolume = lightVolume,
+                ContactOcclusion = false,
+            }
+        );
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), roughness));
+            RenderSnapshot snapshot = UniformSky();
+            snapshot.Camera.Rotation = Gpu.PitchDown(MathF.Atan2(below, distance));
+            snapshot.Camera.PreviousRotation = snapshot.Camera.Rotation;
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: plane,
+                    material: white,
+                    center: new(0, -below, 0),
+                    normal: Vector3.UnitY,
+                    halfSize: 40,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            for (int frame = 0; frame < 8; frame++)
+                EnvironmentScenes.Still(renderer, snapshot, time: 1);
+
+            float[] hdr = renderer.ReadHdr();
+            float red = 0;
+            for (int row = 30; row < 34; row++)
+            for (int col = 30; col < 34; col++)
+                red += hdr[4 * (row * 64 + col)];
+            return red / 16;
         }
         finally
         {

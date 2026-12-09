@@ -168,14 +168,15 @@ public sealed class LightVolumeRenderTests
     }
 
     [Fact]
-    public void ANeutralOffscreenReflectorAddsFarLessIndirectLightThanAColoredOneOfTheSamePeakAlbedo()
+    public void ANeutralOffscreenReflectorAddsAsMuchRedAsARedOneOfTheSamePeakAlbedo()
     {
         float colored = MeasureOffscreenReflectorRed(baseColor: new(x: 1, y: 0, z: 0, w: 1), exposureStops: 0);
         float neutral = MeasureOffscreenReflectorRed(baseColor: Vector4.One, exposureStops: 0);
 
         colored.Should().BeGreaterThan(0.01f, "a saturated red reflector keeps its full indirect bounce");
-        neutral.Should().BeGreaterThan(0.0001f, "neutral bounce is restrained rather than removed");
-        neutral.Should().BeLessThan(colored * 0.1f, "low-saturation diffuse fill is restrained relative to color");
+        neutral
+            .Should()
+            .BeApproximately(colored, 0.05f * colored, "a neutral reflector keeps its whole bounce too (#191)");
     }
 
     [Fact]

@@ -2,11 +2,12 @@
 // A plane's area sums count 4096 units per cell face, 256 per column of the capture.
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
-const float NeutralSourceShare = 0.02;
+// THE RESTRAINT's share of a gray level (restraintWeight): 1 since #191, so every surface keeps its whole bounce.
+const float NeutralSourceShare = 1.0;
 // The paint words of a look (THE PLANES' LOOK) sum, in integers, products as small as area x weight x colored part, and
-// one column adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives
+// one column adds up to about 256 area units. Before #191 a faint tint's colored part of about 0.1 kept the weight 0.02:
 // 0.02 x 0.1 x 256, about half a step per column at one step per unit, so its wash would round away. 64 steps per unit
-// keep about 33.
+// kept about 33.
 const float ReflectanceScale = 64.0;
 // Largest finite half-float value stored in packed field and tap entries, preventing overflow to Inf on Linux Vulkan.
 const float MaxFieldValue = 65504.0;
@@ -60,7 +61,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    vec4 borderLight[Directions];                      // the far light that enters the outer grid along each direction (THE BORDER), offset 57,105,792
+    vec4 borderLight[Directions];                      // rgb the far light that enters the outer grid along each direction, w 1 while it carries it (THE BORDER), offset 57,105,792
     uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,106,304
 }
 volume;
@@ -349,7 +350,9 @@ float readShare(int level, vec4 grid, vec3 p)
 // THE BORDER (#191): the light that enters a level from outside its box along `direction`. A finer level takes its
 // parent's field at the place. The outer grid takes the far light that enters its box along the direction, the same for
 // every cell of its border, with a transmission of 1: volume_border.comp writes it each frame from the far store, the
-// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight).
+// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), with the stars' mean on its sky.
+// Its w is 1 while the border carries the far light, and 0 when the pass cleared it: without the environment map or
+// before the far store's first face. The read (volume_receive.glsl, THE READ) lights the rest with the map.
 vec4 parentOutgoing(ivec3 c, int level, int direction)
 {
     if (level + 1 == Levels)
