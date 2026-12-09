@@ -42,12 +42,65 @@ public sealed class LightVolumeHandDownTests
     );
 
     /// <summary>The scene of one test, its box mesh and its two materials.</summary>
-    private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
+    private sealed class Kit(
+        RenderSnapshot scene,
+        MeshId box,
+        MeshId sheet,
+        MeshId ball,
+        MaterialId white,
+        MaterialId glow
+    )
     {
         public RenderSnapshot Scene => scene;
 
         /// <summary>Adds a white box from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
         public void White(Vector3 min, Vector3 max) => Add(material: white, min: min, max: max);
+
+        /// <summary>
+        /// Adds a white box of <paramref name="size"/> (m) around <paramref name="center"/>, turned by <paramref name="rotation"/>.
+        /// </summary>
+        public void WhiteTurned(Vector3 center, Vector3 size, Quaternion rotation) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: center,
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: rotation,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+
+        /// <summary>
+        /// Adds a white two-sided square sheet of <paramref name="size"/> (m) around <paramref name="center"/>, turned by
+        /// <paramref name="rotation"/>. The sheet lies in its local xz plane, and its front faces its local +y.
+        /// </summary>
+        public void WhiteSheet(Vector3 center, Vector3 size, Quaternion rotation) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: sheet,
+                    material: white,
+                    position: center,
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: rotation,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
+
+        /// <summary>Adds a white ball of <paramref name="radius"/> (m) around <paramref name="center"/>.</summary>
+        public void WhiteBall(Vector3 center, float radius) =>
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: ball,
+                    material: white,
+                    position: center,
+                    scale: new(2 * radius),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: (uint)scene.Instances.Count + 1
+                )
+            );
 
         /// <summary>Adds a box of the red emitter from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
         public void Glow(Vector3 min, Vector3 max) => Add(material: glow, min: min, max: max);
@@ -76,12 +129,14 @@ public sealed class LightVolumeHandDownTests
         {
             var probe = ScreenTraceProbe.On(renderer, "volume_hand_down_probe.comp");
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId sheet = renderer.CreateMesh(TwoSided(Primitives.Plane(0.5f)));
+            MeshId ball = renderer.CreateMesh(Primitives.Sphere(0.5f, segments: 48, rings: 24));
             MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
             MaterialId glow = renderer.CreateMaterial(
                 new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            build(new Kit(scene: scene, box: box, white: white, glow: glow));
+            build(new Kit(scene: scene, box: box, sheet: sheet, ball: ball, white: white, glow: glow));
             renderer.Render(scene, 1f);
             renderer
                 .ReadVolumeGrids()[0]
@@ -109,6 +164,26 @@ public sealed class LightVolumeHandDownTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="mesh"/> with a reversed copy of each triangle on the same place, as the glTF reader makes a mesh
+    /// whose material is double-sided.
+    /// </summary>
+    private static MeshData TwoSided(MeshData mesh)
+    {
+        Vertex[] vertices =
+        [
+            .. mesh.Vertices,
+            .. mesh.Vertices.Select(v => v with { Normal = -v.Normal, Tangent = v.Tangent with { W = -v.Tangent.W } }),
+        ];
+        uint back = (uint)mesh.Vertices.Length;
+        uint[] indices =
+        [
+            .. mesh.Indices,
+            .. mesh.Indices.Chunk(3).SelectMany(t => new[] { t[0] + back, t[2] + back, t[1] + back }),
+        ];
+        return new(vertices, indices);
     }
 
     /// <summary>
@@ -182,6 +257,33 @@ public sealed class LightVolumeHandDownTests
             .Min(p => (double)p.Light)
             .Should()
             .BeGreaterThan(0.25 * open, "the 0.5 m grid's line passes around the plate");
+    }
+
+    [Fact]
+    public void ABallsCurvedPlanesBlockTheReadsLinesInPart()
+    {
+        // A ball 0.4 m across hovers 0.1 m over the receiver, over the probe's line. A flat plate there would block every
+        // line of the 0.25 m grid near x = 0.06 m. In a cell of that grid, the ball's surface curves by tens of degrees, so
+        // each of its planes stands centimeters off it, and the read blocks a line at such a plane in part, by its bin's
+        // flatness (volume.glsl, THE CURVED PLANES): the ball's shadow in the read has no hard edge.
+        Place[] places = Probe(
+            kit =>
+            {
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.WhiteBall(new(0.06f, 0.1f, Face + 0.3f), 0.2f);
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+        Place[] under = [.. places.Where(p => p.Position.X is > -0.04f and < 0.15f)];
+        Place darkest = under.MinBy(p => p.FinestSeen);
+
+        VolumeTestReport.Write(
+            $"Hand-down, under a ball: {under.Length} places, darkest at x = {darkest.Position.X:G4} sees "
+                + $"{darkest.FinestSeen:G4} of the 0.25 m grid's weight, brightest {under.Max(p => p.FinestSeen):G4}"
+        );
+        under.Length.Should().BeGreaterThan(20);
+        darkest.FinestSeen.Should().BeGreaterThan(0.05f, "the ball's curved planes block the read's lines in part");
     }
 
     [Fact]
@@ -316,5 +418,117 @@ public sealed class LightVolumeHandDownTests
         light.Should().BeLessThan(1e-4f, "no level sees out of the closed pocket");
         open.Should().BeLessThan(1e-4f, "a share that no level sees never goes to the environment (#100)");
         glossyOpen.Should().BeLessThan(1e-4f, "nor to the environment's specular light");
+    }
+
+    /// <summary>
+    /// A plate 1 cm thick, 0.6 m long, that leans 60° over the receiver: its lower edge lies <paramref name="height"/> over
+    /// the receiver at x = <see cref="WedgeEdge"/>, and its underside rises toward +x. Between the edge and the place where
+    /// the underside lies one stand-off of the 0.25 m grid over the receiver, the gap is narrower than the stand-off.
+    /// </summary>
+    private static Place[] UnderALeaningPlate(float height) =>
+        Probe(
+            kit =>
+            {
+                Vector3 edge = new(WedgeEdge, 0.1f, Face + height);
+                Vector3 along = new(MathF.Cos(WedgeLean), 0, MathF.Sin(WedgeLean));
+                Vector3 up = new(-MathF.Sin(WedgeLean), 0, MathF.Cos(WedgeLean));
+                kit.White(new(-1, -0.75f, Face - 0.04f), new(1, 0.75f, Face));
+                kit.WhiteTurned(
+                    center: edge + 0.3f * along + 0.005f * up,
+                    size: new(0.6f, 1.5f, 0.01f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, -WedgeLean)
+                );
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+
+    private const float WedgeEdge = -0.1f;
+
+    private const float WedgeLean = MathF.PI / 3;
+
+    // The 0.25 m grid's stand-off: a quarter cell and the capture's inset (m).
+    private const float FineStandOff = 0.0635f;
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.01f)]
+    public void APlaceInAGapNarrowerThanTheStandOffSeesTheCornersOnItsSideOfTheOccluder(float height)
+    {
+        Place[] places = UnderALeaningPlate(height);
+        float narrowEnd = WedgeEdge + (FineStandOff - height) / MathF.Tan(WedgeLean);
+        Place[] narrow = [.. places.Where(p => p.Position.X > WedgeEdge + 0.002f && p.Position.X < narrowEnd - 0.002f)];
+        Place darkest = narrow.MinBy(p => p.FinestSeen);
+
+        VolumeTestReport.Write(
+            $"Gap start, under a plate leaning 60° from {height} m: {narrow.Length} places in the narrow gap, darkest at "
+                + $"x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight, light {darkest.Light:G4}"
+        );
+        narrow.Length.Should().BeGreaterThan(4);
+        // Near the plate's edge only the corner under the plate lies on the place's side, at a trilinear weight of about
+        // 0.1, so the place sees about 0.1 / 0.25 of the grid's weight (THE READER, the regularization): 0.477 at 0.01 m.
+        darkest
+            .FinestSeen.Should()
+            .BeGreaterThan(
+                0f,
+                "a line's start lies in the gap on the place's side of the plate, so the corners under the plate stay seen"
+            );
+    }
+
+    [Theory]
+    [InlineData(0.0015f)]
+    [InlineData(0.002f)]
+    public void APlaceJustBehindItsOwnTwoSidedSheetKeepsTheCornersInFrontOfIt(float depth)
+    {
+        // A sheet with no thickness and triangles on both sides, as the glTF reader makes a double-sided mesh, faces the
+        // emitter. Its back side's plane lies on its front side's plane. The places lie `depth` (m) behind the sheet, as a
+        // traced position lies 0.2 to 0.6 mm behind the cabin's two-sided roof panels, so the back side's plane stands
+        // over them and faces them. A gap search that took it for a surface across a gap would start their lines under
+        // it and black them.
+        Place[] places = Probe(
+            kit =>
+            {
+                kit.WhiteSheet(
+                    center: new(0, 0, Face + depth),
+                    size: new(2, 1, 1.5f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2)
+                );
+                kit.Glow(new(-1, -0.75f, Face + 0.625f), new(1, 0.75f, Face + 0.64f));
+            },
+            firstHalf: true
+        );
+        Place darkest = places.MinBy(p => p.FinestSeen);
+        int blind = places.Count(p => p.FinestSeen < 0.5f);
+
+        VolumeTestReport.Write(
+            $"Gap start, {depth} m behind a two-sided sheet: {places.Length} places, {blind} see less than half, darkest "
+                + $"at x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight"
+        );
+        darkest.FinestSeen.Should().BeGreaterThan(0.5f, "nothing but the emitter stands in front of the sheet");
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.01f)]
+    public void APlaceBesideTheFootOfALeaningPlateKeepsTheCornersOnItsOpenSide(float height)
+    {
+        // Left of the plate's lower edge, the air above the receiver is open up to the emitter. A gap search that took a
+        // plane of the plate's thin end face for a surface over these places would start their lines low and black them.
+        Place[] places = UnderALeaningPlate(height);
+        Place[] open = [.. places.Where(p => p.Position.X < WedgeEdge - 0.002f)];
+        Place darkest = open.MinBy(p => p.FinestSeen);
+        Place[] blind = [.. open.Where(p => p.FinestSeen < 0.5f)];
+
+        VolumeTestReport.Write(
+            $"Gap start, beside a plate leaning 60° from {height} m: {open.Length} places on the open side, darkest at "
+                + $"x = {darkest.Position.X:G4} sees {darkest.FinestSeen:G4} of the 0.25 m grid's weight, light {darkest.Light:G4}"
+                + (
+                    blind.Length == 0
+                        ? ""
+                        : $"; {blind.Length} see less than half, x from {blind.Min(p => p.Position.X):G4} to {blind.Max(p => p.Position.X):G4}"
+                )
+        );
+        open.Length.Should().BeGreaterThan(4);
+        darkest.FinestSeen.Should().BeGreaterThan(0.5f, "the plate stands on the other side of these places");
     }
 }

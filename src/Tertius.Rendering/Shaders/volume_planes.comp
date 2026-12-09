@@ -2,12 +2,13 @@
 // The reduce pass of the light volume's planes (#146): each cell keeps the planes of its PlanesPerCell bins of largest
 // area, the largest first, ties to the lower bin (volume.glsl, THE BINS and THE PLANES). A kept bin's plane has the
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
+// It keeps the bin's bend, 1 − its flatness (THE CURVED PLANES).
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
-// bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS). A plane names
-// its bin, and the pass copies the bin's look into volume.planeLooks (THE PLANES' LOOK). Then it zeroes the look of every
-// bin with area, so a dropped bin's look goes with its shape, and the next frame's capture starts from zero looks. A bin
-// without area holds no look, so the pass reads no look there. The pass writes every plane slot of every cell, so the
-// planes need no clear; the look of an empty slot is stale.
+// bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS). The pass
+// copies each kept bin's look into its plane slot's look in volume.planeLooks (THE PLANES' LOOK). Then it zeroes the
+// look of every bin with area, so a dropped bin's look goes with its shape, and the next frame's capture starts from
+// zero looks. A bin without area holds no look, so the pass reads no look there. The pass writes every plane slot of
+// every cell, so the planes need no clear; the look of an empty slot is stale.
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
@@ -24,15 +25,13 @@ vec2 octEncode(vec3 n)
     return p;
 }
 
-uvec2 packPlane(vec3 n, float offset, int bin, uint mask)
+uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
 {
     vec2 o = octEncode(n);
     uint qu = uint(roundEven((o.x * 0.5 + 0.5) * 4095.0));
     uint qv = uint(roundEven((o.y * 0.5 + 0.5) * 4095.0));
     uint qd = uint(roundEven((clamp(offset, -2.0, 2.0) + 2.0) * 0.25 * 65535.0));
-    uint facing = uint(bin / HeightBins);
-    uint third = uint(bin % HeightBins);
-    return uvec2(qu | (qv << 12u) | (facing << 24u) | (third << PlaneThirdShift), qd | (mask << 16u));
+    return uvec2(qu | (qv << 12u) | (uint(facing) << 24u), qd | (mask << 16u));
 }
 
 // The offset of the field point of the global cell `cell` from its center, in its cells (THE FIELD POINT), from the
@@ -91,8 +90,11 @@ void main()
         vec3 n = dot(sums, sums) > 0.0 ? normalize(sums) : axisNormal(facing);
         vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
+        float flatness = sqrt(dot(sums, sums)) / (float(bestArea) * BinNormalScale);
+        uint bend = min(15u, uint(roundEven(max(0.0, 1.0 - flatness) * PlaneBendSteps)));
         volume.planes[cell * PlanesPerCell + s] =
-            packPlane(n, dot(n, local - vec3(0.5)), best, volumeBins.binWords[at + 7] & 0xffffu);
+            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu)
+            | uvec2(bend << 28u, 0u);
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
         for (int g = 0; g < LookGroups; ++g)
             for (int w = 0; w < LookWords; ++w)

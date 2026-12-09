@@ -41,12 +41,8 @@ internal static class VolumePlanes
         int Facing,
         uint Mask,
         uint Centers = 0,
-        int Third = 0
-    )
-    {
-        /// <summary>The bin whose shape the plane fits and whose look it carries (THE PLANES' LOOK).</summary>
-        public int Bin => Facing * HeightBins + Third;
-    }
+        float Flatness = 1
+    );
 
     /// <summary>
     /// Where the planes' center masks start in a planes array of the GPU or <see cref="Reduce"/>: after the two words of
@@ -70,14 +66,15 @@ internal static class VolumePlanes
         };
 
     // THE PACKING: the normal as two octahedral coordinates of 12 bits, the offset as 16 bits over [-2, 2) cells, the
-    // facing as 3 bits, the bin's third as 2 bits from bit 28, and the mask as 16 bits.
+    // facing as 3 bits, the bend (1 − flatness) as 4 bits in steps of 1 / BendSteps, and the mask as 16 bits.
     public static (uint X, uint Y) Pack(Plane p)
     {
         Vector2 o = OctEncode(p.Normal);
         uint qu = (uint)MathF.Round((o.X * 0.5f + 0.5f) * 4095f);
         uint qv = (uint)MathF.Round((o.Y * 0.5f + 0.5f) * 4095f);
         uint qd = (uint)MathF.Round((Math.Clamp(p.Offset, -2f, 2f) + 2f) * 0.25f * 65535f);
-        return (qu | (qv << 12) | ((uint)p.Facing << 24) | ((uint)p.Third << 28), qd | (p.Mask << 16));
+        uint bend = Math.Min(15u, (uint)MathF.Round(MathF.Max(0, 1 - p.Flatness) * BendSteps));
+        return (qu | (qv << 12) | ((uint)p.Facing << 24) | (bend << 28), qd | (p.Mask << 16));
     }
 
     public static Plane Unpack(uint x, uint y)
@@ -89,7 +86,7 @@ internal static class VolumePlanes
             Offset: offset,
             Facing: (int)((x >> 24) & 7),
             Mask: y >> 16,
-            Third: (int)((x >> 28) & 3)
+            Flatness: 1 - (x >> 28) / BendSteps
         );
     }
 
@@ -110,6 +107,18 @@ internal static class VolumePlanes
         n.Y += n.Y >= 0 ? -t : t;
         return Vector3.Normalize(n);
     }
+
+    /// <summary>The steps of a plane's bend in its 4 bits (volume.glsl, PlaneBendSteps).</summary>
+    public const float BendSteps = 30;
+
+    /// <summary>The flatness at which a plane's block in the read falls to 0 (volume.glsl, CurvedPlaneFlatness).</summary>
+    public const float CurvedFlatness = 0.8f;
+
+    /// <summary>
+    /// The share of a line that a plane blocks in the read where its mask covers the line whole: 1 at a flatness of 1,
+    /// falling linearly to 0 at <see cref="CurvedFlatness"/> (volume.glsl, THE CURVED PLANES, planeReadBlock).
+    /// </summary>
+    public static float ReadBlock(Plane p) => Math.Clamp(1 - (1 - p.Flatness) / (1 - CurvedFlatness), 0, 1);
 
     /// <summary>
     /// The bit of a cell's first plane word that the reduce pass sets when the cell had more bins with area than it keeps
@@ -840,9 +849,40 @@ internal static class VolumePlanes
     }
 
     /// <summary>
+    /// The bins of <paramref name="cell"/> that the reduce pass keeps from <paramref name="bins"/>, in the order of their
+    /// plane slots (volume_planes.comp): the 6 bins of largest area, ties to the lower bin, largest first. A plane slot's
+    /// look is the look of its bin (THE PLANES' LOOK).
+    /// </summary>
+    public static int[] KeptBins(uint[] bins, int cell)
+    {
+        var kept = new List<int>();
+        uint taken = 0;
+        for (int s = 0; s < PlanesPerCell; s++)
+        {
+            int best = -1;
+            uint bestArea = 0;
+            for (int b = 0; b < BinsPerCell; b++)
+            {
+                uint area = bins[(cell * BinsPerCell + b) * BinWords];
+                if ((taken >> b & 1) == 0 && area > bestArea)
+                {
+                    best = b;
+                    bestArea = area;
+                }
+            }
+            if (best < 0)
+                break;
+            taken |= 1u << best;
+            kept.Add(best);
+        }
+        return [.. kept];
+    }
+
+    /// <summary>
     /// The packed planes that the reduce pass keeps from <paramref name="bins"/> (volume_planes.comp): each cell keeps
     /// its 6 bins of largest area, ties to the lower bin, largest first. A kept bin's plane has the normalized summed
-    /// normal and passes through the area-weighted mean place. A cell with more bins of area than planes sets
+    /// normal and passes through the area-weighted mean place, and keeps the bin's flatness, the length of the summed
+    /// normal over the area. A cell with more bins of area than planes sets
     /// <see cref="DroppedBinsBit"/>.
     /// </summary>
     public static uint[] Reduce(uint[] bins)
@@ -882,7 +922,7 @@ internal static class VolumePlanes
                         Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
                         Facing: facing,
                         Mask: bins[at + 7] & 0xffffu,
-                        Third: best % HeightBins
+                        Flatness: sums.Length() / (bestArea * NormalScale)
                     )
                 );
                 planes[2 * (cell * PlanesPerCell + s)] = x;
@@ -1106,7 +1146,8 @@ internal static class VolumePlanes
             if (!soft && Holds(p.Mask, u, v))
                 return 0;
             if (soft)
-                transmission *= Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v);
+                transmission *=
+                    1 - ReadBlock(p) * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
             if (transmission == 0)
                 return 0;
         }

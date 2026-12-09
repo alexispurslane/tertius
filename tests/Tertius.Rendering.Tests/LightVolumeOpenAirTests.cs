@@ -136,7 +136,7 @@ public sealed class LightVolumeOpenAirTests
     [InlineData(1, -2, 0, -6, 0.3f, 3)]
     [InlineData(1, -2, 0, -2, 0.3f, 4)]
     [InlineData(2, -2, 0, -6, 0.2f, 5)]
-    public void ACapsuleBesideAWallBlocksTodaysPinnedFewLinesThatPassMoreThanAnEighthCellFromBoth(
+    public void ACapsuleBesideAWallBlocksNoLineThatPassesMoreThanAnEighthCellFromBoth(
         int level,
         int cellX,
         int cellY,
@@ -194,13 +194,8 @@ public sealed class LightVolumeOpenAirTests
         open.Should().BeGreaterThan(1000, "the box holds many lines in open air");
         // Measured with one mask per plane, whose touch bits block a whole column (#146): 255 to 415 of about 3,800. With
         // two masks per plane (volume.glsl, THE TWO MASKS) and the read's cover edge of 15/32: 0 in four cases and 2 at
-        // L1 seed 4. Right: 0.
-        blocked
-            .Should()
-            .BeLessThanOrEqualTo(
-                4,
-                $"a plane blocks almost only within 1/8 cell of its surface (first blocked line {first})"
-            );
+        // L1 seed 4. With curved planes passing in the read (volume.glsl, THE CURVED PLANES, #155): 0 in all five.
+        blocked.Should().Be(0, $"a plane blocks only within 1/8 cell of its surface (first blocked line {first})");
     }
 
     // A roof frame like the cabin's, on one level: a ceiling panel, an I-beam under it (two flanges and a web) and a

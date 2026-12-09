@@ -384,11 +384,20 @@ vec4 volumeLobes(int first, vec3 n)
 // two planes of a fold or a wall across a cell face leave no gap at the seam.
 // A plane blocks from both sides. An empty touch mask marks an empty slot, and the empty slots come last.
 //
-// The packing: x holds the normal as two octahedral coordinates of 12 bits, the facing in bits 24 to 26 and the third of
-// the plane's bin in bits 28 and 29, so that the plane names its bin (THE PLANES' LOOK); y holds the offset as 16 bits
-// over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell that had more bins
-// with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). The center masks lie in
+// The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
+// offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
+// that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). Bits 28 to 31 of x hold
+// the bin's bend, 1 − its flatness in steps of 1/PlaneBendSteps (THE CURVED PLANES). The center masks lie in
 // volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
+//
+// THE CURVED PLANES (#155). A bin's flatness is the length of its summed area times normal over its area: 1 where its
+// surfaces are flat, less where they curve inside the cell. One plane cannot follow a curved surface, so a curved bin's
+// plane stands off the surface at the ends of its patch, by centimeters on a person's shoulder in a 0.25 m cell, and
+// blocks lines in the open air there. The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
+// planeReadBlock: whole at a flatness of 1, falling linearly to 0 at CurvedPlaneFlatness. A curved surface's shadow in
+// the read then has soft edges, not the hard polygons of its planes' edges, and it lets part of the light through a
+// curved solid. The walks that build the light field block whole at every plane, so no light enters the field
+// through a curved solid.
 //
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
@@ -400,7 +409,12 @@ vec4 volumeLobes(int first, vec3 n)
 // blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
 const uint PlaneDroppedBinsBit = 1u << 27u;
-const uint PlaneThirdShift = 28u;
+// The steps of a plane's bend in its 4 bits (THE PLANES, the packing): 1/30 each, up to 1/2.
+const float PlaneBendSteps = 30.0;
+// The flatness at which a plane's block in the read falls to 0 (THE CURVED PLANES). A sweep from 0.5 to 0.9 on the
+// cabin's seat cut the blind pixels around the seated person from 706 to 41 at 0.8. 0.85 and 0.9 took 3 more away but
+// soften the block of more planes.
+const float CurvedPlaneFlatness = 0.8;
 
 vec3 planeNormalOf(uvec2 packed)
 {
@@ -413,8 +427,10 @@ vec3 planeNormalOf(uvec2 packed)
 }
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
-// The bin whose shape the plane fits and whose look it carries (THE PLANES' LOOK).
-int planeBinOf(uvec2 packed) { return planeFacingOf(packed) * HeightBins + int((packed.x >> PlaneThirdShift) & 3u); }
+float planeBendOf(uvec2 packed) { return float(packed.x >> 28u) / PlaneBendSteps; }
+// The share of a line that a plane blocks in the read where its mask covers the line whole (THE CURVED PLANES): exactly
+// 1 for a flat plane, whose bend is 0.
+float planeReadBlock(uvec2 packed) { return clamp(1.0 - planeBendOf(packed) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0); }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 // The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
 uint planeCentersOf(int globalCell, int s)
@@ -557,7 +573,9 @@ float cellPlanesPass(
         int axis = facing / 2;
         vec2 across = vec2(x[(axis + 1) % 3], x[(axis + 2) % 3]);
         if (soft)
-            pass *= planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across));
+            pass *= 1.0
+                - planeReadBlock(packed)
+                    * (1.0 - planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across)));
         else if (planeMaskHolds(mask, across))
             pass = 0.0;
         if (pass == 0.0)
@@ -680,8 +698,9 @@ const int NearPlaneSteps = 24;
 // - A reader's line of handed-down weight (THE HAND-DOWN in volume_receive.glsl). It also starts at the stand-off of the
 //   finest grid that holds the place, so a coarser level never gives a finer level's unseen weight light from a start
 //   that its own stand-off puts past a thin occluder.
-// A reader's line of a level's own weight starts at its own stand-off and meets its own planes only: the finest lines on
-// every read cost the leaving light pass 0.53 ms more on the cabin, against 0.06 ms for the hand-down on its own lines.
+// A reader's line of a level's own weight meets its own planes, and the finest planes only through the gap in front of
+// the place (THE START). On the cabin, the finest lines on every read cost the leaving light pass 0.53 ms more, and a
+// walk of the finer planes over the span of flagged cells, as the volume's own lines take it, 0.10 ms more.
 
 // The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,
 // as the span of t from 0 at `a` to 1 at `b`; x > y when the line misses the box.
@@ -769,6 +788,123 @@ int finestGridAt(vec3 world, int level)
     return level;
 }
 
+// THE START (#155): a line of the reader starts in front of the place, so that it clears the place's own surface. The
+// start lies a stand-off in front: a quarter cell of the grid whose planes the line meets first, and the capture's
+// inset. Where another surface faces the place across a gap narrower than two stand-offs, such as a seat's back behind
+// a person, the start goes to the middle of the gap instead, so that it always lies in the free space on the place's
+// side. A start past that surface's plane made every line cross the plane, and the place went black. The search for
+// that surface is part of the read, so it tests a plane as the read does: by the cover of its center mask at
+// ReadCoverEdge (THE TWO MASKS). It leaves out the read mask's touch bits of thin parts. A thin part, such as the 1 cm
+// end face of a plate that leans over the place, covers no column center, and its touch bits reach past it: the
+// search took that face for a surface over the places beside the plate's foot, started their lines low and blacked
+// them. The search also leaves out the planes within OwnSheetDepth of the place: they belong to the back of the place's
+// own sheet. A double-sided mesh, such as the cabin's roof panels, holds a back side on its front side. The capture's
+// inset moves the back side's plane 1 mm behind the sheet, but a traced place can lie a millimeter or more behind its
+// sheet, so that plane stands just in front of the place and faces it. The search took it for a surface across a gap,
+// started the place's lines under it and blacked the panels in hard polygons.
+//
+// The search reads the planes of the 0.25 m grid when the place lies in its box, as the lines do (THE LINES'
+// OCCLUDERS), and otherwise the planes of the start's own grid. A coarse cell can drop the surface: the 0.5 m cell
+// under a closed box 6 cm above a floor holds no plane of the box's 2 cm bottom wall, and the floor's lines of that
+// level started 12.6 cm up, inside the box. A level's own line that starts in such a gap also meets the planes of the
+// searched grid through the gap: from the start until it has risen by the whole gap along the place's normal, past the
+// surface that the search found. Without that piece, 7 lines from places on a border between two 0.25 m cells still
+// went through the wall, which the 0.5 m cell's planes did not hold. Both pieces of the line take one call of the walk.
+// Naming the searched grid by finestGridAt, a second call of the walk, or a search kept across the reader's levels each
+// raised the leaving light pass's shader from 192 to 252 vector registers, cut its waves per SIMD from 8 to 6 and
+// slowed the pass by a fifth.
+
+// How far in front of a place, in cells of the grid that the search reads, a plane that faces back still belongs to
+// the place's own sheet (THE START): 7.8 mm on the 0.25 m grid. A traced place's error from its surface grows with
+// its distance from the camera, and so does the cell of the finest grid that holds it. The roof panels' back planes
+// stood 0.2 to 6 mm in front of their places. The real gaps that the start must find, behind a person on a seat,
+// measure 1 to 8 cm.
+const float OwnSheetDepth = 1.0 / 32.0;
+
+// The distance in cells of `level`, along the unit vector `n` from `p`, to the first plane of cell `c` past
+// OwnSheetDepth and nearer than `gap` that faces back along `n` and whose center mask covers the crossing (THE START),
+// or `gap` when no such plane lies in the cell. `p` and `c` are in cells of the level from its low corner. A plane
+// faces back when its normal points against `n`: the place's own surface faces along `n`.
+float cellGapAlong(int level, ivec3 c, vec3 p, vec3 n, float gap)
+{
+    int globalCell = firstCellOf(level) + cellIndex(level, c);
+    vec3 cell = vec3(c);
+    for (int s = 0; s < PlanesPerCell; ++s)
+    {
+        uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+        if (planeMaskOf(packed) == 0u)
+            break;
+        vec3 normal = planeNormalOf(packed);
+        float den = dot(normal, n);
+        if (den >= 0.0)
+            continue;
+        float t = (planeOffsetOf(packed) - dot(normal, p - cell - vec3(0.5))) / den;
+        if (t < OwnSheetDepth || t >= gap)
+            continue;
+        vec3 at = p + n * t - cell;
+        if (min(at.x, min(at.y, at.z)) < -PlaneSeamMargin || max(at.x, max(at.y, at.z)) > 1.0 + PlaneSeamMargin)
+            continue;
+        int axis = planeFacingOf(packed) / 2;
+        vec2 across = vec2(at[(axis + 1) % 3], at[(axis + 2) % 3]);
+        if (planeMaskCover(planeCentersOf(globalCell, s), across) >= ReadCoverEdge)
+            gap = t;
+    }
+    return gap;
+}
+
+// The distance in cells of `level`, along the unit vector `n` from `p` (in cells of the level from its low corner), to
+// the first plane that faces the place (cellGapAlong), or `reach` when no such plane lies within `reach`. The search
+// walks the cells that the segment from `p` crosses, nearest first, and stops in the first cell that holds such a
+// plane. `reach` is at most about two cells, the reach of the 1 m grid's stand-off in cells of the 0.25 m grid, so the
+// walk tests at most 8 cells, 1 or 2 on most places.
+float planeGapAlong(int level, vec3 p, vec3 n, float reach)
+{
+    float gap = reach;
+    int side = sideOf(level);
+    ivec3 c = clamp(ivec3(floor(p)), ivec3(0), ivec3(side - 1));
+    ivec3 stepDir = ivec3(n.x > 0.0 ? 1 : -1, n.y > 0.0 ? 1 : -1, n.z > 0.0 ? 1 : -1);
+    vec3 an = max(abs(n), vec3(1e-9));
+    vec3 tDelta = 1.0 / an;
+    vec3 tMax = (vec3(c) + vec3(greaterThan(n, vec3(0.0))) - p) * vec3(stepDir) / an;
+    for (int step = 0; step < 8; ++step)
+    {
+        gap = cellGapAlong(level, c, p, n, gap);
+        float tOut = min(tMax.x, min(tMax.y, tMax.z));
+        if (gap < reach || tOut >= gap)
+            break;
+        bvec3 next = equal(tMax, vec3(tOut));
+        next = bvec3(next.x, next.y && !next.x, next.z && !next.x && !next.y);
+        c += ivec3(next) * stepDir;
+        tMax += vec3(next) * tDelta;
+        if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, ivec3(side))))
+            break;
+    }
+    return gap;
+}
+
+// The stand-off of the lines of `level` (in meters): a quarter cell and the capture's inset (THE START).
+float standOffOf(int level)
+{
+    return 0.25 * volume.grids[level].w + CaptureInset;
+}
+
+// The start of the lines of a place at `world` (in meters, in the grids' frame) on a surface with the unit normal
+// `geometricNormal`, at the stand-off of `startGrid`, capped by the gap in front of the place (THE START). The search
+// reads `searchGrid`: the 0.25 m grid when the place lies in its box, and `startGrid` otherwise. It looks up to two
+// stand-offs far, and `gap` gets the distance (in meters) to the surface that it found, or two stand-offs when it found
+// none.
+vec3 lineStart(int startGrid, vec3 world, vec3 geometricNormal, out int searchGrid, out float gap)
+{
+    float standOff = standOffOf(startGrid);
+    vec4 finest = volume.grids[0];
+    vec3 inFinest = (world - finest.xyz) / finest.w;
+    bool inBox = all(greaterThanEqual(inFinest, vec3(0.0))) && all(lessThanEqual(inFinest, vec3(float(sideOf(0)))));
+    searchGrid = inBox ? 0 : startGrid;
+    vec4 grid = volume.grids[searchGrid];
+    gap = planeGapAlong(searchGrid, (world - grid.xyz) / grid.w, geometricNormal, 2.0 * standOff / grid.w) * grid.w;
+    return world + min(standOff, 0.5 * gap) * geometricNormal;
+}
+
 // Regularization floor tau on the visible-weight denominator max(wVis, tau * wFront): keeps flat and slanted walls
 // exact (where wVis >= tau * wFront) while smoothly fading tight contact creases to zero with no jump across base
 // cell boundaries where all four shared corners have vis == 0.
@@ -777,12 +913,13 @@ const float VisRegularization = 0.25;
 // THE READER (#146): a place `p` (in `level` cells) reads the eight cells around the point 0.45 cells in front of it
 // along `geometricNormal`, with trilinear weights. A corner cell counts when its center lies in front of the surface and
 // its weight is above 0, by its share: the share of the straight line to its center from the start that passes the
-// planes. The level's own line starts 0.25 cell in front of the surface and meets the level's own planes. The line of
-// handed-down weight starts 0.25 cell of the finest grid that holds the place in front of the surface and meets the
-// finest planes (lineTransmission, THE LINES' OCCLUDERS). The share is 1 or 0 except within about a tenth of a column of
-// a plane's edge (THE MASK'S COVER). volumeCornerShares tests the lines, and volumeBlendLobes blends the
-// lobes of the corners by their shares. The two split so that a caller can keep a place's corners and blend them again
-// in another direction (#137).
+// planes. A line starts at a stand-off in front of the surface, or in the middle of a narrower gap (THE START). The
+// level's own line takes the level's stand-off and meets the level's own planes, and the searched grid's planes through
+// a narrower gap. The line of handed-down weight takes the stand-off of the finest grid that holds the place and meets
+// the finest planes (lineTransmission, THE LINES' OCCLUDERS). The share is 1 or 0 except within about a tenth of a
+// column of a plane's edge (THE MASK'S COVER). volumeCornerShares tests the lines, and volumeBlendLobes blends the
+// lobes of the corners by their shares. The two split so that a caller can keep a place's corners and blend them
+// again in another direction (#137).
 
 // The lowest of the eight corner cells that `p` reads, and its trilinear weights' fractions.
 ivec3 readerBase(int level, vec3 p, vec3 geometricNormal, out vec3 f)
@@ -822,7 +959,10 @@ void volumeCornerShares(
     vec4 grid = volume.grids[level];
     vec3 world = grid.xyz + p * grid.w;
     int startGrid = handedDown ? finestGridAt(world, level) : level;
-    vec3 start = world + (0.25 * volume.grids[startGrid].w + CaptureInset) * geometricNormal;
+    int searchGrid;
+    float gap;
+    vec3 start = lineStart(startGrid, world, geometricNormal, searchGrid, gap);
+    bool throughGap = !handedDown && level > searchGrid && gap < 2.0 * standOffOf(startGrid);
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
@@ -833,7 +973,20 @@ void volumeCornerShares(
         if (w.x * w.y * w.z <= 0.0)
             continue;
         vec3 end = grid.xyz + point * grid.w;
-        shares[i] = handedDown ? lineTransmission(level, start, end, true) : linePiecePass(level, start, end, 0.0, 1.0, true);
+        if (handedDown)
+            shares[i] = lineTransmission(level, start, end, true);
+        else
+        {
+            // The level's own planes, then the finest planes through the gap (THE START): one call of the walk, so that
+            // the shader keeps one copy of it.
+            float rise = dot(end - start, geometricNormal);
+            int pieces = throughGap && rise > 0.0 ? 2 : 1;
+            float pass = 1.0;
+            for (int piece = 0; piece < pieces && pass > 0.0; ++piece)
+                pass *= linePiecePass(
+                    piece == 0 ? level : searchGrid, start, end, 0.0, piece == 0 ? 1.0 : min(1.0, gap / rise), true);
+            shares[i] = pass;
+        }
     }
 }
 
