@@ -183,8 +183,7 @@ public sealed class LightVolumePlaneSlabTests
         float cosine = MathF.Sqrt(1 - sine * sine);
         Vector3 foot = new(0.471f, 0.125f, Floor - 0.002f);
         Vector3 half = new(0.1f, 0.325f, 0.2f);
-        Vector3 center =
-            foot + new Vector3(half.X * cosine - half.Z * sine, 0, half.X * sine + half.Z * cosine);
+        Vector3 center = foot + new Vector3(half.X * cosine - half.Z * sine, 0, half.X * sine + half.Z * cosine);
         return Read(
             (renderer, scene) =>
             {
