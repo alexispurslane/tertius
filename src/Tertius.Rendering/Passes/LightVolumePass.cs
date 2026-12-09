@@ -283,6 +283,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
     private readonly Pipeline border;
+
     // The far store (EnvironmentMap.FarLight) that volume_border.comp reads, or null without the environment map.
     private readonly GpuImage? farLight;
 
@@ -644,7 +645,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Use(context, BufferUse.ComputeWrite);
         context.Barriers.Image(far, ImageUse.SampledFragmentCompute);
         context.BeginComputePass(pipeline: border, layout: layouts.VolumeCaptureLayout, passSet: set);
-        context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: Directions, groupCountY: 1, groupCountZ: 1);
+        context.Vk.CmdDispatch(
+            commandBuffer: context.CommandBuffer,
+            groupCountX: Directions,
+            groupCountY: 1,
+            groupCountZ: 1
+        );
     }
 
     // Writes the grids of this frame into the buffer's header and the border taps on the first frame, and clears the

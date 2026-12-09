@@ -1,5 +1,4 @@
 using System.Numerics;
-using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
@@ -73,7 +72,12 @@ public sealed class FarBorderTests
             Vector3[] border = renderer.ReadVolumeBorderLight();
             border.Should().HaveCount(32);
             for (int d = 0; d < border.Length; d++)
-                ShouldBeWithin(actual: border[d], expected: Sky, relative: 0.01f, because: $"direction {d} sees the sky alone");
+                ShouldBeWithin(
+                    actual: border[d],
+                    expected: Sky,
+                    relative: 0.01f,
+                    because: $"direction {d} sees the sky alone"
+                );
         }
         finally
         {
@@ -104,14 +108,24 @@ public sealed class FarBorderTests
                 );
             }
             irradiance /= CubeFaces.Count;
-            ShouldBeWithin(actual: irradiance, expected: Sky, relative: 0.02f, because: "the map's irradiance under a uniform sky is the sky");
+            ShouldBeWithin(
+                actual: irradiance,
+                expected: Sky,
+                relative: 0.02f,
+                because: "the map's irradiance under a uniform sky is the sky"
+            );
 
             Vector4[] field = renderer.ReadVolumeField();
             field.Should().NotBeEmpty();
             for (int i = 0; i < field.Length; i++)
             {
                 var light = new Vector3(field[i].X, field[i].Y, field[i].Z);
-                ShouldBeWithin(actual: light, expected: irradiance, relative: 0.02f, because: $"entry {i} of the field lies in open space");
+                ShouldBeWithin(
+                    actual: light,
+                    expected: irradiance,
+                    relative: 0.02f,
+                    because: $"entry {i} of the field lies in open space"
+                );
                 field[i].W.Should().BeApproximately(1f, 0.01f, $"entry {i} of the field sees through open space");
             }
         }
