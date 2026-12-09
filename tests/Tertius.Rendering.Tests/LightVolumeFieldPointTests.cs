@@ -307,7 +307,10 @@ public sealed class LightVolumeFieldPointTests
         Vector3 point = OuterFieldPoint(frame, center);
 
         VolumeTestReport.Write($"Field point, a plate that touches one of the four columns around a center: {point}");
-        MathF.Abs(point.Y - center.Y).Should().BeGreaterThan(0.1f, "the plate's face moves the field point 1/8 cell off it");
+        MathF
+            .Abs(point.Y - center.Y)
+            .Should()
+            .BeGreaterThan(0.1f, "the plate's face moves the field point 1/8 cell off it");
     }
 
     [Theory]
