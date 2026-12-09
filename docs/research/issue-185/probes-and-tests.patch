@@ -1,0 +1,564 @@
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeOpenFloorTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeOpenFloorTests.cs
+new file mode 100644
+index 000000000..a102b7ec6
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/LightVolumeOpenFloorTests.cs
+@@ -0,0 +1,239 @@
++using System.Numerics;
++using Tertius.Testing;
++
++namespace Tertius.Rendering.Tests;
++
++/// <summary>
++/// The light volume's light on an open floor (#185). A corner's line in the read stands for the bundle of lines from the
++/// line's start to the corner's cell (THE BUNDLE in volume.glsl), so a plane hides a corner's cell from a place by
++/// degrees as the place moves. A probe (volume_open_floor_probe.comp) reads the volume's light on a white floor, as the
++/// per-pixel read does (applyLightVolume), at places 1.7 mm apart along four lines 1.7 m long that cross the borders of
++/// the 1 m grid's cells beside a leg, near a lit panel. The camera stands at the origin, where the 0.25 m grid's low
++/// corner lies at −2 m on each axis, so only the 1 m grid reads the floor.
++/// </summary>
++[Collection(GpuCollection.Name)]
++public sealed class LightVolumeOpenFloorTests
++{
++    // The floor's top face (m), as volume_open_floor_probe.comp reads it: 0.17 cell or more from the planes of the
++    // cells' centers and 0.33 cell or more from their borders, on every grid.
++    private const float Floor = -1.33f;
++
++    // The round height (m): the plane of the 1 m grid's cell centers, as volume_round_floor_probe.comp reads it.
++    private const float RoundFloor = -1.5f;
++
++    // How far (m) a place's two neighbors lie on each side of it in the test of a dark crease.
++    private const float CreaseReach = 0.08f;
++
++    // The share of the darker of the two neighbors' light below which a place reads as a dark crease.
++    private const float CreaseDepth = 0.5f;
++
++    private const int Lines = 4;
++    private const int Places = 1024;
++
++    // The panel's emitted radiance, red.
++    private const float Radiance = 8;
++
++    // The largest step that the floor's light may take: a change between two neighbor places that is larger than the
++    // changes on both sides of it by this share of the larger light of the two places. The trilinear weights keep a kink
++    // where a place crosses the plane of the corners' field points: the light's slope changes there, 40 times beside the
++    // leg, and a change across the kink measures up to 0.064 at 1 cm. On main at fd5e8dc11 the largest step measured
++    // 0.019 with the floor at −1.33 m, and 0.095 to 0.145 at the round height, where the steps are the edges of the
++    // crease of AFloorOnTheCellCentersPlaneGetsTheLightOfTheCellThatHoldsALamp.
++    private const float LargestStep = 0.075f;
++
++    // The light below which a step does not count: this share of the scene's brightest place, where the panel's light
++    // on the floor is too faint to show a step.
++    private const float FaintLight = 0.05f;
++
++    /// <summary>One place of the probe in m, and the volume's light on a white surface there.</summary>
++    private readonly record struct Place(Vector3 Position, float Light);
++
++    /// <summary>
++    /// A leg 22 cm wide and 12 cm deep, 85 cm tall, stands on the floor as a walking person's leg stands beside the
++    /// open floor of the walk (#185). A panel glows near it: beside the leg (<paramref name="panel"/> "beside"), a small
++    /// lamp next to it ("lamp"), a tall panel behind it ("behind"), or a ceiling panel 1.4 m up whose edge lies on a
++    /// border of the 1 m grid's cells ("ceiling"). Along each of the probe's lines, the volume's light has no step: no
++    /// change between neighbor places 1.7 mm or 1 cm apart is larger than the changes on both sides of it by more than
++    /// <see cref="LargestStep"/> of the larger light. Before the bundle, a corner's share switched within a millimeter
++    /// where its line crossed the edge of a plane's mask or left the plane's cell, and the floor's light drew straight
++    /// borders at the cells' scale.
++    /// </summary>
++    [Theory]
++    [Trait("Issue", "185")]
++    [InlineData("beside")]
++    [InlineData("lamp")]
++    [InlineData("behind")]
++    [InlineData("ceiling")]
++    public void AnOpenFloorsLightHasNoStepAsAPlaceMovesAcrossTheCellsBorders(string panel)
++    {
++        Place[][] lines = Probe(
++            "volume_open_floor_probe.comp",
++            kit =>
++        {
++            kit.White(new(-1.5f, -2.5f, Floor - 0.04f), new(7f, 2.5f, Floor));
++            kit.White(new(4.2f, 0.35f, Floor), new(4.42f, 0.47f, Floor + 0.85f));
++            switch (panel)
++            {
++                case "beside":
++                    kit.Glow(new(3.8f, 0.9f, Floor), new(4.8f, 1.0f, Floor + 0.6f));
++                    break;
++                case "lamp":
++                    kit.Glow(new(4.3f, 0.6f, Floor), new(4.5f, 0.8f, Floor + 0.4f));
++                    break;
++                case "behind":
++                    kit.Glow(new(3.6f, 1.2f, Floor + 0.2f), new(5.0f, 1.25f, Floor + 1.2f));
++                    break;
++                default:
++                    kit.Glow(new(3.5f, -0.5f, Floor + 1.4f), new(5.5f, 1.5f, Floor + 1.45f));
++                    break;
++            }
++        }
++        );
++
++        float faint = FaintLight * lines.Max(line => line.Max(p => p.Light));
++        var steps = Enumerable
++            .Range(0, Lines)
++            .SelectMany(line => new[] { 1, 6 }.Select(stride => LargestStepOf(line: lines[line], stride: stride, faint: faint, index: line)))
++            .ToArray();
++        VolumeTestReport.Write(
++            $"Open floor, panel {panel}: "
++                + string.Join(
++                    "; ",
++                    steps.Select(s => $"line {s.Line} at {s.Stride * 1.66f:F1} mm: step {s.Step:G3} at {s.At}")
++                )
++        );
++        lines.Max(line => line.Max(p => p.Light)).Should().BeGreaterThan(0, "the panel lights the open floor");
++        steps
++            .Should()
++            .OnlyContain(s => s.Step <= LargestStep, "a plane hides a corner's cell by degrees as the place moves");
++    }
++
++    /// <summary>
++    /// A floor whose top face lies on the plane of the 1 m grid's cell centers, with a small lamp and a leg on it, as in
++    /// the "lamp" case of <see cref="AnOpenFloorsLightHasNoStepAsAPlaceMovesAcrossTheCellsBorders"/>. The floor's
++    /// light has no dark crease: no place's light is below <see cref="CreaseDepth"/> of the darker of its two neighbors
++    /// <see cref="CreaseReach"/> to each side. At fd5e8dc11 the planes moved the field point of the cell that holds the
++    /// lamp 0.16 m under the floor, out of the floor's sight, and the floor's light fell to 0.0002 at x = 4.5 m between
++    /// 0.0077 and 0.0049.
++    /// </summary>
++    [Fact]
++    public void AFloorOnTheCellCentersPlaneGetsTheLightOfTheCellThatHoldsALamp()
++    {
++        Place[][] lines = Probe(
++            "volume_round_floor_probe.comp",
++            kit =>
++            {
++                kit.White(new(-1.5f, -2.5f, RoundFloor - 0.04f), new(7f, 2.5f, RoundFloor));
++                kit.White(new(4.2f, 0.35f, RoundFloor), new(4.42f, 0.47f, RoundFloor + 0.85f));
++                kit.Glow(new(4.3f, 0.6f, RoundFloor), new(4.5f, 0.8f, RoundFloor + 0.4f));
++            }
++        );
++
++        float faint = FaintLight * lines.Max(line => line.Max(p => p.Light));
++        int reach = (int)MathF.Round(CreaseReach / (1.7f / (Places - 1)));
++        var creases = lines
++            .SelectMany(line =>
++                Enumerable
++                    .Range(reach, Places - 2 * reach)
++                    .Select(i =>
++                        (
++                            At: line[i].Position,
++                            Light: line[i].Light,
++                            Sides: MathF.Min(line[i - reach].Light, line[i + reach].Light)
++                        )
++                    )
++            )
++            .Where(p => p.Sides > faint && p.Light < CreaseDepth * p.Sides)
++            .ToArray();
++        VolumeTestReport.Write(
++            $"Round floor: {creases.Length} crease places"
++                + string.Concat(creases.Take(4).Select(c => $"; {c.Light:G3} at {c.At} between {c.Sides:G3}"))
++        );
++        lines.Max(line => line.Max(p => p.Light)).Should().BeGreaterThan(0, "the lamp lights the floor");
++        creases.Should().BeEmpty("the floor sees the light of the cell that holds the lamp");
++    }
++
++    // The largest step along `line` between places `stride` apart: the change between two neighbor places less the
++    // larger change on either side of it, over the larger light of the two places or `faint`, whichever is larger.
++    private static (int Line, int Stride, float Step, Vector3 At) LargestStepOf(
++        Place[] line,
++        int stride,
++        float faint,
++        int index
++    )
++    {
++        Place[] places = [.. line.Where((_, i) => i % stride == 0)];
++        float[] changes = [.. places.Zip(places.Skip(1), (a, b) => MathF.Abs(b.Light - a.Light))];
++        return Enumerable
++            .Range(1, changes.Length - 2)
++            .Select(i =>
++                (
++                    Line: index,
++                    Stride: stride,
++                    Step: (changes[i] - MathF.Max(changes[i - 1], changes[i + 1]))
++                        / MathF.Max(faint, MathF.Max(places[i].Light, places[i + 1].Light)),
++                    At: places[i + 1].Position
++                )
++            )
++            .MaxBy(s => s.Step);
++    }
++
++    /// <summary>The scene of one test: white boxes and a glowing box.</summary>
++    private sealed class Kit(RenderSnapshot scene, MeshId box, MaterialId white, MaterialId glow)
++    {
++        /// <summary>Adds a white box from <paramref name="min"/> to <paramref name="max"/> (m).</summary>
++        public void White(Vector3 min, Vector3 max) => Add(material: white, min: min, max: max);
++
++        /// <summary>Adds a box from <paramref name="min"/> to <paramref name="max"/> (m) that glows red at <see cref="Radiance"/>.</summary>
++        public void Glow(Vector3 min, Vector3 max) => Add(material: glow, min: min, max: max);
++
++        private void Add(MaterialId material, Vector3 min, Vector3 max) =>
++            scene.Instances.Add(
++                Gpu.Instance(
++                    mesh: box,
++                    material: material,
++                    position: (min + max) / 2,
++                    scale: max - min,
++                    chainDepth: TestChains.CamerasFrame,
++                    entity: (uint)scene.Instances.Count + 1
++                )
++            );
++    }
++
++    private static Place[][] Probe(string shader, Action<Kit> build)
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
++        try
++        {
++            var probe = ScreenTraceProbe.On(renderer, shader);
++            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
++            MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
++            MaterialId glow = renderer.CreateMaterial(
++                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(Radiance, 0, 0))
++            );
++            RenderSnapshot scene = Gpu.DarkSnapshot();
++            build(new Kit(scene: scene, box: box, white: white, glow: glow));
++            renderer.Render(scene, 1f);
++            renderer
++                .ReadVolumeGrids()[0]
++                .Should()
++                .Be(new Vector4(x: -2, y: -2, z: -2, w: 0.25f), "the probe's places are given for this grid");
++            float[] image = probe.Read();
++            return
++            [
++                .. Enumerable
++                    .Range(0, Lines)
++                    .Select(line =>
++                        Enumerable
++                            .Range(line * Places, Places)
++                            .Select(i => new Place(new(image[4 * i], image[4 * i + 1], image[4 * i + 2]), image[4 * i + 3]))
++                            .ToArray()
++                    ),
++            ];
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++}
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs
+index 60be1d301..287f1edb8 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeWallSceneTests.cs
+@@ -324,6 +324,100 @@ public sealed class LightVolumeWallSceneTests
+         }
+     }
+ 
++    // RESEARCH (#185), never for merge: where the closed box on a floor leaks, per pixel.
++    [Fact]
++    public void InsideDump()
++    {
++        const float cell = 0.25f;
++        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
++        try
++        {
++            var probe = ScreenTraceProbe.On(renderer, "volume_inside_probe.comp");
++            RenderSnapshot scene = Gpu.DarkSnapshot();
++            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
++            var kit = Kit.Of(renderer);
++            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
++            Vector3 eye = new Vector3(4, 3, -1) * cell;
++            scene.Camera.Position = eye;
++            scene.Camera.PreviousPosition = eye;
++            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
++            scene.Camera.PreviousRotation = scene.Camera.Rotation;
++            renderer.Render(scene, 1f);
++            float[] im = probe.Read();
++            var rows = new List<(float V, string S)>();
++            for (int i = 0; i < im.Length; i += 4)
++                if (im[i + 3] > 0 && im[i + 3] % 10 > 0.001f)
++                    rows.Add((im[i + 3] % 10, $"px {i / 4 % 64},{i / 4 / 64} rel ({im[i]:F3},{im[i + 1]:F3},{im[i + 2]:F3}) world ({im[i] + eye.X:F3},{im[i + 1] + eye.Y:F3},{im[i + 2] + eye.Z:F3}) level {(int)(im[i + 3] / 10)} inside {im[i + 3] % 10:F4}"));
++            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".inside", [$"box lo {lo} hi {hi} inner {inner}", .. rows.OrderByDescending(r => r.V).Take(30).Select(r => r.S)]);
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Fact]
++    public void RedDump()
++    {
++        const float cell = 0.25f;
++        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
++        try
++        {
++            var probe = ScreenTraceProbe.On(renderer, "volume_red_probe.comp");
++            RenderSnapshot scene = Gpu.DarkSnapshot();
++            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
++            var kit = Kit.Of(renderer);
++            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
++            Vector3 eye = new Vector3(4, 3, -1) * cell;
++            scene.Camera.Position = eye;
++            scene.Camera.PreviousPosition = eye;
++            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
++            scene.Camera.PreviousRotation = scene.Camera.Rotation;
++            renderer.Render(scene, 1f);
++            float[] im = probe.Read();
++            var rows = new List<(float V, string S)>();
++            for (int i = 0; i < im.Length; i += 4)
++                if (im[i] + im[i + 1] + im[i + 2] > 0)
++                    rows.Add((im[i] + im[i + 1] + im[i + 2], $"px {i / 4 % 64},{i / 4 / 64} red by level {im[i]:G4} {im[i + 1]:G4} {im[i + 2]:G4} blind {im[i + 3]:F3}"));
++            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".red", [$"box lo {lo} hi {hi} inner {inner}", .. rows.OrderByDescending(r => r.V).Take(30).Select(r => r.S)]);
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Fact]
++    public void InsideHandedDump()
++    {
++        const float cell = 0.25f;
++        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true);
++        try
++        {
++            var probe = ScreenTraceProbe.On(renderer, "volume_inside_handed_probe.comp");
++            RenderSnapshot scene = Gpu.DarkSnapshot();
++            (Vector3 lo, Vector3 hi, float inner, float emitterZ) = AddClosedBox(renderer: renderer, scene: scene, cell: cell, min: InsideCellsMin, max: InsideCellsMax);
++            var kit = Kit.Of(renderer);
++            scene.Instances.Add(kit.Slab(kit.White, new(-40 * cell, lo.Y - 0.6f * cell, -40 * cell), new(40 * cell, lo.Y - 0.5f * cell, 40 * cell)));
++            Vector3 eye = new Vector3(4, 3, -1) * cell;
++            scene.Camera.Position = eye;
++            scene.Camera.PreviousPosition = eye;
++            scene.Camera.Rotation = LookAt(eye: eye, target: (lo + hi) / 2);
++            scene.Camera.PreviousRotation = scene.Camera.Rotation;
++            renderer.Render(scene, 1f);
++            float[] im = probe.Read();
++            var rows = new List<(float V, string S)>();
++            for (int i = 0; i < im.Length; i += 4)
++                if (im[i + 3] > 0 && im[i + 3] % 10 > 0.001f)
++                    rows.Add((im[i + 3] % 10, $"px {i / 4 % 64},{i / 4 / 64} rel ({im[i]:F3},{im[i + 1]:F3},{im[i + 2]:F3}) world ({im[i] + eye.X:F3},{im[i + 1] + eye.Y:F3},{im[i + 2] + eye.Z:F3}) level {(int)(im[i + 3] / 10)} inside {im[i + 3] % 10:F4}"));
++            File.WriteAllLines(Environment.GetEnvironmentVariable("TERTIUS_VOLUME_REPORT") + ".handed", [$"box lo {lo} hi {hi} inner {inner}", .. rows.OrderByDescending(r => r.V).Take(30).Select(r => r.S)]);
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
+     [Theory]
+     [InlineData(0.25f, 0.5f)]
+     [InlineData(0.5f, 0.5f)]
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_inside_handed_probe.comp b/tests/Tertius.Rendering.Tests/Shaders/volume_inside_handed_probe.comp
+new file mode 100644
+index 000000000..b654817e3
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_inside_handed_probe.comp
+@@ -0,0 +1,46 @@
++#version 460
++// RESEARCH (#185), never for merge: per pixel its camera-relative place and, for the level whose corners inside the
++// closed box take the most, level * 10 + the sum of trilinear weight times own share over those corners.
++#extension GL_GOOGLE_include_directive : require
++#define HANDED true
++#ifndef HANDED
++#define HANDED false
++#endif
++#include "screen_trace.glsl"
++layout(local_size_x = 8, local_size_y = 8) in;
++const vec3 InLo = vec3(-1.285, -1.035, -1.31);
++const vec3 InHi = vec3(-0.575, -0.325, -0.825);
++void main()
++{
++    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
++    if (any(greaterThanEqual(vec2(q), frame.viewport.xy)))
++        return;
++    if (!tracedSurface(q))
++    {
++        imageStore(specularSample, q, vec4(0.0, 0.0, 0.0, -1.0));
++        return;
++    }
++    TracingPixel tp = tracingPixelAt(q);
++    vec3 position = tp.s.position;
++    vec3 n = tp.s.geometricNormal;
++    float best = 0.0;
++    for (int level = 0; level < Levels; ++level)
++    {
++        vec4 grid = volume.grids[level];
++        vec3 p = (position - grid.xyz) / grid.w;
++        VolumeCorners corners = volumeCornersOf(level, p, n);
++        float shares[8];
++        volumeCornerShares(level, p, n, corners, HANDED, shares);
++        float sum = 0.0;
++        for (int i = 0; i < 8; ++i)
++        {
++            vec3 wv = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
++            vec3 world = grid.xyz + corners.points[i] * grid.w;
++            if (all(greaterThan(world, InLo)) && all(lessThan(world, InHi)))
++                sum += wv.x * wv.y * wv.z * shares[i];
++        }
++        if (sum > fract(best))
++            best = float(level) * 10.0 + min(sum, 0.999);
++    }
++    imageStore(specularSample, q, vec4(position, best));
++}
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_inside_probe.comp b/tests/Tertius.Rendering.Tests/Shaders/volume_inside_probe.comp
+new file mode 100644
+index 000000000..c938edb3b
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_inside_probe.comp
+@@ -0,0 +1,42 @@
++#version 460
++// RESEARCH (#185), never for merge: per pixel its camera-relative place and, for the level whose corners inside the
++// closed box take the most, level * 10 + the sum of trilinear weight times own share over those corners.
++#extension GL_GOOGLE_include_directive : require
++#include "screen_trace.glsl"
++layout(local_size_x = 8, local_size_y = 8) in;
++const vec3 InLo = vec3(-1.285, -1.035, -1.31);
++const vec3 InHi = vec3(-0.575, -0.325, -0.825);
++void main()
++{
++    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
++    if (any(greaterThanEqual(vec2(q), frame.viewport.xy)))
++        return;
++    if (!tracedSurface(q))
++    {
++        imageStore(specularSample, q, vec4(0.0, 0.0, 0.0, -1.0));
++        return;
++    }
++    TracingPixel tp = tracingPixelAt(q);
++    vec3 position = tp.s.position;
++    vec3 n = tp.s.geometricNormal;
++    float best = 0.0;
++    for (int level = 0; level < Levels; ++level)
++    {
++        vec4 grid = volume.grids[level];
++        vec3 p = (position - grid.xyz) / grid.w;
++        VolumeCorners corners = volumeCornersOf(level, p, n);
++        float shares[8];
++        volumeCornerShares(level, p, n, corners, false, shares);
++        float sum = 0.0;
++        for (int i = 0; i < 8; ++i)
++        {
++            vec3 wv = mix(1.0 - corners.f, corners.f, vec3(i & 1, (i >> 1) & 1, i >> 2));
++            vec3 world = grid.xyz + corners.points[i] * grid.w;
++            if (all(greaterThan(world, InLo)) && all(lessThan(world, InHi)))
++                sum += wv.x * wv.y * wv.z * shares[i];
++        }
++        if (sum > fract(best))
++            best = float(level) * 10.0 + min(sum, 0.999);
++    }
++    imageStore(specularSample, q, vec4(position, best));
++}
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_open_floor_probe.comp b/tests/Tertius.Rendering.Tests/Shaders/volume_open_floor_probe.comp
+new file mode 100644
+index 000000000..9ea10d95f
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_open_floor_probe.comp
+@@ -0,0 +1,7 @@
++#version 460
++// Test tool: volume_open_floor_probe.glsl for the floor of LightVolumeOpenFloorTests, off the cells' centers and borders on every grid, at z = -1.33 m.
++#extension GL_GOOGLE_include_directive : require
++#include "screen_trace.glsl"
++layout(local_size_x = 8, local_size_y = 8) in;
++#define OPEN_FLOOR_Z -1.33
++#include "volume_open_floor_probe.glsl"
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_open_floor_probe.glsl b/tests/Tertius.Rendering.Tests/Shaders/volume_open_floor_probe.glsl
+new file mode 100644
+index 000000000..5b0b67860
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_open_floor_probe.glsl
+@@ -0,0 +1,29 @@
++// Test tool (include): the light volume's light on a white floor (applyLightVolume in volume_receive.glsl) at places of a scene
++// of LightVolumeOpenFloorTests, for a camera at the origin. One pixel per place, place after place, row after row: the
++// place in xyz, in meters from the camera, and in w the volume's light on a white surface there (red). The floor faces
++// +z at z = -1.5 m. Four lines of Places places each, 1.7 mm apart: three along x from 3.5 m to 5.2 m, at y = 0, 0.125
++// and 0.2 m, and one along y from -0.85 m to 0.85 m, at x = 4.6 m.
++
++const int Lines = 4;
++const int Places = 1024;
++
++void main()
++{
++    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
++    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
++        return;
++    int index = pixel.x + int(frame.viewport.x) * pixel.y;
++    int line = index / Places;
++    if (line >= Lines)
++    {
++        imageStore(specularSample, pixel, vec4(0.0));
++        return;
++    }
++    float along = mix(3.5, 5.2, float(index % Places) / float(Places - 1));
++    vec3 position = line < 3 ? vec3(along, vec3(0.0, 0.125, 0.2)[line], OPEN_FLOOR_Z) : vec3(4.6, along - 4.35, OPEN_FLOOR_Z);
++    vec3 n = vec3(0, 0, 1);
++    ShadingInput s = ShadingInput(position, vec3(1), n, n, 0.0, 1.0, 0.0, 0.5, 0.5, 0.01, 0u, ShadingStandard, vec3(0));
++    vec3 light = vec3(0), specular = vec3(0);
++    applyLightVolume(s, normalize(-position), MaterialFactors(vec3(1), vec3(0)), true, light, specular);
++    imageStore(specularSample, pixel, vec4(position, light.r));
++}
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_red_probe.comp b/tests/Tertius.Rendering.Tests/Shaders/volume_red_probe.comp
+new file mode 100644
+index 000000000..6837317bf
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_red_probe.comp
+@@ -0,0 +1,47 @@
++#version 460
++// RESEARCH (#185), never for merge: per pixel the red that each level's own and handed-down weights add to the volume's
++// diffuse light (x, y, z: level 0, 1, 2) and w: the corner index * 10 + level of the largest single corner's red.
++#extension GL_GOOGLE_include_directive : require
++#include "screen_trace.glsl"
++layout(local_size_x = 8, local_size_y = 8) in;
++void main()
++{
++    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
++    if (any(greaterThanEqual(vec2(q), frame.viewport.xy)))
++        return;
++    if (!tracedSurface(q))
++    {
++        imageStore(specularSample, q, vec4(0.0, 0.0, 0.0, -1.0));
++        return;
++    }
++    TracingPixel t = tracingPixelAt(q);
++    vec3 position = t.s.position;
++    vec3 n = t.s.geometricNormal;
++    float remaining = 1.0, blind = 0.0;
++    vec3 perLevel = vec3(0.0);
++    for (int level = 0; level < Levels && remaining > 0.0; ++level)
++    {
++        vec4 grid = volume.grids[level];
++        vec3 p = (position - grid.xyz) / grid.w;
++        float share = readShare(level, grid, p);
++        if (remaining * share == 0.0)
++            continue;
++        float shares[8];
++        vec4 ld = vec4(0), bd = vec4(0), g;
++        float seenOwn = 0.0, seenBlind = 0.0;
++        VolumeCorners corners = volumeCornersOf(level, p, n);
++        if (remaining > blind)
++        {
++            volumeCornerShares(level, p, n, corners, false, shares);
++            seenOwn = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, ld, g);
++        }
++        if (blind > 0.0)
++        {
++            volumeCornerShares(level, p, n, corners, true, shares);
++            seenBlind = volumeBlendLobes(level, p, n, corners, shares, true, n, false, n, bd, g);
++        }
++        vec2 weight = handDown(share, seenOwn, seenBlind, remaining, blind);
++        perLevel[level] = weight.x * ld.r + weight.y * bd.r;
++    }
++    imageStore(specularSample, q, vec4(perLevel, blind));
++}
+diff --git a/tests/Tertius.Rendering.Tests/Shaders/volume_round_floor_probe.comp b/tests/Tertius.Rendering.Tests/Shaders/volume_round_floor_probe.comp
+new file mode 100644
+index 000000000..ab5638533
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/Shaders/volume_round_floor_probe.comp
+@@ -0,0 +1,7 @@
++#version 460
++// Test tool: volume_open_floor_probe.glsl for the floor of LightVolumeRoundFloorTests, on the plane of the 1 m grid's cell centers, at z = -1.5 m.
++#extension GL_GOOGLE_include_directive : require
++#include "screen_trace.glsl"
++layout(local_size_x = 8, local_size_y = 8) in;
++#define OPEN_FLOOR_Z -1.5
++#include "volume_open_floor_probe.glsl"
