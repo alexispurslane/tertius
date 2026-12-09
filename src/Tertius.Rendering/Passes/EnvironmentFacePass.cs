@@ -8,14 +8,11 @@ namespace Tertius.Rendering;
 /// </summary>
 internal enum FaceClip
 {
-    /// <summary>Every fragment: the faces of every map but the camera's frame's, and every face without the light volume.</summary>
+    /// <summary>Every fragment: every rendering of a range but the first rendering of the camera's frame's map's near range.</summary>
     All = 0,
 
     /// <summary>Only the fragments outside the box: the first rendering of the near range, which the far store lights.</summary>
     OutsideBox = 1,
-
-    /// <summary>Only the fragments inside the box: the second rendering of the near range, on top of the first.</summary>
-    InsideBox = 2,
 }
 
 /// <summary>
@@ -40,11 +37,11 @@ internal enum FaceClip
 /// <para>A face looks along its map's axes (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, decision 9), and keeps the lights of
 /// its map and the maps outside it (decision 13).</para>
 /// <para>A face of the camera's frame's map also writes the far store (<see cref="EnvironmentMap.FarLight"/>) while the
-/// light volume is on: its near range draws twice into the one record and depth. The first rendering keeps only the
-/// fragments outside the volume's box, and the far light pass lights that record into the far store's face. The second
-/// keeps only the fragments inside the box and draws them on top. The box is convex and holds the eye, so along each ray
-/// every fragment inside it lies nearer than every fragment outside it: the record ends as one rendering of every
-/// fragment leaves it, and the full light pass writes the full store as before
+/// light volume is on: its near range draws twice into the one record. The first rendering keeps only the fragments
+/// outside the volume's box, and the far light pass lights that record into the far store's face. The second rendering
+/// draws the near range as every face does, with its depth cleared, over the same record: it writes every texel that
+/// the first rendering wrote, so the record ends as it would without the first rendering, and the full light pass writes the full
+/// store as before
 /// (https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture").</para>
 /// <para>A face is a mirror image of a right-handed camera, so the surface pipelines' front faces are clockwise. Each range
 /// draws its solid run, then its cutout run, whose pipeline discards a texel below its material's cutoff: a face has no
@@ -55,8 +52,8 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     private readonly EnvironmentMap map;
 
     // The surface pipelines of each FaceClip, indexed by its value: solid, and cutout.
-    private readonly SidedPipeline[] surfaces = new SidedPipeline[3];
-    private readonly SidedPipeline[] cutoutSurfaces = new SidedPipeline[3];
+    private readonly SidedPipeline[] surfaces = new SidedPipeline[2];
+    private readonly SidedPipeline[] cutoutSurfaces = new SidedPipeline[2];
     private readonly Pipeline light;
     private readonly Pipeline farLight;
 
@@ -84,7 +81,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             DepthCompare = CompareOp.Greater,
             FrontFace = FrontFace.Clockwise,
         };
-        foreach (FaceClip clip in (ReadOnlySpan<FaceClip>)[FaceClip.All, FaceClip.OutsideBox, FaceClip.InsideBox])
+        foreach (FaceClip clip in (ReadOnlySpan<FaceClip>)[FaceClip.All, FaceClip.OutsideBox])
         {
             surfaces[(int)clip] = SidedPipeline.Create(
                 device: device,
@@ -143,9 +140,6 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// <summary>The texels of a face, W × W.</summary>
     private Extent2D FaceExtent => new((uint)map.Setting.FaceSize, (uint)map.Setting.FaceSize);
 
-    /// <summary>The texels of a face of the far store.</summary>
-    private Extent2D FarExtent => new((uint)map.FarLightFaceSize, (uint)map.FarLightFaceSize);
-
     public override void Record(FrameContext context)
     {
         List<EnvironmentFaceDraw> faces = context.Scene.EnvironmentFaces;
@@ -183,63 +177,37 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     /// <summary>
     /// Records the surfaces of one face into the surface record: the three depth ranges, far to near. The far range
     /// starts the record anew, and each later range draws over the ranges behind it. With a far store <paramref name="far"/>,
-    /// the near range keeps only the fragments outside the light volume's box, the far light pass lights the record into
-    /// the far store, and a second rendering of the near range draws the fragments inside the box on top, with the same
-    /// depth.
+    /// a first rendering of the near range keeps only the fragments outside the light volume's box, and the far light pass
+    /// lights that record into the far store before the near range draws as without it.
     /// </summary>
     private void RecordSurfaces(FrameContext context, in EnvironmentFaceDraw draw, GpuImage? far)
     {
         for (int range = DepthRanges.Far; range <= DepthRanges.Near; range++)
         {
-            bool split = far is not null && range == DepthRanges.Near;
-            RecordRange(
-                context: context,
-                draw: draw,
-                range: range,
-                clip: split ? FaceClip.OutsideBox : FaceClip.All,
-                depth: split ? DepthKept.Stored : DepthKept.None
-            );
+            if (far is not null && range == DepthRanges.Near)
+            {
+                RecordRange(context: context, draw: draw, range: range, clip: FaceClip.OutsideBox);
+                RecordFarLight(context: context, draw: draw, far: far);
+            }
+
+            RecordRange(context: context, draw: draw, range: range, clip: FaceClip.All);
         }
-
-        if (far is null)
-            return;
-        RecordFarLight(context: context, draw: draw, far: far);
-        RecordRange(
-            context: context,
-            draw: draw,
-            range: DepthRanges.Near,
-            clip: FaceClip.InsideBox,
-            depth: DepthKept.Loaded
-        );
-    }
-
-    /// <summary>What a rendering of one range does with the face's depth: clears it and drops it, clears it and keeps it for a later rendering, or goes on from the kept depth.</summary>
-    private enum DepthKept
-    {
-        None,
-        Stored,
-        Loaded,
     }
 
     /// <summary>
     /// Records one rendering of range <paramref name="range"/> of a face into the surface record, with the pipelines of
-    /// <paramref name="clip"/>. The far range starts the record anew, and every other rendering draws over it.
+    /// <paramref name="clip"/> and the face depth cleared. The far range starts the record anew, and every other rendering
+    /// draws over it.
     /// </summary>
-    private void RecordRange(
-        FrameContext context,
-        in EnvironmentFaceDraw draw,
-        int range,
-        FaceClip clip,
-        DepthKept depth
-    )
+    private void RecordRange(FrameContext context, in EnvironmentFaceDraw draw, int range, FaceClip clip)
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
         Span<RenderingAttachmentInfo> record = stackalloc RenderingAttachmentInfo[FaceSurface.Count];
         map.FaceSurface.DrawnBy(barriers: context.Barriers, attachments: record, anew: range == DepthRanges.Far);
-        context.Barriers.Image(map.FaceDepth, ImageUse.DepthAttachment, discard: depth != DepthKept.Loaded);
+        context.Barriers.Image(map.FaceDepth, ImageUse.DepthAttachment, discard: true);
         context.Barriers.Flush(vk, commandBuffer);
-        BeginRange(context: context, range: range, record: record, depth: depth);
+        BeginRange(context: context, range: range, record: record);
         SidedRuns runs = draw[range];
         if (runs.Count > 0)
         {
@@ -257,18 +225,17 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
 
     /// <summary>
     /// Begins the rendering of one range of a face into the attachments of the surface record,
-    /// <paramref name="record"/>, with the face depth cleared to the range's far boundary or loaded, as
-    /// <paramref name="depth"/> says.
+    /// <paramref name="record"/>, with the face depth cleared to the range's far boundary.
     /// </summary>
-    private void BeginRange(FrameContext context, int range, Span<RenderingAttachmentInfo> record, DepthKept depth)
+    private void BeginRange(FrameContext context, int range, Span<RenderingAttachmentInfo> record)
     {
-        var depthAttachment = new RenderingAttachmentInfo
+        var depth = new RenderingAttachmentInfo
         {
             SType = StructureType.RenderingAttachmentInfo,
             ImageView = map.FaceDepth.View,
             ImageLayout = ImageLayout.DepthAttachmentOptimal,
-            LoadOp = depth == DepthKept.Loaded ? AttachmentLoadOp.Load : AttachmentLoadOp.Clear,
-            StoreOp = depth == DepthKept.Stored ? AttachmentStoreOp.Store : AttachmentStoreOp.DontCare,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.DontCare,
             ClearValue = new(depthStencil: new ClearDepthStencilValue(DepthRanges.ClearDepth(range), 0)),
         };
         var rendering = new RenderingInfo
@@ -277,7 +244,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             RenderArea = new(new Offset2D(0, 0), FaceExtent),
             LayerCount = 1,
             ColorAttachmentCount = (uint)record.Length,
-            PDepthAttachment = &depthAttachment,
+            PDepthAttachment = &depth,
         };
         fixed (RenderingAttachmentInfo* colors = record)
         {
@@ -300,7 +267,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         context.Barriers.Flush(vk, commandBuffer);
 
         BeginLight(context, layer);
-        DrawLight(context: context, draw: draw, pipeline: light, faceSize: map.Setting.FaceSize);
+        DrawLight(context: context, draw: draw, pipeline: light);
         vk.CmdEndRendering(commandBuffer);
 
         ToPrefilter(context.Barriers, layer);
@@ -344,16 +311,14 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         var rendering = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new(new Offset2D(0, 0), FarExtent),
+            RenderArea = new(new Offset2D(0, 0), FaceExtent),
             LayerCount = 1,
             ColorAttachmentCount = 1,
             PColorAttachments = &color,
         };
-        context.SetViewport(FarExtent);
         vk.CmdBeginRendering(commandBuffer, &rendering);
-        DrawLight(context: context, draw: draw, pipeline: farLight, faceSize: map.FarLightFaceSize);
+        DrawLight(context: context, draw: draw, pipeline: farLight);
         vk.CmdEndRendering(commandBuffer);
-        context.SetViewport(FaceExtent);
 
         ResourceState readers = ResourceUses.Describe(FarReaders);
         context.Barriers.ImageLevels(
@@ -378,10 +343,9 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
 
     /// <summary>
     /// Draws the fullscreen triangle of one face's light pass with <paramref name="pipeline"/>, inside its rendering: the
-    /// face's surface record as set 3, and the face's basis, the inverse of the drawn store's face size
-    /// <paramref name="faceSize"/> and the face's map as push constants.
+    /// face's surface record as set 3, and the face's basis and map as push constants.
     /// </summary>
-    private void DrawLight(FrameContext context, in EnvironmentFaceDraw draw, Pipeline pipeline, int faceSize)
+    private void DrawLight(FrameContext context, in EnvironmentFaceDraw draw, Pipeline pipeline)
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
@@ -400,7 +364,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         );
         var push = new FaceLightPushConstants
         {
-            Forward = new(draw.Basis.Forward, 1f / faceSize),
+            Forward = new(draw.Basis.Forward, 1f / map.Setting.FaceSize),
             Right = new(draw.Basis.Right, 0),
             Up = new(draw.Basis.Up, 0),
             Map = (uint)draw.Map,

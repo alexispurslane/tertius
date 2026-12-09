@@ -35,7 +35,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
 
     /// <summary>
     /// Which fragments an environment face's surface pipeline keeps against the light volume's box
-    /// (<see cref="Rendering.FaceClip"/>): every fragment, or only those outside it, or only those inside it.
+    /// (<see cref="Rendering.FaceClip"/>): every fragment, or only those outside it.
     /// </summary>
     public FaceClip FaceClip { get; init; }
 

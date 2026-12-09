@@ -1060,7 +1060,7 @@ internal struct PyramidTailPushConstants
 [StructLayout(LayoutKind.Sequential)]
 internal struct FaceLightPushConstants
 {
-    /// <summary>xyz the face's forward axis, w 1 / the drawn store's face size, which turns a pixel coordinate into the face's st.</summary>
+    /// <summary>xyz the face's forward axis, w 1 / W, which turns a pixel coordinate into the face's st.</summary>
     public Vector4 Forward;
 
     /// <summary>xyz the face's right, w 0.</summary>

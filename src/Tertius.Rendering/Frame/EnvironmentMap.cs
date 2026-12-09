@@ -113,7 +113,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             CreateReadbacks(device: device, allocator: allocator, readbacks: readbacks);
             if (farLight)
             {
-                FarLight = CreateFarLight(device: device, allocator: allocator, faceSize: FarLightFaceSize);
+                FarLight = CreateFarLight(device: device, allocator: allocator, faceSize: setting.FaceSize);
                 farFaceViews = new ImageView[CubeFaces.Count];
                 for (int face = 0; face < CubeFaces.Count; face++)
                     farFaceViews[face] = FarLight.CreateLayerView((uint)face);
@@ -185,16 +185,13 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of
-    /// <see cref="FarLightFaceSize"/> texels a side and one level. Each face holds the eye-independent light of the
+    /// the map's face size and one level: a smaller far store cost the same. Each face holds the eye-independent light of the
     /// fragments outside the light volume's box that the face of the camera's frame's map last drew, and the sky where no
     /// such fragment lies, with the open-sky share in alpha. So it shows what lies behind a near surface. It is drawn with
     /// that map's faces, so a face is as old as that map's face (https://github.com/alexispurslane/tertius/wiki/environment-map,
     /// "The capture"). No pass reads it yet: the light volume's outer border will (#191).
     /// </summary>
     public GpuImage? FarLight { get; }
-
-    /// <summary>The texels of a side of a face of <see cref="FarLight"/>: the map's face size.</summary>
-    public int FarLightFaceSize => Setting.FaceSize;
 
     /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the far light pass's color attachment.</summary>
     public ImageView FarFaceView(CubeFace face) => farFaceViews[(int)face];
