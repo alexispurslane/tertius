@@ -100,6 +100,25 @@ public sealed class EnvironmentBoxShaderTests
         }
     }
 
+    /// <summary>
+    /// The outermost surface of a map lies on a face of its box, and a pixel's position rounds to either side of the face.
+    /// </summary>
+    [Theory]
+    [InlineData(32, 1, 1, -4)]
+    [InlineData(33, 2, -1.7f, 1)]
+    public void ASurfaceOnAFaceOfTheBoxThatRoundingPutsJustOutsideReadsTheFarSide(
+        int scenario,
+        float expectedX,
+        float expectedY,
+        float expectedZ
+    ) =>
+        TheLookupUsesTheForwardIntersectionOrTheFiniteOriginalDirection(
+            scenario: scenario,
+            expectedX: expectedX,
+            expectedY: expectedY,
+            expectedZ: expectedZ
+        );
+
     [Fact]
     public void ACommonRigidTurnPreservesTheLookupInTheMapsAxes()
     {

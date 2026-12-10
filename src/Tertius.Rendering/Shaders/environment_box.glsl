@@ -11,6 +11,11 @@ float largestBoxComponent(vec3 value)
     return max(abs(value.x), max(abs(value.y), abs(value.z)));
 }
 
+// How far outside a face of the box, as a share of the box's scale, a position still counts as on the face. The outermost
+// surface of a map lies on a face of its box, and its pixels' positions round to either side. From outside, a reflection
+// would enter the box at the surface itself and read it.
+const float OnBoxFace = 1e-3;
+
 vec3 boxProjectedDirection(vec3 minimum, vec3 maximum, vec3 position, vec3 direction)
 {
     if (!finiteBoxVector(direction) || largestBoxComponent(direction) < 1e-20)
@@ -28,6 +33,9 @@ vec3 boxProjectedDirection(vec3 minimum, vec3 maximum, vec3 position, vec3 direc
     position /= scale;
     if (!all(lessThan(minimum, maximum)))
         return direction;
+    vec3 nearest = clamp(position, minimum, maximum);
+    if (largestBoxComponent(position - nearest) < OnBoxFace)
+        position = nearest;
     vec3 along = direction / largestBoxComponent(direction);
     float entry = -3.402823e38;
     float exit = 3.402823e38;

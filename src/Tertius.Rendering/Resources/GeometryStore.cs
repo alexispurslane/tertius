@@ -263,6 +263,7 @@ internal sealed unsafe class GeometryStore : IDisposable
             )
             {
                 Lods = lods,
+                Box = MeshClusters.Enclosing(staged.Clusters),
             };
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every

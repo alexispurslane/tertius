@@ -37,4 +37,15 @@ internal static class MeshClusters
 
         return boxes;
     }
+
+    /// <summary>The box around every cluster box of <paramref name="clusters"/>, or null for a mesh without a triangle.</summary>
+    public static ClusterBox? Enclosing(ReadOnlySpan<ClusterBox> clusters)
+    {
+        if (clusters.IsEmpty)
+            return null;
+        ClusterBox all = clusters[0];
+        foreach (ClusterBox cluster in clusters[1..])
+            all = new(Vector3.Min(all.Min, cluster.Min), Vector3.Max(all.Max, cluster.Max));
+        return all;
+    }
 }

@@ -35,6 +35,12 @@ internal readonly record struct MeshInfo(
     public ReadOnlyMemory<LodRange> Lods { get; init; }
 
     /// <summary>
+    /// The box of the mesh's triangles in mesh space, or null when <see cref="Clusters"/> is null: for a deformed copy,
+    /// which only <see cref="Radius"/> bounds.
+    /// </summary>
+    public ClusterBox? Box { get; init; }
+
+    /// <summary>
     /// The index range of level <paramref name="level"/> of the mesh: 0 is the mesh itself, and k is its k-th coarser
     /// level, <see cref="Lods"/>[k - 1].
     /// </summary>
@@ -591,14 +597,35 @@ internal sealed class SceneBatcher(
             || !float.IsFinite(instance.Position.LengthSquared());
     }
 
-    /// <summary>Encloses the complete scaled mesh sphere in its assigned map only, independent of its culling radius.</summary>
+    /// <summary>
+    /// Encloses the complete scaled mesh in its assigned map only, independent of its culling radius: the part of the
+    /// mesh's sphere that the box around its turned <see cref="MeshInfo.Box"/> holds. The box brings a wall's enclosure to
+    /// its faces, which its sphere passes by half the wall's length, and the sphere keeps the enclosure of a round mesh the
+    /// same while it spins. A deformed copy has only its sphere.
+    /// </summary>
     private static void EncloseInMap(in PreparedInstance instance, PreparedScene scene)
     {
-        var center = Vector3.Transform(instance.Position, Quaternion.Conjugate(scene.MapAxes[instance.Map]));
-        var extent = new Vector3(MeshExtent(instance.Scale, scene.Meshes[instance.Mesh]));
+        ref readonly MeshInfo mesh = ref scene.Meshes[instance.Mesh];
+        var toMap = Quaternion.Conjugate(scene.MapAxes[instance.Map]);
+        var center = Vector3.Transform(instance.Position, toMap);
+        var extent = new Vector3(MeshExtent(instance.Scale, mesh));
+        Vector3 minimum = -extent;
+        Vector3 maximum = extent;
+        if (mesh.Box is { } own)
+        {
+            Quaternion turn = toMap * instance.Rotation;
+            Vector3 middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, turn);
+            Vector3 half = (own.Max - own.Min) / 2 * instance.Scale;
+            Vector3 reach =
+                Vector3.Abs(Vector3.Transform(half.X * Vector3.UnitX, turn))
+                + Vector3.Abs(Vector3.Transform(half.Y * Vector3.UnitY, turn))
+                + Vector3.Abs(Vector3.Transform(half.Z * Vector3.UnitZ, turn));
+            minimum = Vector3.Max(minimum, middle - reach);
+            maximum = Vector3.Min(maximum, middle + reach);
+        }
+        minimum += center;
+        maximum += center;
         ref GpuMapBox box = ref scene.MapBoxes[instance.Map];
-        Vector3 minimum = center - extent;
-        Vector3 maximum = center + extent;
         if (box.Minimum.W != 0)
         {
             minimum = Vector3.Min(minimum, new(box.Minimum.X, box.Minimum.Y, box.Minimum.Z));
