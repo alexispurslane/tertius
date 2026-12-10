@@ -862,8 +862,7 @@ internal sealed partial class RenderSnapshotBuilder
     {
         Entity root = attachments.RootOf(entity);
         Entity carrier = root.IsNull ? entity : root;
-        return entities.OwnedFrame(carrier).IsNull
-            && entities.Body(carrier) is { Motion: not BodyMotion.Static };
+        return entities.OwnedFrame(carrier).IsNull && entities.Body(carrier) is { Motion: not BodyMotion.Static };
     }
 
     /// <summary>

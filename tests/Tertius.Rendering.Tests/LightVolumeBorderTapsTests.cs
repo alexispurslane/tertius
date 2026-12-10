@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 

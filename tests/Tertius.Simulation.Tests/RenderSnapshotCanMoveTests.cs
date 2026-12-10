@@ -27,7 +27,9 @@ public sealed class RenderSnapshotCanMoveTests
                 Pose = new(Ahead, DQuaternion.Identity),
                 Render = Visible(),
                 Body = new(
-                    Shape: motion == BodyMotion.Character ? new CapsuleShapeDesc(0.5f, 0.3f) : new BoxShapeDesc(new(0.5f)),
+                    Shape: motion == BodyMotion.Character
+                        ? new CapsuleShapeDesc(0.5f, 0.3f)
+                        : new BoxShapeDesc(new(0.5f)),
                     Motion: motion,
                     Mass: 70
                 ),
