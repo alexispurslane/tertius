@@ -257,8 +257,8 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
 
         ToPrefilter(context.Barriers, layer);
 #if RESEARCH_197_A
-        if (far is not null)
-            BlitFarLevels(context: context, far: far, face: draw.Face);
+        if (far is not null && map.FarPlace is { } place)
+            BlitFarLevels(context: context, far: far, place: place, face: draw.Face);
 #else
         if (far is not null)
             ToFarReaders(barriers: context.Barriers, far: far, face: draw.Face);
@@ -268,94 +268,85 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     }
 
 #if RESEARCH_197_A
-    /// <summary>RESEARCH #197, design A: fills the lower levels of one face of the far store and hands every level to its readers.</summary>
-    private static unsafe void BlitFarLevels(FrameContext context, GpuImage far, CubeFace face)
+    /// <summary>
+    /// RESEARCH #197, design A: copies one face of the far store into <paramref name="place"/>, fills its lower levels and
+    /// hands both to their readers.
+    /// </summary>
+    private static void BlitFarLevels(FrameContext context, GpuImage far, GpuImage place, CubeFace face)
     {
         ResourceState readers = ResourceUses.Describe(FarReaders);
-        uint layer = (uint)face;
-        void Level(
-            uint level,
-            ImageLayout from,
-            ImageLayout to,
-            PipelineStageFlags2 srcStages,
-            AccessFlags2 srcAccess,
-            PipelineStageFlags2 dstStages,
-            AccessFlags2 dstAccess
-        ) =>
-            context.Barriers.ImageLevels(
-                image: far,
-                baseMip: level,
-                mipCount: 1,
-                oldLayout: from,
-                newLayout: to,
-                srcStages: srcStages,
-                srcAccess: srcAccess,
-                dstStages: dstStages,
-                dstAccess: dstAccess,
-                baseLayer: layer,
-                layerCount: 1
-            );
-
-        const PipelineStageFlags2 Transfer = PipelineStageFlags2.AllTransferBit;
-        Level(
-            0,
+        ResourceState drawn = new(
             ImageLayout.ColorAttachmentOptimal,
-            ImageLayout.TransferSrcOptimal,
             PipelineStageFlags2.ColorAttachmentOutputBit,
-            AccessFlags2.ColorAttachmentWriteBit,
-            Transfer,
+            AccessFlags2.ColorAttachmentWriteBit
+        );
+        ResourceState source = new(
+            ImageLayout.TransferSrcOptimal,
+            PipelineStageFlags2.AllTransferBit,
             AccessFlags2.TransferReadBit
         );
-        int side = (int)far.Extent.Width;
-        for (uint level = 1; level < far.MipLevels; level++, side /= 2)
+        ResourceState target = new(
+            ImageLayout.TransferDstOptimal,
+            PipelineStageFlags2.AllTransferBit,
+            AccessFlags2.TransferWriteBit
+        );
+        uint layer = (uint)face;
+        Move(far, 0, (drawn, source));
+        int side = (int)place.Extent.Width;
+        for (uint level = 0; level < place.MipLevels; level++)
         {
-            Level(
-                level,
-                ImageLayout.Undefined,
-                ImageLayout.TransferDstOptimal,
-                readers.Stages,
-                AccessFlags2.None,
-                Transfer,
-                AccessFlags2.TransferWriteBit
-            );
+            Move(place, level, (readers with { Layout = ImageLayout.Undefined, Access = AccessFlags2.None }, target));
             context.Barriers.Flush(context.Vk, context.CommandBuffer);
+            int from = level == 0 ? side : side >> ((int)level - 1);
+            int to = side >> (int)level;
             ImageBlit blit = new()
             {
-                SrcSubresource = new(ImageAspectFlags.ColorBit, level - 1, layer, 1),
-                DstSubresource = new(ImageAspectFlags.ColorBit, level, layer, 1),
+                SrcSubresource = new(
+                    aspectMask: ImageAspectFlags.ColorBit,
+                    mipLevel: level == 0 ? 0 : level - 1,
+                    baseArrayLayer: layer,
+                    layerCount: 1
+                ),
+                DstSubresource = new(
+                    aspectMask: ImageAspectFlags.ColorBit,
+                    mipLevel: level,
+                    baseArrayLayer: layer,
+                    layerCount: 1
+                ),
             };
-            blit.SrcOffsets[1] = new(side, side, 1);
-            blit.DstOffsets[1] = new(side / 2, side / 2, 1);
+            blit.SrcOffsets[1] = new(from, from, 1);
+            blit.DstOffsets[1] = new(to, to, 1);
             context.Vk.CmdBlitImage(
-                context.CommandBuffer,
-                far.Handle,
-                ImageLayout.TransferSrcOptimal,
-                far.Handle,
-                ImageLayout.TransferDstOptimal,
-                1,
-                &blit,
-                Filter.Linear
+                commandBuffer: context.CommandBuffer,
+                srcImage: level == 0 ? far.Handle : place.Handle,
+                srcImageLayout: ImageLayout.TransferSrcOptimal,
+                dstImage: place.Handle,
+                dstImageLayout: ImageLayout.TransferDstOptimal,
+                regionCount: 1,
+                pRegions: &blit,
+                filter: Filter.Linear
             );
-            Level(
-                level,
-                ImageLayout.TransferDstOptimal,
-                ImageLayout.TransferSrcOptimal,
-                Transfer,
-                AccessFlags2.TransferWriteBit,
-                Transfer,
-                AccessFlags2.TransferReadBit
-            );
+            Move(place, level, (target, source));
         }
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
-        for (uint level = 0; level < far.MipLevels; level++)
-            Level(
-                level,
-                ImageLayout.TransferSrcOptimal,
-                readers.Layout,
-                Transfer,
-                AccessFlags2.TransferWriteBit,
-                readers.Stages,
-                readers.Access
+        Move(far, 0, (source, readers));
+        for (uint level = 0; level < place.MipLevels; level++)
+            Move(place, level, (source, readers));
+        place.State = readers;
+
+        void Move(GpuImage image, uint level, (ResourceState From, ResourceState To) use) =>
+            context.Barriers.ImageLevels(
+                image: image,
+                baseMip: level,
+                mipCount: 1,
+                oldLayout: use.From.Layout,
+                newLayout: use.To.Layout,
+                srcStages: use.From.Stages,
+                srcAccess: use.From.Access,
+                dstStages: use.To.Stages,
+                dstAccess: use.To.Access,
+                baseLayer: layer,
+                layerCount: 1
             );
     }
 #endif

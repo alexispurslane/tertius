@@ -115,6 +115,14 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             if (farLight)
             {
                 FarLight = CreateFarLight(device: device, allocator: allocator, faceSize: setting.FaceSize);
+#if RESEARCH_197_A
+                FarPlace = CreateFarLight(
+                    device: device,
+                    allocator: allocator,
+                    faceSize: setting.FaceSize,
+                    levels: 6
+                );
+#endif
                 farFaceViews = new ImageView[CubeFaces.Count];
                 for (int face = 0; face < CubeFaces.Count; face++)
                     farFaceViews[face] = FarLight.CreateLayerView((uint)face);
@@ -193,6 +201,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// "The capture"). No pass reads it yet: the light volume's outer border will (#191).
     /// </summary>
     public GpuImage? FarLight { get; }
+
+    /// <summary>RESEARCH #197, design A: the copy of <see cref="FarLight"/> with mips, which the walk reads (far_walk.glsl).</summary>
+    public GpuImage? FarPlace { get; }
 
     /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the third color attachment of the light pass of the camera's frame's map.</summary>
     public ImageView FarFaceView(CubeFace face) => farFaceViews[(int)face];
@@ -456,7 +467,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the light pass of the camera's frame's map draws
     /// face by face, its readers sample, and the test hook copies.
     /// </summary>
-    private static GpuImage CreateFarLight(VulkanDevice device, DeviceAllocator allocator, int faceSize) =>
+    private static GpuImage CreateFarLight(
+        VulkanDevice device,
+        DeviceAllocator allocator,
+        int faceSize,
+        uint levels = 1
+    ) =>
         GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -466,12 +482,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 | ImageUsageFlags.SampledBit
                 | ImageUsageFlags.TransferSrcBit
                 | ImageUsageFlags.TransferDstBit,
-#if RESEARCH_197_A
-            mipLevels: 6,
-#else
-            mipLevels: 1,
-#endif
-            name: "environment far light",
+            mipLevels: levels,
+            name: levels == 1 ? "environment far light" : "environment far place",
             arrayLayers: CubeFaces.Count,
             cubeArray: true
         );
@@ -569,6 +581,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             if (view.Handle != 0)
                 device.Vk.DestroyImageView(device.Device, view, null);
         FarLight?.Dispose();
+        FarPlace?.Dispose();
         foreach (GpuBuffer? readback in readbacks)
             readback?.Dispose();
         FaceDepth?.Dispose();

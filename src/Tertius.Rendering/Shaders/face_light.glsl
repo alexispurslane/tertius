@@ -24,6 +24,9 @@
 #include "lighting.glsl"
 #include "sky.glsl"
 #include "face_surface.glsl"
+#ifdef TERTIUS_RESEARCH_197_A
+#include "far_walk.glsl"
+#endif
 
 // Whether the camera-relative place p lies inside the light volume's box, frame.volumeBox. The box is half open, as its
 // cells are.
@@ -104,7 +107,16 @@ void faceTexelLight(ivec2 texel, vec2 st, bool withFar, out vec4 full, out vec4 
     if (withFar && !insideVolumeBox(s.position))
 #endif
     {
+#ifdef TERTIUS_RESEARCH_197_A
+        // RESEARCH #197, design A: the surroundings of a far surface are those of its own place, from the last capture. P1 1
+        // keeps the eye's, as #191 has them, and 2 leaves them out.
+        vec3 around = vec3(0.0);
+        if (face.surroundings != 0u && researchP1 != 2.0)
+            around = lobes.diffuseColor
+                * (researchP1 == 1.0 ? environmentDiffuse(face.map, s.normal) : farAround(s.position, s.normal));
+#else
         vec3 around = face.surroundings != 0u ? lobes.diffuseColor * environmentDiffuse(face.map, s.normal) : vec3(0.0);
+#endif
         vec3 farDiffuse = min(terms.diffuse + around + glow, vec3(MaxRadiance));
         far = vec4(throughAir(farDiffuse, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
 #ifdef TERTIUS_RESEARCH_197_A

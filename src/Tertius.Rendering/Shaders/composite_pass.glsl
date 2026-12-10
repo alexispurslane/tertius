@@ -126,11 +126,11 @@ void main()
     }
     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
 #ifdef LIGHT_VOLUME
-    // RESEARCH #197, the readouts (TERTIUS_RESEARCH_READ). Light is encoded as 0.5 + log2(luma) / 16.
+    // RESEARCH #197, the readouts (TERTIUS_RESEARCH_READ). Light is encoded as 0.5 + (log2(luma) + P3) / 16.
     if (researchRead != 0)
     {
         vec3 L = vec3(0.2126, 0.7152, 0.0722);
-        #define ENC(x) clamp(0.5 + log2(max(dot(x, L), 1e-9)) / 16.0, 0.02, 0.98)
+        #define ENC(x) clamp(0.5 + (log2(max(dot(x, L), 1e-9)) + researchP3) / 16.0, 0.02, 0.98)
         vec4 outer = volume.grids[Levels - 1];
         vec3 q = s.position - (outer.xyz + 0.5 * float(sideOf(Levels - 1)) * outer.w);
         float cheb = max(abs(q.x), max(abs(q.y), abs(q.z)));
@@ -164,10 +164,11 @@ void main()
 #ifdef TERTIUS_RESEARCH_197_A
         else if (researchRead == 7)
         {
-            // The eye's light on the world's up from the far store: all of it, the part of surfaces within 9 m
+            // The last 64 rows hold that split, and the rows above them the map at the eye on the normal (P4, P5, P6). The split, from the far store: all of it, the part of surfaces within 9 m
             // (Chebyshev) of the place (P0, P1, P2) from the eye, and the sky's.
+            vec3 up = normalize(vec3(researchNx, researchNy, researchNz));
             vec3 all_ = vec3(0.0), inside = vec3(0.0), sky = vec3(0.0);
-            if (gl_FragCoord.y < 64.0)
+            if (gl_FragCoord.y > frame.viewport.y - 64.0)
                 for (uint f = 0u; f < 6u; f++)
                     for (int y = 0; y < 32; y++)
                         for (int x = 0; x < 32; x++)
@@ -177,7 +178,7 @@ void main()
                             vec3 ray = f < 2u ? c.zxy : f < 4u ? c.xzy : c.xyz;
                             ray *= f % 2u == 0u ? 1.0 : -1.0;
                             float len = length(ray);
-                            float w = max(ray.y / len, 0.0) / (len * len * len) * (4.0 / 1024.0) / PI;
+                            float w = max(dot(ray / len, up), 0.0) / (len * len * len) * (4.0 / 1024.0) / PI;
                             vec4 t = farTexel(ray, 2.0);
                             all_ += w * t.rgb;
                             vec3 place = ray / len / max(t.a, 1e-6) - vec3(researchP0, researchP1, researchP2);
@@ -186,7 +187,9 @@ void main()
                             else if (all(lessThan(abs(place), vec3(9.0))))
                                 inside += w * t.rgb;
                         }
-            outColor = vec4(ENC(all_), ENC(inside), ENC(sky), 1.0);
+            outColor = gl_FragCoord.y > frame.viewport.y - 64.0
+                ? vec4(ENC(all_), ENC(inside), ENC(sky), 1.0)
+                : vec4(vec3(ENC(environmentDiffuse(uint(frame.shadowParams.w) - 1u, up))), 1.0);
         }
 #endif
     }

@@ -181,7 +181,13 @@ void applyLightVolumeSplit(
     float unread = clamp(remaining - blind, 0.0, 1.0);
 #ifdef TERTIUS_RESEARCH_197_A
     // RESEARCH #197, design A: the weight that no level reads takes the light by the pixel's place, not the map at the eye.
-    if (carried > 0.0 && unread > 0.0 && s.map + 1u == uint(frame.shadowParams.w))
+    // P0 1, a diagnostic: every pixel reads by place, also inside the reach.
+    if (researchP0 == 1.0 && researchRead != 2 && researchRead != 7)
+    {
+        unread = 1.0;
+        d.rgb = vec3(0.0);
+    }
+    if (carried > 0.0 && unread > 0.0)
         diffuse = factors.diffuse * diffuseByPlace(s.position, s.normal, s.geometricNormal);
 #endif
     d.a -= blind;

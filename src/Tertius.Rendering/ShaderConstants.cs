@@ -156,6 +156,9 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (17, Research197.P(1)),
             (18, Research197.P(2)),
             (19, Research197.P(3)),
+            (20, Research197.P(4)),
+            (21, Research197.P(5)),
+            (22, Research197.P(6)),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -187,7 +190,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 20;
+    public const int Count = 23;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

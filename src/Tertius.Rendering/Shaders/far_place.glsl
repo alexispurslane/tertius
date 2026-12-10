@@ -7,52 +7,10 @@
 #ifndef TERTIUS_FAR_PLACE_GLSL
 #define TERTIUS_FAR_PLACE_GLSL
 
-// The far store with its mips: the eye-independent light with the eye's surroundings of every surface, also inside the
-// box, and in alpha the inverse of the surface's distance from the eye in 1/m, 0 for the sky.
-layout(set = 0, binding = 21) uniform textureCubeArray farPlaceLight;
+#include "far_walk.glsl"
 
-// The last level of the far store's mips that the read takes: 4 texels a side, 22.5 degrees each.
-const float FarLastLevel = 5.0;
 // The width of a direction's cone in radians: a disc of 0.4 sr.
 const float ConeWidth = 0.71;
-
-// The level of the far store whose texels are `width` radians wide: level 0 has 128 texels over a quarter turn.
-float farLevelOf(float width)
-{
-    return clamp(log2(max(width, 1e-4) * (128.0 / 1.5708)), 0.0, FarLastLevel);
-}
-
-vec4 farTexel(vec3 direction, float level)
-{
-    return textureLod(samplerCubeArray(farPlaceLight, environmentSampler), vec4(direction, 0.0), level);
-}
-
-// The light that arrives at `p` (from the eye, in meters) from the unit direction `w`, from surfaces at least `from` meters
-// along it. The walk takes steps that double, and asks at each whether the point lies behind the surface that the eye sees
-// in its direction. The first such point ends the line, and the light is the map's at the crossing, blurred over the cone
-// as the eye sees it. The eye does not see what stands behind its first surface, so that surface stands for everything
-// behind it. So no line reaches the sky through a surface that the eye sees, and light behind it is lost.
-vec3 farAlong(vec3 p, vec3 w, float from)
-{
-    float unit = max(0.5, 0.03 * length(p));
-    float before = from, last = -1.0;
-    for (int i = 0; i < 8; ++i)
-    {
-        float t = from + unit * float(1 << i);
-        vec3 x = p + t * w;
-        float r = length(x);
-        float behind = r * farTexel(x, max(farLevelOf(ConeWidth * t / r) - 2.0, 0.0)).a - 1.0;
-        if (behind > 0.03)
-        {
-            float at = mix(before, t, clamp(last / (last - behind), 0.0, 1.0));
-            vec3 hit = p + at * w;
-            return farTexel(hit, farLevelOf(ConeWidth * at / length(hit))).rgb;
-        }
-        before = t;
-        last = min(behind, -1e-3);
-    }
-    return farTexel(w, FarLastLevel).rgb;
-}
 
 // The outer grid's field along direction `d` at the place `q`, in meters, blended between the cells' centers.
 vec4 outerFieldAt(vec3 q, int d)
@@ -98,10 +56,20 @@ vec3 diffuseByPlace(vec3 position, vec3 normal, vec3 geometricNormal)
         vec3 near = min(ta, tb), far = max(ta, tb);
         float entry = max(max(near.x, max(near.y, near.z)), 0.0);
         float leave = min(far.x, min(far.y, far.z));
-        vec4 field = entry < leave ? outerFieldAt(p + entry * source, d) : vec4(0.0, 0.0, 0.0, 1.0);
-        vec3 light = field.rgb;
-        if (field.a > 1e-3)
-            light += field.a * farAlong(p, source, entry < leave ? leave : 0.0);
+        // The share of the cone that enters the box grows with the line's length inside it, so the box's outline is soft.
+        float inBox = entry < leave ? smoothstep(0.0, 1.0 + ConeWidth * entry, leave - entry) : 0.0;
+        // P2 1 keeps the field alone, 2 the far light alone.
+        vec3 light = vec3(0.0);
+        if (inBox > 0.0)
+        {
+            vec4 field = outerFieldAt(p + entry * source, d);
+            if (researchP2 < 2.0)
+                light += field.rgb;
+            if (field.a > 1e-3 && researchP2 != 1.0)
+                light += researchP2 == 5.0 ? vec3(0.0) : field.a * farAlong(p, source, leave, ConeWidth);
+        }
+        if (inBox < 1.0 && researchP2 != 1.0)
+            light = mix(farAlong(p, source, 0.0, ConeWidth), light, inBox);
         sum += weight * light;
     }
     return sum / total;
