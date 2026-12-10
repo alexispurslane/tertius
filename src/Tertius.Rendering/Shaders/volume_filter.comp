@@ -17,40 +17,60 @@ layout(push_constant) uniform Filter
 pass;
 
 // The index in the far window of slot `slot` of lobe `lobe` of the cell `c` of `level` (THE FAR WINDOW): the cell's place
-// in its grid's ring.
+// in its grid's ring. The cells of one slot and lobe lie next to each other, so the invocations of a wave read one run of
+// memory.
 int farWindowIndex(int level, ivec3 c, int lobe, int slot)
 {
     ivec3 ring = (c + pass.rings[level].xyz) % sideOf(level);
-    return ((firstCellOf(level) + cellIndex(level, ring)) * 12 + lobe) * MaxFarParts + slot;
+    return (slot * 12 + lobe) * CellCount + firstCellOf(level) + cellIndex(level, ring);
 }
 
 // The mean of the cell's window for `lobe`, after the frame's own far lobe `estimate` takes the frame's slot when `writes`.
-// A cell that the grid's move brought in first takes the other slots from the cell next to it that the last frame held.
-// The neighbor writes only the frame's slot in this dispatch, so the copy reads no slot that changes. With one part the
-// frame's estimate is the mean, and the window is not used.
+// The window keeps its sum (farWindowSums): a frame adds its slot and takes away the slot of the frame FarParts before,
+// which it overwrites, so it reads two values in place of FarParts. The slots hold halves, and the sum adds and takes
+// away the same halves, so it only gathers the float rounding of its own adds. A reset starts the sum anew. A cell that
+// the grid's move brought in first takes the other slots from the cell next to it that the last frame held, and sums
+// them: the neighbor writes its frame's slot and its sum in this dispatch, but no other slot. With one part the frame's
+// estimate is the mean, and the window is not used.
 vec3 farWindowMean(int level, ivec3 c, int lobe, bool writes, vec3 estimate)
 {
     if (FarParts == 1)
         return estimate;
+    int filled = int(pass.filled);
+    int sumAt = farWindowIndex(level, c, lobe, 0);
+    if (!writes)
+        return max(volume.farWindowSums[sumAt].rgb, vec3(0.0)) / float(filled);
     int slot = farWindowSlot(pass.phase);
+    int at = farWindowIndex(level, c, lobe, slot);
+    uvec2 kept = packHalf4(vec4(estimate, 0.0));
+    vec3 added = unpackHalf4(kept).rgb;
+    vec3 sum;
     ivec3 move = pass.moves[level].xyz;
     ivec3 last = c + move;
-    int side = sideOf(level);
-    if (writes && !withinGrid(level, last))
+    if (!withinGrid(level, last))
     {
+        int side = sideOf(level);
         ivec3 neighbor = clamp(last, ivec3(0), ivec3(side - 1)) - move;
-        for (int s = 0; s < FarParts; ++s)
-            if (s != slot)
-                volume.farWindow[farWindowIndex(level, c, lobe, s)] =
-                    volume.farWindow[farWindowIndex(level, neighbor, lobe, s)];
+        sum = added;
+        for (int back = 1; back < filled; ++back)
+        {
+            int s = farWindowSlot(pass.phase + uint(FarParts - back));
+            uvec2 copied = volume.farWindow[farWindowIndex(level, neighbor, lobe, s)];
+            volume.farWindow[farWindowIndex(level, c, lobe, s)] = copied;
+            sum += unpackHalf4(copied).rgb;
+        }
     }
-    if (writes)
-        volume.farWindow[farWindowIndex(level, c, lobe, slot)] = packHalf4(vec4(estimate, 0.0));
-    vec3 sum = vec3(0.0);
-    int filled = int(pass.filled);
-    for (int back = 0; back < filled; ++back)
-        sum += unpackHalf4(volume.farWindow[farWindowIndex(level, c, lobe, farWindowSlot(pass.phase + uint(FarParts - back)))]).rgb;
-    return sum / float(filled);
+    else if (pass.phase == 0u)
+        sum = added;
+    else
+    {
+        // The frame's slot held the frame FarParts before once the window is full.
+        vec3 leaving = pass.phase >= uint(FarParts) ? unpackHalf4(volume.farWindow[at]).rgb : vec3(0.0);
+        sum = volume.farWindowSums[sumAt].rgb - leaving + added;
+    }
+    volume.farWindow[at] = kept;
+    volume.farWindowSums[sumAt] = vec4(sum, 0.0);
+    return max(sum, vec3(0.0)) / float(filled);
 }
 
 // The far lobes of `side`'s diffuse and glossy halves at the eye for the far light of direction `d`'s part `part`, or of

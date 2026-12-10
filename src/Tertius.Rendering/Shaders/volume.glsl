@@ -86,7 +86,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     vec4 farLines[Directions * MaxFarParts];           // each part's line: x, y its sweep's shifts, z its share of the cone's solid angle (THE TURNED LINES), offset 65,963,904
     uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 65,968,512
     uvec2 farWindow[CellCount * 12 * MaxFarParts];     // half4 the far lobes of each cell's last frames, by the cell's place in its grid's ring (THE FAR WINDOW), offset 69,558,656
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 81,675,392
+    vec4 farWindowSums[CellCount * 12];                // the sum of each lobe's window, indexed as the window's slot 0 (THE FAR WINDOW), offset 81,675,392
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 84,368,000
 }
 volume;
 
@@ -643,21 +644,32 @@ vec2 farUniformShare(int direction, int axis)
 // 255 on the walk's floor with 3 × 3 parts). The window of a cell belongs to the cell's place in its grid's lattice: it
 // lies at the cell's slot in a ring of its grid, as THE BORDER'S PLACES do on the faces, so a cell keeps its window
 // while the grid moves. A cell that the move brings in takes the window of the cell next to it that the last frame held.
-// Each frame writes the slot of farWindowSlot and reads them all. After a reset of the history (a camera cut, the first
-// frame, an anchor that started over, a move longer than a grid) the window holds the frames since the reset alone.
+// Each frame writes the slot of farWindowSlot, and the sum of the window (farWindowSums) takes the new slot and loses
+// the one that it overwrites. After a reset of the history (a camera cut, the first frame, an anchor that started over,
+// a move longer than a grid) the window holds the frames since the reset alone.
 
 // The part of direction `d`'s cone that holds the unit vector `w` (THE TURNED LINES): column * farPartsPerAxis + row, by
 // the tangent across the source toward the horizon and the other tangent, each over [−FarPartReach, FarPartReach] in equal
 // steps. A direction past an end counts in the part at that end.
 const float FarPartReach = 0.36;
-int farPartOf(int d, vec3 w)
+// The two tangents of direction `d`'s parts, across its source toward the horizon and the other one.
+void farPartAxes(int d, out vec3 across, out vec3 up)
 {
     vec3 source = -normalize(vec3(directionStep(d)));
-    vec3 across = normalize(cross(source, vec3(0.0, 1.0, 0.0)));
-    vec3 up = cross(source, across);
-    vec2 tangents = vec2(dot(w, across), dot(w, up));
+    across = normalize(cross(source, vec3(0.0, 1.0, 0.0)));
+    up = cross(source, across);
+}
+// The part that holds a direction whose tangents along farPartAxes are `tangents`.
+int farPartAt(vec2 tangents)
+{
     ivec2 at = clamp(ivec2((tangents / FarPartReach + 1.0) * 0.5 * float(farPartsPerAxis)), ivec2(0), ivec2(farPartsPerAxis - 1));
     return at.x * farPartsPerAxis + at.y;
+}
+int farPartOf(int d, vec3 w)
+{
+    vec3 across, up;
+    farPartAxes(d, across, up);
+    return farPartAt(vec2(dot(w, across), dot(w, up)));
 }
 
 // The part of direction `d`'s cone that the sweeps carry in the frame `phase` frames after the window's reset.

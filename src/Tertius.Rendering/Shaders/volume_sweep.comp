@@ -36,7 +36,9 @@ void addFromOutside(
     else
     {
         int index = parentFieldIndex(c, level, direction, inParent);
-        near += weight * fieldOf(volume.field[index]);
+        // A tap of the parts' lines alone has no near weight, and reads no near light.
+        if (weight > 0.0)
+            near += weight * fieldOf(volume.field[index]);
         if (carriesFarLight && farWeight > 0.0)
             far += farWeight * unpackHalf4(volume.farField[index]).rgb;
     }
@@ -53,25 +55,31 @@ void addTap(
     if (withinGrid(level, c))
     {
         int last = (slice + 1) % 2, at = c[u] + MaxSide * c[v];
-        near += weight * plane[last][at];
-        if (carriesFarLight)
+        if (weight > 0.0)
+            near += weight * plane[last][at];
+        if (carriesFarLight && farWeight > 0.0)
             far += farWeight * unpackHalf4(farPlane[last][at]).rgb;
     }
     else
         addFromOutside(weight, farWeight, c, level, direction, axis, part, inParent, near, far);
 }
 
-// The weights of the four taps for the far light of a part of the cone of `direction` whose line has the shifts `line`
-// (THE TURNED LINES in volume.glsl). Each tap keeps its transfer, the prep's weight `weights` over the tap's share of the
-// direction's own line `shares`, and takes the share of the part's line. The diagonal direction's own line falls on its
-// last tap alone, so its other three take their transfers from the tilted direction of its octant along the same major
-// axis, whose taps are the same four, in `twinWeights` over `twinShares`.
-vec4 farTapWeights(vec4 weights, vec4 shares, vec4 twinWeights, vec4 twinShares, vec2 line)
+// The weights of the four taps for the far light of a part of a direction's cone (THE TURNED LINES in volume.glsl). Each
+// tap keeps its transfer, the prep's weight `weights` over the tap's share of the direction's own line, and takes the
+// part's line's share `lineShares`. `perShare` holds the inverse of the direction's own shares, and 0 where a tap has no
+// share. The diagonal direction's own line falls on its last tap alone, so its other three take their transfers from the
+// tilted direction of its octant along the same major axis, whose taps are the same four: `twinWeights` by
+// `twinPerShare`.
+vec4 farTapWeights(vec4 weights, vec4 perShare, vec4 twinWeights, vec4 twinPerShare, vec4 lineShares)
 {
-    vec4 transfer = mix(twinWeights / max(twinShares, vec4(1e-6)), weights / max(shares, vec4(1e-6)), greaterThan(shares, vec4(0.0)));
-    vec2 inverse = 1.0 - line;
-    vec4 lineShares = vec4(inverse.x * inverse.y, line.x * inverse.y, inverse.x * line.y, line.x * line.y);
+    vec4 transfer = mix(twinWeights * twinPerShare, weights * perShare, greaterThan(perShare, vec4(0.0)));
     return lineShares * clamp(transfer, vec4(0.0), vec4(1.0));
+}
+
+// The inverse of each tap's share, and 0 for a tap with no share.
+vec4 perShareOf(vec4 shares)
+{
+    return mix(vec4(0.0), 1.0 / max(shares, vec4(1e-6)), greaterThan(shares, vec4(0.0)));
 }
 
 void main()
@@ -95,6 +103,11 @@ void main()
     ivec3 twinStep = directionStep(twin), twinOffset;
     vec4 twinShares = vec4(sweepTap(twinStep, 0, twinOffset), sweepTap(twinStep, 1, twinOffset),
                            sweepTap(twinStep, 2, twinOffset), sweepTap(twinStep, 3, twinOffset));
+    vec4 perShare = perShareOf(shares), twinPerShare = perShareOf(twinShares);
+    // A part that the cone does not reach carries nothing.
+    vec2 inverse = 1.0 - line.xy;
+    vec4 lineShares = line.z > 0.0 ? vec4(inverse.x * inverse.y, line.x * inverse.y, inverse.x * line.y, line.x * line.y)
+                                   : vec4(0.0);
 
     for (int slice = 0; slice < side; ++slice)
     {
@@ -128,8 +141,7 @@ void main()
                     uvec4 twinPrep = volume.sweepPrep[fieldIndex(level, twin, local)];
                     twinWeights = vec4(unpackUnorm2x16(twinPrep.z), unpackUnorm2x16(twinPrep.w));
                 }
-                // A part that the cone does not reach carries nothing.
-                farWeights = line.z > 0.0 ? farTapWeights(weights, shares, twinWeights, twinShares, line.xy) : vec4(0.0);
+                farWeights = farTapWeights(weights, perShare, twinWeights, twinPerShare, lineShares);
                 farParent = line.z > 0.0 ? wParent : 0.0;
             }
 

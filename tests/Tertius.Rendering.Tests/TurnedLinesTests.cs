@@ -140,7 +140,12 @@ public sealed class TurnedLinesTests
     /// +X from 0.40 to 0.80 m: every grid moves by one cell on the way. A cell compares with the same cell of the lattice
     /// in the frame before, and a cell that the frame before did not hold does not count. Returns it and the brightest lobe.
     /// </summary>
-    private static (float Step, float Brightest) LargestStepWhileTheGridsMove(int parts)
+    /// <summary>
+    /// The largest change of a cell's lobe from one frame to the next while the eye moves 1 cm a frame along x, and the
+    /// brightest lobe. A cell that stays in its grid compares with itself in the last frame. With `broughtIn`, only the
+    /// cells that a move brings in count, each against the cell next to it inside the last frame's grid.
+    /// </summary>
+    private static (float Step, float Brightest) LargestStepWhileTheGridsMove(int parts, bool broughtIn = false)
     {
         VulkanRenderer renderer = Renderer(parts);
         try
@@ -171,8 +176,10 @@ public sealed class TurnedLinesTests
                     for (int cx = 0; cx < side; cx++)
                     {
                         (int X, int Y, int Z) before = (cx + low.X - lastLow.X, y + low.Y - lastLow.Y, z + low.Z - lastLow.Z);
-                        if (before.X < 0 || before.Y < 0 || before.Z < 0 || before.X >= side || before.Y >= side || before.Z >= side)
+                        bool inside = before.X >= 0 && before.Y >= 0 && before.Z >= 0 && before.X < side && before.Y < side && before.Z < side;
+                        if (inside == broughtIn)
                             continue;
+                        before = (Math.Clamp(before.X, 0, side - 1), Math.Clamp(before.Y, 0, side - 1), Math.Clamp(before.Z, 0, side - 1));
                         int now = (VolumeSweepLayout.FirstCellOf(level) + VolumeSweepLayout.CellIndex(level, (cx, y, z))) * 12;
                         int then = (VolumeSweepLayout.FirstCellOf(level) + VolumeSweepLayout.CellIndex(level, before)) * 12;
                         for (int lobe = 0; lobe < 12; lobe++)
@@ -224,6 +231,27 @@ public sealed class TurnedLinesTests
             )
         );
         turned.Should().BeLessThanOrEqualTo(1.25f * whole + 0.01f * brightest, "the window moves with its cell");
+    }
+
+    /// <summary>
+    /// A cell that a move brings in takes the window of the cell next to it inside the grid, and the sum of that window
+    /// (THE FAR WINDOW), so it shows about the lobes of its neighbor at once. A window sum that held the frame's own
+    /// estimate alone would show a part's share of the light for the next frames.
+    /// </summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ACellThatAMoveBringsInShowsAboutTheLobesOfTheCellBesideIt(int parts)
+    {
+        (float whole, float brightest) = LargestStepWhileTheGridsMove(1, broughtIn: true);
+        (float turned, _) = LargestStepWhileTheGridsMove(parts, broughtIn: true);
+
+        VolumeTestReport.Write(
+            FormattableString.Invariant(
+                $"[{parts} parts per axis] largest step of a brought-in cell's lobe from its neighbor's: {turned / brightest:G3} of the brightest lobe, with whole cones {whole / brightest:G3}"
+            )
+        );
+        turned.Should().BeLessThanOrEqualTo(1.25f * whole + 0.01f * brightest, "the cell starts from its neighbor's window");
     }
 
     /// <summary>

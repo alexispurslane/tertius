@@ -202,6 +202,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint FarWindowOffset = FarFieldOffset + FieldBytes;
     private const uint FarWindowBytes = CellCount * 12 * FarLightParts.MaxParts * 8;
 
+    // The sum of each lobe's far window, a float4 for each lobe of each cell, after the far window: 81,675,392 bytes in.
+    private const uint FarWindowSumsOffset = FarWindowOffset + FarWindowBytes;
+    private const uint FarWindowSumsBytes = CellCount * 12 * 16;
+
     // THE BORDER'S PLACES (volume_far_places.glsl), a buffer of 4,510,096 bytes: the ring's slot of the outer grid's low cell,
     // a word for each outer cell's field point, and for each place a word, the far light that each part of each of its cones
     // shows and the far light that each part last read, 8 bytes each (THE TURNED LINES).
@@ -210,8 +214,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint FarPlacesBytes =
         16 + OuterCells * 4 + FarPlaces * (4 + FarConesPerPlace * FarLightParts.MaxParts * 2 * 8);
 
-    // The list of border taps (LightGrid.borderTaps), after the far window: 81,675,392 bytes in.
-    private const uint BorderTapsOffset = FarWindowOffset + FarWindowBytes;
+    // The list of border taps (LightGrid.borderTaps), after the far window's sums: 84,368,000 bytes in.
+    private const uint BorderTapsOffset = FarWindowSumsOffset + FarWindowSumsBytes;
 
     // THE SNAP BLEND: the frames over which the outer grid's lobes move from the last frame's to the new ones after a snap.
     private const uint SnapBlendFrames = 8;
