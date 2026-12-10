@@ -14,8 +14,10 @@
 // the camera's frame is the first of its own chain).
 //
 // The directions of one octant are four, and every source lies in the octant opposite its step, so a cone lies in its
-// source's octant, on the quadrants of three faces. A sample reads the 2 × 2 texels around one texel corner through the
-// linear sampler: their mean, at the weight of the block's center.
+// source's octant, on the quadrants of three faces. Each texel goes into the cone of its own center's direction, read at
+// its center, where the linear sampler returns the texel alone. A 2 × 2 block put whole into the cone of its center
+// moved the cones' borders by up to a texel: under a far square at 45°, two diagonal cones took 0.0001 against their
+// texels' mean of 0.156 (FarBorderQuadratureTests).
 
 // RGBA16F, the far store (EnvironmentMap.FarLight), one cube, in the light volume set (DescriptorLayouts.VolumeFarLightBinding).
 layout(set = VOLUME_SET, binding = 1) uniform textureCubeArray farLight;
@@ -36,31 +38,47 @@ void main()
     int d = int(gl_WorkGroupID.x);
     vec3 source = sourceOf(d);
     int first = d - d % 4;
-    int blocks = textureSize(samplerCubeArray(farLight, farSampler), 0).x / 2;
-    int perFace = blocks * blocks;
+    // The four sources of d's octant, d's at index d % 4.
+    vec3 sources[4];
+    for (int j = 0; j < 4; j++)
+        sources[j] = sourceOf(first + j);
+    int size = textureSize(samplerCubeArray(farLight, farSampler), 0).x;
+    int halfSize = size / 2;
+    int perFace = halfSize * halfSize;
+    // The cone lies in the quadrant of each of the three faces that lies in the source's octant: the first texel of each.
+    uint faces[3];
+    ivec2 corners[3];
+    for (int axis = 0; axis < 3; axis++)
+    {
+        faces[axis] = uint(2 * axis + (source[axis] < 0.0 ? 1 : 0));
+        for (int q = 0; q < 4; q++)
+        {
+            ivec2 quadrant = ivec2(q % 2, q / 2);
+            vec3 middle = faceRay(faces[axis], (vec2(quadrant) + 0.5) * 0.5);
+            if (all(greaterThanEqual(middle * source, vec3(0.0))))
+                corners[axis] = quadrant * halfSize;
+        }
+    }
     vec4 sum = vec4(0.0);
     for (int t = int(gl_LocalInvocationID.x); t < 3 * perFace; t += 256)
     {
-        int axis = t / perFace, block = t % perFace;
-        uint face = uint(2 * axis + (source[axis] < 0.0 ? 1 : 0));
-        vec2 st = (2.0 * vec2(block % blocks, block / blocks) + 1.0) / float(2 * blocks);
-        vec3 ray = faceRay(face, st);
-        if (any(lessThan(ray * source, vec3(0.0))))
-            continue;
+        int axis = t / perFace, k = t % perFace;
+        ivec2 texel = corners[axis] + ivec2(k % halfSize, k / halfSize);
+        vec3 ray = faceRay(faces[axis], (vec2(texel) + 0.5) / float(size));
         vec3 unit = normalize(ray);
-        int nearest = first;
-        for (int j = first + 1; j < first + 4; j++)
-            if (dot(unit, sourceOf(j)) > dot(unit, sourceOf(nearest)))
+        int nearest = 0;
+        for (int j = 1; j < 4; j++)
+            if (dot(unit, sources[j]) > dot(unit, sources[nearest]))
                 nearest = j;
-        if (nearest != d)
+        if (nearest != d % 4)
             continue;
-        // The solid angle of the block: its area on the face's plane over the cube of its distance.
+        // The solid angle of the texel: its area on the face's plane over the cube of its distance.
         float r = length(ray);
         float weight = 1.0 / (r * r * r);
         // A sky texel (alpha 1) adds the stars' mean radiance, which the map adds to its sky in closed form
         // (environmentSpecular, reflectedStars) and the far store does not hold.
-        vec4 texel = textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0);
-        sum += weight * vec4(texel.rgb + texel.a * starMeanRadiance(unit), 1.0);
+        vec4 light = textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0);
+        sum += weight * vec4(light.rgb + light.a * starMeanRadiance(unit), 1.0);
     }
 
     uint i = gl_LocalInvocationID.x;
