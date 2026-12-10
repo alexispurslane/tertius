@@ -235,6 +235,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The debug switch TERTIUS_DEBUG_VOLUME_SNAP (#75): how far each grid's snap moves, in fractions of a cell.
     private readonly float[] snapMoves = DebugVolumeSnap.Selected();
 
+    // The prototype switch TERTIUS_VOLUME_EMISSION_FADE (#191, THE EMISSION FADE in volume_prep.comp): the width in
+    // cells over which the outer grid's planes' sent light rises from 0 at the box's face to 1. Unset or 0 is off.
+    private readonly uint emissionFadeCells = uint.TryParse(
+        Environment.GetEnvironmentVariable("TERTIUS_VOLUME_EMISSION_FADE"),
+        out uint cells
+    )
+        ? Math.Min(cells, 255u)
+        : 0u;
+
     // How far the eye can stand from the anchor along each axis before the anchor moves (MoveAnchor), in meters.
     private const double AnchorReach = 16;
 
@@ -696,7 +705,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
         for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
             string[] steps = BounceSteps[bouncePass];
-            Dispatch(context: context, pipeline: prep, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
+            Dispatch(
+                context: context,
+                pipeline: prep,
+                index: bouncePass | (emissionFadeCells << 8),
+                x: WorkGroups(CellCount),
+                y: Directions
+            );
             context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
             {

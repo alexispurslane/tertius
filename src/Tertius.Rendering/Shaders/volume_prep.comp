@@ -6,9 +6,26 @@
 layout(local_size_x = 64) in;
 layout(push_constant) uniform Prep
 {
-    uint bounceNumber;
+    // [0..7] the bounce number, [8..15] the emission fade's width in cells (emissionFade).
+    uint word;
 }
 pass;
+
+// THE EMISSION FADE (#191 prototype, TERTIUS_VOLUME_EMISSION_FADE): the factor on the sent light of a plane in the
+// global cell `gCell`. In the outer grid it rises linearly from 0 at the box's face to 1 at k = `pass.word >> 8` cells
+// in, read at the cell's center: d is the distance in cells from the cell's center to the nearest box face (0.5 in the
+// border layer), and the factor is min(1, d / k). A width of 0 and every inner grid give 1. Only the emission fades:
+// the plane's rate, and so its cover of the light that passes, stays whole.
+float emissionFade(int gCell)
+{
+    uint cells = pass.word >> 8u;
+    int level = levelOfCell(gCell);
+    if (cells == 0u || level != Levels - 1)
+        return 1.0;
+    ivec3 c = coordinates(level, gCell - firstCellOf(level));
+    ivec3 d = min(c, sideOf(level) - 1 - c);
+    return min(1.0, (float(min(d.x, min(d.y, d.z))) + 0.5) / float(cells));
+}
 
 ivec3 parentCellOf(ivec3 c, int level)
 {
@@ -76,7 +93,7 @@ bool planeRates(
     rate = min(1.0, ap / wVis);
     selfV = (mask & (1u << 13u)) != 0u;
     hasPaint = bounceNumber == 0u && holdsPaint(planePaint(k));
-    rad = planeRadiance(k, an.w, bounceNumber);
+    rad = planeRadiance(k, an.w, bounceNumber) * emissionFade(gCell);
     return true;
 }
 
@@ -153,7 +170,7 @@ void main()
     int levelFirst = firstCellOf(level);
     int local = cell - levelFirst;
     int index = fieldIndex(level, direction, local);
-    uint bounceNumber = pass.bounceNumber;
+    uint bounceNumber = pass.word & 0xffu;
 
     uint prevY = 0u;
     if (bounceNumber != 0u)
