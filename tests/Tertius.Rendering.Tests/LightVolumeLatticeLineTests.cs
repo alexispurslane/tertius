@@ -94,10 +94,7 @@ public sealed class LightVolumeLatticeLineTests
                     position: stand.Place((part.Low + part.High) / 2),
                     scale: stand.Turn(part.High - part.Low),
                     chainDepth: TestChains.CamerasFrame,
-                    rotation: Quaternion.CreateFromAxisAngle(
-                        stand.Turn(Vector3.UnitX),
-                        part.Tilt * MathF.PI / 180
-                    ),
+                    rotation: Quaternion.CreateFromAxisAngle(stand.Turn(Vector3.UnitX), part.Tilt * MathF.PI / 180),
                     entity: (uint)scene.Instances.Count + 1
                 )
             );
@@ -268,12 +265,12 @@ public sealed class LightVolumeLatticeLineTests
                 var way = new Vector3(x, y, z);
                 Vector3 end = new Vector3(-7 * x, 1, 1) * width;
                 Vector3 center = end - way * width / 2;
-                Vector3 across = Vector3.Normalize(way);
+                var across = Vector3.Normalize(way);
                 RenderSnapshot scene = Gpu.DarkSnapshot();
                 MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
                 MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
                 // In the wall's plane, from the line toward the cell beside the tap's cell along x.
-                Vector3 toBeside = Vector3.Normalize(new(2 * x, -y, -z));
+                var toBeside = Vector3.Normalize(new(2 * x, -y, -z));
                 if (!beside)
                     scene.Instances.Add(
                         Gpu.Instance(
@@ -307,8 +304,13 @@ public sealed class LightVolumeLatticeLineTests
                     .DroppedBins(planes, cell)
                     .Should()
                     .Be(before > 0 && !beside, "the cell drops the wall that cuts its tip");
-                (VolumePlanes.PlanesOf(planes, cell).Length == 0).Should().Be(beside, "the strip stops short of the cell");
-                renderer.ReadVolumeFieldPoints()[cell].Should().Be(Vector3.Zero, "the line starts at the cell's center");
+                (VolumePlanes.PlanesOf(planes, cell).Length == 0)
+                    .Should()
+                    .Be(beside, "the strip stops short of the cell");
+                renderer
+                    .ReadVolumeFieldPoints()[cell]
+                    .Should()
+                    .Be(Vector3.Zero, "the line starts at the cell's center");
                 passes.Add((renderer.ReadVolumeTaps()[2 * (13 * CellCount + cell)] & 0xffff) / 65535f);
             }
             finally
@@ -371,7 +373,10 @@ public sealed class LightVolumeLatticeLineTests
                 Add(
                     renderer: renderer,
                     scene: scene,
-                    stand: stand with { Corner = stand.Corner + new Vector3(0, stand.Axis - 1, 0) },
+                    stand: stand with
+                    {
+                        Corner = stand.Corner + new Vector3(0, stand.Axis - 1, 0),
+                    },
                     parts: [.. Blocks, Post]
                 );
             AddClutter(renderer, scene);
@@ -454,7 +459,7 @@ public sealed class LightVolumeLatticeLineTests
             return false;
         int local = cell - VolumePlanes.FirstCellOf(level);
         Vector4 grid = grids[level];
-        Vector3 offset = Vector3.Abs(
+        var offset = Vector3.Abs(
             new Vector3(local % 16, local / 16 % 16, local / 256)
                 + new Vector3(0.5f)
                 + new Vector3(grid.X, grid.Y, grid.Z) / grid.W
