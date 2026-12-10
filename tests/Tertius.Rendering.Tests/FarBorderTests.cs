@@ -205,6 +205,68 @@ public sealed class FarBorderTests
         }
     }
 
+    /// <summary>
+    /// The filter weighs each direction by its cone's solid angle for all light, near and far (THE CONES, #191), because
+    /// the weight is right for any light and the filter cannot tell near light from far. Under a uniform far light every
+    /// direction holds the same radiance, so the weights change nothing: the filtered lobes of every cell are the sky,
+    /// and a filter with equal weights would give the same lobes. The weights move only light that lies in a few cones.
+    /// </summary>
+    [Fact]
+    public void AUniformFarLightGivesTheSameFieldWhateverTheConesSolidAngles()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            Settle(renderer, UniformSky());
+            Vector3 sky = IrradianceAt(renderer, CubeFace.PositiveY);
+            Vector4[] field = renderer.ReadVolumeField();
+            Vector4[] filtered = renderer.ReadVolumeFiltered();
+            for (int level = 0; level < VolumeSweepLayout.Levels; level++)
+            {
+                int side = VolumeSweepLayout.SideOf(level);
+                for (int local = 0; local < side * side * side; local++)
+                {
+                    int cell = VolumeSweepLayout.FirstCellOf(level) + local;
+                    for (int lobe = 0; lobe < 6; lobe++)
+                    {
+                        Vector3 gpu = AsColor(filtered[cell * 12 + lobe]);
+                        Vector3 solidAngles = Lobe(field: field, level: level, local: local, lobe: lobe, cone: VolumeSweepLayout.ConeSolidAngle);
+                        Vector3 equal = Lobe(field: field, level: level, local: local, lobe: lobe, cone: _ => 1);
+                        ShouldBeWithin(actual: gpu, expected: sky, relative: 0.02f, because: $"cell {cell}'s lobe {lobe} lies in open space");
+                        ShouldBeWithin(actual: equal, expected: solidAngles, relative: 0.005f, because: $"cell {cell}'s lobe {lobe} under equal weights");
+                        ShouldBeWithin(actual: gpu, expected: solidAngles, relative: 0.005f, because: $"cell {cell}'s lobe {lobe} on the CPU");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+
+        static Vector3 AsColor(Vector4 v) => new(v.X, v.Y, v.Z);
+
+        // The filter's diffuse lobe toward the axis of side `lobe` (volume_filter.comp), with the cone weight `cone`.
+        static Vector3 Lobe(Vector4[] field, int level, int local, int lobe, Func<int, double> cone)
+        {
+            var n = new Vector3(0);
+            n[lobe / 2] = lobe % 2 == 0 ? 1 : -1;
+            Vector3 sum = Vector3.Zero;
+            double total = 0;
+            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+            {
+                (int x, int y, int z) = VolumeSweepLayout.DirectionStep(d);
+                float cosine = Vector3.Dot(-Vector3.Normalize(new(x, y, z)), n);
+                if (cosine <= 0)
+                    continue;
+                double weight = cone(d) * cosine;
+                sum += (float)weight * AsColor(field[VolumeSweepLayout.FieldIndex(level, d, local)]);
+                total += weight;
+            }
+            return sum / (float)total;
+        }
+    }
+
     /// <summary>The map's irradiance at the center of face <paramref name="face"/>: the light on a surface whose normal points along the face's axis.</summary>
     private static Vector3 IrradianceAt(VulkanRenderer renderer, CubeFace face)
     {
