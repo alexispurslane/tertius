@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "cube_faces.glsl"
 #include "environment_irradiance_parts.glsl"
+#include "face_ease.glsl"
 
 // Convolve each freshly captured face into all diffuse directions. The combine pass adds the faces and normalizes. The
 // source is the eye-independent light cube, not the radiance map: the map's diffuse light answers what light arrives at a
@@ -101,6 +102,6 @@ void main()
         irradiance.parts[part].target = total;
         irradiance.parts[part].weight = totalWeight;
         if (texel == 0u)
-            irradiance.endDraw[slot] = prefilter.draw + prefilter.blendFrames - 1u;
+            irradiance.endDraw[slot] = easeEnd(prefilter.draw, prefilter.blendFrames);
     }
 }

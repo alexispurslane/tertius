@@ -33,6 +33,13 @@ struct GroupLight
     vec4 total;
     vec4 grayKept;
 };
+// The far light of one direction that arrives through one face of the far store, summed for one lobe (THE FACES' PARTS).
+struct FarPart
+{
+    vec4 shown;   // rgb the sum that the last draw showed
+    vec3 target;  // the sum of the face's latest capture
+    uint endDraw; // the last draw of the move from `shown` to `target` (face_ease.glsl)
+};
 // The planes that each cell keeps (THE PLANES).
 const int PlanesPerCell = 6;
 #ifndef VOLUME_SET
@@ -68,7 +75,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
     uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
     uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 65,716,608
+    FarPart farParts[Directions * 18];                 // 32 B each, 3 faces × 6 lobes per direction (THE FACES' PARTS), offset 65,716,608
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 65,735,040
 }
 volume;
 
@@ -530,7 +538,7 @@ float readShare(int level, vec4 grid, vec3 p)
 // light alone, and its w holds T_d, the share of direction d's line that reaches the border. The far light reaches the
 // lobes by direction instead (THE FAR LOBES).
 //
-// THE FAR LOBES. volume_border.comp writes, each frame from the far store, the far light that the cone of each direction
+// THE FAR LOBES. volume_border.comp writes in each frame the far light that the cone of each direction
 // d (THE CONES) gives a surface that faces the axis of each lobe, in borderLight[d * 12 + lobe]. The far store holds the
 // eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), and the pass adds the stars' mean on
 // its sky. The entry of a diffuse lobe of axis n (lobe 0 to 5) is
@@ -544,6 +552,15 @@ float readShare(int level, vec4 grid, vec3 p)
 // cosine, where a sum of the cones' mean radiance took it at the cosine of its cone's source: under a band at the horizon
 // that gave an upward surface 3.45 times its true irradiance (#204). A cone lies in its source's octant, so its entries
 // for the three axes that face away from the octant are 0.
+//
+// THE FACES' PARTS. A draw redraws a few faces of the far store, so each direction keeps its sums per face, and each part
+// moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
+// irradiance. farParts[(d * 3 + a) * 6 + s] holds the sums over the texels of d's cone on its face of axis a, for the
+// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side. An entry of borderLight is the
+// sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every entry whole in one draw,
+// and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame. Only a draw that
+// captures a face changes the face's target: the stars' mean goes into it too, with the width of a star and the axes of
+// the root at the capture.
 //
 // Every entry's w is 1 while the border carries the far light, and 0 when the pass cleared the entries: without the
 // environment map or before the far store's first face. The read (volume_receive.glsl, THE READ) then lights the rest

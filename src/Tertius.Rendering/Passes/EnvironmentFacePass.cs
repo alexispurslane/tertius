@@ -134,8 +134,8 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         context.BindSceneSets();
         context.SetViewport(FaceExtent);
         GeometryPass.BindGeometry(context);
-        // The far store exists while the light volume is on, and follows the camera's frame's map, the last served map.
-        int cameraMap = context.Scene.MapCount - 1;
+        // The far store exists while the light volume is on.
+        int cameraMap = context.Scene.CameraMap;
         foreach (EnvironmentFaceDraw face in faces)
         {
             RecordSurfaces(context: context, draw: face);
