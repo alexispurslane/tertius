@@ -294,7 +294,9 @@ public sealed class FarBorderQuadratureTests
             float down = EyeLobe(renderer, side: 3).X;
             float cosineMean = FarCosineMean(renderer, Vector3.UnitY);
             VolumeTestReport.Write(
-                FormattableString.Invariant($"far panel above: up lobe {up:G5}, down lobe {down:G5}, E up {cosineMean:G5}")
+                FormattableString.Invariant(
+                    $"far panel above: up lobe {up:G5}, down lobe {down:G5}, E up {cosineMean:G5}"
+                )
             );
 
             (up / cosineMean).Should().BeInRange(0.97f, 1.03f, "a surface that faces up takes the panel above");

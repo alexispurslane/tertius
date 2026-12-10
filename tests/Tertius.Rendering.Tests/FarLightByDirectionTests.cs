@@ -51,8 +51,8 @@ public sealed class FarLightByDirectionTests
     )
     {
         Quaternion rotation = EnvironmentScenes.FrontToward(normal);
-        Vector3 localX = Vector3.Transform(Vector3.UnitX, rotation);
-        Vector3 localZ = Vector3.Transform(Vector3.UnitZ, rotation);
+        var localX = Vector3.Transform(Vector3.UnitX, rotation);
+        var localZ = Vector3.Transform(Vector3.UnitZ, rotation);
         bool xIsUp = MathF.Abs(localX.Y) >= MathF.Abs(localZ.Y);
         return Gpu.Instance(
             mesh: plane,
@@ -159,7 +159,9 @@ public sealed class FarLightByDirectionTests
 
     /// <summary>The reader's diffuse light for <paramref name="n"/> from a cell's six lobes: volumeLobes' n² blend of the three axes toward n.</summary>
     private static float ReaderRed(Vector4[] lobes, Vector3 n) =>
-        n.X * n.X * lobes[n.X < 0 ? 1 : 0].X + n.Y * n.Y * lobes[n.Y < 0 ? 3 : 2].X + n.Z * n.Z * lobes[n.Z < 0 ? 5 : 4].X;
+        n.X * n.X * lobes[n.X < 0 ? 1 : 0].X
+        + n.Y * n.Y * lobes[n.Y < 0 ? 3 : 2].X
+        + n.Z * n.Z * lobes[n.Z < 0 ? 5 : 4].X;
 
     /// <summary>
     /// The far store's cosine-weighted mean red toward <paramref name="n"/>, by each texel's exact solid angle, with the
@@ -201,17 +203,19 @@ public sealed class FarLightByDirectionTests
             for (int frame = 0; frame < 6; frame++)
                 EnvironmentScenes.Still(renderer, snapshot, time: 1);
             Vector4[] lobes = EyeLobes(renderer);
-            (float Lobe, float E)[] rows = Normals
-                .Select(normal => (ReaderRed(lobes, normal.N), FarCosineMean(renderer, normal.N)))
-                .ToArray();
+            (float Lobe, float E)[] rows =
+            [
+                .. Normals.Select(normal => (ReaderRed(lobes, normal.N), FarCosineMean(renderer, normal.N))),
+            ];
             VolumeTestReport.Write(
                 $"[{layout}] eye lobe over the far store's cosine mean E: "
                     + string.Join(
                         "; ",
-                        Normals.Select((normal, i) =>
-                            FormattableString.Invariant(
-                                $"{normal.Name} {rows[i].Lobe:G4}/{rows[i].E:G4} = {rows[i].Lobe / rows[i].E:F3}"
-                            )
+                        Normals.Select(
+                            (normal, i) =>
+                                FormattableString.Invariant(
+                                    $"{normal.Name} {rows[i].Lobe:G4}/{rows[i].E:G4} = {rows[i].Lobe / rows[i].E:F3}"
+                                )
                         )
                     )
             );
@@ -277,7 +281,9 @@ public sealed class FarLightByDirectionTests
                 if (step.Z != -3)
                     continue;
                 Vector4 light = field[VolumeSweepLayout.FieldIndex(0, d, local)];
-                rows.Add(FormattableString.Invariant($"{d}: {light.X / sky.X:F3} of the sky, transmission {light.W:F3}"));
+                rows.Add(
+                    FormattableString.Invariant($"{d}: {light.X / sky.X:F3} of the sky, transmission {light.W:F3}")
+                );
                 (light.X / sky.X)
                     .Should()
                     .BeInRange(0.7f, 0.9f, $"direction {d}'s line ends on the wall, which reflects 0.8 of the sky");

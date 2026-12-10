@@ -82,12 +82,7 @@ public sealed class FarBorderTests
                 Vector3 sum = Vector3.Zero;
                 for (int d = 0; d < VolumeSweepLayout.Directions; d++)
                     sum += lobes[d * 12 + lobe];
-                ShouldBeWithin(
-                    actual: sum,
-                    expected: Sky,
-                    relative: 0.01f,
-                    because: $"lobe {lobe} sees the sky alone"
-                );
+                ShouldBeWithin(actual: sum, expected: Sky, relative: 0.01f, because: $"lobe {lobe} sees the sky alone");
             }
         }
         finally
@@ -302,7 +297,12 @@ public sealed class FarBorderTests
             Vector4[] filtered = renderer.ReadVolumeFiltered();
             Vector3[] far = renderer.ReadVolumeBorderLobes();
 
-            float worst = ReplicaError(field: field, filtered: filtered, far: far, cone: VolumeSweepLayout.ConeSolidAngle);
+            float worst = ReplicaError(
+                field: field,
+                filtered: filtered,
+                far: far,
+                cone: VolumeSweepLayout.ConeSolidAngle
+            );
             float worstEqual = ReplicaError(field: field, filtered: filtered, far: far, cone: _ => 1);
             float nearest = field.Max(light => light.X) / Sky.X;
 
@@ -310,7 +310,9 @@ public sealed class FarBorderTests
                 $"filter replica: worst {worst:G4} of the sky, with equal near weights {worstEqual:G4}, brightest near light {nearest:G4}"
             );
             nearest.Should().BeGreaterThan(0.1f, "the wall bounces the sky into the field");
-            worst.Should().BeLessThanOrEqualTo(0.005f, "the replica sums the near and the far light as the filter does");
+            worst
+                .Should()
+                .BeLessThanOrEqualTo(0.005f, "the replica sums the near and the far light as the filter does");
             worstEqual.Should().BeGreaterThan(0.005f, "equal weights count the near light of a diagonal cone too high");
         }
         finally
