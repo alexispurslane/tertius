@@ -69,9 +69,40 @@ internal static class VolumeSweepLayout
         return (weight, (offset[0], offset[1], offset[2]));
     }
 
-    /// <summary>The share of a cell (volume.glsl, cellShare): 1 inside, falling to 0 toward the grid's faces.</summary>
+    /// <summary>
+    /// The solid angle of direction <paramref name="d"/>'s cone, in sr (volume.glsl, THE CONES): the diagonal cone is the
+    /// spherical triangle whose corners lie as near the diagonal source as two tilted ones, and each tilted cone takes a
+    /// third of the rest of the octant's π/2 sr.
+    /// </summary>
+    public static double ConeSolidAngle(int d)
+    {
+        static Vector3 Unit((int X, int Y, int Z) s) => Vector3.Normalize(new(s.X, s.Y, s.Z));
+        Vector3 diagonal = Unit(DirectionStep(3));
+        var corners = new Vector3[3];
+        for (int i = 0; i < 3; i++)
+        {
+            var corner = Vector3.Normalize(
+                Vector3.Cross(diagonal - Unit(DirectionStep(i)), diagonal - Unit(DirectionStep((i + 1) % 3)))
+            );
+            corners[i] = Vector3.Dot(corner, diagonal) < 0 ? -corner : corner;
+        }
+        double triple = Math.Abs(Vector3.Dot(corners[0], Vector3.Cross(corners[1], corners[2])));
+        double cosines =
+            Vector3.Dot(corners[0], corners[1])
+            + Vector3.Dot(corners[1], corners[2])
+            + Vector3.Dot(corners[2], corners[0]);
+        double diagonalCone = 2 * Math.Atan2(triple, 1 + cosines);
+        return d % 4 == 3 ? diagonalCone : (Math.PI / 2 - diagonalCone) / 3;
+    }
+
+    /// <summary>
+    /// The share of a cell (volume.glsl, cellShare): 1 inside a finer grid, falling to 0 toward its faces, and 1 in every
+    /// cell of the outer grid, which has no fade.
+    /// </summary>
     public static float CellShare(int level, Vector4 grid, (int X, int Y, int Z) c)
     {
+        if (level == Levels - 1)
+            return 1;
         var offset = Vector3.Abs(
             new Vector3(c.X + 0.5f, c.Y + 0.5f, c.Z + 0.5f) + new Vector3(grid.X, grid.Y, grid.Z) / grid.W
         );

@@ -72,6 +72,19 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, 
     return clamp(transmission - blind, 0.0, 1.0);
 }
 
+// THE MAP'S FADE (#191): the outer grid's share of a broad read while the border carries the far light, in its 1 m cells
+// from the camera. The volume alone lights a surface up to 5 m, the map at the eye alone from 8 m, and the smooth curve
+// has no kink at either end. The two disagree at a far surface, so a fade over 1 m showed as a band.
+// The other reads keep readShare, 1 up to 6.5 m: they take the environment through the transmission, where the weight
+// that no level reads counts as open, so this fade would let the sky into a closed room from 5 m on.
+const float MapFadeStart = 5.0;
+const float MapFadeEnd = 8.0;
+float mapFadeShare(vec4 grid, vec3 p)
+{
+    vec3 offset = abs(p + grid.xyz / grid.w);
+    return 1.0 - smoothstep(MapFadeStart, MapFadeEnd, max(offset.x, max(offset.y, offset.z)));
+}
+
 // Packs six non-negative scene-unit radiance floats (indirectDiffuse, broadSpecular) into rgba32ui using 21-bit
 // truncated IEEE-754 floats (full 8-bit exponent + 13-bit mantissa, zero overflow/underflow).
 uint encodeFloat21(float x)
@@ -132,6 +145,7 @@ void applyLightVolumeSplit(
     vec4 d = vec4(0, 0, 0, 1), g = d;
     vec3 reflected = normalize(reflect(-view, s.normal));
     float share = glossyShare(s.roughness);
+    float carried = volume.borderLight[0].a;
     bool needsSpecular = share < 1.0 || !replaceGlossy;
     float remaining = 1.0;
     float blind = 0.0;
@@ -139,7 +153,7 @@ void applyLightVolumeSplit(
     {
         vec4 grid = volume.grids[level];
         vec3 p = (s.position - grid.xyz) / grid.w;
-        float levelShare = readShare(level, grid, p);
+        float levelShare = level == Levels - 1 && carried > 0.0 ? mapFadeShare(grid, p) : readShare(level, grid, p);
         if (remaining * levelShare == 0.0)
             continue;
         vec4 ld = vec4(0), lg = vec4(0), bd = vec4(0), bg = vec4(0);
@@ -166,14 +180,28 @@ void applyLightVolumeSplit(
         d += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
         g += weight.x * (lg - vec4(0, 0, 0, seenOwn)) + weight.y * (bg - vec4(0, 0, 0, seenBlind));
     }
+    // THE READ (#191): the map lights the far light that the lobes do not hold. When the border carries the far light
+    // (THE FAR LOBES, `carried` 1), a broad read, the diffuse and the broad glossy, takes the lobes alone where the levels
+    // read them, and the map lights only the weight that no level reads, `remaining` − `blind`: 0 up to 5 m from the
+    // camera and 1 from 8 m on (THE MAP'S FADE). When the border is dark (`carried` 0: no environment map, whose hemisphere
+    // has an up per instance, or no far store yet), the map lights the transmission, which counts the weight that no level
+    // reads too. A read along one sharp direction, the glossy part that no trace replaces here and the tracer's miss
+    // (volumeTransmissionAt), keeps the map through the transmission, because the field's 32 directions do not resolve it.
+    float unread = clamp(remaining - blind, 0.0, 1.0);
     d.a -= blind;
     g.a -= blind;
-    diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    diffuse = mix(clamp(d.a, 0.0, 1.0), unread, carried) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     broadSpecular = specular;
     if (needsSpecular)
     {
-        float open = clamp(g.a, 0.0, 1.0);
-        broadSpecular = open * specular + factors.specular * max(g.rgb, vec3(0));
+        // The sharp read's share of the outer grid over the broad read's (THE MAP'S FADE). No finer level reads where the
+        // two differ, so the outer grid closed all of 1 − g.a. Kept out of the loop, where it made this pass 29% slower.
+        vec4 outer = volume.grids[Levels - 1];
+        vec3 outerPlace = (s.position - outer.xyz) / outer.w;
+        float fade = mapFadeShare(outer, outerPlace);
+        float sharpOverBroad = carried > 0.0 && fade > 0.0 ? readShare(Levels - 1, outer, outerPlace) / fade : 1.0;
+        float open = clamp(1.0 - sharpOverBroad * (1.0 - g.a), 0.0, 1.0);
+        broadSpecular = mix(open, unread, carried) * specular + factors.specular * max(g.rgb, vec3(0));
         // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
         specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
     }

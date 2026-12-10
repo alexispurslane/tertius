@@ -4,11 +4,11 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The outer grid's edge (volume_prep.comp, THE EDGE BY RAYS): beyond the outermost grid nothing is known, so a cell
-/// whose share falls below 1 hands the rest of its light to the open sky. It hands it over only along a direction whose
-/// straight ray from the cell's field point (THE FIELD POINT) leaves the grid's box without crossing a plane (THE
-/// PLANES), both in volume.glsl. So a cell under a roof gets no sky through the roof, and a cell at an open face keeps
-/// its sky.
+/// The outer grid's edge (volume.glsl, THE BORDER): every cell of the outer grid holds its whole light (cellShare), and
+/// the light that enters the grid's box from outside travels through the grid's planes (THE PLANES) like any other
+/// light. So a cell under a roof gets no light from above through the roof, wherever the camera stands against the
+/// lattice, and a cell at an open face keeps the light from beyond it. The tests read the transmission, the share of a
+/// direction's light that comes from beyond the box.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class LightVolumeOuterEdgeTests
@@ -82,10 +82,6 @@ public sealed class LightVolumeOuterEdgeTests
                 float centerZ = grid.Z + (z + 0.5f) * grid.W;
                 if (MathF.Abs(centerX) > 4 || MathF.Abs(centerZ) > 4)
                     continue;
-                VolumeSweepLayout
-                    .CellShare(Outer, grid, (x, 0, z))
-                    .Should()
-                    .BeLessThan(1, "the bottom layer fades out");
                 int local = VolumeSweepLayout.CellIndex(Outer, (x, 0, z));
                 found.Add(field[VolumeSweepLayout.FieldIndex(Outer, d, local)].W);
             }
@@ -107,16 +103,16 @@ public sealed class LightVolumeOuterEdgeTests
     }
 
     /// <summary>
-    /// A roof in the outer grid's last layer (volume_prep.comp, THE ROUNDED TAP): the bell's roof lies 8.2 m above the
-    /// origin, in the outer grid's top layer, as the deck's roof lies over the cabin. The camera stands 0.1 to 0.4 m
-    /// above the origin, so the top layer's share lies between 0.6 and 0.9. A tap closed by the roof passes one less the
-    /// roof cell's share, and without the rounding that part of the top layer's sky ran down through the roof into
-    /// every layer below: 0.18 of the sky at a share of 0.6, 0.11 at 0.75 and 0.04 at 0.9, on 2026-12-09. The test holds
-    /// for shares of 1/2 and above only. Below 1/2 the rounded pass is 1, the top layer hands its roof over to the open
-    /// sky, and up to 0.24 (share 0.49) to 0.92 (share 0.05) of the sky reaches the cells under the roof. Issue #189
-    /// records those values for the closed-room leak. Beside the bell, the same layers take the full sky from above.
+    /// A roof in the outer grid's last layer: the bell's roof lies 8.2 m above the origin, in the outer grid's top layer,
+    /// as the deck's roof lies over the cabin. The camera stands from 0.4 m below to 0.4 m above the origin, so the roof
+    /// takes every place in its layer that a walk gives it. Until #191 the top layer faded toward the sky, and below a
+    /// share of 1/2 (the eyes below the origin) 0.24 to 0.92 of the sky ran down through the roof into every layer under
+    /// it (#189). Beside the bell, the same layers take the full light from above.
     /// </summary>
     [Theory]
+    [InlineData(-0.4f)]
+    [InlineData(-0.25f)]
+    [InlineData(-0.1f)]
     [InlineData(0.1f)]
     [InlineData(0.25f)]
     [InlineData(0.4f)]
@@ -124,10 +120,13 @@ public sealed class LightVolumeOuterEdgeTests
     {
         (Vector4[] field, Vector4 grid) = FieldUnderABell(roof: 8.2f, eye: eye);
         int side = VolumeSweepLayout.SideOf(Outer);
-        VolumeSweepLayout
-            .CellShare(Outer, grid, (side / 2, side - 1, side / 2))
+        (8.2f - eye)
             .Should()
-            .BeInRange(0.55f, 0.95f, "the test holds where the roof's layer keeps at least half of its cells' light");
+            .BeInRange(
+                grid.Y + (side - 1) * grid.W,
+                grid.Y + side * grid.W,
+                "the roof lies in the outer grid's top layer"
+            );
         var fromAbove = new List<float>();
         var besideTheBell = new List<float>();
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)

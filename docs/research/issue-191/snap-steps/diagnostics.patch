@@ -1,0 +1,394 @@
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs
+index 9381e2656..9c92d385d 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeRenderTests.cs
+@@ -601,6 +601,321 @@ public sealed class LightVolumeRenderTests
+         }
+     }
+ 
++    [Theory]
++    [InlineData(1.72f)]
++    [InlineData(0f)]
++    public void DiagFineWalk(float baffle)
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            float snapAt = -0.125f;
++            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer: renderer, endWall: snapAt - 1.6f, emitter: 5.5f, baffle: baffle);
++            float[] l = [.. Enumerable.Range(0, 41).Select(i => CenterRedFrom(renderer, scene, new(0, 0, snapAt + 0.2f - 0.01f * i)))];
++            VolumeTestReport.Write(FormattableString.Invariant($"DIAG baffle {baffle}: {string.Join(", ", l.Select(v => v.ToString("G6")))}"));
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Theory]
++    [InlineData(1.72f)]
++    [InlineData(0f)]
++    public void DiagFields(float baffle)
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            float snapAt = -0.125f;
++            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer: renderer, endWall: snapAt - 1.6f, emitter: 5.5f, baffle: baffle);
++            var sb = new System.Text.StringBuilder();
++            foreach (float eye in new[] { snapAt + 0.01f, snapAt - 0.01f })
++            {
++                float red = CenterRedFrom(renderer, scene, new(0, 0, eye));
++                Vector4[] grids = renderer.ReadVolumeGrids();
++                Vector4[] field = renderer.ReadVolumeField();
++                Vector4[] filtered = renderer.ReadVolumeFiltered();
++                sb.Append(FormattableString.Invariant($"DIAGF baffle {baffle} eye {eye} red {red:G6}\n"));
++                for (int level = 0; level < 2; level++)
++                {
++                    Vector4 g = grids[level];
++                    foreach (float wx in new[] { -0.125f, 0.125f })
++                    {
++                        float wz = level == 0 ? -1.625f : -1.75f;
++                        (int X, int Y, int Z) c = ((int)MathF.Floor((wx - g.X) / g.W), (int)MathF.Floor((0.0625f - g.Y) / g.W), (int)MathF.Floor((wz - eye - g.Z) / g.W));
++                        int local = VolumeSweepLayout.CellIndex(level, c);
++                        int cell = VolumeSweepLayout.FirstCellOf(level) + local;
++                        sb.Append(FormattableString.Invariant($" L{level} x{wx} cell {c} lobe+z {filtered[cell * 12 + 4].X:G5}:"));
++                        for (int d = 0; d < 32; d++)
++                        {
++                            var s = VolumeSweepLayout.DirectionStep(d);
++                            if (s.Z >= 0) continue;
++                            sb.Append(FormattableString.Invariant($" ({s.X},{s.Y},{s.Z}) {field[VolumeSweepLayout.FieldIndex(level, d, local)].X:G4}"));
++                        }
++                        sb.Append('\n');
++                    }
++                }
++            }
++            VolumeTestReport.Write(sb.ToString());
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Theory]
++    [InlineData(0f, 0)]
++    [InlineData(0f, 1)]
++    [InlineData(1.72f, 0)]
++    public void DiagProfile(float baffle, int level)
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            float snapAt = -0.125f;
++            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer: renderer, endWall: snapAt - 1.6f, emitter: 5.5f, baffle: baffle);
++            var sb = new System.Text.StringBuilder();
++            foreach (float eye in new[] { snapAt + 0.03f, snapAt + 0.01f, snapAt - 0.01f, snapAt - 0.03f })
++            {
++                CenterRedFrom(renderer, scene, new(0, 0, eye));
++                Vector4[] grids = renderer.ReadVolumeGrids();
++                Vector4[] field = renderer.ReadVolumeField();
++                Vector4 g = grids[level];
++                int side = VolumeSweepLayout.SideOf(level);
++                sb.Append(FormattableString.Invariant($"DIAGP baffle {baffle} L{level} eye {eye} lowZ {g.Z + eye:G4}\n"));
++                foreach (int d in new[] { 26, 24, 27 })
++                {
++                    sb.Append(FormattableString.Invariant($"  dir {VolumeSweepLayout.DirectionStep(d)}:"));
++                    (int X, int Y, int Z) c0 = ((int)MathF.Floor((-0.125f * (1 << level) - g.X) / g.W), (int)MathF.Floor((0.0625f - g.Y) / g.W), 0);
++                    for (int z = 0; z < side; z++)
++                    {
++                        int local = VolumeSweepLayout.CellIndex(level, (c0.X, c0.Y, z));
++                        sb.Append(FormattableString.Invariant($" {g.Z + eye + (z + 0.5f) * g.W:G4}={field[VolumeSweepLayout.FieldIndex(level, d, local)].X:G4}"));
++                    }
++                    sb.Append('\n');
++                }
++            }
++            VolumeTestReport.Write(sb.ToString());
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Fact]
++    public void DiagDiff()
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            float snapAt = -0.125f;
++            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer: renderer, endWall: snapAt - 1.6f, emitter: 5.5f, baffle: 0);
++            CenterRedFrom(renderer, scene, new(0, 0, snapAt + 0.001f));
++            uint[] p0 = renderer.ReadVolumePlanes(); uint[] t0 = renderer.ReadVolumeTaps(); Vector3[] f0 = renderer.ReadVolumeFieldPoints(); uint[] s0 = renderer.ReadVolumeSweepPrep(); Vector4[] g0 = renderer.ReadVolumeGrids();
++            CenterRedFrom(renderer, scene, new(0, 0, snapAt - 0.001f));
++            uint[] p1 = renderer.ReadVolumePlanes(); uint[] t1 = renderer.ReadVolumeTaps(); Vector3[] f1 = renderer.ReadVolumeFieldPoints(); uint[] s1 = renderer.ReadVolumeSweepPrep(); Vector4[] g1 = renderer.ReadVolumeGrids();
++            var sb = new System.Text.StringBuilder();
++            sb.Append(FormattableString.Invariant($"DIAGD g0 {g0[0]} g1 {g1[0]}\n"));
++            const int cells = 14024;
++            int examples = 0;
++            for (int z = 0; z < 15; z++)
++            {
++                int pd = 0, fd = 0, td = 0, sd = 0;
++                for (int y = 0; y < 16; y++)
++                for (int x = 0; x < 16; x++)
++                {
++                    int a = VolumeSweepLayout.CellIndex(0, (x, y, z)), b = VolumeSweepLayout.CellIndex(0, (x, y, z + 1));
++                    bool pdiff = false;
++                    for (int k = 0; k < 12; k++) pdiff |= p0[a * 12 + k] != p1[b * 12 + k];
++                    if (pdiff) pd++;
++                    if ((f0[a] - f1[b]).Length() > 1e-4f) fd++;
++                    bool tdiff = false;
++                    for (int s = 0; s < 27; s++)
++                    for (int k = 0; k < 2; k++)
++                        if (t0[2 * (s * cells + a) + k] != t1[2 * (s * cells + b) + k])
++                        {
++                            tdiff = true;
++                            if (examples < 40 && x == 7 && y == 8) { examples++; sb.Append(FormattableString.Invariant($"  tap z{z} slot {s} w{k}: {t0[2 * (s * cells + a) + k]:X8} vs {t1[2 * (s * cells + b) + k]:X8}\n")); }
++                        }
++                    if (tdiff) td++;
++                    bool sdiff = false;
++                    for (int d = 0; d < 32; d++)
++                    for (int k = 0; k < 4; k++)
++                        if (s0[4 * VolumeSweepLayout.FieldIndex(0, d, a) + k] != s1[4 * VolumeSweepLayout.FieldIndex(0, d, b) + k])
++                        {
++                            sdiff = true;
++                            if (examples < 80 && x == 7 && y == 8 && d == 26) { examples++; sb.Append(FormattableString.Invariant($"  prep z{z} d{d} w{k}: {s0[4 * VolumeSweepLayout.FieldIndex(0, d, a) + k]:X8} vs {s1[4 * VolumeSweepLayout.FieldIndex(0, d, b) + k]:X8}\n")); }
++                        }
++                    if (sdiff) sd++;
++                }
++                sb.Append(FormattableString.Invariant($"DIAGD z{z} (world {g0[0].Z + snapAt + 0.001f + (z + 0.5f) * 0.25f:G4}): planes {pd} fieldpoints {fd} taps {td} prep {sd}\n"));
++            }
++            VolumeTestReport.Write(sb.ToString());
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Fact]
++    public void DiagEmit()
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            float snapAt = -0.125f;
++            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer: renderer, endWall: snapAt - 1.6f, emitter: 5.5f, baffle: 0);
++            var sb = new System.Text.StringBuilder();
++            foreach (float eye in new[] { snapAt + 0.021f, snapAt + 0.001f, snapAt - 0.001f, snapAt - 0.021f })
++            {
++                CenterRedFrom(renderer, scene, new(0, 0, eye));
++                uint[] prep = renderer.ReadVolumeSweepPrep();
++                Vector4[] filtered = renderer.ReadVolumeFiltered();
++                Vector4[] g = renderer.ReadVolumeGrids();
++                int shift = g[0].Z + eye < -2.1f ? 1 : 0;
++                sb.Append(FormattableString.Invariant($"DIAGE eye {eye}\n  emit x3 y8 d26 by world z:"));
++                for (int z = shift; z < 16; z++)
++                {
++                    int local = VolumeSweepLayout.CellIndex(0, (3, 8, z));
++                    uint w = prep[4 * VolumeSweepLayout.FieldIndex(0, 26, local)];
++                    float r = (float)BitConverter.UInt16BitsToHalf((ushort)(w & 0xffff));
++                    sb.Append(FormattableString.Invariant($" {g[0].Z + eye + (z + 0.5f) * 0.25f:G3}={r:G4}"));
++                }
++                sb.Append("\n  lobe+x x3 y8:");
++                for (int z = shift; z < 16; z++)
++                {
++                    int cell = VolumeSweepLayout.FirstCellOf(0) + VolumeSweepLayout.CellIndex(0, (3, 8, z));
++                    sb.Append(FormattableString.Invariant($" {g[0].Z + eye + (z + 0.5f) * 0.25f:G3}={filtered[cell * 12].X:G4}"));
++                }
++                sb.Append('\n');
++            }
++            VolumeTestReport.Write(sb.ToString());
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Fact]
++    public void DiagTaps()
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            float snapAt = -0.125f;
++            RenderSnapshot scene = CorridorClosedByAnEmitterBehindTheCamera(renderer: renderer, endWall: snapAt - 1.6f, emitter: 5.5f, baffle: 0);
++            var sb = new System.Text.StringBuilder();
++            const int cells = 14024;
++            foreach (float eye in new[] { snapAt + 0.001f, snapAt - 0.001f })
++            {
++                CenterRedFrom(renderer, scene, new(0, 0, eye));
++                uint[] prep = renderer.ReadVolumeSweepPrep();
++                uint[] taps = renderer.ReadVolumeTaps();
++                Vector3[] fp = renderer.ReadVolumeFieldPoints();
++                Vector4[] g = renderer.ReadVolumeGrids();
++                foreach (int z in eye > snapAt ? new[] { 14, 15 } : new[] { 15 })
++                foreach (int x in new[] { 3, 4 })
++                {
++                    int local = VolumeSweepLayout.CellIndex(0, (x, 8, z));
++                    int cell = VolumeSweepLayout.FirstCellOf(0) + local;
++                    sb.Append(FormattableString.Invariant($"DIAGT eye {eye} cell ({x},8,{z}) world z {g[0].Z + eye + (z + 0.5f) * 0.25f:G4} fp {fp[cell]}\n"));
++                    foreach (int d in new[] { 26, 24, 25, 27 })
++                    {
++                        var step = VolumeSweepLayout.DirectionStep(d);
++                        uint[] w = [.. Enumerable.Range(0, 4).Select(k => prep[4 * VolumeSweepLayout.FieldIndex(0, d, local) + k])];
++                        float emit = (float)BitConverter.UInt16BitsToHalf((ushort)(w[0] & 0xffff));
++                        float wParent = ((w[1] >> 16) & 0x7fff) / 32767f;
++                        sb.Append(FormattableString.Invariant($"  d{d} {step}: emitR {emit:G4} wParent {wParent:G3} w {(w[2] & 0xffff) / 65535f:G3} {(w[2] >> 16) / 65535f:G3} {(w[3] & 0xffff) / 65535f:G3} {(w[3] >> 16) / 65535f:G3}\n"));
++                        for (int i = 0; i < 4; i++)
++                        {
++                            var (f, off) = VolumeSweepLayout.SweepTap(step, i);
++                            if (f == 0) continue;
++                            int slot = VolumeSweepLayout.TapSlot((-off.X, -off.Y, -off.Z));
++                            uint t0 = taps[2 * (slot * cells + cell)], t1 = taps[2 * (slot * cells + cell) + 1];
++                            uint code = t1 & 0xff;
++                            sb.Append(FormattableString.Invariant($"    tap {i} f {f:G3} off {off}: pass {(t0 & 0xffff) / 65535f:G3} vis {(t0 >> 16) & 0x3f:X} inParent {(t0 >> 22) & 1} frac {(t0 >> 24) / 255f:G3} hit {(code < 162 ? $"vec{code / 6} slot{code % 6}" : "none")} sep {(t1 >> 8) & 1}\n"));
++                        }
++                    }
++                    uint st0 = taps[2 * (13 * cells + cell)], st1 = taps[2 * (13 * cells + cell) + 1];
++                    sb.Append(FormattableString.Invariant($"  self: pass {(st0 & 0xffff) / 65535f:G3} vis {(st0 >> 16) & 0x3f:X} hit {st1 & 0xff} inParent {(st0 >> 22) & 1} frac {(st0 >> 24) / 255f:G3}\n"));
++                }
++            }
++            VolumeTestReport.Write(sb.ToString());
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    [Theory]
++    [InlineData(0f)]
++    [InlineData(-0.115f)]
++    public void DiagFurnaceCorridor(float eyeZ)
++    {
++        VulkanRenderer renderer = Gpu.VolumeRenderer();
++        try
++        {
++            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
++            MaterialId glow = EnvironmentScenes.Emissive(renderer, new(2f, 1f, 0.5f));
++            RenderSnapshot scene = Gpu.DarkSnapshot();
++            scene.Ambient = default;
++            scene.Instances.Add(BoxPanel(box, glow, new(new(-1.14f, 0, 0), new(0.08f, 2.36f, 12.2f), 1)));
++            scene.Instances.Add(BoxPanel(box, glow, new(new(1.14f, 0, 0), new(0.08f, 2.36f, 12.2f), 2)));
++            scene.Instances.Add(BoxPanel(box, glow, new(new(0, -1.14f, 0), new(2.36f, 0.08f, 12.2f), 3)));
++            scene.Instances.Add(BoxPanel(box, glow, new(new(0, 1.14f, 0), new(2.36f, 0.08f, 12.2f), 4)));
++            scene.Instances.Add(BoxPanel(box, glow, new(new(0, 0, -6.06f), new(2.36f, 2.36f, 0.08f), 5)));
++            scene.Instances.Add(BoxPanel(box, glow, new(new(0, 0, 6.06f), new(2.36f, 2.36f, 0.08f), 6)));
++            CenterRedFrom(renderer, scene, new(0, 0, eyeZ));
++            for (int i = 0; i < 5; i++) RenderCenterRed(renderer, scene);
++            Vector4[] field = renderer.ReadVolumeField();
++            Vector4[] grids = renderer.ReadVolumeGrids();
++            Vector3[] fps = renderer.ReadVolumeFieldPoints();
++            uint[] planes = renderer.ReadVolumePlanes();
++            var sb = new System.Text.StringBuilder();
++            for (int level = 0; level < 2; level++)
++            {
++                Vector4 g = grids[level];
++                int side = VolumeSweepLayout.SideOf(level);
++                var cats = new Dictionary<string, List<(float R, string At)>>();
++                for (int cz = 0; cz < side; cz++)
++                for (int cy = 0; cy < side; cy++)
++                for (int cx = 0; cx < side; cx++)
++                {
++                    int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
++                    int cell = VolumeSweepLayout.FirstCellOf(level) + local;
++                    Vector3 center = new Vector3(g.X, g.Y, g.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * g.W;
++                    Vector3 fp = center + fps[cell] * g.W;
++                    if (MathF.Abs(fp.X) > 1.09f || MathF.Abs(fp.Y) > 1.09f) continue;
++                    Vector3 inCells = Vector3.Abs(center / g.W);
++                    float share = Math.Clamp(side / 2f - MathF.Max(inCells.X, MathF.Max(inCells.Y, inCells.Z)), 0, 1);
++                    bool wall = false;
++                    for (int s = 0; s < 6; s++) wall |= planes[2 * (cell * 6 + s) + 1] >> 16 != 0;
++                    string cat = $"L{level} {(wall ? "wall" : "open")} {(share >= 1 ? "share1" : "fading")}";
++                    if (!cats.TryGetValue(cat, out var list)) cats[cat] = list = [];
++                    for (int d = 0; d < 32; d++)
++                        list.Add((field[VolumeSweepLayout.FieldIndex(level, d, local)].X / 2f, FormattableString.Invariant($"({cx},{cy},{cz}) z{center.Z + eyeZ:G3} s{share:G2} d{d}")));
++                }
++                foreach (var (cat, list) in cats.OrderBy(k => k.Key))
++                {
++                    var sorted = list.OrderBy(v => v.R).ToList();
++                    sb.Append(FormattableString.Invariant($"DIAGFC eye {eyeZ} {cat}: n {list.Count} min {sorted[0].R:F3} p5 {sorted[list.Count / 20].R:F3} median {sorted[list.Count / 2].R:F3} max {sorted[^1].R:F3}; low: {string.Join(", ", sorted.Take(4).Select(v => $"{v.At} {v.R:F2}"))}\n"));
++                }
++            }
++            VolumeTestReport.Write(sb.ToString());
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
+     // The index of the change, between two steps of a walk of ten, at which the grid snaps.
+     private const int SnapChange = 4;
+ 
+@@ -667,16 +982,17 @@ public sealed class LightVolumeRenderTests
+         MaterialId red = renderer.CreateMaterial(
+             new(BaseColor: Vector4.Zero with { W = 1 }, Roughness: 1, Emissive: new(8, 0, 0))
+         );
++        MaterialId side = Environment.GetEnvironmentVariable("DIAG_BLACK") == "1" ? renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0)) : gray;
+         float back = endWall - 0.08f,
+             middle = (back + emitter) / 2,
+             length = emitter - back;
+         RenderSnapshot scene = Gpu.DarkSnapshot();
+         scene.Instances.Add(BoxPanel(box, gray, new(new(0, 0, endWall - 0.04f), new(2.3f, 2.3f, 0.08f), 1)));
+         scene.Instances.Add(BoxPanel(box, red, new(new(0, 0, emitter), new(2.3f, 2.3f, 0.08f), 2)));
+-        scene.Instances.Add(BoxPanel(box, gray, new(new(-1.14f, 0, middle), new(0.08f, 2.3f, length), 3)));
+-        scene.Instances.Add(BoxPanel(box, gray, new(new(1.14f, 0, middle), new(0.08f, 2.3f, length), 4)));
+-        scene.Instances.Add(BoxPanel(box, gray, new(new(0, -1.14f, middle), new(2.2f, 0.08f, length), 5)));
+-        scene.Instances.Add(BoxPanel(box, gray, new(new(0, 1.14f, middle), new(2.2f, 0.08f, length), 6)));
++        scene.Instances.Add(BoxPanel(box, side, new(new(-1.14f, 0, middle), new(0.08f, 2.3f, length), 3)));
++        scene.Instances.Add(BoxPanel(box, side, new(new(1.14f, 0, middle), new(0.08f, 2.3f, length), 4)));
++        scene.Instances.Add(BoxPanel(box, side, new(new(0, -1.14f, middle), new(2.2f, 0.08f, length), 5)));
++        scene.Instances.Add(BoxPanel(box, side, new(new(0, 1.14f, middle), new(2.2f, 0.08f, length), 6)));
+         if (baffle > 0)
+             scene.Instances.Add(BoxPanel(box, gray, new(new(-0.425f, 0, baffle), new(1.35f, 2.3f, 0.08f), 7)));
+         return scene;
+
+# DiagCorridorTaps, a test that stood in LightVolumeFurnaceTests beside RenderCorridor:
+#     [Fact]
+#     public void DiagCorridorTaps()
+#     {
+#         VulkanRenderer renderer = Renderer();
+#         try
+#         {
+#             RenderCorridor(renderer);
+#             Vector4[] field = renderer.ReadVolumeField();
+#             uint[] prep = renderer.ReadVolumeSweepPrep();
+#             uint[] taps = renderer.ReadVolumeTaps();
+#             Vector3[] fp = renderer.ReadVolumeFieldPoints();
+#             var sb = new System.Text.StringBuilder();
+#             const int cells = 14024;
+#             foreach (int z in new[] { 0, 1, 15 })
+#             {
+#                 int local = VolumeSweepLayout.CellIndex(0, (5, 3, z));
+#                 int cell = local;
+#                 sb.Append(FormattableString.Invariant($"DIAGC cell (5,3,{z}) fp {fp[cell]}\n"));
+#                 foreach (int d in new[] { 19, 23, 18 })
+#                 {
+#                     var step = VolumeSweepLayout.DirectionStep(d);
+#                     uint[] w = [.. Enumerable.Range(0, 4).Select(k => prep[4 * VolumeSweepLayout.FieldIndex(0, d, local) + k])];
+#                     sb.Append(FormattableString.Invariant($"  d{d} {step}: field {field[VolumeSweepLayout.FieldIndex(0, d, local)].X:G4} emitR {(float)BitConverter.UInt16BitsToHalf((ushort)(w[0] & 0xffff)):G4} wParent {((w[1] >> 16) & 0x7fff) / 32767f:G3} w {(w[2] & 0xffff) / 65535f:G3} {(w[2] >> 16) / 65535f:G3} {(w[3] & 0xffff) / 65535f:G3} {(w[3] >> 16) / 65535f:G3}\n"));
+#                     for (int i = 0; i < 4; i++)
+#                     {
+#                         var (f, off) = VolumeSweepLayout.SweepTap(step, i);
+#                         if (f == 0) continue;
+#                         int slot = VolumeSweepLayout.TapSlot((-off.X, -off.Y, -off.Z));
+#                         uint t0 = taps[2 * (slot * cells + cell)], t1 = taps[2 * (slot * cells + cell) + 1];
+#                         uint code = t1 & 0xff;
+#                         sb.Append(FormattableString.Invariant($"    tap {i} f {f:G3} off {off}: pass {(t0 & 0xffff) / 65535f:G3} vis {(t0 >> 16) & 0x3f:X} inParent {(t0 >> 22) & 1} frac {(t0 >> 24) / 255f:G3} hit {(code < 162 ? $"vec{code / 6} slot{code % 6}" : "none")} sep {(t1 >> 8) & 1}\n"));
+#                     }
+#                 }
+#                 uint st0 = taps[2 * (13 * cells + cell)], st1 = taps[2 * (13 * cells + cell) + 1];
+#                 sb.Append(FormattableString.Invariant($"  self: pass {(st0 & 0xffff) / 65535f:G3} vis {(st0 >> 16) & 0x3f:X} hit {st1 & 0xff} inParent {(st0 >> 22) & 1}\n"));
+#             }
+#             VolumeTestReport.Write(sb.ToString());
+#         }
+#         finally
+#         {
+#             Gpu.DisposeAndAssertClean(renderer);
+#         }
+#     }
+# 

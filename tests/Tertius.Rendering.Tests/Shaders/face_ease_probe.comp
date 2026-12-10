@@ -1,0 +1,36 @@
+#version 460
+// The probe of face_ease.glsl (FaceEaseTests): invocation i follows a part from 0 to 6 in a move of 6 draws that starts on
+// draw source[i / 8], and writes what the draw i % 8 draws after the first one shows.
+#extension GL_GOOGLE_include_directive : require
+#include "face_ease.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 0, std430) writeonly buffer Results
+{
+    float results[];
+};
+
+layout(set = 0, binding = 1, std430) readonly buffer Source
+{
+    uint source[];
+};
+
+layout(push_constant) uniform Constants
+{
+    uint count;
+}
+constants;
+
+void main()
+{
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= constants.count)
+        return;
+    uint start = source[id / 8u];
+    uint end = easeEnd(start, 6u);
+    vec4 shown = vec4(0.0);
+    for (uint after = 0u; after <= id % 8u; after++)
+        shown = easedPart(shown, vec4(6.0), easeDrawsLeft(end, start + after));
+    results[id] = shown.x;
+}

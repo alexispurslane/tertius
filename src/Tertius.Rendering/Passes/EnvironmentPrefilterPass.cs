@@ -286,7 +286,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
             Map = (uint)index,
             Faces = (uint)faces,
             Draw = unchecked((uint)context.Number),
-            BlendFrames = map.IrradianceBlendFrames(index),
+            BlendFrames = map.BlendFrames(index),
         };
         Push(
             vk: vk,

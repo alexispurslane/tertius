@@ -1,0 +1,379 @@
+#pragma warning disable
+#pragma warning disable TS0002, IDE0051
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// RESEARCH #191 (never for merge): the rooms of #189's closed-room test on the shipped engine. It reads the field's
+/// transmission in every cell that lies wholly inside the room, on each grid. "Open far end" is the control. Copy it to
+/// tests/Tertius.Rendering.Tests/ClosedRoomFarLightResearch.cs and set TERTIUS_RESEARCH_OUT to the output folder.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class ClosedRoomFarLightResearch
+{
+    private const int Width = 480;
+    private const int Height = 270;
+    private const float SolarConstant = 1361;
+    private const float HouseholdBulbPower = 2.5f;
+
+    /// <summary>The room's inner half sizes, in m.</summary>
+    private static Vector3 Inner = new(1.2f, 1.1f, 4f);
+
+    private static readonly Vector3 HighSun = Vector3.Normalize(new(0.3f, 1, 0.4f));
+
+    /// <summary>A bright day sky, in W/(m²·sr), on an Earth-sized planet.</summary>
+    private static readonly PlanetMedium Day = new(
+        Radius: 6_371_000,
+        SurfaceDensity: 1.2f,
+        ScaleHeight: 8500,
+        Drag: 2,
+        SkyRadiance: new(40, 60, 100)
+    );
+
+    private static readonly string[] Switches =
+    [
+        "TERTIUS_FAR_BORDER",
+        "TERTIUS_FAR_DROP_MAP",
+        "TERTIUS_FAR_STORE",
+        "TERTIUS_GRAY_SHARE",
+        "TERTIUS_FAR_GLOSSY",
+        "TERTIUS_FAR_NO_FADE",
+        "TERTIUS_FAR_READ_SPAN",
+        "TERTIUS_FAR_NO_KEEP",
+    ];
+
+    [Theory]
+    [InlineData("as built", 0f, 0f, false, 1.2f, 1.1f, 4f)]
+    [InlineData("shifted half a fine cell", 0f, 0.125f, false, 1.2f, 1.1f, 4f)]
+    [InlineData("turned 45 degrees", 45f, 0f, false, 1.2f, 1.1f, 4f)]
+    [InlineData("open far end (control)", 0f, 0f, true, 1.2f, 1.1f, 4f)]
+    [InlineData("12 m hall", 0f, 0f, false, 6f, 1.5f, 6f)]
+    [InlineData("16.6 m hall, walls in the last cell", 0f, 0f, false, 8.3f, 1.5f, 8.3f)]
+    [InlineData("12 m hall turned 30 degrees", 30f, 0f, false, 6f, 1.5f, 6f)]
+    public void TheSkyLightThatAClosedRoomLetsIn(
+        string name,
+        float yawDegrees,
+        float shift,
+        bool openEnd,
+        float halfWidth,
+        float halfHeight,
+        float halfLength
+    )
+    {
+        Inner = new(halfWidth, halfHeight, halfLength);
+        var lines = new List<string>();
+        try
+        {
+            Set();
+            (float stops, Dictionary<string, float> settled, _) = Take(exposure: AutoExposure.Default, name: name, yawDegrees: yawDegrees, shift: shift, openEnd: openEnd);
+            lines.Add($"{name}: main settles at {stops:F3} stops; {Format(settled)}");
+            VulkanRenderer renderer = Renderer(new FixedExposure(stops));
+            try
+            {
+                RenderSnapshot snapshot = Room(renderer: renderer, yawDegrees: yawDegrees, shift: shift, openEnd: openEnd);
+                Settle(renderer, snapshot, 60);
+                lines.AddRange(EveryCell(renderer, name, yawDegrees, shift));
+                lines.AddRange(Transmissions(renderer, name, yawDegrees));
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+        finally
+        {
+            Set();
+            foreach (string line in lines)
+                TestContext.Current.TestOutputHelper!.WriteLine(line);
+            File.AppendAllLines(OutPath("closed-room.txt"), lines);
+        }
+    }
+
+    // The Rec. 709 luminance of the scene-referred HDR target over 8 × 8 pixels at the frame's center.
+    private static float ReceiverLuminance(VulkanRenderer renderer)
+    {
+        float[] hdr = renderer.ReadHdr();
+        double sum = 0;
+        for (int row = Height / 2 - 4; row < Height / 2 + 4; row++)
+        for (int col = Width / 2 - 4; col < Width / 2 + 4; col++)
+        {
+            int i = 4 * (row * Width + col);
+            sum += 0.2126 * hdr[i] + 0.7152 * hdr[i + 1] + 0.0722 * hdr[i + 2];
+        }
+        return (float)(sum / 64);
+    }
+
+    // The closed cube of black walls 8.4 m from the origin, its white receiver, the ground under it, the sun and the sky.
+    private static RenderSnapshot Cube(VulkanRenderer renderer, bool open)
+    {
+        RenderSnapshot snapshot = Gpu.Snapshot(HighSun, starIrradiance: SolarConstant);
+        snapshot.Ambient.Intensity = 0;
+        var center = new Vector3(0, -(float)Day.Radius - 8.5f, 0);
+        snapshot.Atmosphere = new(Center: center, PreviousCenter: center, Medium: Day, Sun: 0);
+        TestChains.Of(snapshot, (1, Quaternion.Identity), (0, Quaternion.Identity));
+        MeshId box = renderer.CreateMesh(Primitives.Box(new Vector3(0.5f)));
+        MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, roughness: 1));
+        MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+        MaterialId ground = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.3f, y: 0.3f, z: 0.3f, w: 1), roughness: 1));
+        uint entity = 1;
+        void Add(Vector3 c, Vector3 size, MaterialId material) =>
+            snapshot.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: material,
+                    position: c,
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: Quaternion.Identity,
+                    flags: RenderFlags.CastsShadow,
+                    radius: 0.5f * size.Length(),
+                    entity: entity++
+                )
+            );
+        Add(new(0, 0, -2.5f), new(4, 4, 0.08f), white);
+        foreach (int axis in new[] { 0, 1, 2 })
+        foreach (float side in new[] { -8.4f, 8.4f })
+        {
+            Vector3 place = Vector3.Zero,
+                size = new(16.88f);
+            if (open && axis == 2 && side > 0)
+                continue;
+            place[axis] = side;
+            size[axis] = 0.08f;
+            Add(place, size, black);
+        }
+        Add(new(0, -8.94f, 0), new(1000, 1, 1000), ground);
+        return snapshot;
+    }
+
+    private static string OutPath(string file)
+    {
+        string folder = Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_OUT") ?? Path.GetTempPath();
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, file);
+    }
+
+    private static string Slug(string name) => name.Replace(' ', '-');
+
+    private static void Set(params string[] assignments)
+    {
+        foreach (string name in Switches)
+            Environment.SetEnvironmentVariable(name, null);
+        foreach (string assignment in assignments)
+        {
+            string[] parts = assignment.Split('=');
+            Environment.SetEnvironmentVariable(parts[0], parts[1]);
+        }
+    }
+
+    private static VulkanRenderer Renderer(ExposureSetting exposure) =>
+        Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: exposure,
+            environmentMap: SceneEnvironmentMap.Default,
+            lightVolume: true,
+            outputDither: false,
+            warmUpFrames: 0
+        );
+
+    private static (float Stops, Dictionary<string, float> Regions, Capture Frame) Take(
+        ExposureSetting exposure,
+        string name,
+        float yawDegrees,
+        float shift,
+        bool openEnd
+    )
+    {
+        VulkanRenderer renderer = Renderer(exposure);
+        try
+        {
+            Capture frame = Settle(renderer, Room(renderer: renderer, yawDegrees: yawDegrees, shift: shift, openEnd: openEnd), 90);
+            frame.Save(OutPath($"room-{Slug(name)}-main-auto.png"));
+            return (renderer.LastFrameStats.Exposure!.Value.Stops, Regions(frame), frame);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static int draws;
+
+    private static Capture Settle(VulkanRenderer renderer, RenderSnapshot snapshot, int frames)
+    {
+        Capture frame = default!;
+        for (int draw = 0; draw < frames; draw++)
+        {
+            snapshot.Time = ++draws / 60.0;
+            frame = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: $"draw {draw}");
+        }
+        return frame;
+    }
+
+    /// <summary>The room, its lamp, the ground under it, the sun and the day sky, turned by the yaw and shifted.</summary>
+    private static RenderSnapshot Room(VulkanRenderer renderer, float yawDegrees, float shift, bool openEnd)
+    {
+        RenderSnapshot snapshot = Gpu.Snapshot(HighSun, starIrradiance: SolarConstant);
+        snapshot.Ambient.Intensity = 0;
+        var center = new Vector3(0, -(float)Day.Radius - 1.2f, 0);
+        snapshot.Atmosphere = new(Center: center, PreviousCenter: center, Medium: Day, Sun: 0);
+        TestChains.Of(snapshot, (1, Quaternion.Identity), (0, Quaternion.Identity));
+        Quaternion yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawDegrees * MathF.PI / 180f);
+        snapshot.Camera = snapshot.Camera with { Rotation = yaw, PreviousRotation = yaw };
+        snapshot.Lights.Add(
+            Gpu.Lamp(
+                position: Vector3.Transform(new Vector3(0, 0.4f, -1.5f) + new Vector3(shift), yaw),
+                color: Vector3.One,
+                intensity: HouseholdBulbPower / (4 * MathF.PI),
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        MeshId box = renderer.CreateMesh(Primitives.Box(new Vector3(0.5f)));
+        MaterialId wall = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), roughness: 1));
+        MaterialId ground = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.3f, y: 0.3f, z: 0.3f, w: 1), roughness: 1));
+        Vector3 offset = new(shift);
+        uint entity = 1;
+        void Add(Vector3 c, Vector3 size, MaterialId material) =>
+            snapshot.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: material,
+                    position: Vector3.Transform(c + offset, yaw),
+                    scale: size,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: yaw,
+                    flags: RenderFlags.CastsShadow,
+                    radius: 0.5f * size.Length(),
+                    entity: entity++
+                )
+            );
+        const float t = 0.1f;
+        Vector3 outer = Inner + new Vector3(t);
+        float length = 2 * outer.Z;
+        Add(new(-Inner.X - t / 2, 0, 0), new(t, 2 * outer.Y, length), wall);
+        Add(new(Inner.X + t / 2, 0, 0), new(t, 2 * outer.Y, length), wall);
+        Add(new(0, -Inner.Y - t / 2, 0), new(2 * Inner.X, t, length), wall);
+        Add(new(0, Inner.Y + t / 2, 0), new(2 * Inner.X, t, length), wall);
+        Add(new(0, 0, Inner.Z + t / 2), new(2 * Inner.X, 2 * Inner.Y, t), wall);
+        if (!openEnd)
+            Add(new(0, 0, -Inner.Z - t / 2), new(2 * Inner.X, 2 * Inner.Y, t), wall);
+        // The ground: a slab 1 km wide under the room's floor.
+        Add(new(0, -outer.Y - 0.5f, 0), new(1000, 1, 1000), ground);
+        return snapshot;
+    }
+
+    /// <summary>The mean of the Rec. 709 luma in levels of 255 over the left wall, the right wall, the floor and the far wall.</summary>
+    private static Dictionary<string, float> Regions(Capture frame)
+    {
+        float Mean(int x0, int x1, int y0, int y1)
+        {
+            double sum = 0;
+            int count = 0;
+            for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = 4 * (y * frame.Width + x);
+                sum += 0.2126 * frame.Rgba[i] + 0.7152 * frame.Rgba[i + 1] + 0.0722 * frame.Rgba[i + 2];
+                count++;
+            }
+            return (float)(sum / count);
+        }
+        return new()
+        {
+            ["left wall"] = Mean(x0: 0, x1: Width / 6, y0: Height * 3 / 8, y1: Height * 5 / 8),
+            ["right wall"] = Mean(x0: Width * 5 / 6, x1: Width, y0: Height * 3 / 8, y1: Height * 5 / 8),
+            ["floor"] = Mean(x0: Width / 3, x1: Width * 2 / 3, y0: Height * 7 / 8, y1: Height),
+            ["ceiling"] = Mean(x0: Width / 3, x1: Width * 2 / 3, y0: 0, y1: Height / 8),
+            ["far wall"] = Mean(x0: Width * 7 / 16, x1: Width * 9 / 16, y0: Height * 7 / 16, y1: Height * 9 / 16),
+        };
+    }
+
+    private static string Format(Dictionary<string, float> regions) =>
+        string.Join(", ", regions.Select(r => $"{r.Key} {r.Value:F1}"));
+
+    /// <summary>
+    /// The field's transmission per direction (its fourth channel) in the fine grid's cells whose centers lie within one
+    /// cell inside the left wall and the floor, at least 1 m from the end walls: the mean over the cells, per direction.
+    /// </summary>
+    private static IEnumerable<string> Transmissions(VulkanRenderer renderer, string name, float yawDegrees)
+    {
+        Vector4[] field = renderer.ReadVolumeField();
+        Vector4[] grids = renderer.ReadVolumeGrids();
+        Quaternion unyaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -yawDegrees * MathF.PI / 180f);
+        foreach (int level in new[] { 0, 1, 2 })
+        {
+            Vector4 grid = grids[level];
+            int side = VolumeSweepLayout.SideOf(level);
+            foreach (
+                (string place, Func<Vector3, bool> near) in new (string Place, Func<Vector3, bool> Near)[]
+                {
+                    ("left wall", p => p.X < -Inner.X + grid.W && p.X > -Inner.X && MathF.Abs(p.Y) < 0.8f && MathF.Abs(p.Z) < 3),
+                    ("floor", p => p.Y < -Inner.Y + grid.W && p.Y > -Inner.Y && MathF.Abs(p.X) < 0.9f && MathF.Abs(p.Z) < 3),
+                }
+            )
+            {
+                var sums = new double[VolumeSweepLayout.Directions];
+                int cells = 0;
+                for (int z = 0; z < side; z++)
+                for (int y = 0; y < side; y++)
+                for (int x = 0; x < side; x++)
+                {
+                    Vector3 world = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(x, y, z) + new Vector3(0.5f)) * grid.W;
+                    Vector3 room = Vector3.Transform(world, unyaw);
+                    if (!near(room))
+                        continue;
+                    cells++;
+                    int local = VolumeSweepLayout.CellIndex(level, (x, y, z));
+                    for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                        sums[d] += field[VolumeSweepLayout.FieldIndex(level, d, local)].W;
+                }
+                if (cells == 0)
+                    continue;
+                double[] means = sums.Select(s => s / cells).ToArray();
+                string all = string.Join(" ", means.Select(m => m.ToString("F3")));
+                yield return $"{name}, level {level}, {place}, {cells} cells: transmission per direction mean {means.Average():F4}, "
+                    + $"largest {means.Max():F4}, directions above 0.01 {means.Count(m => m > 0.01)}; [{all}]";
+            }
+        }
+    }
+
+    // Every cell that lies wholly inside the room (its half diagonal off every inner face), on each grid: the largest
+    // transmission of any direction in any cell, and the mean.
+    private static IEnumerable<string> EveryCell(VulkanRenderer renderer, string name, float yawDegrees, float shift)
+    {
+        Vector4[] field = renderer.ReadVolumeField();
+        Vector4[] grids = renderer.ReadVolumeGrids();
+        Quaternion unyaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -yawDegrees * MathF.PI / 180f);
+        float turn = yawDegrees * MathF.PI / 180f;
+        for (int level = 0; level < VolumeSweepLayout.Levels; level++)
+        {
+            Vector4 grid = grids[level];
+            int side = VolumeSweepLayout.SideOf(level);
+            float flat = 0.5f * grid.W * (MathF.Abs(MathF.Cos(turn)) + MathF.Abs(MathF.Sin(turn)));
+            int cells = 0;
+            double sum = 0;
+            float largest = 0;
+            for (int z = 0; z < side; z++)
+            for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                Vector3 world = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(x, y, z) + new Vector3(0.5f)) * grid.W;
+                Vector3 room = Vector3.Abs(Vector3.Transform(world, unyaw) - new Vector3(shift));
+                if (room.X > Inner.X - flat || room.Y > Inner.Y - 0.5f * grid.W || room.Z > Inner.Z - flat)
+                    continue;
+                cells++;
+                int local = VolumeSweepLayout.CellIndex(level, (x, y, z));
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    float w = field[VolumeSweepLayout.FieldIndex(level, d, local)].W;
+                    sum += w;
+                    largest = MathF.Max(largest, w);
+                }
+            }
+            yield return $"{name}, level {level}, every cell wholly inside, {cells} cells: mean {(cells == 0 ? 0 : sum / cells / VolumeSweepLayout.Directions):G4}, largest {largest:G4}";
+        }
+    }
+}

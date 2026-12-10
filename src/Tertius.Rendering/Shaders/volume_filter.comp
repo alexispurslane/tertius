@@ -21,24 +21,35 @@ void main()
     vec4 diffuse = vec4(0.0);
     vec4 specular = vec4(0.0);
     vec2 total = vec2(0.0);
+    // The far light by direction (THE FAR LOBES in volume.glsl): each direction's cone gives the lobe its exact share,
+    // through the transmission T_d, the field's w, so the far light needs no normalization.
+    vec3 farDiffuse = vec3(0.0);
+    vec3 farSpecular = vec3(0.0);
+    // The field's rgb holds the near light. Each direction holds its cone's mean radiance, so it counts by its cone's
+    // solid angle (THE CONES in volume.glsl) times the cosine of its source: a cone's light then counts by its flux,
+    // whether the cone is diagonal or tilted.
+    float diagonalCone = diagonalConeSolidAngle();
+    float tiltedCone = tiltedConeSolidAngle(diagonalCone);
     for (int d = 0; d < Directions; ++d)
     {
         vec3 step = vec3(directionStep(d));
         float cosine = dot(-normalize(step), n);
         if (cosine <= 0.0)
             continue;
-        float weight = cosine;
+        float weight = (d % 4 == 3 ? diagonalCone : tiltedCone) * cosine;
         vec4 light = fieldOf(volume.field[fieldIndex(level, d, local)]);
         diffuse += weight * light;
         total.x += weight;
+        farDiffuse += light.a * volume.borderLight[d * 12 + side].rgb;
         if (pass.finalPass != 0u)
         {
             float glossy = weight * cosine * cosine * cosine;
             specular += glossy * light;
             total.y += glossy;
+            farSpecular += light.a * volume.borderLight[d * 12 + 6 + side].rgb;
         }
     }
-    volume.filtered[cell * 12 + side] = diffuse / total.x;
+    volume.filtered[cell * 12 + side] = diffuse / total.x + vec4(farDiffuse, 0.0);
     if (pass.finalPass != 0u)
-        volume.filtered[cell * 12 + 6 + side] = specular / total.y;
+        volume.filtered[cell * 12 + 6 + side] = specular / total.y + vec4(farSpecular, 0.0);
 }

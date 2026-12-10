@@ -1,0 +1,157 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "cube_faces.glsl"
+#include "face_ease.glsl"
+#include "sky.glsl"
+#define VOLUME_ACCESS
+#include "volume.glsl"
+
+// THE FAR LOBES (#191, #204, volume.glsl): the far light that each direction's cone gives each lobe, one workgroup per
+// direction. The pass sums the faces that this draw captured and moves every face's part toward its latest capture (THE
+// FACES' PARTS). Direction d carries light that travels along directionStep(d), so it comes from its source,
+// −normalize(directionStep(d)). Its cone is the set of directions whose nearest source is d's. The pass sums each texel of
+// the cone at its exact solid angle and its own cosine to each lobe's axis. The far store holds the eye-independent light
+// of the fragments outside the light volume's box, in the camera's frame's map, whose axes are the world's
+// (SceneBatcher.InterpolateMapAxes: the camera's frame is the first of its own chain).
+//
+// The directions of one octant are four, and every source lies in the octant opposite its step, so a cone lies in its
+// source's octant, on the quadrants of three faces. Each texel goes into the cone of its own center's direction, read at
+// its center, where the linear sampler returns the texel alone. A 2 × 2 block put whole into the cone of its center
+// moved the cones' borders by up to a texel: under a far square at 45°, two diagonal cones took 0.0001 against their
+// texels' mean of 0.156 (FarBorderQuadratureTests).
+
+// RGBA16F, the far store (EnvironmentMap.FarLight), one cube, in the light volume set (DescriptorLayouts.VolumeFarLightBinding).
+layout(set = VOLUME_SET, binding = 1) uniform textureCubeArray farLight;
+layout(set = 0, binding = 13) uniform sampler farSampler;
+
+// VolumeBorderPushConstants in GpuTypes.cs.
+layout(push_constant, std430) uniform VolumeBorderPush
+{
+    uint faces;
+    uint draw;
+    uint blendFrames;
+}
+border;
+
+// 128 invocations keep the six sums of each in 12,288 bytes of shared memory, within the 16,384 that Vulkan guarantees.
+layout(local_size_x = 128) in;
+
+// The sums of one face for the three lobes that face the cone's octant, one per axis: the diffuse ones in [0, 3), the
+// glossy ones in [3, 6).
+shared vec3 sums[6][128];
+
+// The source of direction `d`, the unit direction that its light comes from.
+vec3 sourceOf(int d)
+{
+    return -normalize(vec3(directionStep(d)));
+}
+
+// Sums the texels of direction d's cone on `face` into sums[0 to 5][0].
+void sumFace(int d, uint face)
+{
+    vec3 source = sourceOf(d);
+    int first = d - d % 4;
+    // The four sources of d's octant, d's at index d % 4.
+    vec3 sources[4];
+    for (int j = 0; j < 4; j++)
+        sources[j] = sourceOf(first + j);
+    int size = textureSize(samplerCubeArray(farLight, farSampler), 0).x;
+    int halfSize = size / 2;
+    // The cone's texels lie in the quadrant of the face that lies in the source's octant: its first texel.
+    ivec2 corner;
+    for (int q = 0; q < 4; q++)
+    {
+        ivec2 quadrant = ivec2(q % 2, q / 2);
+        vec3 middle = faceRay(face, (vec2(quadrant) + 0.5) * 0.5);
+        if (all(greaterThanEqual(middle * source, vec3(0.0))))
+            corner = quadrant * halfSize;
+    }
+    // The axis of each lobe that faces the octant: the side of axis a whose sign is the source's (axisNormal).
+    vec3 octant = sign(source);
+    vec3 diffuse[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+    vec3 glossy[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+    for (int t = int(gl_LocalInvocationID.x); t < halfSize * halfSize; t += 128)
+    {
+        ivec2 texel = corner + ivec2(t % halfSize, t / halfSize);
+        vec3 ray = faceRay(face, (vec2(texel) + 0.5) / float(size));
+        vec3 unit = normalize(ray);
+        int nearest = 0;
+        for (int j = 1; j < 4; j++)
+            if (dot(unit, sources[j]) > dot(unit, sources[nearest]))
+                nearest = j;
+        if (nearest != d % 4)
+            continue;
+        // A sky texel (alpha 1) adds the stars' mean radiance, which the map adds to its sky in closed form
+        // (environmentSpecular, reflectedStars) and the far store does not hold.
+        vec4 light = textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0);
+        vec3 radiance = texelSolidAngle(uvec2(texel), uint(size)) * (light.rgb + light.a * starMeanRadiance(unit));
+        // The light arrives from `unit`, so a lobe of axis n takes it at the cosine unit · n, the filter's
+        // dot(-normalize(step), n) for the texel's own direction.
+        vec3 cosine = max(unit * octant, vec3(0.0));
+        for (int a = 0; a < 3; a++)
+        {
+            float c2 = cosine[a] * cosine[a];
+            diffuse[a] += cosine[a] * radiance;
+            glossy[a] += c2 * c2 * radiance;
+        }
+    }
+
+    uint i = gl_LocalInvocationID.x;
+    for (int a = 0; a < 3; a++)
+    {
+        sums[a][i] = diffuse[a];
+        sums[3 + a][i] = glossy[a];
+    }
+    barrier();
+    for (uint span = 64u; span > 0u; span >>= 1u)
+    {
+        if (i < span)
+            for (int s = 0; s < 6; s++)
+                sums[s][i] += sums[s][i + span];
+        barrier();
+    }
+}
+
+void main()
+{
+    int d = int(gl_WorkGroupID.x);
+    vec3 source = sourceOf(d);
+    // Invocation s of the first six owns sum s of every face: it alone writes and reads the sum's three parts.
+    int s = int(gl_LocalInvocationID.x);
+    vec3 light = vec3(0.0);
+    for (int axis = 0; axis < 3; axis++)
+    {
+        uint face = uint(2 * axis + (source[axis] < 0.0 ? 1 : 0));
+        bool captured = (border.faces >> face & 1u) != 0u;
+        if (captured)
+            sumFace(d, face);
+        if (s < 6)
+        {
+            int part = (d * 3 + axis) * 6 + s;
+            if (captured)
+            {
+                volume.farParts[part].target = sums[s][0];
+                volume.farParts[part].endDraw = easeEnd(border.draw, border.blendFrames);
+            }
+            int drawsLeft = easeDrawsLeft(volume.farParts[part].endDraw, border.draw);
+            vec4 shown = easedPart(volume.farParts[part].shown, vec4(volume.farParts[part].target, 0.0), drawsLeft);
+            volume.farParts[part].shown = shown;
+            light += shown.rgb;
+        }
+        // The next face's sums overwrite the shared ones only after every invocation read them.
+        barrier();
+    }
+    // Each sum belongs to the lobe of its axis on the cone's side, and the lobe of the other side takes nothing. w 1: the
+    // border carries the far light this frame (THE READ). The pass clears the entries to 0 without a far store.
+    if (s < 6)
+    {
+        int a = s % 3;
+        int side = 2 * a + (source[a] > 0.0 ? 0 : 1);
+        int entry = d * 12 + (s < 3 ? 0 : 6);
+        // The integrals of the cosine and of its fourth power over the hemisphere: π and 2π / 5.
+        light *= s < 3 ? 1.0 / PI : 5.0 / (2.0 * PI);
+        volume.borderLight[entry + side] = vec4(min(light, vec3(MaxFieldValue)), 1.0);
+        volume.borderLight[entry + (side ^ 1)] = vec4(0.0, 0.0, 0.0, 1.0);
+    }
+}

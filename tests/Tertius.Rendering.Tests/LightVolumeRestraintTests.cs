@@ -5,10 +5,11 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The restraint of the directional light volume (issue #42): how much of each surface's bounce light the volume keeps.
-/// The rule judges one surface and one light. Gray paint under gray light keeps 2% of its bounce. A color's colored part
-/// keeps the weight of its saturation s, mix(0.02, 1, ramp(s)) with ramp(s) = min(1, (s / 0.78)³), and its gray level
-/// keeps 2%. The paint's colored part takes the whole light, and gray paint keeps of each lamp's light the weight of that
-/// lamp's saturation. In the second sweep, the incoming bounce light is judged as one light. Glow enters in full.
+/// Since #191 every surface keeps its whole bounce, paint times light, whatever the paint's and the light's saturation:
+/// the gray level's share (NeutralSourceShare) is 1, so the restraint's weight is 1 for every color. #42 kept 2% of
+/// gray light on gray paint, so that a gray room's bounce did not flatten its contrast. Since #191 the volume owns the
+/// near diffuse light, and the map lights only what the volume does not read (volume_receive.glsl, THE READ). Glow
+/// enters in full.
 ///
 /// The camera looks along -Z from the origin. A white receiver panel 3 m ahead reads the 0.5 m grid. A reflector panel
 /// 1.1 m ahead and below the view's center faces the receiver. A star up and ahead lights only the reflector's face toward
@@ -174,7 +175,7 @@ public sealed class LightVolumeRestraintTests
     }
 
     [Fact]
-    public void GrayPaintUnderAWhiteLampKeepsTwoPercentOfItsBounce()
+    public void GrayPaintUnderAWhiteLampKeepsItsWholeBounce()
     {
         float unit = OneUnit();
 
@@ -182,62 +183,54 @@ public sealed class LightVolumeRestraintTests
 
         ShouldBeNear(
             light: gray,
-            expected: new Vector3(0.02f * unit),
-            tolerance: 0.003f * unit,
-            because: "gray light on gray paint keeps 2%"
+            expected: new Vector3(unit),
+            tolerance: 0.05f * unit,
+            because: "gray light on gray paint keeps its whole bounce"
         );
     }
 
     [Fact]
-    public void AFaintTintGivesADimWashOfItsOwnHue()
+    public void AFaintTintKeepsItsWholeBounce()
     {
-        // Beige (0.7, 0.6, 0.5) has saturation 0.286, ramp 0.049 and weight 0.068. Its colored part (0.2, 0.1, 0) keeps
-        // that weight: (0.0136, 0.0068, 0). Its gray level 0.5 keeps 2%: 0.01 in every channel.
+        // Beige paint (0.7, 0.6, 0.5) under the white star sends (0.7, 0.6, 0.5) units.
         float unit = OneUnit();
 
         Vector3 beige = UnderAWhiteStar(new(0.7f, 0.6f, 0.5f));
 
-        float gray = beige.Z;
-        gray.Should().BeApproximately(0.010f * unit, 0.0015f * unit, "the gray level keeps 2%");
-        (beige.X - gray)
-            .Should()
-            .BeApproximately(0.0136f * unit, 0.0014f * unit, "the red of the tint keeps its weight");
-        (beige.Y - gray)
-            .Should()
-            .BeApproximately(0.0068f * unit, 0.0010f * unit, "the green of the tint keeps its weight");
+        ShouldBeNear(
+            light: beige,
+            expected: new Vector3(0.7f, 0.6f, 0.5f) * unit,
+            tolerance: 0.04f * unit,
+            because: "a faint tint keeps its whole bounce"
+        );
     }
 
     [Fact]
-    public void AFaintlyTintedLampOnGrayPaintGivesADimWashOfItsOwnHue()
+    public void AFaintlyTintedLampOnGrayPaintKeepsItsWholeBounce()
     {
-        // The light's half of the rule. A beige star (0.7, 0.6, 0.5) has saturation 0.286 and weight 0.068, as beige
-        // paint has. On white paint its colored part (0.2, 0.1, 0) keeps that weight, (0.0136, 0.0068, 0), and its gray
-        // level 0.5 keeps 2%: 0.01 in every channel.
+        // The light's half. A beige star (0.7, 0.6, 0.5) on white paint sends (0.7, 0.6, 0.5) units.
         float unit = OneUnit();
 
         Vector3 beige = ReceiverLight(panels: [Reflector(Vector4.One)], stars: [new(0.7f, 0.6f, 0.5f)]);
 
-        float gray = beige.Z;
-        gray.Should().BeApproximately(0.010f * unit, 0.0015f * unit, "the lamp's gray level keeps 2%");
-        (beige.X - gray)
-            .Should()
-            .BeApproximately(0.0136f * unit, 0.0014f * unit, "the red of the lamp's tint keeps its weight");
-        (beige.Y - gray)
-            .Should()
-            .BeApproximately(0.0068f * unit, 0.0010f * unit, "the green of the lamp's tint keeps its weight");
+        ShouldBeNear(
+            light: beige,
+            expected: new Vector3(0.7f, 0.6f, 0.5f) * unit,
+            tolerance: 0.04f * unit,
+            because: "a faintly tinted lamp keeps its whole bounce"
+        );
     }
 
     [Fact]
-    public void ASaturatedPaintUnderAWhiteLampKeepsItsColoredWashInFullAndTwoPercentOfItsGray()
+    public void ASaturatedPaintUnderAWhiteLampKeepsItsWholeBounce()
     {
-        // Red (0.9, 0.1, 0.1) has saturation 0.89, so its colored part (0.8, 0, 0) keeps weight 1. Its gray level 0.1
-        // keeps 2%: 0.002.
+        // Red (0.9, 0.1, 0.1) sends its colored part (0.8, 0, 0) and its gray level 0.1 in full.
         float unit = OneUnit();
 
         Vector3 red = UnderAWhiteStar(new(0.9f, 0.1f, 0.1f));
 
         (red.X - red.Z).Should().BeApproximately(0.8f * unit, 0.04f * unit, "the colored wash keeps its full light");
-        red.Z.Should().BeApproximately(0.002f * unit, 0.0006f * unit, "the gray level keeps 2%");
+        red.Z.Should().BeApproximately(0.1f * unit, 0.01f * unit, "the gray level keeps its full light");
     }
 
     [Fact]
@@ -257,10 +250,9 @@ public sealed class LightVolumeRestraintTests
     }
 
     [Fact]
-    public void AWhiteLampBesideAnOrangeLampDoesNotRemoveTheOrangeWash()
+    public void AWhiteLampBesideAnOrangeLampAddsItsWholeBounceToTheOrangeWash()
     {
-        // Each lamp is judged alone: gray paint 0.8 keeps the orange star in full, (0.8, 0.32, 0), and 2% of the white
-        // one, 0.016. Judged as one light, the sum (2, 1.4, 1) has saturation 0.5 and would keep a quarter of the orange.
+        // Gray paint 0.8 keeps the orange star in full, (0.8, 0.32, 0), and the white one in full, 0.8.
         float unit = OneUnit();
         Panel gray = Reflector(GrayPaint(0.8f));
 
@@ -268,9 +260,9 @@ public sealed class LightVolumeRestraintTests
 
         ShouldBeNear(
             light: both,
-            expected: new Vector3(0.816f, 0.336f, 0.016f) * unit,
-            tolerance: 0.04f * unit,
-            because: "each lamp is judged alone"
+            expected: new Vector3(1.6f, 1.12f, 0.8f) * unit,
+            tolerance: 0.08f * unit,
+            because: "each lamp's bounce adds in full"
         );
     }
 
@@ -383,10 +375,10 @@ public sealed class LightVolumeRestraintTests
         - ReceiverLight(panels: [GlowBelow(radiance), Reflector(Vector4.UnitW)], stars: []);
 
     [Fact]
-    public void GrayPaintLitOnlyByAWhiteGlowKeepsTwoPercentOfItsSecondBounce()
+    public void GrayPaintLitOnlyByAWhiteGlowKeepsItsWholeSecondBounce()
     {
-        // A red reflector keeps the white glow's red in full: one unit. Gray paint of reflectance 0.8 keeps 2% of the
-        // white light that falls on it, 0.016 units in every channel.
+        // A red reflector keeps the white glow's red in full: one unit. Gray paint of reflectance 0.8 keeps the white
+        // light that falls on it in full, 0.8 units in every channel.
         Vector3 white = new(32);
         float unit = SecondBounce(Red, white).X;
 
@@ -395,9 +387,9 @@ public sealed class LightVolumeRestraintTests
         unit.Should().BeGreaterThan(1e-4f, "a red reflector sends the glow's red on in the second bounce");
         ShouldBeNear(
             light: gray / unit,
-            expected: new Vector3(0.02f * 0.8f),
-            tolerance: 0.008f,
-            because: "the second bounce judges its incoming light as one light, and white light on gray paint keeps 2%"
+            expected: new Vector3(0.8f),
+            tolerance: 0.08f,
+            because: "the second bounce keeps white light on gray paint in full"
         );
     }
 

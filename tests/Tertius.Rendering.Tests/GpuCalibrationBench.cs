@@ -382,6 +382,48 @@ internal sealed unsafe class CalibrationBench : IDisposable
         );
     }
 
+    /// <summary>
+    /// The probe of face_ease.glsl for moves of 6 draws from 0 to 6 that start on the draws <paramref name="starts"/>:
+    /// result 8i + k holds what the draw k draws after start i shows. Its check expects one more on each draw of the move,
+    /// and 6 after it.
+    /// </summary>
+    public CalibrationProbe FaceEase(uint[] starts)
+    {
+        const int Draws = 8;
+        int count = starts.Length * Draws;
+        GpuBuffer results = CreateResults(count);
+        GpuBuffer source = CreateSource(starts);
+        return Add(
+            new CalibrationProbe
+            {
+                Name = "face ease",
+                Work = count,
+                Unit = "draw",
+                Pipeline = CreatePipeline("face_ease_probe.comp"),
+                Set = CreateSet(results, source: source, image: null),
+                Push = Words((uint)count),
+                Groups = ((uint)(count + 63) / 64, 1),
+                Results = results,
+                Source = source,
+                Check = () =>
+                {
+                    Span<float> shown = results.AsSpan<float>(count);
+                    List<string> differences = [];
+                    for (int index = 0; index < count; index++)
+                    {
+                        float expected = Math.Min(index % Draws + 1, 6);
+                        if (MathF.Abs(shown[index] - expected) > 1e-5f)
+                            differences.Add(
+                                $"a move from draw {starts[index / Draws]} shows {shown[index]:R} after {index % Draws} draws, not {expected}"
+                            );
+                    }
+
+                    return differences.Count == 0 ? null : string.Join("\n", differences);
+                },
+            }
+        );
+    }
+
     /// <summary>Dispatches <paramref name="probe"/> once and waits for it.</summary>
     public void Run(CalibrationProbe probe) => Submit(commandBuffer => Record(commandBuffer, probe, stamped: false));
 

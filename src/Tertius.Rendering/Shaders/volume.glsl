@@ -2,11 +2,12 @@
 // A plane's area sums count 4096 units per cell face, 256 per column of the capture.
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
-const float NeutralSourceShare = 0.02;
+// THE RESTRAINT's share of a gray level (restraintWeight): 1 since #191, so every surface keeps its whole bounce.
+const float NeutralSourceShare = 1.0;
 // The paint words of a look (THE PLANES' LOOK) sum, in integers, products as small as area x weight x colored part, and
-// one column adds up to about 256 area units. A faint tint's colored part of about 0.1 at the weight 0.02 gives
+// one column adds up to about 256 area units. Before #191 a faint tint's colored part of about 0.1 kept the weight 0.02:
 // 0.02 x 0.1 x 256, about half a step per column at one step per unit, so its wash would round away. 64 steps per unit
-// keep about 33.
+// kept about 33.
 const float ReflectanceScale = 64.0;
 // Largest finite half-float value stored in packed field and tap entries, preventing overflow to Inf on Linux Vulkan.
 const float MaxFieldValue = 65504.0;
@@ -31,6 +32,13 @@ struct GroupLight
 {
     vec4 total;
     vec4 grayKept;
+};
+// The far light of one direction that arrives through one face of the far store, summed for one lobe (THE FACES' PARTS).
+struct FarPart
+{
+    vec4 shown;   // rgb the sum that the last draw showed
+    vec3 target;  // the sum of the face's latest capture
+    uint endDraw; // the last draw of the move from `shown` to `target` (face_ease.glsl)
 };
 // The planes that each cell keeps (THE PLANES).
 const int PlanesPerCell = 6;
@@ -60,7 +68,15 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,105,792
+    vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
+    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,111,936
+    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 58,231,680
+    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,904,832
+    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
+    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
+    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    FarPart farParts[Directions * 18];                 // 32 B each, 3 faces × 6 lobes per direction (THE FACES' PARTS), offset 65,716,608
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 65,735,040
 }
 volume;
 
@@ -79,10 +95,12 @@ int planeSlotIndex(int globalCell, int slot)
 // mask, the columns that the surfaces cross, and in bits 16 to 31 the center mask, the columns whose centers they cover
 // (THE TWO MASKS). The bins live from the capture to the reduce pass, and they share the
 // memory of the sweep's prepared words and the field, which only later passes of the same frame write
-// (LightVolumePass.BinsOffset).
+// (LightVolumePass.BinsOffset). The masks of the surfaces at rest lie in [7], and the movers' masks, in the same layout,
+// in a word per bin after all the bins, from MoversMaskWords.
 const int BinsPerCell = 18;
 const int BinWords = 8;
 const int HeightBins = 3;
+const int MoversMaskWords = CellCount * BinsPerCell * BinWords;
 const float BinNormalScale = 256.0;
 const float BinPlaceScale = 256.0;
 #ifdef VOLUME_BINS
@@ -179,7 +197,8 @@ vec3 planeRadiance(int k, float area, uint bounceNumber)
 // Packs a tap (THE TAPS in volume_source.comp) into 64 bits: its pass share, the slots of the source cell's planes that
 // see the tap's cell, and its hit, the plane that its line met and whose light the tap takes as its cover:
 // tap.x: [0..15] unorm16 passShare, [16..21] visSides, [22] hit in the coarser level, [24..31] unorm8 hitFrac
-// tap.y: [0..7] hitCode (tapVectorIndex * 6 + slot, or 255 for no hit), [8..31] 0
+// tap.y: [0..7] hitCode (tapVectorIndex * 6 + slot, or 255 for no hit), [8] separated (TapSeparatedBit), [9..14] the
+// hidden slots of the source cell (tapHiddenSides), [15..31] 0
 uvec2 packTap(float passShare, uint visSides, uint hitCode, float hitFrac, bool hitInParent)
 {
     uint passWord = uint(round(clamp(passShare, 0.0, 1.0) * 65535.0)) & 0xffffu;
@@ -188,13 +207,39 @@ uvec2 packTap(float passShare, uint visSides, uint hitCode, float hitFrac, bool 
     return uvec2(x, hitCode & 0xffu);
 }
 
-// Whether the plane of slot `slot` of the global cell `globalCell` faces along `toward`: whether its surfaces' summed
-// normal (THE PLANE'S SURFACE) points that way. A tap takes the light of the plane that closed its line only when the
-// plane faces the tap's cell (THE TAPS in volume_source.comp).
-bool planeFaces(int globalCell, int slot, vec3 toward)
+// What the movers do to a tap (THE MOVERS' BUNDLE in volume_movers.glsl), in 64 bits: the share of the tap's bundle that no
+// mover stops, unorm10 in x [0..9], the share of the source cell's planes that movers of that cell hide from the tap, unorm6
+// in x [10..15], and up to three planes that stop the rest, 16 bits each from x [16..31]: the share of the bundle that the
+// plane stops in 7 bits, then 9 bits of its place: a hit code as packTap's, plus 162 in the coarser level.
+const int MoverTapStops = 3;
+const uint HitInParent = 162u; // what a place in the coarser level adds to its hit code: 27 cells × 6 planes
+struct MoverStop
 {
-    return dot(volume.planeSurfaces[planeSlotIndex(globalCell, slot)].areaNormal.xyz, toward) > 0.0;
+    int code;
+    bool inParent;
+    float share;
+};
+uint packMoverStop(MoverStop stop)
+{
+    return uint(round(clamp(stop.share, 0.0, 1.0) * 127.0)) | ((uint(stop.code) + (stop.inParent ? HitInParent : 0u)) << 7u);
 }
+uvec2 packMoverTap(float pass, float hidden, MoverStop stops[MoverTapStops])
+{
+    return uvec2(uint(round(clamp(pass, 0.0, 1.0) * 1023.0)) | (uint(round(clamp(hidden, 0.0, 1.0) * 63.0)) << 10u)
+                     | (packMoverStop(stops[0]) << 16u),
+                 packMoverStop(stops[1]) | (packMoverStop(stops[2]) << 16u));
+}
+float moverTapPass(uvec2 movers) { return float(movers.x & 0x3ffu) * (1.0 / 1023.0); }
+float moverTapHidden(uvec2 movers) { return float((movers.x >> 10u) & 0x3fu) * (1.0 / 63.0); }
+MoverStop moverTapStop(uvec2 movers, int i)
+{
+    uint word = i == 0 ? movers.x >> 16u : i == 1 ? movers.y & 0xffffu : movers.y >> 16u;
+    uint place = (word >> 7u) & 0x1ffu;
+    return MoverStop(int(place % HitInParent), place >= HitInParent, float(word & 0x7fu) * (1.0 / 127.0));
+}
+
+// The bit of tap.x that marks a tap whose light movers stop in part: volume.moverTaps then holds how.
+const uint TapMoversBit = 1u << 23u;
 
 // A tap that passes whole and takes no plane's light: packTap(1.0, 0u, 255u, 0.0, false).
 const uvec2 ClearTap = uvec2(0x0000ffffu, 0x000000ffu);
@@ -224,6 +269,25 @@ uint tapHitCode(uvec2 tap)
     return tap.y & 0xffu;
 }
 
+// The bit of tap.y that marks a closed tap as separated (THE SEPARATED TAP, volume_separation.comp). packTap writes
+// it 0.
+const uint TapSeparatedBit = 0x100u;
+
+bool tapIsSeparated(uvec2 tap)
+{
+    return (tap.y & TapSeparatedBit) != 0u;
+}
+
+// The slots of the source cell's planes that the open space around the tap's cell sees and the cell itself does not
+// (THE CLOSED SHARE in volume_prep.comp). volume_separation.comp writes them, for the separated taps and for slot 13,
+// whose source cell is the cell itself. packTap writes them 0.
+const int TapHiddenShift = 9;
+
+uint tapHiddenSides(uvec2 tap)
+{
+    return (tap.y >> TapHiddenShift) & 0x3fu;
+}
+
 ivec3 directionStep(int d)
 {
     // Four directions per octant: one diagonal, three tilted toward the axes.
@@ -234,6 +298,33 @@ ivec3 directionStep(int d)
     if (major < 3)
         v[major] = 3;
     return v * (ivec3(1) - 2 * ivec3(octant & 1, (octant >> 1) & 1, octant >> 2));
+}
+// THE CONES (#191). The cone of direction d is the set of the sphere's directions whose nearest source, among the four
+// sources of d's octant, is d's (volume_border.comp). By symmetry the three tilted cones of an octant have one solid
+// angle, and the four cones fill the octant's π/2 sr. The diagonal cone is a spherical triangle. Each of its corners lies
+// as near the diagonal source as two of the tilted ones, on the line where their two bisector planes meet. Its solid
+// angle comes from the formula of Van Oosterom and Strackee: about 0.3271 sr. Each tilted cone then takes a third of the
+// rest: about 0.4146 sr. The filter weighs each direction by its cone's solid angle (volume_filter.comp).
+const float OctantSolidAngle = 1.5707963267948966;
+float diagonalConeSolidAngle()
+{
+    vec3 diagonal = normalize(vec3(directionStep(3)));
+    vec3 corners[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        vec3 a = diagonal - normalize(vec3(directionStep(i)));
+        vec3 b = diagonal - normalize(vec3(directionStep((i + 1) % 3)));
+        corners[i] = normalize(cross(a, b));
+        corners[i] *= sign(dot(corners[i], diagonal));
+    }
+    float triple = abs(dot(corners[0], cross(corners[1], corners[2])));
+    float cosines = dot(corners[0], corners[1]) + dot(corners[1], corners[2]) + dot(corners[2], corners[0]);
+    return 2.0 * atan(triple, 1.0 + cosines);
+}
+// The solid angle of the cone of a tilted direction, given the diagonal cone's.
+float tiltedConeSolidAngle(float diagonalCone)
+{
+    return (OctantSolidAngle - diagonalCone) / 3.0;
 }
 // The axis along which a sweep in direction `step` advances one cell per slice: the axis of its largest component.
 int majorAxis(ivec3 step)
@@ -297,6 +388,54 @@ bool holdsPaint(uvec4 paint)
 {
     return any(notEqual(paint, uvec4(0)));
 }
+
+// The first taps of the two lists in volume.moverList, after the arguments and the counts of their dispatches.
+const uint MoverListFirst = 8u;
+const uint MoverBorderListFirst = MoverListFirst + uint(CellCount * 13);
+#ifdef VOLUME_MOVER_LIST
+// Adds a tap to the list of volume_movers.comp (`list` 0), which holds one tap of each pair of opposite taps, or to the list
+// of volume_movers_border.comp (`list` 1).
+void listMoverTap(uint list, int tapIndex)
+{
+    uint at = atomicAdd(volume.moverList[list * 4u + 3u], 1u);
+    volume.moverList[(list == 0u ? MoverListFirst : MoverBorderListFirst) + at] = uint(tapIndex);
+    atomicMax(volume.moverList[list * 4u], at / 64u + 1u);
+}
+#endif
+
+// The sum of area times normal (xyz) and the area (w) of the surfaces at rest of plane slot `k`.
+vec4 restAreaNormal(int k, bool holdsMovers)
+{
+    vec4 both = volume.planeSurfaces[k].areaNormal;
+    if (!holdsMovers)
+        return both;
+    return both - vec4(volume.planeSurfaces[k].moversNormal.xyz, volume.planeSurfaces[k].moversPlace.w);
+}
+
+// Whether the plane of slot `slot` of the global cell `globalCell` faces along `toward`: whether its surfaces' summed
+// normal (THE PLANE'S SURFACE) points that way. A tap takes the light of the plane that closed its line only when the
+// plane faces the tap's cell (THE TAPS in volume_source.comp).
+bool planeFaces(int globalCell, int slot, vec3 toward)
+{
+    return dot(restAreaNormal(planeSlotIndex(globalCell, slot), true).xyz, toward) > 0.0;
+}
+
+// The radiance of the movers of plane slot `k` for bounce `bounceNumber`.
+vec3 moversRadianceOf(int k, uint bounceNumber)
+{
+    return unpackHalf4(volume.moversRadiance[int(bounceNumber) * CellCount * PlanesPerCell + k]).rgb;
+}
+
+// The radiance of the surfaces at rest of plane slot `k` for bounce `bounceNumber`, whose area is `area`.
+vec3 restRadiance(int k, bool holdsMovers, float area, uint bounceNumber)
+{
+    float movers = holdsMovers ? volume.planeSurfaces[k].moversPlace.w : 0.0;
+    if (movers <= 0.0)
+        return planeRadiance(k, area, bounceNumber);
+    vec3 both = planeRadiance(k, area + movers, bounceNumber) * max(area + movers, 1.0);
+    return clamp((both - moversRadianceOf(k, bounceNumber) * movers) / max(area, 1.0), vec3(0.0), vec3(MaxFieldValue));
+}
+
 // Where the shading pass evaluates one group of plane slot `k`: the place in its cell, from 0 at the cell's low corner
 // to 1 at its high corner along each axis, and the normal as a sum of area times normal. The lasting group's shape is
 // the plane's less its movers' (THE PLANES' LOOK). A group without area, which the restriction's rounding can leave
@@ -326,6 +465,55 @@ GroupSurface groupSurface(int k, int group)
     return GroupSurface(clamp(place, vec3(0.0), vec3(1.0)), normalSums);
 }
 
+// THE LATTICE LINES (#191). The volume's own passes draw lines between cell centers and field points. Those points lie on
+// the grids' lattices, and so do the borders of the cells and of their masks' columns, so a line can run exactly along a
+// border. The center of a 1 m cell lies on a border between the cells of both finer grids. The header holds the grids' low
+// corners in meters from the eye, rounded to floats, so a place that goes from one grid to another through them lands on
+// a border in one frame and a float step beside it in the next. Until #191 a line along a border changed its side that
+// way as the camera moved, met a rail's mask in one frame and the empty cell beside it in the next, and a patch of
+// floor flickered by 5 to 8 levels of 255. So a place of these passes stays in cells of a grid, from that grid's low corner,
+// and only placeIn takes it to another grid. The grids' lattices nest, so the offset between two grids is a whole
+// number of the finer one's cells and the ratio of their cell widths a power of two. Both are exact, and so is the
+// place of every center and every field point in every grid. The per-pixel read starts at arbitrary places, so its
+// lines stay in meters from the eye (CameraFrame).
+//
+// A line that runs along a border of the finer grids belongs to neither side of it: see finerPlanesBlock.
+const int CameraFrame = -1;
+
+// The grid of `level` in the units of `frame`: its low corner in xyz and its cell width in w. The frame is a grid, whose
+// units are its cells from its low corner, exactly, or CameraFrame, meters from the eye.
+vec4 gridIn(int frame, int level)
+{
+    vec4 grid = volume.grids[level];
+    if (frame == CameraFrame)
+        return grid;
+    vec4 units = volume.grids[frame];
+    // 2^(level - frame), by exact operations alone: Vulkan lets a division be off by 2.5 float steps.
+    float width = float(1 << (level - frame + Levels - 1)) * (1.0 / float(1 << (Levels - 1)));
+    return vec4(round((grid.xyz - units.xyz) / min(grid.w, units.w)) * min(width, 1.0), width);
+}
+
+// The place `p`, in the units of `frame` (gridIn), in cells of `level` from its low corner: exact from a grid.
+vec3 placeIn(int level, int frame, vec3 p)
+{
+    if (frame == CameraFrame)
+        return (p - volume.grids[level].xyz) / volume.grids[level].w;
+    vec4 units = gridIn(level, frame);
+    return units.xyz + p * units.w;
+}
+
+// The cell of the next coarser grid that holds the place `p`, in cells of `level`, or the nearest one to it.
+ivec3 parentCellAt(int level, vec3 p)
+{
+    return clamp(ivec3(floor(placeIn(level + 1, level, p))), 0, sideOf(level + 1) - 1);
+}
+
+// The grid of `level` in cells of the next coarser grid (gridIn), or 0 for the outermost grid, which has none.
+vec4 gridInParent(int level)
+{
+    return level + 1 < Levels ? gridIn(level + 1, level) : vec4(0.0);
+}
+
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
 // rest. `p` is the place in the level's cells, and the camera stands at -grid.xyz / grid.w.
 float shareAt(int level, vec4 grid, vec3 p, float readSpan)
@@ -333,22 +521,58 @@ float shareAt(int level, vec4 grid, vec3 p, float readSpan)
     vec3 offset = abs(p + grid.xyz / grid.w);
     return clamp(0.5 * float(sideOf(level)) - readSpan - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
 }
+// A cell's share of its light in the sweep. A finer level's cells fade into their parent over their outer layer. The
+// outer grid has no parent and no fade (#191): every cell of it holds its whole light and its transmission to the border,
+// which takes the far light (THE BORDER), so no cell hands light over to the sky.
 float cellShare(int level, vec4 grid, vec3 p)
 {
-    return shareAt(level, grid, p, 0.0);
+    return level == Levels - 1 ? 1.0 : shareAt(level, grid, p, 0.0);
 }
 float readShare(int level, vec4 grid, vec3 p)
 {
     return shareAt(level, grid, p, 1.5);
 }
 
-vec4 parentOutgoing(ivec3 c, int level, int direction)
+// THE BORDER (#191, #204): the light that enters a level from outside its box along `direction`. A finer level takes its
+// parent's field at the place. The outer grid takes no light with a transmission of 1, so the field's rgb holds the near
+// light alone, and its w holds T_d, the share of direction d's line that reaches the border. The far light reaches the
+// lobes by direction instead (THE FAR LOBES).
+//
+// THE FAR LOBES. volume_border.comp writes in each frame the far light that the cone of each direction
+// d (THE CONES) gives a surface that faces the axis of each lobe, in borderLight[d * 12 + lobe]. The far store holds the
+// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), and the pass adds the stars' mean on
+// its sky. The entry of a diffuse lobe of axis n (lobe 0 to 5) is
+//     F[d][n] = Σ L(w) max(0, w · n) dΩ / π,
+// over the texels of d's cone, where w is the direction from which a texel's light arrives and dΩ the texel's exact solid
+// angle: the cone's irradiance over π, in radiance. The entry of a glossy lobe (lobe 6 + the axis) is
+//     G[d][n] = Σ L(w) max(0, w · n)⁴ dΩ / (2π / 5),
+// the filter's glossy weight, the solid angle times the cosine to the fourth power, over its integral on the hemisphere.
+// A uniform far light of radiance L then gives Σ_d F[d][n] = Σ_d G[d][n] = L. The filter (volume_filter.comp) adds
+// Σ_d T_d F[d][n] to each diffuse lobe and Σ_d T_d G[d][n] to each glossy lobe. So a lobe takes each texel at its own
+// cosine, where a sum of the cones' mean radiance took it at the cosine of its cone's source: under a band at the horizon
+// that gave an upward surface 3.45 times its true irradiance (#204). A cone lies in its source's octant, so its entries
+// for the three axes that face away from the octant are 0.
+//
+// THE FACES' PARTS. A draw redraws a few faces of the far store, so each direction keeps its sums per face, and each part
+// moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
+// irradiance. farParts[(d * 3 + a) * 6 + s] holds the sums over the texels of d's cone on its face of axis a, for the
+// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side. An entry of borderLight is the
+// sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every entry whole in one draw,
+// and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame. Only a draw that
+// captures a face changes the face's target: the stars' mean goes into it too, with the width of a star and the axes of
+// the root at the capture.
+//
+// Every entry's w is 1 while the border carries the far light, and 0 when the pass cleared the entries: without the
+// environment map or before the far store's first face. The read (volume_receive.glsl, THE READ) then lights the rest
+// with the map.
+//
+// `inParent` is gridInParent(level). A sweep takes it once for all its cells. With the whole conversion in each call, the
+// two finer grids' sweeps cost 0.08 ms more over both bounces on aleph.
+vec4 parentOutgoing(ivec3 c, int level, int direction, vec4 inParent)
 {
     if (level + 1 == Levels)
-        return vec4(0, 0, 0, 1);
-    vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
-    vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
-    ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    ivec3 coarse = clamp(ivec3(floor(inParent.xyz + (vec3(c) + 0.5) * inParent.w)), 0, sideOf(level + 1) - 1);
     return fieldOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
 }
 
@@ -387,7 +611,7 @@ vec4 volumeLobes(int first, vec3 n)
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
 // center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
-// costs it least. The walks that build the light field (the taps, the plane visibility, the edge's rays and
+// costs it least. The walks that build the light field (the taps, the plane visibility and
 // finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
 // false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
 // black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
@@ -531,7 +755,7 @@ float planeCoverPass(float cover)
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
 // or carries a cell's light ends at its field point: the reader's lines (THE READER), the taps (volume_source.comp,
-// volume_source_border.comp), the plane visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
+// volume_source_border.comp) and the plane visibility (volume_vis.comp). The field
 // point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
 // FieldPointClearance on the side that the plane faces. The plane nearest the point moves it first, then the nearest of
@@ -567,6 +791,52 @@ vec3 fieldPointOf(int level, ivec3 c)
     return vec3(c) + 0.5 + vec3(steps) * FieldPointStep;
 }
 
+// THE GROUPS' PLANES (#191). A plane slot's surfaces fall in two groups: those at rest and the movers, the surfaces of an
+// instance that can move on its own, or that moves or deforms in this frame (PreparedInstance.AtRest). volume.planes holds
+// the plane of both together, which the shading pass reads. The volume's own lines ask the groups apart, so the reduce pass
+// also packs each group's plane alone, from the group's own area, normal and place:
+//
+// - volume.restPlanes, one per slot in the slots' order. A slot without surfaces is EmptyRestPlane, and every slot after it
+//   too. A slot of movers alone is MoversOnlyPlane, with an empty mask, and slots may follow it. In a cell without movers
+//   these are the planes of volume.planes without their bend.
+// - volume.moverPlanes, a list of up to MoverPlanesPerCell planes in each cell that cellHoldsMover. Each also names its slot,
+//   and what its columns block (addMoverPlane in volume_planes.comp). It includes the movers of the bins that the cell
+//   dropped, as NoPlaneSlot: they block, and they send no light. A mover still takes its place among a cell's six
+//   slots, so in a cell with more than six bins it can push out a plane at rest.
+const uvec2 EmptyRestPlane = uvec2(0u);
+const uint MoversOnlyPlane = 1u;
+// The bit of a rest plane's first word that marks a slot that holds movers too.
+const uint PlaneHoldsMoversBit = 1u << 28u;
+
+// The bit of a cell's field point word that marks a cell with a mover's plane (THE GROUPS' PLANES).
+const uint CellHoldsMoverBit = 1u << 30u;
+
+// The planes of the movers alone that a cell keeps.
+const int MoverPlanesPerCell = 8;
+const uint NoPlaneSlot = 7u;
+// The bit of the first word of a cell's last movers' plane.
+const uint LastMoverPlaneBit = 1u << 31u;
+uint moverPlaneSlot(uvec2 packed) { return (packed.x >> 27u) & 7u; }
+
+bool cellHoldsMover(int globalCell) { return (volume.fieldPoints[globalCell] & CellHoldsMoverBit) != 0u; }
+// Whether the cell holds a plane of surfaces at rest.
+bool cellHasRestPlanes(int globalCell)
+{
+    if (!cellHoldsMover(globalCell))
+        return cellHasPlanes(globalCell);
+    for (int s = 0; s < PlanesPerCell; ++s)
+        if (planeMaskOf(volume.restPlanes[globalCell * PlanesPerCell + s]) != 0u)
+            return true;
+    return false;
+}
+// The center mask of the surfaces at rest of slot `s` of the global cell `globalCell`.
+uint restCentersOf(int globalCell, int s)
+{
+    if (!cellHoldsMover(globalCell))
+        return planeCentersOf(globalCell, s);
+    return (volume.moverPlanes[CellCount * MoverPlanesPerCell * 3 + globalCell * 3 + s / 2] >> (16u * uint(s & 1))) & 0xffffu;
+}
+
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
 // their masks' cover when it is true (THE MASK'S COVER). A plane is a slab `slab` cells thick behind it when `slab` is
@@ -576,16 +846,18 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
     float slab, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
-    if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+    if (((soft ? volume.planes[globalCell * PlanesPerCell].x : volume.restPlanes[globalCell * PlanesPerCell].x) & PlaneDroppedBinsBit) != 0u)
         hit.dropped = vec2(min(hit.dropped.x, tFrom), max(hit.dropped.y, tTo));
     vec3 cell = vec3(c);
     float pass = 1.0;
     for (int s = 0; s < PlanesPerCell; ++s)
     {
-        uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+        uvec2 packed = soft ? volume.planes[globalCell * PlanesPerCell + s] : volume.restPlanes[globalCell * PlanesPerCell + s];
         uint mask = planeMaskOf(packed);
-        if (mask == 0u)
+        if (soft ? mask == 0u : packed == EmptyRestPlane)
             break;
+        if (!soft && mask == 0u)
+            continue;
         int facing = planeFacingOf(packed);
         if (globalCell == skipCell && s == skipSlot)
             continue;
@@ -628,9 +900,14 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
 // The share of the segment from `a` to `b`, in cells of `level` from its low corner, that passes the planes of the
 // cells that it touches (THE PLANES): 0 or 1 when `soft` is false. The walk goes along the cells of the segment from `a`
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
-// edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
-// `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is above 0
-// (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
+// edge or corner near the crossing. A segment of the volume's own passes that ends on a border, an edge or a corner tests
+// the cells that share it too: a hand-over line ends at the center of a coarser cell, a corner of eight cells, and a
+// ceiling 6 cm before that corner can lie in the planes of the cells beside it alone (#191). A last cell without a plane
+// has no surface to miss there, and the planes of the cells beside it reach past their borders by the seam margin, so
+// the walk stops in it. It also stops at the face of the level's box, and a soft segment, which starts and ends at
+// arbitrary places, stops in its last cell. The part of the segment outside the level's box passes. A walk that needs
+// more than `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is
+// above 0 (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
 float planeSegmentPass(
     int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab, out PlaneHit hit)
 {
@@ -677,14 +954,22 @@ float planeSegmentPass(
         pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
         if (pass == 0.0)
             return 0.0;
-        if (tOut >= t1)
+        bool ends = tOut >= t1;
+        if (ends && (soft || !cellHasRestPlanes(firstCellOf(level) + cellIndex(level, c))))
             return pass;
         int moving = 0;
+        ivec3 next = c;
         for (int k = 0; k < 3; ++k)
             if (tMax[k] <= tOut + 1e-6)
+            {
                 moving |= 1 << k;
-        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once.
-        for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
+                next[k] += stepDir[k];
+            }
+        if (ends && !withinGrid(level, next))
+            return pass;
+        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once. The whole
+        // set is the walk's next cell, which a segment that ends here has not got.
+        for (int subset = ends ? moving : (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
         {
             ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
             if (!withinGrid(level, beside))
@@ -694,6 +979,8 @@ float planeSegmentPass(
             if (pass == 0.0)
                 return 0.0;
         }
+        if (ends)
+            return pass;
         for (int k = 0; k < 3; ++k)
             if (((moving >> k) & 1) != 0)
             {
@@ -744,11 +1031,11 @@ const int NearPlaneSteps = 24;
 // the place (THE START). On the cabin, the finest lines on every read cost the leaving light pass 0.53 ms more, and a
 // walk of the finer planes over the span of flagged cells, as the volume's own lines take it, 0.10 ms more.
 
-// The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,
+// The part of the straight line from `a` to `b`, in the units of `frame` (gridIn), inside the box of the grid of `level`,
 // as the span of t from 0 at `a` to 1 at `b`; x > y when the line misses the box.
-vec2 gridSpan(int level, vec3 a, vec3 b)
+vec2 gridSpan(int frame, int level, vec3 a, vec3 b)
 {
-    vec4 grid = volume.grids[level];
+    vec4 grid = gridIn(frame, level);
     vec3 low = grid.xyz;
     vec3 high = grid.xyz + float(sideOf(level)) * grid.w;
     vec3 w = b - a;
@@ -767,39 +1054,42 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
     return span;
 }
 
-// The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
-// (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
+// The share of the piece of the line from `a` to `b`, in the units of `frame` (gridIn), from t0 to t1 that passes the
+// planes of `level` (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
 // The piece that starts at `a` takes the planes as slabs `slab` cells of `level` thick (THE SLAB), and a piece that
-// starts further on takes them as planes: only the line's start moves through a plane as the place moves.
-float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab)
+// starts further on takes them as planes: only the line's start moves through a plane as the place moves. `dropped` turns
+// true when the piece passes through a cell that dropped bins (THE PLANES).
+float linePiecePass(int frame, int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab, inout bool dropped)
 {
     if (t1 <= t0)
         return 1.0;
-    vec4 grid = volume.grids[level];
     PlaneHit hit;
-    return planeSegmentPass(level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w,
+    float pass = planeSegmentPass(level, placeIn(level, frame, mix(a, b, t0)), placeIn(level, frame, mix(a, b, t1)),
         NearPlaneSteps, -1, -1, soft, t0 > 0.0 ? 0.0 : slab, hit);
+    dropped = dropped || hit.dropped.x < hit.dropped.y;
+    return pass;
 }
 
-// The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
+// The share of the straight line from `a` to `b`, in the units of `frame` (gridIn), that passes the planes (THE LINES'
 // OCCLUDERS), by the masks' cover when `soft` is true and by their bits when it is false: each piece of it meets the
 // planes of the finest grid that holds it, from the finest grid up to `coarsest`. A piece that no grid up to `coarsest`
 // holds passes. The grids nest, so the pieces of a grid that no finer grid holds lie before and after the span of the
-// next finer grid.
-float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
+// next finer grid. `dropped` gets whether the line passes through a cell of those planes that dropped bins.
+float lineTransmission(int frame, int coarsest, vec3 a, vec3 b, bool soft, out bool dropped)
 {
+    dropped = false;
     float pass = 1.0;
     vec2 inner = vec2(1.0, 0.0);
     for (int level = 0; level <= coarsest && pass > 0.0; ++level)
     {
-        vec2 span = gridSpan(level, a, b);
+        vec2 span = gridSpan(frame, level, a, b);
         if (span.x >= span.y)
             continue;
         if (inner.x >= inner.y)
-            pass *= linePiecePass(level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0);
+            pass *= linePiecePass(frame, level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0, dropped);
         else
-            pass *= linePiecePass(level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0)
-                * linePiecePass(level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0);
+            pass *= linePiecePass(frame, level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0, dropped)
+                * linePiecePass(frame, level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0, dropped);
         inner = span;
     }
     return pass;
@@ -810,14 +1100,55 @@ float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
 // the walk of its own level's planes. Only the part of the segment in the cells of `level` that dropped bins meets them:
 // the span `dropped` of its t, which the walk of the level's own planes gave (PlaneHit). Elsewhere a cell keeps a plane
 // of every bin that it holds.
+//
+// BOTH SIDES OF A BORDER (#191). Where the segment keeps one coordinate, it can run exactly along a border of the finer
+// cells or of their masks' columns, as every line between two 1 m centers does (THE LATTICE LINES). A mask says only that
+// a surface touches a column, so a thin part beside the line fills the columns on its side of the border and none on the
+// other. So the lines BorderHair to each side of the segment decide it: 2 lines for one such axis, and the 4 lines around
+// the segment for two. One line that is known to be open opens the segment, and it closes where a line closes and none is
+// known to be open. A surface across the segment crosses all of them. Each line may close at a place of its own along the
+// segment: two walls that fill one side each, or two walls of a closed box that meet near the segment, leave no way past
+// it, and it closes.
+//
+// A line is known to be open only where the finer grids hold a whole record of it. A line outside their box has none, and a
+// line through a finer cell that dropped bins itself has a part. Such a line can pass a wall that the cells dropped,
+// so it does not count, and the other sides decide. When it counted as open, a wall across a line on the box's face
+// passed the light, and so did a closed box whose corner cell on one side had dropped the wall that the three other
+// sides held (LightVolumeDroppedPlanesTests).
+const float BorderHair = 1.0 / 1024.0;
+
 bool finerPlanesBlock(int level, vec3 a, vec3 b, vec2 dropped)
 {
     if (level == 0 || dropped.x >= dropped.y)
         return false;
-    vec4 grid = volume.grids[level];
-    vec3 from = grid.xyz + mix(a, b, max(dropped.x, 0.0)) * grid.w;
-    vec3 to = grid.xyz + mix(a, b, min(dropped.y, 1.0)) * grid.w;
-    return lineTransmission(level - 1, from, to, false) == 0.0;
+    int finer = level - 1;
+    vec3 w = b - a;
+    vec3 from = placeIn(finer, level, a + max(dropped.x, 0.0) * w);
+    vec3 to = placeIn(finer, level, a + min(dropped.y, 1.0) * w);
+    bvec3 along = equal(w, vec3(0.0));
+    bool closed = false;
+    for (int corner = 0; corner < 8; ++corner)
+    {
+        bvec3 high = bvec3((corner & 1) != 0, (corner & 2) != 0, (corner & 4) != 0);
+        vec3 hair = vec3(0.0);
+        bool counts = true;
+        for (int k = 0; k < 3; ++k)
+        {
+            // An axis that the segment moves along has no sides, so its low one stands for both.
+            if (along[k])
+                hair[k] = high[k] ? BorderHair : -BorderHair;
+            float beside = from[k] + hair[k];
+            counts = counts && (along[k] ? beside >= 0.0 && beside <= float(sideOf(finer)) : !high[k]);
+        }
+        if (!counts)
+            continue;
+        bool droppedToo;
+        if (lineTransmission(finer, finer, from + hair, to + hair, false, droppedToo) == 0.0)
+            closed = true;
+        else if (!droppedToo)
+            return false;
+    }
+    return closed;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
@@ -1062,6 +1393,7 @@ void volumeCornerShares(
     // The level's own line takes the slab of the grid that the start's search read (THE SLAB), so that a start in
     // front of the surface that the search found stays in front of that surface's planes on the level.
     float ownSlab = PlaneSlab * volume.grids[searchGrid].w / grid.w;
+    bool dropped = false; // The read takes the planes that the cells kept.
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
@@ -1073,7 +1405,7 @@ void volumeCornerShares(
             continue;
         vec3 end = grid.xyz + point * grid.w;
         if (handedDown)
-            shares[i] = lineTransmission(level, start, end, true);
+            shares[i] = lineTransmission(CameraFrame, level, start, end, true, dropped);
         else
         {
             // The level's own planes, then the finest planes through the gap (THE START): one call of the walk, so that
@@ -1082,8 +1414,8 @@ void volumeCornerShares(
             int pieces = throughGap && rise > 0.0 ? 2 : 1;
             float pass = 1.0;
             for (int piece = 0; piece < pieces && pass > 0.0; ++piece)
-                pass *= linePiecePass(piece == 0 ? level : searchGrid, start, end, 0.0,
-                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab);
+                pass *= linePiecePass(CameraFrame, piece == 0 ? level : searchGrid, start, end, 0.0,
+                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab, dropped);
             shares[i] = pass;
         }
     }

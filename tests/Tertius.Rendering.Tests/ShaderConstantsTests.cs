@@ -38,14 +38,13 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.CutoutAlphaId] = False,
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.MainViewId] = False,
-            [ShaderConstants.FaceClipId] = new(Type: "int", Default: 0),
         },
         ["environment_face_light.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.TileCornerMeansId] = False,
         },
-        ["environment_face_far.frag"] = new()
+        ["environment_face_light_far.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.TileCornerMeansId] = False,

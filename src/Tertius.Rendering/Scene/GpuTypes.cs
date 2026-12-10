@@ -795,6 +795,24 @@ internal struct CapturePushConstants
 }
 
 /// <summary>
+/// The push constants of volume_border.comp: the faces of the far store that this draw captured, and the pace at which the
+/// far lobes move to them (volume.glsl, THE FACES' PARTS). 12 bytes, which fit in the capture layout's range of
+/// <see cref="CapturePushConstants"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct VolumeBorderPushConstants
+{
+    /// <summary>The captured faces of the camera's frame's map, a <see cref="FaceMask"/>.</summary>
+    public uint Faces;
+
+    /// <summary>The number of this draw, which wraps.</summary>
+    public uint Draw;
+
+    /// <summary>The draws of the captured faces' move, this draw included (<see cref="EnvironmentMap.BlendFrames"/>).</summary>
+    public uint BlendFrames;
+}
+
+/// <summary>
 /// A grid level's place on the lattice of the light volume's anchor (LightVolumePass, THE ANCHOR), as volume_capture.comp
 /// reads it: the level's low cell, counted in its cells from the anchor, and the first inner cell of the level as the
 /// next coarser level sees it: every cell from <see cref="InnerFrom"/> to the side less 1 less <see cref="InnerFrom"/> along
@@ -1054,8 +1072,8 @@ internal struct PyramidTailPushConstants
 
 /// <summary>
 /// The push constants of the light pass of an environment face (Shaders/environment_face_light.frag): the basis of the
-/// face that it lights, each axis a <see cref="Vector4"/>, and the face's map. 52 bytes, inside the 80-byte range that
-/// the face light layout shares with the scene layout.
+/// face that it lights, each axis a <see cref="Vector4"/>, the face's map, and whether the map's irradiance holds an
+/// earlier capture of it. 56 bytes, inside the 80-byte range that the face light layout shares with the scene layout.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct FaceLightPushConstants
@@ -1071,6 +1089,13 @@ internal struct FaceLightPushConstants
 
     /// <summary>The map whose face the pass lights. The face keeps the lights of this map and of the maps outside it.</summary>
     public uint Map;
+
+    /// <summary>
+    /// 1 when the map's irradiance cube holds the light around the eye from an earlier draw
+    /// (<see cref="EnvironmentMap.HoldsCapture"/>), so that the far store can light its surfaces with their
+    /// surroundings (face_light.glsl, THE SURROUNDINGS); 0 otherwise.
+    /// </summary>
+    public uint Surroundings;
 }
 
 /// <summary>

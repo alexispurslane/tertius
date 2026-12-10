@@ -1,0 +1,19 @@
+# main 3e0aa5bc3, Tertius.Host.Tests on aleph: the four failures of #139. Checked and Release, 2219 passed and 14 skipped in each.
+== Checked
+failed Tertius.Host.Tests.DemoFollowCameraTests.TheFollowCameraMovesSmoothlyThroughTheTurnsOfTheWalk
+  Expected (cameraZigzags && !eyeZigzags) to be False because at tick 663 the camera zigzagged, but found True.
+failed Tertius.Host.Tests.WheelCodaTests.TheThrowsStayInTheirLaneUnderTheCeilingAndInTheLight
+  Expected Math.Abs(flight.Landing.Value.Place.Y - WheelCoda.LaneY) to be less than 0.1 because throw 1 lands in its lane, but found 0.15228133359610463 (difference of 0.05228133359610462).
+failed Tertius.Host.Tests.WheelCodaTests.EachThrowLeavesTheSameWayAt8MetersPerSecond30DegreesUp
+  Expected Math.Abs(release.Place.Y - WheelCoda.LaneY) to be less than 0.1, but found 0.15228133359683493 (difference of 0.05228133359683493).
+failed Tertius.Host.Tests.WheelCodaTests.TheFloorMarksLieWhereAFlatFieldLandsEachThrow
+  Expected Floor.Spinward(release.Place, mark) to approximate -7.838202279256434 +/- 0.06 because the mark of throw 1 lies at the flat field's point, but -7.72318261041427 differed by 0.11501966884216408.
+== Release
+failed Tertius.Host.Tests.DemoFollowCameraTests.TheFollowCameraMovesSmoothlyThroughTheTurnsOfTheWalk
+  Expected (cameraZigzags && !eyeZigzags) to be False because at tick 663 the camera zigzagged, but found True.
+failed Tertius.Host.Tests.WheelCodaTests.TheThrowsStayInTheirLaneUnderTheCeilingAndInTheLight
+  Expected Math.Abs(flight.Landing.Value.Place.Y - WheelCoda.LaneY) to be less than 0.1 because throw 1 lands in its lane, but found 0.15228133359610463 (difference of 0.05228133359610462).
+failed Tertius.Host.Tests.WheelCodaTests.TheFloorMarksLieWhereAFlatFieldLandsEachThrow
+  Expected Floor.Spinward(release.Place, mark) to approximate -7.838202279256434 +/- 0.06 because the mark of throw 1 lies at the flat field's point, but -7.72318261041427 differed by 0.11501966884216408.
+failed Tertius.Host.Tests.WheelCodaTests.EachThrowLeavesTheSameWayAt8MetersPerSecond30DegreesUp
+  Expected Math.Abs(release.Place.Y - WheelCoda.LaneY) to be less than 0.1, but found 0.15228133359683493 (difference of 0.05228133359683493).

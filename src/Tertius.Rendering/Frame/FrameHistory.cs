@@ -233,6 +233,7 @@ internal sealed class FrameHistory
             FsrFrameMilliseconds: still ? 1000f / 60 : step * 1000,
             // A map is captured at the eye, so the maps must hear of the eye's jump from the same source as the histories.
             RefreshesEveryFace: (still && draw == 0) || CutsFrom(snapshot),
+            CutsTheCamera: CutsFrom(snapshot),
             DrawnFrames: DrawnFrames,
             RenderSize: renderSize,
             OutputSize: outputSize,
@@ -353,6 +354,7 @@ internal sealed class FrameHistory
     /// </param>
     /// <param name="ExposureStep">The step in s by which the draw's adapt step moves the exposure.</param>
     /// <param name="RefreshesEveryFace">Whether the draw refreshes every face of every environment map.</param>
+    /// <param name="CutsTheCamera">Whether the draw cuts the camera since the last drawn frame.</param>
     private readonly record struct Derivation(
         bool Reset,
         bool MetersNewView,
@@ -360,6 +362,7 @@ internal sealed class FrameHistory
         float ExposureStep,
         float FsrFrameMilliseconds,
         bool RefreshesEveryFace,
+        bool CutsTheCamera,
         long DrawnFrames,
         Extent2D RenderSize,
         Extent2D OutputSize,
@@ -405,6 +408,12 @@ internal sealed class FrameHistory
         /// the camera's frame (ARCHITECTURE.md, "The frame history").
         /// </summary>
         public bool RefreshesEveryFace => history.derived.RefreshesEveryFace;
+
+        /// <summary>
+        /// Whether the draw cuts the camera since the last drawn frame, so that what the maps captured there shows another
+        /// place. A cut also refreshes every face (<see cref="RefreshesEveryFace"/>).
+        /// </summary>
+        public bool CutsTheCamera => history.derived.CutsTheCamera;
 
         /// <summary>
         /// The frames drawn before this draw: <see cref="FrameHistory.DrawnFrames"/> at its <see cref="Begin"/>, also after

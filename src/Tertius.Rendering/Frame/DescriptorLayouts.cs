@@ -238,6 +238,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public const uint BlueNoiseBinding = 20;
 
     /// <summary>
+    /// The binding of the light volume set that holds the far store (EnvironmentMap.FarLight) for the compute stage:
+    /// volume_border.comp reads it as farLight.
+    /// </summary>
+    public const uint VolumeFarLightBinding = 1;
+
+    /// <summary>
     /// The binding of the post set that holds the blue-noise mask for the output's dither (tonemap.glsl, blueNoiseMask). The
     /// frame set's binding of the mask is for the compute stage only, because the fragment stages of the scene layouts
     /// already see 16 sampled images, the spec's least.
@@ -382,7 +388,14 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         if (!lightVolume)
             return default;
         DescriptorSetLayout volumeSet = CreateLayout(
-            bindings: [StorageBuffer(0, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit)],
+            bindings:
+            [
+                StorageBuffer(0, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit),
+                // The far store (EnvironmentMap.FarLight), which only the border light reads (volume_border.comp). The
+                // set holds it, not the frame set, so that the screen tracer's compute stage keeps the spec's least of 16
+                // sampled images. Without the environment map it stays unwritten, and no dispatch reads it.
+                Image(binding: VolumeFarLightBinding, stages: ShaderStageFlags.ComputeBit),
+            ],
             name: "light volume set"
         );
         PipelineLayout shadeLayout = CreatePipelineLayout(
@@ -1105,10 +1118,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
             // set, one for each pyramid's tail set, two for the prefilter set (the radiance map and the eye-independent
             // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, four for
-            // each screen tracer set, one for the face surface set and four for the key fill tiles set.
+            // each screen tracer set, one for the face surface set, four for the key fill tiles set and one for the light
+            // volume set's far store.
             new(
                 DescriptorType.SampledImage,
                 21
+                    + (VolumeSet.Handle == 0 ? 0u : 1u)
                     + 1
                     + 4
                     + 6 * frames

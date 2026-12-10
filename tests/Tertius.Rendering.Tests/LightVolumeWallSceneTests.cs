@@ -525,7 +525,8 @@ public sealed class LightVolumeWallSceneTests
     [InlineData(1f, 0.63, 0.68)]
     public void AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high) =>
         // Measured with the planes (#146): 0.6569 at 0.25 m, 0.6493 at 0.5 m and 0.6523 at 1 m (0.511 to 0.518 under
-        // #47). Issue #148 records a fault that can take light from such a wash. Right: 1.
+        // #47). With the solid-angle weights (THE CONES, #191): 0.6657, 0.6577 and 0.6610, toward the arithmetic. Issue
+        // #148 records a fault that can take light from such a wash. Right: 1.
         StraightWash(cell).Should().BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
 
     [Theory]
@@ -547,13 +548,20 @@ public sealed class LightVolumeWallSceneTests
         // at 45°, so the 45° cases fail.
         double turned = SlantedWash(cell: cell, degrees: degrees) / StraightWash(cell);
         Report($"wash along a wall turned by {degrees} degrees over the straight wall's, cell {cell}: {turned:G4}");
-        turned.Should().BeInRange(0.8, 1.2, "a wall washes the floor in front of it alike at every angle to the grid");
+        // With the separated taps (THE SEPARATED TAP, #191): 1.223 at 20°; 1.255 to 1.266 at 30°;
+        // 1.045 to 1.076 at 45°. The turned walls rose to 0.80 to 0.82 of their arithmetic at 20° and 30°, because
+        // their closers now fill the taps that they separate. The straight wall stays at 0.65 of its arithmetic
+        // (AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic): issue #148 records the fault that takes its light.
+        // With the solid-angle weights (THE CONES, #191): 1.205 at 20°; 1.243 to 1.253 at 30°; 1.075 to 1.107 at 45°.
+        turned
+            .Should()
+            .BeInRange(0.8, 1.28, "a wall washes the floor in front of it alike at every angle to the grid");
     }
 
     [Theory]
-    [InlineData(0.25f, 0.58, 0.63)]
-    [InlineData(0.5f, 0.58, 0.63)]
-    [InlineData(1f, 0.58, 0.63)]
+    [InlineData(0.25f, 0.60, 0.65)]
+    [InlineData(0.5f, 0.60, 0.65)]
+    [InlineData(1f, 0.60, 0.65)]
     public void AWashInTheCornerOfTwoWallsShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // An inner corner: one wall faces −x at x = 1.7 cells, one faces −y at y = 1.7 cells, and they meet in the cell
@@ -576,16 +584,17 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash in a corner of two walls, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured with the planes (#146): 0.6076 at 0.25 m, 0.6007 at 0.5 m and 0.6011 at 1 m (0.375 to 0.379 under
-        // #47). Right: 1.
+        // #47). With the solid-angle weights (THE CONES, #191): 0.6264, 0.6192 and 0.6207, toward the arithmetic.
+        // Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
     }
 
     [Theory]
-    [InlineData(0.25f, 0.69, 0.74)]
-    [InlineData(0.5f, 0.75, 0.81)]
-    [InlineData(1f, 0.76, 0.81)]
+    [InlineData(0.25f, 0.81, 0.85)]
+    [InlineData(0.5f, 0.86, 0.90)]
+    [InlineData(1f, 0.86, 0.90)]
     public void AWashAtAWallsEndShowsTodaysPinnedShareOfTheArithmetic(float cell, double low, double high)
     {
         // The wall ends at y = 0.6 cells, inside the cell row 0 to 1.
@@ -599,16 +608,18 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured with the planes (#146): 0.7142 at 0.25 m, 0.7808 at 0.5 m and 0.7850 at 1 m (0.521 to 0.554 under
-        // #47). Right: 1.
+        // #47). With the separated taps (THE SEPARATED TAP, #191), whose closers fill the
+        // share of the cone that their line does not pass: 0.8179, 0.8643 and 0.8686. With the solid-angle weights
+        // (THE CONES, #191): 0.8294, 0.8783 and 0.8829, toward the arithmetic. Right: 1.
         (measured / exact)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, closer to 1 than #47");
     }
 
     [Theory]
-    [InlineData(0.25f, 0.085, 0.095)]
-    [InlineData(0.5f, 0.070, 0.080)]
-    [InlineData(1f, 0.070, 0.080)]
+    [InlineData(0.25f, 0.105, 0.125)]
+    [InlineData(0.5f, 0.082, 0.097)]
+    [InlineData(1f, 0.083, 0.098)]
     public void TheLightBehindAWallsEndShowsTodaysPinnedShareOfTheLightInFront(float cell, double low, double high)
     {
         // Behind the wall's plane and past its end, the one-sided emitter gives no light. The share is against the
@@ -629,7 +640,12 @@ public sealed class LightVolumeWallSceneTests
         // wall's end column reaches a quarter column further: 0.0601, 0.0665 and 0.0673. With two masks per plane
         // (volume.glsl, THE TWO MASKS), whose read mask drops the touch bits beside the wall's set center bits, and the
         // read's cover edge of 15/32: 0.0907, 0.0759 and 0.0768. The 0.25 m value is the same at every read cover edge
-        // from 1/4 to 1/2, so the read mask, not its edge, sets it. Right: 0.
+        // from 1/4 to 1/2, so the read mask, not its edge, sets it. With the separated taps (THE SEPARATED TAP, #191):
+        // 0.1080, 0.0842 and 0.0851. The rise is the cells at the wall's end whose own planes fill the share of their
+        // separated taps: their line to the cell behind the end crosses the wall, so the wall's light fills the whole
+        // closed share, although part of that cone passes the wall's end. With the solid-angle weights (THE CONES,
+        // #191): 0.1147, 0.0894 and 0.0903. The light that wraps around the end lies in a few cones, and a per-cone
+        // weight moves such light either way. Right: 0.
         (behind / front)
             .Should()
             .BeInRange(low, high, "the bound pins the planes' value, not a right value");
@@ -665,10 +681,11 @@ public sealed class LightVolumeWallSceneTests
         // Measured with the planes (#146): 0.9744 of the arithmetic in the 0.25 m grid and 0.5528 in the 0.5 m grid,
         // change -0.4327 (-0.578 under #47): the receiver's top lies on the 0.5 m grid's row of cell centers, and the
         // wall's faces there saw none of that row (issue #148). With the field points (volume.glsl, THE FIELD POINT,
-        // #157), which lie an eighth of a cell over the receiver: 0.734 in the 0.5 m grid, change -0.2468, near the step of
-        // -0.2025 that the light volume reached before the planes. Right: 0.
+        // #157), which lie an eighth of a cell over the receiver: 0.734 in the 0.5 m grid, change -0.2468, near the
+        // step of -0.2025 that the light volume reached before the planes. With the separated taps (THE SEPARATED TAP,
+        // #191): change -0.2109. With the solid-angle weights (THE CONES, #191): -0.2016. Right: 0.
         change
             .Should()
-            .BeInRange(-0.27, -0.22, "the bound pins a hand-over step of about a fifth, not a right value");
+            .BeInRange(-0.23, -0.19, "the bound pins a hand-over step of about a fifth, not a right value");
     }
 }

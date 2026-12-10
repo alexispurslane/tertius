@@ -699,7 +699,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         GpuBuffer? capture = sink != null ? CaptureBuffer(slot: frame.Index, extent: image.Extent) : null;
         // After the output gave the frame an image, so a skipped frame leaves the map's frame as it is, and before
         // batching, which prepares the faces' views.
-        EnvironmentDraw environment = EnvironmentDrawFor(snapshot: snapshot, everyFace: pending.RefreshesEveryFace);
+        EnvironmentDraw environment = EnvironmentDrawFor(snapshot: snapshot, pending: pending);
         RecordFrame(
             frame: frame,
             snapshot: snapshot,
@@ -848,16 +848,21 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// What the batcher prepares for the maps in the frame that the renderer draws next: no map, or the faces of each map of
     /// the snapshot's served chain that <see cref="EnvironmentMap.FacesFor"/> chooses, with their latest irradiance
     /// readings. It writes the served chain. Apart from a growth, it changes only the map's description of this draw: the
-    /// faces and the blend length of each map, which the prefilter reads. So a frame that throws before its submission
+    /// faces and the blend length of each map, and whether it holds a capture of the eye's place. So a frame that throws before its submission
     /// leaves the maps' drawn chain as it was.
     /// </summary>
-    private EnvironmentDraw EnvironmentDrawFor(RenderSnapshot snapshot, bool everyFace)
+    private EnvironmentDraw EnvironmentDrawFor(RenderSnapshot snapshot, FrameHistory.PendingFrame pending)
     {
         if (environmentMap is not { } map)
             return new(new WithoutMap());
         Span<long> served = servedChain.AsSpan(0, EnvironmentChain.Maps(snapshot.Chain.Count));
         EnvironmentChain.Serve(snapshot.Chain, served);
-        ReadOnlyMemory<FaceMask> faces = map.FacesFor(frame: FrameNumber, served: served, everyFace: everyFace);
+        ReadOnlyMemory<FaceMask> faces = map.FacesFor(
+            frame: FrameNumber,
+            served: served,
+            everyFace: pending.RefreshesEveryFace,
+            cut: pending.CutsTheCamera
+        );
         return new(new WithMap(Faces: faces, Irradiance: map.ReadingsOf(served.Length)));
     }
 
@@ -1674,6 +1679,41 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 w: (float)halves[4 * i + 3]
             );
         return field;
+    }
+
+    /// <summary>
+    /// The light volume's filtered lobes of the last frame (volume_filter.comp): twelve per cell, indexed
+    /// <c>cell * 12 + side</c> for the diffuse lobe toward axis side <c>side</c> (volume.glsl, axisNormal) and
+    /// <c>cell * 12 + 6 + side</c> for the broad specular lobe. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector4[] ReadVolumeFiltered() =>
+        MemoryMarshal
+            .Cast<uint, Vector4>(
+                ReadBufferWords(
+                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+                    offset: LightVolumePass.FilteredOffset,
+                    bytes: LightVolumePass.FilteredBytes
+                )
+            )
+            .ToArray();
+
+    /// <summary>
+    /// The far light that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
+    /// radiance, at direction × 12 + lobe: the six diffuse lobes, then the six glossy ones. A test hook: it waits for the
+    /// device to be idle.
+    /// </summary>
+    internal Vector3[] ReadVolumeBorderLobes()
+    {
+        uint[] words = ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.BorderLightOffset,
+            bytes: LightVolumePass.BorderLightBytes
+        );
+        ReadOnlySpan<float> floats = MemoryMarshal.Cast<uint, float>(words);
+        var light = new Vector3[floats.Length / 4];
+        for (int d = 0; d < light.Length; d++)
+            light[d] = new(floats[4 * d], floats[4 * d + 1], floats[4 * d + 2]);
+        return light;
     }
 
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
@@ -2794,7 +2834,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             allocator: Allocator,
             layouts: layouts,
             shaders: shaders,
-            constants: ShadingConstants
+            constants: ShadingConstants,
+            farLight: environmentMap?.FarLight
         );
         // After ShadowPass, LocalShadowPass and GeometryPass write shadows and materials, and before ScreenTrace and Composite.
         Graph.Add(FrameGraph.Stage.ScreenTrace, volume);

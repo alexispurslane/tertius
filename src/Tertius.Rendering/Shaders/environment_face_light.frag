@@ -11,5 +11,6 @@ layout(location = 1) out vec4 outEyeIndependent;   // RGBA16F: the eye-independe
 
 void main()
 {
-    faceTexelLight(ivec2(gl_FragCoord.xy), gl_FragCoord.xy * face.forward.w, outColor, outEyeIndependent);
+    vec4 unusedFar;
+    faceTexelLight(ivec2(gl_FragCoord.xy), gl_FragCoord.xy * face.forward.w, false, outColor, outEyeIndependent, unusedFar);
 }

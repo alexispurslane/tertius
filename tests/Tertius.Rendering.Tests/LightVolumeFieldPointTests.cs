@@ -436,12 +436,10 @@ public sealed class LightVolumeFieldPointTests
     [Fact]
     public void TheOuterGridsBottomLayerOnAFloorKeepsTheSkyAboveIt()
     {
-        // The 1 m grid's bottom layer of centers, at y = -8.5 m, lies on the floor's top. Those cells take the light
-        // beyond the grid (share 0.5) along a direction whose straight ray from the field point leaves the grid's box
-        // without crossing a plane (volume_prep.comp, THE EDGE BY RAYS). Every ray up from above the floor leaves through
-        // the open top face.
-        (_, Vector4[] field, Vector4[] grids) = VolumeOverAFloor(top: -8.5f);
-        Vector4 grid = grids[2];
+        // The 1 m grid's bottom layer of centers, at y = -8.5 m, lies on the floor's top. Those cells' light lives at
+        // field points above the floor (THE FIELD POINT), so the light from above reaches them through the open air up
+        // to the grid's top face, where the light from beyond the box enters (THE BORDER).
+        (_, Vector4[] field, _) = VolumeOverAFloor(top: -8.5f);
 
         var fromAbove = new List<float>();
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)
@@ -456,7 +454,6 @@ public sealed class LightVolumeFieldPointTests
         VolumeTestReport.Write(
             $"Field point, outer grid's bottom layer on a floor, light from above: least transmission {fromAbove.Min():G4}"
         );
-        VolumeSweepLayout.CellShare(2, grid, (9, 0, 9)).Should().BeLessThan(1, "the bottom layer fades out");
         fromAbove
             .Should()
             .OnlyContain(w => w > 0.95f, "every ray up from the field points leaves through the open sky");

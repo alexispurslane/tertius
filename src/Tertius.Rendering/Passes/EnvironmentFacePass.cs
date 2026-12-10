@@ -3,19 +3,6 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// Which fragments an environment face's surface pipeline keeps against the light volume's box
-/// (<see cref="GpuFrameConstants.VolumeBox"/>), as environment_face.frag's specialization constant faceClip reads it.
-/// </summary>
-internal enum FaceClip
-{
-    /// <summary>Every fragment: every rendering of a range but the first rendering of the camera's frame's map's near range.</summary>
-    All = 0,
-
-    /// <summary>Only the fragments outside the box: the first rendering of the near range, which the far store lights.</summary>
-    OutsideBox = 1,
-}
-
-/// <summary>
 /// Draws the faces of the environment maps that this frame draws (stage <see cref="FrameGraph.Stage.EnvironmentFaces"/>,
 /// https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture"), map by map, into level 0 of each face's layer of the radiance maps and of
 /// the eye-independent light cubes. The prefilter pass derives the mips.
@@ -37,11 +24,8 @@ internal enum FaceClip
 /// <para>A face looks along its map's axes (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame, decision 9), and keeps the lights of
 /// its map and the maps outside it (decision 13).</para>
 /// <para>A face of the camera's frame's map also writes the far store (<see cref="EnvironmentMap.FarLight"/>) while the
-/// light volume is on: its near range draws twice into the one record. The first rendering keeps only the fragments
-/// outside the volume's box, and the far light pass lights that record into the far store's face. The second rendering
-/// draws the near range as every face does, with its depth cleared, over the same record: it writes every texel that
-/// the first rendering wrote, so the record ends as it would without the first rendering, and the full light pass writes the full
-/// store as before
+/// light volume is on, as a third output of its light pass: the eye-independent light with the eye's surroundings, black
+/// where the eye's first surface lies inside the volume's box (face_light.glsl, THE FAR MASK, #191)
 /// (https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture").</para>
 /// <para>A face is a mirror image of a right-handed camera, so the surface pipelines' front faces are clockwise. Each range
 /// draws its solid run, then its cutout run, whose pipeline discards a texel below its material's cutoff: a face has no
@@ -51,11 +35,12 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
 {
     private readonly EnvironmentMap map;
 
-    // The surface pipelines of each FaceClip, indexed by its value: solid, and cutout.
-    private readonly SidedPipeline[] surfaces = new SidedPipeline[2];
-    private readonly SidedPipeline[] cutoutSurfaces = new SidedPipeline[2];
+    private readonly SidedPipeline surfaces;
+    private readonly SidedPipeline cutoutSurfaces;
     private readonly Pipeline light;
-    private readonly Pipeline farLight;
+
+    // The light pipeline of the camera's frame's map while the light volume is on: the drawn cubes and the far store.
+    private readonly Pipeline lightWithFar;
 
     public EnvironmentFacePass(
         VulkanDevice device,
@@ -81,34 +66,24 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             DepthCompare = CompareOp.Greater,
             FrontFace = FrontFace.Clockwise,
         };
-        foreach (FaceClip clip in (ReadOnlySpan<FaceClip>)[FaceClip.All, FaceClip.OutsideBox])
-        {
-            surfaces[(int)clip] = SidedPipeline.Create(
-                device: device,
-                shaders: shaders,
-                desc: desc with
-                {
-                    Name = $"environment face surfaces, {clip}",
-                    Constants = constants with { FaceClip = clip },
-                }
-            );
-            cutoutSurfaces[(int)clip] = SidedPipeline.Create(
-                device: device,
-                shaders: shaders,
-                desc: desc with
-                {
-                    Name = $"environment face surfaces cutout, {clip}",
-                    Constants = constants with { CutoutAlpha = true, FaceClip = clip },
-                }
-            );
-        }
-        light = LightDesc(layouts: layouts, map: map, constants: constants).Get(device, shaders);
-        farLight = (
-            LightDesc(layouts: layouts, map: map, constants: constants) with
+        surfaces = SidedPipeline.Create(device: device, shaders: shaders, desc: desc);
+        cutoutSurfaces = SidedPipeline.Create(
+            device: device,
+            shaders: shaders,
+            desc: desc with
             {
-                Name = "environment face far light",
-                FragmentShader = "environment_face_far.frag",
-                ColorFormats = [EnvironmentMap.RadianceFormat],
+                Name = "environment face surfaces cutout",
+                Constants = constants with { CutoutAlpha = true },
+            }
+        );
+        GraphicsPipelineDesc lightDesc = LightDesc(layouts: layouts, map: map, constants: constants);
+        light = lightDesc.Get(device, shaders);
+        lightWithFar = (
+            lightDesc with
+            {
+                Name = "environment face light with the far store",
+                FragmentShader = "environment_face_light_far.frag",
+                ColorFormats = [.. lightDesc.ColorFormats, EnvironmentMap.RadianceFormat],
             }
         ).Get(device, shaders);
     }
@@ -159,15 +134,12 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         context.BindSceneSets();
         context.SetViewport(FaceExtent);
         GeometryPass.BindGeometry(context);
-        // The far store exists while the light volume is on, and follows the camera's frame's map, the last served map.
-        int cameraMap = context.Scene.MapCount - 1;
+        // The far store exists while the light volume is on.
+        int cameraMap = context.Scene.CameraMap;
         foreach (EnvironmentFaceDraw face in faces)
         {
-            if (face.Map == cameraMap && map.FarLight is GpuImage far)
-                RecordSurfacesAndFarLight(context: context, draw: face, far: far);
-            else
-                RecordSurfaces(context: context, draw: face);
-            RecordLight(context, face);
+            RecordSurfaces(context: context, draw: face);
+            RecordLight(context: context, draw: face, far: face.Map == cameraMap ? map.FarLight : null);
         }
 
         // Level 0 of every drawn face ended read-only for the prefilter, within its readers' use, and the rest of each
@@ -183,30 +155,14 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     private void RecordSurfaces(FrameContext context, in EnvironmentFaceDraw draw)
     {
         for (int range = DepthRanges.Far; range <= DepthRanges.Near; range++)
-            RecordRange(context: context, draw: draw, range: range, clip: FaceClip.All);
+            RecordRange(context: context, draw: draw, range: range);
     }
 
     /// <summary>
-    /// Records the surfaces of one face as <see cref="RecordSurfaces"/> does, and lights the far store's face
-    /// <paramref name="far"/> on the way: a first rendering of the near range keeps only the fragments outside the light
-    /// volume's box, and the far light pass lights that record into the far store. The near range then draws as in
-    /// <see cref="RecordSurfaces"/>, over every texel that the first rendering wrote, so the record ends the same.
+    /// Records one rendering of range <paramref name="range"/> of a face into the surface record, with the face depth
+    /// cleared. The far range starts the record anew, and every later range draws over it.
     /// </summary>
-    private void RecordSurfacesAndFarLight(FrameContext context, in EnvironmentFaceDraw draw, GpuImage far)
-    {
-        for (int range = DepthRanges.Far; range < DepthRanges.Near; range++)
-            RecordRange(context: context, draw: draw, range: range, clip: FaceClip.All);
-        RecordRange(context: context, draw: draw, range: DepthRanges.Near, clip: FaceClip.OutsideBox);
-        RecordFarLight(context: context, draw: draw, far: far);
-        RecordRange(context: context, draw: draw, range: DepthRanges.Near, clip: FaceClip.All);
-    }
-
-    /// <summary>
-    /// Records one rendering of range <paramref name="range"/> of a face into the surface record, with the pipelines of
-    /// <paramref name="clip"/> and the face depth cleared. The far range starts the record anew, and every other rendering
-    /// draws over it.
-    /// </summary>
-    private void RecordRange(FrameContext context, in EnvironmentFaceDraw draw, int range, FaceClip clip)
+    private void RecordRange(FrameContext context, in EnvironmentFaceDraw draw, int range)
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
@@ -219,12 +175,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         if (runs.Count > 0)
         {
             GeometryPass.PushDraw(context: context, viewProjection: CubeFaces.ViewProjection(draw.Basis, range));
-            GeometryPass.DrawRuns(
-                context: context,
-                runs: runs,
-                solid: surfaces[(int)clip],
-                cutout: cutoutSurfaces[(int)clip]
-            );
+            GeometryPass.DrawRuns(context: context, runs: runs, solid: surfaces, cutout: cutoutSurfaces);
         }
 
         vk.CmdEndRendering(commandBuffer);
@@ -261,74 +212,61 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     }
 
     /// <summary>
-    /// Lights one face from the finished surface record: one fullscreen triangle into level 0 of the face's layer of each
-    /// drawn cube, which ends read-only for the prefilter.
+    /// Prepares what both light pipelines read: the surface record, and the irradiance of the map's last capture
+    /// (face_light.glsl, THE SURROUNDINGS). Both pipelines bind the irradiance, and only the one with the far store reads
+    /// it, but the use is recorded on every draw so that the prefilter's later writes wait for the draw. From the undefined
+    /// layout of a new image the use discards nothing that a reader needs.
     /// </summary>
-    private void RecordLight(FrameContext context, in EnvironmentFaceDraw draw)
+    private void PrepareLightReads(BarrierBatch barriers)
+    {
+        map.FaceSurface.ReadBy(barriers);
+        barriers.Image(map.Irradiance, ImageUse.SampledFragment);
+    }
+
+    /// <summary>
+    /// Lights one face from the finished surface record: one fullscreen triangle into level 0 of the face's layer of each
+    /// drawn cube, which ends read-only for the prefilter, and, with <paramref name="far"/>, into the face's layer of the
+    /// far store, which ends in the use of its readers.
+    /// </summary>
+    private void RecordLight(FrameContext context, in EnvironmentFaceDraw draw, GpuImage? far)
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
         uint layer = (uint)(CubeFaces.Count * draw.Map + (int)draw.Face);
-        map.FaceSurface.ReadBy(context.Barriers);
+        PrepareLightReads(context.Barriers);
         DiscardFace(barriers: context.Barriers, layer: layer);
+        if (far is not null)
+            context.Barriers.ImageLevels(
+                image: far,
+                baseMip: 0,
+                mipCount: 1,
+                oldLayout: ImageLayout.Undefined,
+                newLayout: ImageLayout.ColorAttachmentOptimal,
+                srcStages: far.State.Stages,
+                srcAccess: AccessFlags2.None,
+                dstStages: PipelineStageFlags2.ColorAttachmentOutputBit,
+                dstAccess: AccessFlags2.ColorAttachmentWriteBit,
+                baseLayer: (uint)draw.Face,
+                layerCount: 1
+            );
         context.Barriers.Flush(vk, commandBuffer);
 
-        BeginLight(context, layer);
-        DrawLight(context: context, draw: draw, pipeline: light);
+        BeginLight(context: context, layer: layer, farFace: far is null ? null : draw.Face);
+        DrawLight(context: context, draw: draw, pipeline: far is null ? light : lightWithFar);
         vk.CmdEndRendering(commandBuffer);
 
         ToPrefilter(context.Barriers, layer);
+        if (far is not null)
+            ToFarReaders(barriers: context.Barriers, far: far, face: draw.Face);
         context.Barriers.Flush(vk, commandBuffer);
+        far?.State = ResourceUses.Describe(FarReaders);
     }
 
-    /// <summary>
-    /// Lights the far store's face of <paramref name="draw"/> from the surface record of the fragments outside the light
-    /// volume's box: one fullscreen triangle into the face's layer of the far store <paramref name="far"/>, which ends in
-    /// the use of its readers.
-    /// </summary>
-    private void RecordFarLight(FrameContext context, in EnvironmentFaceDraw draw, GpuImage far)
+    /// <summary>Makes the far store's face <paramref name="face"/> ready for its readers, after the light pass's color writes.</summary>
+    private static void ToFarReaders(BarrierBatch barriers, GpuImage far, CubeFace face)
     {
-        Vk vk = context.Vk;
-        CommandBuffer commandBuffer = context.CommandBuffer;
-        uint layer = (uint)draw.Face;
-        map.FaceSurface.ReadBy(context.Barriers);
-        context.Barriers.ImageLevels(
-            image: far,
-            baseMip: 0,
-            mipCount: 1,
-            oldLayout: ImageLayout.Undefined,
-            newLayout: ImageLayout.ColorAttachmentOptimal,
-            srcStages: far.State.Stages,
-            srcAccess: AccessFlags2.None,
-            dstStages: PipelineStageFlags2.ColorAttachmentOutputBit,
-            dstAccess: AccessFlags2.ColorAttachmentWriteBit,
-            baseLayer: layer,
-            layerCount: 1
-        );
-        context.Barriers.Flush(vk, commandBuffer);
-
-        var color = new RenderingAttachmentInfo
-        {
-            SType = StructureType.RenderingAttachmentInfo,
-            ImageView = map.FarFaceView(draw.Face),
-            ImageLayout = ImageLayout.ColorAttachmentOptimal,
-            LoadOp = AttachmentLoadOp.DontCare,
-            StoreOp = AttachmentStoreOp.Store,
-        };
-        var rendering = new RenderingInfo
-        {
-            SType = StructureType.RenderingInfo,
-            RenderArea = new(new Offset2D(0, 0), FaceExtent),
-            LayerCount = 1,
-            ColorAttachmentCount = 1,
-            PColorAttachments = &color,
-        };
-        vk.CmdBeginRendering(commandBuffer, &rendering);
-        DrawLight(context: context, draw: draw, pipeline: farLight);
-        vk.CmdEndRendering(commandBuffer);
-
         ResourceState readers = ResourceUses.Describe(FarReaders);
-        context.Barriers.ImageLevels(
+        barriers.ImageLevels(
             image: far,
             baseMip: 0,
             mipCount: 1,
@@ -338,11 +276,9 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             srcAccess: AccessFlags2.ColorAttachmentWriteBit,
             dstStages: readers.Stages,
             dstAccess: readers.Access,
-            baseLayer: layer,
+            baseLayer: (uint)face,
             layerCount: 1
         );
-        context.Barriers.Flush(vk, commandBuffer);
-        far.State = readers;
     }
 
     /// <summary>The use of the far store's readers, which every face of it ends in.</summary>
@@ -375,6 +311,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             Right = new(draw.Basis.Right, 0),
             Up = new(draw.Basis.Up, 0),
             Map = (uint)draw.Map,
+            Surroundings = map.HoldsCapture(draw.Map) ? 1u : 0u,
         };
         vk.CmdPushConstants(
             commandBuffer: commandBuffer,
@@ -411,13 +348,14 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     }
 
     /// <summary>
-    /// Begins the light rendering of one face: level 0 of its layer in each drawn cube, whose every texel the fullscreen
-    /// triangle writes.
+    /// Begins the light rendering of one face: level 0 of its layer in each drawn cube, and with <paramref name="farFace"/>
+    /// that face of the far store, whose every texel the fullscreen triangle writes.
     /// </summary>
-    private void BeginLight(FrameContext context, uint layer)
+    private void BeginLight(FrameContext context, uint layer, CubeFace? farFace)
     {
         ReadOnlySpan<DrawnCube> cubes = map.DrawnCubes;
-        RenderingAttachmentInfo* colors = stackalloc RenderingAttachmentInfo[cubes.Length];
+        int count = cubes.Length + (farFace is null ? 0 : 1);
+        RenderingAttachmentInfo* colors = stackalloc RenderingAttachmentInfo[count];
         for (int output = 0; output < cubes.Length; output++)
             colors[output] = new()
             {
@@ -427,12 +365,21 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
                 LoadOp = AttachmentLoadOp.DontCare,
                 StoreOp = AttachmentStoreOp.Store,
             };
+        if (farFace is CubeFace face)
+            colors[cubes.Length] = new()
+            {
+                SType = StructureType.RenderingAttachmentInfo,
+                ImageView = map.FarFaceView(face),
+                ImageLayout = ImageLayout.ColorAttachmentOptimal,
+                LoadOp = AttachmentLoadOp.DontCare,
+                StoreOp = AttachmentStoreOp.Store,
+            };
         var rendering = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
             RenderArea = new(new Offset2D(0, 0), FaceExtent),
             LayerCount = 1,
-            ColorAttachmentCount = (uint)cubes.Length,
+            ColorAttachmentCount = (uint)count,
             PColorAttachments = colors,
         };
         context.Vk.CmdBeginRendering(context.CommandBuffer, &rendering);

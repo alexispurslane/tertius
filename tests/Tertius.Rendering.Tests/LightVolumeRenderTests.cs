@@ -168,14 +168,15 @@ public sealed class LightVolumeRenderTests
     }
 
     [Fact]
-    public void ANeutralOffscreenReflectorAddsFarLessIndirectLightThanAColoredOneOfTheSamePeakAlbedo()
+    public void ANeutralOffscreenReflectorAddsAsMuchRedAsARedOneOfTheSamePeakAlbedo()
     {
         float colored = MeasureOffscreenReflectorRed(baseColor: new(x: 1, y: 0, z: 0, w: 1), exposureStops: 0);
         float neutral = MeasureOffscreenReflectorRed(baseColor: Vector4.One, exposureStops: 0);
 
         colored.Should().BeGreaterThan(0.01f, "a saturated red reflector keeps its full indirect bounce");
-        neutral.Should().BeGreaterThan(0.0001f, "neutral bounce is restrained rather than removed");
-        neutral.Should().BeLessThan(colored * 0.1f, "low-saturation diffuse fill is restrained relative to color");
+        neutral
+            .Should()
+            .BeApproximately(colored, 0.05f * colored, "a neutral reflector keeps its whole bounce too (#191)");
     }
 
     [Fact]
@@ -546,28 +547,36 @@ public sealed class LightVolumeRenderTests
     }
 
     /// <summary>
-    /// A closed cube of black walls in the outer grid's last cell, from 8 to 9 m, under a bright sky (#75): the walls'
-    /// cells pass the sky by one less their share. The camera walks along -z in ten settled steps of 2 cm across the
-    /// 1 m grid's snap, and the share of every wall cell follows the camera's place alone, so the receiver's light at
-    /// the snap's step changes no more than at the steps beside it.
+    /// A closed cube of black walls in the outer grid's last cell, from 8 to 9 m, under a bright sky. The camera walks
+    /// along -z in ten settled steps of 2 cm across the 1 m grid's snap, and the snap moves the +z wall out of the outer
+    /// grid's box. The far store then holds the wall, so the border's light behind it stays dark, and the light inside
+    /// cannot change at the snap (#191). Until #191 the outer grid's last cell faded toward the sky, the walls there
+    /// passed the sky by one less their share, and #75 asked only that the light change no more at the snap than at the
+    /// steps beside it. The walk needs the environment map: without it the volume knows nothing beyond its box.
     /// </summary>
     [Fact]
-    public void TheSkyThroughWallsInTheOuterGridsLastCellChangesNoMoreAtASnapThanBetweenTheStepsBesideIt()
+    public void TheSkyStaysOutOfAClosedCubeInTheOuterGridsLastCellAtEveryStepOfASnapWalk()
     {
-        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        VulkanRenderer renderer = Gpu.VolumeRenderer(environmentMap: true);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId matte = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
             MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Ambient = new AmbientLight
-            {
-                SkyColor = new(10),
-                GroundColor = new(10),
-                Intensity = 1,
-            };
+            // The sky needs its sun, light 0, which shines with no power here.
+            RenderSnapshot scene = Gpu.Snapshot(starDirection: Vector3.UnitY, starIrradiance: 0);
+            scene.Ambient = default;
+            var medium = new PlanetMedium(
+                Radius: 3_389_500,
+                SurfaceDensity: 0.02f,
+                ScaleHeight: 11_100,
+                Drag: 2,
+                SkyRadiance: new(10)
+            );
+            var airCenter = new Vector3(0, -(float)medium.Radius, 0);
+            scene.Atmosphere = new(Center: airCenter, PreviousCenter: airCenter, Medium: medium, Sun: 0);
             scene.Instances.Add(BoxPanel(box, matte, new(new(0, 0, -2.5f), new(4, 4, 0.08f), 1)));
+            float open = CenterRedFrom(renderer, scene, Vector3.Zero);
             uint entity = 2;
             foreach (int axis in new[] { 0, 1, 2 })
             foreach (float side in new[] { -8.4f, 8.4f })
@@ -580,8 +589,11 @@ public sealed class LightVolumeRenderTests
             }
             float[] lights = WalkAcrossTheSnap(renderer, scene, snapAt: -0.5f);
 
-            lights.Max().Should().BeGreaterThan(1, "the walls' cells pass part of the sky");
-            ShouldChangeNoMoreAtTheSnapThanBesideIt(lights, receiver: "receiver");
+            VolumeTestReport.Write(
+                $"closed cube in the outer grid's last cell, receiver red open {open:G4} and at each step: {string.Join(", ", lights.Select(light => light.ToString("G4")))}"
+            );
+            open.Should().BeGreaterThan(1, "the receiver takes the sky's light without the cube");
+            lights.Should().OnlyContain(light => light < 0.01f, "the cube's walls close every line to the sky");
         }
         finally
         {
@@ -871,8 +883,10 @@ public sealed class LightVolumeRenderTests
 
     /// <summary>
     /// Six black walls close a cube around the camera, which stands at the center of its 1 m cell, and bright sky light
-    /// reaches the receiver ahead only where the walls let it through. A wall closes the sky where the outer grid carries
-    /// its own light in full: in the cells whose share is 1, up to 8 m from the camera with 18 stored cells (#75). The
+    /// reaches the receiver ahead only where the walls let it through. A wall closes the sky anywhere in the outer grid:
+    /// every cell of it carries its own light in full (#191), also in the last cell, from 8 to 9 m, where the share fell
+    /// to 0 until #191 and a cube there passed half of the open sky. 8.5 m puts the walls through the last cells' centers,
+    /// where the cells' light lives at their field points past the walls' outer faces (volume.glsl, THE FIELD POINT). The
     /// walls meet in edges and corners, and the corner cell with the highest index lies in the last, partial work group
     /// of each pass over all cells.
     /// </summary>
@@ -880,33 +894,14 @@ public sealed class LightVolumeRenderTests
     [InlineData(6.0f)]
     [InlineData(7.0f)]
     [InlineData(7.9f)]
-    public void ACubeOfWallsWithinTheOuterGridsFullShareClosesTheSkyFromAReceiverNearTheCamera(float distance)
+    [InlineData(8.35f)]
+    [InlineData(8.5f)]
+    public void ACubeOfWallsAnywhereInTheOuterGridClosesTheSkyFromAReceiverNearTheCamera(float distance)
     {
         (float open, float closed) = SkyThroughACubeOfWalls(distance);
 
         open.Should().BeGreaterThan(0.1f, "an open receiver takes the sky's light");
         closed.Should().BeLessThan(open * 0.01f, "the walls, edges and corners hold the sky out");
-    }
-
-    /// <summary>
-    /// The walls of the same cube stand in the outer grid's last cell, from 8 to 9 m, where the cell's share falls from 1
-    /// to 0 (#75). The camera stands at the center of its cell, so the walls' cells have the share 0.5: a wall in the
-    /// inner half of that cell (8.35 m) carries half of the open sky. A wall through the cell center (8.5 m) carries no more:
-    /// the cell's light lives at its field point past the wall's outer face (volume.glsl, THE FIELD POINT), so it is a wall
-    /// like the others in its cell. Measured 0.348 of the open sky (#157). Before the field point, the wall's plane (#146)
-    /// stopped the outer layer's ray to the sky beyond the grid at its start, the cell's center (volume_prep.comp, THE EDGE
-    /// BY RAYS), and the cube passed 0.052. The closed cube's true value is 0.
-    /// </summary>
-    [Fact]
-    public void ACubeOfWallsInTheOuterGridsLastCellPassesTheSkyByOneLessTheirShare()
-    {
-        (float openInner, float closedInner) = SkyThroughACubeOfWalls(8.35f);
-        (float openCenter, float closedCenter) = SkyThroughACubeOfWalls(8.5f);
-
-        (closedInner / openInner).Should().BeInRange(0.4f, 0.6f, "the walls' cells hold the share 0.5");
-        (closedCenter / openCenter)
-            .Should()
-            .BeLessThan(0.6f, "a wall through the outer cell center passes the sky like a wall elsewhere in its cell");
     }
 
     // The receiver's red with no walls, and with a cube of six black walls at `distance` from the camera, under a sky
@@ -950,19 +945,18 @@ public sealed class LightVolumeRenderTests
 
     /// <summary>
     /// A wide red reflector, lit by the sun on its side that faces the receiver, stands behind the camera. In the cells
-    /// from 7 to 8 m the outer grid carries its light in full. In the outer grid's last cell, from 8 to 9 m, the cell's
-    /// share is 0.5 (#75): the reflector sends about half its light, which the share takes, and no more.
+    /// from 7 to 8 m the outer grid carries its light in full, and in the outer grid's last cell, from 8 to 9 m, it does
+    /// too (#191): the reflector there sends its whole light. Until #191 that cell's share was 0.5, and the reflector
+    /// sent about half.
     /// </summary>
     [Fact]
-    public void ASunlitReflectorInTheOuterGridsLastCellSendsTheShareOfItsLight()
+    public void ASunlitReflectorInTheOuterGridsLastCellSendsAllOfItsLight()
     {
         float last = MeasureWideReflectorRed(8.5f);
         float inside = MeasureWideReflectorRed(7.5f);
 
-        inside
-            .Should()
-            .BeGreaterThan(1e-4f, "a sunlit reflector where the outer grid's share is 1 lights the receiver");
-        (last / inside).Should().BeInRange(0.35f, 0.65f, "the last cell's share is 0.5");
+        inside.Should().BeGreaterThan(1e-4f, "a sunlit reflector inside the outer grid lights the receiver");
+        (last / inside).Should().BeInRange(0.85f, 1.15f, "the last cell carries its light in full");
     }
 
     [Fact]
@@ -1064,6 +1058,63 @@ public sealed class LightVolumeRenderTests
             red = RenderCenterRed(renderer, scene);
         }
         return red;
+    }
+
+    /// <summary>
+    /// A closed hall of black walls, 6 m wide, 4 m high and 40 m long, around the camera, with a white floor 1.7 m below the
+    /// eye, and no lamp. 30 m below the hall a ground glows red with a radiance of 10,000, as the sunlit Earth below the orbit
+    /// cabin (#191). Without the hall the border carries the ground's light upward. With it, the floor's top, seen at
+    /// <paramref name="distance"/> m ahead, takes none of that light. Until the far store's mask, the far store showed the
+    /// ground behind the near floor, and every border cell took it, also the cells inside the hall: the floor took red 0.33,
+    /// 15.2 and 34.4 at 1.7, 4.7 and 6.3 m ahead.
+    /// </summary>
+    [Theory]
+    [InlineData(1.7f)]
+    [InlineData(4.7f)]
+    [InlineData(6.3f)]
+    public void TheFloorOfAClosedHallTakesNoLightFromABrightGroundBelowIt(float distance)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(environmentMap: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, 1));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            MaterialId glow = EnvironmentScenes.Emissive(renderer, new(10_000, 0, 0));
+            RenderSnapshot scene = Gpu.Snapshot(starDirection: Vector3.UnitY, starIrradiance: 0);
+            scene.Ambient = default;
+            scene.Camera.Rotation = Gpu.PitchDown(MathF.Atan2(1.7f, distance));
+            scene.Camera.PreviousRotation = scene.Camera.Rotation;
+            scene.Instances.Add(BoxPanel(box, glow, new(new(0, -30, 0), new(400, 0.1f, 400), 7)));
+            CenterRedFrom(renderer, scene, Vector3.Zero);
+            // The far light that the border gives a surface that faces down, lobe 3, summed over the directions.
+            Vector3[] far = renderer.ReadVolumeBorderLobes();
+            float open = Enumerable.Range(0, VolumeSweepLayout.Directions).Sum(d => far[d * 12 + 3].X);
+            scene.Instances.Add(BoxPanel(box, white, new(new(0, -1.75f, 0), new(6.2f, 0.1f, 40.2f), 1)));
+            scene.Instances.Add(BoxPanel(box, black, new(new(0, 2.05f, 0), new(6.2f, 0.1f, 40.2f), 2)));
+            foreach (float side in new[] { -3.05f, 3.05f })
+                scene.Instances.Add(
+                    BoxPanel(box, black, new(new(side, 0.15f, 0), new(0.1f, 4, 40.2f), side < 0 ? 3u : 4u))
+                );
+            foreach (float end in new[] { -20.05f, 20.05f })
+                scene.Instances.Add(
+                    BoxPanel(box, black, new(new(0, 0.15f, end), new(6.2f, 4, 0.1f), end < 0 ? 5u : 6u))
+                );
+
+            float floor = CenterRedFrom(renderer, scene, Vector3.Zero);
+            for (int frame = 0; frame < 6; frame++)
+                floor = RenderCenterRed(renderer, scene);
+
+            VolumeTestReport.Write(
+                $"closed hall over a bright ground, floor {distance} m ahead: red {floor:G4}, open border's downward lobe red {open:G4}"
+            );
+            open.Should().BeGreaterThan(1000, "without the hall the border carries the glowing ground's light");
+            floor.Should().BeLessThan(1e-3f, "the floor closes every line from the ground");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 
     private static float RenderCenterRedFrom(VulkanRenderer renderer, RenderSnapshot scene, Vector3 eye)
