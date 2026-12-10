@@ -304,6 +304,74 @@ public sealed class LightVolumeMoversTests
         }
     }
 
+    private enum Motion
+    {
+        Still,
+        Moving,
+    }
+
+    // What the volume holds around a leg near a wall, with the leg moving or still at one and the same place.
+    private static (Vector4[] Field, uint[] Taps) AroundLeg(VulkanRenderer renderer, Motion motion, RenderFlags canMove)
+    {
+        MeshId box = UnitBox(renderer);
+        MaterialId black = Black(renderer);
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        AddBox(scene: scene, box: box, material: black, low: new(1.2f, -1, -3), high: new(1.3f, 2, 3));
+        Add(
+            scene: scene,
+            box: box,
+            material: black,
+            part: Leg,
+            at: new(0.9f, -0.5f, 0.1f),
+            moving: motion == Motion.Moving
+        );
+        RenderInstance leg = scene.Instances[1];
+        leg.Flags |= canMove;
+        scene.Instances[1] = leg;
+        renderer.Render(scene, 1f);
+        return (renderer.ReadVolumeField(), renderer.ReadVolumeTaps());
+    }
+
+    [Theory]
+    [InlineData("stops")]
+    [InlineData("starts")]
+    public void AThingThatCanMoveChangesNoLightInTheFrameWhereIt(string change)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            (Motion before, Motion after) =
+                change == "stops" ? (Motion.Moving, Motion.Still) : (Motion.Still, Motion.Moving);
+
+            (Vector4[] field, uint[] taps) = AroundLeg(renderer, before, RenderFlags.CanMove);
+            (Vector4[] fieldAfter, uint[] tapsAfter) = AroundLeg(renderer, after, RenderFlags.CanMove);
+
+            tapsAfter.Should().Equal(taps);
+            fieldAfter.Should().Equal(field);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AStillThingThatCannotMoveDecidesTheTapsAroundIt()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            uint[] still = AroundLeg(renderer, Motion.Still, RenderFlags.None).Taps;
+            uint[] loose = AroundLeg(renderer, Motion.Still, RenderFlags.CanMove).Taps;
+
+            still.Should().NotEqual(loose, "a surface at rest blocks light by its planes, not by the movers' bundle");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     private enum Door
     {
         None,

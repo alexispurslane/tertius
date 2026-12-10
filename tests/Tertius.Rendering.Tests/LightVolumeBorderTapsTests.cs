@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Tertius.Testing;
+
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
@@ -100,6 +104,21 @@ public sealed class LightVolumeBorderTapsTests
     [Fact]
     public void EachTapAppearsOnce() =>
         LightVolumePass.BorderTaps().Should().OnlyHaveUniqueItems("an invocation per entry would compute a tap twice");
+
+    // A mover can stand near every border tap, and the buffer's later parts start after the list's last entry.
+    [Fact]
+    public void TheListOfTheMoversBorderTapsHasRoomForEveryBorderTapInTheBufferAndInTheShader()
+    {
+        string layout = File.ReadAllText(
+            Path.Combine(Gpu.RepositoryRoot, "src", "Tertius.Rendering", "Shaders", "volume_layout.glsl")
+        );
+        Match room = Regex.Match(layout, @"const\s+int\s+ListedBorderTaps\s*=\s*([0-9]+)");
+        int taps = LightVolumePass.BorderTaps().Length;
+
+        LightVolumePass.ListedBorderTaps.Should().Be(taps);
+        room.Success.Should().BeTrue("volume_layout.glsl declares the room of volume.moverList's second list");
+        int.Parse(room.Groups[1].Value, CultureInfo.InvariantCulture).Should().Be(taps);
+    }
 
     private static IEnumerable<(int Cell, int Slot)> Listed() =>
         LightVolumePass.BorderTaps().Select(entry => ((int)(entry & 0xffff), (int)(entry >> 16)));
