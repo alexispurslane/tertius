@@ -219,14 +219,17 @@ public sealed class LightVolumeReadBlockTests
     /// The planes that face along z, either way, in the 1 m cell that spans x from 5 to 6 m, y from 0 to 1 m and z from -6
     /// to -5 m, outside the finer grids' boxes.
     /// </summary>
-    private static VolumePlanes.Plane[] PlanesAlongZ(params VolumePlanes.Placed[] placed)
+    private static VolumePlanes.Plane[] PlanesAlongZ(params VolumePlanes.Placed[] placed) =>
+        PlanesAlongZ((X: 14, Y: 9, Z: 3), placed);
+
+    private static VolumePlanes.Plane[] PlanesAlongZ((int X, int Y, int Z) cell, VolumePlanes.Placed[] placed)
     {
         (uint[] planes, _, Vector4[] grids) = LightVolumePlanesTests.Capture(placed);
         grids[2].Should().Be(new Vector4(x: -9, y: -9, z: -9, w: 1), "the cell is given on this grid");
         return
         [
             .. VolumePlanes
-                .PlanesOf(planes, VolumePlanes.CellOf(level: 2, c: (X: 14, Y: 9, Z: 3)))
+                .PlanesOf(planes, VolumePlanes.CellOf(level: 2, c: cell))
                 .Where(p => p.Facing / 2 == 2),
         ];
     }
@@ -290,6 +293,22 @@ public sealed class LightVolumeReadBlockTests
         VolumePlanes.Plane[] strip = PlanesAlongZ(Box(new(5.3f, -2, -5.42f), new(5.6f, 3, -5.37f)));
 
         strip.Should().HaveCount(2).And.OnlyContain(p => p.Mask == 0x6666 && p.Block == 1);
+    }
+
+    [Fact]
+    public void AStripAtOneBorderOfAGridStaysSlenderBesideAPlateAtTheOppositeBorder()
+    {
+        // The strip stands in the first cell of a row of the 1 m grid, at x from -9 m. The plate fills the last cell of the
+        // row before, at x up to 9 m, at the same height. Only the cells' numbers are neighbors.
+        VolumePlanes.Plane[] planes = PlanesAlongZ(
+            (X: 0, Y: 11, Z: 12),
+            [
+                Box(new(-8.99f, 1.9f, 3.49f), new(-8.94f, 3.1f, 3.51f)),
+                Box(new(8.01f, 1.01f, 3.49f), new(8.99f, 1.99f, 3.51f)),
+            ]
+        );
+
+        planes.Should().HaveCount(2).And.OnlyContain(p => p.Block == 0.2f);
     }
 
     [Theory]

@@ -176,12 +176,7 @@ internal static class VolumePlanes
             // A bin in front of or behind the plane's own that covers all its columns is another surface.
             where own || !(sameColumns && (bins[at + 7] >> 16 & covered) == covered)
             let plane = BinPlane(bins, other, otherBin)
-            let halfway =
-                (
-                    Vector3.Clamp(place, Vector3.Zero, Vector3.One)
-                    + Vector3.Clamp(plane.Place, Vector3.Zero, Vector3.One)
-                    + step
-                ) / 2
+            let halfway = (place + plane.Place + step) / 2
             let height = Vector3.Dot(normal, place - halfway) / Axis(normal, axis)
             let otherHeight = Vector3.Dot(plane.Normal, plane.Place + step - halfway) / Axis(plane.Normal, axis)
             where MathF.Abs(height - otherHeight) <= SheetSlack

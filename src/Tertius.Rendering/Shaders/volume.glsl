@@ -452,7 +452,7 @@ vec4 volumeLobes(int first, vec3 n)
 // volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
 //
 // THE READ'S BLOCK (#155, #201, #206). The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
-// planeReadBlock, from 0 to 1. The reduce pass chooses it, so it costs the read nothing. It follows the plane's sheet:
+// planeReadBlock, from 0 to 1. The reduce pass chooses it and stores it in the plane's word. It follows the plane's sheet:
 // the columns of the bins of the same facing in the 27 cells around it whose planes meet the plane. Two planes meet when
 // their heights along the facing's axis, halfway between their places, differ by at most SheetSlack. So the sheet follows
 // a surface around a fold, where the plane, carried on past the cell, would leave it. A bin in front of or behind the

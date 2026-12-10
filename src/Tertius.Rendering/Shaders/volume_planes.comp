@@ -53,49 +53,57 @@ const float SlenderReadBlock = 1.0 / 5.0;
 // grid sets a center bit for two of the finer grid's four centers, so a post 5 cm wide can set it and fill half the column.
 const float FilledCenters = 0.75;
 
-// The columns of the sheet's wide parts in the plane's cell: the blocks of 3 × 3 touched columns, the blocks of 2 × 2
-// center columns, and where `filled`, also the blocks of 2 × 2 touched columns with two neighboring centers. `sheet`
-// holds the two masks (THE BINS) of the sheet in each of the 3 × 3 cells across the facing's axis, the plane's cell at 4.
-uint wideColumns(uint sheet[9], bool filled)
+// THE BOARD: one bit for each mask column (THE TWO MASKS) of the plane's cell and of the two columns around it on every
+// side, as far as a wide part reaches from the cell. It has 8 rows of 8 columns, a byte per row from the lowest, and the
+// cell holds the rows and the columns 2 to 5. The four functions move a board by one column or one row.
+uvec2 fromNextColumn(uvec2 board)
 {
-    // Rows of 12 columns over the 3 × 3 cells. The plane's cell holds the rows and the columns 4 to 7.
-    uint touched[12], centers[12], wide[12];
-    for (int y = 0; y < 12; ++y)
+    return (board >> 1u) & 0x7f7f7f7fu;
+}
+uvec2 toNextColumn(uvec2 board)
+{
+    return (board << 1u) & 0xfefefefeu;
+}
+uvec2 fromNextRow(uvec2 board)
+{
+    return uvec2((board.x >> 8u) | (board.y << 24u), board.y >> 8u);
+}
+uvec2 toNextRow(uvec2 board)
+{
+    return uvec2(board.x << 8u, (board.y << 8u) | (board.x >> 24u));
+}
+
+// The board of the 4 × 4 columns `mask` of the cells at `i`, in the 3 × 3 cells across the facing's axis. The plane's cell
+// is at 4.
+uvec2 boardOf(uint mask, int i)
+{
+    uint rows = (mask & 0xfu) | ((mask & 0xf0u) << 4u) | ((mask & 0xf00u) << 8u) | ((mask & 0xf000u) << 12u);
+    int column = i % 3, row = i / 3;
+    rows = column == 0 ? (rows >> 2u) & 0x03030303u : column == 1 ? rows << 2u : (rows & 0x03030303u) << 6u;
+    return row == 0 ? uvec2(rows >> 16u, 0u) : row == 1 ? uvec2(rows << 16u, rows >> 16u) : uvec2(0u, rows << 16u);
+}
+
+// The board of the sheet's wide parts: the blocks of 3 × 3 touched columns, the blocks of 2 × 2 center columns, and where
+// `filled`, also the blocks of 2 × 2 touched columns with two neighboring centers.
+uvec2 wideParts(uvec2 touched, uvec2 centers, bool filled)
+{
+    // Each block stands at its lowest column and row until the last lines spread it over its columns.
+    uvec2 along = centers & fromNextColumn(centers);
+    uvec2 pairs = along & fromNextRow(along);
+    uvec2 touchedAlong = touched & fromNextColumn(touched);
+    if (filled)
     {
-        int first = 3 * (y / 4);
-        uint at = uint(4 * (y % 4));
-        touched[y] = ((sheet[first] >> at) & 0xfu) | (((sheet[first + 1] >> at) & 0xfu) << 4u)
-            | (((sheet[first + 2] >> at) & 0xfu) << 8u);
-        at += 16u;
-        centers[y] = ((sheet[first] >> at) & 0xfu) | (((sheet[first + 1] >> at) & 0xfu) << 4u)
-            | (((sheet[first + 2] >> at) & 0xfu) << 8u);
-        wide[y] = 0u;
+        uvec2 across = centers & fromNextRow(centers);
+        pairs |= touchedAlong & fromNextRow(touchedAlong)
+            & (along | fromNextRow(along) | across | fromNextColumn(across));
     }
-    for (int y = 0; y < 11; ++y)
-    {
-        uint both = touched[y] & touched[y + 1];
-        uint along = (centers[y] & (centers[y] >> 1u)) | (centers[y + 1] & (centers[y + 1] >> 1u));
-        uint across = centers[y] & centers[y + 1];
-        uint pairs = across & (across >> 1u);
-        if (filled)
-            pairs |= both & (both >> 1u) & (along | across | (across >> 1u));
-        uint columns = pairs | (pairs << 1u);
-        wide[y] |= columns;
-        wide[y + 1] |= columns;
-    }
-    for (int y = 0; y < 10; ++y)
-    {
-        uint low = touched[y] & touched[y + 1] & touched[y + 2];
-        uint triples = low & (low >> 1u) & (low >> 2u);
-        uint columns = triples | (triples << 1u) | (triples << 2u);
-        wide[y] |= columns;
-        wide[y + 1] |= columns;
-        wide[y + 2] |= columns;
-    }
-    uint mask = 0u;
-    for (int y = 0; y < 4; ++y)
-        mask |= ((wide[4 + y] >> 4u) & 0xfu) << uint(4 * y);
-    return mask;
+    uvec2 triples = touchedAlong & fromNextColumn(touchedAlong);
+    uvec2 nextTriples = fromNextRow(triples);
+    triples &= nextTriples & fromNextRow(nextTriples);
+    pairs |= triples | toNextColumn(triples);
+    pairs |= toNextRow(triples | toNextColumn(triples));
+    uvec2 wide = pairs | toNextColumn(pairs);
+    return wide | toNextRow(wide);
 }
 
 // The place (in the cell) and the normal of the plane of the bin whose words start at `at`, which has area.
@@ -108,58 +116,98 @@ void binPlane(int at, int facing, out vec3 place, out vec3 n)
         / (float(volumeBins.binWords[at]) * BinPlaceScale);
 }
 
+// The two masks of the bins of the facing that belong to the sheet of the plane through `place` with the normal `n` in the
+// cell `c` (THE READ'S BLOCK), over the 3 cells along the facing's axis at `i` (boardOf). A bin in the plane's own columns
+// whose centers cover all of `covered` is another surface. The next bin of one sheet shares at most the columns at their
+// seam.
+uint sheetMasks(int level, ivec3 c, int facing, int i, vec3 place, vec3 n, uint covered)
+{
+    int a = facing / 2;
+    uint masks = 0u;
+    for (int layer = -1; layer <= 1; ++layer)
+    {
+        ivec3 cellStep = ivec3(0);
+        cellStep[(a + 1) % 3] = i % 3 - 1;
+        cellStep[(a + 2) % 3] = i / 3 - 1;
+        cellStep[a] = layer;
+        if (!withinGrid(level, c + cellStep))
+            continue;
+        int first = (firstCellOf(level) + cellIndex(level, c + cellStep)) * BinsPerCell + facing * HeightBins;
+        // The loop has no branch, so the loads of the three bins overlap. With a branch at each bin the pass costs 0.02 to
+        // 0.03 ms more (aleph, the cabin and the crowd).
+        for (int third = 0; third < HeightBins; ++third)
+        {
+            int at = (first + third) * BinWords;
+            uint area = volumeBins.binWords[at];
+            uint word = volumeBins.binWords[at + 7];
+            vec3 otherPlace, otherNormal;
+            binPlane(at, facing, otherPlace, otherNormal);
+            otherPlace += vec3(cellStep);
+            // The two planes' heights along the facing's axis, halfway between their places.
+            vec3 halfway = 0.5 * (place + otherPlace);
+            float height = dot(n, place - halfway) / n[a];
+            float otherHeight = dot(otherNormal, otherPlace - halfway) / otherNormal[a];
+            bool another = i == 4 && ((word >> 16u) & covered) == covered;
+            masks |= area != 0u && !another && abs(height - otherHeight) <= SheetSlack ? word : 0u;
+        }
+    }
+    return masks;
+}
+
 // The block in the read of the plane through `place` with the normal `n` that the bin `bin` of the global cell `cell` gives
-// (THE READ'S BLOCK), where `flatness` is the bin's.
+// (THE READ'S BLOCK), where `flatness` is the bin's. It looks at a neighbor only where the neighbor can change the block.
 float readBlock(int cell, int bin, vec3 place, vec3 n, float flatness)
 {
     int facing = bin / HeightBins;
-    int a = facing / 2, u = (a + 1) % 3, v = (a + 2) % 3;
     float body = clamp(1.0 - (1.0 - flatness) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0);
-    uint masks = volumeBins.binWords[(cell * BinsPerCell + bin) * BinWords + 7];
-    uint sheet[9] = uint[9](0u, 0u, 0u, 0u, masks, 0u, 0u, 0u, 0u);
-    uint read = planeReadMask(masks & 0xffffu, masks >> 16u);
+    int at = (cell * BinsPerCell + bin) * BinWords;
+    uint masks = volumeBins.binWords[at + 7];
+    uvec2 read = boardOf(planeReadMask(masks & 0xffffu, masks >> 16u), 4);
     // The bin's area across the facing's axis, in center columns of 256 steps (THE BINS).
-    float across = abs(float(int(volumeBins.binWords[(cell * BinsPerCell + bin) * BinWords + 1 + a]))) / BinNormalScale;
+    float across = abs(float(int(volumeBins.binWords[at + 1 + facing / 2]))) / BinNormalScale;
     bool filled = masks >> 16u != 0u && across >= FilledCenters * 256.0 * float(bitCount(masks >> 16u));
-    // A flat surface with a wide part in its own cell blocks whole, with no look at its neighbors.
-    if (body == 1.0 && (wideColumns(sheet, filled) & read) != 0u)
+    uvec2 touched = boardOf(masks & 0xffffu, 4);
+    uvec2 centers = boardOf(masks >> 16u, 4);
+    // A flat surface with a wide part in its own cell blocks whole.
+    if (body == 1.0 && (wideParts(touched, centers, filled) & read) != uvec2(0u))
         return 1.0;
     int level = levelOfCell(cell);
     ivec3 c = coordinates(level, cell - firstCellOf(level));
     uint covered = masks >> 16u != 0u ? masks >> 16u : masks & 0xffffu;
-    for (int i = 0; i < 27; ++i)
+    // The cells to look at, a bit for each place of the 3 × 3: first the plane's own, then the four sides, then the edges.
+    uint cells = 1u << 4u;
+    uint found = 0u;
+    for (int ring = 0; ring < 3; ++ring)
     {
-        ivec3 cellStep = ivec3(0);
-        cellStep[u] = i % 3 - 1;
-        cellStep[v] = i / 3 % 3 - 1;
-        cellStep[a] = i / 9 - 1;
-        if (!withinGrid(level, c + cellStep))
-            continue;
-        int first = (firstCellOf(level) + cellIndex(level, c + cellStep)) * BinsPerCell + facing * HeightBins;
-        for (int third = 0; third < HeightBins; ++third)
+        while (cells != 0u)
         {
-            int at = (first + third) * BinWords;
-            uint word = volumeBins.binWords[at + 7];
-            // A bin in front of or behind the plane's own that covers all its columns is another surface, as a wall behind
-            // a person. The next bin of one sheet shares at most the columns at their seam. The sheet holds the plane's
-            // own bin already.
-            bool another = cellStep[u] == 0 && cellStep[v] == 0 && ((word >> 16u) & covered) == covered;
-            if (volumeBins.binWords[at] == 0u || another)
-                continue;
-            vec3 otherPlace, otherNormal;
-            binPlane(at, facing, otherPlace, otherNormal);
-            // The two planes' heights along the facing's axis, halfway between their places.
-            vec3 halfway = 0.5 * (clamp(place, 0.0, 1.0) + clamp(otherPlace, 0.0, 1.0) + vec3(cellStep));
-            otherPlace += vec3(cellStep);
-            float height = dot(n, place - halfway) / n[a];
-            float otherHeight = dot(otherNormal, otherPlace - halfway) / otherNormal[a];
-            if (abs(height - otherHeight) <= SheetSlack)
-                sheet[i % 9] |= word;
+            int i = findLSB(cells);
+            cells &= cells - 1u;
+            uint word = sheetMasks(level, c, facing, i, place, n, covered);
+            touched |= boardOf(word & 0xffffu, i);
+            centers |= boardOf(word >> 16u, i);
+            found |= word != 0u ? 1u << uint(i) : 0u;
         }
+        if (ring == 0 && touched == boardOf(0xffffu, 4))
+            return 1.0;
+        if (body == 0.0 || (wideParts(touched, centers, filled) & read) != uvec2(0u))
+            return body;
+        // A wide part is at most 3 columns wide and has no gap. So it reaches from a read column into the cells at one side
+        // only where the read column lies in the cell's half at that side and the sheet holds the cell's columns at that
+        // face, and into the cells at an edge only through the cells at both sides.
+        uvec2 held = touched | centers;
+        if (ring == 0)
+            cells = (read.x != 0u && (held.x & 0x003c0000u) != 0u ? 1u << 1u : 0u)
+                | (((read.x | read.y) & 0x0c0c0c0cu) != 0u && ((held.x | held.y) & 0x04040404u) != 0u ? 1u << 3u : 0u)
+                | (((read.x | read.y) & 0x30303030u) != 0u && ((held.x | held.y) & 0x20202020u) != 0u ? 1u << 5u : 0u)
+                | (read.y != 0u && (held.y & 0x00003c00u) != 0u ? 1u << 7u : 0u);
+        else if (ring == 1)
+            cells = ((found & 0x00au) == 0x00au ? 1u << 0u : 0u) | ((found & 0x022u) == 0x022u ? 1u << 2u : 0u)
+                | ((found & 0x088u) == 0x088u ? 1u << 6u : 0u) | ((found & 0x0a0u) == 0x0a0u ? 1u << 8u : 0u);
+        if (cells == 0u)
+            break;
     }
-    if ((sheet[4] & 0xffffu) == 0xffffu)
-        return 1.0;
-    return (wideColumns(sheet, filled) & read) != 0u ? body : SlenderReadBlock * body;
+    return SlenderReadBlock * body;
 }
 
 // The offset of the field point of the global cell `cell` from its center, in its cells (THE FIELD POINT), from the
