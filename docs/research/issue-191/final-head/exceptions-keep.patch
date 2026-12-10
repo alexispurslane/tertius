@@ -1,0 +1,58 @@
+diff --git a/src/Tertius.Rendering/Shaders/volume_prep.comp b/src/Tertius.Rendering/Shaders/volume_prep.comp
+index 4b161b9..d0a2cc0 100644
+--- a/src/Tertius.Rendering/Shaders/volume_prep.comp
++++ b/src/Tertius.Rendering/Shaders/volume_prep.comp
+@@ -167,6 +167,7 @@ void main()
+     vec3 projectedDir = vec3(step) / float(max(abs(step.x), max(abs(step.y), abs(step.z))));
+ 
+     vec3 sumEmit = vec3(0.0);
++    float passTotal = 0.0;
+     float tp0 = 0.0, tp1 = 0.0, tp2 = 0.0, tp3 = 0.0;
+     bool hasBounce2 = false;
+ 
+@@ -222,6 +223,7 @@ void main()
+         }
+         float tapPass = min(passShare, 1.0 - tapCov);
+         sumEmit += fraction * tapEmit;
++        passTotal += fraction * (tapPass + tapCov);
+         if (i == 0) tp0 = fraction * tapPass;
+         else if (i == 1) tp1 = fraction * tapPass;
+         else if (i == 2) tp2 = fraction * tapPass;
+@@ -229,6 +231,7 @@ void main()
+     }
+ 
+     vec3 selfEmit = vec3(0.0);
++    float keep = 1.0;
+     uint selfVis = tapVisSides(selfTap);
+     if (selfVis != 0u)
+     {
+@@ -249,7 +252,11 @@ void main()
+             }
+         }
+         if (selfCov > 1.0)
++        {
+             selfEmit /= selfCov;
++            selfCov = 1.0;
++        }
++        keep = passTotal > 1e-6 ? min(1.0, (1.0 - selfCov) / passTotal) : 1.0;
+     }
+ 
+     vec3 hEmit = vec3(0.0);
+@@ -274,7 +281,7 @@ void main()
+     }
+ 
+     vec3 totalEmit = clamp(
+-        share * (sumEmit + selfEmit) + (1.0 - share) * hEmit,
++        share * (keep * sumEmit + selfEmit) + (1.0 - share) * hEmit,
+         vec3(0.0),
+         vec3(MaxFieldValue)
+     );
+@@ -288,7 +295,7 @@ void main()
+         return;
+     }
+ 
+-    float scale = share;
++    float scale = share * keep;
+     uint yWord = bHalf
+         | (uint(round(clamp(wParent, 0.0, 1.0) * 32767.0)) << 16u)
+         | (hasBounce2 ? 0x80000000u : 0u);

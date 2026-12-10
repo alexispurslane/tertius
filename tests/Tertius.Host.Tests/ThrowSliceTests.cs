@@ -240,7 +240,7 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
     }
 
     [Fact]
-    public void ThePersonSeesTheCarriedCratesLitTopLowOnTheRightAndThenTheDarkChamberWhereItWas()
+    public void ThePersonSeesTheCarriedCratesLitTopLowOnTheRightAndThenTheChambersWallWhereItWas()
     {
         // In "aim", the person faces the open hatch. The carried copy fills the bottom right of the image: its top face
         // spans rows 530 to 627 at column 930, above its front face. Black space shows through the hatch above
@@ -256,11 +256,17 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
         // blue. Its front face and the chamber's wall around the hatch face away from it and show black, as they do in the
         // reference. The band-2 harmonics had lit them a dark blue green with light from behind them, so this test
         // compared the copy's front with the wall before.
+        //
+        // Changed on purpose by the light volume's full bounce of gray paint (#191): Earth's light through the hatch
+        // bounces off the chamber's gray floor and walls onto the wall around the hatch, so that wall shows a dark blue. It
+        // was black while gray paint kept 2% of its bounce. With the hatch shut, the chamber stays black. The chamber is
+        // the same on both sides of the hatch, so the wall where the copy was must look like its mirror image on the left.
         Png aim = run.Capture("aim"),
             thrown = run.Capture("throw");
         (int r, int g, int b) space = aim.Average(640, 300),
             top = aim.Average(930, 580),
-            after = thrown.Average(930, 580);
+            after = thrown.Average(930, 580),
+            mirrored = thrown.Average(350, 580);
 
         // Changed on purpose by directional volume specular occlusion (#18): glossy reflections inside the chamber are
         // now occluded by the chamber ceiling and walls, leaving only the unoccluded fraction of Earth's blue environment
@@ -268,9 +274,10 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
         (top.b > 40 && top.b > top.g + 20 && top.g > top.r)
             .Should()
             .BeTrue($"the copy's top face, blue in Earth's light through the hatch, shows low on the right, not {top}");
-        (after.r + after.g + after.b)
+        (Math.Abs(after.r - mirrored.r) + Math.Abs(after.g - mirrored.g) + Math.Abs(after.b - mirrored.b))
             .Should()
-            .BeLessThan(30, $"the dark chamber shows where the copy's top was once the copy is gone, not {after}");
+            .BeLessThan(15, $"the wall shows where the copy's top was, as on the left at {mirrored}, not {after}");
+        after.b.Should().BeInRange(20, 140, $"the wall takes Earth's light only by the chamber's bounce, not {after}");
         (space.r + space.g + space.b).Should().BeLessThan(30, $"black space shows through the hatch, not {space}");
     }
 }

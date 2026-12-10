@@ -312,7 +312,8 @@ internal struct PreparedInstance
     public int PlacedIndex;
 
     /// <summary>
-    /// Whether the instance is at rest (#93): its mesh is not deformed, and its pose equals its previous pose exactly.
+    /// Whether the instance is at rest (#93): its mesh is not deformed, it cannot move on its own
+    /// (<see cref="RenderFlags.CanMove"/>), and its pose equals its previous pose exactly.
     /// The class chooses which group of a light-volume face the instance's paint joins (volume.glsl, THE TWO GROUPS OF A
     /// FACE). The default, false, is a mover.
     /// </summary>
@@ -633,6 +634,19 @@ internal sealed class PreparedScene
 
     /// <summary>M, the served maps of this frame: 1 with the map off, whose one map every object takes.</summary>
     public int MapCount;
+
+    /// <summary>The camera's frame's map, the last served one: the far store follows it (<see cref="EnvironmentMap.FarLight"/>).</summary>
+    public int CameraMap => MapCount - 1;
+
+    /// <summary>The faces of map <paramref name="map"/> that this frame draws.</summary>
+    public FaceMask DrawnFacesOf(int map)
+    {
+        FaceMask faces = FaceMask.None;
+        foreach (EnvironmentFaceDraw face in EnvironmentFaces)
+            if (face.Map == map)
+                faces |= CubeFaces.Of(face.Face);
+        return faces;
+    }
 
     /// <summary>R_i of the first <see cref="MapCount"/> maps, root first: the axes of map i's frame in world axes, interpolated.</summary>
     public readonly Quaternion[] MapAxes = new Quaternion[EnvironmentChain.MaxMaps];
