@@ -175,6 +175,75 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
+    /// A square 6 m on a side, 17 m away at 45° of elevation toward +Z, beyond the box: it lies across the borders of
+    /// several cones. The border sums the far store texel by texel, each texel into the cone of its own direction. With
+    /// each 2 × 2 block of texels put whole into the cone of the block's center, the two diagonal cones under the square
+    /// took 0.0001 against their texels' mean 0.156, and the tilted ones 1.575 against 1.539.
+    /// </summary>
+    [Fact]
+    public void EachDirectionOfTheBorderTakesTheFarStoresMeanOverTheTexelsOfItsCone()
+    {
+        VulkanRenderer renderer = Renderer(EnvironmentScenes.FaceSize);
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = EnvironmentScenes.Dark();
+            snapshot.Ambient = default;
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: plane,
+                    material: EnvironmentScenes.Emissive(renderer, new(Radiance, Radiance, Radiance)),
+                    center: new(0, 12, 12),
+                    halfSize: 3,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            for (int frame = 0; frame < 6; frame++)
+                EnvironmentScenes.Still(renderer, snapshot, time: 1);
+
+            // Each cone's mean of the far store by each texel's exact solid angle, with the stars' mean on the sky texels
+            // as the border adds it.
+            float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
+            var sums = new double[VolumeSweepLayout.Directions];
+            var angles = new double[VolumeSweepLayout.Directions];
+            for (int face = 0; face < CubeFaces.Count; face++)
+            {
+                Half[] data = renderer.ReadFarLightFace((CubeFace)face);
+                int size = (int)MathF.Sqrt(data.Length / 4);
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    Vector3 unit = CubeFaces.Direction((CubeFace)face, (x + 0.5f) / size, (y + 0.5f) / size);
+                    Vector4 texel = EnvironmentScenes.Texel(face: data, size: size, x: x, y: y);
+                    double w = CubeFaces.TexelSolidAngle(x, y, size);
+                    int d = ConeOf(unit);
+                    sums[d] += w * (texel.X + texel.W * StarField.MeanRadiance(unit, pixelAngle).X);
+                    angles[d] += w;
+                }
+            }
+            Vector3[] border = renderer.ReadVolumeBorderLight();
+            float brightest = 0;
+            for (int d = 0; d < border.Length; d++)
+                brightest = MathF.Max(brightest, (float)(sums[d] / angles[d]));
+            var rows = new List<string>();
+            for (int d = 0; d < border.Length; d++)
+            {
+                float mean = (float)(sums[d] / angles[d]);
+                rows.Add(FormattableString.Invariant($"{d}: {border[d].X:G4}/{mean:G4}"));
+                // The border weighs a texel by 1/r³ at its center, its solid angle to within 0.1% at 32 texels per side.
+                border[d]
+                    .X.Should()
+                    .BeApproximately(mean, 0.005f * brightest, $"direction {d} takes its texels' mean (read {border[d]})");
+            }
+            VolumeTestReport.Write($"border over its texels' cone mean: {string.Join("; ", rows)}");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// Under a uniform sky every direction holds the sky's radiance, so any weights give the sky: every diffuse and broad
     /// specular lobe of every cell is the sky.
     /// </summary>
