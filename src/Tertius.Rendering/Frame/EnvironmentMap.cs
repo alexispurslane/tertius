@@ -190,7 +190,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// fragments outside the light volume's box that the face of the camera's frame's map last drew, and the sky where no
     /// such fragment lies, with the open-sky share in alpha. So it shows what lies behind a near surface. It is drawn with
     /// that map's faces, so a face is as old as that map's face (https://github.com/alexispurslane/tertius/wiki/environment-map,
-    /// "The capture"). No pass reads it yet: the light volume's outer border will (#191).
+    /// "The capture"). The light volume's border reads each face on the draw that captures it, and moves its light toward
+    /// the capture over <see cref="BlendFrames"/> draws (volume.glsl, THE FACES' PARTS).
     /// </summary>
     public GpuImage? FarLight { get; }
 
@@ -245,7 +246,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// draws", decision 26): grows the images when the served chain is longer than ever before, then returns the faces that
     /// drawn frame <paramref name="frame"/> draws of each served map. A map draws every face when it is not kept from
     /// <see cref="DrawnFor"/> or the draw refreshes every face, and its slots in turn otherwise. The returned masks and
-    /// <see cref="IrradianceBlendFrames"/> describe the draw that this call prepares, until the next call.
+    /// <see cref="BlendFrames"/> describe the draw that this call prepares, until the next call.
     /// <see cref="Drew"/> stores the chain after submission.
     /// </summary>
     /// <param name="served">The served chain, frame ids root first: from 1 to <see cref="EnvironmentChain.MaxMaps"/> of them.</param>
@@ -288,10 +289,11 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// The draws over which the faces of map <paramref name="map"/> that the last <see cref="FacesFor"/> chose move its
-    /// published diffuse light to their capture, the current draw included. An ordinary capture takes one turn of the
+    /// published light to their capture, the current draw included (face_ease.glsl): the map's diffuse light, and the far
+    /// light of the light volume's border for the camera's frame's map. An ordinary capture takes one turn of the
     /// faces (<see cref="EnvironmentFaces.TurnDraws"/>). A refresh takes one draw.
     /// </summary>
-    public uint IrradianceBlendFrames(int map) => blendDrawsOfMaps[map];
+    public uint BlendFrames(int map) => blendDrawsOfMaps[map];
 
     /// <summary>
     /// Records that the drawn frame in frame slot <paramref name="slot"/> was submitted for the served chain
