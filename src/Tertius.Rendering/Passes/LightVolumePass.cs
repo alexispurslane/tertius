@@ -77,7 +77,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint FieldOffset = SweepPrepOffset + SweepPrepBytes;
     internal const uint FieldLength = FieldBytes;
     private const uint BounceBytes = CellCount * PlanesPerCell * 16;
-    private const uint FilteredBytes = CellCount * 12 * 16;
+
+    // The filtered lobes (volume.glsl, volume.filtered), for the test hook VulkanRenderer.ReadVolumeFiltered: twelve vec4
+    // per cell, the six diffuse lobes and the six broad specular lobes, after the bounce lights.
+    internal const uint FilteredOffset = FieldOffset + FieldBytes + BounceBytes;
+    internal const uint FilteredBytes = CellCount * 12 * 16;
 
     /// <summary>The bins of each cell (volume.glsl, THE BINS): six signed facings times three height thirds.</summary>
     internal const int BinsPerCell = 18;
@@ -93,16 +97,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 30,965,056 bytes in. The reduce
     // pass (volume_planes.comp) writes every cell's in each frame, so the frame's clear leaves them alone.
-    internal const uint FieldPointsOffset =
-        PlanesOffset
-        + PlanesBytes
-        + DirectLightBytes
-        + VisMaskBytes
-        + TapBytes
-        + SweepPrepBytes
-        + FieldBytes
-        + BounceBytes
-        + FilteredBytes;
+    internal const uint FieldPointsOffset = FilteredOffset + FilteredBytes;
     internal const uint FieldPointsBytes = CellCount * 4;
 
     /// <summary>

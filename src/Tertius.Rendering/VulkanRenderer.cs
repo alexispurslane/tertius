@@ -1677,6 +1677,22 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// The light volume's filtered lobes of the last frame (volume_filter.comp): twelve per cell, indexed
+    /// <c>cell * 12 + side</c> for the diffuse lobe toward axis side <c>side</c> (volume.glsl, axisNormal) and
+    /// <c>cell * 12 + 6 + side</c> for the broad specular lobe. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector4[] ReadVolumeFiltered() =>
+        MemoryMarshal
+            .Cast<uint, Vector4>(
+                ReadBufferWords(
+                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+                    offset: LightVolumePass.FilteredOffset,
+                    bytes: LightVolumePass.FilteredBytes
+                )
+            )
+            .ToArray();
+
+    /// <summary>
     /// The far light that entered the light volume's outer grid along each direction in the last frame (volume.glsl, THE
     /// BORDER), in plain radiance, indexed by direction. A test hook: it waits for the device to be idle.
     /// </summary>
