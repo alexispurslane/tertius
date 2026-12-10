@@ -11,6 +11,8 @@ const int Directions = 32;
 const int Taps = 27;
 // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
 const int CellCount = 14024;
+// The taps of volume_source_border.comp: the length of LightVolumePass.BorderTaps, which a test compares.
+const int ListedBorderTaps = 48104;
 // The pixels per row of the shading pass's raster, which holds one pixel per plane slot at planeSlotIndex
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 slots.
 const int PlaneColumns = 4096;

@@ -1,0 +1,138 @@
+== ter-kh4g-cabin-timing: main 3e0aa5bc3, head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 8.205, runs 8.228, 8.205, 8.210, 8.184, 8.177, spread 0.051
+  main: median 8.132, runs 8.289, 8.155, 8.132, 8.089, 8.088, spread 0.201
+  new: median 8.265, runs 8.280, 8.268, 8.244, 8.233, 8.265, spread 0.046
+head against main: +0.073 ms (+0.9%), the runs overlap: within the noise.
+  directional light volume: 1.464 -> 1.581 ms (+0.117)
+  leaving light: 1.590 -> 1.610 ms (+0.020)
+  direct light: 0.647 -> 0.628 ms (-0.019)
+  contact occlusion: 0.396 -> 0.387 ms (-0.009)
+  light pyramid: 0.105 -> 0.108 ms (+0.003)
+  FSR 3.1: 0.567 -> 0.564 ms (-0.002)
+  depth pyramid: 0.117 -> 0.115 ms (-0.002)
+  accumulate indirect specular: 0.292 -> 0.291 ms (-0.001)
+  transparent: 0.135 -> 0.134 ms (-0.001)
+  bloom: 0.223 -> 0.222 ms (-0.001)
+  G-buffer: 0.726 -> 0.725 ms (-0.001)
+  composite: 0.178 -> 0.177 ms (-0.001)
+  shadow maps: 0.777 -> 0.778 ms (+0.001)
+  tone map: 0.060 -> 0.060 ms (-0.000)
+  environment prefilter: 0.046 -> 0.045 ms (-0.000)
+  screen trace resolve: 0.042 -> 0.042 ms (-0.000)
+  reflection rays: 0.167 -> 0.166 ms (-0.000)
+  key and fill: 0.083 -> 0.083 ms (-0.000)
+  surface test: 0.098 -> 0.098 ms (-0.000)
+== ter-kh4g-crowd-timing: main 3e0aa5bc3, head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 7.146, runs 7.143, 7.136, 7.162, 7.155, 7.146, spread 0.026
+  main: median 7.111, runs 7.093, 7.125, 7.124, 7.102, 7.111, spread 0.032
+  new: median 7.150, runs 7.127, 7.152, 7.150, 7.154, 7.146, spread 0.027
+head against main: +0.035 ms (+0.5%), every run differs.
+  directional light volume: 1.146 -> 1.171 ms (+0.026)
+  environment faces: 0.062 -> 0.036 ms (-0.026)
+  leaving light: 0.435 -> 0.451 ms (+0.016)
+  deformation: 0.479 -> 0.482 ms (+0.003)
+  light pyramid: 0.056 -> 0.058 ms (+0.003)
+  shadow maps: 1.576 -> 1.578 ms (+0.002)
+  reflection rays: 0.458 -> 0.459 ms (+0.001)
+  accumulate indirect specular: 0.255 -> 0.256 ms (+0.001)
+  screen trace resolve: 0.062 -> 0.062 ms (+0.000)
+  bloom: 0.218 -> 0.218 ms (+0.000)
+  FSR 3.1: 0.495 -> 0.495 ms (+0.000)
+  G-buffer: 0.710 -> 0.710 ms (-0.000)
+  environment prefilter: 0.040 -> 0.040 ms (+0.000)
+  contact occlusion: 0.142 -> 0.143 ms (+0.000)
+  direct light: 0.097 -> 0.097 ms (+0.000)
+  tone map: 0.058 -> 0.058 ms (+0.000)
+  transparent: 0.032 -> 0.033 ms (+0.000)
+  composite: 0.099 -> 0.099 ms (-0.000)
+  reflection share: 0.015 -> 0.015 ms (+0.000)
+== temporal-upscale-timing: main 3e0aa5bc3, head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 6.955, runs 6.958, 7.940, 6.953, 6.930, 6.955, spread 1.009
+  main: median 7.018, runs 7.049, 7.008, 7.181, 7.018, 6.999, spread 0.182
+  new: median 6.942, runs 7.038, 6.997, 6.942, 6.933, 6.936, spread 0.105
+head against main: -0.062 ms (-0.9%), the runs overlap: within the noise.
+  environment faces: 0.160 -> 0.108 ms (-0.052)
+  leaving light: 0.572 -> 0.600 ms (+0.028)
+  directional light volume: 0.991 -> 0.985 ms (-0.007)
+  local shadows: 1.001 -> 1.007 ms (+0.006)
+  light pyramid: 0.093 -> 0.096 ms (+0.003)
+  composite: 0.166 -> 0.164 ms (-0.003)
+  G-buffer: 0.535 -> 0.533 ms (-0.001)
+  key and fill: 0.097 -> 0.096 ms (-0.001)
+  transparent: 0.087 -> 0.086 ms (-0.001)
+  contact occlusion: 0.274 -> 0.275 ms (+0.001)
+  back faces: 0.212 -> 0.211 ms (-0.001)
+  depth pyramid: 0.115 -> 0.116 ms (+0.000)
+  environment prefilter: 0.045 -> 0.044 ms (-0.000)
+  direct light: 0.405 -> 0.404 ms (-0.000)
+  FSR 3.1: 0.550 -> 0.551 ms (+0.000)
+  surface test: 0.096 -> 0.096 ms (-0.000)
+  shadow maps: 0.788 -> 0.788 ms (+0.000)
+  bloom: 0.226 -> 0.226 ms (+0.000)
+  reflection rays: 0.148 -> 0.148 ms (-0.000)
+== loose-0: head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 4.112, runs 4.112, 4.109, 4.110, 4.121, 4.118, spread 0.012
+  new: median 4.111, runs 4.108, 4.111, 4.107, 4.117, 4.118, spread 0.011
+new against head: -0.001 ms (-0.0%), the runs overlap: within the noise.
+  contact occlusion: 0.330 -> 0.329 ms (-0.001)
+  directional light volume: 0.963 -> 0.962 ms (-0.000)
+  leaving light: 0.919 -> 0.919 ms (+0.000)
+  bloom: 0.221 -> 0.221 ms (+0.000)
+== loose-20: head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 4.176, runs 4.176, 4.170, 4.170, 4.180, 4.181, spread 0.011
+  new: median 4.291, runs 4.289, 4.292, 4.294, 4.290, 4.291, spread 0.004
+new against head: +0.115 ms (+2.8%), every run differs.
+  directional light volume: 1.018 -> 1.121 ms (+0.103)
+  light pyramid: 0.074 -> 0.084 ms (+0.009)
+  composite: 0.123 -> 0.125 ms (+0.002)
+  FSR 3.1: 0.515 -> 0.516 ms (+0.001)
+== loose-100, before the merge of the face ease: base 43690ec80, can 8254924e2
+GPU frame span without the capture pass, ms, per run:
+  base: median 4.805, runs 4.805, 4.802, 4.791, 4.831, 4.824, spread 0.040
+  can: median 5.185, runs 5.166, 5.162, 5.185, 5.190, 5.191, spread 0.029
+can against base: +0.380 ms (+7.9%), every run differs.
+  directional light volume: 1.111 -> 1.338 ms (+0.227)
+  leaving light: 1.361 -> 1.515 ms (+0.154)
+  FSR 3.1: 0.534 -> 0.532 ms (-0.002)
+  contact occlusion: 0.342 -> 0.344 ms (+0.002)
+== loose-20-round, before the merge of the face ease: base 43690ec80, can 8254924e2
+GPU frame span without the capture pass, ms, per run:
+  base: median 4.266, runs 4.270, 4.265, 4.273, 4.266, 4.261, spread 0.012
+  can: median 4.384, runs 4.400, 4.424, 4.384, 4.383, 4.381, spread 0.042
+can against base: +0.118 ms (+2.8%), every run differs.
+  directional light volume: 1.087 -> 1.202 ms (+0.115)
+  leaving light: 0.927 -> 0.926 ms (-0.001)
+  contact occlusion: 0.331 -> 0.331 ms (+0.001)
+  direct light: 0.059 -> 0.060 ms (+0.000)
+== loose-100-round, before the merge of the face ease: base 43690ec80, can 8254924e2
+GPU frame span without the capture pass, ms, per run:
+  base: median 5.151, runs 5.149, 5.151, 5.141, 5.204, 8.248, spread 3.107
+  can: median 5.499, runs 5.487, 5.487, 5.507, 5.507, 5.499, spread 0.020
+can against base: +0.348 ms (+6.8%), the runs overlap: within the noise.
+  directional light volume: 1.162 -> 1.475 ms (+0.313)
+  leaving light: 1.618 -> 1.653 ms (+0.035)
+  light pyramid: 0.085 -> 0.081 ms (-0.004)
+  contact occlusion: 0.336 -> 0.338 ms (+0.002)
+== loose-100, a series with slow runs (fl): head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 6.943, runs 4.781, 6.971, 6.943, 6.942, 6.947, spread 2.190
+  new: median 7.494, runs 5.146, 5.149, 7.530, 7.494, 7.495, spread 2.384
+new against head: +0.551 ms (+7.9%), the runs overlap: within the noise.
+  directional light volume: 1.616 -> 1.948 ms (+0.332)
+  leaving light: 2.073 -> 2.293 ms (+0.220)
+  contact occlusion: 0.541 -> 0.527 ms (-0.014)
+  depth pyramid: 0.172 -> 0.167 ms (-0.004)
+== loose-100, a series with slow runs (fm): head 95769e67b, new 694d5f332
+GPU frame span without the capture pass, ms, per run:
+  head: median 7.103, runs 4.855, 7.067, 7.275, 7.173, 7.103, spread 2.419
+  new: median 7.690, runs 7.652, 7.690, 7.682, 7.740, 7.730, spread 0.088
+new against head: +0.587 ms (+8.3%), every run differs.
+  directional light volume: 1.633 -> 2.012 ms (+0.379)
+  leaving light: 2.090 -> 2.321 ms (+0.231)
+  accumulate indirect specular: 0.405 -> 0.407 ms (+0.003)
+  light pyramid: 0.087 -> 0.088 ms (+0.001)
