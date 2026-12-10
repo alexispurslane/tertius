@@ -453,17 +453,19 @@ vec4 volumeLobes(int first, vec3 n)
 //
 // THE READ'S BLOCK (#155, #201, #206). The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
 // planeReadBlock, from 0 to 1. The reduce pass chooses it, so it costs the read nothing. It follows the plane's sheet:
-// the columns of the cell and its 8 neighbors across the facing's axis where surfaces of the same facing lie within
-// SheetSlack of the plane, carried on past the cell. A bin in front of or behind the plane's own that covers all
-// its columns is another surface, as the wall behind a person, and not of the sheet. The sheet shows what the surface
-// is, which the plane's own masks cannot show where a cell's face cuts it:
+// the columns of the bins of the same facing in the 27 cells around it whose planes meet the plane. Two planes meet when
+// their heights along the facing's axis, halfway between their places, differ by at most SheetSlack. So the sheet follows
+// a surface around a fold, where the plane, carried on past the cell, would leave it. A bin in front of or behind the
+// plane's own that covers all its columns is another surface, as the wall behind a person, and not of the sheet. The
+// sheet shows what the surface is, which the plane's own masks cannot show where a cell's face cuts it:
 // - The sheet touches every column of the cell: a wall, which closes the cell. It blocks whole, however it folds in the
 //   cell. The Blue Danube's hull folds by 51° at a wall's foot, and while its planes blocked by their flatness, a floor
 //   beside it took a sixth of the light of the sunlit cells outside (#206).
-// - No read column (THE TWO MASKS) lies in a wide part of the sheet, 2 × 2 center columns or 3 × 3 touched ones: a
-//   slender part, such as a railing's post. It blocks SlenderReadBlock of its flatness's block. A post 5 cm wide closes
-//   whole columns of 25 cm on the 1 m grid, so it hid a corner's light over five times its width, and the floor at its
-//   base read black in a lobe with a firm edge (#201).
+// - No read column (THE TWO MASKS) lies in a wide part of the sheet: 3 × 3 touched columns, 2 × 2 center columns, or 2 × 2
+//   touched columns with two neighboring centers, in a bin whose area fills its center columns, so that the part is wider
+//   than half a column. The plane is a slender part, such as a railing's post. It blocks SlenderReadBlock of its
+//   flatness's block. A post 5 cm wide closes whole columns of 25 cm on the 1 m grid, so it hid a corner's light over five
+//   times its width, and the floor at its base read black in a lobe with a firm edge (#201).
 // - Any other plane: a body that ends in the cell. It blocks by its bin's flatness, the length of the bin's summed area
 //   times normal over its area, which is 1 where the surfaces are flat and less where they curve in the cell. One plane
 //   cannot follow a curved surface, so it stands off the surface at the ends of its patch, by centimeters on a person's

@@ -111,11 +111,31 @@ internal static class VolumePlanes
     /// <summary>The steps of a plane's block in the read in its 4 bits (volume.glsl, PlaneBlockSteps).</summary>
     public const float BlockSteps = 15;
 
-    // The flatness at which a plane's block in the read falls to 0, how far from a plane a third of its facing still is of
-    // its sheet, in cells, and the share that a slender part blocks (volume.glsl, THE READ'S BLOCK).
+    // The flatness at which a plane's block in the read falls to 0, the most that the heights of two planes of one sheet
+    // differ halfway between their places, in cells, and the share that a slender part blocks (volume.glsl, THE READ'S
+    // BLOCK).
     private const float CurvedFlatness = 0.8f;
     private const float SheetSlack = 1 / 3f;
     private const float SlenderReadBlock = 1 / 5f;
+
+    // The share of its center columns that a bin's area fills at least where its surface is wider than half a column.
+    private const float FilledCenters = 0.75f;
+
+    /// <summary>
+    /// The place, in the cell, and the normal of the plane of a bin with area (volume_planes.comp, binPlane).
+    /// </summary>
+    private static (Vector3 Place, Vector3 Normal) BinPlane(uint[] bins, int cell, int bin)
+    {
+        int at = (cell * BinsPerCell + bin) * BinWords;
+        int facing = bin / HeightBins;
+        Vector3 sums = new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]);
+        return (
+            new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bins[at] * PlaceScale),
+            sums.LengthSquared() > 0
+                ? Vector3.Normalize(sums)
+                : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1)
+        );
+    }
 
     /// <summary>
     /// The share of a line that the plane of a bin blocks in the read where its mask covers the line whole (volume.glsl,
@@ -123,77 +143,90 @@ internal static class VolumePlanes
     /// of the cell, else the block of the bin's <paramref name="flatness"/>, of which a slender part, with no read column
     /// in a wide part of its sheet, keeps <see cref="SlenderReadBlock"/>.
     /// </summary>
-    private static float ReadBlock(uint[] bins, int cell, int bin, Vector3 normal, float offset, float flatness)
+    private static float ReadBlock(uint[] bins, int cell, int bin, float flatness)
     {
         int level = LevelOfCell(cell);
         int side = SideOf(level);
         int index = cell - FirstCellOf(level);
-        int[] c = [index % side, index / side % side, index / side / side];
+        (int X, int Y, int Z) c = (index % side, index / side % side, index / side / side);
         int facing = bin / HeightBins;
         int axis = facing / 2;
         int across = (axis + 1) % 3;
         int along = (axis + 2) % 3;
         uint masks = bins[(cell * BinsPerCell + bin) * BinWords + 7];
         uint covered = masks >> 16 != 0 ? masks >> 16 : masks & 0xffffu;
+        (Vector3 place, Vector3 normal) = BinPlane(bins, cell, bin);
 
-        // Whether a surface of the sheet touches, or covers the center of, the column (x, y) from the cell's low corner.
-        // A bit of 0 to 15 is a touch bit of the column in its cell, and the center bits follow.
-        bool Holds(int x, int y, int centers)
+        // The sheet's bins: the cells from the plane's cell to the bin's cell, and the bin's two masks.
+        (int Across, int Along, uint Masks)[] sheet =
+        [
+            .. from x in Enumerable.Range(-1, 3)
+            from y in Enumerable.Range(-1, 3)
+            from z in Enumerable.Range(-1, 3)
+            let q = (X: c.X + x, Y: c.Y + y, Z: c.Z + z)
+            where new[] { q.X, q.Y, q.Z }.All(i => i >= 0 && i < side)
+            let step = new Vector3(x, y, z)
+            let other = CellOf(level, q)
+            from third in Enumerable.Range(0, HeightBins)
+            let otherBin = facing * HeightBins + third
+            let at = (other * BinsPerCell + otherBin) * BinWords
+            where bins[at] != 0
+            let own = other == cell && otherBin == bin
+            let sameColumns = Axis(step, across) == 0 && Axis(step, along) == 0
+            // A bin in front of or behind the plane's own that covers all its columns is another surface.
+            where own || !(sameColumns && (bins[at + 7] >> 16 & covered) == covered)
+            let plane = BinPlane(bins, other, otherBin)
+            let halfway =
+                (
+                    Vector3.Clamp(place, Vector3.Zero, Vector3.One)
+                    + Vector3.Clamp(plane.Place, Vector3.Zero, Vector3.One)
+                    + step
+                ) / 2
+            let height = Vector3.Dot(normal, place - halfway) / Axis(normal, axis)
+            let otherHeight = Vector3.Dot(plane.Normal, plane.Place + step - halfway) / Axis(plane.Normal, axis)
+            where MathF.Abs(height - otherHeight) <= SheetSlack
+            select ((int)Axis(step, across), (int)Axis(step, along), bins[at + 7]),
+        ];
+        // Whether a bin of the sheet touches the column (x, y) from the cell's low corner, or covers its center.
+        bool Holds(int x, int y, int bits)
         {
             int cellX = (int)MathF.Floor(x / 4f);
             int cellY = (int)MathF.Floor(y / 4f);
-            int bit = centers + x - 4 * cellX + 4 * (y - 4 * cellY);
-            float height =
-                0.5f
-                + (offset - Axis(normal, across) * ((x + 0.5f) / 4 - 0.5f) - Axis(normal, along) * ((y + 0.5f) / 4 - 0.5f))
-                    / Axis(normal, axis);
-            for (int layer = -1; layer <= 1; layer++)
-            {
-                int[] q = [.. c];
-                q[across] += cellX;
-                q[along] += cellY;
-                q[axis] += layer;
-                if (q.Any(i => i < 0 || i >= side))
-                    continue;
-                int at = CellOf(level, (q[0], q[1], q[2])) * BinsPerCell + facing * HeightBins;
-                for (int third = 0; third < HeightBins; third++)
-                {
-                    float low = layer + third / (float)HeightBins;
-                    bool near = height >= low - SheetSlack && height <= low + 1f / HeightBins + SheetSlack;
-                    bool own = at + third == cell * BinsPerCell + bin;
-                    // A bin in front of or behind the plane's own that covers all its columns is another surface.
-                    bool other =
-                        cellX == 0
-                        && cellY == 0
-                        && !own
-                        && (bins[(at + third) * BinWords + 7] >> 16 & covered) == covered;
-                    if ((near || own) && !other && (bins[(at + third) * BinWords + 7] >> bit & 1) != 0)
-                        return true;
-                }
-            }
-            return false;
+            int bit = bits + x - 4 * cellX + 4 * (y - 4 * cellY);
+            return sheet.Any(b => b.Across == cellX && b.Along == cellY && (b.Masks >> bit & 1) != 0);
         }
-        // Whether the column lies in a block of `size` × `size` columns that all hold the bit.
-        bool InBlock(int x, int y, int size, int centers) =>
-            Enumerable
-                .Range(0, size * size)
-                .Any(low =>
-                    Enumerable
-                        .Range(0, size * size)
-                        .All(k => Holds(x - low % size + k % size, y - low / size + k / size, centers))
-                );
+        bool Touched(int x, int y) => Holds(x, y, bits: 0);
+        bool Center(int x, int y) => Holds(x, y, bits: 16);
+        // Whether the block of `size` × `size` columns from (x, y) is touched whole.
+        bool TouchedBlock(int x, int y, int size) =>
+            Enumerable.Range(0, size * size).All(k => Touched(x + k % size, y + k / size));
+        bool CenterBlock(int x, int y) =>
+            Center(x, y) && Center(x + 1, y) && Center(x, y + 1) && Center(x + 1, y + 1);
+        float area = Math.Abs((int)bins[(cell * BinsPerCell + bin) * BinWords + 1 + axis]) / NormalScale;
+        int centers = BitOperations.PopCount(masks >> 16);
+        bool filled = centers > 0 && area >= FilledCenters * 256 * centers;
+        // Whether two neighbors of the block of 2 × 2 columns from (x, y) have their centers covered.
+        bool CentersMeet(int x, int y) =>
+            (Center(x, y) && Center(x + 1, y))
+            || (Center(x, y + 1) && Center(x + 1, y + 1))
+            || (Center(x, y) && Center(x, y + 1))
+            || (Center(x + 1, y) && Center(x + 1, y + 1));
 
-        if (Enumerable.Range(0, 16).All(k => Holds(k % 4, k / 4, centers: 0)))
+        if (TouchedBlock(x: 0, y: 0, size: 4))
             return 1;
         uint read = ReadMask(touch: masks & 0xffffu, centers: masks >> 16);
         bool wide = Enumerable
             .Range(0, 16)
+            .Where(k => (read >> k & 1) != 0)
             .Any(k =>
-                (read >> k & 1) != 0
-                && (
-                    InBlock(x: k % 4, y: k / 4, size: 2, centers: 16)
-                    || InBlock(x: k % 4, y: k / 4, size: 3, centers: 0)
-                )
+                Enumerable
+                    .Range(0, 4)
+                    .Select(low => (X: k % 4 - low % 2, Y: k / 4 - low / 2))
+                    .Any(low =>
+                        CenterBlock(low.X, low.Y)
+                        || (filled && TouchedBlock(low.X, low.Y, size: 2) && CentersMeet(low.X, low.Y))
+                    )
+                || Enumerable.Range(0, 9).Any(low => TouchedBlock(k % 4 - low % 3, k / 4 - low / 3, size: 3))
             );
         float body = Math.Clamp(1 - (1 - flatness) / (1 - CurvedFlatness), 0, 1);
         return wide ? body : SlenderReadBlock * body;
@@ -995,26 +1028,17 @@ internal static class VolumePlanes
                 taken |= 1u << best;
                 int at = (cell * BinsPerCell + best) * BinWords;
                 Vector3 sums = new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]);
-                int facing = best / HeightBins;
-                Vector3 n =
-                    sums.LengthSquared() > 0
-                        ? Vector3.Normalize(sums)
-                        : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1);
-                Vector3 local =
-                    new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bestArea * PlaceScale);
-                float offset = Vector3.Dot(n, local - new Vector3(0.5f));
+                (Vector3 local, Vector3 n) = BinPlane(bins, cell, best);
                 (uint x, uint y) = Pack(
                     new(
                         Normal: n,
-                        Offset: offset,
-                        Facing: facing,
+                        Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
+                        Facing: best / HeightBins,
                         Mask: bins[at + 7] & 0xffffu,
                         Block: ReadBlock(
                             bins: bins,
                             cell: cell,
                             bin: best,
-                            normal: n,
-                            offset: offset,
                             flatness: sums.Length() / (bestArea * NormalScale)
                         )
                     )

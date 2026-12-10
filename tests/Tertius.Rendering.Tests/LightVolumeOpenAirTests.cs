@@ -254,11 +254,11 @@ public sealed class LightVolumeOpenAirTests
         // per plane (volume.glsl, THE TWO MASKS) and the read's cover edge of 15/32: 31, 43 and 21. With the read's slab
         // (THE SLAB, #177), a line that starts in the slab behind a plane that its fit moved off the frame blocks in part:
         // 31, 52 and 22. With the block that each plane takes from its sheet (THE READ'S BLOCK, #201), the frame's bars are
-        // slender and block a fifth: 2, 28 and 15. Right: 0.
+        // slender and block a fifth: 2, 6 and 3. Right: 0.
         blocked
             .Should()
             .BeLessThanOrEqualTo(
-                35,
+                12,
                 $"a plane blocks almost only within 1/8 cell of its surface (first blocked line {first})"
             );
     }

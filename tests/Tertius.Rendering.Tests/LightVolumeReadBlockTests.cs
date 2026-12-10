@@ -62,12 +62,13 @@ public sealed class LightVolumeReadBlockTests
 
     /// <summary>
     /// The post stands at several places against the 1 m grid, whose mask columns are 25 cm wide: in the middle of a column,
-    /// across the border of two columns, and across the border of two cells.
+    /// across the border of two columns, beside it, and across the border of two cells, in halves and by 1 and 4 cm.
     /// </summary>
     [Theory]
     [InlineData(0.12f, 0.28f)]
     [InlineData(0.25f, 0.2f)]
     [InlineData(0.0f, 0.2f)]
+    [InlineData(0.015f, 0.2f)]
     [InlineData(0.1f, 0.06f)]
     [InlineData(0.37f, 0.0f)]
     public void AFloorAtTheBaseOfAPostThinnerThanAMaskColumnSeesMostOfEachLevelsCorners(float x, float y)
@@ -113,16 +114,22 @@ public sealed class LightVolumeReadBlockTests
     private static readonly Vector2 Above = Vector2.Normalize(new(-0.25f, 0.97f));
 
     /// <summary>
-    /// A hull past the floor's end, a sheet without thickness whose two sides are both drawn, as the Blue Danube's hull
-    /// (#206). Below <paramref name="fold"/> (x, z) it leans out by 35°, and above it leans in by 14°.
+    /// A hull past the floor's end, as the Blue Danube's (#206). Below <paramref name="fold"/> (x, z) it leans out by 35°,
+    /// and above it leans in by 14°.
     /// </summary>
-    private static MeshData FoldedHull(Vector2 fold)
+    private static MeshData FoldedHull(Vector2 fold) => Sheet(fold - 1.2f * Below, fold, fold + 2.6f * Above);
+
+    /// <summary>
+    /// A sheet without thickness whose two sides are both drawn, 5 m long along y, with a fold. The three places (x, z) are
+    /// its lower edge, its fold and its upper edge.
+    /// </summary>
+    private static MeshData Sheet(Vector2 low, Vector2 fold, Vector2 high)
     {
-        Vector2[] up = [fold - 1.2f * Below, fold, fold, fold + 2.6f * Above];
+        Vector2[] up = [low, fold, fold, high];
         Vertex[] vertices =
         [
             .. from i in Enumerable.Range(0, 8)
-            let along = i < 4 ? Below : Above
+            let along = Vector2.Normalize(i < 4 ? fold - low : high - fold)
             select new Vertex
             {
                 Position = new(x: up[i / 2].X, y: i % 2 == 0 ? -2.6f : 2.4f, z: up[i / 2].Y),
@@ -252,6 +259,37 @@ public sealed class LightVolumeReadBlockTests
         VolumePlanes.Plane[] strip = PlanesAlongZ(Box(new(3, -2, -5.42f), new(5.2f, 3, -5.37f)));
 
         strip.Should().HaveCount(2).And.OnlyContain(p => p.Mask == 0x1111 && p.Block == 1);
+    }
+
+    [Theory]
+    [InlineData(0.02f)]
+    [InlineData(0.05f)]
+    [InlineData(0.08f)]
+    public void TheLipOfAHullPastASharpFoldBlocksWholeWhenTheHullGoesOnInTheNextCell(float foldAbove)
+    {
+        // The hull comes down through the cell above and folds by 80° just above the cell's top face. Only its lip, which
+        // ends 12 cm below the fold, reaches into the cell. It touches one row of columns and covers no center. The plane of
+        // the lip, carried on past the fold, soon leaves the hull. The mesh's x, y and z axes turn to the world's z, x and y axes.
+        Vector2 fold = new(0.55f, 1 + foldAbove);
+        var hull = new VolumePlanes.Placed(
+            Mesh: Sheet(fold + new Vector2(-0.1f, -0.12f), fold, fold + new Vector2(-1.72f, 2)),
+            Position: new(x: 5.5f, y: 0, z: -6),
+            Rotation: Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.One), -2 * MathF.PI / 3),
+            Scale: Vector3.One
+        );
+        VolumePlanes.Plane[] lip = PlanesAlongZ(hull);
+
+        lip.Should().HaveCount(2).And.OnlyContain(p => p.Mask == 0xf000);
+        lip.Should().OnlyContain(p => p.Block == 1, "the lip and the hull are one sheet");
+    }
+
+    [Fact]
+    public void AStripWiderThanAColumnBlocksWholeWhereItCoversTheCentersOfOneRowOnly()
+    {
+        // 30 cm wide, from 5.3 to 5.6 m: it covers the centers of the second row of columns and reaches into the third.
+        VolumePlanes.Plane[] strip = PlanesAlongZ(Box(new(5.3f, -2, -5.42f), new(5.6f, 3, -5.37f)));
+
+        strip.Should().HaveCount(2).And.OnlyContain(p => p.Mask == 0x6666 && p.Block == 1);
     }
 
     [Theory]
