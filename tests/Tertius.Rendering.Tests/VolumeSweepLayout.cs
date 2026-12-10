@@ -81,14 +81,16 @@ internal static class VolumeSweepLayout
         var corners = new Vector3[3];
         for (int i = 0; i < 3; i++)
         {
-            Vector3 corner = Vector3.Normalize(
+            var corner = Vector3.Normalize(
                 Vector3.Cross(diagonal - Unit(DirectionStep(i)), diagonal - Unit(DirectionStep((i + 1) % 3)))
             );
             corners[i] = Vector3.Dot(corner, diagonal) < 0 ? -corner : corner;
         }
         double triple = Math.Abs(Vector3.Dot(corners[0], Vector3.Cross(corners[1], corners[2])));
         double cosines =
-            Vector3.Dot(corners[0], corners[1]) + Vector3.Dot(corners[1], corners[2]) + Vector3.Dot(corners[2], corners[0]);
+            Vector3.Dot(corners[0], corners[1])
+            + Vector3.Dot(corners[1], corners[2])
+            + Vector3.Dot(corners[2], corners[0]);
         double diagonalCone = 2 * Math.Atan2(triple, 1 + cosines);
         return d % 4 == 3 ? diagonalCone : (Math.PI / 2 - diagonalCone) / 3;
     }

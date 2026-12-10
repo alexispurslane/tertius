@@ -22,7 +22,11 @@ public sealed class FarBorderQuadratureTests
         Gpu.Headless(
             width: 160,
             height: 90,
-            environmentMap: SceneEnvironmentMap.Default with { FaceSize = faceSize, FacesPerFrame = CubeFaces.Count },
+            environmentMap: SceneEnvironmentMap.Default with
+            {
+                FaceSize = faceSize,
+                FacesPerFrame = CubeFaces.Count,
+            },
             lightVolume: true
         );
 
@@ -204,8 +208,8 @@ public sealed class FarBorderQuadratureTests
             // Each cone's mean of the far store by each texel's exact solid angle, with the stars' mean on the sky texels
             // as the border adds it.
             float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
-            var sums = new double[VolumeSweepLayout.Directions];
-            var angles = new double[VolumeSweepLayout.Directions];
+            double[] sums = new double[VolumeSweepLayout.Directions];
+            double[] angles = new double[VolumeSweepLayout.Directions];
             for (int face = 0; face < CubeFaces.Count; face++)
             {
                 Half[] data = renderer.ReadFarLightFace((CubeFace)face);
@@ -233,7 +237,11 @@ public sealed class FarBorderQuadratureTests
                 // The border weighs a texel by 1/r³ at its center, its solid angle to within 0.1% at 32 texels per side.
                 border[d]
                     .X.Should()
-                    .BeApproximately(mean, 0.005f * brightest, $"direction {d} takes its texels' mean (read {border[d]})");
+                    .BeApproximately(
+                        mean,
+                        0.005f * brightest,
+                        $"direction {d} takes its texels' mean (read {border[d]})"
+                    );
             }
             VolumeTestReport.Write($"border over its texels' cone mean: {string.Join("; ", rows)}");
         }

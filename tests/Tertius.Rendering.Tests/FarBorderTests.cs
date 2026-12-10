@@ -230,11 +230,32 @@ public sealed class FarBorderTests
                     for (int lobe = 0; lobe < 6; lobe++)
                     {
                         Vector3 gpu = AsColor(filtered[cell * 12 + lobe]);
-                        Vector3 solidAngles = Lobe(field: field, level: level, local: local, lobe: lobe, cone: VolumeSweepLayout.ConeSolidAngle);
+                        Vector3 solidAngles = Lobe(
+                            field: field,
+                            level: level,
+                            local: local,
+                            lobe: lobe,
+                            cone: VolumeSweepLayout.ConeSolidAngle
+                        );
                         Vector3 equal = Lobe(field: field, level: level, local: local, lobe: lobe, cone: _ => 1);
-                        ShouldBeWithin(actual: gpu, expected: sky, relative: 0.02f, because: $"cell {cell}'s lobe {lobe} lies in open space");
-                        ShouldBeWithin(actual: equal, expected: solidAngles, relative: 0.005f, because: $"cell {cell}'s lobe {lobe} under equal weights");
-                        ShouldBeWithin(actual: gpu, expected: solidAngles, relative: 0.005f, because: $"cell {cell}'s lobe {lobe} on the CPU");
+                        ShouldBeWithin(
+                            actual: gpu,
+                            expected: sky,
+                            relative: 0.02f,
+                            because: $"cell {cell}'s lobe {lobe} lies in open space"
+                        );
+                        ShouldBeWithin(
+                            actual: equal,
+                            expected: solidAngles,
+                            relative: 0.005f,
+                            because: $"cell {cell}'s lobe {lobe} under equal weights"
+                        );
+                        ShouldBeWithin(
+                            actual: gpu,
+                            expected: solidAngles,
+                            relative: 0.005f,
+                            because: $"cell {cell}'s lobe {lobe} on the CPU"
+                        );
                     }
                 }
             }
