@@ -1,0 +1,24 @@
+== orbitcabin 1920x1080 floor normal [0. 1. 0.] (100% of the low quarter), floor roughness 0.38; surface pixels with roughness over 0.5: 0.0%, 0.4 to 0.5: 0.0%, 0.3 to 0.4: 100.0%; floor distances [ 2.9 27.7]
+ 0.0 volume step -14.0 diff 0.24 spec 1.17 | map step -14.0 diff 0.24 spec 1.17 | map-darkened step -14.0 diff 0.24 spec 1.17
+ 0.2 volume step -3.0 diff 0.21 spec 1.15 | map step -3.0 diff 0.21 spec 1.15 | map-darkened step -3.0 diff 0.21 spec 1.15
+ 0.4 volume step +4.0 diff 0.21 spec 1.15 | map step +4.0 diff 0.21 spec 1.15 | map-darkened step +4.0 diff 0.21 spec 1.15
+ 0.6 volume step -3.0 diff 0.21 spec 1.14 | map step -3.0 diff 0.21 spec 1.14 | map-darkened step -3.0 diff 0.21 spec 1.14
+ 0.8 volume step -13.9 diff 0.23 spec 1.15 | map step -13.9 diff 0.23 spec 1.15 | map-darkened step -13.9 diff 0.23 spec 1.15
+== handoff540 1920x1080 floor normal [0. 1. 0.] (93% of the low quarter), floor roughness 0.38; surface pixels with roughness over 0.5: 18.1%, 0.4 to 0.5: 4.3%, 0.3 to 0.4: 74.3%; floor distances [ 2.9 16.2]
+ 0.0 volume step -5.0 diff 0.48 spec 1.31 | map step -5.0 diff 0.48 spec 1.31 | map-darkened step -5.0 diff 0.48 spec 1.31
+ 0.2 volume step -6.0 diff 0.49 spec 1.39 | map step -6.0 diff 0.49 spec 1.39 | map-darkened step -6.0 diff 0.49 spec 1.39
+ 0.4 volume step +163.9 diff 0.31 spec 0.76 | map step +163.1 diff 0.31 spec 0.71 | map-darkened step +163.1 diff 0.31 spec 0.73
+ 0.6 volume step -4.9 diff 0.66 spec 0.90 | map step -5.8 diff 0.66 spec 0.85 | map-darkened step -5.1 diff 0.66 spec 0.87
+ 0.8 volume step -162.5 diff 0.65 spec 1.47 | map step -162.5 diff 0.65 spec 1.47 | map-darkened step -162.5 diff 0.65 spec 1.47
+== hallway 1280x720 floor normal [-0.  1. -0.] (100% of the low quarter), floor roughness 0.38; surface pixels with roughness over 0.5: 0.0%, 0.4 to 0.5: 0.0%, 0.3 to 0.4: 99.8%; floor distances [2.8 7.4]
+ 0.0 volume step -30.0 diff 0.19 spec 0.91 | map step -30.0 diff 0.19 spec 0.91 | map-darkened step -30.0 diff 0.19 spec 0.91
+ 0.2 volume step -25.4 diff 0.19 spec 0.95 | map step -25.4 diff 0.19 spec 0.95 | map-darkened step -25.4 diff 0.19 spec 0.95
+ 0.4 volume step -26.1 diff 0.19 spec 0.91 | map step -26.1 diff 0.19 spec 0.91 | map-darkened step -26.1 diff 0.19 spec 0.91
+ 0.6 volume step -24.4 diff 0.18 spec 0.93 | map step -24.4 diff 0.18 spec 0.93 | map-darkened step -24.4 diff 0.18 spec 0.93
+ 0.8 volume step -28.8 diff 0.19 spec 0.93 | map step -28.8 diff 0.19 spec 0.93 | map-darkened step -28.8 diff 0.19 spec 0.93
+== crowd 1920x1080 floor normal [0. 1. 0.] (95% of the low quarter), floor roughness 0.38; surface pixels with roughness over 0.5: 0.0%, 0.4 to 0.5: 0.0%, 0.3 to 0.4: 99.9%; floor distances [ 4.9 17.4]
+ 0.0 volume step +0.0 diff 1.00 spec 1.00 | map step +0.0 diff 1.00 spec 1.00 | map-darkened step +0.0 diff 1.00 spec 1.00
+ 0.2 volume step +0.0 diff 1.00 spec 1.00 | map step +0.0 diff 1.00 spec 1.00 | map-darkened step +0.0 diff 1.00 spec 1.00
+ 0.4 volume step +11.8 diff 1.02 spec 1.01 | map step +11.8 diff 1.02 spec 1.01 | map-darkened step +11.8 diff 1.02 spec 1.01
+ 0.6 volume step +0.0 diff 1.00 spec 1.00 | map step +0.0 diff 1.00 spec 1.00 | map-darkened step +0.0 diff 1.00 spec 1.00
+ 0.8 volume step +0.0 diff 1.00 spec 1.00 | map step +0.0 diff 1.00 spec 1.00 | map-darkened step +0.0 diff 1.00 spec 1.00

@@ -1,0 +1,46 @@
+GPU frame span without the capture pass, ms, per run:
+  base: median 7.072, runs 7.145, 7.078, 7.064, 7.072, 7.070, spread 0.081
+  map: median 7.065, runs 7.087, 7.065, 7.065, 7.064, 7.070, spread 0.023
+  scaled: median 7.060, runs 7.077, 7.079, 7.049, 7.060, 7.043, spread 0.035
+  scaled03: median 6.413, runs 6.403, 6.413, 6.401, 6.417, 8.513, spread 2.112
+  scaled04: median 7.035, runs 7.043, 7.041, 7.033, 7.035, 7.021, spread 0.022
+
+map against base: -0.007 ms (-0.1%), the runs overlap: within the noise.
+  leaving light: 0.451 -> 0.448 ms (-0.003)
+  deformation: 0.491 -> 0.487 ms (-0.003)
+  reflection rays: 0.460 -> 0.459 ms (-0.001)
+  directional light volume: 1.091 -> 1.090 ms (-0.001)
+  shadow maps: 1.581 -> 1.580 ms (-0.001)
+  accumulate indirect specular: 0.255 -> 0.255 ms (-0.000)
+  FSR 3.1: 0.496 -> 0.495 ms (-0.000)
+  G-buffer: 0.712 -> 0.713 ms (+0.000)
+
+scaled against base: -0.012 ms (-0.2%), the runs overlap: within the noise.
+  composite: 0.099 -> 0.093 ms (-0.006)
+  deformation: 0.491 -> 0.486 ms (-0.005)
+  leaving light: 0.451 -> 0.448 ms (-0.003)
+  shadow maps: 1.581 -> 1.579 ms (-0.001)
+  transparent: 0.033 -> 0.032 ms (-0.001)
+  G-buffer: 0.712 -> 0.713 ms (+0.001)
+  FSR 3.1: 0.496 -> 0.496 ms (+0.000)
+  environment faces: 0.037 -> 0.037 ms (-0.000)
+
+scaled03 against base: -0.659 ms (-9.3%), the runs overlap: within the noise.
+  reflection rays: 0.460 -> 0.021 ms (-0.439)
+  accumulate indirect specular: 0.255 -> 0.153 ms (-0.102)
+  leaving light: 0.451 -> 0.405 ms (-0.046)
+  screen trace resolve: 0.063 -> 0.027 ms (-0.036)
+  composite: 0.099 -> 0.067 ms (-0.032)
+  FSR 3.1: 0.496 -> 0.487 ms (-0.009)
+  transparent: 0.033 -> 0.026 ms (-0.007)
+  G-buffer: 0.712 -> 0.716 ms (+0.003)
+
+scaled04 against base: -0.037 ms (-0.5%), every run differs.
+  accumulate indirect specular: 0.255 -> 0.231 ms (-0.024)
+  composite: 0.099 -> 0.091 ms (-0.008)
+  deformation: 0.491 -> 0.486 ms (-0.005)
+  FSR 3.1: 0.496 -> 0.491 ms (-0.005)
+  leaving light: 0.451 -> 0.448 ms (-0.003)
+  G-buffer: 0.712 -> 0.715 ms (+0.002)
+  transparent: 0.033 -> 0.032 ms (-0.001)
+  shadow maps: 1.581 -> 1.580 ms (-0.001)
