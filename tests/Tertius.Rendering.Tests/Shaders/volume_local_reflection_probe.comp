@@ -1,8 +1,13 @@
 #version 460
 // Test tool: the reflection that a rough white surface takes without a ray (THE LOCAL REFLECTION in volume_receive.glsl).
-// The surface faces up, 3 m below the camera: 3 m ahead of it in the even pixels and 10 m ahead in the odd ones. Each
-// pixel holds the luminance of the surface's reflection, of the environment's reflection there, of the light that reaches the
-// surface around the direction of its reflection and of the environment's light around the same direction.
+// The surface faces up, 3 m below the camera: 3 m ahead of it in the even columns and 10 m ahead in the odd ones. Row 0
+// has a roughness of 0.8, where no ray runs. Row 1 has 0.45, the middle of the band where the rays hand over to the map.
+// Each pixel of them holds the luminance of the surface's broad reflection, of the environment's reflection there, of the
+// light that reaches the surface around the direction of its reflection and of the environment's light around the same
+// direction. Row 2 is row 1's surface where no ray gives the sharp part, as without the screen tracer: the luminance of
+// its whole reflection, of the environment's, of its broad reflection, and the sharp part's share. Rows 3 and 4 are row 0
+// for two surfaces that face +z under the small plate of LightVolumeHandDownTests, where the finest grid sees nothing: near
+// the plate's edge, where the next grid sees past it, and under its middle.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -13,13 +18,28 @@ void main()
     if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
         return;
     vec3 position = vec3(0.0, -3.0, pixel.x % 2 == 0 ? -3.0 : -10.0);
-    vec3 view = normalize(-position), up = vec3(0, 1, 0);
+    vec3 up = vec3(0, 1, 0);
+    if (pixel.y >= 3)
+    {
+        position = vec3(0.0, pixel.y == 3 ? 0.075 : 0.0, -1.08);
+        up = vec3(0, 0, 1);
+    }
+    vec3 view = normalize(-position);
+    float roughness = pixel.y == 1 || pixel.y == 2 ? 0.45 : 0.8;
+    // The normal sees the sky alone, and the reflection's lobe a quarter of ground.
     ShadingInput s = ShadingInput(
-        position, vec3(1), up, up, 0.0, 0.8, 0.0, 0.75, 0.75, 0.01, 0u, ShadingStandard, vec3(0));
+        position, vec3(1), up, up, 0.0, roughness, 0.0, 1.0, 0.75, 0.01, 0u, ShadingStandard, vec3(0));
     IndirectLight source = closedFormScene(s, view);
     MaterialFactors white = MaterialFactors(vec3(1), vec3(1));
     vec3 diffuse = source.diffuse, specular = source.specular, broad;
     uint corners;
+    if (pixel.y == 2)
+    {
+        applyLightVolumeSplit(s, view, white, false, diffuse, specular, broad, corners);
+        imageStore(specularSample, pixel, vec4(
+            luminance(specular), luminance(source.specular), luminance(broad), glossyShare(roughness)));
+        return;
+    }
     applyLightVolumeSplit(s, view, white, true, diffuse, specular, broad, corners);
     // The same place, shaded as a surface that faces along the reflection: its diffuse light is the light around it.
     ShadingInput turned = s;

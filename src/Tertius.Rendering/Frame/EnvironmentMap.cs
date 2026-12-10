@@ -529,12 +529,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             type: DescriptorType.StorageBuffer,
             buffer: IrradianceContributions
         );
-        layouts.WriteBuffer(
-            set: PrefilterSet,
-            binding: 4,
-            type: DescriptorType.StorageBuffer,
-            buffer: SpecularTargets
-        );
+        layouts.WriteBuffer(set: PrefilterSet, binding: 4, type: DescriptorType.StorageBuffer, buffer: SpecularTargets);
         for (int dispatch = 0; dispatch < specularDispatchSets.Length; dispatch++)
         {
             (int first, int count) = PrefilterLevels.LevelsOfDispatch(dispatch: dispatch, levels: Levels);

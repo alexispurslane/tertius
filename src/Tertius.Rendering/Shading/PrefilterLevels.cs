@@ -94,7 +94,7 @@ internal static class PrefilterLevels
     /// sharper of the two levels that <see cref="LeastEasedRoughness"/> reads (environment_specular_targets.glsl, THE EASED
     /// LEVELS). Level 0, the mirror's, never moves.
     /// </summary>
-    public static int FirstEased(int levels) => Math.Max(1, (int)(LeastEasedRoughness * (levels - 1) + 1e-4f));
+    public static int FirstEased(int levels) => Math.Max(1, (int)(LeastEasedRoughness * (levels - 1)));
 
     /// <summary>
     /// The bytes of the eased levels' targets of <paramref name="maps"/> maps of <paramref name="faceSize"/>: the end draw of

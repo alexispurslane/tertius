@@ -123,9 +123,7 @@ public sealed class LightVolumeMapFadeTests
 
         places.Should().OnlyContain(p => !p.Carried, "no far store lights the border");
         Place[] reached = [.. places.Where(p => p.Distance < 6.5f)];
-        VolumeTestReport.Write(
-            $"closed hall without the map, up to 6.5 m: diffuse {reached.Max(p => p.Diffuse):G4}"
-        );
+        VolumeTestReport.Write($"closed hall without the map, up to 6.5 m: diffuse {reached.Max(p => p.Diffuse):G4}");
         reached.Max(p => p.Diffuse).Should().BeLessThan(0.01f, "the hall's walls close every line to the sky");
     }
 

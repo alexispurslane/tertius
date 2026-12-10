@@ -393,7 +393,9 @@ public sealed class LightVolumeSnapBlendTests
         [
             .. Enumerable
                 .Range(0, 2 * diffuse.Length)
-                .Select(i => i % 12 < 6 ? diffuse[i / 12 * 6 + i % 12] : new(Vector3.Zero, open[i / 12 * 6 + i % 12 - 6])),
+                .Select(i =>
+                    i % 12 < 6 ? diffuse[i / 12 * 6 + i % 12] : new(Vector3.Zero, open[i / 12 * 6 + i % 12 - 6])
+                ),
         ];
     }
 

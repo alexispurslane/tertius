@@ -60,6 +60,12 @@ public sealed class LightVolumeCaptureClusterTests
     }
 
     [Fact]
+    public void AMeshWithoutATriangleHasNoBox()
+    {
+        MeshClusters.Enclosing([]).Should().BeNull();
+    }
+
+    [Fact]
     public void TheRunsSkipTheClustersOutsideTheBox()
     {
         ClusterBox[] clusters = [Box(0, 1), Box(5, 6), Box(7, 8), Box(1, 2), Box(2, 3)];

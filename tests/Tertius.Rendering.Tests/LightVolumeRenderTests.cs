@@ -39,9 +39,7 @@ public sealed class LightVolumeRenderTests
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId receiver = renderer.CreateMaterial(
-                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 1)
-            );
+            MaterialId receiver = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 1));
             MaterialId red = renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitX + Vector4.UnitW, 1));
             RenderSnapshot scene = Gpu.Snapshot(-Vector3.UnitZ, starIrradiance: 20);
             scene.Ambient = default;
