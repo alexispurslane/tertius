@@ -6,7 +6,9 @@ states of a research switch, which no longer exists.
 
 ## The final form
 
-The base is 6b9fb850b of #198. The new build is b6cfb00ea. Both films hold one exposure.
+The base is 6b9fb850b of #198. The new build is b6cfb00ea. Both films hold one exposure. On
+51870adeb, after the next merge of #198, both films and the stills of the deck, the exit cabin, the orbit cabin, the walk's
+frame 30 and the row are the same in every pixel.
 
 ### The steps in the films
 
