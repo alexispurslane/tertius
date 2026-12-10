@@ -120,7 +120,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                     device: device,
                     allocator: allocator,
                     faceSize: setting.FaceSize,
-                    levels: 6
+                    levels: 6,
+                    cubes: 2
                 );
 #endif
                 farFaceViews = new ImageView[CubeFaces.Count];
@@ -202,7 +203,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// </summary>
     public GpuImage? FarLight { get; }
 
-    /// <summary>RESEARCH #197, design A: the copy of <see cref="FarLight"/> with mips, which the walk reads (far_walk.glsl).</summary>
+    /// <summary>RESEARCH #197, design A: the copies of <see cref="FarLight"/>, cube 0, and of the camera's frame's map's eye-independent light, cube 1, with mips, which the walk reads (far_walk.glsl).</summary>
     public GpuImage? FarPlace { get; }
 
     /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the third color attachment of the light pass of the camera's frame's map.</summary>
@@ -471,7 +472,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         VulkanDevice device,
         DeviceAllocator allocator,
         int faceSize,
-        uint levels = 1
+        uint levels = 1,
+        uint cubes = 1
     ) =>
         GpuImage.Create(
             device: device,
@@ -484,7 +486,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 | ImageUsageFlags.TransferDstBit,
             mipLevels: levels,
             name: levels == 1 ? "environment far light" : "environment far place",
-            arrayLayers: CubeFaces.Count,
+            arrayLayers: cubes * CubeFaces.Count,
             cubeArray: true
         );
 

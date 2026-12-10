@@ -23,12 +23,18 @@ vec4 farTexel(vec3 direction, float level)
     return textureLod(samplerCubeArray(farPlaceLight, environmentSampler), vec4(direction, 0.0), level);
 }
 
+// The light of the copy's cube `cube`: 0 with the surroundings of each surface, 1 the direct light and the glow alone.
+vec3 farLightOf(int cube, vec3 direction, float level)
+{
+    return textureLod(samplerCubeArray(farPlaceLight, environmentSampler), vec4(direction, float(cube)), level).rgb;
+}
+
 // The light that arrives at `p` (from the eye, in meters) from the unit direction `w`, from surfaces at least `from` meters
 // along it. The walk takes steps that grow, and asks at each how far the point lies behind the surface that the eye sees
 // in its direction. The cone is covered over a range of that depth as wide as the cone (`coneWidth` radians) there, so the light changes
 // smoothly with the place. The eye does not see what stands behind its first surface, so that surface stands for
 // everything behind it. No line reaches the sky through a surface that the eye sees, and light behind it is lost.
-vec3 farAlong(vec3 p, vec3 w, float from, float coneWidth)
+vec3 farAlong(vec3 p, vec3 w, float from, float coneWidth, int cube)
 {
     const int Steps = 10;
     const float Growth = 1.7;
@@ -45,29 +51,30 @@ vec3 farAlong(vec3 p, vec3 w, float from, float coneWidth)
         float width = min(coneWidth * t / r, 1.5);
         vec4 surface = farTexel(x, farLevelOf(width));
         float covered = open * smoothstep(0.02, 0.02 + 0.5 * width, r * surface.a - 1.0);
-        sum += covered * surface.rgb;
+        if (covered > 0.0)
+            sum += covered * (cube == 0 ? surface.rgb : farLightOf(cube, x, farLevelOf(width)));
         open -= covered;
     }
     // P2 3 keeps the surfaces that the walk meets alone, 4 the light past the walk's end alone.
     if (researchP2 == 3.0)
         return sum;
     if (researchP2 == 4.0)
-        return open * farTexel(w, FarLastLevel).rgb;
-    return sum + open * farTexel(w, FarLastLevel).rgb;
+        return open * farLightOf(cube, w, FarLastLevel);
+    return sum + open * farLightOf(cube, w, FarLastLevel);
 }
 
-// The diffuse light at the place p on a surface with the unit normal n, from six cones of 60 degrees over its hemisphere:
+// The diffuse light of the copy's cube `cube` at the place p on a surface with the unit normal n, from six cones of 60 degrees over its hemisphere:
 // one along n at the weight 1/4 and five around it at 3/20 each, which add up to the cosine's integral over pi.
-vec3 farAround(vec3 p, vec3 n)
+vec3 farAround(vec3 p, vec3 n, int cube)
 {
     vec3 q = p + max(0.1, 0.01 * length(p)) * n;
     vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
     vec3 b = cross(n, t);
-    vec3 sum = 0.25 * farAlong(q, n, 0.0, 1.05);
+    vec3 sum = 0.25 * farAlong(q, n, 0.0, 1.05, cube);
     for (int i = 0; i < 5; ++i)
     {
         float a = 1.2566 * float(i);
-        sum += 0.15 * farAlong(q, 0.5 * n + 0.866 * (cos(a) * t + sin(a) * b), 0.0, 1.05);
+        sum += 0.15 * farAlong(q, 0.5 * n + 0.866 * (cos(a) * t + sin(a) * b), 0.0, 1.05, cube);
     }
     return sum;
 }

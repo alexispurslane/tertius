@@ -66,10 +66,10 @@ vec3 diffuseByPlace(vec3 position, vec3 normal, vec3 geometricNormal)
             if (researchP2 < 2.0)
                 light += field.rgb;
             if (field.a > 1e-3 && researchP2 != 1.0)
-                light += researchP2 == 5.0 ? vec3(0.0) : field.a * farAlong(p, source, leave, ConeWidth);
+                light += researchP2 == 5.0 ? vec3(0.0) : field.a * farAlong(p, source, leave, ConeWidth, 0);
         }
         if (inBox < 1.0 && researchP2 != 1.0)
-            light = mix(farAlong(p, source, 0.0, ConeWidth), light, inBox);
+            light = mix(farAlong(p, source, 0.0, ConeWidth, 0), light, inBox);
         sum += weight * light;
     }
     return sum / total;

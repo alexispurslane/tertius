@@ -108,12 +108,13 @@ void faceTexelLight(ivec2 texel, vec2 st, bool withFar, out vec4 full, out vec4 
 #endif
     {
 #ifdef TERTIUS_RESEARCH_197_A
-        // RESEARCH #197, design A: the surroundings of a far surface are those of its own place, from the last capture. P1 1
-        // keeps the eye's, as #191 has them, and 2 leaves them out.
+        // RESEARCH #197, design A: the surroundings of a far surface are those of its own place, from the last capture's
+        // direct light, so a far surface sends direct light and one bounce, as the light volume's surfaces do. P1 1 keeps
+        // the eye's surroundings, as #191 has them, 2 leaves them out, and 3 feeds every bounce back.
         vec3 around = vec3(0.0);
         if (face.surroundings != 0u && researchP1 != 2.0)
             around = lobes.diffuseColor
-                * (researchP1 == 1.0 ? environmentDiffuse(face.map, s.normal) : farAround(s.position, s.normal));
+                * (researchP1 == 1.0 ? environmentDiffuse(face.map, s.normal) : farAround(s.position, s.normal, researchP1 == 3.0 ? 0 : 1));
 #else
         vec3 around = face.surroundings != 0u ? lobes.diffuseColor * environmentDiffuse(face.map, s.normal) : vec3(0.0);
 #endif
