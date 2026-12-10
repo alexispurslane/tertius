@@ -166,9 +166,9 @@ void applyLightVolumeSplit(
         d += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
         g += weight.x * (lg - vec4(0, 0, 0, seenOwn)) + weight.y * (bg - vec4(0, 0, 0, seenBlind));
     }
-    // THE READ (#191): the map lights the far light that the field does not hold. When the border carries the far light
-    // (THE BORDER, `carried` 1), a broad read, the diffuse and the broad glossy, takes the field alone where the levels
-    // read it, and the map lights only the weight that no level reads, `remaining` − `blind`: 0 inside the outer grid's
+    // THE READ (#191): the map lights the far light that the lobes do not hold. When the border carries the far light
+    // (THE FAR LOBES, `carried` 1), a broad read, the diffuse and the broad glossy, takes the lobes alone where the levels
+    // read them, and the map lights only the weight that no level reads, `remaining` − `blind`: 0 inside the outer grid's
     // read reach and 1 beyond it. When the border is dark (`carried` 0: no environment map, whose hemisphere has an up per
     // instance, or no far store yet), the map lights the transmission, which counts the weight that no level reads too.
     // A read along one sharp direction, the glossy part that no trace replaces here and the tracer's miss

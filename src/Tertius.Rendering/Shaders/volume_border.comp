@@ -6,12 +6,12 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 
-// THE BORDER (#191, volume.glsl): the far light that enters the outer grid along each of the volume's directions, one
-// workgroup per direction. Direction d carries light that travels along directionStep(d), so it comes from its source,
-// −normalize(directionStep(d)). Its border light is the far store's mean radiance over the directions whose nearest
-// source is d's (d's cone), weighted by solid angle. The far store holds the eye-independent light of the fragments
-// outside the light volume's box, in the camera's frame's map, whose axes are the world's (SceneBatcher.InterpolateMapAxes:
-// the camera's frame is the first of its own chain).
+// THE FAR LOBES (#191, #204, volume.glsl): the far light that each direction's cone gives each lobe, one workgroup per
+// direction. Direction d carries light that travels along directionStep(d), so it comes from its source,
+// −normalize(directionStep(d)). Its cone is the set of directions whose nearest source is d's. The pass sums each texel of
+// the cone at its exact solid angle and its own cosine to each lobe's axis. The far store holds the eye-independent light
+// of the fragments outside the light volume's box, in the camera's frame's map, whose axes are the world's
+// (SceneBatcher.InterpolateMapAxes: the camera's frame is the first of its own chain).
 //
 // The directions of one octant are four, and every source lies in the octant opposite its step, so a cone lies in its
 // source's octant, on the quadrants of three faces. Each texel goes into the cone of its own center's direction, read at
@@ -23,9 +23,12 @@
 layout(set = VOLUME_SET, binding = 1) uniform textureCubeArray farLight;
 layout(set = 0, binding = 13) uniform sampler farSampler;
 
-layout(local_size_x = 256) in;
+// 128 invocations keep the six sums of each in 12,288 bytes of shared memory, within the 16,384 that Vulkan guarantees.
+layout(local_size_x = 128) in;
 
-shared vec4 sums[256];
+// The cone's sums for the three lobes that face its octant, one per axis: the diffuse ones in [0, 3), the glossy ones in
+// [3, 6).
+shared vec3 sums[6][128];
 
 // The source of direction `d`, the unit direction that its light comes from.
 vec3 sourceOf(int d)
@@ -59,8 +62,11 @@ void main()
                 corners[axis] = quadrant * halfSize;
         }
     }
-    vec4 sum = vec4(0.0);
-    for (int t = int(gl_LocalInvocationID.x); t < 3 * perFace; t += 256)
+    // The axis of each lobe that faces the octant: the side of axis a whose sign is the source's (axisNormal).
+    vec3 octant = sign(source);
+    vec3 diffuse[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+    vec3 glossy[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+    for (int t = int(gl_LocalInvocationID.x); t < 3 * perFace; t += 128)
     {
         int axis = t / perFace, k = t % perFace;
         ivec2 texel = corners[axis] + ivec2(k % halfSize, k / halfSize);
@@ -72,28 +78,44 @@ void main()
                 nearest = j;
         if (nearest != d % 4)
             continue;
-        // The solid angle of the texel: its area on the face's plane over the cube of its distance.
-        float r = length(ray);
-        float weight = 1.0 / (r * r * r);
         // A sky texel (alpha 1) adds the stars' mean radiance, which the map adds to its sky in closed form
         // (environmentSpecular, reflectedStars) and the far store does not hold.
         vec4 light = textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0);
-        sum += weight * vec4(light.rgb + light.a * starMeanRadiance(unit), 1.0);
+        vec3 radiance = texelSolidAngle(uvec2(texel), uint(size)) * (light.rgb + light.a * starMeanRadiance(unit));
+        // The light arrives from `unit`, so a lobe of axis n takes it at the cosine unit · n, the filter's
+        // dot(-normalize(step), n) for the texel's own direction.
+        vec3 cosine = max(unit * octant, vec3(0.0));
+        for (int a = 0; a < 3; a++)
+        {
+            float c2 = cosine[a] * cosine[a];
+            diffuse[a] += cosine[a] * radiance;
+            glossy[a] += c2 * c2 * radiance;
+        }
     }
 
     uint i = gl_LocalInvocationID.x;
-    sums[i] = sum;
+    for (int a = 0; a < 3; a++)
+    {
+        sums[a][i] = diffuse[a];
+        sums[3 + a][i] = glossy[a];
+    }
     barrier();
-    for (uint span = 128u; span > 0u; span >>= 1u)
+    for (uint span = 64u; span > 0u; span >>= 1u)
     {
         if (i < span)
-            sums[i] += sums[i + span];
+            for (int s = 0; s < 6; s++)
+                sums[s][i] += sums[s][i + span];
         barrier();
     }
-    if (i == 0u)
+    // Twelve invocations write the twelve lobes: w 1, the border carries the far light this frame (THE READ). The pass
+    // clears the entries to 0 without a far store.
+    if (i < 12u)
     {
-        vec4 total = sums[0];
-        // w 1: the border carries the far light this frame (THE READ). The pass clears the border to 0 without a far store.
-        volume.borderLight[d] = vec4(total.w > 0.0 ? min(total.rgb / total.w, vec3(MaxFieldValue)) : vec3(0.0), 1.0);
+        int lobe = int(i);
+        int side = lobe % 6, a = side / 2;
+        bool facing = (side % 2 == 0) == (octant[a] > 0.0);
+        // The integrals of the cosine and of its fourth power over the hemisphere: π and 2π / 5.
+        vec3 light = lobe < 6 ? sums[a][0] / PI : sums[3 + a][0] * (5.0 / (2.0 * PI));
+        volume.borderLight[d * 12 + lobe] = vec4(facing ? min(light, vec3(MaxFieldValue)) : vec3(0.0), 1.0);
     }
 }

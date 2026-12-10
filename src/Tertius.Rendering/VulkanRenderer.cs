@@ -1693,10 +1693,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .ToArray();
 
     /// <summary>
-    /// The far light that entered the light volume's outer grid along each direction in the last frame (volume.glsl, THE
-    /// BORDER), in plain radiance, indexed by direction. A test hook: it waits for the device to be idle.
+    /// The far light that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
+    /// radiance, at direction × 12 + lobe: the six diffuse lobes, then the six glossy ones. A test hook: it waits for the
+    /// device to be idle.
     /// </summary>
-    internal Vector3[] ReadVolumeBorderLight()
+    internal Vector3[] ReadVolumeBorderLobes()
     {
         uint[] words = ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,

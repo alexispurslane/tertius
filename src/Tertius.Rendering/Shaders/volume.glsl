@@ -61,8 +61,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    vec4 borderLight[Directions];                      // rgb the far light that enters the outer grid along each direction, w 1 while it carries it (THE BORDER), offset 57,105,792
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,106,304
+    vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,111,936
 }
 volume;
 
@@ -372,8 +372,8 @@ float shareAt(int level, vec4 grid, vec3 p, float readSpan)
     return clamp(0.5 * float(sideOf(level)) - readSpan - max(offset.x, max(offset.y, offset.z)), 0.0, 1.0);
 }
 // A cell's share of its light in the sweep. A finer level's cells fade into their parent over their outer layer. The
-// outer grid has no parent and no fade (#191): every cell of it holds its whole light, and its border takes the far light
-// (THE BORDER), so no cell hands light over to the sky.
+// outer grid has no parent and no fade (#191): every cell of it holds its whole light and its transmission to the border,
+// which takes the far light (THE BORDER), so no cell hands light over to the sky.
 float cellShare(int level, vec4 grid, vec3 p)
 {
     return level == Levels - 1 ? 1.0 : shareAt(level, grid, p, 0.0);
@@ -383,16 +383,33 @@ float readShare(int level, vec4 grid, vec3 p)
     return shareAt(level, grid, p, 1.5);
 }
 
-// THE BORDER (#191): the light that enters a level from outside its box along `direction`. A finer level takes its
-// parent's field at the place. The outer grid takes the far light that enters its box along the direction, the same for
-// every cell of its border, with a transmission of 1: volume_border.comp writes it each frame from the far store, the
-// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), with the stars' mean on its sky.
-// Its w is 1 while the border carries the far light, and 0 when the pass cleared it: without the environment map or
-// before the far store's first face. The read (volume_receive.glsl, THE READ) lights the rest with the map.
+// THE BORDER (#191, #204): the light that enters a level from outside its box along `direction`. A finer level takes its
+// parent's field at the place. The outer grid takes no light with a transmission of 1, so the field's rgb holds the near
+// light alone, and its w holds T_d, the share of direction d's line that reaches the border. The far light reaches the
+// lobes by direction instead (THE FAR LOBES).
+//
+// THE FAR LOBES. volume_border.comp writes, each frame from the far store, the far light that the cone of each direction
+// d (THE CONES) gives a surface that faces the axis of each lobe, in borderLight[d * 12 + lobe]. The far store holds the
+// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), and the pass adds the stars' mean on
+// its sky. The entry of a diffuse lobe of axis n (lobe 0 to 5) is
+//     F[d][n] = Σ L(w) max(0, w · n) dΩ / π,
+// over the texels of d's cone, where w is the direction from which a texel's light arrives and dΩ the texel's exact solid
+// angle: the cone's irradiance over π, in radiance. The entry of a glossy lobe (lobe 6 + the axis) is
+//     G[d][n] = Σ L(w) max(0, w · n)⁴ dΩ / (2π / 5),
+// the filter's glossy weight, the solid angle times the cosine to the fourth power, over its integral on the hemisphere.
+// A uniform far light of radiance L then gives Σ_d F[d][n] = Σ_d G[d][n] = L. The filter (volume_filter.comp) adds
+// Σ_d T_d F[d][n] to each diffuse lobe and Σ_d T_d G[d][n] to each glossy lobe. So a lobe takes each texel at its own
+// cosine, where a sum of the cones' mean radiance took it at the cosine of its cone's source: under a band at the horizon
+// that gave an upward surface 3.45 times its true irradiance (#204). A cone lies in its source's octant, so its entries
+// for the three axes that face away from the octant are 0.
+//
+// Every entry's w is 1 while the border carries the far light, and 0 when the pass cleared the entries: without the
+// environment map or before the far store's first face. The read (volume_receive.glsl, THE READ) then lights the rest
+// with the map.
 vec4 parentOutgoing(ivec3 c, int level, int direction)
 {
     if (level + 1 == Levels)
-        return vec4(volume.borderLight[direction].rgb, 1.0);
+        return vec4(0.0, 0.0, 0.0, 1.0);
     vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
     vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
     ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);

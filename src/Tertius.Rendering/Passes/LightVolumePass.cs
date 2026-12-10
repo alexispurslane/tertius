@@ -140,12 +140,17 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint PlaneLooksOffset = LooksOffset + LooksBytes;
     internal const uint PlaneLooksBytes = CellCount * PlanesPerCell * LookGroups * LookWords * 4;
 
-    // The far light that enters the outer grid along each direction (volume.glsl, THE BORDER), after the planes' looks:
-    // 57,105,792 bytes in, one vec4 per direction, which volume_border.comp writes each frame.
+    // The far light of each direction's cone on each of the twelve lobes (volume.glsl, THE FAR LOBES), after the planes'
+    // looks: 57,105,792 bytes in, twelve vec4 per direction, which volume_border.comp writes each frame. It ends before the
+    // border taps, the buffer's last region, so it moves no region that a shader places by a fixed offset (the bins).
     internal const uint BorderLightOffset = PlaneLooksOffset + PlaneLooksBytes;
-    internal const uint BorderLightBytes = Directions * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the border light: 57,106,304 bytes in.
+    /// <summary>The lobes of each direction in the far lobes: six diffuse, then six glossy.</summary>
+    internal const int BorderLobes = 12;
+
+    internal const uint BorderLightBytes = Directions * BorderLobes * 16;
+
+    // The list of border taps (LightGrid.borderTaps), after the far lobes: 57,111,936 bytes in.
     private const uint BorderTapsOffset = BorderLightOffset + BorderLightBytes;
 
     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
@@ -162,11 +167,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 57,298,208 (54.64 MiB). Holds grid headers, the planes' records and
+    /// The size of the volume's buffer in bytes: 57,303,840 (54.65 MiB). Holds grid headers, the planes' records and
     /// outgoing light, six packed planes per cell, per-group direct light, 27-bit plane visibility masks, 27-tap transfer
     /// packs, packed sweep preparation words and the cell-center field (which the bins share from the capture to the
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
-    /// masks, the bins' looks and movers' shapes, the planes' looks and the list of border taps.
+    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -624,9 +629,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
         RecordBounces(context);
     }
 
-    // THE BORDER (volume.glsl): writes the far light that enters the outer grid along each direction, one workgroup per
+    // THE FAR LOBES (volume.glsl): writes the far light that each direction's cone gives each lobe, one workgroup per
     // direction, from the far store that the environment faces pass drew earlier in the frame. Without a far store, or
-    // before the far store's first face, the border is dark.
+    // before the far store's first face, the border is dark: every entry is 0, its w too.
     private void RecordBorder(FrameContext context)
     {
         if (farLight is not GpuImage far || far.State.Layout == ImageLayout.Undefined)

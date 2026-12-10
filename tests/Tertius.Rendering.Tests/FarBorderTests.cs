@@ -62,23 +62,65 @@ public sealed class FarBorderTests
             .BeLessThanOrEqualTo(relative, $"{because} (read {actual}, expected {expected})");
     }
 
+    /// <summary>
+    /// Under a uniform sky the far lobes of one lobe's axis, summed over the directions, give the sky (THE FAR LOBES): the
+    /// diffuse entries sum the cosine over π, and the glossy entries the cosine to the fourth power over 2π / 5, each over
+    /// the hemisphere toward the axis. Before the far lobes, each direction carried the sky's radiance itself.
+    /// </summary>
     [Fact]
-    public void UnderAUniformSkyEveryDirectionOfTheBorderTakesTheSkysRadiance()
+    public void UnderAUniformSkyTheFarLobesOfEachAxisSumToTheSkysRadiance()
     {
         VulkanRenderer renderer = Renderer();
         try
         {
             Settle(renderer, UniformSky());
 
-            Vector3[] border = renderer.ReadVolumeBorderLight();
-            border.Should().HaveCount(32);
-            for (int d = 0; d < border.Length; d++)
+            Vector3[] lobes = renderer.ReadVolumeBorderLobes();
+            lobes.Should().HaveCount(VolumeSweepLayout.Directions * 12);
+            for (int lobe = 0; lobe < 12; lobe++)
+            {
+                Vector3 sum = Vector3.Zero;
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                    sum += lobes[d * 12 + lobe];
                 ShouldBeWithin(
-                    actual: border[d],
+                    actual: sum,
                     expected: Sky,
                     relative: 0.01f,
-                    because: $"direction {d} sees the sky alone"
+                    because: $"lobe {lobe} sees the sky alone"
                 );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Without the environment map the border is dark (THE FAR LOBES): the pass clears every far lobe, its w too, so the
+    /// filter adds no far light, and the read lights a pixel with the map by the transmission. In open space every lobe of
+    /// every cell then holds no light and the transmission 1.
+    /// </summary>
+    [Fact]
+    public void WithoutTheEnvironmentMapTheBorderGivesNoFarLightAndEveryOpenLobeKeepsItsTransmission()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer(environmentMap: false);
+        try
+        {
+            Settle(renderer, UniformSky());
+
+            renderer
+                .ReadVolumeBorderLobes()
+                .Should()
+                .OnlyContain(light => light == Vector3.Zero, "the border is dark without a far store");
+            Vector4[] lobes = renderer.ReadVolumeFiltered();
+            for (int i = 0; i < lobes.Length; i++)
+            {
+                new Vector3(lobes[i].X, lobes[i].Y, lobes[i].Z)
+                    .Should()
+                    .Be(Vector3.Zero, $"lobe {i % 12} of cell {i / 12} lies in open space with no near light");
+                lobes[i].W.Should().BeApproximately(1f, 1e-5f, $"lobe {i % 12} of cell {i / 12} sees the open sky");
+            }
         }
         finally
         {
@@ -89,11 +131,13 @@ public sealed class FarBorderTests
     /// <summary>
     /// Open space with no sky light and no lamp: the eye sees the stars alone. The map adds the stars to its sky in closed
     /// form (environmentSpecular, reflectedStars), and the far store does not hold them, so the border adds their mean
-    /// radiance M on the far store's sky (THE BORDER): each direction carries M's solid-angle mean over its cone. Without
-    /// them, a broad read inside the read's reach would lose the stars that the map gives beyond it.
+    /// radiance M on the far store's sky (THE FAR LOBES): each direction's diffuse lobe of an axis n carries M's cosine
+    /// integral over its cone, over π. The expected value sums the far store's texels of the cone, each at its center's
+    /// direction and its exact solid angle. Without the stars, a broad read inside the read's reach would lose the stars
+    /// that the map gives beyond it.
     /// </summary>
     [Fact]
-    public void InOpenSpaceEveryDirectionOfTheBorderTakesTheStarsMeanOverItsCone()
+    public void InOpenSpaceEachDirectionsFarLobeTakesTheStarsCosineIntegralOverItsCone()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -101,25 +145,22 @@ public sealed class FarBorderTests
             RenderSnapshot snapshot = EnvironmentScenes.Dark();
             snapshot.Ambient = default;
             Settle(renderer, snapshot);
-            Vector3[] border = renderer.ReadVolumeBorderLight();
+            Vector3[] lobes = renderer.ReadVolumeBorderLobes();
 
-            // The cones: the sphere's directions, each with the direction of its octant whose source lies nearest.
             static Vector3 SourceOf(int d)
             {
                 (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
                 return -Vector3.Normalize(new(step.X, step.Y, step.Z));
             }
             float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
-            var sums = new Vector3[VolumeSweepLayout.Directions];
-            int[] counts = new int[VolumeSweepLayout.Directions];
-            const int Samples = 200_000;
-            for (int i = 0; i < Samples; i++)
+            double[,] sums = new double[VolumeSweepLayout.Directions, 6];
+            int size = (int)MathF.Sqrt(renderer.ReadFarLightFace(CubeFace.PositiveX).Length / 4);
+            for (int face = 0; face < CubeFaces.Count; face++)
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
             {
-                // A Fibonacci sphere: equal solid angle per sample.
-                float y = 1 - 2 * (i + 0.5f) / Samples;
-                float ring = MathF.Sqrt(1 - y * y);
-                float turn = i * MathF.PI * (3 - MathF.Sqrt(5));
-                var unit = new Vector3(ring * MathF.Cos(turn), y, ring * MathF.Sin(turn));
+                // Each texel goes into the cone whose source of its octant lies nearest the texel's center.
+                Vector3 unit = CubeFaces.Direction((CubeFace)face, (x + 0.5f) / size, (y + 0.5f) / size);
                 int nearest = -1;
                 for (int d = 0; d < VolumeSweepLayout.Directions; d++)
                 {
@@ -129,25 +170,32 @@ public sealed class FarBorderTests
                     if (nearest < 0 || Vector3.Dot(unit, source) > Vector3.Dot(unit, SourceOf(nearest)))
                         nearest = d;
                 }
-                sums[nearest] += StarField.MeanRadiance(unit, pixelAngle);
-                counts[nearest]++;
+                double light = CubeFaces.TexelSolidAngle(x, y, size) * StarField.MeanRadiance(unit, pixelAngle).X;
+                for (int lobe = 0; lobe < 6; lobe++)
+                    sums[nearest, lobe] += light * MathF.Max(0, unit[lobe / 2] * (lobe % 2 == 0 ? 1 : -1)) / Math.PI;
             }
 
             var rows = new List<string>();
-            for (int d = 0; d < border.Length; d++)
+            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+            for (int lobe = 0; lobe < 6; lobe++)
             {
-                Vector3 expected = sums[d] / counts[d];
-                rows.Add($"{d}: {border[d].X / expected.X:F3}");
-                expected.X.Should().BeGreaterThan(0, "every cone holds stars");
-                (border[d].X / expected.X)
+                float expected = (float)sums[d, lobe];
+                float read = lobes[d * 12 + lobe].X;
+                if (expected == 0)
+                {
+                    read.Should().Be(0, $"direction {d}'s cone lies behind lobe {lobe}");
+                    continue;
+                }
+                rows.Add(FormattableString.Invariant($"{d}/{lobe}: {read / expected:F3}"));
+                (read / expected)
                     .Should()
                     .BeInRange(
                         0.95f,
                         1.05f,
-                        $"direction {d} carries the stars' mean over its cone (read {border[d]}, expected {expected})"
+                        $"direction {d} carries the stars' cosine integral on lobe {lobe} (read {read}, expected {expected})"
                     );
             }
-            VolumeTestReport.Write($"stars' border over cone mean: {string.Join("; ", rows)}");
+            VolumeTestReport.Write($"stars' far lobes over their cosine integrals: {string.Join("; ", rows)}");
         }
         finally
         {
@@ -155,8 +203,13 @@ public sealed class FarBorderTests
         }
     }
 
+    /// <summary>
+    /// In open space under a uniform sky every lobe of every cell is the map's irradiance, within 2%. The field holds the
+    /// near light alone, none here, and every line of it reaches the border: the far light enters the lobes by direction
+    /// (THE FAR LOBES), not through the field. Before the far lobes, the field's every entry carried the sky.
+    /// </summary>
     [Fact]
-    public void InOpenSpaceUnderAUniformSkyTheVolumesLightInEveryCellAndDirectionIsTheMapsIrradiance()
+    public void InOpenSpaceUnderAUniformSkyEveryLobeOfEveryCellIsTheMapsIrradianceAndTheFieldCarriesNoFarLight()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -189,15 +242,20 @@ public sealed class FarBorderTests
             field.Should().NotBeEmpty();
             for (int i = 0; i < field.Length; i++)
             {
-                var light = new Vector3(field[i].X, field[i].Y, field[i].Z);
-                ShouldBeWithin(
-                    actual: light,
-                    expected: irradiance,
-                    relative: 0.02f,
-                    because: $"entry {i} of the field lies in open space"
-                );
+                MathF
+                    .Max(field[i].X, MathF.Max(field[i].Y, field[i].Z))
+                    .Should()
+                    .Be(0, $"entry {i} of the field holds the near light, and open space has none");
                 field[i].W.Should().BeApproximately(1f, 0.01f, $"entry {i} of the field sees through open space");
             }
+            Vector4[] lobes = renderer.ReadVolumeFiltered();
+            for (int i = 0; i < lobes.Length; i++)
+                ShouldBeWithin(
+                    actual: new(lobes[i].X, lobes[i].Y, lobes[i].Z),
+                    expected: irradiance,
+                    relative: 0.02f,
+                    because: $"lobe {i % 12} of cell {i / 12} lies in open space"
+                );
         }
         finally
         {
@@ -206,59 +264,80 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// The filter weighs each direction by its cone's solid angle for all light, near and far (THE CONES, #191), because
-    /// the weight is right for any light and the filter cannot tell near light from far. Under a uniform far light every
-    /// direction holds the same radiance, so the weights change nothing: the filtered lobes of every cell are the sky,
-    /// and a filter with equal weights would give the same lobes. The weights move only light that lies in a few cones.
+    /// The filter (volume_filter.comp) sums the field's near light by its cones' solid angles times the cosine of each
+    /// source, and adds each direction's far lobe through the direction's transmission (THE FAR LOBES). A white matte wall
+    /// 3 m ahead under the uniform sky gives the field near light, its bounce of the sky, and closes some directions'
+    /// lines. A replica of the filter on the CPU from the field and the far lobes gives every lobe of every cell within
+    /// 0.5% of the sky. The same replica with equal weights for the near light misses some lobe: the near light counts by
+    /// its cones' solid angles.
     /// </summary>
     [Fact]
-    public void AUniformFarLightGivesTheSameFieldWhateverTheConesSolidAngles()
+    public void TheFilterAddsEachDirectionsFarLobeThroughItsTransmissionToTheSolidAngleWeightedNearLight()
     {
         VulkanRenderer renderer = Renderer();
         try
         {
-            Settle(renderer, UniformSky());
-            Vector3 sky = IrradianceAt(renderer, CubeFace.PositiveY);
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
+            RenderSnapshot snapshot = UniformSky();
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: plane,
+                    material: EnvironmentScenes.Matte(renderer),
+                    center: new(0, 0, 3),
+                    halfSize: 2,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            Settle(renderer, snapshot);
             Vector4[] field = renderer.ReadVolumeField();
             Vector4[] filtered = renderer.ReadVolumeFiltered();
+            Vector3[] far = renderer.ReadVolumeBorderLobes();
+
+            float worst = 0,
+                worstEqual = 0,
+                nearest = 0;
             for (int level = 0; level < VolumeSweepLayout.Levels; level++)
             {
                 int side = VolumeSweepLayout.SideOf(level);
                 for (int local = 0; local < side * side * side; local++)
                 {
                     int cell = VolumeSweepLayout.FirstCellOf(level) + local;
-                    for (int lobe = 0; lobe < 6; lobe++)
+                    for (int lobe = 0; lobe < 12; lobe++)
                     {
                         Vector3 gpu = AsColor(filtered[cell * 12 + lobe]);
-                        Vector3 solidAngles = Lobe(
+                        Vector3 replica = Lobe(
                             field: field,
+                            far: far,
                             level: level,
                             local: local,
                             lobe: lobe,
                             cone: VolumeSweepLayout.ConeSolidAngle
                         );
-                        Vector3 equal = Lobe(field: field, level: level, local: local, lobe: lobe, cone: _ => 1);
-                        ShouldBeWithin(
-                            actual: gpu,
-                            expected: sky,
-                            relative: 0.02f,
-                            because: $"cell {cell}'s lobe {lobe} lies in open space"
+                        Vector3 equal = Lobe(
+                            field: field,
+                            far: far,
+                            level: level,
+                            local: local,
+                            lobe: lobe,
+                            cone: _ => 1
                         );
-                        ShouldBeWithin(
-                            actual: equal,
-                            expected: solidAngles,
-                            relative: 0.005f,
-                            because: $"cell {cell}'s lobe {lobe} under equal weights"
-                        );
-                        ShouldBeWithin(
-                            actual: gpu,
-                            expected: solidAngles,
-                            relative: 0.005f,
-                            because: $"cell {cell}'s lobe {lobe} on the CPU"
-                        );
+                        worst = MathF.Max(worst, MaxOf(Vector3.Abs(gpu - replica) / Sky));
+                        worstEqual = MathF.Max(worstEqual, MaxOf(Vector3.Abs(gpu - equal) / Sky));
                     }
+                    for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                        nearest = MathF.Max(
+                            nearest,
+                            field[VolumeSweepLayout.FieldIndex(level, d, local)].X / Sky.X
+                        );
                 }
             }
+
+            VolumeTestReport.Write(
+                $"filter replica: worst {worst:G4} of the sky, with equal near weights {worstEqual:G4}, brightest near light {nearest:G4}"
+            );
+            nearest.Should().BeGreaterThan(0.1f, "the wall bounces the sky into the field");
+            worst.Should().BeLessThanOrEqualTo(0.005f, "the replica sums the near and the far light as the filter does");
+            worstEqual.Should().BeGreaterThan(0.005f, "equal weights count the near light of a diagonal cone too high");
         }
         finally
         {
@@ -266,13 +345,15 @@ public sealed class FarBorderTests
         }
 
         static Vector3 AsColor(Vector4 v) => new(v.X, v.Y, v.Z);
+        static float MaxOf(Vector3 v) => MathF.Max(v.X, MathF.Max(v.Y, v.Z));
 
-        // The filter's diffuse lobe toward the axis of side `lobe` (volume_filter.comp), with the cone weight `cone`.
-        static Vector3 Lobe(Vector4[] field, int level, int local, int lobe, Func<int, double> cone)
+        // The filter's lobe `lobe` (0 to 5 diffuse, 6 to 11 glossy) of one cell, with the near light's cone weight `cone`.
+        static Vector3 Lobe(Vector4[] field, Vector3[] far, int level, int local, int lobe, Func<int, double> cone)
         {
             var n = new Vector3(0);
-            n[lobe / 2] = lobe % 2 == 0 ? 1 : -1;
-            Vector3 sum = Vector3.Zero;
+            n[lobe % 6 / 2] = lobe % 2 == 0 ? 1 : -1;
+            Vector3 sum = Vector3.Zero,
+                farSum = Vector3.Zero;
             double total = 0;
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
             {
@@ -280,11 +361,13 @@ public sealed class FarBorderTests
                 float cosine = Vector3.Dot(-Vector3.Normalize(new(x, y, z)), n);
                 if (cosine <= 0)
                     continue;
-                double weight = cone(d) * cosine;
-                sum += (float)weight * AsColor(field[VolumeSweepLayout.FieldIndex(level, d, local)]);
+                double weight = cone(d) * cosine * (lobe < 6 ? 1 : cosine * cosine * cosine);
+                Vector4 light = field[VolumeSweepLayout.FieldIndex(level, d, local)];
+                sum += (float)weight * AsColor(light);
                 total += weight;
+                farSum += light.W * far[d * 12 + lobe];
             }
-            return sum / (float)total;
+            return sum / (float)total + farSum;
         }
     }
 
@@ -394,9 +477,9 @@ public sealed class FarBorderTests
     /// <summary>
     /// A closed cube room of white matte walls, 5 m on a side, from <paramref name="near"/> to <paramref name="near"/> + 5 m
     /// along +X and 2.5 m to each side of the eye's level, under the uniform sky. The eye stands in the open and sees the sky
-    /// around the room. The room's floor inside the box takes the light of the outer grid's cells in the room, read as the
-    /// filter reads a floor's lobe: no cell in a closed room may hold the sky's light. At 2 m the room lies wholly inside
-    /// the box. A room that straddles a face of the box still fails, because its border cells take, along each direction,
+    /// around the room. The room's floor inside the box takes the upward lobe of the outer grid's cells in the room, which
+    /// takes the far light through each line's transmission (THE FAR LOBES): no cell in a closed room may hold the sky's
+    /// light. At 2 m the room lies wholly inside the box. A room that straddles a face of the box still fails, because its border cells take, along each direction,
     /// the light that the eye sees past the room (THE FAR MASK, the parallax residual). The straddling case at 7 m belongs
     /// to that bug's issue.
     /// </summary>
@@ -425,7 +508,7 @@ public sealed class FarBorderTests
                 );
             Settle(renderer, snapshot);
 
-            Vector4[] field = renderer.ReadVolumeField();
+            Vector4[] filtered = renderer.ReadVolumeFiltered();
             Vector4 grid = renderer.ReadVolumeGrids()[VolumeSweepLayout.Levels - 1];
             int level = VolumeSweepLayout.Levels - 1;
             int cells = VolumeSweepLayout.SideOf(level);
@@ -441,20 +524,11 @@ public sealed class FarBorderTests
                 // Only the cells wholly inside the room: a cell that holds a wall holds the light of its outer face.
                 if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > 2.5f - grid.W)
                     continue;
-                // The floor's lobe: the cosine-weighted mean over the directions whose light comes from above.
-                float sum = 0,
-                    weights = 0;
+                // The floor's lobe, toward +Y (lobe 2): the field's near light and the far lobes through each line's
+                // transmission. The field alone holds no far light (THE FAR LOBES).
                 int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
-                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
-                {
-                    (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
-                    float cosine = -step.Y / new Vector3(step.X, step.Y, step.Z).Length();
-                    if (cosine <= 0)
-                        continue;
-                    sum += cosine * field[VolumeSweepLayout.FieldIndex(level, d, local)].X;
-                    weights += cosine;
-                }
-                float floor = sum / weights / Sky.X;
+                int cell = VolumeSweepLayout.FirstCellOf(level) + local;
+                float floor = filtered[cell * 12 + 2].X / Sky.X;
                 brightest = MathF.Max(brightest, floor);
                 rows.Add((place.Y, $"({place.X:F1}, {place.Y:F1}, {place.Z:F1}) {floor:G3}"));
             }

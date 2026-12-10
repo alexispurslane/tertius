@@ -1087,7 +1087,9 @@ public sealed class LightVolumeRenderTests
             scene.Camera.PreviousRotation = scene.Camera.Rotation;
             scene.Instances.Add(BoxPanel(box, glow, new(new(0, -30, 0), new(400, 0.1f, 400), 7)));
             CenterRedFrom(renderer, scene, Vector3.Zero);
-            float open = renderer.ReadVolumeBorderLight().Max(light => light.X);
+            // The far light that the border gives a surface that faces down, lobe 3, summed over the directions.
+            Vector3[] far = renderer.ReadVolumeBorderLobes();
+            float open = Enumerable.Range(0, VolumeSweepLayout.Directions).Sum(d => far[d * 12 + 3].X);
             scene.Instances.Add(BoxPanel(box, white, new(new(0, -1.75f, 0), new(6.2f, 0.1f, 40.2f), 1)));
             scene.Instances.Add(BoxPanel(box, black, new(new(0, 2.05f, 0), new(6.2f, 0.1f, 40.2f), 2)));
             foreach (float side in new[] { -3.05f, 3.05f })
@@ -1104,7 +1106,7 @@ public sealed class LightVolumeRenderTests
                 floor = RenderCenterRed(renderer, scene);
 
             VolumeTestReport.Write(
-                $"closed hall over a bright ground, floor {distance} m ahead: red {floor:G4}, open border's brightest red {open:G4}"
+                $"closed hall over a bright ground, floor {distance} m ahead: red {floor:G4}, open border's downward lobe red {open:G4}"
             );
             open.Should().BeGreaterThan(1000, "without the hall the border carries the glowing ground's light");
             floor.Should().BeLessThan(1e-3f, "the floor closes every line from the ground");
