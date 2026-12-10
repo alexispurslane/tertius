@@ -115,7 +115,7 @@ public sealed class LightVolumeFurnaceTests
                 {
                     Vector3 place =
                         new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
-                    Vector3 inRoom = Vector3.Abs(place - Center);
+                    var inRoom = Vector3.Abs(place - Center);
                     // Only the cells wholly inside the room: a cell that holds a wall holds the wall's planes.
                     if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > half - grid.W)
                         continue;
@@ -144,7 +144,10 @@ public sealed class LightVolumeFurnaceTests
                 ratios.Sort();
                 rows.Add(
                     $"level {level}: {ratios.Count} entries, {off.Count} off by more than 5%, min {ratios[0]:F3} median {ratios[ratios.Count / 2]:F3} max {ratios[^1]:F3}, worst: "
-                        + string.Join(", ", off.OrderBy(o => MathF.Abs(o.Ratio - 1)).Reverse().Take(6).Select(o => o.At))
+                        + string.Join(
+                            ", ",
+                            off.OrderBy(o => MathF.Abs(o.Ratio - 1)).Reverse().Take(6).Select(o => o.At)
+                        )
                 );
             }
             VolumeTestReport.Write(

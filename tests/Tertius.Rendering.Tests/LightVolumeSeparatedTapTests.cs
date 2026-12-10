@@ -35,7 +35,7 @@ public sealed class LightVolumeSeparatedTapTests
                 grid: grid,
                 inside: place =>
                 {
-                    Vector3 offset = Vector3.Abs(place - LightVolumeFurnaceTests.Center);
+                    var offset = Vector3.Abs(place - LightVolumeFurnaceTests.Center);
                     return MathF.Max(offset.X, MathF.Max(offset.Y, offset.Z)) <= 2.5f - grid.W / 2;
                 },
                 radiance: LightVolumeFurnaceTests.Glow.X
@@ -150,8 +150,10 @@ public sealed class LightVolumeSeparatedTapTests
                 (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
                 (int X, int Y, int Z) sign = (Math.Sign(step.X), Math.Sign(step.Y), Math.Sign(step.Z));
                 (int X, int Y, int Z) source = (x - sign.X, y - sign.Y, z - sign.Z);
-                if (Math.Min(source.X, Math.Min(source.Y, source.Z)) < 0
-                    || Math.Max(source.X, Math.Max(source.Y, source.Z)) >= side)
+                if (
+                    Math.Min(source.X, Math.Min(source.Y, source.Z)) < 0
+                    || Math.Max(source.X, Math.Max(source.Y, source.Z)) >= side
+                )
                     continue;
                 uint tap = taps[2 * (VolumeSweepLayout.TapSlot(sign) * VolumeSweepLayout.CellCount + global)];
                 if ((tap & 0xffff) != 0)

@@ -551,7 +551,9 @@ public sealed class LightVolumeWallSceneTests
         // 1.045 to 1.076 at 45°. The turned walls rose to 0.80 to 0.82 of their arithmetic at 20° and 30°, because
         // their closers now fill the taps that they separate. The straight wall stays at 0.65 of its arithmetic
         // (AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic): issue #148 records the fault that takes its light.
-        turned.Should().BeInRange(0.8, 1.28, "a wall washes the floor in front of it alike at every angle to the grid");
+        turned
+            .Should()
+            .BeInRange(0.8, 1.28, "a wall washes the floor in front of it alike at every angle to the grid");
     }
 
     [Theory]
