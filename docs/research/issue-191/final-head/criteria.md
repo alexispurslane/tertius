@@ -102,6 +102,17 @@ The map at the eye is 4% to 10% below the map at the points. So the eye's place 
 
 This does not prove that the field is too bright by that factor. The capture lights its surfaces without indirect light, so the map lacks the bounce that the field holds (`../../issue-189/README.md`, section 3). Neither source is a full reference here. I did not trace the true light.
 
+#197 captured a better reference at the same ground points: the far store at the point, which holds direct light and one bounce (`docs/research/issue-197/README.md` on the branch `issue-197-light-past-the-reach`). Over that reference (`tools/ref540.py`):
+
+| Distance, m | Reference, irradiance over pi | Main | New |
+|---:|---:|---:|---:|
+| 5 | 9.80 | 0.12 | 0.70 |
+| 7 | 8.69 | 0.20 | 0.38 |
+| 8 | 8.75 | 0.25 | 0.25 |
+| 9 | 8.86 | 0.25 | 0.25 |
+
+The right light is nearly even along the row. Near the camera, new is much closer to it than main. Past 8 m, both read the same map at the eye, which is 4 times too dark. So the fall on new comes from the map past the reach. #197 replaces that read, and its second criterion names the hand-off film. The reference has one bounce and is not a full path trace.
+
 | Distance, m | Main | New |
 |---:|---:|---:|
 | 4.00 | 0.4790 | 2.7657 |
