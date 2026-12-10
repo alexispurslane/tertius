@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Tertius.Assets;
 using Tertius.Demo;
 using Tertius.Host.Scripting;
 using Tertius.Physics;
@@ -57,7 +58,11 @@ public sealed class FarBorderDeckSplit
                 LightVolume = true,
             }
         );
-        SceneInstance scene = DemoScenes.All.Single(candidate => candidate.Name == script.Scene).Build(world, vulkan);
+        // The scene with its art, from the content root (ContentFolders.Find); DemoScenes.All builds the gray box.
+        SceneInstance scene = DemoScenes
+            .For(ContentFolders.Find())
+            .Single(candidate => candidate.Name == script.Scene)
+            .Build(world, vulkan);
         using (var playback = new HeadlessPlayback(vulkan, script.Window, new PngFolder(folder)))
             ScriptRunner.Run(script: script, world: world, scene: scene, outputFolder: folder, playback: playback);
 
@@ -218,6 +223,8 @@ public sealed class FarBorderDeckSplit
         Vector3[] border = renderer.ReadVolumeBorderLight();
         Vector4[] field = renderer.ReadVolumeField();
         Vector4[] grids = renderer.ReadVolumeGrids();
+        // The filter's own lobes (volume_filter.comp), twelve per cell: the diffuse lobe toward +X is side 0.
+        Vector4[] filtered = renderer.ReadVolumeFiltered();
         write(F($"pixelAngle {pixelAngle:G4} root ({root.X:F3},{root.Y:F3},{root.Z:F3},{root.W:F3}) sky solid angle {skyAngle:F3} sr"));
         for (int level = 0; level < Levels; level++)
             write(F($"grid L{level}: corner ({grids[level].X:F2},{grids[level].Y:F2},{grids[level].Z:F2}) width {grids[level].W:F3}"));
@@ -306,7 +313,11 @@ public sealed class FarBorderDeckSplit
                 int local = cell.X + side * (cell.Y + side * cell.Z);
                 float f = ReaderLobe(d => field[FieldIndex(level, d, local)].X, n, SourceCosine);
                 Vector3 center = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cell.X, cell.Y, cell.Z) + new Vector3(0.5f)) * grid.W;
-                write(F($"  n={name} {placeName} L{level} cell center up {Vector3.Dot(center, up):F2} m: F={f:G4} F/B={f / b:F3} F/M={f / m:F3}"));
+                // The GPU lobe exists only along the six axes; the up normal is +X here.
+                string lobe = n == Vector3.UnitX
+                    ? F($" lobe={filtered[(FirstCellOf(level) + local) * 12].X:G4} lobe/M={filtered[(FirstCellOf(level) + local) * 12].X / m:F3}")
+                    : "";
+                write(F($"  n={name} {placeName} L{level} cell center up {Vector3.Dot(center, up):F2} m: F={f:G4} F/B={f / b:F3} F/M={f / m:F3}") + lobe);
             }
         }
 
