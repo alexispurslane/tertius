@@ -83,6 +83,32 @@ internal static class PrefilterLevels
     /// <summary>The roughness that level <paramref name="level"/> of <paramref name="levels"/> holds, linear in perceptual roughness.</summary>
     public static float Roughness(int level, int levels) => (float)level / (levels - 1);
 
+    /// <summary>
+    /// The least roughness of a surface that reads the specular map beside its reflection rays: a ray gives the whole
+    /// reflection below it (<see cref="ScreenTrace.HandOverStart"/> of <see cref="ScreenTrace.Default"/>).
+    /// </summary>
+    public const float LeastEasedRoughness = 0.4f;
+
+    /// <summary>
+    /// The first of the <paramref name="levels"/> levels that moves to a redrawn face over one turn of the faces: the
+    /// sharper of the two levels that <see cref="LeastEasedRoughness"/> reads (environment_specular_targets.glsl, THE EASED
+    /// LEVELS). Level 0, the mirror's, never moves.
+    /// </summary>
+    public static int FirstEased(int levels) => Math.Max(1, (int)(LeastEasedRoughness * (levels - 1) + 1e-4f));
+
+    /// <summary>
+    /// The bytes of the eased levels' targets of <paramref name="maps"/> maps of <paramref name="faceSize"/>: the end draw of
+    /// each face of <see cref="EnvironmentChain.MaxMaps"/> maps, one uint each, then four halves per texel.
+    /// </summary>
+    public static ulong TargetBytes(int maps, int faceSize)
+    {
+        int levels = Count(faceSize);
+        ulong texels = 0;
+        for (int level = FirstEased(levels); level < levels; level++)
+            texels += (ulong)CubeFaces.Count * (ulong)(faceSize >> level) * (ulong)(faceSize >> level);
+        return CubeFaces.Count * EnvironmentChain.MaxMaps * sizeof(uint) + (ulong)maps * texels * 8;
+    }
+
     /// <summary>The level that a reader samples for <paramref name="roughness"/>, after the roughness floor.</summary>
     public static float Lod(float roughness, int levels) => (float)new GgxLobe(roughness).Roughness * (levels - 1);
 

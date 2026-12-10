@@ -898,11 +898,12 @@ public sealed class EnvironmentMapsPerFrameTests
     }
 
     /// <summary>
-    /// A face's filters, rebuilt on their own, are the bits that a refresh of all six faces gives: after two turns of the
-    /// faces in an unchanged scene, each face's last rebuild saw every neighbor's new light, so the map equals a fresh one.
+    /// A face's filters, rebuilt on their own, are the bits that a refresh of all six faces gives: in the second turn of the
+    /// faces in an unchanged scene, each face's rebuild saw every neighbor's new light, and the rough levels reach that
+    /// rebuild within one turn more (THE EASED LEVELS), so the map equals a fresh one.
     /// </summary>
     [Fact]
-    public void AfterTwoTurnsOfTheFacesEveryFacesFiltersAreTheBitsOfARefresh()
+    public void AfterThreeTurnsOfTheFacesEveryFacesFiltersAreTheBitsOfARefresh()
     {
         VulkanRenderer turned = Renderer();
         VulkanRenderer fresh = Renderer();
@@ -915,8 +916,8 @@ public sealed class EnvironmentMapsPerFrameTests
                 DomeScene(turnedPlane, EnvironmentScenes.Emissive(turned, new(1, 0, 0)), 0),
                 time: 0
             );
-            // One map, one face per frame: twelve frames are two turns.
-            for (int frame = 1; frame <= 2 * CubeFaces.Count; frame++)
+            // One map, one face per frame: eighteen frames are three turns.
+            for (int frame = 1; frame <= 3 * CubeFaces.Count; frame++)
                 EnvironmentScenes.Still(turned, DomeScene(turnedPlane, green, 0), time: frame * Step);
 
             MeshId freshPlane = fresh.CreateMesh(Primitives.Plane(1f));

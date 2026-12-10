@@ -185,6 +185,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     public GpuBuffer IrradianceContributions => images.IrradianceContributions;
 
     /// <summary>
+    /// What the eased levels of <see cref="Specular"/> move to (environment_specular_targets.glsl, THE EASED LEVELS), with the
+    /// end draw of each face's move.
+    /// </summary>
+    public GpuBuffer SpecularTargets => images.SpecularTargets;
+
+    /// <summary>
     /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of
     /// the map's face size and one level: a smaller far store cost the same. Each face holds the eye-independent light of the
     /// fragments outside the light volume's box that the face of the camera's frame's map last drew, and the sky where no
@@ -289,9 +295,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// The draws over which the faces of map <paramref name="map"/> that the last <see cref="FacesFor"/> chose move its
-    /// published light to their capture, the current draw included (face_ease.glsl): the map's diffuse light, and the far
-    /// light of the light volume's border for the camera's frame's map. An ordinary capture takes one turn of the
-    /// faces (<see cref="EnvironmentFaces.TurnDraws"/>). A refresh takes one draw.
+    /// published light to their capture, the current draw included (face_ease.glsl): the map's diffuse light, its eased
+    /// specular levels, and the far light of the light volume's border for the camera's frame's map. An ordinary capture
+    /// takes one turn of the faces (<see cref="EnvironmentFaces.TurnDraws"/>). A refresh takes one draw.
     /// </summary>
     public uint BlendFrames(int map) => blendDrawsOfMaps[map];
 
@@ -523,6 +529,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             type: DescriptorType.StorageBuffer,
             buffer: IrradianceContributions
         );
+        layouts.WriteBuffer(
+            set: PrefilterSet,
+            binding: 4,
+            type: DescriptorType.StorageBuffer,
+            buffer: SpecularTargets
+        );
         for (int dispatch = 0; dispatch < specularDispatchSets.Length; dispatch++)
         {
             (int first, int count) = PrefilterLevels.LevelsOfDispatch(dispatch: dispatch, levels: Levels);
@@ -641,6 +653,14 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                     memoryUsage: MemoryUsage.GpuOnly,
                     name: "environment irradiance contributions"
                 );
+                SpecularTargets = GpuBuffer.Create(
+                    device: device,
+                    allocator: allocator,
+                    size: PrefilterLevels.TargetBytes(maps: maps, faceSize: setting.FaceSize),
+                    usage: BufferUsageFlags.StorageBufferBit,
+                    memoryUsage: MemoryUsage.GpuOnly,
+                    name: "environment specular targets"
+                );
                 CreateViews();
             }
             catch
@@ -732,6 +752,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         public GpuImage Specular { get; }
         public GpuImage Irradiance { get; }
         public GpuBuffer IrradianceContributions { get; }
+        public GpuBuffer SpecularTargets { get; }
 
         /// <summary>The 2D view of level 0 of each layer of <see cref="Radiance"/>, in layer order.</summary>
         public ImageView[] FaceViews { get; }
@@ -759,6 +780,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             DestroyViews(IrradianceLevelViews);
             DestroyViews(FaceViews);
             DestroyViews(EyeIndependentFaceViews);
+            SpecularTargets?.Dispose();
             IrradianceContributions?.Dispose();
             Irradiance?.Dispose();
             Specular?.Dispose();

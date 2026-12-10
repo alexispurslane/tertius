@@ -1096,8 +1096,9 @@ public sealed class EnvironmentPrefilterTests
 
     /// <summary>
     /// For M drawn maps, the three radiance and eye-independent light mip runs need 3M barriers, including entry to storage.
-    /// The specular and contribution dispatches need M. Combining irradiance and making its mips take two barriers
-    /// for all maps together, and the readback takes two. The first combine barrier also makes specular levels read-only.
+    /// The specular and contribution dispatches need M, and M more lie between the two dispatches of a map's levels, which
+    /// both write its targets. The ease of the specular levels takes one barrier for all maps together, combining irradiance
+    /// and making its mips two, and the readback two. The first combine barrier also makes specular levels read-only.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -1122,7 +1123,7 @@ public sealed class EnvironmentPrefilterTests
             int runs = PrefilterLevels.DownsampleDispatches(PrefilterLevels.RadianceLevels(faceSize));
             int barriers = after.Flushes - before.Flushes;
             runs.Should().Be(3, "the count below assumes three runs of mips");
-            barriers.Should().Be(4 * maps + 4, "the prefilter of {0} maps records each barrier once", maps);
+            barriers.Should().Be(5 * maps + 5, "the prefilter of {0} maps records each barrier once", maps);
         }
         finally
         {

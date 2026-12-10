@@ -24,6 +24,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
     private readonly EnvironmentMap map;
     private readonly Pipeline downsample;
     private readonly Pipeline prefilter;
+    private readonly Pipeline specularEase;
     private readonly Pipeline irradiance;
     private readonly Pipeline combine;
 
@@ -38,6 +39,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         this.map = map;
         downsample = Create(name: "environment downsample", shader: "environment_downsample.comp");
         prefilter = Create(name: "environment prefilter", shader: "environment_prefilter.comp");
+        specularEase = Create(name: "environment specular ease", shader: "environment_specular_ease.comp");
         irradiance = Create(name: "environment irradiance", shader: "environment_irradiance.comp");
         combine = Create(name: "environment irradiance combine", shader: "environment_irradiance_combine.comp");
 
@@ -59,15 +61,13 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         BarrierBatch barriers = context.Barriers;
         PreparedScene scene = context.Scene;
         BindSets(vk: vk, commandBuffer: commandBuffer, firstSet: 0, sets: [map.PrefilterSet]);
+        Span<FaceMask> faces = stackalloc FaceMask[map.Capacity];
+        faces.Clear();
+        foreach (EnvironmentFaceDraw face in scene.EnvironmentFaces)
+            faces[face.Map] |= CubeFaces.Of(face.Face);
         if (scene.EnvironmentFaces.Count > 0)
-        {
-            Span<FaceMask> faces = stackalloc FaceMask[map.Capacity];
-            faces.Clear();
-            foreach (EnvironmentFaceDraw face in scene.EnvironmentFaces)
-                faces[face.Map] |= CubeFaces.Of(face.Face);
             RecordMips(vk: vk, commandBuffer: commandBuffer, barriers: barriers, faces: faces);
-            RecordLevels(context, faces);
-        }
+        RecordLevels(context, faces);
 
         RecordIrradiance(context);
 
@@ -231,7 +231,10 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         Dispatch(vk: vk, commandBuffer: commandBuffer, size: size);
     }
 
-    /// <summary>Updates the specular levels and the diffuse contribution of each captured face.</summary>
+    /// <summary>
+    /// Updates the specular levels and the diffuse contribution of each captured face, then moves the eased levels of every
+    /// served map by one draw.
+    /// </summary>
     private void RecordLevels(FrameContext context, ReadOnlySpan<FaceMask> faces)
     {
         Vk vk = context.Vk;
@@ -245,7 +248,10 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
                 image: specular,
                 baseMip: 0,
                 mipCount: levels,
-                oldLayout: faces[index] == FaceMask.All ? ImageLayout.Undefined : ImageLayout.ShaderReadOnlyOptimal,
+                // A map that eases to a whole capture still starts from the light that it shows.
+                oldLayout: faces[index] == FaceMask.All && map.BlendFrames(index) == 1
+                    ? ImageLayout.Undefined
+                    : ImageLayout.ShaderReadOnlyOptimal,
                 after: specular.State.Stages,
                 layers: new LayerRange(FirstLayer(index), CubeFaces.Count)
             );
@@ -255,12 +261,15 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
             if (faces[index] == FaceMask.None)
                 continue;
             barriers.Buffer(map.IrradianceContributions, BufferUse.ComputeWrite);
+            barriers.Buffer(map.SpecularTargets, BufferUse.ComputeWrite);
             barriers.Flush(vk, commandBuffer);
             RecordMap(context: context, index: index, faces: faces[index]);
             // The next map writes through the same level views. Order the writes through those views.
             if (index < lastDrawn)
                 AfterWrites(barriers: barriers, image: specular, baseMip: 0, mipCount: levels);
         }
+
+        RecordSpecularEase(context);
 
         ResourceState sampled = ResourceUses.Describe(ImageUse.SampledFragment);
         barriers.ImageLevels(
@@ -275,6 +284,55 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
             dstAccess: sampled.Access
         );
     }
+
+    /// <summary>
+    /// Moves the eased levels of every served map to their targets by one draw (environment_specular_targets.glsl, THE EASED
+    /// LEVELS), with one dispatch for each levels set that holds one. The dispatches write separate levels.
+    /// </summary>
+    private void RecordSpecularEase(FrameContext context)
+    {
+        Vk vk = context.Vk;
+        CommandBuffer commandBuffer = context.CommandBuffer;
+        context.Barriers.Buffer(map.SpecularTargets, BufferUse.ComputeWrite);
+        // The prefilter writes no eased level's image, but a set can hold sharper levels beside them, and the synchronization
+        // validation tracks every image that a dispatch can reach.
+        AfterWrites(barriers: context.Barriers, image: map.Specular, baseMip: 0, mipCount: (uint)map.Levels);
+        context.Barriers.Flush(vk, commandBuffer);
+        vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, specularEase);
+        int dispatches = PrefilterLevels.Dispatches(map.Levels);
+        for (
+            int dispatch = PrefilterLevels.FirstEased(map.Levels) / PrefilterLevels.LevelsPerDispatch;
+            dispatch < dispatches;
+            dispatch++
+        )
+        {
+            BindSets(vk: vk, commandBuffer: commandBuffer, firstSet: 1, sets: [map.SpecularDispatchSet(dispatch)]);
+            (int first, int count) = PrefilterLevels.LevelsOfDispatch(dispatch: dispatch, levels: map.Levels);
+            var push = new EnvironmentSpecularEasePushConstants
+            {
+                FirstSize = (uint)(map.Setting.FaceSize >> first),
+                Levels = (uint)count,
+                EasedSize = EasedSize,
+                Draw = unchecked((uint)context.Number),
+            };
+            Push(
+                vk: vk,
+                commandBuffer: commandBuffer,
+                push: &push,
+                offset: 0,
+                size: (uint)sizeof(EnvironmentSpecularEasePushConstants)
+            );
+            Dispatch(
+                vk: vk,
+                commandBuffer: commandBuffer,
+                size: Math.Min(push.FirstSize, EasedSize),
+                maps: (uint)context.Scene.MapCount
+            );
+        }
+    }
+
+    /// <summary>The width in texels of the faces of the first eased level.</summary>
+    private uint EasedSize => (uint)(map.Setting.FaceSize >> PrefilterLevels.FirstEased(map.Levels));
 
     private void RecordMap(FrameContext context, int index, FaceMask faces)
     {
@@ -305,13 +363,22 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         (uint First, uint Count) specularFaces = FaceRun(faces);
         vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, prefilter);
         for (int dispatch = 0; dispatch < PrefilterLevels.Dispatches(map.Levels); dispatch++)
+        {
+            if (dispatch > 0)
+            {
+                // Two dispatches write separate targets, but the synchronization validation tracks the whole buffer.
+                context.Barriers.Buffer(map.SpecularTargets, BufferUse.ComputeWrite);
+                context.Barriers.Flush(vk, commandBuffer);
+            }
             DispatchLevels(
                 vk: vk,
                 commandBuffer: commandBuffer,
                 dispatch: dispatch,
                 index: index,
-                faces: specularFaces
+                faces: specularFaces,
+                draw: push.Draw
             );
+        }
     }
 
     /// <summary>Advances the live blends, combines them into level 0 and derives the remaining levels.</summary>
@@ -432,7 +499,8 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
         CommandBuffer commandBuffer,
         int dispatch,
         int index,
-        (uint First, uint Count) faces
+        (uint First, uint Count) faces,
+        uint draw
     )
     {
         (int first, int count) = PrefilterLevels.LevelsOfDispatch(dispatch: dispatch, levels: map.Levels);
@@ -444,6 +512,9 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
             Map = (uint)index,
             FirstFace = faces.First,
             FaceCount = faces.Count,
+            EasedSize = EasedSize,
+            Draw = draw,
+            BlendFrames = map.BlendFrames(index),
         };
         uint groups = 0;
         for (int binding = 0; binding < count; binding++)
