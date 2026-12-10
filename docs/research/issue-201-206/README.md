@@ -75,29 +75,85 @@ The pictures and the film compare with 45885abdc, so that they show this change 
 | Frame, cabin | 8.096 ms | 8.162 ms |
 | Frame, crowd | 7.053 ms | 7.111 ms |
 
+The final rule, with the wall's condition of "A walking person" below, was timed in a run of its own against both, medians of 5 runs. Every frame time here leaves out the pass that captures the screenshot:
+
+| Scene | c2fd558e8 | First form (32a128b8a) | Final rule | Final rule against c2fd558e8 |
+|---|---|---|---|---|
+| Deck | 7.007 ms | 6.970 ms | 6.968 ms | -0.039 ms, the runs overlap |
+| Cabin | 8.064 ms | 8.141 ms | 8.169 ms | +0.105 ms |
+| Crowd | 7.051 ms | 7.106 ms | 7.114 ms | +0.064 ms |
+
+The planes pass takes the same time in both forms (0.055, 0.096 and 0.092 ms in the final rule). The runs of the two forms overlap in every scene.
+
 The Rendering suite passes on fbe304349: in Checked 4659 of 4677 tests pass and 18 are skipped, and in Release 4658 of 4676 pass and 18 are skipped.
+
+On the same merge, the read's blind weight equals the one before it: every count and every step of the table above is the same for c2fd558e8 as for 45885abdc, and the same for the merge as for the fix.
+
+The pictures and the film of the walk were taken before the wall's condition changed ("A walking person"). The change moves at most 17 pixels by over 16 levels in any frame of the walk.
+
+## A walking person
+
+A plane of a person's arm or leg can change between slender, body and wall from frame to frame. Stills cannot show that. So a camera stands still in the cabin for 240 frames while a person walks up to it, through the seat and stops in front of it. The exposure is held at 0.18621826 stops. The crowd of `rigs-crowd` walks for 120 frames at -9.221908 stops.
+
+The first form of the wall's condition asked only that the sheet touches every column. That gave a one-frame flash on the seat at frame 140, and from frame 141 a dark shard beside the shoulder that stayed. The shoulder touches every column of its 0.25 m cell but covers only 7 of 16 centers, and its plane stands in the open air beside it. A wall now covers every center, and both are gone.
+
+![The seat behind the walker: #191's branch, the first form and the final rule](walker-shard.png)
+
+At frames 100 to 170, nine frames were compared with lines traced through the meshes. The shard's box is x 680 to 830, y 480 to 560 of the 1280 x 720 frame, at frame 144.
+
+| | c2fd558e8 | First form (32a128b8a) | Final rule |
+|---|---|---|---|
+| Pixels of the shard's box under half of the traced light | 37 | 475 | 50 |
+| Blind pixels, mean of the nine frames | 1665 | 976 | 803 |
+| Hard steps, mean of the nine frames | 753 | 512 | 459 |
+
+To see the class changes alone, each frame was replayed twice: as it is, and with each plane's block held at its value of the frame before. The table counts the reads of 6.0 million (walker) and 3.2 million (crowd) that differ between the two.
+
+| | c2fd558e8 | First form | Final rule |
+|---|---|---|---|
+| Walker: planes per frame whose block changes by 0.4 or more | 1.2 | 16.1 | 15.5 |
+| Walker: reads whose light differs by over 25%, over 50% | 2244, 759 | 2424, 879 | 2181, 643 |
+| Walker: reads whose blind weight differs by over 0.5 | 122 | 175 | 123 |
+| Crowd: reads whose light differs by over 25%, over 50% | 209, 23 | 230, 13 | 230, 13 |
+| Crowd: reads whose blind weight differs by over 0.5 | 19 | 2 | 2 |
+
+The next table follows fixed places of the still surfaces, in the frames where the camera sees them. A light step is over the place's median light on c2fd558e8.
+
+| Walker | c2fd558e8 | First form | Final rule |
+|---|---|---|---|
+| Largest light step of all frames | 5.99 | 4.80 | 4.80 |
+| Largest light step per frame, mean of the frames | 0.526 | 0.524 | 0.509 |
+| Light steps over 50% | 16310 | 18412 | 18196 |
+| Largest blind step per frame, mean of the frames | 0.149 | 0.104 | 0.087 |
+| Blind steps over 0.5 | 229 | 237 | 87 |
+
+Light steps over 50% are 12% more frequent. Half of the added steps over 25% lie on a dark wall behind the person, which gets more light than before, so its steps are larger against the old median. The film does not show them. In blocks of 8 x 8 pixels, the walker's film has a mean step of 0.980 levels per frame, against 0.982 on c2fd558e8. A block's blink is half of its second difference over time. 282 blocks blink by over 4 levels more than on c2fd558e8, and 1165 by over 4 levels less. With the first form it was 1063 more and 1571 less. In the crowd no block blinks by over 2 levels more.
 
 ## The rules that did not work
 
 1. The plane carried straight on. The first rule took the columns whose third of their cell lies within a third of a cell of the plane, carried on past the cell. The hull folds by 80° just above cell (11, 9, 5), so the carried plane missed its other side by about 2 cm. The hull's lip counted as slender and blocked 1/5 of the lines to a light of 88. `first-rule-slit.png` shows frames 28 and 33: #191's branch, the first rule, the final rule. A comparison of tile means over the walk missed this slit. The comparison of each tile over time found it.
 2. A slender part that blocks by its measured area. A grid that captures a surface counts a whole column where the surface covers the column's center. A post 5 cm wide over a center then measures as a full column, and the lobe comes back.
 3. Two neighboring centers as a wide part in every bin. A restricted bin sets a center for two of the finer grid's four centers, so a post at (0.1, 0.06) m counted as wide, and the seen part stepped by 0.116 between places. The bin's area now has to fill its center columns by 3/4, and the step is 0.033.
+4. A wall that only touches every column ("A walking person", above).
 
-`SheetSlack` is the most that two planes of one sheet differ in height halfway between their places, in cells. The sweep replays the read of #191's branch with each value. A new leak is a pixel that reads over 4 times the frame's median light more than the traced lines give and than #191's branch read.
+`SheetSlack` is the most that two planes of one sheet differ in height halfway between their places, in cells. The sweep takes a build of the final rule with each value, and each build's own planes and light. A new leak is a pixel that reads over 4 times the frame's median light more than the traced lines give and than c2fd558e8 read.
 
 | `SheetSlack` | Blind pixels at walk 18, 28, 33, 110 and the cabin | New leaks, same order |
 |---|---|---|
-| 1/6 | 955, 1139, 1440, 354, 1626 | 6, 246, 297, 36, 25 |
-| 1/4 | 1090, 1598, 2001, 378, 1626 | 6, 4, 5, 36, 25 |
-| 1/3 | 1285, 1694, 2117, 799, 1626 | 6, 4, 5, 1, 25 |
-| 1/2 | 2471, 3274, 3776, 882, 1772 | 8, 4, 7, 1, 25 |
+| 1/6 | 1123, 3324, 3965, 312, 1513 | 6, 119, 135, 53, 25 |
+| 1/4 | 1134, 3350, 4028, 316, 1625 | 6, 119, 135, 53, 25 |
+| 1/3 | 1134, 3443, 4143, 387, 1625 | 6, 119, 135, 6, 25 |
+| 1/2 | 2219, 4991, 5764, 400, 1771 | 8, 119, 137, 6, 25 |
+
+The 119 and 135 new leaks at frames 28 and 33 are the sunlit surface of "What is left". An earlier sweep chose the same value. It replayed the rule on the CPU from the 6 planes that a cell keeps, while the shader reads all 18 bins, so its counts differed from the tables above.
 
 ## What is left
 
 - 25 pixels at the top edge of the cabin still read 2.0 to 2.2, where the traced lines give 0.1 to 0.2 and #191's branch gave 0.4 to 0.8. Most lie on near-black paint.
 - At frames 28 and 33, 119 and 135 pixels of a sunlit surface read about 4% brighter than on #191's branch.
 - A few hundred pixels per walk frame read ordinary room light where the traced lines are closed.
-- The dotted line at the wall's foot is 35 to 80 pixels long per side. It reads 42 to 51 levels, 37 to 48 on main and 76 to 93 on #191's branch.
+- The dotted line at the wall's foot is 35 to 80 pixels long per side. It reads 42 to 51 levels, 37 to 48 on main and 76 to 93 on #191's branch. One bin of the 1 m grid holds the wall's inner panel and the hull's foot face behind it, and their one averaged plane stands in front of the hull's pixels (slot 1 of cell (12, 6, 5) on the right, of (5, 6, 5) on the left). With that plane open, the light comes back. #212 has the case and `dotted-line.png` the crops.
+- The end face of a recess, narrower than a column, counts as slender, and light from outside a hull can pass it. #213 has the case. The Blue Danube has 16 such faces, none at the cabin.
 - A hull's fold at (0.45, -0.65) and (0.5, -0.65) m against the 1 m grid lets 1.0% and 1.2% of the read's weight pass from outside, between the planes of two cells. The test holds less than 1% at 16 other offsets. #209 has the case.
 
 ## Mutants
