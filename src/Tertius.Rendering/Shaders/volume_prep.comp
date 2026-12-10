@@ -21,13 +21,15 @@ ivec3 parentCellOf(ivec3 c, int level)
 // along the direction over the weights of the taps that it sees, its radiance `rad` of bounce `bounceNumber`, and
 // whether it holds paint. One rate serves every cell that takes the plane's light: its own cell, the cells that see it
 // through a tap, and the cells whose taps it closes (#184). False for an empty slot or a plane that sends nothing along
-// the direction.
+// the direction. A plane that closes a tap (`closer`, a tap's hit) gives its light even when it sees none of the taps
+// downstream along the direction: its rate is then its projected area alone.
 bool planeRates(
     int gCell,
     int slot,
     ivec3 step,
     vec3 projectedDir,
     uint bounceNumber,
+    bool closer,
     out float rate,
     out bool selfV,
     out bool hasPaint,
@@ -46,7 +48,7 @@ bool planeRates(
     if (an.w <= 0.0)
         return false;
     uint mask = volume.visMask[visMaskIndexOf(slot, gCell)];
-    if (mask == 0u)
+    if (mask == 0u && !closer)
         return false;
     vec3 areaVec = an.xyz * (1.0 / 4096.0);
     float ap = dot(areaVec, projectedDir);
@@ -65,7 +67,11 @@ bool planeRates(
         wVis += wi;
     }
     if (wVis <= 1e-6)
-        return false;
+    {
+        if (!closer)
+            return false;
+        wVis = 1.0;
+    }
 
     rate = min(1.0, ap / wVis);
     selfV = (mask & (1u << 13u)) != 0u;
@@ -106,7 +112,7 @@ void accumulateTapHit(
     float rate;
     bool selfV, hasPaint;
     vec3 rad;
-    if (planeRates(hCell, hSlot, step, projectedDir, bounceNumber, rate, selfV, hasPaint, rad))
+    if (planeRates(hCell, hSlot, step, projectedDir, bounceNumber, true, rate, selfV, hasPaint, rad))
     {
         float share = frac * rate;
         tapEmit += share * rad;
@@ -114,6 +120,53 @@ void accumulateTapHit(
         if (hasPaint && share > 0.0)
             hasBounce2 = true;
     }
+}
+
+// THE SEPARATED TAP: whether the cells C (`c`, the global cell `cell`) and S = C + `v` of the level `level` have no
+// way of two steps between them, that is no cell N beside both whose tap from C and whose tap to S both pass. A closed
+// tap whose cells are separated ends on surfaces that span its whole cone, such as a room's walls. A closed tap with a
+// way around ends on an occluder smaller than its cone, such as a card, and the light around the occluder is lost to
+// the tap.
+bool tapSeparated(int level, int cell, ivec3 c, ivec3 v)
+{
+    int first = firstCellOf(level);
+    for (int z = -1; z <= 1; ++z)
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x)
+            {
+                ivec3 a = ivec3(x, y, z);
+                ivec3 b = v - a;
+                if (a == ivec3(0) || b == ivec3(0) || any(greaterThan(abs(b), ivec3(1))))
+                    continue;
+                ivec3 n = c + a;
+                if (!withinGrid(level, n))
+                    continue;
+                if (tapPassShare(volume.taps[tapIndexOf(tapVectorIndex(-a), cell)]) < 0.5)
+                    continue;
+                if (tapPassShare(volume.taps[tapIndexOf(tapVectorIndex(-b), first + cellIndex(level, n))]) >= 0.5)
+                    return false;
+            }
+    return true;
+}
+
+// The cover of a tap that its line does not pass by the share `closed`, with its emission `tapEmit` scaled to match.
+// When the tap is separated (`fill`, THE SEPARATED TAP), the planes that it takes light from fill the closed share,
+// because walls cover the whole cone. Without the fill, a tap closed by the small patches of three walls in a room's
+// corner cell carried 0.19 of the walls' light down the room's diagonal (LightVolumeFurnaceTests). A cover over 1
+// scales down to 1.
+float closeTap(float closed, bool fill, inout vec3 tapEmit, float tapCov)
+{
+    if (tapCov > 1.0)
+    {
+        tapEmit /= tapCov;
+        return 1.0;
+    }
+    if (fill && tapCov > 0.0 && tapCov < closed)
+    {
+        tapEmit *= closed / tapCov;
+        return closed;
+    }
+    return tapCov;
 }
 
 void main()
@@ -167,6 +220,9 @@ void main()
     vec3 projectedDir = vec3(step) / float(max(abs(step.x), max(abs(step.y), abs(step.z))));
 
     vec3 sumEmit = vec3(0.0);
+    float passTotal = 0.0;
+    // The closed share of the separated taps that no plane of S and no hit covers: planes of C closed them.
+    float orphan = 0.0;
     float tp0 = 0.0, tp1 = 0.0, tp2 = 0.0, tp3 = 0.0;
     bool hasBounce2 = false;
 
@@ -196,7 +252,7 @@ void main()
                     float rate;
                     bool selfV, hasPaint;
                     vec3 rad;
-                    if (planeRates(sGlobal, s, step, projectedDir, bounceNumber, rate, selfV, hasPaint, rad))
+                    if (planeRates(sGlobal, s, step, projectedDir, bounceNumber, false, rate, selfV, hasPaint, rad))
                     {
                         float shareTerm = selfV ? (1.0 - passShare) * rate : rate;
                         tapEmit += shareTerm * rad;
@@ -215,20 +271,29 @@ void main()
             accumulateTapHit(tap, level, c, coarse, step, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
         }
 
-        if (tapCov > 1.0)
-        {
-            tapEmit /= tapCov;
-            tapCov = 1.0;
-        }
+        float closed = 1.0 - passShare;
+        bool fill = inGrid && closed > 0.0 && tapCov < closed && tapSeparated(level, cell, c, offset);
+        tapCov = closeTap(closed, fill, tapEmit, tapCov);
+        if (fill && tapCov <= 0.0)
+            orphan += fraction * closed;
         float tapPass = min(passShare, 1.0 - tapCov);
         sumEmit += fraction * tapEmit;
+        passTotal += fraction * (tapPass + tapCov);
         if (i == 0) tp0 = fraction * tapPass;
         else if (i == 1) tp1 = fraction * tapPass;
         else if (i == 2) tp2 = fraction * tapPass;
         else tp3 = fraction * tapPass;
     }
 
+    // THE CELL'S OWN COVER: the planes of the cell that face along the direction cover `selfCov` of it. The light
+    // from upstream (`passTotal`, the taps' passes and covers) and the cover add up to 1. Where they add up to more,
+    // the light from upstream keeps only the rest (`keep`). Without it, a cell beside a glowing wall passes all of the
+    // light from upstream and adds the wall's own, 1.10 of the walls' radiance in LightVolumeFurnaceTests. Where they
+    // add up to less because separated taps pass nothing and take no cover (`orphan`, THE SEPARATED TAP), the cell's
+    // own planes closed those taps (a plane of C gives a tap no hit), and their light fills those taps' share. Without
+    // the fill, a 1 m cell at a room's edge whose wall closed three of its four taps read 0.82 of the walls' light.
     vec3 selfEmit = vec3(0.0);
+    float keep = 1.0;
     uint selfVis = tapVisSides(selfTap);
     if (selfVis != 0u)
     {
@@ -240,7 +305,7 @@ void main()
             float rate;
             bool selfV, hasPaint;
             vec3 rad;
-            if (planeRates(cell, s, step, projectedDir, bounceNumber, rate, selfV, hasPaint, rad))
+            if (planeRates(cell, s, step, projectedDir, bounceNumber, false, rate, selfV, hasPaint, rad))
             {
                 selfEmit += rate * rad;
                 selfCov += rate;
@@ -249,7 +314,13 @@ void main()
             }
         }
         if (selfCov > 1.0)
+        {
             selfEmit /= selfCov;
+            selfCov = 1.0;
+        }
+        keep = passTotal > 1e-6 ? min(1.0, (1.0 - selfCov) / passTotal) : 1.0;
+        if (selfCov > 0.0 && orphan > 0.0)
+            selfEmit *= (selfCov + min(orphan, max(0.0, 1.0 - passTotal - selfCov))) / selfCov;
     }
 
     vec3 hEmit = vec3(0.0);
@@ -264,17 +335,13 @@ void main()
             ivec3 coarse = parentCellOf(c, level);
             accumulateTapHit(selfTap, level, c, coarse, step, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
         }
-        if (hCov > 1.0)
-        {
-            hEmit /= hCov;
-            hCov = 1.0;
-        }
+        hCov = closeTap(1.0 - hPass, false, hEmit, hCov);
         float effPass = min(hPass, 1.0 - hCov);
         wParent = (1.0 - share) * effPass;
     }
 
     vec3 totalEmit = clamp(
-        share * (sumEmit + selfEmit) + (1.0 - share) * hEmit,
+        share * (keep * sumEmit + selfEmit) + (1.0 - share) * hEmit,
         vec3(0.0),
         vec3(MaxFieldValue)
     );
@@ -288,7 +355,7 @@ void main()
         return;
     }
 
-    float scale = share;
+    float scale = share * keep;
     uint yWord = bHalf
         | (uint(round(clamp(wParent, 0.0, 1.0) * 32767.0)) << 16u)
         | (hasBounce2 ? 0x80000000u : 0u);
