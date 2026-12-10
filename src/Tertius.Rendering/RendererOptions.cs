@@ -92,12 +92,12 @@ public sealed class RendererOptions
     public BloomSetting Bloom { get; set; } = Rendering.Bloom.Default;
 
     /// <summary>
-    /// Glossy screen-space reflections. The directional light volume supplies diffuse light and broad reflections.
+    /// Glossy screen-space reflections. The directional light volume supplies diffuse light.
     /// A screen-space miss takes the environment. The default is <see cref="ScreenTrace.Default"/>.
     /// </summary>
     public ScreenTraceSetting ScreenTrace { get; set; } = Rendering.ScreenTrace.Default;
 
-    /// <summary>Local diffuse light and broad reflections from live geometry. Enabled by default.</summary>
+    /// <summary>Local diffuse light from live geometry, which also darkens the environment's broad reflections. Enabled by default.</summary>
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
