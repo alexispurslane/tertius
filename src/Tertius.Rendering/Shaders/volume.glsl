@@ -33,10 +33,10 @@ struct GroupLight
     vec4 total;
     vec4 grayKept;
 };
-// The far light of one direction that arrives through one face of the far store, summed for one lobe (THE FACES' PARTS).
+// The far light of one direction that arrives through one face of the far store, one of its sums (THE FACES' PARTS).
 struct FarPart
 {
-    vec4 shown;   // rgb the sum that the last draw showed
+    vec4 shown;   // rgb the sum that the last draw showed, w of the cone's light the solid angle that the sum covers
     vec3 target;  // the sum of the face's latest capture
     uint endDraw; // the last draw of the move from `shown` to `target` (face_ease.glsl)
 };
@@ -75,8 +75,10 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
     uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
     uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
-    FarPart farParts[Directions * 18];                 // 32 B each, 3 faces × 6 lobes per direction (THE FACES' PARTS), offset 65,716,608
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 65,735,040
+    FarPart farParts[Directions * 21];                 // 32 B each, 3 faces × 7 sums per direction (THE FACES' PARTS), offset 65,716,608
+    vec4 coneLight[Directions];                        // rgb the mean far light of each direction's cone at the eye (THE FAR LOBES), offset 65,738,112
+    uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 65,738,624
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 69,328,768
 }
 volume;
 
@@ -298,6 +300,16 @@ ivec3 directionStep(int d)
     if (major < 3)
         v[major] = 3;
     return v * (ivec3(1) - 2 * ivec3(octant & 1, (octant >> 1) & 1, octant >> 2));
+}
+// The direction whose cone holds the unit vector `w`, the way that light comes from (THE CONES). The sources of w's octant are
+// (3, 1, 1) / √11, its two permutations and (1, 1, 1) / √3, with the octant's signs.
+int directionFrom(vec3 w)
+{
+    vec3 a = abs(w);
+    float most = max(a.x, max(a.y, a.z));
+    float sum = a.x + a.y + a.z;
+    int major = sum * 0.57735027 >= (sum + 2.0 * most) * 0.30151134 ? 3 : a.x == most ? 0 : a.y == most ? 1 : 2;
+    return (int(w.x > 0.0) | int(w.y > 0.0) << 1 | int(w.z > 0.0) << 2) * 4 + major;
 }
 // THE CONES (#191). The cone of direction d is the set of the sphere's directions whose nearest source, among the four
 // sources of d's octant, is d's (volume_border.comp). By symmetry the three tilted cones of an octant have one solid
@@ -533,47 +545,79 @@ float readShare(int level, vec4 grid, vec3 p)
     return shareAt(level, grid, p, 1.5);
 }
 
-// THE BORDER (#191, #204): the light that enters a level from outside its box along `direction`. A finer level takes its
-// parent's field at the place. The outer grid takes no light with a transmission of 1, so the field's rgb holds the near
-// light alone, and its w holds T_d, the share of direction d's line that reaches the border. The far light reaches the
-// lobes by direction instead (THE FAR LOBES).
+// THE BORDER (#191, #204, #208): the light that enters a level from outside its box along a direction. A finer level takes
+// its parent's fields at the place. At the outer grid two lights enter, and the sweeps carry them apart:
+// - The near light, with nothing from outside and a transmission of 1. So the field's rgb holds the near light alone, and
+//   its w holds T_d, the share of direction d's line that reaches the border.
+// - The far light, the light of everything outside the outer grid's box (THE BORDER'S PLACES and THE FAR FIELD).
 //
-// THE FAR LOBES. volume_border.comp writes in each frame the far light that the cone of each direction
-// d (THE CONES) gives a surface that faces the axis of each lobe, in borderLight[d * 12 + lobe]. The far store holds the
-// eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), and the pass adds the stars' mean on
-// its sky. The entry of a diffuse lobe of axis n (lobe 0 to 5) is
+// THE BORDER'S PLACES (#208). The far light enters the volume on the six faces of the outer grid's box. Each border cell has
+// one place on each face that it touches, its field point moved onto the face. At each place and for each of the sixteen
+// directions that enter there, volume_far_border.comp reads the mean far light of the direction's cone (THE CONES) along
+// thin lines (far_light.glsl). Every line runs outward from the face, so no line of the read passes a surface inside the
+// box: those surfaces are the planes' to block. In the first build of #208 each cell read the far light
+// itself and scaled it by T_d. One T_d stood for a cone of 0.4 sr, so the cone's steep lines took the light below the
+// floor that should have stopped them, and a closed hall shone at 5 times the light of its lamp.
+//
+// A place reads on its turn: in each draw about one of turnDraws places, a turn of the far store's faces. What it shows
+// then moves to the new light over the next turn, as THE EASE OF A REDRAWN FACE says (face_ease.glsl). A place keeps its
+// slot while the grid moves around it: the slots of a face are a ring along both of its axes
+// (farPlaceSlot in volume_far_places.glsl). A place that the grid's move brought in reads at once and shows its light at once, and
+// so do all places in a draw that refreshes every face of the far store. A move along an axis brings in every place of the
+// two faces across it. Those places take nothing from the places that they replace, because a wall can stand between them.
+//
+// THE FAR FIELD (#208). The first bounce's sweeps carry the far light from the places to every cell, with the weights of the
+// near light and no emission, so the taps and the planes block it as they block the near light (volume_sweep.comp). The
+// weights are the same in both bounces, so both filters read one far field.
+//
+// THE FAR LOBES. A direction's far field is the mean light of its cone, and a lobe needs the cone's light at its own cosine:
+// under a band at the horizon the cosine of the cone's source gave an upward surface 3.45 times its true irradiance (#204).
+// The sweeps cannot carry the cone's inner shape, so every cell takes the shape that the far light has at the eye.
+// volume_border.comp sums in each frame, for the cone of each direction d, the far light at the eye that falls on each
+// lobe, in borderLight[d * 12 + lobe]. The far store holds the eye-independent light of the fragments beyond the near ones
+// (EnvironmentMap.FarLight; volume_layout.glsl, THE FAR BOX), and the pass adds the stars' mean on its sky. The entry of a diffuse lobe of axis n (lobe 0 to
+// 5) is
 //     F[d][n] = Σ L(w) max(0, w · n) dΩ / π,
 // over the texels of d's cone, where w is the direction from which a texel's light arrives and dΩ the texel's exact solid
 // angle: the cone's irradiance over π, in radiance. The entry of a glossy lobe (lobe 6 + the axis) is
 //     G[d][n] = Σ L(w) max(0, w · n)⁴ dΩ / (2π / 5),
 // the filter's glossy weight, the solid angle times the cosine to the fourth power, over its integral on the hemisphere.
-// A uniform far light of radiance L then gives Σ_d F[d][n] = Σ_d G[d][n] = L. The filter (volume_filter.comp) adds
-// Σ_d T_d F[d][n] to each diffuse lobe and Σ_d T_d G[d][n] to each glossy lobe. So a lobe takes each texel at its own
-// cosine, where a sum of the cones' mean radiance took it at the cosine of its cone's source: under a band at the horizon
-// that gave an upward surface 3.45 times its true irradiance (#204). A cone lies in its source's octant, so its entries
-// for the three axes that face away from the octant are 0.
+// coneLight[d] is the cone's mean light at the eye, M[d] = Σ L(w) dΩ / Σ dΩ. The filter (volume_filter.comp) adds
+// Σ_d farField_d F[d][n] / M[d] to each diffuse lobe, and the same with G to each glossy lobe. F[d][n] / M[d] depends on
+// where in the cone the light lies and not on its strength. It is at most the cone's solid angle over π, so it cannot
+// make light. At the eye in the open, the far field is M[d] and the lobes are exact. A uniform far light of radiance L gives
+// each lobe L. Where a cone is dark at the eye, the light counts as uniform in the cone (farUniformShare). A cone lies in
+// its source's octant, so its entries for the three axes that face away from the octant are 0.
 //
 // THE FACES' PARTS. A draw redraws a few faces of the far store, so each direction keeps its sums per face, and each part
 // moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
-// irradiance. farParts[(d * 3 + a) * 6 + s] holds the sums over the texels of d's cone on its face of axis a, for the
-// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side. An entry of borderLight is the
-// sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every entry whole in one draw,
-// and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame. Only a draw that
-// captures a face changes the face's target: the stars' mean goes into it too, with the width of a star and the axes of
-// the root at the capture.
+// irradiance. farParts[(d * 3 + a) * 7 + s] holds the sums over the texels of d's cone on its face of axis a: for the
+// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side, and the cone's light (s = 6). An
+// entry of borderLight is the sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every
+// entry whole in one draw, and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame.
+// Only a draw that captures a face changes the face's target: the stars' mean goes into it too, with the width of a star
+// and the axes of the root at the capture.
 //
 // Every entry's w is 1 while the border carries the far light, and 0 when the pass cleared the entries: without the
-// environment map or before the far store's first face. The read (volume_receive.glsl, THE READ) then lights the rest
-// with the map.
-//
-// `inParent` is gridInParent(level). A sweep takes it once for all its cells. With the whole conversion in each call, the
-// two finer grids' sweeps cost 0.08 ms more over both bounces on aleph.
-vec4 parentOutgoing(ivec3 c, int level, int direction, vec4 inParent)
+// environment map or before the far store's first face. The far field is then stale, and the filter leaves it out. The read
+// (volume_receive.glsl, THE READ) then lights the rest with the map.
+
+// F[d][n] / M[d] and G[d][n] / M[d] of THE FAR LOBES for a light that is uniform in the cone of `direction`, for a lobe of
+// `axis` on the cone's side: the integrals of the cosine over π and of its fourth power over 2π / 5 on the cone. Over the
+// cones of one hemisphere each sums to 1.
+vec2 farUniformShare(int direction, int axis)
 {
-    if (level + 1 == Levels)
-        return vec4(0.0, 0.0, 0.0, 1.0);
+    int major = direction % 4;
+    return major == 3 ? vec2(0.0582855, 0.0344486) : major == axis ? vec2(0.1144036, 0.1954105) : vec2(0.0386556, 0.0100706);
+}
+
+// The index in both fields of the parent's cell at the cell `c` of a finer `level`. `inParent` is gridInParent(level). A
+// sweep takes it once for all its cells. With the whole conversion in each call, the two finer grids' sweeps cost 0.08 ms
+// more over both bounces on aleph.
+int parentFieldIndex(ivec3 c, int level, int direction, vec4 inParent)
+{
     ivec3 coarse = clamp(ivec3(floor(inParent.xyz + (vec3(c) + 0.5) * inParent.w)), 0, sideOf(level + 1) - 1);
-    return fieldOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
+    return fieldIndex(level + 1, direction, cellIndex(level + 1, coarse));
 }
 
 // The positive and negative axial lobes are weighted continuously on the unit sphere.
@@ -783,12 +827,17 @@ uint packFieldPoint(vec3 offset)
     return (uint(steps.x) & 0x3ffu) | ((uint(steps.y) & 0x3ffu) << 10u) | ((uint(steps.z) & 0x3ffu) << 20u);
 }
 
+// The offset of a field point from its cell's center, in cells, from the word that packs it.
+vec3 fieldPointOffsetOf(uint word)
+{
+    int bits = int(word);
+    return vec3(ivec3(bits << 22, bits << 12, bits << 2) >> 22) * FieldPointStep;
+}
+
 // The field point of the cell `c` of `level`, in cells of the level from its low corner.
 vec3 fieldPointOf(int level, ivec3 c)
 {
-    int word = int(volume.fieldPoints[firstCellOf(level) + cellIndex(level, c)]);
-    ivec3 steps = ivec3(word << 22, word << 12, word << 2) >> 22;
-    return vec3(c) + 0.5 + vec3(steps) * FieldPointStep;
+    return vec3(c) + 0.5 + fieldPointOffsetOf(volume.fieldPoints[firstCellOf(level) + cellIndex(level, c)]);
 }
 
 // THE GROUPS' PLANES (#191). A plane slot's surfaces fall in two groups: those at rest and the movers, the surfaces of an

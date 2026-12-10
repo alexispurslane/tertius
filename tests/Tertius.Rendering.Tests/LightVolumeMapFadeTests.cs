@@ -168,7 +168,11 @@ public sealed class LightVolumeMapFadeTests
         (Vector3 Center, Vector3 Size)[] panels
     )
     {
-        VulkanRenderer renderer = Gpu.VolumeRenderer(screenTrace: true, environmentMap: environmentMap);
+        VulkanRenderer renderer = Gpu.VolumeRenderer(
+            screenTrace: true,
+            environmentMap: environmentMap,
+            mapFaceSize: SceneEnvironmentMap.Default.FaceSize
+        );
         try
         {
             var probe = ScreenTraceProbe.On(renderer, "volume_map_fade_probe.comp");

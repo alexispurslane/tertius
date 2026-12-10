@@ -18,6 +18,36 @@ const int PlaneColumns = 4096;
 // capture (volume_capture.comp) shifts a surface point before picking its cell or sub-voxel.
 const float CaptureInset = 0.001;
 
+// THE FAR BOX (#208): the outer grid's box less FarBoxInset meters on every side. The far store (EnvironmentMap.FarLight)
+// draws the surfaces outside it, and those inside it that the eye sees as a thin strip. The lines that read the far store
+// start on the outer grid's faces (volume.glsl, THE BORDER'S PLACES). The inset holds each surface that a move of the grid
+// by one cell uncovers before the move, though the faces of the store are up to a turn old.
+//
+// THE STRIP keeps the surfaces that close a room further in. Take a floor that runs on past the face. A steep line that
+// starts above it crosses it just past the face. The eye then sees the line go behind the floor, and the line stays behind
+// it only up to the floor's last drawn part. A march that steps over the part between takes the light beyond the floor. For
+// an eye at the distance h from the surface's plane, a surface at the distance r, and a ray that leaves the outer grid's box
+// at the distance f, the part from the surface to the face is a strip of
+//     h (1 / r − 1 / f)
+// radians. The store keeps a surface whose strip is at most √2 steps of the read (farStripLimit). So every floor and wall
+// that crosses the face shows there as a strip of √2 steps, or of more where its part outside the far box alone is thicker.
+// Toward an edge of the box the read can cross the strip at 45°, where √2 steps are one step along the arc. A limit that
+// does not follow the step fails: at a face size of 32 texels, with a step of 5.6°, a strip of 2° let the glowing ground
+// below a closed hall light its floor.
+//
+// A surface in the store takes light away: a place behind it takes none of the light beyond it (far_light.glsl, THE LINE).
+// The strip bounds that loss to 2° of the eye's view for each plane, at a face size of 128 texels. A far box 5 m smaller than the outer grid's box also
+// closed the rooms, but it drew whole window frames, and the far light of a cabin with windows fell from 0.79 to 0.37 of the
+// traced light (docs/research/issue-208). The kept surfaces add no light twice where a plane stops the store's light at the
+// face.
+const float FarBoxInset = 1.0;
+// The thickest strip inside the far box that a far store of `size` texels a side keeps, in rad. The step of the read is
+// π / size (far_light.glsl, farArcSteps).
+float farStripLimit(int size)
+{
+    return 1.4142136 * 3.14159265 / float(size);
+}
+
 // The cells per axis that a level stores.
 int sideOf(int level)
 {

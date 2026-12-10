@@ -197,7 +197,7 @@ public sealed class GpuTimingTests
         "shading",
         "outgoing light",
         "plane visibility",
-        "tap visibility",
+        "tap visibility and far light at the border",
         "movers' tap steps",
         "movers' taps",
         "movers' border taps",

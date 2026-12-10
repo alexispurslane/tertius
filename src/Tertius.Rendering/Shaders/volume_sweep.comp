@@ -3,25 +3,61 @@
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
 #include "volume.glsl"
+#include "volume_far_places.glsl"
 layout(local_size_x = 9, local_size_y = 9) in;
 layout(push_constant) uniform Sweep
 {
-    uint level;
+    int level;
 }
 pass;
-// The last two slices' outgoing light, MaxSide^2 cells each: 10,368 bytes, within the 16,384 that Vulkan guarantees.
+// Whether the sweep carries the far light (ShaderConstants.CarriesFarLight).
+layout(constant_id = 16) const bool carriesFarLight = false;
+// The last two slices' outgoing light, MaxSide^2 cells each: the near light in 10,368 bytes and the far light, packed as
+// the far field, in 5,184, within the 16,384 that Vulkan guarantees.
 shared vec4 plane[2][MaxSide * MaxSide];
+shared uvec2 farPlane[2][MaxSide * MaxSide];
 
-vec4 upstream(ivec3 c, int u, int v, int slice, int level, int direction, vec4 inParent)
+// Adds the light that enters the level's grid from the cell `c` outside it to the near light and the transmission `near`
+// and to the far light `far` (THE BORDER in volume.glsl).
+void addFromOutside(
+    float weight, ivec3 c, int level, int direction, int axis, vec4 inParent, inout vec4 near, inout vec3 far)
 {
+    if (level + 1 == Levels)
+    {
+        near.a += weight;
+        if (carriesFarLight)
+            far += weight * borderFarLight(c, direction, axis);
+    }
+    else
+    {
+        int index = parentFieldIndex(c, level, direction, inParent);
+        near += weight * fieldOf(volume.field[index]);
+        if (carriesFarLight)
+            far += weight * unpackHalf4(volume.farField[index]).rgb;
+    }
+}
+
+// Adds the light of the sweep's tap at the cell `c`, which lies in the slice before `slice` or outside the grid.
+void addTap(
+    float weight, ivec3 c, int u, int v, int slice, int level, int direction, int axis, vec4 inParent,
+    inout vec4 near, inout vec3 far)
+{
+    if (weight <= 0.0)
+        return;
     if (withinGrid(level, c))
-        return plane[(slice + 1) % 2][c[u] + MaxSide * c[v]];
-    return parentOutgoing(c, level, direction, inParent);
+    {
+        int last = (slice + 1) % 2, at = c[u] + MaxSide * c[v];
+        near += weight * plane[last][at];
+        if (carriesFarLight)
+            far += weight * unpackHalf4(farPlane[last][at]).rgb;
+    }
+    else
+        addFromOutside(weight, c, level, direction, axis, inParent, near, far);
 }
 
 void main()
 {
-    int level = int(pass.level);
+    int level = pass.level;
     int direction = int(gl_WorkGroupID.x);
     int side = sideOf(level);
     vec4 inParent = gridInParent(level);
@@ -57,20 +93,24 @@ void main()
             float wParent = float((prep.y >> 16u) & 0x7fffu) * (1.0 / 32767.0);
 
             vec4 outgoing = vec4(emitRG, emitB, 0.0);
-            if (w01.x > 0.0)
-                outgoing += w01.x * upstream(c + off0, u, v, slice, level, direction, inParent);
-            if (w01.y > 0.0)
-                outgoing += w01.y * upstream(c + off1, u, v, slice, level, direction, inParent);
-            if (w23.x > 0.0)
-                outgoing += w23.x * upstream(c + off2, u, v, slice, level, direction, inParent);
-            if (w23.y > 0.0)
-                outgoing += w23.y * upstream(c + off3, u, v, slice, level, direction, inParent);
+            vec3 far = vec3(0.0);
+            addTap(w01.x, c + off0, u, v, slice, level, direction, axis, inParent, outgoing, far);
+            addTap(w01.y, c + off1, u, v, slice, level, direction, axis, inParent, outgoing, far);
+            addTap(w23.x, c + off2, u, v, slice, level, direction, axis, inParent, outgoing, far);
+            addTap(w23.y, c + off3, u, v, slice, level, direction, axis, inParent, outgoing, far);
             if (wParent > 0.0)
-                outgoing += wParent * parentOutgoing(c, level, direction, inParent);
+                addFromOutside(wParent, c, level, direction, axis, inParent, outgoing, far);
 
+            int onPlane = xy.x + MaxSide * xy.y;
             outgoing = clamp(outgoing, vec4(0.0), vec4(MaxFieldValue));
-            plane[slice % 2][xy.x + MaxSide * xy.y] = outgoing;
+            plane[slice % 2][onPlane] = outgoing;
             volume.field[index] = packHalf4(outgoing);
+            if (carriesFarLight)
+            {
+                uvec2 packed = packHalf4(vec4(far, 0.0));
+                farPlane[slice % 2][onPlane] = packed;
+                volume.farField[index] = packed;
+            }
         }
         barrier();
     }

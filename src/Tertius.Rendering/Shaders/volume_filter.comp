@@ -21,8 +21,9 @@ void main()
     vec4 diffuse = vec4(0.0);
     vec4 specular = vec4(0.0);
     vec2 total = vec2(0.0);
-    // The far light by direction (THE FAR LOBES in volume.glsl): each direction's cone gives the lobe its exact share,
-    // through the transmission T_d, the field's w, so the far light needs no normalization.
+    // The far light by direction (THE FAR LOBES in volume.glsl): the far field in the shape that each cone's light has at
+    // the eye, so the far light needs no normalization.
+    bool carriesFar = volume.borderLight[0].a > 0.0;
     vec3 farDiffuse = vec3(0.0);
     vec3 farSpecular = vec3(0.0);
     // The field's rgb holds the near light. Each direction holds its cone's mean radiance, so it counts by its cone's
@@ -40,13 +41,20 @@ void main()
         vec4 light = fieldOf(volume.field[fieldIndex(level, d, local)]);
         diffuse += weight * light;
         total.x += weight;
-        farDiffuse += light.a * volume.borderLight[d * 12 + side].rgb;
+        vec3 far = vec3(0.0);
+        vec3 atEye = volume.coneLight[d].rgb;
+        bvec3 dark = lessThanEqual(atEye, vec3(0.0));
+        vec2 uniformShare = farUniformShare(d, side / 2);
+        if (carriesFar)
+            far = unpackHalf4(volume.farField[fieldIndex(level, d, local)]).rgb;
+        atEye = mix(atEye, vec3(1.0), dark);
+        farDiffuse += far * mix(volume.borderLight[d * 12 + side].rgb / atEye, vec3(uniformShare.x), dark);
         if (pass.finalPass != 0u)
         {
             float glossy = weight * cosine * cosine * cosine;
             specular += glossy * light;
             total.y += glossy;
-            farSpecular += light.a * volume.borderLight[d * 12 + 6 + side].rgb;
+            farSpecular += far * mix(volume.borderLight[d * 12 + 6 + side].rgb / atEye, vec3(uniformShare.y), dark);
         }
     }
     volume.filtered[cell * 12 + side] = diffuse / total.x + vec4(farDiffuse, 0.0);

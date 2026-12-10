@@ -185,17 +185,18 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     public GpuBuffer IrradianceContributions => images.IrradianceContributions;
 
     /// <summary>
-    /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of
-    /// the map's face size and one level: a smaller far store cost the same. Each face holds the eye-independent light of the
-    /// fragments outside the light volume's box that the face of the camera's frame's map last drew, and the sky where no
-    /// such fragment lies, with the open-sky share in alpha. So it shows what lies behind a near surface. It is drawn with
-    /// that map's faces, so a face is as old as that map's face (https://github.com/alexispurslane/tertius/wiki/environment-map,
-    /// "The capture"). The light volume's border reads each face on the draw that captures it, and moves its light toward
-    /// the capture over <see cref="BlendFrames"/> draws (volume.glsl, THE FACES' PARTS).
+    /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of the map's
+    /// face size and one level. A smaller far store cost the same. Each face holds the eye-independent light of the
+    /// fragments that it keeps (volume_layout.glsl, THE FAR BOX), as the face of the camera's frame's map last drew them, and
+    /// the sky where no such fragment lies. Alpha holds the inverse of the fragment's distance from the eye in 1/m, 0 for the sky.
+    /// So it shows what lies behind a near surface. It is drawn with that map's faces, so a face is as old as that map's
+    /// face (https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture"). The places on the
+    /// light volume's border read it on their turns (volume.glsl, THE BORDER'S PLACES), and the far lobes read each face on
+    /// the draw that captures it (THE FACES' PARTS).
     /// </summary>
     public GpuImage? FarLight { get; }
 
-    /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the third color attachment of the light pass of the camera's frame's map.</summary>
+    /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the far light pass's color attachment.</summary>
     public ImageView FarFaceView(CubeFace face) => farFaceViews[(int)face];
 
     /// <summary>The depth target of a face: D32, reversed, cleared for each depth range. The faces draw one after another.</summary>
@@ -455,7 +456,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         );
 
     /// <summary>
-    /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the light pass of the camera's frame's map draws
+    /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the far light pass draws
     /// face by face, its readers sample, and the test hook copies.
     /// </summary>
     private static GpuImage CreateFarLight(VulkanDevice device, DeviceAllocator allocator, int faceSize) =>

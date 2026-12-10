@@ -30,6 +30,24 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of contactOcclusionSlices in contact_occlusion.comp.</summary>
     public const uint ContactOcclusionSlicesId = 14;
 
+    /// <summary>The constant_id of farStoreSize in environment_face.frag.</summary>
+    public const uint FarStoreSizeId = 15;
+
+    /// <summary>The constant_id of carriesFarLight in volume_sweep.comp.</summary>
+    public const uint CarriesFarLightId = 16;
+
+    /// <summary>
+    /// True for the sweeps of the light volume's first bounce while the border has a far light: they carry it beside the near
+    /// light (volume.glsl, THE FAR FIELD).
+    /// </summary>
+    public bool CarriesFarLight { get; init; }
+
+    /// <summary>
+    /// The far store's face size in texels, in the surface pipelines of an environment face that keep only the fragments of
+    /// the far store (<see cref="FaceClip.FarStore"/>), and 0 in those that keep every fragment.
+    /// </summary>
+    public int FarStoreSize { get; init; }
+
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -151,6 +169,8 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (LightVolumeOnId, VkBool(values.LightVolumeOn)),
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
+            (FarStoreSizeId, (uint)values.FarStoreSize),
+            (CarriesFarLightId, VkBool(values.CarriesFarLight)),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -182,7 +202,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 15;
+    public const int Count = 16;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

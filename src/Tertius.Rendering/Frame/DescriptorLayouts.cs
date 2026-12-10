@@ -239,9 +239,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The binding of the light volume set that holds the far store (EnvironmentMap.FarLight) for the compute stage:
-    /// volume_border.comp reads it as farLight.
+    /// volume_border.comp and volume_far_border.comp read it as farLight.
     /// </summary>
     public const uint VolumeFarLightBinding = 1;
+
+    /// <summary>The binding of the light volume set that holds the far store's sampler, which reads one texel and never a blend (far_light.glsl).</summary>
+    public const uint VolumeFarSamplerBinding = 2;
+
+    /// <summary>The binding of the light volume set that holds the far light of the border's places (volume_far_places.glsl).</summary>
+    public const uint VolumeFarPlacesBinding = 3;
 
     /// <summary>
     /// The binding of the post set that holds the blue-noise mask for the output's dither (tonemap.glsl, blueNoiseMask). The
@@ -387,14 +393,22 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     {
         if (!lightVolume)
             return default;
+        Sampler farSampler = CreateLevelZeroSampler(Filter.Nearest, "far store sampler");
         DescriptorSetLayout volumeSet = CreateLayout(
             bindings:
             [
                 StorageBuffer(0, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit),
-                // The far store (EnvironmentMap.FarLight), which only the border light reads (volume_border.comp). The
-                // set holds it, not the frame set, so that the screen tracer's compute stage keeps the spec's least of 16
-                // sampled images. Without the environment map it stays unwritten, and no dispatch reads it.
+                // The far store (EnvironmentMap.FarLight), which only the border's two passes read (volume_border.comp and
+                // volume_far_border.comp). The set holds it, not the frame set, so that the screen tracer's compute stage
+                // keeps the spec's least of 16 sampled images. Without the environment map it stays unwritten, and no
+                // dispatch reads it.
                 Image(binding: VolumeFarLightBinding, stages: ShaderStageFlags.ComputeBit),
+                ImmutableSampler(
+                    binding: VolumeFarSamplerBinding,
+                    stages: ShaderStageFlags.ComputeBit,
+                    sampler: &farSampler
+                ),
+                StorageBuffer(VolumeFarPlacesBinding, ShaderStageFlags.ComputeBit),
             ],
             name: "light volume set"
         );
@@ -1108,12 +1122,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 (FrameSetStorageBuffers + DeformSetStorageBuffers) * frames
                     + 2
                     + (ScreenTraceStorageBuffers + ScreenTraceVolumeBuffers) * ScreenTraceSets
-                    + (VolumeSet.Handle == 0 ? 0u : 2u)
+                    + (VolumeSet.Handle == 0 ? 0u : 3u)
                     + 3
             ),
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
-            // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
-            new(DescriptorType.Sampler, 3 * frames + 4 + glowSourceSets),
+            // immutable samplers of the G-buffer, atlas, post, prefilter and light volume sets, and one per glow source set.
+            new(DescriptorType.Sampler, 3 * frames + 4 + (VolumeSet.Handle == 0 ? 0u : 1u) + glowSourceSets),
             // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
             // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
             // set, one for each pyramid's tail set, two for the prefilter set (the radiance map and the eye-independent

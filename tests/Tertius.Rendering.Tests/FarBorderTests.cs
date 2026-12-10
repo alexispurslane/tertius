@@ -4,10 +4,10 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The light volume's border (volume.glsl, THE BORDER): the far light that enters the outer grid along each direction comes
-/// from the far store (<see cref="EnvironmentMap.FarLight"/>), the eye-independent light of the fragments outside the
-/// volume's box. In open space under a uniform sky, the volume must carry the sky's light unchanged, so that the volume's
-/// diffuse light and the map's irradiance agree where one hands a pixel to the other (#191, criterion 3).
+/// The light volume's border (volume.glsl, THE BORDER): the far light that enters the outer grid along each direction
+/// comes from the far store (<see cref="EnvironmentMap.FarLight"/>), the eye-independent light of the fragments outside
+/// the volume's box. In open space under a uniform sky, the volume must carry the sky's light unchanged, so that the
+/// volume's diffuse light and the map's irradiance agree where one hands a pixel to the other (#191, criterion 3).
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class FarBorderTests
@@ -15,7 +15,9 @@ public sealed class FarBorderTests
     /// <summary>The sky's radiance in every direction.</summary>
     private static readonly Vector3 Sky = new(0.6f, 0.4f, 0.25f);
 
-    /// <summary>A renderer with the map at the tests' face size, drawing every face in each frame, and the light volume on.</summary>
+    /// <summary>
+    /// A renderer with the map at the tests' face size, drawing every face in each frame, and the light volume on.
+    /// </summary>
     private static VulkanRenderer Renderer() =>
         Gpu.Headless(
             width: 160,
@@ -28,7 +30,10 @@ public sealed class FarBorderTests
             lightVolume: true
         );
 
-    /// <summary>No sun, no ambient light and no surface: an atmosphere whose sky has the radiance <see cref="Sky"/> in every direction.</summary>
+    /// <summary>
+    /// No sun, no ambient light and no surface: an atmosphere whose sky has the radiance <see cref="Sky"/> in every
+    /// direction.
+    /// </summary>
     private static RenderSnapshot UniformSky()
     {
         RenderSnapshot snapshot = EnvironmentScenes.Dark();
@@ -52,7 +57,10 @@ public sealed class FarBorderTests
             EnvironmentScenes.Still(renderer, snapshot, time: 1);
     }
 
-    /// <summary>Asserts that <paramref name="actual"/> lies within the fraction <paramref name="relative"/> of <paramref name="expected"/> in every channel.</summary>
+    /// <summary>
+    /// Asserts that <paramref name="actual"/> lies within the fraction <paramref name="relative"/> of
+    /// <paramref name="expected"/> in every channel.
+    /// </summary>
     private static void ShouldBeWithin(Vector3 actual, Vector3 expected, float relative, string because)
     {
         Vector3 off = Vector3.Abs(actual - expected) / expected;
@@ -63,9 +71,9 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// Under a uniform sky the far lobes of one lobe's axis, summed over the directions, give the sky (THE FAR LOBES): the
-    /// diffuse entries sum the cosine over π, and the glossy entries the cosine to the fourth power over 2π / 5, each over
-    /// the hemisphere toward the axis. Before the far lobes, each direction carried the sky's radiance itself.
+    /// Under a uniform sky the far lobes of one lobe's axis, summed over the directions, give the sky (THE FAR LOBES):
+    /// the diffuse entries sum the cosine over π, and the glossy entries the cosine to the fourth power over 2π / 5,
+    /// each over the hemisphere toward the axis. Before the far lobes, each direction carried the sky's radiance itself.
     /// </summary>
     [Fact]
     public void UnderAUniformSkyTheFarLobesOfEachAxisSumToTheSkysRadiance()
@@ -93,8 +101,8 @@ public sealed class FarBorderTests
 
     /// <summary>
     /// Without the environment map the border is dark (THE FAR LOBES): the pass clears every far lobe, its w too, so the
-    /// filter adds no far light, and the read lights a pixel with the map by the transmission. In open space every lobe of
-    /// every cell then holds no light and the transmission 1.
+    /// filter adds no far light, and the read lights a pixel with the map by the transmission. In open space every lobe
+    /// of every cell then holds no light and the transmission 1.
     /// </summary>
     [Fact]
     public void WithoutTheEnvironmentMapTheBorderGivesNoFarLightAndEveryOpenLobeKeepsItsTransmission()
@@ -124,12 +132,12 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// Open space with no sky light and no lamp: the eye sees the stars alone. The map adds the stars to its sky in closed
-    /// form (environmentSpecular, reflectedStars), and the far store does not hold them, so the border adds their mean
-    /// radiance M on the far store's sky (THE FAR LOBES): each direction's diffuse lobe of an axis n carries M's cosine
-    /// integral over its cone, over π. The expected value sums the far store's texels of the cone, each at its center's
-    /// direction and its exact solid angle. Without the stars, a broad read inside the read's reach would lose the stars
-    /// that the map gives beyond it.
+    /// Open space with no sky light and no lamp: the eye sees the stars alone. The map adds the stars to its sky in
+    /// closed form (environmentSpecular, reflectedStars), and the far store does not hold them, so the border adds their
+    /// mean radiance M on the far store's sky (THE FAR LOBES): each direction's diffuse lobe of an axis n carries M's
+    /// cosine integral over its cone, over π. The expected value sums the far store's texels of the cone, each at its
+    /// center's direction and its exact solid angle. Without the stars, a broad read inside the read's reach would lose
+    /// the stars that the map gives beyond it.
     /// </summary>
     [Fact]
     public void InOpenSpaceEachDirectionsFarLobeTakesTheStarsCosineIntegralOverItsCone()
@@ -208,9 +216,9 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// In open space under a uniform sky every lobe of every cell is the map's irradiance, within 2%. The field holds the
-    /// near light alone, none here, and every line of it reaches the border: the far light enters the lobes by direction
-    /// (THE FAR LOBES), not through the field. Before the far lobes, the field's every entry carried the sky.
+    /// In open space under a uniform sky every lobe of every cell is the map's irradiance, within 2%. The field holds
+    /// the near light alone, none here, and every line of it reaches the border: the far light enters the lobes by
+    /// direction (THE FAR LOBES), not through the field. Before the far lobes, the field's every entry carried the sky.
     /// </summary>
     [Fact]
     public void InOpenSpaceUnderAUniformSkyEveryLobeOfEveryCellIsTheMapsIrradianceAndTheFieldCarriesNoFarLight()
@@ -269,14 +277,14 @@ public sealed class FarBorderTests
 
     /// <summary>
     /// The filter (volume_filter.comp) sums the field's near light by its cones' solid angles times the cosine of each
-    /// source, and adds each direction's far lobe through the direction's transmission (THE FAR LOBES). A white matte wall
-    /// 3 m ahead under the uniform sky gives the field near light, its bounce of the sky, and closes some directions'
-    /// lines. A replica of the filter on the CPU from the field and the far lobes gives every lobe of every cell within
-    /// 0.5% of the sky. The same replica with equal weights for the near light misses some lobe: the near light counts by
-    /// its cones' solid angles.
+    /// source, and adds each direction's far light in the shape that the far light has at the eye (THE FAR FIELD). A
+    /// white matte wall 3 m ahead under the uniform sky gives the field near light, its bounce of the sky, and closes
+    /// some directions' lines. A replica of the filter on the CPU from the two fields and the far lobes gives every lobe
+    /// of every cell within 0.5% of the sky. The same replica with equal weights for the near light misses some lobe:
+    /// the near light counts by its cones' solid angles.
     /// </summary>
     [Fact]
-    public void TheFilterAddsEachDirectionsFarLobeThroughItsTransmissionToTheSolidAngleWeightedNearLight()
+    public void TheFilterAddsEachDirectionsFarLightInTheEyesShapeToTheSolidAngleWeightedNearLight()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -295,7 +303,7 @@ public sealed class FarBorderTests
             Settle(renderer, snapshot);
             Vector4[] field = renderer.ReadVolumeField();
             Vector4[] filtered = renderer.ReadVolumeFiltered();
-            Vector3[] far = renderer.ReadVolumeBorderLobes();
+            Vector3[] far = FarLobesOfEachCell(renderer);
 
             float worst = ReplicaError(
                 field: field,
@@ -322,9 +330,9 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// The largest difference, in shares of the sky, between the GPU's lobes <paramref name="filtered"/> and the filter's
-    /// replica (<see cref="FilterReplica"/>) with the near light's cone weight <paramref name="cone"/>, over every lobe of
-    /// every cell.
+    /// The largest difference, in shares of the sky, between the GPU's lobes <paramref name="filtered"/> and the
+    /// filter's replica (<see cref="FilterReplica"/>) with the near light's cone weight <paramref name="cone"/>, over
+    /// every lobe of every cell.
     /// </summary>
     private static float ReplicaError(Vector4[] field, Vector4[] filtered, Vector3[] far, Func<int, double> cone)
     {
@@ -356,8 +364,8 @@ public sealed class FarBorderTests
 
     /// <summary>
     /// The filter's lobe <paramref name="lobe"/> (0 to 5 diffuse, 6 to 11 glossy) of one cell on the CPU
-    /// (volume_filter.comp): the field's near light by <paramref name="cone"/> times the source's cosine, normalized, plus
-    /// each direction's far lobe through its transmission.
+    /// (volume_filter.comp): the field's near light by <paramref name="cone"/> times the source's cosine, normalized,
+    /// plus the cell's far lobe.
     /// </summary>
     private static Vector3 FilterReplica(
         Vector4[] field,
@@ -370,8 +378,7 @@ public sealed class FarBorderTests
     {
         var n = new Vector3(0);
         n[lobe % 6 / 2] = lobe % 2 == 0 ? 1 : -1;
-        Vector3 sum = Vector3.Zero,
-            farSum = Vector3.Zero;
+        Vector3 sum = Vector3.Zero;
         double total = 0;
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)
         {
@@ -383,12 +390,38 @@ public sealed class FarBorderTests
             Vector4 light = field[VolumeSweepLayout.FieldIndex(level, d, local)];
             sum += (float)weight * new Vector3(light.X, light.Y, light.Z);
             total += weight;
-            farSum += light.W * far[d * 12 + lobe];
         }
-        return sum / (float)total + farSum;
+        return sum / (float)total + far[(VolumeSweepLayout.FirstCellOf(level) + local) * 12 + lobe];
     }
 
-    /// <summary>The map's irradiance at the center of face <paramref name="face"/>: the light on a surface whose normal points along the face's axis.</summary>
+    /// <summary>
+    /// The far light of each lobe of each cell on the CPU (volume_filter.comp), at cell × 12 + lobe: each direction's
+    /// far field times the far lobe of its cone at the eye, over the cone's mean light at the eye.
+    /// </summary>
+    private static Vector3[] FarLobesOfEachCell(VulkanRenderer renderer)
+    {
+        Vector4[] field = renderer.ReadVolumeFarField();
+        Vector3[] eye = renderer.ReadVolumeBorderLobes();
+        Vector3[] mean = renderer.ReadVolumeConeLight();
+        var lobes = new Vector3[VolumeSweepLayout.CellCount * 12];
+        for (int cell = 0; cell < VolumeSweepLayout.CellCount; cell++)
+        {
+            int level = Math.Min(cell / VolumeSweepLayout.FirstCellOf(1), VolumeSweepLayout.Levels - 1);
+            int local = cell - VolumeSweepLayout.FirstCellOf(level);
+            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+            {
+                Vector3 light = EnvironmentScenes.AsColor(field[VolumeSweepLayout.FieldIndex(level, d, local)]);
+                for (int lobe = 0; lobe < 12; lobe++)
+                    lobes[cell * 12 + lobe] += light * eye[d * 12 + lobe] / mean[d];
+            }
+        }
+        return lobes;
+    }
+
+    /// <summary>
+    /// The map's irradiance at the center of face <paramref name="face"/>: the light on a surface whose normal points
+    /// along the face's axis.
+    /// </summary>
     private static Vector3 IrradianceAt(VulkanRenderer renderer, CubeFace face)
     {
         Half[] texels = renderer.ReadEnvironmentFace(map: 0, face: face, level: 0, image: EnvironmentImage.Irradiance);
@@ -397,11 +430,11 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// A white matte wall 12 m ahead, outside the light volume's box, under the uniform sky and no lamp. The capture lights
-    /// a surface with the lamps alone, so the wall would be black in the far store, and the volume would lose the sky's
-    /// light on it, which it gives the same wall inside its box. The far store lights the wall with its surroundings
-    /// (face_light.glsl, THE SURROUNDINGS): the diffuse reflection of the map's irradiance at the wall's normal, from the
-    /// map's last capture. The first frame of a chain has no capture to read, and the wall stays black.
+    /// A white matte wall 12 m ahead, outside the light volume's box, under the uniform sky and no lamp. The capture
+    /// lights a surface with the lamps alone, so the wall would be black in the far store, and the volume would lose the
+    /// sky's light on it, which it gives the same wall inside its box. The far store lights the wall with its
+    /// surroundings (face_light.glsl, THE SURROUNDINGS): the diffuse reflection of the map's irradiance at the wall's
+    /// normal, from the map's last capture. The first frame of a chain has no capture to read, and the wall stays black.
     /// </summary>
     [Fact]
     public void ASkyLitWallBeyondTheBoxTakesTheLightOfTheEyesSurroundingsInTheFarStore()
@@ -446,8 +479,8 @@ public sealed class FarBorderTests
     /// <summary>
     /// A closed hall of white matte walls 12 m from the eye on every side, all outside the light volume's box, under a
     /// bright sky and no lamp. The eye sees no sky, so the map's irradiance is dark, and the surroundings give the walls
-    /// no light (face_light.glsl, THE SURROUNDINGS): the far store adds no sky to a closed room around the eye. A flat sky
-    /// term would light the walls through the roof.
+    /// no light (face_light.glsl, THE SURROUNDINGS): the far store adds no sky to a closed room around the eye. A flat
+    /// sky term would light the walls through the roof.
     /// </summary>
     [Fact]
     public void TheWallsOfAClosedHallAroundTheEyeTakeNoSkyLightInTheFarStore()
@@ -492,35 +525,43 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// A closed cube room of white matte walls, 5 m on a side, from <paramref name="near"/> to <paramref name="near"/> + 5 m
-    /// along +X and 2.5 m to each side of the eye's level, under the uniform sky. The eye stands in the open and sees the sky
+    /// A closed cube room of solid walls, 5 m on a side, from <paramref name="near"/> to <paramref name="near"/> + 5 m along
+    /// +X and 2.5 m to each side of the eye's level, under the uniform sky. The eye stands in the open and sees the sky
     /// around the room. The room's floor inside the box takes the upward lobe of the outer grid's cells in the room, which
-    /// takes the far light through each line's transmission (THE FAR LOBES): no cell in a closed room may hold the sky's
-    /// light. At 2 m the room lies wholly inside the box. A room that straddles a face of the box still fails, because its border cells take, along each direction,
-    /// the light that the eye sees past the room (THE FAR MASK, the parallax residual). The straddling case at 7 m belongs
-    /// to that bug's issue.
+    /// takes the far light that the sweeps carry in from the border (THE FAR FIELD): no cell in a closed room may hold the
+    /// sky's light. At 2 m the room lies wholly inside the box, with white walls. At 7 m it straddles a face of the box, and
+    /// the lines from the border's places in the room end on its walls outside the box. Until #208 those places took the sky
+    /// that the eye sees past the room.
+    /// <para>
+    /// The room at 7 m has black walls. White walls there still take the light of the eye's surroundings (face_light.glsl,
+    /// THE SURROUNDINGS), though the near wall hides them from the eye, and they send 0.43 of the sky's light to the floor.
+    /// Before #208 the floor took 0.61.
+    /// </para>
     /// </summary>
     [Theory]
-    [InlineData(2f)]
-    public void AClosedRoomTakesNoSkyLightOnItsFloorInsideTheBox(float near)
+    [InlineData(2f, true)]
+    [InlineData(7f, false)]
+    public void AClosedRoomTakesNoSkyLightOnItsFloorInsideTheBox(float near, bool white)
     {
         VulkanRenderer renderer = Renderer();
         try
         {
-            MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-            MaterialId matte = EnvironmentScenes.Matte(renderer);
+            MeshId box = renderer.CreateMesh(Primitives.Box(new Vector3(0.5f)));
+            MaterialId walls = white
+                ? EnvironmentScenes.Matte(renderer)
+                : renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
             RenderSnapshot snapshot = UniformSky();
             var center = new Vector3(near + 2.5f, 0, 0);
             foreach (Vector3 axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
             foreach (float side in new[] { -1f, 1f })
                 snapshot.Instances.Add(
-                    EnvironmentScenes.Facing(
-                        plane: plane,
-                        material: matte,
-                        center: center + 2.5f * side * axis,
-                        normal: side * axis,
-                        halfSize: 2.55f,
-                        chainDepth: TestChains.CamerasFrame
+                    Gpu.Instance(
+                        mesh: box,
+                        material: walls,
+                        position: center + 2.55f * side * axis,
+                        scale: new Vector3(5.2f) - 5.1f * axis,
+                        chainDepth: TestChains.CamerasFrame,
+                        radius: 3.7f
                     )
                 );
             Settle(renderer, snapshot);
@@ -563,15 +604,15 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// An open floor <paramref name="below"/> under the eye and the uniform sky, seen at <paramref name="distance"/> along
-    /// the view. With the light volume, the floor's pixel takes the light that it takes from the map alone, within 2%:
-    /// inside the read's reach the field carries the sky through the border and the map lights nothing
-    /// (volume_receive.glsl, THE READ), and beyond it the map lights the weight that no level reads. Before the read, the
-    /// pixel took the field's sky and the map's sky through the transmission, twice the light inside the reach (0.956
-    /// against 0.491 at 2 m). A glossy floor checks that the broad glossy read counts the sky once too, within 3%: its
-    /// reflected direction rises 14 degrees at 7 m, and the field's cones of about 0.4 sr around it take in some of the
-    /// floor below the horizon (2.5% at 7 m). A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6% where that
-    /// grid reads it, and nothing beyond 4 m.
+    /// An open floor <paramref name="below"/> under the eye and the uniform sky, seen at <paramref name="distance"/>
+    /// along the view. With the light volume, the floor's pixel takes the light that it takes from the map alone, within
+    /// 2%: inside the read's reach the field carries the sky through the border and the map lights nothing
+    /// (volume_receive.glsl, THE READ), and beyond it the map lights the weight that no level reads. Before the read,
+    /// the pixel took the field's sky and the map's sky through the transmission, twice the light inside the reach
+    /// (0.956 against 0.491 at 2 m). A glossy floor checks that the broad glossy read counts the sky once too, within
+    /// 3%: its reflected direction rises 14 degrees at 7 m, and the field's cones of about 0.4 sr around it take in some
+    /// of the floor below the horizon (2.5% at 7 m). A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6%
+    /// where that grid reads it, and nothing beyond 4 m.
     /// </summary>
     [Theory]
     [InlineData(1.7f, 1f, 0.9f, 0.02f)]
@@ -603,7 +644,10 @@ public sealed class FarBorderTests
             .BeInRange(1 - tolerance, 1 + tolerance, "the volume's sky and the map's sky are the same light");
     }
 
-    /// <summary>The mean red of the 4 × 4 center pixels of a settled view of an open white floor <paramref name="below"/> under the eye and <paramref name="distance"/> ahead, under the uniform sky.</summary>
+    /// <summary>
+    /// The mean red of the 4 × 4 center pixels of a settled view of an open white floor <paramref name="below"/> under
+    /// the eye and <paramref name="distance"/> ahead, under the uniform sky.
+    /// </summary>
     private static float OpenFloorRed(float below, float distance, float roughness, bool lightVolume)
     {
         VulkanRenderer renderer = Gpu.CreateHeadless(

@@ -15,6 +15,8 @@
 #define VOLUME_ACCESS
 #define VOLUME_BINS
 #include "volume.glsl"
+#define FAR_PLACES_ACCESS
+#include "volume_far_places.glsl"
 layout(local_size_x = 64) in;
 
 vec2 octEncode(vec3 n)
@@ -230,5 +232,9 @@ void main()
         volume.planes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
     if (droppedRest)
         volume.restPlanes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
-    volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell)) | (holdsMover ? CellHoldsMoverBit : 0u);
+    uint point = packFieldPoint(fieldPointOffset(cell)) | (holdsMover ? CellHoldsMoverBit : 0u);
+    volume.fieldPoints[cell] = point;
+    int inOuter = cell - firstCellOf(Levels - 1);
+    if (inOuter >= 0)
+        farPlaces.points[inOuter] = point;
 }

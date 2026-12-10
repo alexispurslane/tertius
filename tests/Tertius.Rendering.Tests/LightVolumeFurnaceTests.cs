@@ -8,7 +8,7 @@ namespace Tertius.Rendering.Tests;
 /// radiance L and reflect nothing. Every line from a place inside the room ends on a wall, so the light that arrives
 /// at every place, from every direction, is L: a surface there takes the irradiance πL, and the diffuse radiance that
 /// the readers compare (the map's irradiance, the field's lobes) is L. The walls' light reaches the field through
-/// their planes alone, because the far store is black inside the box (face_light.glsl, THE FAR MASK). So the room
+/// their planes alone, because the far store holds no surface inside the far box (volume_layout.glsl). So the room
 /// checks that the planes' glow crosses the volume's cells and levels without loss, at sizes that one level, two
 /// levels and all three levels hold.
 /// </summary>

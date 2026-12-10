@@ -813,6 +813,30 @@ internal struct VolumeBorderPushConstants
 }
 
 /// <summary>
+/// The push constants of volume_far_border.comp: the outer grid's move since the last draw, and the pace at which the places
+/// of the border read their far light (volume.glsl, THE BORDER'S PLACES). 20 bytes, which fit in the capture layout's range
+/// of <see cref="CapturePushConstants"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct VolumeFarBorderPushConstants
+{
+    /// <summary>The outer cells that the grid moved along X since the last draw.</summary>
+    public int MoveX;
+
+    /// <summary>The outer cells that the grid moved along Y since the last draw.</summary>
+    public int MoveY;
+
+    /// <summary>The outer cells that the grid moved along Z since the last draw.</summary>
+    public int MoveZ;
+
+    /// <summary>The number of this draw, which wraps.</summary>
+    public uint Draw;
+
+    /// <summary>The draws of one turn of the places, or 1 when every place reads anew and shows its light at once.</summary>
+    public uint TurnDraws;
+}
+
+/// <summary>
 /// A grid level's place on the lattice of the light volume's anchor (LightVolumePass, THE ANCHOR), as volume_capture.comp
 /// reads it: the level's low cell, counted in its cells from the anchor, and the first inner cell of the level as the
 /// next coarser level sees it: every cell from <see cref="InnerFrom"/> to the side less 1 less <see cref="InnerFrom"/> along

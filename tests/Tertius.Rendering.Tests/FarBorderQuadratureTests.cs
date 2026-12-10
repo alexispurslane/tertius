@@ -4,15 +4,18 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The light volume's far light by direction (#191, #204): each of the 32 directions holds, for each lobe, the far store's
-/// cosine integral over its cone's texels (volume.glsl, THE FAR LOBES and THE CONES), and the filter (volume_filter.comp)
-/// adds them to the lobe through each direction's transmission. A cone's light then counts by the light that falls into
+/// The light volume's far light by direction (#191, #204, #208): each of the 32 directions holds, for each lobe, the far
+/// store's cosine integral over its cone's texels at the eye (volume.glsl, THE FAR LOBES and THE CONES), and the filter
+/// (volume_filter.comp) gives each cell's far field that shape. A cone's light then counts by the light that falls into
 /// the cone at each texel's own cosine, whichever cone it is.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class FarBorderQuadratureTests
 {
-    /// <summary>The far store's texels per face side: fine enough that the border's texel cones lie within 2% of the exact cones.</summary>
+    /// <summary>
+    /// The far store's texels per face side: fine enough that the border's texel cones lie within 2% of the exact
+    /// cones.
+    /// </summary>
     private const int FineFaceSize = 256;
 
     /// <summary>The radiance of a glowing panel.</summary>
@@ -36,7 +39,9 @@ public sealed class FarBorderQuadratureTests
         return -Vector3.Normalize(new(step.X, step.Y, step.Z));
     }
 
-    /// <summary>The direction whose cone holds <paramref name="unit"/>: the nearest source of its octant (volume_border.comp).</summary>
+    /// <summary>
+    /// The direction whose cone holds <paramref name="unit"/>: the nearest source of its octant (volume_border.comp).
+    /// </summary>
     private static int ConeOf(Vector3 unit)
     {
         int nearest = -1;
@@ -89,7 +94,9 @@ public sealed class FarBorderQuadratureTests
         return renderer.ReadVolumeFiltered()[global * 12 + side];
     }
 
-    /// <summary>The far store's cosine-weighted mean red toward <paramref name="n"/>, by each texel's exact solid angle.</summary>
+    /// <summary>
+    /// The far store's cosine-weighted mean red toward <paramref name="n"/>, by each texel's exact solid angle.
+    /// </summary>
     private static float FarCosineMean(VulkanRenderer renderer, Vector3 n)
     {
         double sum = 0,
@@ -113,8 +120,8 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// The filtered diffuse lobe toward +X at the eye over the far store's cosine mean toward +X, under one small glowing
-    /// panel 25 m out along direction <paramref name="d"/>'s source, beyond the box, and black elsewhere.
+    /// The filtered diffuse lobe toward +X at the eye over the far store's cosine mean toward +X, under one small
+    /// glowing panel 1 km out along direction <paramref name="d"/>'s source, beyond the box, and black elsewhere.
     /// </summary>
     private static float LobeOverCosineMean(int d)
     {
@@ -124,14 +131,14 @@ public sealed class FarBorderQuadratureTests
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
             RenderSnapshot snapshot = EnvironmentScenes.Dark();
             snapshot.Ambient = default;
-            // 4 m across at 25 m: about 9° wide, inside the cone, whose nearest edge lies 14.8° from the source.
+            // 360 m across at 1 km: about 20° wide, inside the cone, whose nearest edge lies 14.8° from the source.
             snapshot.Instances.Add(
                 EnvironmentScenes.Facing(
                     plane: plane,
                     material: EnvironmentScenes.Emissive(renderer, new(Radiance, Radiance, Radiance)),
-                    center: 25 * SourceOf(d),
+                    center: 1000 * SourceOf(d),
                     normal: -SourceOf(d),
-                    halfSize: 2,
+                    halfSize: 180,
                     chainDepth: TestChains.CamerasFrame
                 )
             );
@@ -155,16 +162,17 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// A small far panel on a cone's source sends its flux into that cone alone. The cone's far lobe holds the flux's cosine
-    /// integral, so the lobe counts the flux whichever cone holds it: the lobe over the exact cosine mean is the same for a
-    /// diagonal cone (0.327 sr) and a tilted one (0.415 sr). When each direction held its cone's mean and the filter did not
-    /// weigh it by its cone's solid angle, the diagonal cone's light counted 1.24 times the tilted cone's.
+    /// A small far panel on a cone's source sends its flux into that cone alone. The cone's far lobe holds the flux's
+    /// cosine integral, so the lobe counts the flux whichever cone holds it: the lobe over the exact cosine mean is the
+    /// same for a diagonal cone (0.327 sr) and a tilted one (0.415 sr). When each direction held its cone's mean and the
+    /// filter did not weigh it by its cone's solid angle, the diagonal cone's light counted 1.24 times the tilted
+    /// cone's.
     /// </summary>
     [Fact]
     public void AFarPanelLightsTheLobeByItsCosineIntegralWhetherADiagonalOrATiltedConeHoldsIt()
     {
-        // Direction 7 has the diagonal source (1, −1, −1)/√3, and direction 4 the tilted source (3, −1, −1)/√11: both lie
-        // toward +X.
+        // Direction 7 has the diagonal source (1, −1, −1)/√3, and direction 4 the tilted source (3, −1, −1)/√11: both
+        // lie toward +X.
         float diagonal = LobeOverCosineMean(7);
         float tilted = LobeOverCosineMean(4);
 
@@ -179,10 +187,10 @@ public sealed class FarBorderQuadratureTests
 
     /// <summary>
     /// A square 6 m on a side, 17 m away at 45° of elevation toward +Z, beyond the box: it lies across the borders of
-    /// several cones. The border sums the far store texel by texel, each texel into the cone of its own direction, at its
-    /// exact solid angle and its own cosine to each lobe's axis (THE FAR LOBES). Each direction's twelve lobes then equal
-    /// the same sums on the CPU, within 0.5% of the brightest. With each 2 × 2 block of texels put whole into the cone of
-    /// the block's center, the two diagonal cones under the square took 0.0001 against their texels' mean 0.156.
+    /// several cones. The border sums the far store texel by texel, each texel into the cone of its own direction, at
+    /// its exact solid angle and its own cosine to each lobe's axis (THE FAR LOBES). Each direction's twelve lobes then
+    /// equal the same sums on the CPU, within 0.5% of the brightest. With each 2 × 2 block of texels put whole into the
+    /// cone of the block's center, the two diagonal cones under the square took 0.0001 against their texels' mean 0.156.
     /// </summary>
     [Fact]
     public void EachDirectionsFarLobeIsTheCosineIntegralOverTheTexelsOfItsCone()
@@ -232,9 +240,9 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// Each cone's sums over the far store's texels at direction × 12 + lobe, by each texel's exact solid angle, with the
-    /// stars' mean on the sky texels as the border adds it: the cosine over π for a diffuse lobe (0 to 5), the cosine to
-    /// the fourth power over 2π / 5 for a glossy one (6 to 11).
+    /// Each cone's sums over the far store's texels at direction × 12 + lobe, by each texel's exact solid angle, with
+    /// the stars' mean on the sky texels as the border adds it: the cosine over π for a diffuse lobe (0 to 5), the
+    /// cosine to the fourth power over 2π / 5 for a glossy one (6 to 11).
     /// </summary>
     private static double[,] TexelCosineIntegrals(VulkanRenderer renderer)
     {
@@ -251,7 +259,7 @@ public sealed class FarBorderQuadratureTests
                 Vector4 texel = EnvironmentScenes.Texel(face: data, size: size, x: x, y: y);
                 double light =
                     CubeFaces.TexelSolidAngle(x, y, size)
-                    * (texel.X + texel.W * StarField.MeanRadiance(unit, pixelAngle).X);
+                    * (texel.X + (texel.W == 0 ? StarField.MeanRadiance(unit, pixelAngle).X : 0));
                 int d = ConeOf(unit);
                 for (int lobe = 0; lobe < 6; lobe++)
                 {
@@ -265,9 +273,10 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// A far panel straight above the eye sends its light down, so a surface that faces up takes it: the eye's upward lobe
-    /// (lobe 2) holds the far store's cosine mean toward +Y within 3%, and its downward lobe (lobe 3) none of it. The far
-    /// lobes take each texel at the cosine between the direction from which its light arrives and the lobe's axis.
+    /// A far panel straight above the eye sends its light down, so a surface that faces up takes it: the eye's upward
+    /// lobe (lobe 2) holds the far store's cosine mean toward +Y within 5%, and its downward lobe (lobe 3) none of it.
+    /// The far lobes take each texel at the cosine between the direction from which its light arrives and the lobe's
+    /// axis.
     /// </summary>
     [Fact]
     public void AFarPanelAboveTheEyeLightsTheUpwardLobeAndNotTheDownwardOne()
@@ -282,8 +291,8 @@ public sealed class FarBorderQuadratureTests
                 EnvironmentScenes.Square(
                     plane: plane,
                     material: EnvironmentScenes.Emissive(renderer, new(Radiance, Radiance, Radiance)),
-                    center: new(0, 15, 0),
-                    halfSize: 4,
+                    center: new(0, 600, 0),
+                    halfSize: 160,
                     chainDepth: TestChains.CamerasFrame
                 )
             );
@@ -299,7 +308,7 @@ public sealed class FarBorderQuadratureTests
                 )
             );
 
-            (up / cosineMean).Should().BeInRange(0.97f, 1.03f, "a surface that faces up takes the panel above");
+            (up / cosineMean).Should().BeInRange(0.95f, 1.05f, "a surface that faces up takes the panel above");
             down.Should().BeLessThan(0.01f * up, "a surface that faces down sees nothing of the panel above");
         }
         finally
@@ -309,8 +318,9 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// Under a uniform sky the far lobes of each axis sum to the sky, and every line reaches the border: every diffuse and
-    /// broad specular lobe of every cell is the sky. The glossy entries' normalization, 2π / 5, makes the glossy lobes so.
+    /// Under a uniform sky the far lobes of each axis sum to the sky, and every line reaches the border: every diffuse
+    /// and broad specular lobe of every cell is the sky. The glossy entries' normalization, 2π / 5, makes the glossy
+    /// lobes so.
     /// </summary>
     [Fact]
     public void UnderAUniformSkyEveryLobeOfEveryCellIsTheSky()

@@ -271,7 +271,8 @@ internal static class Gpu
     public static VulkanRenderer VolumeRenderer(
         bool screenTrace = false,
         float exposureStops = 0,
-        bool environmentMap = false
+        bool environmentMap = false,
+        int mapFaceSize = 32
     ) =>
         CreateHeadless(
             new RendererOptions
@@ -286,7 +287,7 @@ internal static class Gpu
                 EnvironmentMap = environmentMap
                     ? SceneEnvironmentMap.Default with
                     {
-                        FaceSize = 32,
+                        FaceSize = mapFaceSize,
                         FacesPerFrame = CubeFaces.Count,
                     }
                     : new NoEnvironmentMap(),

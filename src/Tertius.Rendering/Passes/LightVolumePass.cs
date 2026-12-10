@@ -143,7 +143,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint PlaneLooksOffset = LooksOffset + LooksBytes;
     internal const uint PlaneLooksBytes = CellCount * PlanesPerCell * LookGroups * LookWords * 4;
 
-    // The far light of each direction's cone on each of the twelve lobes (volume.glsl, THE FAR LOBES), after the planes'
+    // The far light at the eye of each direction's cone on each of the twelve lobes (volume.glsl, THE FAR LOBES), after the planes'
     // looks: 57,105,792 bytes in, twelve vec4 per direction, which volume_border.comp writes each frame. It ends before the
     // border taps, the buffer's last region, so it moves no region that a shader places by a fixed offset (the bins).
     internal const uint BorderLightOffset = PlaneLooksOffset + PlaneLooksBytes;
@@ -183,13 +183,25 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint MoverListBytes = (8 + CellCount * (Taps / 2) + ListedBorderTaps) * 4;
 
     // The parts of the far lobes per face of the far store (volume.glsl, THE FACES' PARTS), after the list of the movers'
-    // taps: 65,716,608 bytes in, a multiple of 16 as vec4 needs. 32 bytes for each of 6 sums on each of the 3 faces of each
-    // direction's cone.
+    // taps: 65,716,608 bytes in, a multiple of 16 as vec4 needs. 32 bytes for each of 7 sums on each of the 3 faces of each
+    // direction's cone. Then the mean far light of each cone at the eye, one vec4 per direction: 65,738,112 bytes in.
     private const uint FarPartsOffset = MoverListOffset + MoverListBytes;
-    private const uint FarPartsBytes = Directions * 3 * 6 * 32;
+    private const uint FarPartsBytes = Directions * 3 * 7 * 32;
+    internal const uint ConeLightOffset = FarPartsOffset + FarPartsBytes;
+    internal const uint ConeLightBytes = Directions * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the far lobes' parts: 65,735,040 bytes in.
-    private const uint BorderTapsOffset = FarPartsOffset + FarPartsBytes;
+    // The far light at each cell and direction (volume.glsl, THE FAR FIELD), after the cones' light: 65,738,624 bytes in.
+    internal const uint FarFieldOffset = ConeLightOffset + ConeLightBytes;
+
+    // THE BORDER'S PLACES (volume_far_places.glsl), a buffer of 528,784 bytes: the ring's slot of the outer grid's low cell, a
+    // word for each outer cell's field point, and for each place a word, the far light that each of its cones shows and the
+    // far light that each cone last read, 8 bytes each.
+    private const int FarPlaces = 6 * OuterSide * OuterSide;
+    private const int FarConesPerPlace = Directions / 2;
+    private const uint FarPlacesBytes = 16 + OuterCells * 4 + FarPlaces * (4 + FarConesPerPlace * 2 * 8);
+
+    // The list of border taps (LightGrid.borderTaps), after the far field: 69,328,768 bytes in.
+    private const uint BorderTapsOffset = FarFieldOffset + FieldBytes;
 
     // THE SNAP BLEND: the frames over which the outer grid's lobes move from the last frame's to the new ones after a snap.
     private const uint SnapBlendFrames = 8;
@@ -208,12 +220,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 65,927,456 (62.87 MiB). Holds grid headers, the planes' records and
+    /// The size of the volume's buffer in bytes: 69,521,184 (66.30 MiB). Holds grid headers, the planes' records and
     /// outgoing light, six packed planes per cell, per-group direct light, 27-bit plane visibility masks, 27-tap transfer
     /// packs, packed sweep preparation words and the cell-center field (which the bins share from the capture to the
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
     /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes, the outer grid's last shown lobes,
-    /// the two groups' planes, the movers' taps, the far lobes' parts per face and the list of border taps.
+    /// the two groups' planes, the movers' taps, the far lobes' parts per face, the far field and the list
+    /// of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -323,9 +336,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline separation;
     private readonly Pipeline prep;
     private readonly Pipeline sweep;
+    private readonly Pipeline farSweep;
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
     private readonly Pipeline border;
+    private readonly Pipeline farBorder;
     private readonly Pipeline moverSteps;
     private readonly Pipeline movers;
     private readonly Pipeline moversBorder;
@@ -336,6 +351,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private GpuGridCells lastOuterCells;
     private bool snapHistory;
     private uint snapBlendLeft;
+
+    // THE BORDER'S PLACES (volume.glsl): their buffer, the slot of the outer grid's low cell along each axis, from 0 to
+    // OuterSide − 1, and whether the places hold the far light of the frame that stored lastOuterCells.
+    private readonly GpuBuffer farPlaces;
+    private (int X, int Y, int Z) farRing;
+    private bool farPlacesHeld;
 
     public LightVolumePass(
         VulkanDevice device,
@@ -366,6 +387,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
             restCache = new LightVolumeRestCache(device: device, allocator: allocator, reach: CaptureReach);
             set = layouts.AllocateVolumeSet();
             layouts.WriteBuffer(set: set, binding: 0, type: DescriptorType.StorageBuffer, buffer: Buffer);
+            farPlaces = GpuBuffer.Create(
+                device: device,
+                allocator: allocator,
+                size: FarPlacesBytes,
+                usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
+                memoryUsage: MemoryUsage.GpuOnly,
+                name: "light volume's border places"
+            );
+            layouts.WriteBuffer(
+                set: set,
+                binding: DescriptorLayouts.VolumeFarPlacesBinding,
+                type: DescriptorType.StorageBuffer,
+                buffer: farPlaces
+            );
             if (farLight is not null)
                 layouts.WriteImage(
                     set: set,
@@ -397,9 +432,11 @@ internal sealed unsafe class LightVolumePass : RenderPass
             separation = Compute("volume_separation");
             prep = Compute("volume_prep");
             sweep = Compute("volume_sweep");
+            farSweep = Compute("volume_sweep", new(EnvironmentMap: true) { CarriesFarLight = true });
             filter = Compute("volume_filter");
             bounce = Compute("volume_bounce");
             border = CacheCompute("volume_border");
+            farBorder = CacheCompute("volume_far_border");
             snapBlend = Compute("volume_snap_blend");
         }
         catch
@@ -420,12 +457,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
                 CullMode = CullModeFlags.None,
                 Constants = constants,
             }.Get(device, shaders);
-        Pipeline Compute(string name) =>
+        Pipeline Compute(string name, ShaderConstants? constants = null) =>
             new ComputePipelineDesc
             {
                 Name = name,
                 Shader = name + ".comp",
                 Layout = layouts.VolumeSweepLayout,
+                Constants = constants,
             }.Get(device, shaders);
         Pipeline CacheCompute(string name) =>
             new ComputePipelineDesc
@@ -634,6 +672,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     {
         ReadOnlySpan<Vector4> grids = frameGrids;
         ReadOnlySpan<GpuGridCells> cells = frameCells;
+        bool far = FarStoreOf(context) is not null;
+        // A frame that a debug switch ends early reads no place and stores no grid cells.
+        bool farHeld = farPlacesHeld && snapHistory;
+        farPlacesHeld = false;
+        (int X, int Y, int Z) moved = OuterMove(frameCells[Levels - 1]);
+        if (farHeld)
+            farRing = (Ring(farRing.X + moved.X), Ring(farRing.Y + moved.Y), Ring(farRing.Z + moved.Z));
         StartFrame(context, grids);
         // Before a debug switch can end the pass, because the far lobes' parts must take every redrawn face.
         RecordBorder(context);
@@ -661,6 +706,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             );
         }
         context.TimeStep("transfer to the coarser grids");
+        context.Barriers.Buffer(farPlaces, BufferUse.ComputeWrite);
         Dispatch(context: context, pipeline: planes, index: 0, x: WorkGroups(CellCount), y: 1);
         context.TimeStep("planes");
         looksZero = true;
@@ -676,19 +722,33 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.TimeStep("outgoing light");
         Dispatch(context: context, pipeline: visibility, index: 0, x: WorkGroups(CellCount), y: PlanesPerCell);
         context.TimeStep("plane visibility");
-        Dispatch(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
+        // The far light at the border's places runs beside the tap visibility: one barrier comes before both, and they share no
+        // buffer. Most of the read's time is the latency of one march's texture reads, one after another, while most of the GPU
+        // is free: half as many reading places took 0.137 ms in place of 0.152 on aleph. So the read starts first. After the
+        // tap visibility it cost the exit cabin 0.05 ms more (docs/research/issue-208).
+        context.Barriers.Buffer(farPlaces, BufferUse.ComputeWrite);
+        Use(context, BufferUse.ComputeWrite);
+        RecordFarPlaces(context: context, moved: moved, held: farHeld);
+        farPlacesHeld = far;
+        DispatchAfterBarrier(context: context, pipeline: source, index: 0, x: WorkGroups(CellCount), y: Taps);
         // One invocation per listed tap: most taps lie inside their grid and belong to volume_source.comp, so a dispatch
         // over every cell and slot would leave most lanes of a wave idle while a few march their rays.
         uint borderTaps = (uint)BorderTapList.Length;
         Dispatch(context: context, pipeline: sourceBorder, index: borderTaps, x: WorkGroups((int)borderTaps), y: 1);
         // THE SEPARATED TAP (volume_separation.comp): once per frame after every pass share, for both bounces' prep.
         Dispatch(context: context, pipeline: separation, index: 0, x: WorkGroups(CellCount), y: Taps);
-        context.TimeStep("tap visibility");
+        context.TimeStep("tap visibility and far light at the border");
         DispatchMoverTaps(context);
         context.TimeStep("movers' border taps");
-        RecordBounces(context);
+        RecordBounces(context, carriesFar: far);
         RecordSnapBlend(context, frameCells[Levels - 1]);
+
+        static int Ring(int cell) => (cell % OuterSide + OuterSide) % OuterSide;
     }
+
+    // The outer grid's move since the last frame that stored its place (RecordSnapBlend), in cells.
+    private (int X, int Y, int Z) OuterMove(GpuGridCells cells) =>
+        (cells.X - lastOuterCells.X, cells.Y - lastOuterCells.Y, cells.Z - lastOuterCells.Z);
 
     // THE SNAP BLEND (volume_snap_blend.comp): after the outer grid snaps, its lobes move from the lobes that the last
     // frame showed at each place to the new ones over SnapBlendFrames frames, and then each frame stores the lobes that
@@ -697,9 +757,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // anchor started over (MoveAnchor) and one after a jump of more than one cell show their own lobes, and end a blend.
     private void RecordSnapBlend(FrameContext context, GpuGridCells cells)
     {
-        int dx = cells.X - lastOuterCells.X,
-            dy = cells.Y - lastOuterCells.Y,
-            dz = cells.Z - lastOuterCells.Z;
+        (int dx, int dy, int dz) = OuterMove(cells);
         bool near = Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1 && Math.Abs(dz) <= 1;
         bool kept = snapHistory && near && !context.History.Reset;
         if (!kept)
@@ -718,7 +776,48 @@ internal sealed unsafe class LightVolumePass : RenderPass
         snapHistory = true;
     }
 
-    // THE FAR LOBES (volume.glsl): writes the far light that each direction's cone gives each lobe, one workgroup per
+    // The far store of the camera's frame's map, once a frame drew it, or null: without the environment map, and before the
+    // far store's first face.
+    private static GpuImage? FarStoreOf(FrameContext context) =>
+        context.Environment is { FarLight: { } far } && far.State.Layout != ImageLayout.Undefined ? far : null;
+
+    // THE BORDER'S PLACES (volume.glsl): reads the far light of the places whose turn it is, one workgroup per place, and
+    // moves what each place shows. `moved` is the outer grid's move since the last frame, and `held` whether the places hold
+    // that frame's light. A refresh of every face of the far store has a move of one draw (EnvironmentMap.BlendFrames), and
+    // then every place reads and shows its light at once. The far store's first draw takes every face, and so does the first
+    // draw of another camera frame's map, so no place keeps the light of another map. Without a far store the places stay as
+    // they are, and no sweep reads them. Record has placed the barrier on the places' buffer, and RecordBorder the one on the
+    // far store.
+    private void RecordFarPlaces(FrameContext context, (int X, int Y, int Z) moved, bool held)
+    {
+        if (context.Environment is not { } map || FarStoreOf(context) is null)
+            return;
+        context.BeginComputePass(pipeline: farBorder, layout: layouts.VolumeCaptureLayout, passSet: set);
+        var push = new VolumeFarBorderPushConstants
+        {
+            MoveX = moved.X,
+            MoveY = moved.Y,
+            MoveZ = moved.Z,
+            Draw = unchecked((uint)context.Number),
+            TurnDraws = held ? map.BlendFrames(context.Scene.CameraMap) : 1,
+        };
+        context.Vk.CmdPushConstants(
+            commandBuffer: context.CommandBuffer,
+            layout: layouts.VolumeCaptureLayout,
+            stageFlags: ShaderStageFlags.ComputeBit,
+            offset: 0,
+            size: (uint)sizeof(VolumeFarBorderPushConstants),
+            pValues: &push
+        );
+        context.Vk.CmdDispatch(
+            commandBuffer: context.CommandBuffer,
+            groupCountX: FarPlaces,
+            groupCountY: 1,
+            groupCountZ: 1
+        );
+    }
+
+    // THE FAR LOBES (volume.glsl): writes the far light at the eye that each direction's cone gives each lobe, one workgroup per
     // direction, from the faces of the far store that the environment faces pass drew earlier in the frame and the parts
     // of the others (THE FACES' PARTS). The far store's first draw takes every face, and so does the first draw of another
     // camera frame's map, so every part has a capture of the map that serves the volume. The parts and their end draws
@@ -726,7 +825,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // before the far store's first face, the border is dark: every entry is 0, its w too.
     private void RecordBorder(FrameContext context)
     {
-        if (context.Environment is not { FarLight: { } far } map || far.State.Layout == ImageLayout.Undefined)
+        if (context.Environment is not { } map || FarStoreOf(context) is not { } far)
         {
             Use(context, BufferUse.TransferDestination);
             context.Vk.CmdFillBuffer(
@@ -764,11 +863,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         );
     }
 
-    // Writes the grids of this frame into the buffer's header and the border taps on the first frame, and clears the
-    // words that the frame sums into: the header's counters, the bins, and the bins' looks when the last frame did not
-    // zero them.
+    // Writes the grids of this frame into the buffer's header, the border taps on the first frame and the ring of THE
+    // BORDER'S PLACES into their buffer, and clears the words that the frame sums into: the header's counters, the bins, and
+    // the bins' looks when the last frame did not zero them.
     private void StartFrame(FrameContext context, ReadOnlySpan<Vector4> grids)
     {
+        context.Barriers.Buffer(farPlaces, BufferUse.TransferDestination);
         Use(context, BufferUse.TransferDestination);
         fixed (Vector4* data = grids)
             context.Vk.CmdUpdateBuffer(
@@ -783,6 +883,14 @@ internal sealed unsafe class LightVolumePass : RenderPass
             WriteBorderTaps(context);
             borderTapsWritten = true;
         }
+        uint* ring = stackalloc uint[4] { (uint)farRing.X, (uint)farRing.Y, (uint)farRing.Z, 0 };
+        context.Vk.CmdUpdateBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: farPlaces.Handle,
+            dstOffset: 0,
+            dataSize: 16,
+            pData: ring
+        );
         Clear(CounterOffset, ClearBytes);
         Clear(BinsOffset, BinsBytes + MoversMasksBytes);
         uint* emptyLists = stackalloc uint[8] { 0, 1, 1, 0, 0, 1, 1, 0 };
@@ -806,8 +914,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
             );
     }
 
-    private void RecordBounces(FrameContext context)
+    // The sweeps of the first bounce also carry the far light when the border has one (volume.glsl, THE FAR FIELD).
+    private void RecordBounces(FrameContext context, bool carriesFar)
     {
+        context.Barriers.Buffer(farPlaces, BufferUse.ComputeRead);
         for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
         {
             string[] steps = BounceSteps[bouncePass];
@@ -815,7 +925,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
             context.TimeStep(steps[0]);
             for (int level = Levels - 1; level >= 0; level--)
             {
-                Dispatch(context: context, pipeline: sweep, index: (uint)level, x: Directions, y: 1);
+                Dispatch(
+                    context: context,
+                    pipeline: carriesFar && bouncePass == 0 ? farSweep : sweep,
+                    index: (uint)level,
+                    x: Directions,
+                    y: 1
+                );
                 context.TimeStep(steps[1 + Levels - 1 - level]);
             }
             Dispatch(context: context, pipeline: filter, index: bouncePass, x: WorkGroups(CellCount), y: 6);
@@ -1563,6 +1679,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private void Dispatch(FrameContext context, Pipeline pipeline, uint index, uint x, uint y)
     {
         Use(context, BufferUse.ComputeWrite);
+        DispatchAfterBarrier(context: context, pipeline: pipeline, index: index, x: x, y: y);
+    }
+
+    // Records a pass over the buffer whose barrier the caller has placed.
+    private void DispatchAfterBarrier(FrameContext context, Pipeline pipeline, uint index, uint x, uint y)
+    {
         PipelineLayout layout = layouts.VolumeSweepLayout;
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
         Bind(context: context, point: PipelineBindPoint.Compute, layout: layout, slot: 0);
@@ -1638,6 +1760,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     public override void Dispose()
     {
         Buffer.Dispose();
+        farPlaces?.Dispose();
         restCache?.Dispose();
     }
 }

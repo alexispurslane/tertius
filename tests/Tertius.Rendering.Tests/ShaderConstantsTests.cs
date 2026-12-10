@@ -38,13 +38,14 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.CutoutAlphaId] = False,
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.MainViewId] = False,
+            [ShaderConstants.FarStoreSizeId] = new(Type: "int", Default: 0),
         },
         ["environment_face_light.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.TileCornerMeansId] = False,
         },
-        ["environment_face_light_far.frag"] = new()
+        ["environment_face_far.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.TileCornerMeansId] = False,
@@ -54,6 +55,7 @@ public sealed class ShaderConstantsTests
         {
             [ShaderConstants.ContactOcclusionSlicesId] = new(Type: "int", Default: 2),
         },
+        ["volume_sweep.comp"] = new() { [ShaderConstants.CarriesFarLightId] = False },
         ["direct.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,

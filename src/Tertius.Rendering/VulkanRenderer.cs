@@ -1657,11 +1657,20 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// of each cell and direction, indexed <c>Directions * firstCellOf(level) + direction * cellsOf(level) + cell</c>
     /// (volume_layout.glsl, fieldIndex). A test hook: it waits for the device to be idle.
     /// </summary>
-    internal Vector4[] ReadVolumeField()
+    internal Vector4[] ReadVolumeField() => ReadHalfField(LightVolumePass.FieldOffset);
+
+    /// <summary>
+    /// The far light at each cell and direction in the last frame (volume.glsl, THE FAR FIELD), indexed as
+    /// <see cref="ReadVolumeField"/>. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector4[] ReadVolumeFarField() => ReadHalfField(LightVolumePass.FarFieldOffset);
+
+    /// <summary>One of the light volume's two fields, half4 per cell and direction, from its <paramref name="offset"/> in the buffer.</summary>
+    private Vector4[] ReadHalfField(uint offset)
     {
         uint[] words = ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.FieldOffset,
+            offset: offset,
             bytes: LightVolumePass.FieldLength
         );
         ReadOnlySpan<Half> halves = MemoryMarshal.Cast<uint, Half>(words);
@@ -1693,16 +1702,27 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .ToArray();
 
     /// <summary>
-    /// The far light that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
+    /// The far light at the eye that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
     /// radiance, at direction × 12 + lobe: the six diffuse lobes, then the six glossy ones. A test hook: it waits for the
     /// device to be idle.
     /// </summary>
-    internal Vector3[] ReadVolumeBorderLobes()
+    internal Vector3[] ReadVolumeBorderLobes() =>
+        ReadLights(offset: LightVolumePass.BorderLightOffset, bytes: LightVolumePass.BorderLightBytes);
+
+    /// <summary>
+    /// The mean far light of each direction's cone at the eye in the last frame (volume.glsl, THE FAR LOBES), in plain
+    /// radiance. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector3[] ReadVolumeConeLight() =>
+        ReadLights(offset: LightVolumePass.ConeLightOffset, bytes: LightVolumePass.ConeLightBytes);
+
+    /// <summary>The rgb of a run of vec4 in the light volume's buffer.</summary>
+    private Vector3[] ReadLights(uint offset, uint bytes)
     {
         uint[] words = ReadBufferWords(
             Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.BorderLightOffset,
-            bytes: LightVolumePass.BorderLightBytes
+            offset: offset,
+            bytes: bytes
         );
         ReadOnlySpan<float> floats = MemoryMarshal.Cast<uint, float>(words);
         var light = new Vector3[floats.Length / 4];

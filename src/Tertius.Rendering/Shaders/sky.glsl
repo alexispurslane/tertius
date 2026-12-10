@@ -96,14 +96,17 @@ bool lobeEndsStarFade(float alpha)
 }
 
 // M(ω): the mean star radiance near `direction`. A sphere of radius 150 cells crosses 150² |ω|₁ cells per sr around ω,
-// and each star sends E[b] π p².
-vec3 starMeanRadiance(vec3 direction)
+// and each star sends E[b] π p². starMeanRadianceInRoot takes the direction in root axes.
+vec3 starMeanRadianceInRoot(vec3 root)
 {
-    vec3 root = abs(rootAxesOf(direction));
-    float cellsPerSteradian = StarCells * StarCells * (root.x + root.y + root.z);
+    float cellsPerSteradian = StarCells * StarCells * (abs(root.x) + abs(root.y) + abs(root.z));
     float pixel = starPixelAngle();
     float light = StarMeanBrightness * PI * pixel * pixel;
     return cellsPerSteradian * StarShare * light * StarMeanTint;
+}
+vec3 starMeanRadiance(vec3 direction)
+{
+    return starMeanRadianceInRoot(rootAxesOf(direction));
 }
 
 // Whether the sphere of radius 150 crosses a cell, the unit cube from its integer corner: whether some direction of the
