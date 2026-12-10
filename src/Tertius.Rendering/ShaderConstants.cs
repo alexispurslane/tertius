@@ -182,7 +182,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 16;
+    public const int Count = 14;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

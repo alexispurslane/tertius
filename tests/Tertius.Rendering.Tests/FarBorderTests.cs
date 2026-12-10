@@ -626,9 +626,8 @@ public sealed class FarBorderTests
     /// inside the read's reach the field carries the sky through the border and the map lights nothing
     /// (volume_receive.glsl, THE READ), and beyond it the map lights the weight that no level reads. Before the read, the
     /// pixel took the field's sky and the map's sky through the transmission, twice the light inside the reach (0.956
-    /// against 0.491 at 2 m). A glossy floor checks that the broad glossy read counts the sky once too, within 3%: its
-    /// reflected direction rises 14 degrees at 7 m, and the field's cones of about 0.4 sr around it take in some of the
-    /// floor below the horizon (2.5% at 7 m). A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6% where that
+    /// against 0.491 at 2 m). A glossy floor checks that the local reflection counts the sky once too, within 3%: its
+    /// reflected direction rises 14 degrees at 7 m, so the light around it takes in some of the floor below the horizon. A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6% where that
     /// grid reads it, and nothing beyond 4 m.
     /// </summary>
     [Theory]

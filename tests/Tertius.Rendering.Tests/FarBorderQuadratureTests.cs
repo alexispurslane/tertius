@@ -180,7 +180,7 @@ public sealed class FarBorderQuadratureTests
     /// <summary>
     /// A square 6 m on a side, 17 m away at 45° of elevation toward +Z, beyond the box: it lies across the borders of
     /// several cones. The border sums the far store texel by texel, each texel into the cone of its own direction, at its
-    /// exact solid angle and its own cosine to each lobe's axis (THE FAR LOBES). Each direction's twelve lobes then equal
+    /// exact solid angle and its own cosine to each lobe's axis (THE FAR LOBES). Each direction's six diffuse lobes then equal
     /// the same sums on the CPU, within 0.5% of the brightest. With each 2 × 2 block of texels put whole into the cone of
     /// the block's center, the two diagonal cones under the square took 0.0001 against their texels' mean 0.156.
     /// </summary>
@@ -307,8 +307,8 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// Under a uniform sky the far lobes of each axis sum to the sky, and every line reaches the border: every diffuse and
-    /// broad specular lobe of every cell is the sky. The glossy entries' normalization, 2π / 5, makes the glossy lobes so.
+    /// Under a uniform sky the far lobes of each axis sum to the sky, and every line reaches the border: each of
+    /// the six diffuse lobes of every cell is the sky.
     /// </summary>
     [Fact]
     public void UnderAUniformSkyEveryLobeOfEveryCellIsTheSky()

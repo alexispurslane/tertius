@@ -33,8 +33,9 @@ internal enum EnvironmentImage
 /// <item>Each face of map i holds the frame that last drew it, in the axes of map i's frame, for the served chain of
 /// <see cref="DrawnFor"/>.</item>
 /// <item>Map i's mips are a pure function of its six faces' level 0, rebuilt in every frame that draws one of its faces.
-/// A face's specular levels use its last draw. The irradiance cube combines the six contributions to every direction
-/// (ARCHITECTURE.md, "The prefilter").</item>
+/// A face's sharp specular levels hold its last draw. Its levels from <see cref="PrefilterLevels.FirstEased"/> on move to
+/// that draw's light, which <see cref="SpecularTargets"/> holds, and show it from the face's end draw on. The irradiance
+/// cube combines the six contributions to every direction (ARCHITECTURE.md, "The prefilter").</item>
 /// <item>Each face's eye-independent light level 0 holds the same draw as its radiance level 0.</item>
 /// <item>Map i's eye-independent light levels 1 and up are a pure function of its six faces' level 0 of that cube.</item>
 /// <item>The images hold <see cref="Capacity"/> maps, at least the served maps of every frame since the last growth.</item>
@@ -212,7 +213,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// Set 0 of the prefilter layout: the radiance map, which the specular prefilter reads, the irradiance contributions,
-    /// and the eye-independent light cubes, which the irradiance pass reads.
+    /// the eye-independent light cubes, which the irradiance pass reads, and the targets of the eased specular levels.
     /// </summary>
     public DescriptorSet PrefilterSet { get; }
 
