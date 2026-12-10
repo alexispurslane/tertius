@@ -278,6 +278,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline visibility;
     private readonly Pipeline source;
     private readonly Pipeline sourceBorder;
+    private readonly Pipeline separation;
     private readonly Pipeline prep;
     private readonly Pipeline sweep;
     private readonly Pipeline filter;
@@ -341,6 +342,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             visibility = Compute("volume_vis");
             source = Compute("volume_source");
             sourceBorder = Compute("volume_source_border");
+            separation = Compute("volume_separation");
             prep = Compute("volume_prep");
             sweep = Compute("volume_sweep");
             filter = Compute("volume_filter");
@@ -619,6 +621,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         // over every cell and slot would leave most lanes of a wave idle while a few march their rays.
         uint borderTaps = (uint)BorderTapList.Length;
         Dispatch(context: context, pipeline: sourceBorder, index: borderTaps, x: WorkGroups((int)borderTaps), y: 1);
+        // THE SEPARATED TAP (volume_separation.comp): once per frame after every pass share, for both bounces' prep.
+        Dispatch(context: context, pipeline: separation, index: 0, x: WorkGroups(CellCount), y: Taps);
         context.TimeStep("tap visibility");
         RecordBorder(context);
         context.TimeStep("border");

@@ -258,7 +258,7 @@ public sealed class VolumeSurfaceReadTests
             // The receiver slab [-4.48 c, -4.32 c] places cell center -4.50 c strictly behind the slab, so the reader
             // skips it, and the receiver reads 100% of cell center -3.50 c (7 sweep steps from the emitter's +3.50 c
             // center: exact 32-direction identity 1.2290). The companion test at front = 4.55 c checks the in-front
-            // phase in [0.95, 1.15]. With the separated taps (volume_prep.comp, THE SEPARATED TAP, #191): 1.3047. The
+            // phase in [0.95, 1.15]. With the separated taps (THE SEPARATED TAP, #191): 1.3047. The
             // emitter of one cell blocks every way of two steps around it, so the separation test takes it for a wall,
             // and its own planes fill the closed share of the taps that it closes.
             ratio
@@ -625,7 +625,7 @@ public sealed class VolumeSurfaceReadTests
 
             // A bounce pass that took the wall's incoming light from the diagonal upwind corner, 2/3 cell off each
             // beam, gave 0.763 of the arithmetic. The across-face read in the bounce pass gives 0.943. With the
-            // separated taps (volume_prep.comp, THE SEPARATED TAP, #191): 1.1007. The emitter of one cell blocks every
+            // separated taps (THE SEPARATED TAP, #191): 1.1007. The emitter of one cell blocks every
             // way of two steps around it, so the separation test takes it for a wall, and the taps that it closes take
             // its light over their whole closed share. The wall takes that light and sends it on.
             ratio.Should().BeInRange(0.90, 1.12, "the second bounce keeps the sweep's own slope too");

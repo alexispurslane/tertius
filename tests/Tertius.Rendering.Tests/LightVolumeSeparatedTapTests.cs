@@ -4,9 +4,9 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The separated tap (#191, volume_prep.comp, THE SEPARATED TAP). A tap of a cell C takes the light of the cell S one
-/// cell upstream, and the line between their field points passes it or closes it. A closed tap is separated when no
-/// cell N beside both C and S has a tap from C and a tap to S that both pass. A separated tap ends on surfaces that
+/// The separated tap (#191, THE SEPARATED TAP in volume_separation.comp). A tap of a cell C takes the light of the cell
+/// S one cell upstream, and the line between their field points passes it or closes it. A closed tap is separated when
+/// no cell N beside both C and S has a tap from C and a tap to S that both pass. A separated tap ends on surfaces that
 /// span its whole cone, such as a room's walls, so the planes that close it give their light over the whole share that
 /// the line does not pass. A closed tap with a way around its occluder gives only the occluder's projected area,
 /// because the rest of its cone passes the occluder. The tests read the pure diagonal directions, whose sweep has one

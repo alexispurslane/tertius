@@ -122,38 +122,11 @@ void accumulateTapHit(
     }
 }
 
-// THE SEPARATED TAP: whether the cells C (`c`, the global cell `cell`) and S = C + `v` of the level `level` have no
-// way of two steps between them, that is no cell N beside both whose tap from C and whose tap to S both pass. A closed
-// tap whose cells are separated ends on surfaces that span its whole cone, such as a room's walls. A closed tap with a
-// way around ends on an occluder smaller than its cone, such as a card, and the light around the occluder is lost to
-// the tap.
-bool tapSeparated(int level, int cell, ivec3 c, ivec3 v)
-{
-    int first = firstCellOf(level);
-    for (int z = -1; z <= 1; ++z)
-        for (int y = -1; y <= 1; ++y)
-            for (int x = -1; x <= 1; ++x)
-            {
-                ivec3 a = ivec3(x, y, z);
-                ivec3 b = v - a;
-                if (a == ivec3(0) || b == ivec3(0) || any(greaterThan(abs(b), ivec3(1))))
-                    continue;
-                ivec3 n = c + a;
-                if (!withinGrid(level, n))
-                    continue;
-                if (tapPassShare(volume.taps[tapIndexOf(tapVectorIndex(-a), cell)]) < 0.5)
-                    continue;
-                if (tapPassShare(volume.taps[tapIndexOf(tapVectorIndex(-b), first + cellIndex(level, n))]) >= 0.5)
-                    return false;
-            }
-    return true;
-}
-
 // The cover of a tap that its line does not pass by the share `closed`, with its emission `tapEmit` scaled to match.
-// When the tap is separated (`fill`, THE SEPARATED TAP), the planes that it takes light from fill the closed share,
-// because walls cover the whole cone. Without the fill, a tap closed by the small patches of three walls in a room's
-// corner cell carried 0.19 of the walls' light down the room's diagonal (LightVolumeFurnaceTests). A cover over 1
-// scales down to 1.
+// When the tap is separated (`fill`, THE SEPARATED TAP in volume_separation.comp), the planes that it takes light
+// from fill the closed share, because walls cover the whole cone. Without the fill, a tap closed by the small patches
+// of three walls in a room's corner cell carried 0.19 of the walls' light down the room's diagonal
+// (LightVolumeFurnaceTests). A cover over 1 scales down to 1.
 float closeTap(float closed, bool fill, inout vec3 tapEmit, float tapCov)
 {
     if (tapCov > 1.0)
@@ -272,7 +245,7 @@ void main()
         }
 
         float closed = 1.0 - passShare;
-        bool fill = inGrid && closed > 0.0 && tapCov < closed && tapSeparated(level, cell, c, offset);
+        bool fill = inGrid && closed > 0.0 && tapCov < closed && tapIsSeparated(tap);
         tapCov = closeTap(closed, fill, tapEmit, tapCov);
         if (fill && tapCov <= 0.0)
             orphan += fraction * closed;

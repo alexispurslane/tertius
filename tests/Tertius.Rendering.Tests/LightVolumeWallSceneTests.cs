@@ -547,7 +547,7 @@ public sealed class LightVolumeWallSceneTests
         // at 45°, so the 45° cases fail.
         double turned = SlantedWash(cell: cell, degrees: degrees) / StraightWash(cell);
         Report($"wash along a wall turned by {degrees} degrees over the straight wall's, cell {cell}: {turned:G4}");
-        // With the separated taps (volume_prep.comp, THE SEPARATED TAP, #191): 1.223 at 20°; 1.255 to 1.266 at 30°;
+        // With the separated taps (THE SEPARATED TAP, #191): 1.223 at 20°; 1.255 to 1.266 at 30°;
         // 1.045 to 1.076 at 45°. The turned walls rose to 0.80 to 0.82 of their arithmetic at 20° and 30°, because
         // their closers now fill the taps that they separate. The straight wall stays at 0.65 of its arithmetic
         // (AWashAlongAWallShowsTodaysPinnedShareOfTheArithmetic): issue #148 records the fault that takes its light.
@@ -605,7 +605,7 @@ public sealed class LightVolumeWallSceneTests
 
         Report($"wash at a wall's end, cell {cell}: measured / arithmetic = {measured / exact:G4}");
         // Measured with the planes (#146): 0.7142 at 0.25 m, 0.7808 at 0.5 m and 0.7850 at 1 m (0.521 to 0.554 under
-        // #47). With the separated taps (volume_prep.comp, THE SEPARATED TAP, #191), whose closers fill the
+        // #47). With the separated taps (THE SEPARATED TAP, #191), whose closers fill the
         // share of the cone that their line does not pass: 0.8179, 0.8643 and 0.8686. Right: 1.
         (measured / exact)
             .Should()
