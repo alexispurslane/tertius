@@ -14,7 +14,7 @@ namespace Tertius.Rendering;
 /// </summary>
 internal static class DebugVolumeSnap
 {
-    private const int Grids = 3;
+    private const int Grids = LightVolumePass.Levels;
 
     /// <summary>
     /// The moves that TERTIUS_DEBUG_VOLUME_SNAP selects: unset and empty move no snap; otherwise up to three fractions of

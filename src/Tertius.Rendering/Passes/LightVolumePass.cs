@@ -16,13 +16,18 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The grids' shape, as volume_layout.glsl has it: the cells per axis that each level stores, 16 for the two fine
     // levels and 18 for the outer one. A level's share falls to 0 over its outermost layer of cells, centered on the
     // camera (volume.glsl, shareAt).
-    private const int Levels = 3;
+#if RESEARCH_197_B
+    internal const int Levels = 4;
+#else
+    internal const int Levels = 3;
+#endif
     private const int FineSide = 16;
+    internal const int FineCells = FineSide * FineSide * FineSide;
     private const int OuterSide = 18;
-    private const int OuterWidth = 1;
+    private const int OuterWidth = (1 << (Levels - 1)) / 4;
     private const int Directions = 32;
     private const int Taps = 27;
-    private const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
+    internal const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + OuterSide * OuterSide * OuterSide;
 
     /// <summary>The planes that each cell keeps (volume.glsl, THE PLANES).</summary>
     internal const int PlanesPerCell = 6;
@@ -506,7 +511,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         <= (OuterSide + 1) * 0.5f * OuterWidth + radius;
 
     // The cells per axis that a level stores.
-    private static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
+    internal static int SideOf(int level) => level == Levels - 1 ? OuterSide : FineSide;
 
     private static uint WorkGroups(int cells) => (uint)(cells + 63) / 64;
 
@@ -762,6 +767,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     //
     // Returns whether the anchor started over or stepped: then every lattice cell has a new name, and the rest cache
     // holds nothing that the frame can use.
+    private static Double3 OnOuterLattice(Double3 v) =>
+        new(
+            Math.Round(v.X / OuterWidth) * OuterWidth,
+            Math.Round(v.Y / OuterWidth) * OuterWidth,
+            Math.Round(v.Z / OuterWidth) * OuterWidth
+        );
+
     private bool MoveAnchor(Double3 eye, in RenderHome home)
     {
         bool sameHome = anchored && home.Id == anchorHome;
@@ -770,7 +782,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             anchor -= home.LastShift;
         else if (!sameHome || home.Shifts != anchorShifts)
         {
-            anchor = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+            anchor = OnOuterLattice(eye);
             renamed = true;
         }
         anchorHome = home.Id;
@@ -780,7 +792,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Double3 off = eye - anchor;
         if (Math.Abs(off.X) > AnchorReach || Math.Abs(off.Y) > AnchorReach || Math.Abs(off.Z) > AnchorReach)
         {
-            anchor += new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
+            anchor += OnOuterLattice(off);
             renamed = true;
         }
         return renamed;

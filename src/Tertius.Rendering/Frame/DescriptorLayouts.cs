@@ -237,6 +237,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     public const uint BlueNoiseBinding = 20;
 
+    /// <summary>RESEARCH #197: the far store with its mips in the frame set (far_place.glsl).</summary>
+    public const uint FarPlaceBinding = 21;
+
     /// <summary>
     /// The binding of the light volume set that holds the far store (EnvironmentMap.FarLight) for the compute stage:
     /// volume_border.comp reads it as farLight.
@@ -1126,7 +1129,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + (VolumeSet.Handle == 0 ? 0u : 1u)
                     + 1
                     + 4
-                    + 6 * frames
+                    + 7 * frames
                     + glowSourceSets
                     + 2
                     + PyramidLevelSets
@@ -1556,12 +1559,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // The blue-noise mask, which only compute shaders read (the screen tracer and the accumulator's spatial
             // dispatch), so the fragment stages do not count it against maxPerStageDescriptorSampledImages.
             Image(binding: BlueNoiseBinding, stages: ShaderStageFlags.ComputeBit),
+#if RESEARCH_197_A
+            Image(binding: FarPlaceBinding, stages: shading),
+#endif
         ];
         // The numbers skip 16, so a binding's place in the list is not its number, and the flags follow the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[frame.Length];
         for (int i = 0; i < frame.Length; i++)
             if (
-                ((ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, KeptPositionsBinding]).Contains(
+                ((ReadOnlySpan<uint>)[12, 14, ShadowAtlas.TileViewsBinding, KeptPositionsBinding, FarPlaceBinding]).Contains(
                     frame[i].Binding
                 )
             )

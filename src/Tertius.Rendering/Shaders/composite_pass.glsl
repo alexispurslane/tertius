@@ -125,6 +125,72 @@ void main()
         indirectSpecular = mix(indirectSpecular, sceneGlossy, share);
     }
     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
+#ifdef LIGHT_VOLUME
+    // RESEARCH #197, the readouts (TERTIUS_RESEARCH_READ). Light is encoded as 0.5 + log2(luma) / 16.
+    if (researchRead != 0)
+    {
+        vec3 L = vec3(0.2126, 0.7152, 0.0722);
+        #define ENC(x) clamp(0.5 + log2(max(dot(x, L), 1e-9)) / 16.0, 0.02, 0.98)
+        vec4 outer = volume.grids[Levels - 1];
+        vec3 q = s.position - (outer.xyz + 0.5 * float(sideOf(Levels - 1)) * outer.w);
+        float cheb = max(abs(q.x), max(abs(q.y), abs(q.z)));
+        MaterialFactors unitFactors = factors;
+        unitFactors.diffuse = vec3(1.0);
+        vec3 sp = vec3(0.0), bp;
+        uint cp;
+        if (researchRead == 1)
+        {
+            // The diffuse light that the pixel reads, the eye's map at the pixel's normal, the Chebyshev distance / 32 m.
+            vec3 fp = environmentDiffuse(s.map, s.normal);
+            applyLightVolumeSplit(s, V, unitFactors, false, fp, sp, bp, cp);
+            outColor = vec4(ENC(fp), ENC(environmentDiffuse(s.map, s.normal)), cheb / 32.0, 1.0);
+        }
+        else if (researchRead == 2)
+        {
+            // The camera's frame's map at the eye, on a surface whose normal is (P0, P1, P2).
+            vec3 up = normalize(vec3(researchP0, researchP1, researchP2));
+            outColor = vec4(ENC(environmentDiffuse(uint(frame.shadowParams.w) - 1u, up)), 0.5, 0.5, 1.0);
+        }
+        else if (researchRead == 4)
+            outColor = vec4(clamp(0.5 + s.position / 64.0, 0.0, 1.0), 1.0);
+        else if (researchRead == 5)
+            outColor = vec4(fract(s.position / 2.0), 1.0);
+        else if (researchRead == 6)
+            outColor = vec4(0.5 + 0.5 * s.normal.xy, float(s.map) / 8.0 + 0.03, 1.0);
+        else if (researchRead == 8)
+            outColor = vec4(indirectDiffuse, 1.0);
+        else if (researchRead == 9)
+            outColor = vec4(directDiffuse + indirectDiffuse + emissive, 1.0);
+#ifdef TERTIUS_RESEARCH_197_A
+        else if (researchRead == 7)
+        {
+            // The eye's light on the world's up from the far store: all of it, the part of surfaces within 9 m
+            // (Chebyshev) of the place (P0, P1, P2) from the eye, and the sky's.
+            vec3 all_ = vec3(0.0), inside = vec3(0.0), sky = vec3(0.0);
+            if (gl_FragCoord.y < 64.0)
+                for (uint f = 0u; f < 6u; f++)
+                    for (int y = 0; y < 32; y++)
+                        for (int x = 0; x < 32; x++)
+                        {
+                            vec2 st = (vec2(x, y) + 0.5) / 32.0;
+                            vec3 c = vec3(2.0 * st - 1.0, 1.0);
+                            vec3 ray = f < 2u ? c.zxy : f < 4u ? c.xzy : c.xyz;
+                            ray *= f % 2u == 0u ? 1.0 : -1.0;
+                            float len = length(ray);
+                            float w = max(ray.y / len, 0.0) / (len * len * len) * (4.0 / 1024.0) / PI;
+                            vec4 t = farTexel(ray, 2.0);
+                            all_ += w * t.rgb;
+                            vec3 place = ray / len / max(t.a, 1e-6) - vec3(researchP0, researchP1, researchP2);
+                            if (t.a <= 0.0)
+                                sky += w * t.rgb;
+                            else if (all(lessThan(abs(place), vec3(9.0))))
+                                inside += w * t.rgb;
+                        }
+            outColor = vec4(ENC(all_), ENC(inside), ENC(sky), 1.0);
+        }
+#endif
+    }
+#endif
     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
     bool skin = s.model == ShadingSkin;
     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));

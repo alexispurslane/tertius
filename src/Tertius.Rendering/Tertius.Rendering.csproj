@@ -5,6 +5,9 @@
     <UsesMeshoptimizer>true</UsesMeshoptimizer>
     <Glslc Condition="'$(Glslc)' == ''">glslc</Glslc>
     <!-- glslang and spirv-val come from the dev shell too. They build AMD's FSR 3.1 passes (ThirdParty/Fsr3/README.md). -->
+    <!-- RESEARCH #197: TERTIUS_RESEARCH_197 = A or B at build time selects a prototype. Unset builds #191's branch. -->
+    <Research197Glsl Condition="'$(TERTIUS_RESEARCH_197)' != ''">-DTERTIUS_RESEARCH_197_$(TERTIUS_RESEARCH_197)</Research197Glsl>
+    <DefineConstants Condition="'$(TERTIUS_RESEARCH_197)' != ''">$(DefineConstants);RESEARCH_197_$(TERTIUS_RESEARCH_197)</DefineConstants>
     <Glslang Condition="'$(Glslang)' == ''">glslangValidator</Glslang>
     <SpirvVal Condition="'$(SpirvVal)' == ''">spirv-val</SpirvVal>
     <Fsr3Root>$(MSBuildProjectDirectory)/ThirdParty/Fsr3/sdk/include/FidelityFX/gpu</Fsr3Root>
@@ -89,7 +92,7 @@
           Inputs="@(GlslShader);@(GlslInclude);$(MSBuildProjectFullPath)"
           Outputs="@(GlslShader->'$(IntermediateOutputPath)shaders/%(Filename)%(Extension).spv')">
     <MakeDir Directories="$(IntermediateOutputPath)shaders" />
-    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(GlslShader.Filename)%(GlslShader.Extension).spv&quot; &quot;%(GlslShader.FullPath)&quot;" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror $(Research197Glsl) -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(GlslShader.Filename)%(GlslShader.Extension).spv&quot; &quot;%(GlslShader.FullPath)&quot;" />
   </Target>
 
   <Target Name="EmbedGlslShaders" DependsOnTargets="CompileGlslShaders" BeforeTargets="BeforeBuild">
@@ -103,7 +106,7 @@
           Inputs="@(PreciseHistoryShader);@(GlslInclude);$(MSBuildProjectFullPath)"
           Outputs="@(PreciseHistoryShader->'$(IntermediateOutputPath)shaders/%(Filename)_precise%(Extension).spv')">
     <MakeDir Directories="$(IntermediateOutputPath)shaders" />
-    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -DTERTIUS_PRECISE_SPECULAR_HISTORY -DTERTIUS_LIGHT_AGE -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(PreciseHistoryShader.Filename)_precise%(PreciseHistoryShader.Extension).spv&quot; &quot;%(PreciseHistoryShader.FullPath)&quot;" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror $(Research197Glsl) -DTERTIUS_PRECISE_SPECULAR_HISTORY -DTERTIUS_LIGHT_AGE -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(PreciseHistoryShader.Filename)_precise%(PreciseHistoryShader.Extension).spv&quot; &quot;%(PreciseHistoryShader.FullPath)&quot;" />
   </Target>
 
   <Target Name="EmbedPreciseHistoryShaders" DependsOnTargets="CompilePreciseHistoryShaders" BeforeTargets="BeforeBuild">
@@ -119,7 +122,7 @@
           Inputs="@(LightAgeDiagnosticShader);@(GlslInclude);$(MSBuildProjectFullPath)"
           Outputs="@(LightAgeDiagnosticShader->'$(IntermediateOutputPath)shaders/%(Filename)_lightagediag_precise%(Extension).spv')">
     <MakeDir Directories="$(IntermediateOutputPath)shaders" />
-    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -DTERTIUS_PRECISE_SPECULAR_HISTORY -DTERTIUS_LIGHT_AGE -DTERTIUS_LIGHT_AGE_DIAGNOSTIC -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(LightAgeDiagnosticShader.Filename)_lightagediag_precise%(LightAgeDiagnosticShader.Extension).spv&quot; &quot;%(LightAgeDiagnosticShader.FullPath)&quot;" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror $(Research197Glsl) -DTERTIUS_PRECISE_SPECULAR_HISTORY -DTERTIUS_LIGHT_AGE -DTERTIUS_LIGHT_AGE_DIAGNOSTIC -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(LightAgeDiagnosticShader.Filename)_lightagediag_precise%(LightAgeDiagnosticShader.Extension).spv&quot; &quot;%(LightAgeDiagnosticShader.FullPath)&quot;" />
   </Target>
 
   <Target Name="EmbedLightAgeDiagnosticShaders" DependsOnTargets="CompileLightAgeDiagnosticShaders" BeforeTargets="BeforeBuild">
@@ -135,7 +138,7 @@
           Inputs="@(AccumulationTraceShader);@(GlslInclude);$(MSBuildProjectFullPath)"
           Outputs="@(AccumulationTraceShader->'$(IntermediateOutputPath)shaders/%(Filename)_trace_precise%(Extension).spv')">
     <MakeDir Directories="$(IntermediateOutputPath)shaders" />
-    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -DTERTIUS_PRECISE_SPECULAR_HISTORY -DTERTIUS_LIGHT_AGE -DTERTIUS_ACCUMULATION_TRACE -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(AccumulationTraceShader.Filename)_trace_precise%(AccumulationTraceShader.Extension).spv&quot; &quot;%(AccumulationTraceShader.FullPath)&quot;" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror $(Research197Glsl) -DTERTIUS_PRECISE_SPECULAR_HISTORY -DTERTIUS_LIGHT_AGE -DTERTIUS_ACCUMULATION_TRACE -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(AccumulationTraceShader.Filename)_trace_precise%(AccumulationTraceShader.Extension).spv&quot; &quot;%(AccumulationTraceShader.FullPath)&quot;" />
   </Target>
 
   <Target Name="EmbedAccumulationTraceShaders" DependsOnTargets="CompileAccumulationTraceShaders" BeforeTargets="BeforeBuild">
@@ -148,7 +151,7 @@
           Inputs="@(SceneSignalShader);@(GlslInclude);$(MSBuildProjectFullPath)"
           Outputs="@(SceneSignalShader->'$(IntermediateOutputPath)shaders/%(Filename)_scene%(Extension).spv')">
     <MakeDir Directories="$(IntermediateOutputPath)shaders" />
-    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -DTERTIUS_SCENE_SPECULAR -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(SceneSignalShader.Filename)_scene%(SceneSignalShader.Extension).spv&quot; &quot;%(SceneSignalShader.FullPath)&quot;" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror $(Research197Glsl) -DTERTIUS_SCENE_SPECULAR -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(SceneSignalShader.Filename)_scene%(SceneSignalShader.Extension).spv&quot; &quot;%(SceneSignalShader.FullPath)&quot;" />
   </Target>
   <Target Name="EmbedSceneSignalShaders" DependsOnTargets="CompileSceneSignalShaders" BeforeTargets="BeforeBuild">
     <ItemGroup>
@@ -160,7 +163,7 @@
           Inputs="@(LightAgeShader);@(GlslInclude);$(MSBuildProjectFullPath)"
           Outputs="@(LightAgeShader->'$(IntermediateOutputPath)shaders/%(Filename)_lightage%(Extension).spv')">
     <MakeDir Directories="$(IntermediateOutputPath)shaders" />
-    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -DTERTIUS_LIGHT_AGE -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(LightAgeShader.Filename)_lightage%(LightAgeShader.Extension).spv&quot; &quot;%(LightAgeShader.FullPath)&quot;" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror $(Research197Glsl) -DTERTIUS_LIGHT_AGE -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(LightAgeShader.Filename)_lightage%(LightAgeShader.Extension).spv&quot; &quot;%(LightAgeShader.FullPath)&quot;" />
   </Target>
 
   <Target Name="EmbedLightAgeShaders" DependsOnTargets="CompileLightAgeShaders" BeforeTargets="BeforeBuild">

@@ -6,6 +6,10 @@
 #endif
 #define VOLUME_ACCESS readonly
 #include "volume.glsl"
+#include "research_197.glsl"
+#ifdef TERTIUS_RESEARCH_197_A
+#include "far_place.glsl"
+#endif
 
 // The bits of one level in the corners that a pixel keeps (applyLightVolumeSplit): bits 8 × level to 8 × level + 7.
 const uint CornersPerLevel = 8u;
@@ -175,6 +179,11 @@ void applyLightVolumeSplit(
     // (volumeTransmissionAt), keeps the map through the transmission, because the field's 32 directions do not resolve it.
     float carried = volume.borderLight[0].a;
     float unread = clamp(remaining - blind, 0.0, 1.0);
+#ifdef TERTIUS_RESEARCH_197_A
+    // RESEARCH #197, design A: the weight that no level reads takes the light by the pixel's place, not the map at the eye.
+    if (carried > 0.0 && unread > 0.0 && s.map + 1u == uint(frame.shadowParams.w))
+        diffuse = factors.diffuse * diffuseByPlace(s.position, s.normal, s.geometricNormal);
+#endif
     d.a -= blind;
     g.a -= blind;
     diffuse = mix(clamp(d.a, 0.0, 1.0), unread, carried) * diffuse + factors.diffuse * max(d.rgb, vec3(0));

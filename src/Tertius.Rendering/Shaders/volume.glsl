@@ -90,7 +90,9 @@ const float BinPlaceScale = 256.0;
 #ifdef VOLUME_BINS
 layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightBins
 {
-    layout(offset = 16155712) uint binWords[];
+    // LightVolumePass.BinsOffset: the header, 16 bytes per level and 16 of counters, then the 1,152 bytes per cell of the
+    // arrays before sweepPrep (#203). 16,155,712 with three levels.
+    layout(offset = 16 * Levels + 16 + 1152 * CellCount) uint binWords[];
 }
 volumeBins;
 #endif

@@ -810,7 +810,7 @@ internal struct GpuGridCells
 }
 
 /// <summary>The places of the light volume's three grid levels on the anchor's lattice, finest first.</summary>
-[InlineArray(3)]
+[InlineArray(LightVolumePass.Levels)]
 internal struct GridCellsOfLevels
 {
     private GpuGridCells element;

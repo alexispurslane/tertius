@@ -256,11 +256,109 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         vk.CmdEndRendering(commandBuffer);
 
         ToPrefilter(context.Barriers, layer);
+#if RESEARCH_197_A
+        if (far is not null)
+            BlitFarLevels(context: context, far: far, face: draw.Face);
+#else
         if (far is not null)
             ToFarReaders(barriers: context.Barriers, far: far, face: draw.Face);
+#endif
         context.Barriers.Flush(vk, commandBuffer);
         far?.State = ResourceUses.Describe(FarReaders);
     }
+
+#if RESEARCH_197_A
+    /// <summary>RESEARCH #197, design A: fills the lower levels of one face of the far store and hands every level to its readers.</summary>
+    private static unsafe void BlitFarLevels(FrameContext context, GpuImage far, CubeFace face)
+    {
+        ResourceState readers = ResourceUses.Describe(FarReaders);
+        uint layer = (uint)face;
+        void Level(
+            uint level,
+            ImageLayout from,
+            ImageLayout to,
+            PipelineStageFlags2 srcStages,
+            AccessFlags2 srcAccess,
+            PipelineStageFlags2 dstStages,
+            AccessFlags2 dstAccess
+        ) =>
+            context.Barriers.ImageLevels(
+                image: far,
+                baseMip: level,
+                mipCount: 1,
+                oldLayout: from,
+                newLayout: to,
+                srcStages: srcStages,
+                srcAccess: srcAccess,
+                dstStages: dstStages,
+                dstAccess: dstAccess,
+                baseLayer: layer,
+                layerCount: 1
+            );
+
+        const PipelineStageFlags2 Transfer = PipelineStageFlags2.AllTransferBit;
+        Level(
+            0,
+            ImageLayout.ColorAttachmentOptimal,
+            ImageLayout.TransferSrcOptimal,
+            PipelineStageFlags2.ColorAttachmentOutputBit,
+            AccessFlags2.ColorAttachmentWriteBit,
+            Transfer,
+            AccessFlags2.TransferReadBit
+        );
+        int side = (int)far.Extent.Width;
+        for (uint level = 1; level < far.MipLevels; level++, side /= 2)
+        {
+            Level(
+                level,
+                ImageLayout.Undefined,
+                ImageLayout.TransferDstOptimal,
+                readers.Stages,
+                AccessFlags2.None,
+                Transfer,
+                AccessFlags2.TransferWriteBit
+            );
+            context.Barriers.Flush(context.Vk, context.CommandBuffer);
+            ImageBlit blit = new()
+            {
+                SrcSubresource = new(ImageAspectFlags.ColorBit, level - 1, layer, 1),
+                DstSubresource = new(ImageAspectFlags.ColorBit, level, layer, 1),
+            };
+            blit.SrcOffsets[1] = new(side, side, 1);
+            blit.DstOffsets[1] = new(side / 2, side / 2, 1);
+            context.Vk.CmdBlitImage(
+                context.CommandBuffer,
+                far.Handle,
+                ImageLayout.TransferSrcOptimal,
+                far.Handle,
+                ImageLayout.TransferDstOptimal,
+                1,
+                &blit,
+                Filter.Linear
+            );
+            Level(
+                level,
+                ImageLayout.TransferDstOptimal,
+                ImageLayout.TransferSrcOptimal,
+                Transfer,
+                AccessFlags2.TransferWriteBit,
+                Transfer,
+                AccessFlags2.TransferReadBit
+            );
+        }
+        context.Barriers.Flush(context.Vk, context.CommandBuffer);
+        for (uint level = 0; level < far.MipLevels; level++)
+            Level(
+                level,
+                ImageLayout.TransferSrcOptimal,
+                readers.Layout,
+                Transfer,
+                AccessFlags2.TransferWriteBit,
+                readers.Stages,
+                readers.Access
+            );
+    }
+#endif
 
     /// <summary>Makes the far store's face <paramref name="face"/> ready for its readers, after the light pass's color writes.</summary>
     private static void ToFarReaders(BarrierBatch barriers, GpuImage far, CubeFace face)

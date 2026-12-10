@@ -31,8 +31,8 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class LightVolumeRestCache : IDisposable
 {
-    private const int Levels = 3;
-    private const int CellCount = 14024;
+    private const int Levels = LightVolumePass.Levels;
+    private const int CellCount = LightVolumePass.CellCount;
 
     /// <summary>
     /// The bytes of a slot: 18 bins of 32 and the 18 bins' looks of the group at rest, 28 bytes each (volume.glsl, THE
@@ -330,15 +330,10 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
     // A cell's slot along one axis: the cell modulo the side, as volume_rest_cache.glsl's slotOf gives it.
     private static int SlotAlong(int cell, int side) => (cell % side + side) % side;
 
-    private static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
+    private static int SideOf(int level) => LightVolumePass.SideOf(level);
 
     private static int FirstCellOf(int level) =>
-        level switch
-        {
-            0 => 0,
-            1 => 4096,
-            _ => 8192,
-        };
+        level * LightVolumePass.FineCells;
 
     private static float WidthOf(int level) => 0.25f * (1 << level);
 }

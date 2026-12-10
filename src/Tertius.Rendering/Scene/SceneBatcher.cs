@@ -1746,7 +1746,8 @@ internal sealed class SceneBatcher(
             ),
             // The normal offset holds for the cascades and the tiles alike, so it is set in every frame, also in one
             // without cascades. The shadow pass fills in the rest when it draws the cascades.
-            ShadowParams = new(x: 0f, y: ShadowBias.NormalOffsetTexels, z: 0f, w: 0f),
+            // RESEARCH #197: w is the number of maps, so a shader knows the camera's frame's map, the last.
+            ShadowParams = new(x: 0f, y: ShadowBias.NormalOffsetTexels, z: 0f, w: scene.MapCount),
             // The shadow pass fills in the cascades when it draws them.
             Counts = new(
                 X: (uint)scene.LightCount,

@@ -296,6 +296,18 @@ internal sealed partial class RenderSnapshotBuilder
             cameraMemory.Write(generation, default);
             return;
         }
+        // RESEARCH #197: moves the eye, and so the map's capture point, by "x;y;z" m in the home's axes.
+        string? researchOffset = Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_EYE_OFFSET");
+        if (!string.IsNullOrEmpty(researchOffset))
+        {
+            double[] o = Array.ConvertAll(
+                researchOffset.Split(';'),
+                v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)
+            );
+            Double3 shift = new(o[0], o[1], o[2]);
+            cameraPose = new DPose(cameraPose.Position + shift, cameraPose.Rotation);
+            eyeInFrame = new DPose(eyeInFrame.Position + shift, eyeInFrame.Rotation);
+        }
 
         // Interpolate only when the same camera is in the same frame as at the tick before. Everything is placed relative
         // to the camera's physics home, which has the axes of the camera's frame: far from that frame's origin, the home is

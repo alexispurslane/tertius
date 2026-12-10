@@ -4,13 +4,18 @@
 #ifndef TERTIUS_VOLUME_LAYOUT_GLSL
 #define TERTIUS_VOLUME_LAYOUT_GLSL
 
+// RESEARCH #197, design B: a fourth grid with 2 m cells. The outer grid keeps 18 cells a side, the 1 m grid takes 16.
+#ifdef TERTIUS_RESEARCH_197_B
+const int Levels = 4;
+#else
 const int Levels = 3;
+#endif
 const int FineSide = 16;
 const int MaxSide = 18;
 const int Directions = 32;
 const int Taps = 27;
-// 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
-const int CellCount = 14024;
+// The sum of cellsOf over the levels: 16³ + 16³ + 18³ = 14,024 cells.
+const int CellCount = (Levels - 1) * FineSide * FineSide * FineSide + MaxSide * MaxSide * MaxSide;
 // The pixels per row of the shading pass's raster, which holds one pixel per plane slot at planeSlotIndex
 // (volume_shade.frag): 21 rows of 4096 cover the 84,144 slots.
 const int PlaneColumns = 4096;

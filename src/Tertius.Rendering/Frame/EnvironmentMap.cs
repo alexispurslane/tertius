@@ -462,8 +462,15 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             allocator: allocator,
             extent: new((uint)faceSize, (uint)faceSize),
             format: RadianceFormat,
-            usage: ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit,
+            usage: ImageUsageFlags.ColorAttachmentBit
+                | ImageUsageFlags.SampledBit
+                | ImageUsageFlags.TransferSrcBit
+                | ImageUsageFlags.TransferDstBit,
+#if RESEARCH_197_A
+            mipLevels: 6,
+#else
             mipLevels: 1,
+#endif
             name: "environment far light",
             arrayLayers: CubeFaces.Count,
             cubeArray: true

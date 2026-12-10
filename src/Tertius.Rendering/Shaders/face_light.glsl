@@ -76,6 +76,9 @@ void faceTexelLight(ivec2 texel, vec2 st, bool withFar, out vec4 full, out vec4 
         full = vec4(sky, 1.0);
         eyeIndependent = vec4(sky, 1.0);
         far = withFar ? eyeIndependent : vec4(0.0);
+#ifdef TERTIUS_RESEARCH_197_A
+        far.a = 0.0;
+#endif
         return;
     }
 
@@ -93,11 +96,20 @@ void faceTexelLight(ivec2 texel, vec2 st, bool withFar, out vec4 full, out vec4 
     full = vec4(throughAir(radiance, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
     eyeIndependent = vec4(throughAir(diffuse, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
     far = vec4(0.0);
+#ifdef TERTIUS_RESEARCH_197_A
+    // RESEARCH #197, design A: the far store holds every surface, with its inverse distance in alpha. The border masks the
+    // surfaces inside the box (volume_border.comp).
+    if (withFar)
+#else
     if (withFar && !insideVolumeBox(s.position))
+#endif
     {
         vec3 around = face.surroundings != 0u ? lobes.diffuseColor * environmentDiffuse(face.map, s.normal) : vec3(0.0);
         vec3 farDiffuse = min(terms.diffuse + around + glow, vec3(MaxRadiance));
         far = vec4(throughAir(farDiffuse, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);
+#ifdef TERTIUS_RESEARCH_197_A
+        far.a = 1.0 / max(length(s.position), 0.01);
+#endif
     }
 }
 #endif

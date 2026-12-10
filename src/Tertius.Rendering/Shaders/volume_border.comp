@@ -81,6 +81,17 @@ void main()
         // A sky texel (alpha 1) adds the stars' mean radiance, which the map adds to its sky in closed form
         // (environmentSpecular, reflectedStars) and the far store does not hold.
         vec4 light = textureLod(samplerCubeArray(farLight, farSampler), vec4(ray, 0.0), 0.0);
+#ifdef TERTIUS_RESEARCH_197_A
+        // RESEARCH #197, design A: alpha is the inverse distance. THE FAR MASK runs here, with this frame's box.
+        if (light.a > 0.0)
+        {
+            vec3 q = unit / light.a - frame.volumeBox.xyz;
+            bool inside = all(greaterThanEqual(q, vec3(0.0))) && all(lessThan(q, vec3(frame.volumeBox.w)));
+            light = vec4(inside ? vec3(0.0) : light.rgb, 0.0);
+        }
+        else
+            light.a = 1.0;
+#endif
         vec3 radiance = texelSolidAngle(uvec2(texel), uint(size)) * (light.rgb + light.a * starMeanRadiance(unit));
         // The light arrives from `unit`, so a lobe of axis n takes it at the cosine unit · n, the filter's
         // dot(-normalize(step), n) for the texel's own direction.

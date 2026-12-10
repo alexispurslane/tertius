@@ -383,6 +383,15 @@ internal sealed unsafe class FrameResources : IDisposable
         {
             layouts.WriteImage(set: FrameSet, binding: 12, arrayElement: 0, image: environment.Specular);
             layouts.WriteImage(set: FrameSet, binding: 14, arrayElement: 0, image: environment.Irradiance);
+#if RESEARCH_197_A
+            if (environment.FarLight is { } farLight)
+                layouts.WriteImage(
+                    set: FrameSet,
+                    binding: DescriptorLayouts.FarPlaceBinding,
+                    arrayElement: 0,
+                    image: farLight
+                );
+#endif
             environmentVersion = environment.ImagesVersion;
         }
 
