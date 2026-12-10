@@ -188,6 +188,7 @@ The 119 and 135 new leaks at frames 28 and 33 are the sunlit surface of "What is
 - At frames 28 and 33, 119 and 135 pixels of a sunlit surface read about 4% brighter than on #191's branch.
 - A few hundred pixels per walk frame read ordinary room light where the traced lines are closed.
 - The dotted line at the wall's foot is 35 to 80 pixels long per side. It reads 42 to 51 levels, 37 to 48 on main and 76 to 93 on #191's branch. One bin of the 1 m grid holds the wall's inner panel and the hull's foot face behind it, and their one averaged plane stands in front of the hull's pixels (slot 1 of cell (12, 6, 5) on the right, of (5, 6, 5) on the left). With that plane open, the light comes back. #212 has the case and `dotted-line.png` the crops.
+- In the gap beside the cockpit's right window, 36 pixels read 0.30 and the traced lines give 0.0004. #191's branch reads the same. The hull folds in cell (10, 7, 1) of the 1 m grid and leaves 6 of its 16 column centers open, so its two planes block 2/3 each. `window-gap.png` shows the place, and #215 has the case.
 - The end face of a recess, narrower than a column, counts as slender, and light from outside a hull can pass it. #213 has the case. The Blue Danube has 16 such faces, none at the cabin.
 - A hull's fold at (0.45, -0.65) and (0.5, -0.65) m against the 1 m grid lets 1.0% and 1.2% of the read's weight pass from outside, between the planes of two cells. The test holds less than 1% at 16 other offsets. #209 has the case.
 
