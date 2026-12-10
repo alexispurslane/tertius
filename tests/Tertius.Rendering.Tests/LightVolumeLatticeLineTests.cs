@@ -250,9 +250,10 @@ public sealed class LightVolumeLatticeLineTests
     /// cell, which is a corner of eight cells of its own grid. A wall stands square across each line,
     /// <paramref name="before"/> cells before that corner, or past it when negative. The wall cuts only the tip of the
     /// tap's cell. A block in the cell's far corner has six larger faces, so the cell drops the wall, and the
-    /// cells beside the corner keep it.
+    /// cells beside the corner keep it. With <paramref name="beside"/>, the block is gone and the wall is a strip in
+    /// the same plane that stops short of the tap's cell, so that cell is empty.
     /// </summary>
-    private static List<float> HandOversToACornerBehindAWall(float width, float before)
+    private static List<float> HandOversToACornerBehindAWall(float width, float before, bool beside = false)
     {
         int level = width == 0.25f ? 0 : 1;
         var passes = new List<float>();
@@ -271,27 +272,27 @@ public sealed class LightVolumeLatticeLineTests
                 RenderSnapshot scene = Gpu.DarkSnapshot();
                 MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
                 MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+                // In the wall's plane, from the line toward the cell beside the tap's cell along x.
+                Vector3 toBeside = Vector3.Normalize(new(2 * x, -y, -z));
+                if (!beside)
+                    scene.Instances.Add(
+                        Gpu.Instance(
+                            mesh: box,
+                            material: white,
+                            position: center - way * width * 0.3f,
+                            scale: new(0.32f * width),
+                            chainDepth: TestChains.CamerasFrame,
+                            entity: 1
+                        )
+                    );
                 scene.Instances.Add(
                     Gpu.Instance(
                         mesh: box,
                         material: white,
-                        position: center - way * width * 0.3f,
-                        scale: new(0.32f * width),
+                        position: end - (across * before - (beside ? 0.35f : 0) * toBeside) * width,
+                        scale: new Vector3(beside ? 0.4f : 1.4f, beside ? 0.4f : 1.4f, 0.02f) * width,
                         chainDepth: TestChains.CamerasFrame,
-                        entity: 1
-                    )
-                );
-                scene.Instances.Add(
-                    Gpu.Instance(
-                        mesh: box,
-                        material: white,
-                        position: end - across * before * width,
-                        scale: new Vector3(1.4f, 1.4f, 0.02f) * width,
-                        chainDepth: TestChains.CamerasFrame,
-                        rotation: Quaternion.CreateFromAxisAngle(
-                            Vector3.Normalize(Vector3.Cross(Vector3.UnitZ, across)),
-                            MathF.Acos(across.Z)
-                        ),
+                        rotation: Quaternion.CreateFromRotationMatrix(Basis(toBeside, across)),
                         entity: 2
                     )
                 );
@@ -301,10 +302,12 @@ public sealed class LightVolumeLatticeLineTests
                 Vector4 grid = renderer.ReadVolumeGrids()[level];
                 Vector3 place = (center - Eye * width - new Vector3(grid.X, grid.Y, grid.Z)) / width;
                 int cell = VolumePlanes.CellOf(level, ((int)place.X, (int)place.Y, (int)place.Z));
+                uint[] planes = renderer.ReadVolumePlanes();
                 VolumePlanes
-                    .DroppedBins(renderer.ReadVolumePlanes(), cell)
+                    .DroppedBins(planes, cell)
                     .Should()
-                    .Be(before > 0, "the cell drops the wall that cuts its tip");
+                    .Be(before > 0 && !beside, "the cell drops the wall that cuts its tip");
+                (VolumePlanes.PlanesOf(planes, cell).Length == 0).Should().Be(beside, "the strip stops short of the cell");
                 renderer.ReadVolumeFieldPoints()[cell].Should().Be(Vector3.Zero, "the line starts at the cell's center");
                 passes.Add((renderer.ReadVolumeTaps()[2 * (13 * CellCount + cell)] & 0xffff) / 65535f);
             }
@@ -315,6 +318,16 @@ public sealed class LightVolumeLatticeLineTests
         }
         return passes;
     }
+
+    // The turn that takes the x axis to `x` and the z axis to `z`.
+    private static Matrix4x4 Basis(Vector3 x, Vector3 z) =>
+        new()
+        {
+            X = new(x, 0),
+            Y = new(Vector3.Cross(z, x), 0),
+            Z = new(z, 0),
+            W = Vector4.UnitW,
+        };
 
     // Until this rule, the walk stopped at the corner and never asked the cells beside it. On #189's walk, two hand-over lines of
     // the 0.5 m grid passed a ceiling that way and lit the wall under it by 50 levels of 255 at the grid's snap.
@@ -329,6 +342,14 @@ public sealed class LightVolumeLatticeLineTests
     [InlineData(0.5f)]
     public void AWallJustPastTheCornerWhereAHandOverLineEndsLeavesItOpen(float width) =>
         HandOversToACornerBehindAWall(width: width, before: -0.06f).Should().AllBeEquivalentTo(1f);
+
+    // The planes of a cell block up to 1/8 cell past its borders, so the strip's plane reaches the line. The line's
+    // last cell holds no surface at all, so nothing can stand on the line there.
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void AWallBesideTheEmptyCellWhereAHandOverLineEndsLeavesItOpen(float width) =>
+        HandOversToACornerBehindAWall(width: width, before: 0.06f, beside: true).Should().AllBeEquivalentTo(1f);
 
     /// <summary>
     /// The eye moves by up to 0.12 m around a lattice point, so no grid snaps, and nothing in the scene moves. Every tap

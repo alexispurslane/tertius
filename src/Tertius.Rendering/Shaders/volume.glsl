@@ -756,10 +756,12 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
 // edge or corner near the crossing. A segment of the volume's own passes that ends on a border, an edge or a corner tests
 // the cells that share it too: a hand-over line ends at the center of a coarser cell, a corner of eight cells, and a
-// ceiling 6 cm before that corner can lie in the planes of the cells beside it alone (#191). A soft segment starts and
-// ends at arbitrary places and stops in its last cell. The part of the segment outside the level's box passes. A walk
-// that needs more than `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`,
-// when it is above 0 (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
+// ceiling 6 cm before that corner can lie in the planes of the cells beside it alone (#191). A last cell without a plane
+// has no surface to miss there, and the planes of the cells beside it reach past their borders by the seam margin, so
+// the walk stops in it. It also stops at the face of the level's box, and a soft segment, which starts and ends at
+// arbitrary places, stops in its last cell. The part of the segment outside the level's box passes. A walk that needs
+// more than `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is
+// above 0 (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
 float planeSegmentPass(
     int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab, out PlaneHit hit)
 {
@@ -807,12 +809,18 @@ float planeSegmentPass(
         if (pass == 0.0)
             return 0.0;
         bool ends = tOut >= t1;
-        if (ends && soft)
+        if (ends && (soft || !cellHasPlanes(firstCellOf(level) + cellIndex(level, c))))
             return pass;
         int moving = 0;
+        ivec3 next = c;
         for (int k = 0; k < 3; ++k)
             if (tMax[k] <= tOut + 1e-6)
+            {
                 moving |= 1 << k;
+                next[k] += stepDir[k];
+            }
+        if (ends && !withinGrid(level, next))
+            return pass;
         // The cells that share the crossed edge or corner: every proper subset of the axes that step at once. The whole
         // set is the walk's next cell, which a segment that ends here has not got.
         for (int subset = ends ? moving : (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
