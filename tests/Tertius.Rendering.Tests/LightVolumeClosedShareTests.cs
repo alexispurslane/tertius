@@ -96,7 +96,11 @@ public sealed class LightVolumeClosedShareTests
 
         light
             .Should()
-            .BeInRange(0.95f * SmallArea, 1.05f * SmallArea, "the cell's dark wall covers the rest of the closed share");
+            .BeInRange(
+                0.95f * SmallArea,
+                1.05f * SmallArea,
+                "the cell's dark wall covers the rest of the closed share"
+            );
     }
 
     /// <summary>
@@ -174,7 +178,9 @@ public sealed class LightVolumeClosedShareTests
             (taps[tap] & 0xffff).Should().Be(0, "the glowing square and the wall close the tap");
             ((taps[tap + 1] >> 8) & 1).Should().Be(1, "no way around the wall joins the two cells");
             ((taps[tap + 1] & 0xff) / 6).Should().Be((uint)VolumeSweepLayout.TapSlot((1, 0, 0)), "the hit lies in H");
-            SeesTheShelf(renderer, (reader.X + 1, reader.Y, reader.Z)).Should().Be(!chip, "only the chip hides the shelf");
+            SeesTheShelf(renderer, (reader.X + 1, reader.Y, reader.Z))
+                .Should()
+                .Be(!chip, "only the chip hides the shelf");
 
             Emission(renderer, reader, Diagonal)
                 .Should()
@@ -324,12 +330,7 @@ public sealed class LightVolumeClosedShareTests
 
     // Renders `squares`, placed from the low corner of the cell `cell` of the 0.25 m grid, in the dark from `eye`. The
     // first render only gives the grid's place, relative to the eye.
-    private static void Render(
-        VulkanRenderer renderer,
-        (int X, int Y, int Z) cell,
-        Vector3 eye,
-        Square[] squares
-    )
+    private static void Render(VulkanRenderer renderer, (int X, int Y, int Z) cell, Vector3 eye, Square[] squares)
     {
         MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
         MaterialId glow = EnvironmentScenes.Emissive(renderer, new(Radiance, 0, 0));
@@ -390,7 +391,10 @@ public sealed class LightVolumeClosedShareTests
         (Vector4[] areas, _, int[] facings, uint[] masks) = renderer.ReadVolumePlaneVisibility();
         int shelf = Enumerable
             .Range(0, PlanesPerCell)
-            .Single(slot => facings[Global(cell) * PlanesPerCell + slot] == 3 && areas[Global(cell) * PlanesPerCell + slot].W > 0.2f * 4096);
+            .Single(slot =>
+                facings[Global(cell) * PlanesPerCell + slot] == 3
+                && areas[Global(cell) * PlanesPerCell + slot].W > 0.2f * 4096
+            );
         uint mask = masks[shelf * VolumeSweepLayout.CellCount + Global(cell)];
         return ((mask >> VolumeSweepLayout.TapSlot((-1, 0, 0))) & 1) != 0;
     }

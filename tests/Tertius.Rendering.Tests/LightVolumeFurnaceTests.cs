@@ -54,7 +54,12 @@ public sealed class LightVolumeFurnaceTests
         RenderSnapshot snapshot = EnvironmentScenes.Dark();
         snapshot.Ambient = default;
         foreach ((float size, Vector3 radiance) in rooms)
-            AddRoom(snapshot: snapshot, plane: plane, walls: EnvironmentScenes.Emissive(renderer, radiance), half: size / 2);
+            AddRoom(
+                snapshot: snapshot,
+                plane: plane,
+                walls: EnvironmentScenes.Emissive(renderer, radiance),
+                half: size / 2
+            );
         for (int frame = 0; frame < 8; frame++)
             EnvironmentScenes.Still(renderer, snapshot, time: 1);
     }
