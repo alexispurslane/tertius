@@ -267,6 +267,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">The served chain has no frame or more than the renderer serves.</exception>
     public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace)
     {
+        // RESEARCH #197, a diagnostic: every draw refreshes every face, so no lag of the maps is left.
+        everyFace |= Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_EVERY_FACE") == "1";
         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
         if (served.Length > Capacity)

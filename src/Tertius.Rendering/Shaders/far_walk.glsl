@@ -15,7 +15,8 @@ const float FarLastLevel = 5.0;
 // The level of the far store whose texels are `width` radians wide: level 0 has 128 texels over a quarter turn.
 float farLevelOf(float width)
 {
-    return clamp(log2(max(width, 1e-4) * (128.0 / 1.5708)), 0.0, FarLastLevel);
+    // P2 5 to 10, a diagnostic: the last level that a read may take is P2 - 5.
+    return clamp(log2(max(width, 1e-4) * (128.0 / 1.5708)), 0.0, researchP2 >= 5.0 ? researchP2 - 5.0 : FarLastLevel);
 }
 
 vec4 farTexel(vec3 direction, float level)
@@ -59,8 +60,8 @@ vec3 farAlong(vec3 p, vec3 w, float from, float coneWidth, int cube)
     if (researchP2 == 3.0)
         return sum;
     if (researchP2 == 4.0)
-        return open * farLightOf(cube, w, FarLastLevel);
-    return sum + open * farLightOf(cube, w, FarLastLevel);
+        return open * farLightOf(cube, w, researchP2 >= 5.0 ? researchP2 - 5.0 : FarLastLevel);
+    return sum + open * farLightOf(cube, w, researchP2 >= 5.0 ? researchP2 - 5.0 : FarLastLevel);
 }
 
 // The diffuse light of the copy's cube `cube` at the place p on a surface with the unit normal n, from six cones of 60 degrees over its hemisphere:
