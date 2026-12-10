@@ -335,6 +335,38 @@ On each turn, each of the 32 directions sweeps along another part of its cone an
 
 The orbit cabin reads 0.96 to 1.11 of the traced lamp light from 2 × 2 parts on, so it does not flood. The open risks: lag and flicker over the turns, the sweeps' own spread on the grid, and the taps' weights for each turned direction.
 
+### The turned lines on the CPU (not built)
+
+`build/turn.py` sweeps the dumps' exact lines on the CPU. A part of a cone travels along its own mean direction, keeps the cone's four taps and their transfers, and takes the turned direction's geometric shares. The border gives each part the light of its own directions. Two designs:
+
+- Turns in time: every cone sweeps one part per turn of 6 draws. With the ease alone, a cell shows the newest part's estimate. With a window, it shows the mean of the last P parts' estimates, where P is the number of parts.
+- Turns in space: neighboring cells take different parts in the same draw, by their coordinates across the cone's axis.
+
+The share of the light straight from outside that the tracer gives (`results/turned_lines.txt`):
+
+| Cell | Traced | C | Time, 2 × 2 | Time, 3 × 3 | Space, 2 × 2 | Space, 3 × 3 |
+|---|---|---|---|---|---|---|
+| Walk 2.9 m | 0.212 | 0.20 | 0.41 | 0.64 | 0.12 | 0.51 |
+| Walk 3.9 m | 0.359 | 0.30 | 0.45 | 0.68 | 0.22 | 0.48 |
+| Walk 4.9 m | 0.346 | 0.54 | 0.61 | 0.91 | 0.35 | 0.55 |
+| Walk 5.9 m | 0.453 | 0.66 | 0.62 | 0.87 | 0.41 | 0.43 |
+| Walk 6.9 m | 0.591 | 0.77 | 0.65 | 0.83 | 0.48 | 0.31 |
+| Exit cabin 2.4 m | 1.676 | 0.18 | 0.40 | 0.35 | 0.25 | 0.04 |
+| Exit cabin 3.4 m | 1.179 | 0.17 | 0.48 | 0.48 | 0.27 | 0.03 |
+| Exit cabin 4.4 m | 0.470 | 0.30 | 1.02 | 1.25 | 0.66 | 0.07 |
+| Exit cabin 5.4 m | 0.240 | 0.38 | 1.31 | 1.95 | 1.02 | 0.13 |
+| Exit cabin 6.4 m | 0.084 | 1.88 | 1.67 | 1.78 | 1.91 | 0.35 |
+| Exit cabin 7.4 m | 0.107 | 1.45 | 1.23 | 1.14 | 1.69 | 1.51 |
+| Orbit cabin 2.5 to 6.5 m | 0.0003 | 1.23 to 1.34 | 1.02 to 1.09 | 0.98 to 1.01 | 0.85 to 1.10 | 1.34 to 1.78 |
+
+The time columns are the settled values, the same with the ease and with the window. The space columns have no filter. The filter of the study averaged cells inside walls and the floor slab, so its values are left out here.
+
+- The space design breaks the sweep. A sweep carries light from cell to cell, so a line that crosses cells of different parts mixes the parts' transport. In the exit cabin with 3 × 3 parts it loses almost all the window light.
+- With the ease alone, the time design flickers when everything is settled. With 2 × 2 parts the up lobe on the walk's floor row changes by up to 0.40 of its settled value from one draw to the next, which is up to 14 levels of 255 at the walk's exposure (2.68 stops). With 3 × 3 parts it changes by up to 1.16, which is up to 68 levels. The window holds a settled cell exactly still.
+- The largest step between neighboring up lobes on the walk's floor row is 0.30 with C, 0.32 (2 × 2) and 0.49 (3 × 3) with time, 0.21 (2 × 2) and 1.39 (3 × 3) with space, and 0.57 in the tracer.
+- In the orbit cabin, the far store holds 0.0003 of the floor's up lobe. Earth gives the floor 0.65 to 0.68, all of it after a bounce (`build/earth.py`, `results/earth.txt`): 0.38 to 0.46 off surfaces inside the box and 0.19 to 0.30 off surfaces outside it. From the floor's up hemisphere, Earth itself is out of sight. So no form of the read or of the lines can bring Earth's light in. The far store would have to hold the light that Earth puts on the surfaces outside, and the near light would need Earth's light through the windows.
+- The lamp housing's underside on the walk reads 201 with C, where the tracer gives 137. Along its normal, the light straight from outside is 0.058 in the tracer and 0.233 with C (4.0 times). With turns in time it is 0.197 (2 × 2) and 0.091 (3 × 3) (`build/turnh.py`, `results/turned_lines_housing.txt`). So the cone's spread gives the housing four times the far light that it should get, and 3 × 3 parts remove most of that excess. The study does not show how much of the 201 this part is.
+
 ## Faults found on the way
 
 - The turned closed hall leaks through the taps or the planes (above), and so does near light with the ground 10 cm below the floor (3.5137851 in the base too). Both belong with #200.
@@ -355,6 +387,9 @@ The orbit cabin reads 0.96 to 1.11 of the traced lamp light from 2 × 2 parts on
 | `housing.py` | `results/housing.txt`, the lamp housings of the walk |
 | `final_pictures.py` | The pictures |
 | `mutants.py`, `mutants-run.sh` | The shader mutants: `mutants-run.sh <name>` copies the tree, changes it and runs the far tests |
+| `turn.py`, `turnlib.py`, `turnpost.py` | `results/turned_lines_runs.txt`, `results/turned_lines.txt`, the turned lines in time and in space |
+| `turnh.py` | `results/turned_lines_housing.txt`, the housing's underside along its normal |
+| `earth.py` | `results/earth.txt`, where the orbit cabin's floor gets Earth's light. The tracer's mode `prad` gives the full path's light along a ray |
 
 ## Pictures of the diagnosis
 

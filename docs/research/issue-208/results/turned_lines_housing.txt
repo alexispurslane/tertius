@@ -1,0 +1,5 @@
+housing point [-2.68  0.88 -3.72] normal [0.77 0.62 0.17] cell [ 6 10  5] field point [-2.58  1.39 -3.91]
+traced, light straight from outside along the normal: at the field point 0.0584, at the housing 5 cm off its surface 0.0433
+k=1: time design, settled, along the normal: 0.2330
+k=2: time design, settled, along the normal: 0.1969
+k=3: time design, settled, along the normal: 0.0910

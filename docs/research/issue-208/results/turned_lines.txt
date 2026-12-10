@@ -1,0 +1,70 @@
+
+== w30: traced up lobe of the row [0.2124 0.3594 0.3455 0.4525 0.5908]
+   levels of 255 per 0.01 of E/pi at each row cell, at 2.680 stops: [2.5  2.39 2.   1.54 1.04]
+   traced patch: largest step between neighbors 0.5680 (0.70 of their mean along the row)
+   k=1 (1 to 1 parts per cone)
+      share of traced, time (settled):   [0.2  0.3  0.54 0.66 0.77]
+      share of traced, space, filtered: [0.2  0.3  0.54 0.66 0.77]  unfiltered [0.2  0.3  0.54 0.66 0.77]
+      time with the ease alone: largest change per draw, share of the settled cell [0. 0. 0. 0. 0.]  range over the turns [0. 0. 0. 0. 0.]
+         as levels of 255 at the walk exposure [0. 0. 0. 0. 0.]
+      pattern: largest step between neighbors on the floor patch: time 0.2964, space filtered 0.2964, space unfiltered 0.2964, C filtered 0.2964
+         along the row, over the pair mean: time 0.88, space filtered 0.88, space unfiltered 0.88
+         largest step as levels at the walk exposure (row cells scale): time 56.1, space 56.1, traced 107.5
+   k=2 (4 to 4 parts per cone)
+      share of traced, time (settled):   [0.41 0.45 0.61 0.62 0.65]
+      share of traced, space, filtered: [0.23 0.19 0.28 0.3  0.33]  unfiltered [0.12 0.22 0.35 0.41 0.48]
+      time with the ease alone: largest change per draw, share of the settled cell [0.402 0.373 0.329 0.274 0.214]  range over the turns [2.41 2.24 1.97 1.64 1.51]
+         as levels of 255 at the walk exposure [ 8.84 14.42 13.87 11.8   8.5 ]
+      pattern: largest step between neighbors on the floor patch: time 0.3212, space filtered 0.1350, space unfiltered 0.2114, C filtered 0.1705
+         along the row, over the pair mean: time 0.59, space filtered 0.48, space unfiltered 1.00
+         largest step as levels at the walk exposure (row cells scale): time 60.8, space 25.6, traced 107.5
+   k=3 (8 to 9 parts per cone)
+      share of traced, time (settled):   [0.64 0.68 0.91 0.87 0.83]
+      share of traced, space, filtered: [1.99 1.37 1.7  1.48 1.24]  unfiltered [0.51 0.48 0.55 0.43 0.31]
+      time with the ease alone: largest change per draw, share of the settled cell [0.922 1.    1.066 1.119 1.16 ]  range over the turns [5.54 6.01 6.42 6.75 7.02]
+         as levels of 255 at the walk exposure [31.15 58.78 66.88 68.01 59.09]
+      pattern: largest step between neighbors on the floor patch: time 0.4881, space filtered 0.4341, space unfiltered 1.3884, C filtered 0.1567
+         along the row, over the pair mean: time 0.58, space filtered 0.22, space unfiltered 0.86
+         largest step as levels at the walk exposure (row cells scale): time 92.4, space 82.2, traced 107.5
+
+== cabin: traced up lobe of the row [1.6758 1.1785 0.4703 0.2397 0.0842 0.1068]
+   traced patch: largest step between neighbors 2.1996 (1.02 of their mean along the row)
+   k=1 (1 to 1 parts per cone)
+      share of traced, time (settled):   [0.18 0.17 0.3  0.38 1.88 1.45]
+      share of traced, space, filtered: [0.18 0.17 0.3  0.38 1.88 1.45]  unfiltered [0.18 0.17 0.3  0.38 1.88 1.45]
+      time with the ease alone: largest change per draw, share of the settled cell [0. 0. 0. 0. 0. 0.]  range over the turns [0. 0. 0. 0. 0. 0.]
+      pattern: largest step between neighbors on the floor patch: time 0.3021, space filtered 0.3021, space unfiltered 0.3021, C filtered 0.3021
+         along the row, over the pair mean: time 1.03, space filtered 1.03, space unfiltered 1.03
+   k=2 (4 to 4 parts per cone)
+      share of traced, time (settled):   [0.4  0.48 1.02 1.31 1.67 1.23]
+      share of traced, space, filtered: [0.12 0.12 0.27 0.5  1.51 1.3 ]  unfiltered [0.25 0.27 0.66 1.02 1.91 1.69]
+      time with the ease alone: largest change per draw, share of the settled cell [0.359 0.375 0.401 0.415 0.297 0.141]  range over the turns [2.15 2.25 2.41 2.49 1.78 0.85]
+      pattern: largest step between neighbors on the floor patch: time 0.6612, space filtered 0.3798, space unfiltered 0.6713, C filtered 0.3890
+         along the row, over the pair mean: time 1.17, space filtered 0.89, space unfiltered 1.39
+   k=3 (8 to 9 parts per cone)
+      share of traced, time (settled):   [0.35 0.48 1.25 1.95 1.78 1.14]
+      share of traced, space, filtered: [0.11 0.11 0.24 0.45 1.56 1.19]  unfiltered [0.04 0.03 0.07 0.13 0.35 1.51]
+      time with the ease alone: largest change per draw, share of the settled cell [0.278 0.418 0.456 0.506 0.601 0.502]  range over the turns [2.42 2.94 2.96 3.1  4.08 3.6 ]
+      pattern: largest step between neighbors on the floor patch: time 0.5247, space filtered 0.3777, space unfiltered 0.4659, C filtered 0.4685
+         along the row, over the pair mean: time 1.11, space filtered 1.22, space unfiltered 1.38
+
+== orbitcabin: traced up lobe of the row [0.0003 0.0003 0.0003 0.0003 0.0004]
+   traced patch: largest step between neighbors 0.0000 (0.04 of their mean along the row)
+   k=1 (1 to 1 parts per cone)
+      share of traced, time (settled):   [1.23 1.31 1.34 1.34 1.33]
+      share of traced, space, filtered: [1.23 1.31 1.34 1.34 1.33]  unfiltered [1.23 1.31 1.34 1.34 1.33]
+      time with the ease alone: largest change per draw, share of the settled cell [0. 0. 0. 0. 0.]  range over the turns [0. 0. 0. 0. 0.]
+      pattern: largest step between neighbors on the floor patch: time 0.0001, space filtered 0.0001, space unfiltered 0.0001, C filtered 0.0001
+         along the row, over the pair mean: time 0.15, space filtered 0.15, space unfiltered 0.15
+   k=2 (4 to 4 parts per cone)
+      share of traced, time (settled):   [1.02 1.04 1.04 1.08 1.09]
+      share of traced, space, filtered: [0.79 0.85 0.88 0.9  0.91]  unfiltered [0.99 1.08 1.1  0.85 0.85]
+      time with the ease alone: largest change per draw, share of the settled cell [0.014 0.02  0.03  0.03  0.03 ]  range over the turns [0.08 0.15 0.18 0.22 0.2 ]
+      pattern: largest step between neighbors on the floor patch: time 0.0000, space filtered 0.0000, space unfiltered 0.0001, C filtered 0.0000
+         along the row, over the pair mean: time 0.11, space filtered 0.17, space unfiltered 0.18
+   k=3 (8 to 9 parts per cone)
+      share of traced, time (settled):   [0.98 0.99 0.97 1.   1.01]
+      share of traced, space, filtered: [0.85 0.91 0.92 0.93 0.9 ]  unfiltered [1.34 1.53 1.69 1.78 1.74]
+      time with the ease alone: largest change per draw, share of the settled cell [0.106 0.101 0.093 0.089 0.103]  range over the turns [0.9  0.78 0.79 0.63 0.75]
+      pattern: largest step between neighbors on the floor patch: time 0.0000, space filtered 0.0000, space unfiltered 0.0003, C filtered 0.0000
+         along the row, over the pair mean: time 0.12, space filtered 0.13, space unfiltered 0.15
