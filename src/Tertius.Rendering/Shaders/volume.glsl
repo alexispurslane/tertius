@@ -181,7 +181,8 @@ vec3 planeRadiance(int k, float area, uint bounceNumber)
 // Packs a tap (THE TAPS in volume_source.comp) into 64 bits: its pass share, the slots of the source cell's planes that
 // see the tap's cell, and its hit, the plane that its line met and whose light the tap takes as its cover:
 // tap.x: [0..15] unorm16 passShare, [16..21] visSides, [22] hit in the coarser level, [24..31] unorm8 hitFrac
-// tap.y: [0..7] hitCode (tapVectorIndex * 6 + slot, or 255 for no hit), [8] separated (TapSeparatedBit), [9..31] 0
+// tap.y: [0..7] hitCode (tapVectorIndex * 6 + slot, or 255 for no hit), [8] separated (TapSeparatedBit), [9..14] the
+// hidden slots of the source cell (tapHiddenSides), [15..31] 0
 uvec2 packTap(float passShare, uint visSides, uint hitCode, float hitFrac, bool hitInParent)
 {
     uint passWord = uint(round(clamp(passShare, 0.0, 1.0) * 65535.0)) & 0xffffu;
@@ -233,6 +234,16 @@ const uint TapSeparatedBit = 0x100u;
 bool tapIsSeparated(uvec2 tap)
 {
     return (tap.y & TapSeparatedBit) != 0u;
+}
+
+// The slots of the source cell's planes that the open space around the tap's cell sees and the cell itself does not
+// (THE CLOSED SHARE in volume_prep.comp). volume_separation.comp writes them, for the separated taps and for slot 13,
+// whose source cell is the cell itself. packTap writes them 0.
+const int TapHiddenShift = 9;
+
+uint tapHiddenSides(uvec2 tap)
+{
+    return (tap.y >> TapHiddenShift) & 0x3fu;
 }
 
 ivec3 directionStep(int d)

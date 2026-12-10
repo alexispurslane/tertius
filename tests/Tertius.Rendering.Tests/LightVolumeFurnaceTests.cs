@@ -42,27 +42,37 @@ public sealed class LightVolumeFurnaceTests
     /// Renders 8 frames of a closed cube room of <paramref name="size"/> m a side around <see cref="Center"/>, whose
     /// walls glow with <see cref="Glow"/> and reflect nothing, in the dark.
     /// </summary>
-    internal static void RenderRoom(VulkanRenderer renderer, float size)
+    internal static void RenderRoom(VulkanRenderer renderer, float size) => RenderRooms(renderer, (size, Glow));
+
+    /// <summary>
+    /// Renders 8 frames, in the dark, of closed cube rooms around <see cref="Center"/>, one inside the other. The walls
+    /// of each face inward, emit its radiance and reflect nothing. A size is in m a side.
+    /// </summary>
+    internal static void RenderRooms(VulkanRenderer renderer, params (float Size, Vector3 Radiance)[] rooms)
     {
         MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
-        MaterialId glow = EnvironmentScenes.Emissive(renderer, Glow);
         RenderSnapshot snapshot = EnvironmentScenes.Dark();
         snapshot.Ambient = default;
-        float half = size / 2;
+        foreach ((float size, Vector3 radiance) in rooms)
+            AddRoom(snapshot: snapshot, plane: plane, walls: EnvironmentScenes.Emissive(renderer, radiance), half: size / 2);
+        for (int frame = 0; frame < 8; frame++)
+            EnvironmentScenes.Still(renderer, snapshot, time: 1);
+    }
+
+    private static void AddRoom(RenderSnapshot snapshot, MeshId plane, MaterialId walls, float half)
+    {
         foreach (Vector3 axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
         foreach (float side in new[] { -1f, 1f })
             snapshot.Instances.Add(
                 EnvironmentScenes.Facing(
                     plane: plane,
-                    material: glow,
+                    material: walls,
                     center: Center + half * side * axis,
                     normal: -side * axis,
                     halfSize: half + 0.05f,
                     chainDepth: TestChains.CamerasFrame
                 )
             );
-        for (int frame = 0; frame < 8; frame++)
-            EnvironmentScenes.Still(renderer, snapshot, time: 1);
     }
 
     /// <summary>

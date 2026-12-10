@@ -80,9 +80,18 @@ bool planeRates(
     return true;
 }
 
+// Some planes of the global cell `cell`, one bit per slot in `sides`, that help to fill a closed share (THE CLOSED SHARE).
+struct HiddenPlanes
+{
+    int cell;
+    uint sides;
+};
+const HiddenPlanes NoHiddenPlanes = HiddenPlanes(0, 0u);
+
 // Adds the light of a tap's hit (packTap) to the tap's emission `tapEmit` and cover `tapCov` along `step`. The hit's
 // cell lies at its code's tap vector from `c`, or from the coarser cell `coarse` when the hit lies in the coarser level.
-void accumulateTapHit(
+// Returns the other planes of the hit's cell that the cell which the code counts from, or the open space around it, sees.
+HiddenPlanes accumulateTapHit(
     uvec2 tap,
     int level,
     ivec3 c,
@@ -98,15 +107,16 @@ void accumulateTapHit(
     uint code = tapHitCode(tap);
     float frac = tapHitFrac(tap);
     if (code >= 162u || frac <= 0.0)
-        return;
+        return NoHiddenPlanes;
     bool inParent = tapHitInParent(tap);
     int hLevel = inParent ? (level + 1) : level;
     if (hLevel >= Levels)
-        return;
+        return NoHiddenPlanes;
     ivec3 refCell = inParent ? coarse : c;
-    ivec3 hCoord = refCell + tapVector(int(code / 6u));
+    ivec3 toHit = tapVector(int(code / 6u));
+    ivec3 hCoord = refCell + toHit;
     if (!withinGrid(hLevel, hCoord))
-        return;
+        return NoHiddenPlanes;
     int hCell = firstCellOf(hLevel) + cellIndex(hLevel, hCoord);
     int hSlot = int(code % 6u);
     float rate;
@@ -120,26 +130,70 @@ void accumulateTapHit(
         if (hasPaint && share > 0.0)
             hasBounce2 = true;
     }
+    int refGlobal = firstCellOf(hLevel) + cellIndex(hLevel, refCell);
+    uvec2 toHitCell = volume.taps[tapIndexOf(tapVectorIndex(-toHit), refGlobal)];
+    return HiddenPlanes(hCell, (tapVisSides(toHitCell) | tapHiddenSides(toHitCell)) & ~(1u << uint(hSlot)));
 }
 
-// The cover of a tap that its line does not pass by the share `closed`, with its emission `tapEmit` scaled to match.
-// When the tap is separated (`fill`, THE SEPARATED TAP in volume_separation.comp), the planes that it takes light
-// from fill the closed share, because walls cover the whole cone. Without the fill, a tap closed by the small patches
-// of three walls in a room's corner cell carried 0.19 of the walls' light down the room's diagonal
-// (LightVolumeFurnaceTests). A cover over 1 scales down to 1.
-float closeTap(float closed, bool fill, inout vec3 tapEmit, float tapCov)
+// Scales a cover `cov` over 1 down to 1, and its emission `emit` with it.
+void limitCover(inout vec3 emit, inout float cov)
 {
-    if (tapCov > 1.0)
+    if (cov > 1.0)
     {
-        tapEmit /= tapCov;
-        return 1.0;
+        emit /= cov;
+        cov = 1.0;
     }
-    if (fill && tapCov > 0.0 && tapCov < closed)
+}
+
+// THE CLOSED SHARE (#191). Walls close the share `closed` of a cone (THE SEPARATED TAP in volume_separation.comp), and the
+// planes that the cell sees in it cover only `cov` of it, with the emission `emit`. The walls' planes fill the rest:
+// - The seen planes keep their cover and their light.
+// - The hidden planes (`source` and `hit`) are the planes of the same walls that only the open space around the cell
+//   sees (hiddenSides in volume_separation.comp). They cover their projected area, up to the rest. Each gives its own
+//   light, but per channel at most the seen planes' mean light. So a plane that the cell does not see can dilute the
+//   light of the fill, and it can never raise it.
+// - What is still left takes the mean light of all of these.
+// In a room whose walls all send one radiance, each of the three gives that radiance, so the cone carries it whole.
+// Without the fill, a tap closed by the small patches of three walls in a room's corner cell carried 0.19 of the walls'
+// light down the room's diagonal (LightVolumeFurnaceTests). With the seen planes alone in the fill, one sunlit side of a
+// window well, a cover of 0.053 at a radiance of 9.2, gave its radiance to the whole cone of a 1 m cell, because a sliver
+// hid the dark lining beside it (LightVolumeClosedShareTests).
+void fillClosedShare(
+    float closed,
+    HiddenPlanes source,
+    HiddenPlanes hit,
+    vec3 projectedDir,
+    uint bounceNumber,
+    inout vec3 emit,
+    inout float cov,
+    inout bool hasBounce2
+)
+{
+    if (cov <= 0.0 || cov >= closed)
+        return;
+    vec3 seenLight = emit / cov;
+    vec3 hiddenEmit = vec3(0.0);
+    float hiddenCov = 0.0;
+    for (int i = 0; i < 2; ++i)
     {
-        tapEmit *= closed / tapCov;
-        return closed;
+        HiddenPlanes planes = i == 0 ? source : hit;
+        while (planes.sides != 0u)
+        {
+            int k = planeSlotIndex(planes.cell, findLSB(planes.sides));
+            planes.sides &= planes.sides - 1u;
+            vec4 an = volume.planeSurfaces[k].areaNormal;
+            float ap = min(1.0, dot(an.xyz, projectedDir) * (1.0 / 4096.0));
+            if (ap <= 0.0)
+                continue;
+            hiddenEmit += ap * min(planeRadiance(k, an.w, bounceNumber), seenLight);
+            hiddenCov += ap;
+            if (bounceNumber == 0u && holdsPaint(planePaint(k)))
+                hasBounce2 = true;
+        }
     }
-    return tapCov;
+    float kept = hiddenCov > 0.0 ? min(1.0, (closed - cov) / hiddenCov) : 0.0;
+    emit = (emit + kept * hiddenEmit) * (closed / (cov + kept * hiddenCov));
+    cov = closed;
 }
 
 void main()
@@ -211,6 +265,7 @@ void main()
         float passShare = tapPassShare(tap);
         vec3 tapEmit = vec3(0.0);
         float tapCov = 0.0;
+        HiddenPlanes hitCell = NoHiddenPlanes;
 
         if (inGrid)
         {
@@ -236,7 +291,8 @@ void main()
                 }
             }
             if (tapHitCode(tap) < 162u)
-                accumulateTapHit(tap, level, c, ivec3(0), step, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
+                hitCell = accumulateTapHit(
+                    tap, level, c, ivec3(0), step, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
         }
         else if (tapHitCode(tap) < 162u)
         {
@@ -245,10 +301,14 @@ void main()
         }
 
         float closed = 1.0 - passShare;
-        bool fill = inGrid && closed > 0.0 && tapCov < closed && tapIsSeparated(tap);
-        tapCov = closeTap(closed, fill, tapEmit, tapCov);
-        if (fill && tapCov <= 0.0)
-            orphan += fraction * closed;
+        limitCover(tapEmit, tapCov);
+        if (inGrid && tapCov < closed && tapIsSeparated(tap))
+        {
+            HiddenPlanes source = HiddenPlanes(levelFirst + cellIndex(level, sCell), tapHiddenSides(tap));
+            fillClosedShare(closed, source, hitCell, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
+            if (tapCov <= 0.0)
+                orphan += fraction * closed;
+        }
         float tapPass = min(passShare, 1.0 - tapCov);
         sumEmit += fraction * tapEmit;
         passTotal += fraction * (tapPass + tapCov);
@@ -263,14 +323,16 @@ void main()
     // the light from upstream keeps only the rest (`keep`). Without it, a cell beside a glowing wall passes all of the
     // light from upstream and adds the wall's own, 1.10 of the walls' radiance in LightVolumeFurnaceTests. Where they
     // add up to less because separated taps pass nothing and take no cover (`orphan`, THE SEPARATED TAP), the cell's
-    // own planes closed those taps (a plane of C gives a tap no hit), and their light fills those taps' share. Without
-    // the fill, a 1 m cell at a room's edge whose wall closed three of its four taps read 0.82 of the walls' light.
+    // own planes closed those taps (a plane of C gives a tap no hit), and they fill those taps' share (THE CLOSED
+    // SHARE). Without the fill, a 1 m cell at a room's edge whose wall closed three of its four taps read 0.82 of the
+    // walls' light.
     vec3 selfEmit = vec3(0.0);
     float keep = 1.0;
-    // The mean light of the cell's own planes along the direction, per unit of their cover. THE HAND-OVER'S FILL below
-    // gives it to a closed share of the hand-over that no hit fills.
-    vec3 ownLight = vec3(0.0);
-    bool ownPlanes = false;
+    // The emission and the cover of the cell's own planes before that fill. THE HAND-OVER'S FILL below starts from them
+    // where no hit covers the hand-over's closed share.
+    vec3 ownEmit = vec3(0.0);
+    float ownCov = 0.0;
+    HiddenPlanes ownHidden = HiddenPlanes(cell, tapHiddenSides(selfTap));
     uint selfVis = tapVisSides(selfTap);
     if (selfVis != 0u)
     {
@@ -290,17 +352,13 @@ void main()
                     hasBounce2 = true;
             }
         }
-        if (selfCov > 1.0)
-        {
-            selfEmit /= selfCov;
-            selfCov = 1.0;
-        }
-        ownPlanes = selfCov > 0.0;
-        if (ownPlanes)
-            ownLight = selfEmit / selfCov;
+        limitCover(selfEmit, selfCov);
+        ownEmit = selfEmit;
+        ownCov = selfCov;
         keep = passTotal > 1e-6 ? min(1.0, (1.0 - selfCov) / passTotal) : 1.0;
-        if (selfCov > 0.0 && orphan > 0.0)
-            selfEmit *= (selfCov + min(orphan, max(0.0, 1.0 - passTotal - selfCov))) / selfCov;
+        float closed = selfCov + min(orphan, max(0.0, 1.0 - passTotal - selfCov));
+        fillClosedShare(
+            closed, ownHidden, NoHiddenPlanes, projectedDir, bounceNumber, selfEmit, selfCov, hasBounce2);
     }
 
     vec3 hEmit = vec3(0.0);
@@ -310,9 +368,10 @@ void main()
         // Only a finer level fades (cellShare), so a cell whose share is below 1 has a parent.
         // THE HAND-OVER'S FILL: the hand-over reads the coarser cell's light. A surface that closes the hand-over's line
         // lies between the cell's field point and that light, and no way around the surface reaches it. So the
-        // hand-over is separated (THE SEPARATED TAP), and the surface's light fills the closed share. The hit fills it
-        // when a plane of another cell closed the line. The cell's own planes fill it (`ownLight`) when one of them
-        // closed the line and no hit fills it. A direction along which neither sends light keeps the loss.
+        // hand-over is separated (THE SEPARATED TAP), and the surface's walls fill the closed share (THE CLOSED SHARE):
+        // the hit and the planes beside it when a plane of another cell closed the line, and the cell's own planes
+        // when one of them closed the line and no hit covers it. A direction along which neither sends light keeps the
+        // loss.
         // Without the fill, a wall cell in the fading layer lost the closed share of its light. In a glowing corridor
         // such cells read as low as 0.023 of the walls' glow at a share of 0.04 (LightVolumeFurnaceTests). In a
         // corridor lit from one end, a snap that made such a cell the grid's border cell raised its emission 4 times
@@ -320,17 +379,22 @@ void main()
         // (AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt, with the baffle).
         float hPass = tapPassShare(selfTap);
         float hCov = 0.0;
+        HiddenPlanes hidden = NoHiddenPlanes;
         if (tapHitCode(selfTap) < 162u)
         {
             ivec3 coarse = parentCellOf(c, level);
-            accumulateTapHit(selfTap, level, c, coarse, step, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
+            hidden = accumulateTapHit(
+                selfTap, level, c, coarse, step, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
+            limitCover(hEmit, hCov);
         }
-        hCov = closeTap(1.0 - hPass, true, hEmit, hCov);
-        if (hCov <= 0.0 && hPass < 1.0 && ownPlanes)
+        if (hCov <= 0.0 && hPass < 1.0)
         {
-            hCov = 1.0 - hPass;
-            hEmit = hCov * ownLight;
+            hEmit = ownEmit;
+            hCov = ownCov;
+            hidden = ownHidden;
         }
+        fillClosedShare(
+            1.0 - hPass, hidden, NoHiddenPlanes, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
         float effPass = min(hPass, 1.0 - hCov);
         wParent = (1.0 - share) * effPass;
     }
