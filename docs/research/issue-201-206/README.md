@@ -164,6 +164,32 @@ A first timed run of the cabin gave 11.6 to 12.0 ms in 7 of its 10 runs, on both
 
 The Rendering suite passes on f2ba73132: in Checked 4684 of 4702 tests pass and 18 are skipped, and in Release 4683 of 4701 pass and 18 are skipped.
 
+## On main with #191
+
+Main merged #191 at 09540dd00, with three changes after 2ece96b64: a loose thing is a mover while it lies still (`RenderFlags.CanMove`), the far store refills after a camera cut, and corrected text. The merge f8d36f448 changes no line of the rule. Every measurement below ran again, main 09540dd00 against the merge, with new traced lines.
+
+`wall-foot-30.png` shows the foot of the walk's right wall at frame 30, main left and the merge right. The white line on main is gone.
+
+![The foot of the walk's right wall at frame 30: main, the merge](wall-foot-30.png)
+
+| | 09540dd00 | f8d36f448 |
+|---|---|---|
+| Mean of the slit's 85 pixels at frame 18, levels (target 96.3) | 242.0 | 95.5 |
+| Mean of the line's 122 pixels at frame 30, levels | 239.7 | 92.4 |
+| Blind pixels at walk 18, 28, 33, 110 and the cabin | 6689, 10511, 11628, 1944, 3537 | 1110, 3435, 4149, 387, 1625 |
+| Hard steps, same order | 1243, 1944, 1833, 716, 960 | 675, 975, 1115, 212, 622 |
+| Cabin posts: blind pixels, largest step | 631, 0.94 | 0, 0.00 |
+| Walk 110 posts: blind pixels, largest step | 790, 0.94 | 73, 0.46 |
+| Pixels under half of the traced light at walk 18, 28, 33, 110 and the cabin | 5373, 9191, 10188, 6269, 2971 | 1045, 3099, 3817, 747, 1595 |
+
+The merge's blind pixels and post steps equal those of f2ba73132. Of the pixels under half of the traced light, 57, 5, 5, 0 and 8 are new and also read under half of main's light. In the walk, every 40-pixel tile below 200 levels that the merge darkens by more than 11 levels lies at the slit or its glow, at x 1120 to 1279 and y 520 to 679.
+
+Main's own changes move the walk's light: up to 1.5 levels of mean change per frame against 2ece96b64. So the merge's effect on main was compared with the fix's effect on 2ece96b64, pixel by pixel. In no frame of the walk do more than 47 pixels differ by over 16 levels, and in the cabin none. Main's cabin differs from 2ece96b64's by 0.004 levels on the mean, after the first frame.
+
+The exit cabin's GPU frame on aleph at 2/3 render scale, medians of 5 interleaved runs: 8.285 ms on main and 8.349 ms on the merge, +0.064 ms, all of it in the planes pass (0.048 to 0.111 ms). The runs overlap. One run of main took 10.42 ms. In a first timed run, 3 of 10 runs took 12.6 to 13.9 ms, on both trees, with every pass slower. A sampler of each process's GPU time saw no other process on the GPU, but it sampled once per second and missed some stretches.
+
+The suites ran on f8d36f448 in Checked, then in Release. All tests of the nine projects pass but the four Host tests of #139. Rendering passes 4699 of 4717 in Checked and 4698 of 4716 in Release, with 18 skipped in each.
+
 ## The rules that did not work
 
 1. The plane carried straight on. The first rule took the columns whose third of their cell lies within a third of a cell of the plane, carried on past the cell. The hull folds by 80° just above cell (11, 9, 5), so the carried plane missed its other side by about 2 cm. The hull's lip counted as slender and blocked 1/5 of the lines to a light of 88. `first-rule-slit.png` shows frames 28 and 33: #191's branch, the first rule, the final rule. A comparison of tile means over the walk missed this slit. The comparison of each tile over time found it.
@@ -189,6 +215,7 @@ The 119 and 135 new leaks at frames 28 and 33 are the sunlit surface of "What is
 - A few hundred pixels per walk frame read ordinary room light where the traced lines are closed.
 - The dotted line at the wall's foot is 35 to 80 pixels long per side. It reads 42 to 51 levels, 37 to 48 on main and 76 to 93 on #191's branch. One bin of the 1 m grid holds the wall's inner panel and the hull's foot face behind it, and their one averaged plane stands in front of the hull's pixels (slot 1 of cell (12, 6, 5) on the right, of (5, 6, 5) on the left). With that plane open, the light comes back. #212 has the case and `dotted-line.png` the crops.
 - In the gap beside the cockpit's right window, 36 pixels read 0.30 and the traced lines give 0.0004. #191's branch reads the same. The hull folds in cell (10, 7, 1) of the 1 m grid and leaves 6 of its 16 column centers open, so its two planes block 2/3 each. `window-gap.png` shows the place, and #215 has the case.
+- In the exit cabin, a bright line lies at the foot of the left wall: 108 pixels of the picture, 26 of the frame at its render scale. They read up to 1.4 in the frame's light, while the volume's read gives 0.01 to 0.2 there. They lie 5.7 to 6.7 m from the camera, where the volume's share fades and the map at the eye lights the rest ("THE MAP'S FADE", #191). The light that the read does not give, over the fade's share, is 1.5 to 1.8 on one hull face and 3.7 to 3.9 on the other. So the line comes from the map at the eye, not from the read, and the merge moves its mean from 99.3 to 99.0 levels. It belongs to #197, a far pixel lit from its own place. Main before #191 shows a fainter line at the same place.
 - The end face of a recess, narrower than a column, counts as slender, and light from outside a hull can pass it. #213 has the case. The Blue Danube has 16 such faces, none at the cabin.
 - A hull's fold at (0.45, -0.65) and (0.5, -0.65) m against the 1 m grid lets 1.0% and 1.2% of the read's weight pass from outside, between the planes of two cells. The test holds less than 1% at 16 other offsets. #209 has the case.
 

@@ -2743,7 +2743,7 @@ The pass reads a neighbor only where the neighbor can change the block, and `Vol
 | Cabin | 8.249 ms | 8.322 ms | 0.046 ms | 0.111 ms |
 | Crowd | 7.165 ms | 7.235 ms | 0.043 ms | 0.114 ms |
 
-On an earlier head, where the planes pass took 0.096 ms in the cabin, a look at all 27 cells took 0.181 ms. The leaving light pass takes 0.02 ms more in the cabin, probably because a line that passes a post goes on to the next planes.
+On main after #191 (09540dd00), the exit cabin's frame takes 8.349 ms against 8.285 ms, +0.064 ms, all of it in the planes pass. On an earlier head, where the planes pass took 0.096 ms in the cabin, a look at all 27 cells took 0.181 ms. The leaving light pass takes 0.02 ms more in the cabin, probably because a line that passes a post goes on to the next planes.
 
 Two faults led to the rule, and both were a wrong share of one line. A railing's post 5 cm wide closes whole columns of 25 cm on the 1 m grid. While it blocked whole, the floor at its base read black in a lobe with a firm edge (#201): in the cabin's still, 631 blind pixels around the posts, and none now. The Blue Danube's hull folds by 51° at a wall's foot inside one 1 m bin. While that bin blocked by its flatness, 13% to 19% of each line passed to sunlit cells outside, and the gap under the wall's lining shone near-white (#206). `LightVolumeReadBlockTests` holds both: a floor beside a post, and the foot of a closed hull with its fold at 16 offsets against the 1 m grid, where up to 18% of the read's weight came from outside before and at most 0.5% does now. The finer grids' planes could not decide either case, because no finer grid reached the hull's foot or the walk's posts. The walks that build the light field still block whole at every plane.
 
