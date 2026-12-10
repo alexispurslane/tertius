@@ -1,0 +1,25 @@
+cabin: store 128: first surface 0.993 of texels, with a back 0.844, with a second surface 0.550; surroundings 0.071 of the store light
+  thickness of the first surface where it has a back, m: percentiles 10/50/90 [0.665, 47.507, 100.779]
+  oracle direct vs the study's exact (rad, its first surface): 1.000; lines that end on the second layer: deep 0.1482 with the outline test 0.0254; places behind a surface: today 0.0660 deep 0.0562
+  every cone, every border place: 2103296 lines, exact light 5.3606 per line
+     today       : read 0.907 of exact | lost 0.251 | misplaced 0.159
+     oracle      : read 0.986 of exact | lost 0.053 | misplaced 0.040
+     deep        : read 1.661 of exact | lost 0.293 | misplaced 0.954
+     deep_outline: read 0.920 of exact | lost 0.239 | misplaced 0.159
+     deep_backs  : read 1.671 of exact | lost 0.297 | misplaced 0.968
+  near floor left: cells [3699, 3700, 3717, 4024, 4330, 4348], point [1.74, -1.51, 2.58], traced from outside (full path) 0.3234
+     straight exact 0.926 | today 0.956 (lost 0.168, misplaced 0.198) | oracle 0.967 (lost 0.077, misplaced 0.118) | deep 0.946 (lost 0.318, misplaced 0.337) | deep_outline 0.959 (lost 0.168, misplaced 0.200) | deep_backs 0.944 (lost 0.316, misplaced 0.333) | oracle_direct 0.798 (lost 0.129, misplaced 0.000)
+     swept    exact 0.188 | today 0.155 (lost 0.066, misplaced 0.033) | oracle 0.205 (lost 0.004, misplaced 0.021) | deep 0.189 (lost 0.071, misplaced 0.073) | deep_outline 0.161 (lost 0.063, misplaced 0.036) | deep_backs 0.200 (lost 0.060, misplaced 0.072)
+     why today loses (straight, share of its lost light): own_texel 0.70, place_behind 0.00, no_back 0.07, inside_slab 0.03, past_back 0.20; median line depth over surface depth where it ended 1.57
+  near floor middle: cells [3699, 4023, 4024], point [1.04, -1.5, 2.82], traced from outside (full path) 0.2152
+     straight exact 0.983 | today 1.023 (lost 0.245, misplaced 0.286) | oracle 0.964 (lost 0.106, misplaced 0.088) | deep 3.458 (lost 0.333, misplaced 2.809) | deep_outline 1.022 (lost 0.245, misplaced 0.285) | deep_backs 3.442 (lost 0.338, misplaced 2.798) | oracle_direct 0.839 (lost 0.144, misplaced 0.000)
+     swept    exact 0.946 | today 0.779 (lost 0.299, misplaced 0.132) | oracle 0.996 (lost 0.022, misplaced 0.072) | deep 0.965 (lost 0.329, misplaced 0.348) | deep_outline 0.810 (lost 0.285, misplaced 0.149) | deep_backs 1.011 (lost 0.286, misplaced 0.351)
+     why today loses (straight, share of its lost light): own_texel 0.78, place_behind 0.01, no_back 0.05, inside_slab 0.02, past_back 0.15; median line depth over surface depth where it ended 1.88
+  near floor right_of_line: cells [4022, 4023, 4346, 4347, 4670, 4671], point [0.53, -1.61, 3.79], traced from outside (full path) 0.2701
+     straight exact 1.159 | today 1.340 (lost 0.156, misplaced 0.337) | oracle 1.312 (lost 0.026, misplaced 0.178) | deep 2.939 (lost 0.172, misplaced 1.952) | deep_outline 1.340 (lost 0.156, misplaced 0.336) | deep_backs 3.057 (lost 0.172, misplaced 2.070) | oracle_direct 1.122 (lost 0.037, misplaced 0.000)
+     swept    exact 0.629 | today 0.526 (lost 0.217, misplaced 0.114) | oracle 0.691 (lost 0.018, misplaced 0.080) | deep 0.704 (lost 0.231, misplaced 0.306) | deep_outline 0.564 (lost 0.208, misplaced 0.143) | deep_backs 0.763 (lost 0.210, misplaced 0.344)
+     why today loses (straight, share of its lost light): own_texel 0.89, place_behind 0.00, no_back 0.05, inside_slab 0.00, past_back 0.06; median line depth over surface depth where it ended 1.38
+  row 6.4 m: cells [4994], point [-0.02, -1.55, 6.35], traced from outside (full path) 0.0932
+     straight exact 0.950 | today 1.470 (lost 0.176, misplaced 0.696) | oracle 1.509 (lost 0.057, misplaced 0.617) | deep 3.551 (lost 0.351, misplaced 2.953) | deep_outline 1.458 (lost 0.177, misplaced 0.685) | deep_backs 4.749 (lost 0.354, misplaced 4.153) | oracle_direct 0.827 (lost 0.123, misplaced 0.000)
+     swept    exact 2.253 | today 1.107 (lost 1.712, misplaced 0.567) | oracle 2.608 (lost 0.270, misplaced 0.626) | deep 1.598 (lost 1.736, misplaced 1.082) | deep_outline 1.129 (lost 1.700, misplaced 0.576) | deep_backs 2.303 (lost 1.621, misplaced 1.671)
+     why today loses (straight, share of its lost light): own_texel 0.16, place_behind 0.16, no_back 0.08, inside_slab 0.11, past_back 0.50; median line depth over surface depth where it ended 1.17

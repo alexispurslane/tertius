@@ -367,6 +367,99 @@ The time columns are the settled values, the same with the ease and with the win
 - In the orbit cabin, the far store holds 0.0003 of the floor's up lobe. Earth gives the floor 0.65 to 0.68, all of it after a bounce (`build/earth.py`, `results/earth.txt`): 0.38 to 0.46 off surfaces inside the box and 0.19 to 0.30 off surfaces outside it. From the floor's up hemisphere, Earth itself is out of sight. So no form of the read or of the lines can bring Earth's light in. The far store would have to hold the light that Earth puts on the surfaces outside, and the near light would need Earth's light through the windows.
 - The lamp housing's underside on the walk reads 201 with C, where the tracer gives 137. Along its normal, the light straight from outside is 0.058 in the tracer and 0.233 with C (4.0 times). With turns in time it is 0.197 (2 × 2) and 0.091 (3 × 3) (`build/turnh.py`, `results/turned_lines_housing.txt`). So the cone's spread gives the housing four times the far light that it should get, and 3 × 3 parts remove most of that excess. The study does not show how much of the 201 this part is.
 
+## How much far light the far store can give a border place
+
+The walk's border, the exit cabin's window pool and #197's far pixels all read the far store by place (THE LINE in `far_light.glsl`). A line that passes behind a surface that the eye sees ends on that surface, and the light beyond it is lost. This study asks how much light any far store of the same light could give, and whether a second layer would get it. It runs on the CPU only, on the frozen walk at frame 30 (w30) and the exit cabin (`bound/bound.py`, `bound/bdiag.py`, `bound/cread4.cpp`, the `lay` and `prgb` modes of `tools/pt.cpp`).
+
+![The straight read at each place against the traced light](bound/straight-read.svg)
+
+### The reads
+
+Each line runs from a place on the outer grid's face outward. 64 lines per cone at every border place, 2.1 million lines per scene.
+
+| Read | What it gives a line |
+|---|---|
+| Exact | The path tracer's full path along the line, all bounces (`prad`) |
+| Today | The engine's read of a far store of one surface per direction (`cread4`, 1 layer). The store is traced at 128 texels a side with the far box's inset and strip, and each texel holds the surface's glow and direct light plus THE SURROUNDINGS (`face_light.glsl`) |
+| Oracle | The line's own first surface, with the light that the far store would hold for it: glow, direct light and THE SURROUNDINGS. No store of the same light can give more |
+| Deep, as specified | Two layers per direction: the first surface with the distance of its back, and the next surface behind the back that faces the eye. A line goes on when it passes beyond the first surface's back (Mara, McGuire, Nowrouzezahrai and Luebke, HPG 2016) |
+| Deep with an outline test | As specified, but a line goes past a surface only when the last step's texel showed a surface at least twice as far: it went behind an outline, not into the surface |
+| Deep with every back | As specified, where a surface that has no back face in the mesh gets one 0.5 m behind its front |
+
+For each read, the difference from the exact light splits in two per line: the lost light (the read is below the exact light) and the misplaced light (the read is above it). Both are given as shares of the exact light, or of the traced light at a place.
+
+The tracer has no sky, so the sky is black in every read. The oracle's direct light matches the direct light of the study's earlier exact border (`turn.py`, `exact()`) to 1.000 in both scenes.
+
+### Over every border line
+
+| Read | w30: read / lost / misplaced | Exit cabin: read / lost / misplaced |
+|---|---|---|
+| Today | 0.882 / 0.431 / 0.313 | 0.907 / 0.251 / 0.159 |
+| Oracle | 0.933 / 0.072 / 0.005 | 0.986 / 0.053 / 0.040 |
+| Deep, as specified | 0.575 / 0.487 / 0.062 | 1.661 / 0.293 / 0.954 |
+| Deep with an outline test | 0.617 / 0.447 / 0.065 | 0.920 / 0.239 / 0.159 |
+| Deep with every back | 0.603 / 0.479 / 0.082 | 1.671 / 0.297 / 0.968 |
+
+On the walk's two lit directions, today's read is near the exact sum and wrong line by line: d14 reads 1.105 of the exact light with 0.558 lost and 0.664 misplaced, and d10 reads 1.092 with 0.307 lost and 0.399 misplaced. The oracle loses 0.05 and misplaces 0.003 on both.
+
+### At the walk's cells and the near floor
+
+"Straight" reads each place's own lines where they leave the box: 512 lines per cone, each weighted by its own cosine, and a line counts when the place sees out along it. It has no sweep and no cone shape. Its exact column checks it against the traced light from outside the box at the same point (0.82 to 1.16). The floor patches are read at their mean floor point, 5 cm off the floor.
+
+| Place | Exact | Today (lost, misplaced) | Oracle (lost, misplaced) | Deep (lost, misplaced) | Outline test | Every back (lost, misplaced) |
+|---|---|---|---|---|---|---|
+| Walk 2.9 m | 0.83 | 0.11 (0.75, 0.02) | 0.83 (0.01, 0.00) | 0.23 (0.72, 0.11) | 0.16 | 0.34 (0.66, 0.17) |
+| Walk 3.9 m | 1.09 | 0.38 (0.73, 0.03) | 1.06 (0.03, 0.00) | 0.36 (0.79, 0.06) | 0.40 | 0.44 (0.70, 0.06) |
+| Walk 4.9 m | 1.10 | 0.15 (1.01, 0.05) | 1.09 (0.01, 0.00) | 0.24 (0.99, 0.13) | 0.15 | 0.40 (0.86, 0.16) |
+| Walk 5.9 m | 1.02 | 0.15 (0.91, 0.05) | 1.01 (0.01, 0.00) | 0.21 (0.88, 0.08) | 0.16 | 0.30 (0.81, 0.10) |
+| Floor, left | 0.93 | 0.96 (0.17, 0.20) | 0.97 (0.08, 0.12) | 0.95 (0.32, 0.34) | 0.96 | 0.94 (0.32, 0.33) |
+| Floor, middle | 0.98 | 1.02 (0.25, 0.29) | 0.96 (0.11, 0.09) | 3.46 (0.33, 2.81) | 1.02 | 3.44 (0.34, 2.80) |
+| Floor, right of the line | 1.16 | 1.34 (0.16, 0.34) | 1.31 (0.03, 0.18) | 2.94 (0.17, 1.95) | 1.34 | 3.06 (0.17, 2.07) |
+| Exit cabin 6.4 m | 0.95 | 1.47 (0.18, 0.70) | 1.51 (0.06, 0.62) | 3.55 (0.35, 2.95) | 1.46 | 4.75 (0.35, 4.15) |
+| Lamp housing's underside | 0.82 | 1.35 (0.10, 0.63) | 0.82 (0.01, 0.00) | 1.15 (0.11, 0.44) | 1.15 | 1.04 (0.08, 0.30) |
+
+"Swept" puts each read's border light (the mean of a cone's 64 lines at a place) through the CPU sweep with the dump's weights (`turn.py`, `sweepW`), and reads the cells' up lobe with an even shape in each cone, as in the tables above. The housing reads along its normal.
+
+| Place | Exact | Today (lost, misplaced) | Oracle | Deep | Outline test | Every back |
+|---|---|---|---|---|---|---|
+| Walk 2.9 m | 0.180 | 0.055 (0.149, 0.024) | 0.179 | 0.063 | 0.066 | 0.108 |
+| Walk 3.9 m | 0.280 | 0.086 (0.232, 0.038) | 0.279 | 0.099 | 0.103 | 0.162 |
+| Walk 4.9 m | 0.525 | 0.161 (0.437, 0.073) | 0.523 | 0.184 | 0.191 | 0.294 |
+| Walk 5.9 m | 0.670 | 0.203 (0.562, 0.095) | 0.668 | 0.232 | 0.239 | 0.359 |
+| Floor, left | 0.188 | 0.155 (0.066, 0.033) | 0.205 | 0.189 | 0.161 | 0.200 |
+| Floor, middle | 0.946 | 0.779 (0.299, 0.132) | 0.996 | 0.965 | 0.810 | 1.011 |
+| Floor, right of the line | 0.629 | 0.526 (0.217, 0.114) | 0.691 | 0.704 | 0.564 | 0.763 |
+| Exit cabin 6.4 m | 2.253 | 1.107 (1.712, 0.567) | 2.608 | 1.598 | 1.129 | 2.303 |
+| Lamp housing's underside | 3.612 | 2.898 (2.270, 1.556) | 3.568 | 1.316 | 1.772 | 2.780 |
+
+`results/bound-w30.txt` and `results/bound-cabin.txt` have the lost and misplaced light of every read, and the JSON files beside them have every number.
+
+### What the numbers show
+
+- **The far store's light is right.** The oracle gives 0.93 to 0.99 of the exact light over every border line, and 0.83 to 1.09 of the traced light at the walk's cells. A store that holds glow, direct light and the surroundings loses only the bounces beyond that.
+- **The walk loses its light to one thin surface.** At the cells at 3.9 and 4.9 m, 75 to 86% of today's lost light ends on one surface about 10.5 m ahead of the eye, at the opening (`results/bound-diag.txt`). Where it has a back, it is 0.11 to 0.40 m thick, and only about half of its texels have a back. The line's true first surface is the sunlit outside, 18 to 21 m past the place, with a radiance of 178. Today's read gives such a line 0.02. Over the four cells, 0.38 to 0.50 of the lost light ends on a surface with no back face in the mesh, and 0.42 to 0.59 ends past a surface's back.
+- **The near floor's window lines are not lost in the read.** Read straight, today gives the three patches 0.96, 1.02 and 1.34 of the traced light, with lost and misplaced light of similar size. The window pool's loss is in the sweep: with the exact border, the sweep carries 0.19 of the traced light to the left patch, 0.95 to the middle one and 0.63 to the right one.
+- **The sweep bounds every source.** With the exact border, the sweep carries 0.18 to 0.67 of the traced light to the walk's cells. A perfect source would lift the walk's mean swept share from 0.13 (today) to 0.41.
+
+### The deep store
+
+A second layer does not pay. Read straight, the walk's mean rises from 0.20 (today) to 0.26 as specified, 0.22 with the outline test and 0.37 with a back on every surface. The oracle gives 1.00. In the exit cabin, the deep store misplaces 0.95 of the exact light over every border line, and gives the middle floor patch 3.46 and the cell at 6.4 m 3.55 of the traced light.
+
+There are two causes:
+
+1. **Backs are missing.** In w30, only 0.30 of the store's first surfaces have a back face before the next surface that faces the eye. The surface that ends the walk's lines has a back in about half of its texels. Such a surface stands solid to infinity in a store of two layers.
+2. **The read cannot tell passing behind from passing through.** The first step at which a line lies behind the thin surface puts it a median of 8 to 17% of the surface's distance past it: about 1 m past a 0.1 to 0.4 m wall. A line that went into the wall and a line that went behind it look the same at that step. A deep store that lets such lines on lets them through the cabin's walls as well. That is the cabin's misplaced light, and a back on every surface makes it worse (4.75 at 6.4 m). The outline test stops the leak, and it stops the walk's gain with it.
+
+**Source situation.** Mara, McGuire, Nowrouzezahrai and Luebke built the deep G-buffer for screen-space global illumination: ambient occlusion, one-bounce radiosity and mirror reflections, from a two-layer buffer at the camera's own view, 1080p. The paper reports about 5 ms for those effects at 1080p on a GeForce GTX 980, and builds the layers in one geometry pass, 2 to 8 times faster than depth peeling. Its second layer is the nearest surface at least a minimum separation behind the first, not the surface behind the first one's back. Its quality target is a stable, plausible approximation of light near what the camera sees. I did not check its filtering in the full text. Ours differs on each point. The store is 6 faces of 128 texels from the eye. The lines start at places 9 to 16 m from the eye. The bar is that a line ends on the right surface, because a leak is worse than lost light. Most of what our lines miss lies behind a thin wall that has no back in the mesh. So the technique's own situation is not ours, and the measurement above agrees.
+
+**Cost of a second layer (an estimate, not measured).** The second layer needs the far store's surfaces drawn twice more (the back faces, then the second surface), a light pass for the second surface, twice the store's memory and a second test in each step of the read. When #208 began to draw the far store's surfaces behind the near ones, the environment faces cost 0.055 ms more on the deck and no measurable time in the exit cabin. Two more such draws give about 0.11 ms on the deck. The light pass over 6 × 128² texels and the second test in the read (the whole read costs about 0.03 ms in the exit cabin) add perhaps 0.01 to 0.03 ms. So a second layer would cost about 0.12 to 0.15 ms on the deck and less in the exit cabin.
+
+### The misplaced light and #208's excesses
+
+- **Exit cabin, 6.4 m.** Read straight, today gives 1.47 of the traced light, with 0.70 misplaced. The oracle gives 1.51 with 0.62 misplaced, and the oracle without the surroundings 0.83 with none. So THE SURROUNDINGS cause most of this excess, not the lines' geometry. The surfaces are the cabin's far end beyond the box, about 16 m out along +z, with an albedo of 0.32, facing the eye. Their own light is 0.02 to 0.03, and the eye's irradiance gives them 2.06 more. The eye stands in the sunlit part of the cabin, so the rule lights the cabin's dark far end with the window's light. Swept, today gives 1.11 at this cell with 0.57 misplaced. The CPU sweep with an even cone shape does not reach the engine's 2.06 there, so this study does not explain the whole excess.
+- **The lamp housing.** Read straight, today gives 1.35 with 0.63 misplaced, and the oracle 0.82 with none: here the misplaced light comes from the lines' geometry. But the sweep with the exact border already gives the housing 3.61 of the traced light, against the engine's 4.0. So the housing's excess comes from the sweep's spread. The read's misplaced light (1.56 swept) is less than its lost light (2.27) there.
+- **The three border places at 21 to 27.** The study of #205 found them in the parts of d14 on the GPU. Over whole cones, today's read misplaces 0.66 of the exact light on d14's border places. At the walk's cells, the misplaced light is only 0.02 to 0.05 of the traced light, because the sweep carries little of it there.
+
 ## Faults found on the way
 
 - The turned closed hall leaks through the taps or the planes (above), and so does near light with the ground 10 cm below the floor (3.5137851 in the base too). Both belong with #200.
@@ -416,5 +509,6 @@ Set `S` to a work folder. The scripts read `$S/pt8/dump/<scene>`, where the scen
 | `planes.py`, `far_store.py`, `pixel_read.py`, `passes.py` | One stage each |
 | `read_by_place.py`, `ceiling_by_place.py`, `seen_from_the_eye.py` | The prediction of the first build |
 | `pictures.py` | The pictures |
+| `bound/bound.py <scene>`, `bound/bdiag.py <scene> <cell>`, `bound/chart.py` | How much far light the far store can give a border place: `results/bound-*.txt` and `.json`, `results/bound-diag.txt`, `bound/straight-read.svg`. They run from `$S/pt8` beside the scripts of `build/` and `border/`, and need `bound/cread4.cpp` built there as `cread4` (`g++ -O3 -fopenmp -std=c++20`). The tracer for these numbers was built with `g++ -O3 -std=c++20 -pthread`, and it needs the `lay` and `prgb` modes of `tools/pt.cpp` |
 
 `results/` holds the output of each script.

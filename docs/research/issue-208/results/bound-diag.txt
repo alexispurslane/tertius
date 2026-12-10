@@ -1,0 +1,48 @@
+w30: store 128: first surface 0.530 of texels, with a back 0.297, with a second surface 0.523; surroundings 0.006 of the store light
+  thickness of the first surface where it has a back, m: percentiles 10/50/90 [0.329, 3.237, 273692.694]
+  oracle direct vs the study's exact (rad, its first surface): 1.000; lines that end on the second layer: deep 0.0366 with the outline test 0.0168; places behind a surface: today 0.0983 deep 0.0925
+w30 cell 1430 point [-0.55, -1.64, -4.91]: exact 0.3860, today 0.0514, lost 0.3517
+  surfaces that end the lost lines (2 m bins): share of the lost light, the surface's distance from the eye, its thickness (back - front) or none, the second surface's distance
+    near [ -0.   0. -10.]: share 0.86, distance 10.5 m, thickness 0.11 m (with a back 0.52), second 26.8 m | the true first surface along the line: 18.2 m from the place, its light 178.0; today reads 0.02, deep 0.02 (deep ends: [43, 3, 0, 2])
+    near [ -0.  -0. -12.]: share 0.07, distance 11.4 m, thickness 0.15 m (with a back 0.57), second 24.6 m | the true first surface along the line: 15.5 m from the place, its light 178.0; today reads 0.01, deep 0.01 (deep ends: [4, 3, 0, 0])
+    near [-0.  0. -8.]: share 0.06, distance 8.9 m, thickness 0.74 m (with a back 0.67), second 28.0 m | the true first surface along the line: 0.4 m from the place, its light 0.0; today reads 0.00, deep 0.00 (deep ends: [2, 0, 0, 4])
+    near [  2.  -0. -12.]: share 0.00, distance 11.6 m, thickness nan m (with a back 0.00), second 144.2 m | the true first surface along the line: 3.3 m from the place, its light 13.3; today reads 0.03, deep 0.03 (deep ends: [2, 0, 0, 0])
+    near [  2.  -0. -10.]: share 0.00, distance 9.9 m, thickness 0.56 m (with a back 0.18), second 123.0 m | the true first surface along the line: 0.8 m from the place, its light 0.0; today reads 0.01, deep 0.01 (deep ends: [20, 0, 0, 2])
+    near [ -2.  -0. -10.]: share 0.00, distance 10.0 m, thickness 1.05 m (with a back 0.25), second inf m | the true first surface along the line: 0.7 m from the place, its light 0.3; today reads 0.03, deep 0.03 (deep ends: [6, 0, 0, 2])
+  the oracle's misplaced light 0.002 of exact; of the oracle's light, the surroundings 0.004
+    oracle above exact near [  0.  -0. -12.] (4 m bins): share 0.50, exact 0.003, direct 0.001, surroundings 0.026, albedo [0.03, 0.04, 0.05], normal [0.0, -0.34, 0.38]
+    oracle above exact near [ 0. -0. -8.] (4 m bins): share 0.44, exact 0.003, direct 0.001, surroundings 0.026, albedo [0.03, 0.03, 0.03], normal [-0.01, -0.34, 0.25]
+    oracle above exact near [  -0.   80. -164.] (4 m bins): share 0.02, exact 177.983, direct 177.983, surroundings 0.115, albedo [0.6, 0.6, 0.58], normal [0.0, 0.87, 0.5]
+    oracle above exact near [  0.  16. -56.] (4 m bins): share 0.01, exact 177.983, direct 177.983, surroundings 0.115, albedo [0.6, 0.6, 0.58], normal [0.0, 0.87, 0.5]
+w30: store 128: first surface 0.530 of texels, with a back 0.297, with a second surface 0.523; surroundings 0.006 of the store light
+  thickness of the first surface where it has a back, m: percentiles 10/50/90 [0.329, 3.237, 273692.694]
+  oracle direct vs the study's exact (rad, its first surface): 1.000; lines that end on the second layer: deep 0.0366 with the outline test 0.0168; places behind a surface: today 0.0983 deep 0.0925
+w30 cell 1754 point [-0.55, -1.64, -3.91]: exact 0.4140, today 0.1449, lost 0.2792
+  surfaces that end the lost lines (2 m bins): share of the lost light, the surface's distance from the eye, its thickness (back - front) or none, the second surface's distance
+    near [ -0.   0. -10.]: share 0.75, distance 10.5 m, thickness 0.40 m (with a back 0.47), second 28.4 m | the true first surface along the line: 21.4 m from the place, its light 178.0; today reads 0.03, deep 0.02 (deep ends: [25, 6, 0, 1])
+    near [ -0.  -0. -12.]: share 0.07, distance 11.5 m, thickness 0.15 m (with a back 0.67), second 24.3 m | the true first surface along the line: 9.1 m from the place, its light 92.7; today reads 0.00, deep 0.01 (deep ends: [5, 1, 0, 0])
+    near [ 0.  0. -8.]: share 0.07, distance 8.8 m, thickness 1.14 m (with a back 0.57), second 30.4 m | the true first surface along the line: 1.1 m from the place, its light 11.8; today reads 0.04, deep 0.07 (deep ends: [5, 1, 0, 1])
+    near [-6.1039e+08  7.8919e+08  6.7821e+07]: share 0.06, distance inf m, thickness nan m (with a back 0.00), second inf m | the true first surface along the line: 1.3 m from the place, its light 87.3; today reads 0.00, deep 0.00 (deep ends: [0, 0, 1, 0])
+    near [-10.  10.  -2.]: share 0.01, distance 13.6 m, thickness 0.89 m (with a back 1.00), second inf m | the true first surface along the line: 0.8 m from the place, its light 85.8; today reads 81.20, deep 81.20 (deep ends: [3, 0, 1, 0])
+    near [ -2.  -0. -12.]: share 0.01, distance 12.1 m, thickness 0.07 m (with a back 0.20), second 12.9 m | the true first surface along the line: 3.0 m from the place, its light 0.4; today reads 0.00, deep 0.00 (deep ends: [4, 1, 0, 0])
+  the oracle's misplaced light 0.001 of exact; of the oracle's light, the surroundings 0.003
+    oracle above exact near [ 0.  0. -8.] (4 m bins): share 0.45, exact 0.003, direct 0.001, surroundings 0.026, albedo [0.03, 0.03, 0.03], normal [0.0, -0.33, 0.31]
+    oracle above exact near [  0.  -0. -12.] (4 m bins): share 0.44, exact 0.003, direct 0.001, surroundings 0.024, albedo [0.03, 0.03, 0.03], normal [0.0, -0.05, 0.46]
+    oracle above exact near [ -0.   4. -32.] (4 m bins): share 0.03, exact 177.983, direct 177.983, surroundings 0.115, albedo [0.6, 0.6, 0.58], normal [0.0, 0.87, 0.5]
+    oracle above exact near [ -0.  16. -52.] (4 m bins): share 0.02, exact 177.983, direct 177.983, surroundings 0.115, albedo [0.6, 0.6, 0.58], normal [0.0, 0.87, 0.5]
+cabin: store 128: first surface 0.993 of texels, with a back 0.844, with a second surface 0.550; surroundings 0.071 of the store light
+  thickness of the first surface where it has a back, m: percentiles 10/50/90 [0.665, 47.507, 100.779]
+  oracle direct vs the study's exact (rad, its first surface): 1.000; lines that end on the second layer: deep 0.1482 with the outline test 0.0254; places behind a surface: today 0.0660 deep 0.0562
+cabin cell 4994 point [-0.02, -1.55, 6.35]: exact 0.0885, today 0.1369, lost 0.0164
+  surfaces that end the lost lines (2 m bins): share of the lost light, the surface's distance from the eye, its thickness (back - front) or none, the second surface's distance
+    near [2. 2. 8.]: share 0.11, distance 8.9 m, thickness 0.52 m (with a back 0.11), second 9.4 m | the true first surface along the line: 0.3 m from the place, its light 0.3; today reads 0.00, deep 0.00 (deep ends: [4, 0, 0, 5])
+    near [-96. 106. -10.]: share 0.09, distance 143.3 m, thickness 0.52 m (with a back 1.00), second 144.6 m | the true first surface along the line: 131.5 m from the place, its light 8.3; today reads 0.08, deep 0.00 (deep ends: [0, 1, 0, 0])
+    near [ 84. 160.  -8.]: share 0.09, distance 180.1 m, thickness 0.20 m (with a back 1.00), second 198.7 m | the true first surface along the line: 169.0 m from the place, its light 6.7; today reads 0.02, deep 0.04 (deep ends: [0, 1, 0, 0])
+    near [-4.  2.  8.]: share 0.09, distance 9.2 m, thickness 0.48 m (with a back 1.00), second 105.1 m | the true first surface along the line: 165.2 m from the place, its light 0.1; today reads 0.00, deep 0.00 (deep ends: [2, 0, 0, 3])
+    near [-114.  104.   -0.]: share 0.08, distance 154.4 m, thickness 48.24 m (with a back 1.00), second 2021.5 m | the true first surface along the line: 119.4 m from the place, its light 8.0; today reads 0.16, deep 0.16 (deep ends: [1, 0, 0, 0])
+    near [ 2.  0. 10.]: share 0.08, distance 9.4 m, thickness 0.86 m (with a back 1.00), second 10.7 m | the true first surface along the line: 63.4 m from the place, its light 6.7; today reads 0.18, deep 0.35 (deep ends: [2, 0, 0, 0])
+  the oracle's misplaced light 0.649 of exact; of the oracle's light, the surroundings 0.452
+    oracle above exact near [ 0.  0. 16.] (4 m bins): share 0.21, exact 0.029, direct 0.022, surroundings 2.058, albedo [0.32, 0.3, 0.28], normal [0.0, 0.0, -1.0]
+    oracle above exact near [-4. -0. 12.] (4 m bins): share 0.12, exact 0.014, direct 0.006, surroundings 0.513, albedo [0.31, 0.3, 0.28], normal [0.74, -0.25, 0.17]
+    oracle above exact near [ 4.  0. 16.] (4 m bins): share 0.12, exact 0.021, direct 0.008, surroundings 2.049, albedo [0.32, 0.31, 0.28], normal [0.0, 0.0, -1.0]
+    oracle above exact near [-4.  0.  8.] (4 m bins): share 0.12, exact 0.015, direct 0.009, surroundings 0.531, albedo [0.32, 0.31, 0.29], normal [0.74, -0.25, 0.17]

@@ -1,0 +1,41 @@
+w30: store 128: first surface 0.530 of texels, with a back 0.297, with a second surface 0.523; surroundings 0.006 of the store light
+  thickness of the first surface where it has a back, m: percentiles 10/50/90 [0.329, 3.237, 273692.694]
+  oracle direct vs the study's exact (rad, its first surface): 1.000; lines that end on the second layer: deep 0.0366 with the outline test 0.0168; places behind a surface: today 0.0983 deep 0.0925
+  d14, every border place: 65728 lines, exact light 5.8329 per line
+     today       : read 1.105 of exact | lost 0.558 | misplaced 0.664
+     oracle      : read 0.952 of exact | lost 0.050 | misplaced 0.003
+     deep        : read 0.834 of exact | lost 0.597 | misplaced 0.431
+     deep_outline: read 0.860 of exact | lost 0.576 | misplaced 0.436
+     deep_backs  : read 1.558 of exact | lost 0.483 | misplaced 1.041
+  d10, every border place: 65728 lines, exact light 19.4859 per line
+     today       : read 1.092 of exact | lost 0.307 | misplaced 0.399
+     oracle      : read 0.953 of exact | lost 0.049 | misplaced 0.002
+     deep        : read 0.707 of exact | lost 0.339 | misplaced 0.046
+     deep_outline: read 0.721 of exact | lost 0.329 | misplaced 0.050
+     deep_backs  : read 0.881 of exact | lost 0.256 | misplaced 0.137
+  every cone, every border place: 2103296 lines, exact light 12.2075 per line
+     today       : read 0.882 of exact | lost 0.431 | misplaced 0.313
+     oracle      : read 0.933 of exact | lost 0.072 | misplaced 0.005
+     deep        : read 0.575 of exact | lost 0.487 | misplaced 0.062
+     deep_outline: read 0.617 of exact | lost 0.447 | misplaced 0.065
+     deep_backs  : read 0.603 of exact | lost 0.479 | misplaced 0.082
+  walk cell 2078: cells [2078], point [-0.55, -1.64, -2.91], traced from outside (full path) 0.2291
+     straight exact 0.834 | today 0.108 (lost 0.746, misplaced 0.020) | oracle 0.827 (lost 0.009, misplaced 0.001) | deep 0.227 (lost 0.715, misplaced 0.107) | deep_outline 0.156 (lost 0.724, misplaced 0.046) | deep_backs 0.344 (lost 0.663, misplaced 0.173) | oracle_direct 0.824 (lost 0.010, misplaced 0.000)
+     swept    exact 0.180 | today 0.055 (lost 0.149, misplaced 0.024) | oracle 0.179 (lost 0.003, misplaced 0.002) | deep 0.063 (lost 0.146, misplaced 0.029) | deep_outline 0.066 (lost 0.144, misplaced 0.031) | deep_backs 0.108 (lost 0.122, misplaced 0.050)
+     why today loses (straight, share of its lost light): own_texel 0.00, place_behind 0.00, no_back 0.47, inside_slab 0.00, past_back 0.53; median line depth over surface depth where it ended 1.17
+  walk cell 1754: cells [1754], point [-0.55, -1.64, -3.91], traced from outside (full path) 0.3812
+     straight exact 1.086 | today 0.380 (lost 0.733, misplaced 0.027) | oracle 1.058 (lost 0.029, misplaced 0.001) | deep 0.360 (lost 0.787, misplaced 0.060) | deep_outline 0.396 (lost 0.708, misplaced 0.018) | deep_backs 0.440 (lost 0.702, misplaced 0.056) | oracle_direct 1.054 (lost 0.032, misplaced 0.000)
+     swept    exact 0.280 | today 0.086 (lost 0.232, misplaced 0.038) | oracle 0.279 (lost 0.004, misplaced 0.003) | deep 0.099 (lost 0.226, misplaced 0.044) | deep_outline 0.103 (lost 0.224, misplaced 0.047) | deep_backs 0.162 (lost 0.190, misplaced 0.072)
+     why today loses (straight, share of its lost light): own_texel 0.06, place_behind 0.00, no_back 0.50, inside_slab 0.02, past_back 0.42; median line depth over surface depth where it ended 1.13
+  walk cell 1430: cells [1430], point [-0.55, -1.64, -4.91], traced from outside (full path) 0.3498
+     straight exact 1.104 | today 0.147 (lost 1.005, misplaced 0.049) | oracle 1.092 (lost 0.014, misplaced 0.002) | deep 0.237 (lost 0.991, misplaced 0.125) | deep_outline 0.149 (lost 0.996, misplaced 0.042) | deep_backs 0.402 (lost 0.860, misplaced 0.159) | oracle_direct 1.088 (lost 0.016, misplaced 0.000)
+     swept    exact 0.525 | today 0.161 (lost 0.437, misplaced 0.073) | oracle 0.523 (lost 0.007, misplaced 0.005) | deep 0.184 (lost 0.422, misplaced 0.081) | deep_outline 0.191 (lost 0.418, misplaced 0.085) | deep_backs 0.294 (lost 0.356, misplaced 0.126)
+     why today loses (straight, share of its lost light): own_texel 0.00, place_behind 0.06, no_back 0.38, inside_slab 0.00, past_back 0.56; median line depth over surface depth where it ended 1.10
+  walk cell 1106: cells [1106], point [-0.55, -1.64, -5.91], traced from outside (full path) 0.4446
+     straight exact 1.016 | today 0.154 (lost 0.914, misplaced 0.053) | oracle 1.007 (lost 0.013, misplaced 0.004) | deep 0.210 (lost 0.882, misplaced 0.076) | deep_outline 0.158 (lost 0.891, misplaced 0.033) | deep_backs 0.301 (lost 0.813, misplaced 0.099) | oracle_direct 1.001 (lost 0.015, misplaced 0.000)
+     swept    exact 0.670 | today 0.203 (lost 0.562, misplaced 0.095) | oracle 0.668 (lost 0.008, misplaced 0.006) | deep 0.232 (lost 0.539, misplaced 0.100) | deep_outline 0.239 (lost 0.535, misplaced 0.103) | deep_backs 0.359 (lost 0.458, misplaced 0.146)
+     why today loses (straight, share of its lost light): own_texel 0.00, place_behind 0.00, no_back 0.41, inside_slab 0.00, past_back 0.59; median line depth over surface depth where it ended 1.08
+  housing underside: cells [1806], point [-2.58, 1.39, -3.91], traced from outside (full path) 0.0628
+     straight exact 0.821 | today 1.348 (lost 0.104, misplaced 0.631) | oracle 0.815 (lost 0.006, misplaced 0.001) | deep 1.151 (lost 0.105, misplaced 0.436) | deep_outline 1.153 (lost 0.104, misplaced 0.436) | deep_backs 1.036 (lost 0.083, misplaced 0.298) | oracle_direct 0.814 (lost 0.007, misplaced 0.000)
+     swept    exact 3.612 | today 2.898 (lost 2.270, misplaced 1.556) | oracle 3.568 (lost 0.046, misplaced 0.002) | deep 1.316 (lost 2.740, misplaced 0.444) | deep_outline 1.772 (lost 2.304, misplaced 0.464) | deep_backs 2.780 (lost 1.467, misplaced 0.635)
+     why today loses (straight, share of its lost light): own_texel 0.48, place_behind 0.00, no_back 0.48, inside_slab 0.04, past_back 0.00; median line depth over surface depth where it ended 1.28

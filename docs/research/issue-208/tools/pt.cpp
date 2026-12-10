@@ -110,6 +110,25 @@ int main(int c,char**v){string d=v[1],f=v[2],mode=v[3];noslot=getenv("NOSLOT");s
  // two-surface paths whose surfaces are inside then inside, inside then outside, and any other two-surface path.
  if(mode=="split"){int n=P.size()/6;vector<double> o(n*5);atomic<int> k(0);vector<thread> th;auto in=[&](V x){V u=x-lo;return u.x>=0&&u.y>=0&&u.z>=0&&u.x<side&&u.y<side&&u.z<side;};
   for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){double*z=&P[6*i],*y=&o[5*i];V p(z[0],z[1],z[2]),nm(z[3],z[4],z[5]);Rng g{(uint64_t)i*104729+31};for(long m=0;m<ns;m++){V q0=p,dir=hemi(nm,g),thr(1,1,1);bool i0=false;for(int b=0;b<2;b++){Hit h;if(!cast(q0,dir,1e30,h,false))break;V al,em;surf(h,al,em);V nn=T[h.tri].n;if(dot(nn,dir)>0)nn=nn*-1;V x=q0+dir*h.t;bool ii=in(x);D l=LUM(thr*(em+al*direct(x,nn,g)));if(b==0){y[ii?0:1]+=l;i0=ii;}else y[!i0?4:ii?2:3]+=l;thr=thr*al;dir=hemi(nn,g);q0=x+nn*1e-4;}}for(int j=0;j<5;j++)y[j]/=ns;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
+ // lay: rays of 6 doubles. out: 19 doubles each. [0] 1 for a first surface, [1] its distance, [2] its light (glow and direct, luma), [3-5] its
+ // albedo, [6-8] its normal toward the ray's origin, [9] the distance of its back: the first hit after it whose face looks away from the ray,
+ // before any face that looks toward it, or -1. [10-18] the same as [0-8] for the second surface: the first hit after the back, or after the
+ // first surface when it has no back, whose face looks toward the ray. With INSET and STRIP, the first surface follows the far store's rule
+ // (mode far), for rays from the eye.
+ if(mode=="lay"){const char*ie=getenv("INSET");D IN=ie?atof(ie):0,ST=ie?atof(getenv("STRIP")):0;int n=P.size()/6;vector<double> o(n*19,0.);atomic<int> k(0);vector<thread> th;
+  for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){double*z=&P[6*i],*y=&o[19*i];V q0(z[0],z[1],z[2]),d=norm(V(z[3],z[4],z[5]));Rng g{(uint64_t)i*104729+5};
+   D f=1e30;for(int a=0;a<3;a++){D c=d[a];if(c!=0)f=min(f,((c>0?lo[a]+side:lo[a])-q0[a])/c);}
+   D r=0;Hit h;int stage=0;y[9]=-1;
+   auto put=[&](double*s,const Hit&hh,D t){V al,em;surf(hh,al,em);V nn=T[hh.tri].n;if(dot(nn,d)>0)nn=nn*-1;V x=q0+d*t;V L;for(long m=0;m<ns;m++)L=L+direct(x,nn,g);s[0]=1;s[1]=t;s[2]=LUM(em+al*(L*(1./ns)));s[3]=al.x;s[4]=al.y;s[5]=al.z;s[6]=nn.x;s[7]=nn.y;s[8]=nn.z;};
+   for(int j=0;j<400;j++){if(!cast(q0+d*r,d,1e30,h,false))break;r+=h.t;V x=q0+d*r;bool facing=dot(T[h.tri].n,d)<0;
+    if(stage==0){bool keep=true;if(ie){V u=x-lo;bool in=u.x>=IN&&u.y>=IN&&u.z>=IN&&u.x<side-IN&&u.y<side-IN&&u.z<side-IN;keep=!in||fabs(dot(T[h.tri].n,x))*(1/r-1/f)<=ST;}
+     if(keep){put(y,h,r);stage=1;}}
+    else if(stage==1){if(!facing){y[9]=r;stage=2;}else{put(y+10,h,r);break;}}
+    else if(facing){put(y+10,h,r);break;}
+    r+=1e-3;}}});
+  for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
+ // prgb: rays of 6 doubles. out: 3 doubles each, the full path radiance along the ray in rgb (mean of ns paths).
+ if(mode=="prgb"){int n=P.size()/6;vector<double> o(n*3);atomic<int> k(0);vector<thread> th;for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){double*z=&P[6*i],*y=&o[3*i];V q0(z[0],z[1],z[2]),d(z[3],z[4],z[5]);Rng g{(uint64_t)i*104729+13};V L,p1;bool h1;D by[BO]={0};for(long m=0;m<ns;m++)L=L+path(q0,d,g,by,p1,h1);L=L*(1./ns);y[0]=L.x;y[1]=L.y;y[2]=L.z;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
  if(mode=="hit"){int n=P.size()/6;vector<double> o(n*7);atomic<int> k(0);vector<thread> th;for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){V p,nn;double*z=&P[6*i],*r=&o[7*i];if(first(V(z[0],z[1],z[2]),norm(V(z[3],z[4],z[5])),p,nn)){r[0]=1;r[1]=p.x;r[2]=p.y;r[3]=p.z;r[4]=nn.x;r[5]=nn.y;r[6]=nn.z;}}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
  if(mode=="img"){int n=P.size()/6;vector<double> o(n*6);atomic<int> k(0);vector<thread> th;for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){V p,nn,s,q;double*z=&P[6*i];if(z[3]*z[3]+z[4]*z[4]+z[5]*z[5]>0&&first(V(z[0],z[1],z[2]),V(z[3],z[4],z[5]),p,nn)){Rng g{(uint64_t)i*104729+17};for(long m=0;m<ns;m++){D by[BO]={0};V p1;bool h;V x=hemi(nn,g);s=s+path(p+nn*1e-4,x,g,by,p1,h);q=q+direct(p,nn,g);}}s=s*(1./ns);q=q*(1./ns);double*w=&o[6*i];w[0]=s.x;w[1]=s.y;w[2]=s.z;w[3]=q.x;w[4]=q.y;w[5]=q.z;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
  // irr: 0 E / pi of the indirect light, 1 its standard error, 2 and 3 the light of one and of two surfaces' paths, 4 the part
