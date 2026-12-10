@@ -1,0 +1,416 @@
+#pragma warning disable TS0002, TS0011 // research probe
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>Research probe (#191): the light that a mover takes out of a uniform field, over its silhouette.</summary>
+[Collection(GpuCollection.Name)]
+public sealed class MoverAreaProbe
+{
+    private sealed record Part(string Mesh, Vector3 Center, Vector3 Size, Quaternion Turn);
+
+    private static Part Box(Vector3 center, Vector3 size, Quaternion? turn = null) =>
+        new("box", center, size, turn ?? Quaternion.Identity);
+
+    private static Quaternion Turn(float yaw, float pitch) =>
+        Quaternion.CreateFromYawPitchRoll(yaw * MathF.PI / 180, pitch * MathF.PI / 180, 0);
+
+    // Every size is in cells. A column and a person are in meters of the 1 m grid.
+    private static readonly Dictionary<string, Part[]> Shapes = new()
+    {
+        ["card across x 0.5"] = [Box(default, new(0.02f, 0.5f, 0.5f))],
+        ["card across x 0.9"] = [Box(default, new(0.02f, 0.9f, 0.9f))],
+        ["cube 0.4"] = [Box(default, new(0.4f))],
+        ["cube 0.4 turned"] = [Box(default, new(0.4f), Turn(30, 20))],
+        ["cube 0.8"] = [Box(default, new(0.8f))],
+        ["sphere 0.5"] = [new("sphere", default, new(0.5f), Quaternion.Identity)],
+        ["leg 0.14x0.9"] = [Box(default, new(0.14f, 0.9f, 0.14f), Turn(20, 8))],
+        ["person"] =
+        [
+            Box(new(0.12f, -0.45f, 0.10f), new(0.14f, 0.85f, 0.16f), Turn(0, 12)),
+            Box(new(-0.12f, -0.45f, -0.10f), new(0.14f, 0.85f, 0.16f), Turn(0, -12)),
+            Box(new(0, 0.27f, 0), new(0.40f, 0.6f, 0.24f)),
+            Box(new(0.26f, 0.22f, -0.08f), new(0.1f, 0.6f, 0.1f), Turn(0, -15)),
+            Box(new(-0.26f, 0.22f, 0.08f), new(0.1f, 0.6f, 0.1f), Turn(0, 15)),
+            new("sphere", new(0, 0.72f, 0), new(0.22f, 0.26f, 0.24f), Quaternion.Identity),
+        ],
+        ["one-sided card facing +x"] = [new("plane", default, new(0.5f, 1, 0.5f), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2))],
+    };
+
+    private static MeshData MeshOf(string name) =>
+        name switch
+        {
+            "box" => Primitives.Box(new(0.5f)),
+            "sphere" => Primitives.Sphere(0.5f, 24, 12),
+            _ => Primitives.Plane(0.5f),
+        };
+
+    // The area of the silhouette along `step`, on the plane across its major axis `axis`, in cells², by samples 1/128 cell apart.
+    private static float Silhouette(Part[] parts, Vector3 step, int axis)
+    {
+        const int n = 640;
+        const float span = 5;
+        var hit = new bool[n * n];
+        int u = (axis + 1) % 3, v = (axis + 2) % 3;
+        foreach (Part part in parts)
+        {
+            MeshData mesh = MeshOf(part.Mesh);
+            var at = mesh.Vertices.Select(x =>
+            {
+                Vector3 p = part.Center + Vector3.Transform(x.Position * part.Size, part.Turn);
+                p -= step * (p[axis] / step[axis]);
+                return new Vector2(p[u], p[v]);
+            }).ToArray();
+            for (int t = 0; t + 2 < mesh.Indices.Length; t += 3)
+            {
+                Vector2 a = at[mesh.Indices[t]], b = at[mesh.Indices[t + 1]], c = at[mesh.Indices[t + 2]];
+                float turn = Cross(b - a, c - a);
+                if (MathF.Abs(turn) < 1e-9f)
+                    continue;
+                Vector2 lo = (Vector2.Min(a, Vector2.Min(b, c)) + new Vector2(span / 2)) * (n / span);
+                Vector2 hi = (Vector2.Max(a, Vector2.Max(b, c)) + new Vector2(span / 2)) * (n / span);
+                for (int j = Math.Max(0, (int)lo.Y); j <= Math.Min(n - 1, (int)hi.Y); j++)
+                for (int i = Math.Max(0, (int)lo.X); i <= Math.Min(n - 1, (int)hi.X); i++)
+                {
+                    Vector2 p = new Vector2(i + 0.5f, j + 0.5f) * (span / n) - new Vector2(span / 2);
+                    float x = Cross(b - a, p - a) / turn, y = Cross(c - b, p - b) / turn, z = Cross(a - c, p - c) / turn;
+                    if (x >= 0 && y >= 0 && z >= 0)
+                        hit[i + n * j] = true;
+                }
+            }
+        }
+        return hit.Count(h => h) * (span / n) * (span / n);
+    }
+
+    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void Silhouettes(int level)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            var meshes = new Dictionary<string, MeshId>();
+            foreach (string name in new[] { "box", "sphere", "plane" })
+                meshes[name] = renderer.CreateMesh(MeshOf(name));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            float cell = 0.25f * (1 << level);
+            foreach ((string shape, Part[] parts) in Shapes)
+            {
+                if (level == 0 && shape is "person")
+                    continue;
+                var random = new Random(7);
+                var places = new List<(string Kind, Vector3 At)>
+                {
+                    ("in one cell", new(0.5f, 0.5f, 0.5f)),
+                    ("in one cell", new(0.35f, 0.45f, 0.55f)),
+                    ("in one cell", new(0.65f, 0.55f, 0.45f)),
+                    ("in one cell", new(0.28f, 0.5f, 0.5f)),
+                    ("in one cell", new(0.72f, 0.5f, 0.5f)),
+                    ("straddles x", new(0.02f, 0.5f, 0.5f)),
+                    ("straddles y", new(0.5f, 0.02f, 0.5f)),
+                    ("straddles z", new(0.5f, 0.5f, 0.02f)),
+                    ("straddles all", new(0.03f, 0.04f, 0.02f)),
+                };
+                for (int i = 0; i < 16; i++)
+                    places.Add(("random", new(random.NextSingle(), random.NextSingle(), random.NextSingle())));
+                var all = new Dictionary<string, List<float>>();
+                foreach ((string kind, Vector3 at) in places)
+                foreach (bool moving in new[] { true, false })
+                {
+                    RenderSnapshot scene = Gpu.DarkSnapshot();
+                    uint entity = 1;
+                    foreach (Part part in parts)
+                    {
+                        RenderInstance instance = Gpu.Instance(
+                            mesh: meshes[part.Mesh],
+                            material: black,
+                            position: (at + part.Center) * cell,
+                            scale: part.Size * cell,
+                            chainDepth: TestChains.CamerasFrame,
+                            rotation: part.Turn,
+                            entity: entity++
+                        );
+                        if (moving)
+                            instance.PreviousPosition = instance.Position + new Vector3(0.01f, 0, 0);
+                        scene.Instances.Add(instance);
+                    }
+                    renderer.Render(scene, 1f);
+                    Vector4[] field = renderer.ReadVolumeField();
+                    Vector4 grid = renderer.ReadVolumeGrids()[level];
+                    for (int d = 0; d < 32; d++)
+                    {
+                        (int X, int Y, int Z) s = VolumeSweepLayout.DirectionStep(d);
+                        var step = new Vector3(s.X, s.Y, s.Z);
+                        int axis = d % 4 == 3 ? 0 : d % 4;
+                        float silhouette = Silhouette(parts, step, axis);
+                        float reach = parts.Max(p => MathF.Abs(p.Center[axis]) + p.Size.Length() / 2);
+                        float end = at[axis] + MathF.Sign(step[axis]) * reach;
+                        int slice = (int)MathF.Floor(end - grid[axis] / grid.W) + MathF.Sign(step[axis]);
+                        float lost = 0;
+                        int side = VolumeSweepLayout.SideOf(level);
+                        for (int j = 0; j < side; j++)
+                        for (int i = 0; i < side; i++)
+                        {
+                            int[] c = new int[3];
+                            c[axis] = slice;
+                            c[(axis + 1) % 3] = i;
+                            c[(axis + 2) % 3] = j;
+                            lost += 1 - field[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (c[0], c[1], c[2])))].W;
+                        }
+                        string sort = d % 4 == 3 ? "diagonal" : d % 4 == 0 ? (step.X > 0 ? "steep +x" : "steep -x") : "tilted";
+                        string key = $"{(moving ? "mover" : "at rest")} | {kind} | {sort}";
+                        if (!all.TryGetValue(key, out List<float>? list))
+                            all[key] = list = [];
+                        list.Add(lost / silhouette);
+                    }
+                }
+                foreach ((string key, List<float> r) in all.OrderBy(p => p.Key, StringComparer.Ordinal))
+                    VolumeTestReport.Write(
+                        $"L{level} | {shape} | {key} | mean {r.Average():F3} | min {r.Min():F3} | max {r.Max():F3}"
+                    );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // A person in meters against each grid, a wide panel in open air, and a panel that fills the doorway of a closed room.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PersonInMeters(int level)
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            var meshes = new Dictionary<string, MeshId>();
+            foreach (string name in new[] { "box", "sphere", "plane" })
+                meshes[name] = renderer.CreateMesh(MeshOf(name));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            float cell = 0.25f * (1 << level);
+            foreach (string shape in new[] { "person", "torso", "leg" })
+            foreach (bool moving in new[] { true, false })
+            {
+                Part[] parts = shape switch
+                {
+                    "person" => Shapes["person"],
+                    "torso" => [Box(default, new(0.4f, 0.6f, 0.24f))],
+                    _ => Shapes["leg 0.14x0.9"],
+                };
+                var random = new Random(11);
+                var all = new SortedDictionary<string, List<float>>(StringComparer.Ordinal);
+                for (int i = 0; i < 16; i++)
+                {
+                    Vector3 at = new Vector3(random.NextSingle(), random.NextSingle(), random.NextSingle()) * cell;
+                    RenderSnapshot scene = Gpu.DarkSnapshot();
+                    uint entity = 1;
+                    foreach (Part part in parts)
+                        scene.Instances.Add(Of(meshes[part.Mesh], black, part, at, moving, entity++));
+                    renderer.Render(scene, 1f);
+                    Vector4[] field = renderer.ReadVolumeField();
+                    Vector4 grid = renderer.ReadVolumeGrids()[level];
+                    int side = VolumeSweepLayout.SideOf(level);
+                    for (int d = 0; d < 32; d++)
+                    {
+                        (int X, int Y, int Z) s = VolumeSweepLayout.DirectionStep(d);
+                        var step = new Vector3(s.X, s.Y, s.Z);
+                        int axis = d % 4 == 3 ? 0 : d % 4;
+                        if (axis == 1)
+                            continue; // the standing person's shadow leaves the finest grid along y
+                        float silhouette = Silhouette(parts, step, axis) / (cell * cell);
+                        float reach = parts.Max(p => MathF.Abs(p.Center[axis]) + p.Size[axis] / 2 + 0.1f);
+                        float end = (at[axis] + MathF.Sign(step[axis]) * reach - grid[axis]) / cell;
+                        int slice = (int)MathF.Floor(end) + MathF.Sign(step[axis]);
+                        float lost = 0;
+                        for (int j = 0; j < side; j++)
+                        for (int k = 0; k < side; k++)
+                        {
+                            int[] c = new int[3];
+                            c[axis] = slice;
+                            c[(axis + 1) % 3] = j;
+                            c[(axis + 2) % 3] = k;
+                            lost += 1 - field[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (c[0], c[1], c[2])))].W;
+                        }
+                        string key = d % 4 == 3 ? "diagonal" : "tilted";
+                        if (!all.TryGetValue(key, out List<float>? list))
+                            all[key] = list = [];
+                        list.Add(lost / silhouette);
+                    }
+                }
+                foreach ((string key, List<float> r) in all)
+                    VolumeTestReport.Write(
+                        $"M | grid {cell} m | {shape} | {(moving ? "mover" : "at rest")} | {key} | mean {r.Average():F3} | min {r.Min():F3} | max {r.Max():F3}"
+                    );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static RenderInstance Of(MeshId mesh, MaterialId material, Part part, Vector3 at, bool moving, uint entity)
+    {
+        RenderInstance instance = Gpu.Instance(
+            mesh: mesh,
+            material: material,
+            position: at + part.Center,
+            scale: part.Size,
+            chainDepth: TestChains.CamerasFrame,
+            rotation: part.Turn,
+            entity: entity
+        );
+        if (moving)
+            instance.PreviousPosition = instance.Position + new Vector3(0, 0.01f, 0);
+        return instance;
+    }
+
+    private static string Class(int d, bool towardPlus)
+    {
+        (int X, int Y, int Z) s = VolumeSweepLayout.DirectionStep(d);
+        if (s.X > 0 != towardPlus)
+            return "away";
+        if (d % 4 == 3)
+            return "diagonal";
+        return d % 4 == 0 ? "steep (3,1,1)" : "along (1,3,1)";
+    }
+
+    [Fact]
+    public void PanelInOpenAir()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(MeshOf("box"));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            for (int level = 0; level < 3; level++)
+            foreach (float turn in new[] { 0f, 25f })
+            foreach (bool moving in new[] { true, false })
+            foreach (float place in new[] { 0.1f, 0.3f, 0.5f, 0.7f, 0.9f })
+            {
+                float cell = 0.25f * (1 << level);
+                RenderSnapshot scene = Gpu.DarkSnapshot();
+                // 10 cells square and 0.05 cell thick, across x: the cells behind its middle see no open air past it.
+                Part part = Box(default, new Vector3(0.05f, 11, 11) * cell, Turn(turn, 0));
+                scene.Instances.Add(Of(box, black, part, new Vector3(place, 0.5f, 0.5f) * cell, moving, entity: 1));
+                renderer.Render(scene, 1f);
+                Vector4[] field = renderer.ReadVolumeField();
+                Vector4 grid = renderer.ReadVolumeGrids()[level];
+                var sums = new SortedDictionary<string, List<float>>(StringComparer.Ordinal);
+                int zero = (int)MathF.Round(-grid.X / grid.W);
+                for (int d = 0; d < 32; d++)
+                {
+                    float t = field[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (zero + 1, zero, zero)))].W;
+                    string key = Class(d, towardPlus: true);
+                    if (!sums.TryGetValue(key, out List<float>? list))
+                        sums[key] = list = [];
+                    list.Add(t);
+                }
+                VolumeTestReport.Write(
+                    $"P | grid {cell} m | panel turned {turn} | x {place} cell | {(moving ? "mover" : "at rest")} | "
+                        + string.Join(" | ", sums.Where(p => p.Key != "away").Select(p => $"{p.Key} {p.Value.Average():F3} (max {p.Value.Max():F3})"))
+                );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // A closed room 4 m a side (walls 0.1 m thick) with a doorway 1 m wide and 2 m high in its +x wall, and a door panel
+    // 0.05 m thick that overlaps the doorway by 0.05 m on every side, inside the wall. The transmission of the room's
+    // cells, over every direction: 0 in a closed room.
+    [Fact]
+    public void PanelInADoorway()
+    {
+        VulkanRenderer renderer = Gpu.VolumeRenderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(MeshOf("box"));
+            MaterialId black = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0));
+            foreach (float wall in new[] { -2.0f, -2.13f, -2.31f })
+            foreach (string door in new[] { "none", "at rest", "mover" })
+            {
+                RenderSnapshot scene = Gpu.DarkSnapshot();
+                uint entity = 1;
+                void Add(Vector3 low, Vector3 high, bool moving = false) =>
+                    scene.Instances.Add(Of(box, black, Box((low + high) / 2, high - low), default, moving, entity++));
+                float x1 = wall + 4;
+                const float lo = -2.02f, hi = 2.02f;
+                Add(new(wall - 0.1f, lo, lo), new(wall, hi, hi));
+                Add(new(wall, lo, lo), new(x1, lo + 0.1f, hi));
+                Add(new(wall, hi - 0.1f, lo), new(x1, hi, hi));
+                Add(new(wall, lo, lo), new(x1, hi, lo + 0.1f));
+                Add(new(wall, lo, hi - 0.1f), new(x1, hi, hi));
+                Add(new(x1, lo, lo), new(x1 + 0.1f, hi, -0.5f));
+                Add(new(x1, lo, 0.5f), new(x1 + 0.1f, hi, hi));
+                Add(new(x1, 0.08f, -0.5f), new(x1 + 0.1f, hi, 0.5f));
+                if (door != "none")
+                    Add(new(x1 - 0.08f, lo, -0.55f), new(x1 - 0.03f, 0.13f, 0.55f), door == "mover");
+                renderer.Render(scene, 1f);
+                Vector4[] field = renderer.ReadVolumeField();
+                Vector4[] grids = renderer.ReadVolumeGrids();
+                if (wall == -2.31f)
+                {
+                    uint[] planes = renderer.ReadVolumePlanes();
+                    (Vector4[] areas, Vector3[] _, int[] _, uint[] vis) = renderer.ReadVolumePlaneVisibility();
+                    uint[] taps = renderer.ReadVolumeTaps();
+                    int zero = (int)MathF.Round(-grids[2].X / grids[2].W);
+                    foreach (int cx in new[] { zero, zero + 1, zero + 2 })
+                    {
+                        (int X, int Y, int Z) c = (cx, zero - 1, zero);
+                        int cell = VolumePlanes.CellOf(2, c);
+                        VolumeTestReport.Write(
+                            $"C door {door} cell x {cx - zero}: dropped {VolumePlanes.DroppedBins(planes, cell)}, tap along -x passes {(taps[2 * (VolumeSweepLayout.TapSlot((-1, 0, 0)) * VolumeSweepLayout.CellCount + cell)] & 0xffff) / 65535f:F2}, T steep (-3,1,1) {field[VolumeSweepLayout.FieldIndex(2, 4, VolumeSweepLayout.CellIndex(2, c))].W:F3}"
+                        );
+                        foreach ((int slot, VolumePlanes.Plane plane) in VolumePlanes.SlotsOf(planes, cell))
+                        {
+                            Vector4 an = areas[cell * 6 + slot] / 4096;
+                            VolumeTestReport.Write(
+                                $"C    {slot} facing {plane.Facing} offset {plane.Offset:F2} mask {plane.Mask:x4} area {an.W:F3} normal ({an.X:F2}, {an.Y:F2}, {an.Z:F2})"
+                            );
+                        }
+                    }
+                }
+                for (int level = 0; level < 3; level++)
+                {
+                    Vector4 grid = grids[level];
+                    int side = VolumeSweepLayout.SideOf(level);
+                    var sums = new SortedDictionary<string, List<float>>(StringComparer.Ordinal);
+                    for (int z = 0; z < side; z++)
+                    for (int y = 0; y < side; y++)
+                    for (int x = 0; x < side; x++)
+                    {
+                        Vector3 p = new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(x, y, z) + new Vector3(0.5f)) * grid.W;
+                        float margin = grid.W / 2;
+                        if (p.X < wall + margin || p.X > x1 - 0.08f - margin || MathF.Max(MathF.Abs(p.Y), MathF.Abs(p.Z)) > 1.92f - margin)
+                            continue;
+                        for (int d = 0; d < 32; d++)
+                        {
+                            string key = Class(d, towardPlus: false);
+                            if (!sums.TryGetValue(key, out List<float>? list))
+                                sums[key] = list = [];
+                            list.Add(field[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (x, y, z)))].W);
+                        }
+                    }
+                    VolumeTestReport.Write(
+                        $"D | grid {grid.W} m | wall x {x1:F2} | door {door} | "
+                            + string.Join(" | ", sums.Select(p => $"{p.Key} {p.Value.Average():F4} (max {p.Value.Max():F3})"))
+                    );
+                }
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+}

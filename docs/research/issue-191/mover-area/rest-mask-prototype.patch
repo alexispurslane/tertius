@@ -1,0 +1,195 @@
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index a40928dfa..b7ae44b03 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -150,8 +150,16 @@ internal sealed unsafe class LightVolumePass : RenderPass
+ 
+     internal const uint BorderLightBytes = Directions * BorderLobes * 16;
+ 
+-    // The list of border taps (LightGrid.borderTaps), after the far lobes: 57,111,936 bytes in.
+-    private const uint BorderTapsOffset = BorderLightOffset + BorderLightBytes;
++    // The masks of the bins' movers (LightGrid.moversMasks), after the far lobes: 57,111,936 bytes in.
++    internal const uint MoversMasksOffset = BorderLightOffset + BorderLightBytes;
++    internal const uint MoversMasksBytes = CellCount * BinsPerCell * 4;
++
++    // The planes' rest masks (volume.glsl, THE REST MASK), laid out as the center masks: 58,121,664 bytes in.
++    internal const uint PlaneRestOffset = MoversMasksOffset + MoversMasksBytes;
++    internal const uint PlaneRestBytes = CellCount * 3 * 4;
++
++    // The list of border taps (LightGrid.borderTaps), after the planes' rest masks: 58,289,952 bytes in.
++    private const uint BorderTapsOffset = PlaneRestOffset + PlaneRestBytes;
+ 
+     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
+     // grid where the cell's share is below 1.
+@@ -679,7 +687,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
+         Clear(CounterOffset, ClearBytes);
+         Clear(BinsOffset, BinsBytes);
+         if (!looksZero)
++        {
+             Clear(LooksOffset, LooksBytes);
++            Clear(MoversMasksOffset, MoversMasksBytes);
++        }
+ 
+         void Clear(uint offset, uint bytes) =>
+             context.Vk.CmdFillBuffer(
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index b611fe0d5..09131d971 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -62,7 +62,9 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer
+     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
+     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
+     vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
+-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,111,936
++    uint moversMasks[CellCount * 18];                  // the masks of the bins' movers (THE BINS), offset 57,111,936
++    uint planeRest[CellCount * 3];                     // the planes' rest masks (THE REST MASK), offset 58,121,664
++    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 58,289,952
+ }
+ volume;
+ 
+@@ -129,6 +131,8 @@ const int LookGroups = 2;
+ // The block of volume.looks that holds the bins' movers' shapes.
+ const int MoversShapeBlock = 2;
+ const int LookBlocks = 3;
++// Where volume.moversMasks starts, in words from volume.looks.
++const uint MoversMasksFromLooks = 6480624u;
+ int lookIndex(int block, int cell, int bin)
+ {
+     return ((block * CellCount + cell) * BinsPerCell + bin) * LookWords;
+@@ -497,6 +501,11 @@ uint planeCentersOf(int globalCell, int s)
+ {
+     return (volume.planeCenters[globalCell * 3 + s / 2] >> (16u * uint(s & 1))) & 0xffffu;
+ }
++// The rest mask of slot `s` of the global cell `globalCell` (THE REST MASK).
++uint planeRestMaskOf(int globalCell, int s)
++{
++    return (volume.planeRest[globalCell * 3 + s / 2] >> (16u * uint(s & 1))) & 0xffffu;
++}
+ // The read mask of a plane with the touch mask `touch` and the center mask `centers` (THE TWO MASKS): the center
+ // columns, and the touched columns that no center column borders, across or along a diagonal.
+ uint planeReadMask(uint touch, uint centers)
+@@ -689,7 +698,7 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
+             pass *= 1.0
+                 - planeReadBlock(packed) * crossed
+                     * (1.0 - planeCoverPass(planeMaskCover(planeReadMask(mask, planeCentersOf(globalCell, s)), across)));
+-        else if (planeMaskHolds(mask, across))
++        else if (planeMaskHolds(mask, across) && planeMaskHolds(planeRestMaskOf(globalCell, s), across))
+             pass = 0.0;
+         if (pass == 0.0)
+         {
+diff --git a/src/Tertius.Rendering/Shaders/volume_capture.comp b/src/Tertius.Rendering/Shaders/volume_capture.comp
+index 4e71951c3..892aefb0f 100644
+--- a/src/Tertius.Rendering/Shaders/volume_capture.comp
++++ b/src/Tertius.Rendering/Shaders/volume_capture.comp
+@@ -557,7 +557,9 @@ void binSampleWords(float area, vec3 n, vec3 local, out uint areaWord, out ivec3
+ void addToTargetBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 placeWords, bool mover)
+ {
+     WordTarget bins = WordTarget(capture.bins);
+-    if (bit != 0u)
++    if (bit != 0u && mover)
++        atomicOr(WordTarget(capture.look).words[MoversMasksFromLooks + uint(at / BinWords)], bit);
++    else if (bit != 0u)
+         atomicOr(bins.words[at + 7], bit);
+     if (areaWord == 0u)
+         return;
+diff --git a/src/Tertius.Rendering/Shaders/volume_planes.comp b/src/Tertius.Rendering/Shaders/volume_planes.comp
+index 4cb7eca0c..216154d1e 100644
+--- a/src/Tertius.Rendering/Shaders/volume_planes.comp
++++ b/src/Tertius.Rendering/Shaders/volume_planes.comp
+@@ -38,7 +38,7 @@ uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
+ // The offset of the field point of the global cell `cell` from its center, in its cells (THE FIELD POINT), from the
+ // planes that the pass has written: the plane nearest the point moves it first, each plane moves it once, and a plane
+ // that moved it before and faces against the move keeps it at least as far in front of itself as of the moving plane.
+-vec3 fieldPointOffset(int cell)
++vec3 fieldPointOffset(int cell, uint rest[3])
+ {
+     vec3 point = vec3(0.5);
+     uint moved = 0u;
+@@ -49,9 +49,9 @@ vec3 fieldPointOffset(int cell)
+         for (int s = 0; s < PlanesPerCell; ++s)
+         {
+             uvec2 packed = volume.planes[cell * PlanesPerCell + s];
+-            uint mask = planeMaskOf(packed);
+-            if (mask == 0u)
++            if (planeMaskOf(packed) == 0u)
+                 break;
++            uint mask = (rest[s / 2] >> (16u * uint(s & 1))) & 0xffffu;
+             float height = dot(planeNormalOf(packed), point - vec3(0.5)) - planeOffsetOf(packed);
+             if (((moved >> uint(s)) & 1u) != 0u || abs(height) >= abs(nearestHeight))
+                 continue;
+@@ -90,6 +90,7 @@ void main()
+         areas[b] = volumeBins.binWords[(cell * BinsPerCell + b) * BinWords];
+     uint taken = 0u;
+     uint centers[3] = uint[3](0u, 0u, 0u);
++    uint rest[3] = uint[3](0u, 0u, 0u);
+     for (int s = 0; s < PlanesPerCell; ++s)
+     {
+         int best = -1;
+@@ -109,6 +110,8 @@ void main()
+         int at = (cell * BinsPerCell + best) * BinWords;
+         vec3 sums = vec3(int(volumeBins.binWords[at + 1]), int(volumeBins.binWords[at + 2]),
+                          int(volumeBins.binWords[at + 3]));
++        uint restMasks = volumeBins.binWords[at + 7];
++        uint masks = restMasks | volume.moversMasks[cell * BinsPerCell + best];
+         int facing = best / HeightBins;
+         vec3 n = dot(sums, sums) > 0.0 ? normalize(sums) : axisNormal(facing);
+         vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
+@@ -116,9 +119,10 @@ void main()
+         float flatness = sqrt(dot(sums, sums)) / (float(bestArea) * BinNormalScale);
+         uint bend = min(15u, uint(roundEven(max(0.0, 1.0 - flatness) * PlaneBendSteps)));
+         volume.planes[cell * PlanesPerCell + s] =
+-            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu)
++            packPlane(n, dot(n, local - vec3(0.5)), facing, masks & 0xffffu)
+             | uvec2(bend << 28u, 0u);
+-        centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
++        centers[s / 2] |= (masks >> 16u) << (16u * uint(s & 1));
++        rest[s / 2] |= (restMasks & 0xffffu) << (16u * uint(s & 1));
+         for (int g = 0; g < LookGroups; ++g)
+             for (int w = 0; w < LookWords; ++w)
+                 volume.planeLooks[planeLookIndex(cell, s) + g * LookWords + w] = volume.looks[lookIndex(g, cell, best) + w];
+@@ -141,11 +145,16 @@ void main()
+                 for (int w = 0; w < LookWords; ++w)
+                     volume.looks[lookIndex(block, cell, b) + w] = 0u;
+     for (int k = 0; k < 3; ++k)
++    {
+         volume.planeCenters[cell * 3 + k] = centers[k];
++        volume.planeRest[cell * 3 + k] = rest[k];
++    }
++    for (int b = 0; b < BinsPerCell; ++b)
++        volume.moversMasks[cell * BinsPerCell + b] = 0u;
+     bool dropped = false;
+     for (int b = 0; b < BinsPerCell; ++b)
+         dropped = dropped || (((taken >> uint(b)) & 1u) == 0u && areas[b] > 0u);
+     if (dropped)
+         volume.planes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
+-    volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell));
++    volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell, rest));
+ }
+diff --git a/src/Tertius.Rendering/Shaders/volume_restrict.comp b/src/Tertius.Rendering/Shaders/volume_restrict.comp
+index e60f19d7f..e926f28d3 100644
+--- a/src/Tertius.Rendering/Shaders/volume_restrict.comp
++++ b/src/Tertius.Rendering/Shaders/volume_restrict.comp
+@@ -91,6 +91,7 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
+     vec3 normal[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
+     vec3 place[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
+     uint mask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
++    uint moversMask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
+     float look0[ThirdLookWords], look1[ThirdLookWords], look2[ThirdLookWords];
+     [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
+     {
+@@ -123,6 +124,7 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
+             normal[parentBin] += childNormal * 0.25;
+             place[parentBin] += share * BinPlaceScale * local;
+             mask[parentBin] |= restrictedMask(volumeBins.binWords[at + 7], oct[u], oct[v]);
++            moversMask[parentBin] |= restrictedMask(volume.moversMasks[at / BinWords], oct[u], oct[v]);
+             float child[ThirdLookWords];
+             [[unroll]] for (int g = 0; g < LookGroups; ++g)
+             {
+@@ -167,6 +169,7 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
+             volumeBins.binWords[at + 4 + i] += uint(int(roundEven(placeWords[i])));
+         }
+         volumeBins.binWords[at + 7] |= mask[hb];
++        volume.moversMasks[at / BinWords] |= moversMask[hb];
+     }
+     addRestrictedLook(parentCell, facing * HeightBins, look0);
+     addRestrictedLook(parentCell, facing * HeightBins + 1, look1);
