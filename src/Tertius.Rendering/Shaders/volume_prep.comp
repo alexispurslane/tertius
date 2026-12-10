@@ -267,6 +267,10 @@ void main()
     // the fill, a 1 m cell at a room's edge whose wall closed three of its four taps read 0.82 of the walls' light.
     vec3 selfEmit = vec3(0.0);
     float keep = 1.0;
+    // The mean light of the cell's own planes along the direction, per unit of their cover. THE HAND-OVER'S FILL below
+    // gives it to a closed share of the hand-over that no hit fills.
+    vec3 ownLight = vec3(0.0);
+    bool ownPlanes = false;
     uint selfVis = tapVisSides(selfTap);
     if (selfVis != 0u)
     {
@@ -291,6 +295,9 @@ void main()
             selfEmit /= selfCov;
             selfCov = 1.0;
         }
+        ownPlanes = selfCov > 0.0;
+        if (ownPlanes)
+            ownLight = selfEmit / selfCov;
         keep = passTotal > 1e-6 ? min(1.0, (1.0 - selfCov) / passTotal) : 1.0;
         if (selfCov > 0.0 && orphan > 0.0)
             selfEmit *= (selfCov + min(orphan, max(0.0, 1.0 - passTotal - selfCov))) / selfCov;
@@ -301,6 +308,16 @@ void main()
     if (share < 1.0)
     {
         // Only a finer level fades (cellShare), so a cell whose share is below 1 has a parent.
+        // THE HAND-OVER'S FILL: the hand-over reads the coarser cell's light. A surface that closes the hand-over's line
+        // lies between the cell's field point and that light, and no way around the surface reaches it. So the
+        // hand-over is separated (THE SEPARATED TAP), and the surface's light fills the closed share. The hit fills it
+        // when a plane of another cell closed the line. The cell's own planes fill it (`ownLight`) when one of them
+        // closed the line and no hit fills it. A direction along which neither sends light keeps the loss.
+        // Without the fill, a wall cell in the fading layer lost the closed share of its light. In a glowing corridor
+        // such cells read as low as 0.023 of the walls' glow at a share of 0.04 (LightVolumeFurnaceTests). In a
+        // corridor lit from one end, a snap that made such a cell the grid's border cell raised its emission 4 times
+        // (0.0184 to 0.0758), and the end wall's light stepped at the snap
+        // (AnEndWallLitAlongACorridorChangesNoMoreAtASnapThanBetweenTheStepsBesideIt, with the baffle).
         float hPass = tapPassShare(selfTap);
         float hCov = 0.0;
         if (tapHitCode(selfTap) < 162u)
@@ -308,7 +325,12 @@ void main()
             ivec3 coarse = parentCellOf(c, level);
             accumulateTapHit(selfTap, level, c, coarse, step, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
         }
-        hCov = closeTap(1.0 - hPass, false, hEmit, hCov);
+        hCov = closeTap(1.0 - hPass, true, hEmit, hCov);
+        if (hCov <= 0.0 && hPass < 1.0 && ownPlanes)
+        {
+            hCov = 1.0 - hPass;
+            hEmit = hCov * ownLight;
+        }
         float effPass = min(hPass, 1.0 - hCov);
         wParent = (1.0 - share) * effPass;
     }

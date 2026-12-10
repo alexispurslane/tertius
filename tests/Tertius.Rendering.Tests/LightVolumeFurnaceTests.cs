@@ -170,4 +170,125 @@ public sealed class LightVolumeFurnaceTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>
+    /// A glowing corridor 2.2 m wide and high, 12 m long along z, around the eye: its walls run through the finest
+    /// grid's fading layer at its z faces. The eye stands 0.115 m along +z from a lattice point of the grid, so a cell of
+    /// the layer at the -z face has a share of 0.04 and hands 0.96 of its light over to the coarser grid. The coarser
+    /// cell that holds a wall cell's place has its center behind the wall, so the wall closes the hand-over's line, and
+    /// the light of the wall fills that part (THE HAND-OVER'S FILL in volume_prep.comp). A field point in
+    /// the corridor sees the walls in every direction, so every field entry of such a wall cell carries the walls'
+    /// radiance within 5%. The cells where two walls meet are left out: their entries along the edge fall short for other
+    /// reasons, at a share of 1 too.
+    /// </summary>
+    /// <remarks>
+    /// Without the fill, these entries read as low as 0.023 of L: the wall closed the hand-over, and that
+    /// part of the cell's light was lost. With it, the lowest reads 0.966.
+    /// </remarks>
+    [Fact]
+    public void AWallCellInTheFinestGridsFadingLayerTakesTheWallsRadianceFromEveryDirection()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            RenderCorridor(renderer);
+            Vector4[] field = renderer.ReadVolumeField();
+            Vector4 grid = renderer.ReadVolumeGrids()[0];
+            Vector3[] fieldPoints = renderer.ReadVolumeFieldPoints();
+            var ratios = new List<(float Ratio, string At)>();
+            int side = VolumeSweepLayout.SideOf(0);
+            const int cz = 0;
+            for (int cy = 0; cy < side; cy++)
+            for (int cx = 0; cx < side; cx++)
+            {
+                int local = VolumeSweepLayout.CellIndex(0, (cx, cy, cz));
+                Vector3 center =
+                    new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
+                Vector3 point = center + fieldPoints[VolumeSweepLayout.FirstCellOf(0) + local] * grid.W;
+                bool nearX = MathF.Abs(center.X) > CorridorInside - grid.W,
+                    nearY = MathF.Abs(center.Y) > CorridorInside - grid.W;
+                if (nearX == nearY || MathF.Abs(point.X) >= CorridorInside || MathF.Abs(point.Y) >= CorridorInside)
+                    continue;
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    // Two faults of the grid's last layer, not of the hand-over, leave out two kinds of direction. Along a
+                    // direction that leaves the grid through the cell's own face, the cell's plane sees no tap downstream
+                    // and sends nothing (planeRates). Along a direction toward the cell's wall, a border tap's line ends at
+                    // the source cell's center, which lies in the wall, and the wall closes it (THE BORDER TAPS).
+                    (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
+                    float towardWall = nearX ? step.X * center.X : step.Y * center.Y;
+                    if (step.Z < 0 || towardWall > 0)
+                        continue;
+                    ratios.Add(
+                        (field[VolumeSweepLayout.FieldIndex(0, d, local)].X / Glow.X, $"({cx}, {cy}, {cz}) d{d}")
+                    );
+                }
+            }
+            List<(float Ratio, string At)> sorted = [.. ratios.OrderBy(r => r.Ratio)];
+            string record =
+                $"{sorted.Count} entries, min {sorted[0].Ratio:F3} median {sorted[sorted.Count / 2].Ratio:F3} max {sorted[^1].Ratio:F3}, lowest: "
+                + string.Join(", ", sorted.Take(4).Select(r => $"{r.At} {r.Ratio:F2}"));
+            VolumeTestReport.Write($"glowing corridor, wall cells of the fading layer: {record}");
+
+            sorted.Should().NotBeEmpty("the corridor's walls cross the fading layer at the -z face");
+            sorted[0]
+                .Ratio.Should()
+                .BeGreaterThanOrEqualTo(0.95f, $"every line from the corridor ends on a wall ({record})");
+            sorted[^1].Ratio.Should().BeLessThanOrEqualTo(1.05f, $"no wall glows brighter than L ({record})");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // The eye of the corridor: 0.46 of a 0.25 m cell along +z from the lattice point at the origin.
+    private static readonly Vector3 Eye = new(0, 0, 0.115f);
+
+    // The distance of the corridor's inner faces from its axis, in m.
+    private const float CorridorInside = 1.1f;
+
+    // Renders 8 frames, from Eye, of a closed corridor around the origin, 2.2 m wide and high inside and 12 m long along z, whose
+    // walls and end caps are boxes 0.08 m thick that glow with Glow and reflect nothing, in the dark.
+    private static void RenderCorridor(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId glow = EnvironmentScenes.Emissive(renderer, Glow);
+        RenderSnapshot snapshot = EnvironmentScenes.Dark();
+        snapshot.Ambient = default;
+        snapshot.Camera.Position = snapshot.Camera.PreviousPosition = Eye;
+        const float wall = CorridorInside + 0.04f,
+            span = 2 * CorridorInside + 0.16f;
+        Vector3[] places =
+        [
+            new(-wall, 0, 0),
+            new(wall, 0, 0),
+            new(0, -wall, 0),
+            new(0, wall, 0),
+            new(0, 0, -6.04f),
+            new(0, 0, 6.04f),
+        ];
+        Vector3[] sizes =
+        [
+            new(0.08f, span, 12),
+            new(0.08f, span, 12),
+            new(span, 0.08f, 12),
+            new(span, 0.08f, 12),
+            new(span, span, 0.08f),
+            new(span, span, 0.08f),
+        ];
+        for (int i = 0; i < places.Length; i++)
+            snapshot.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: glow,
+                    position: places[i],
+                    scale: sizes[i],
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: (uint)i + 1
+                )
+            );
+        for (int frame = 0; frame < 8; frame++)
+            EnvironmentScenes.Still(renderer, snapshot, time: 1);
+    }
 }
