@@ -78,7 +78,12 @@ public sealed class LightVolumeReadBlockTests
             "volume_line_shares_probe.comp",
             (renderer, scene) =>
             {
-                AddBox(renderer: renderer, scene: scene, min: new(-1, -0.75f, Floor - 0.04f), max: new(1, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    min: new(-1, -0.75f, Floor - 0.04f),
+                    max: new(1, 0.75f, Floor)
+                );
                 AddBox(
                     renderer: renderer,
                     scene: scene,
@@ -158,7 +163,10 @@ public sealed class LightVolumeReadBlockTests
 
     [Theory]
     [MemberData(nameof(Folds))]
-    public void AFloorAtTheFootOfAClosedHullTakesNoLightFromTheCellsOutsideWhereverTheHullFolds(float foldX, float foldZ)
+    public void AFloorAtTheFootOfAClosedHullTakesNoLightFromTheCellsOutsideWhereverTheHullFolds(
+        float foldX,
+        float foldZ
+    )
     {
         Vector2 fold = new(foldX, foldZ);
         float end = foldX - Below.X / Below.Y * (foldZ - Floor) - 0.01f;
@@ -166,7 +174,12 @@ public sealed class LightVolumeReadBlockTests
             "volume_corner_probe.comp",
             (renderer, scene) =>
             {
-                AddBox(renderer: renderer, scene: scene, min: new(-1, -0.75f, Floor - 0.04f), max: new(end, 0.75f, Floor));
+                AddBox(
+                    renderer: renderer,
+                    scene: scene,
+                    min: new(-1, -0.75f, Floor - 0.04f),
+                    max: new(end, 0.75f, Floor)
+                );
                 Add(renderer: renderer, scene: scene, mesh: FoldedHull(fold), center: default, size: Vector3.One);
             }
         );
@@ -226,12 +239,7 @@ public sealed class LightVolumeReadBlockTests
     {
         (uint[] planes, _, Vector4[] grids) = LightVolumePlanesTests.Capture(placed);
         grids[2].Should().Be(new Vector4(x: -9, y: -9, z: -9, w: 1), "the cell is given on this grid");
-        return
-        [
-            .. VolumePlanes
-                .PlanesOf(planes, VolumePlanes.CellOf(level: 2, c: cell))
-                .Where(p => p.Facing / 2 == 2),
-        ];
+        return [.. VolumePlanes.PlanesOf(planes, VolumePlanes.CellOf(level: 2, c: cell)).Where(p => p.Facing / 2 == 2)];
     }
 
     private static readonly VolumePlanes.Placed Post = Box(new(5.6f, -0.5f, -5.3f), new(5.65f, 1.5f, -5.25f));
@@ -360,7 +368,12 @@ public sealed class LightVolumeReadBlockTests
                     };
                     return (i % 4) switch
                     {
-                        2 => new(Mesh: Primitives.Sphere(0.35f, segments: 24, rings: 12), Position: at, Rotation: Turned(), Scale: Vector3.One),
+                        2 => new(
+                            Mesh: Primitives.Sphere(0.35f, segments: 24, rings: 12),
+                            Position: at,
+                            Rotation: Turned(),
+                            Scale: Vector3.One
+                        ),
                         3 => new(Mesh: FoldedHull(default), Position: at, Rotation: Turned(), Scale: new(0.6f)),
                         _ => Box(at - half, at + half, i % 8 < 4 ? null : Turned()),
                     };

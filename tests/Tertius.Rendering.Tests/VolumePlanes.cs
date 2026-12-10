@@ -131,9 +131,7 @@ internal static class VolumePlanes
         Vector3 sums = new((int)bins[at + 1], (int)bins[at + 2], (int)bins[at + 3]);
         return (
             new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bins[at] * PlaceScale),
-            sums.LengthSquared() > 0
-                ? Vector3.Normalize(sums)
-                : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1)
+            sums.LengthSquared() > 0 ? Vector3.Normalize(sums) : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1)
         );
     }
 
@@ -195,8 +193,7 @@ internal static class VolumePlanes
         // Whether the block of `size` × `size` columns from (x, y) is touched whole.
         bool TouchedBlock(int x, int y, int size) =>
             Enumerable.Range(0, size * size).All(k => Touched(x + k % size, y + k / size));
-        bool CenterBlock(int x, int y) =>
-            Center(x, y) && Center(x + 1, y) && Center(x, y + 1) && Center(x + 1, y + 1);
+        bool CenterBlock(int x, int y) => Center(x, y) && Center(x + 1, y) && Center(x, y + 1) && Center(x + 1, y + 1);
         float area = Math.Abs((int)bins[(cell * BinsPerCell + bin) * BinWords + 1 + axis]) / NormalScale;
         int centers = BitOperations.PopCount(masks >> 16);
         bool filled = centers > 0 && area >= FilledCenters * 256 * centers;
@@ -220,8 +217,7 @@ internal static class VolumePlanes
                     .Any(low =>
                         CenterBlock(low.X, low.Y)
                         || (filled && TouchedBlock(low.X, low.Y, size: 2) && CentersMeet(low.X, low.Y))
-                    )
-                || Enumerable.Range(0, 9).Any(low => TouchedBlock(k % 4 - low % 3, k / 4 - low / 3, size: 3))
+                    ) || Enumerable.Range(0, 9).Any(low => TouchedBlock(k % 4 - low % 3, k / 4 - low / 3, size: 3))
             );
         float body = Math.Clamp(1 - (1 - flatness) / (1 - CurvedFlatness), 0, 1);
         return wide ? body : SlenderReadBlock * body;
