@@ -75,7 +75,8 @@ internal static class Gpu
         bool lightVolume = false,
         bool stepTimestamps = false,
         bool contactOcclusion = false,
-        int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices
+        int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
+        int? farLightParts = null
     ) =>
         CreateHeadless(
             new()
@@ -104,6 +105,7 @@ internal static class Gpu
                 LightVolume = lightVolume,
                 ContactOcclusion = contactOcclusion,
                 ContactOcclusionSlices = contactOcclusionSlices,
+                FarLightPartsPerAxis = farLightParts ?? RendererOptions.DefaultFarLightPartsPerAxis,
             }
         );
 

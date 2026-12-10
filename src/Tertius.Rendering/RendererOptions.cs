@@ -101,6 +101,22 @@ public sealed class RendererOptions
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
+    /// The parts per axis of each cone of the light volume's far light, 1 to <see cref="MaxFarLightPartsPerAxis"/>
+    /// (volume.glsl, THE TURNED LINES). Each cone splits into this number squared of parts, and in each frame the sweeps
+    /// carry one part of each cone along the part's own mean direction. A cell's far lobes are the mean of the last frames,
+    /// one per part, so a settled cell holds still, and a change of the far light takes up to that many frames more. 1
+    /// sweeps each cone whole along its source. The environment variable TERTIUS_FAR_LIGHT_PARTS sets the default.
+    /// </summary>
+    public int FarLightPartsPerAxis { get; set; } = DefaultFarLightPartsPerAxis;
+
+    /// <summary>The most parts per axis of a cone of the far light.</summary>
+    public const int MaxFarLightPartsPerAxis = 3;
+
+    /// <summary>The parts per axis unless the options give another count: TERTIUS_FAR_LIGHT_PARTS, or else 3.</summary>
+    public static int DefaultFarLightPartsPerAxis =>
+        int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_FAR_LIGHT_PARTS"), out int parts) ? parts : 3;
+
+    /// <summary>
     /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
     /// that geometry within 0.25 m lets through. Without the screen tracer it does nothing. On by default.
     /// </summary>

@@ -37,7 +37,7 @@ public sealed class FarLightByDirectionTests
         ("down", -Vector3.UnitY),
     ];
 
-    private static VulkanRenderer Renderer() =>
+    private static VulkanRenderer Renderer(int? parts = null) =>
         Gpu.Headless(
             width: 160,
             height: 90,
@@ -46,7 +46,8 @@ public sealed class FarLightByDirectionTests
                 FaceSize = EnvironmentScenes.FaceSize,
                 FacesPerFrame = CubeFaces.Count,
             },
-            lightVolume: true
+            lightVolume: true,
+            farLightParts: parts
         );
 
     /// <summary>
@@ -107,8 +108,9 @@ public sealed class FarLightByDirectionTests
     /// elsewhere: "ring" from −4° to 12° of elevation, "low band" from 2° to 9.7°, "high band" from 10° to 30°,
     /// "overhead" one square 6 m on a side 17 m away at 45° toward +Z. A layout that ends in " over floor" adds a black
     /// floor 1.7 m below the eye, and "under roof h" a black roof h m above it that reaches 10 m out on every side.
+    /// "dark" has no far light.
     /// </summary>
-    private static RenderSnapshot Layout(VulkanRenderer renderer, string layout, float scale)
+    internal static RenderSnapshot Layout(VulkanRenderer renderer, string layout, float scale)
     {
         MeshId plane = renderer.CreateMesh(Primitives.Plane(1f));
         MaterialId glow = EnvironmentScenes.Emissive(renderer, new(Radiance, Radiance, Radiance));
@@ -149,6 +151,8 @@ public sealed class FarLightByDirectionTests
             case "high band":
                 AddRing(snapshot: snapshot, plane: plane, glow: glow, low: 2.47f, high: 8.08f, scale: scale);
                 break;
+            case "dark":
+                break;
             case "overhead":
                 snapshot.Instances.Add(
                     EnvironmentScenes.Square(
@@ -167,7 +171,7 @@ public sealed class FarLightByDirectionTests
     }
 
     /// <summary>The six diffuse lobes of the finest grid's cell that holds the eye.</summary>
-    private static Vector4[] EyeLobes(VulkanRenderer renderer)
+    internal static Vector4[] EyeLobes(VulkanRenderer renderer)
     {
         Vector4 grid = renderer.ReadVolumeGrids()[0];
         var cell = (
@@ -183,7 +187,7 @@ public sealed class FarLightByDirectionTests
     /// The reader's diffuse light for <paramref name="n"/> from a cell's six lobes: volumeLobes' n² blend of the three
     /// axes toward n.
     /// </summary>
-    private static float ReaderRed(Vector4[] lobes, Vector3 n) =>
+    internal static float ReaderRed(Vector4[] lobes, Vector3 n) =>
         n.X * n.X * lobes[n.X < 0 ? 1 : 0].X
         + n.Y * n.Y * lobes[n.Y < 0 ? 3 : 2].X
         + n.Z * n.Z * lobes[n.Z < 0 ? 5 : 4].X;
@@ -222,9 +226,9 @@ public sealed class FarLightByDirectionTests
     /// Renders <paramref name="layout"/> until it settles and returns, per normal of <see cref="Normals"/>, the eye
     /// cell's reader light and the far store's cosine mean E.
     /// </summary>
-    private static (float Lobe, float E)[] LobesAndCosineMeans(string layout, float scale)
+    private static (float Lobe, float E)[] LobesAndCosineMeans(string layout, float scale, int? parts = null)
     {
-        VulkanRenderer renderer = Renderer();
+        VulkanRenderer renderer = Renderer(parts);
         try
         {
             RenderSnapshot snapshot = Layout(renderer: renderer, layout: layout, scale: scale);
@@ -236,7 +240,7 @@ public sealed class FarLightByDirectionTests
                 .. Normals.Select(normal => (ReaderRed(lobes, normal.N), FarCosineMean(renderer, normal.N))),
             ];
             VolumeTestReport.Write(
-                $"[{layout}, {scale} times as far] eye lobe over the far store's cosine mean E: "
+                $"[{layout}, {scale} times as far, {parts?.ToString(CultureInfo.InvariantCulture) ?? "default"} parts per axis] eye lobe over the far store's cosine mean E: "
                     + string.Join(
                         "; ",
                         Normals.Select(
@@ -398,6 +402,40 @@ public sealed class FarLightByDirectionTests
                 .BeLessThanOrEqualTo(
                     1.06f,
                     $"the {Normals[i].Name} lobe takes at most the far light that the eye sees (lobe {rows[i].Lobe}, E {rows[i].E})"
+                );
+        }
+    }
+
+    /// <summary>
+    /// THE TURNED LINES (volume.glsl): under a black roof that reaches 10 m out, the eye sees the low band below the
+    /// roof's edge, from 2° to 9.7° of elevation. The cones that hold the band have sources 17.5° and 35.3° up, and their
+    /// lines from the eye meet the roof before the border, so the whole cone along its source gave the lobes 0.15 to 0.91
+    /// of E (#205). A cone's lowest parts travel a few degrees above the horizon and pass under the roof's edge. So the
+    /// lobe for each axis takes at least four fifths of E, and still no more than the far light that the eye sees.
+    /// </summary>
+    [Theory]
+    [InlineData("low band under roof 2.5 over floor", 2)]
+    [InlineData("low band under roof 3.5 over floor", 2)]
+    [InlineData("low band under roof 5 over floor", 2)]
+    [InlineData("low band under roof 2.5 over floor", 3)]
+    [InlineData("low band under roof 3.5 over floor", 3)]
+    [InlineData("low band under roof 5 over floor", 3)]
+    public void UnderALowRoofTheTurnedLinesBringTheEyeTheBandThatShowsBelowTheRoofsEdge(string layout, int parts)
+    {
+        (float Lobe, float E)[] rows = LobesAndCosineMeans(layout, FarOut, parts);
+
+        float largest = rows.Max(row => row.E);
+        largest.Should().BeGreaterThan(0, "the far light lies beyond the box, in the far store");
+        for (int i = 0; i < Normals.Length; i++)
+        {
+            if (Normals[i].Name == "tilt39" || rows[i].E < 0.05f * largest)
+                continue;
+            (rows[i].Lobe / rows[i].E)
+                .Should()
+                .BeInRange(
+                    0.8f,
+                    1.06f,
+                    $"the {Normals[i].Name} lobe takes the band below the roof's edge (lobe {rows[i].Lobe}, E {rows[i].E})"
                 );
         }
     }

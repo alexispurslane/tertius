@@ -526,6 +526,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 nameof(options),
                 $"ContactOcclusionSlices must be 1 to {RendererOptions.MaxContactOcclusionSlices}, not {options.ContactOcclusionSlices}."
             );
+        if (options.FarLightPartsPerAxis is < 1 or > RendererOptions.MaxFarLightPartsPerAxis)
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                $"FarLightPartsPerAxis must be 1 to {RendererOptions.MaxFarLightPartsPerAxis}, not {options.FarLightPartsPerAxis}."
+            );
     }
 
     /// <summary>The first problem of the settings in <paramref name="options"/> that are unions, in their order there, or null.</summary>
@@ -1715,6 +1720,20 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ReadLights(offset: LightVolumePass.BorderLightOffset, bytes: LightVolumePass.BorderLightBytes);
 
     /// <summary>
+    /// The far light at the eye that each part of each direction's cone gave each lobe in the last frame (volume.glsl, THE
+    /// TURNED LINES), at (direction × <see cref="FarLightParts.MaxParts"/> + part) × 12 + lobe. A test hook: it waits for
+    /// the device to be idle.
+    /// </summary>
+    internal Vector3[] ReadVolumeBorderLobeParts()
+    {
+        Vector3[] whole = ReadVolumeBorderLobes();
+        var parts = new Vector3[whole.Length * FarLightParts.MaxParts];
+        for (int d = 0; d < whole.Length / 12; d++)
+            whole.AsSpan(d * 12, 12).CopyTo(parts.AsSpan(d * FarLightParts.MaxParts * 12));
+        return parts;
+    }
+
+    /// <summary>
     /// The mean far light of each direction's cone at the eye in the last frame (volume.glsl, THE FAR LOBES), in plain
     /// radiance. A test hook: it waits for the device to be idle.
     /// </summary>
@@ -2639,6 +2658,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             LightVolumeOn = options.LightVolume,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
+            FarLightPartsPerAxis = options.FarLightPartsPerAxis,
         };
 
     /// <summary>

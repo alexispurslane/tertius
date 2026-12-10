@@ -48,6 +48,15 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// </summary>
     public int FarStoreSize { get; init; }
 
+    /// <summary>The constant_id of farPartsPerAxis in volume.glsl.</summary>
+    public const uint FarPartsPerAxisId = 17;
+
+    /// <summary>
+    /// The parts per axis of each cone of the light volume's far light (<see cref="RendererOptions.FarLightPartsPerAxis"/>;
+    /// volume.glsl, THE TURNED LINES). The shader's own default, 1, sweeps each cone whole.
+    /// </summary>
+    public int FarLightPartsPerAxis { get; init; } = 1;
+
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -171,6 +180,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
             (FarStoreSizeId, (uint)values.FarStoreSize),
             (CarriesFarLightId, VkBool(values.CarriesFarLight)),
+            (FarPartsPerAxisId, (uint)values.FarLightPartsPerAxis),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -202,7 +212,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 16;
+    public const int Count = 17;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

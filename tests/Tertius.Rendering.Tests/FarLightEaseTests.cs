@@ -18,13 +18,18 @@ public sealed class FarLightEaseTests
     /// <summary>The draws of one turn of a single map's faces at one face per draw.</summary>
     private const int Turn = 6;
 
-    private static VulkanRenderer Renderer() =>
+    /// <summary>
+    /// A renderer at one face per draw. The tests of the places' ease read the far field, which holds one part of each
+    /// cone per frame under THE TURNED LINES, so they sweep whole cones unless they say otherwise.
+    /// </summary>
+    private static VulkanRenderer Renderer(int parts = 1) =>
         Gpu.Headless(
             width: 96,
             height: 64,
             environmentMap: new SceneEnvironmentMap(FaceSize: SceneEnvironmentMap.Default.FaceSize, FacesPerFrame: 1),
             warmUpFrames: 0,
-            lightVolume: true
+            lightVolume: true,
+            farLightParts: parts
         );
 
     private static RenderSnapshot Space(float eye = 0)
@@ -319,23 +324,27 @@ public sealed class FarLightEaseTests
     /// they read at the old place, nor the far store's surfaces lit by the old place's surroundings (face_light.glsl, THE
     /// SURROUNDINGS). The old place lies in front of a glowing panel. The new place has no light, only a white surface that
     /// the far store keeps: a wall 12 m ahead, beyond the box, or a floor 0.3 m below the eye, which the store keeps inside
-    /// the box too, where it is a thin strip.
+    /// the box too, where it is a thin strip. Under THE TURNED LINES the cells' far lobes keep a window of the last frames
+    /// (THE FAR WINDOW), and the cut empties it too: the filtered lobes are those of the new renderer.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AfterACameraCutNoPlaceOnTheBorderShowsTheLightOfTheOldPlace(bool floor)
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 3)]
+    [InlineData(true, 3)]
+    public void AfterACameraCutNoPlaceOnTheBorderShowsTheLightOfTheOldPlace(bool floor, int parts)
     {
         (Vector3 center, Vector3 normal) = floor
             ? (-0.3f * Vector3.UnitY, Vector3.UnitY)
             : (-12 * Vector3.UnitZ, Vector3.UnitZ);
-        VulkanRenderer fresh = Renderer(),
-            renderer = Renderer();
+        VulkanRenderer fresh = Renderer(parts),
+            renderer = Renderer(parts);
         try
         {
             RenderSnapshot newPlace = Space();
             AddUnlitSurface(fresh, newPlace);
             float[] expected = Draw(fresh, newPlace);
+            float[] expectedLobes = [.. fresh.ReadVolumeFiltered().Select(lobe => lobe.X)];
 
             RenderSnapshot snapshot = Space();
             AddFarPanel(renderer, snapshot);
@@ -345,10 +354,21 @@ public sealed class FarLightEaseTests
             AddUnlitSurface(renderer, snapshot);
             snapshot.CameraCuts++;
 
+            float brightestLobe = renderer.ReadVolumeFiltered().Max(lobe => lobe.X);
             for (int draw = 0; draw < 2 * Turn; draw++)
+            {
                 Difference(shown: Draw(renderer, snapshot), expected: expected, brightest: brightest)
                     .Should()
                     .BeLessThan(1e-5f, $"nothing lights the new place on draw {draw} after the cut");
+                if (draw == 0)
+                    Difference(
+                            shown: [.. renderer.ReadVolumeFiltered().Select(lobe => lobe.X)],
+                            expected: expectedLobes,
+                            brightest: brightestLobe
+                        )
+                        .Should()
+                        .BeLessThan(1e-4f, "the window of the far lobes holds nothing of the old place");
+            }
         }
         finally
         {
