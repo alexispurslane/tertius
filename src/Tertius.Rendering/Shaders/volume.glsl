@@ -70,8 +70,13 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
     vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
     vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,111,936
-    FarPart farParts[Directions * 18];                 // 32 B each, 3 faces × 6 lobes per direction (THE FACES' PARTS), offset 58,231,680
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 58,250,112
+    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 58,231,680
+    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,904,832
+    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
+    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
+    uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    FarPart farParts[Directions * 18];                 // 32 B each, 3 faces × 6 lobes per direction (THE FACES' PARTS), offset 65,716,608
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 65,735,040
 }
 volume;
 
@@ -90,10 +95,12 @@ int planeSlotIndex(int globalCell, int slot)
 // mask, the columns that the surfaces cross, and in bits 16 to 31 the center mask, the columns whose centers they cover
 // (THE TWO MASKS). The bins live from the capture to the reduce pass, and they share the
 // memory of the sweep's prepared words and the field, which only later passes of the same frame write
-// (LightVolumePass.BinsOffset).
+// (LightVolumePass.BinsOffset). The masks of the surfaces at rest lie in [7], and the movers' masks, in the same layout,
+// in a word per bin after all the bins, from MoversMaskWords.
 const int BinsPerCell = 18;
 const int BinWords = 8;
 const int HeightBins = 3;
+const int MoversMaskWords = CellCount * BinsPerCell * BinWords;
 const float BinNormalScale = 256.0;
 const float BinPlaceScale = 256.0;
 #ifdef VOLUME_BINS
@@ -200,13 +207,39 @@ uvec2 packTap(float passShare, uint visSides, uint hitCode, float hitFrac, bool 
     return uvec2(x, hitCode & 0xffu);
 }
 
-// Whether the plane of slot `slot` of the global cell `globalCell` faces along `toward`: whether its surfaces' summed
-// normal (THE PLANE'S SURFACE) points that way. A tap takes the light of the plane that closed its line only when the
-// plane faces the tap's cell (THE TAPS in volume_source.comp).
-bool planeFaces(int globalCell, int slot, vec3 toward)
+// What the movers do to a tap (THE MOVERS' BUNDLE in volume_movers.glsl), in 64 bits: the share of the tap's bundle that no
+// mover stops, unorm10 in x [0..9], the share of the source cell's planes that movers of that cell hide from the tap, unorm6
+// in x [10..15], and up to three planes that stop the rest, 16 bits each from x [16..31]: the share of the bundle that the
+// plane stops in 7 bits, then 9 bits of its place: a hit code as packTap's, plus 162 in the coarser level.
+const int MoverTapStops = 3;
+const uint HitInParent = 162u; // what a place in the coarser level adds to its hit code: 27 cells × 6 planes
+struct MoverStop
 {
-    return dot(volume.planeSurfaces[planeSlotIndex(globalCell, slot)].areaNormal.xyz, toward) > 0.0;
+    int code;
+    bool inParent;
+    float share;
+};
+uint packMoverStop(MoverStop stop)
+{
+    return uint(round(clamp(stop.share, 0.0, 1.0) * 127.0)) | ((uint(stop.code) + (stop.inParent ? HitInParent : 0u)) << 7u);
 }
+uvec2 packMoverTap(float pass, float hidden, MoverStop stops[MoverTapStops])
+{
+    return uvec2(uint(round(clamp(pass, 0.0, 1.0) * 1023.0)) | (uint(round(clamp(hidden, 0.0, 1.0) * 63.0)) << 10u)
+                     | (packMoverStop(stops[0]) << 16u),
+                 packMoverStop(stops[1]) | (packMoverStop(stops[2]) << 16u));
+}
+float moverTapPass(uvec2 movers) { return float(movers.x & 0x3ffu) * (1.0 / 1023.0); }
+float moverTapHidden(uvec2 movers) { return float((movers.x >> 10u) & 0x3fu) * (1.0 / 63.0); }
+MoverStop moverTapStop(uvec2 movers, int i)
+{
+    uint word = i == 0 ? movers.x >> 16u : i == 1 ? movers.y & 0xffffu : movers.y >> 16u;
+    uint place = (word >> 7u) & 0x1ffu;
+    return MoverStop(int(place % HitInParent), place >= HitInParent, float(word & 0x7fu) * (1.0 / 127.0));
+}
+
+// The bit of tap.x that marks a tap whose light movers stop in part: volume.moverTaps then holds how.
+const uint TapMoversBit = 1u << 23u;
 
 // A tap that passes whole and takes no plane's light: packTap(1.0, 0u, 255u, 0.0, false).
 const uvec2 ClearTap = uvec2(0x0000ffffu, 0x000000ffu);
@@ -355,6 +388,54 @@ bool holdsPaint(uvec4 paint)
 {
     return any(notEqual(paint, uvec4(0)));
 }
+
+// The first taps of the two lists in volume.moverList, after the arguments and the counts of their dispatches.
+const uint MoverListFirst = 8u;
+const uint MoverBorderListFirst = MoverListFirst + uint(CellCount * 13);
+#ifdef VOLUME_MOVER_LIST
+// Adds a tap to the list of volume_movers.comp (`list` 0), which holds one tap of each pair of opposite taps, or to the list
+// of volume_movers_border.comp (`list` 1).
+void listMoverTap(uint list, int tapIndex)
+{
+    uint at = atomicAdd(volume.moverList[list * 4u + 3u], 1u);
+    volume.moverList[(list == 0u ? MoverListFirst : MoverBorderListFirst) + at] = uint(tapIndex);
+    atomicMax(volume.moverList[list * 4u], at / 64u + 1u);
+}
+#endif
+
+// The sum of area times normal (xyz) and the area (w) of the surfaces at rest of plane slot `k`.
+vec4 restAreaNormal(int k, bool holdsMovers)
+{
+    vec4 both = volume.planeSurfaces[k].areaNormal;
+    if (!holdsMovers)
+        return both;
+    return both - vec4(volume.planeSurfaces[k].moversNormal.xyz, volume.planeSurfaces[k].moversPlace.w);
+}
+
+// Whether the plane of slot `slot` of the global cell `globalCell` faces along `toward`: whether its surfaces' summed
+// normal (THE PLANE'S SURFACE) points that way. A tap takes the light of the plane that closed its line only when the
+// plane faces the tap's cell (THE TAPS in volume_source.comp).
+bool planeFaces(int globalCell, int slot, vec3 toward)
+{
+    return dot(restAreaNormal(planeSlotIndex(globalCell, slot), true).xyz, toward) > 0.0;
+}
+
+// The radiance of the movers of plane slot `k` for bounce `bounceNumber`.
+vec3 moversRadianceOf(int k, uint bounceNumber)
+{
+    return unpackHalf4(volume.moversRadiance[int(bounceNumber) * CellCount * PlanesPerCell + k]).rgb;
+}
+
+// The radiance of the surfaces at rest of plane slot `k` for bounce `bounceNumber`, whose area is `area`.
+vec3 restRadiance(int k, bool holdsMovers, float area, uint bounceNumber)
+{
+    float movers = holdsMovers ? volume.planeSurfaces[k].moversPlace.w : 0.0;
+    if (movers <= 0.0)
+        return planeRadiance(k, area, bounceNumber);
+    vec3 both = planeRadiance(k, area + movers, bounceNumber) * max(area + movers, 1.0);
+    return clamp((both - moversRadianceOf(k, bounceNumber) * movers) / max(area, 1.0), vec3(0.0), vec3(MaxFieldValue));
+}
+
 // Where the shading pass evaluates one group of plane slot `k`: the place in its cell, from 0 at the cell's low corner
 // to 1 at its high corner along each axis, and the normal as a sum of area times normal. The lasting group's shape is
 // the plane's less its movers' (THE PLANES' LOOK). A group without area, which the restriction's rounding can leave
@@ -710,6 +791,52 @@ vec3 fieldPointOf(int level, ivec3 c)
     return vec3(c) + 0.5 + vec3(steps) * FieldPointStep;
 }
 
+// THE GROUPS' PLANES (#191). A plane slot's surfaces fall in two groups: those at rest and the movers, the surfaces of an
+// instance that moves or deforms in this frame (PreparedInstance.AtRest). volume.planes holds the plane of both together, which the shading
+// pass reads. The volume's own lines ask the groups apart, so the reduce pass also packs each group's plane alone, from the
+// group's own area, normal and place:
+//
+// - volume.restPlanes, one per slot in the slots' order. A slot without surfaces is EmptyRestPlane, and every slot after it
+//   too. A slot of movers alone is MoversOnlyPlane, with an empty mask, and slots may follow it. In a cell without movers
+//   these are the planes of volume.planes without their bend.
+// - volume.moverPlanes, a list of up to MoverPlanesPerCell planes in each cell that cellHoldsMover. Each also names its slot,
+//   and what its columns block (addMoverPlane in volume_planes.comp). It includes the movers of the bins that the cell
+//   dropped, as NoPlaneSlot: they block, and they send no light. A mover still takes its place among a cell's six
+//   slots, so in a cell with more than six bins it can push out a plane at rest.
+const uvec2 EmptyRestPlane = uvec2(0u);
+const uint MoversOnlyPlane = 1u;
+// The bit of a rest plane's first word that marks a slot that holds movers too.
+const uint PlaneHoldsMoversBit = 1u << 28u;
+
+// The bit of a cell's field point word that marks a cell with a mover's plane (THE GROUPS' PLANES).
+const uint CellHoldsMoverBit = 1u << 30u;
+
+// The planes of the movers alone that a cell keeps.
+const int MoverPlanesPerCell = 8;
+const uint NoPlaneSlot = 7u;
+// The bit of the first word of a cell's last movers' plane.
+const uint LastMoverPlaneBit = 1u << 31u;
+uint moverPlaneSlot(uvec2 packed) { return (packed.x >> 27u) & 7u; }
+
+bool cellHoldsMover(int globalCell) { return (volume.fieldPoints[globalCell] & CellHoldsMoverBit) != 0u; }
+// Whether the cell holds a plane of surfaces at rest.
+bool cellHasRestPlanes(int globalCell)
+{
+    if (!cellHoldsMover(globalCell))
+        return cellHasPlanes(globalCell);
+    for (int s = 0; s < PlanesPerCell; ++s)
+        if (planeMaskOf(volume.restPlanes[globalCell * PlanesPerCell + s]) != 0u)
+            return true;
+    return false;
+}
+// The center mask of the surfaces at rest of slot `s` of the global cell `globalCell`.
+uint restCentersOf(int globalCell, int s)
+{
+    if (!cellHoldsMover(globalCell))
+        return planeCentersOf(globalCell, s);
+    return (volume.moverPlanes[CellCount * MoverPlanesPerCell * 3 + globalCell * 3 + s / 2] >> (16u * uint(s & 1))) & 0xffffu;
+}
+
 // The share of the segment a + t w for t in [tFrom, tTo] ∩ [0, 1], all in cells of `level`, that passes the planes of
 // cell `c`: 0 or 1 by the bits of their masks when `soft` is false, and the product of their antialiased shares by
 // their masks' cover when it is true (THE MASK'S COVER). A plane is a slab `slab` cells thick behind it when `slab` is
@@ -719,16 +846,18 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
     float slab, inout PlaneHit hit)
 {
     int globalCell = firstCellOf(level) + cellIndex(level, c);
-    if ((volume.planes[globalCell * PlanesPerCell].x & PlaneDroppedBinsBit) != 0u)
+    if (((soft ? volume.planes[globalCell * PlanesPerCell].x : volume.restPlanes[globalCell * PlanesPerCell].x) & PlaneDroppedBinsBit) != 0u)
         hit.dropped = vec2(min(hit.dropped.x, tFrom), max(hit.dropped.y, tTo));
     vec3 cell = vec3(c);
     float pass = 1.0;
     for (int s = 0; s < PlanesPerCell; ++s)
     {
-        uvec2 packed = volume.planes[globalCell * PlanesPerCell + s];
+        uvec2 packed = soft ? volume.planes[globalCell * PlanesPerCell + s] : volume.restPlanes[globalCell * PlanesPerCell + s];
         uint mask = planeMaskOf(packed);
-        if (mask == 0u)
+        if (soft ? mask == 0u : packed == EmptyRestPlane)
             break;
+        if (!soft && mask == 0u)
+            continue;
         int facing = planeFacingOf(packed);
         if (globalCell == skipCell && s == skipSlot)
             continue;
@@ -826,7 +955,7 @@ float planeSegmentPass(
         if (pass == 0.0)
             return 0.0;
         bool ends = tOut >= t1;
-        if (ends && (soft || !cellHasPlanes(firstCellOf(level) + cellIndex(level, c))))
+        if (ends && (soft || !cellHasRestPlanes(firstCellOf(level) + cellIndex(level, c))))
             return pass;
         int moving = 0;
         ivec3 next = c;

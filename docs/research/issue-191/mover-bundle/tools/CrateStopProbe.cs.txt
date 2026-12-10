@@ -1,0 +1,101 @@
+#pragma warning disable TS0002, TS0011 // research probe
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>Research probe (#191): what the screen shows when a crate changes from a mover to a surface at rest.</summary>
+[Collection(GpuCollection.Name)]
+public sealed class CrateStopProbe
+{
+    private const int Width = 960, Height = 540, Box = 20, Moving = 40, AtRest = 30;
+
+    private static float[] Boxes(Capture image)
+    {
+        var means = new float[Width / Box * (Height / Box)];
+        for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+            means[y / Box * (Width / Box) + x / Box] += Vector3.Dot(image.Color(x, y), new(255f / 3 / (Box * Box)));
+        return means;
+    }
+
+    private static (float Step, int At) Largest(float[] a, float[] b)
+    {
+        int at = 0;
+        for (int i = 0; i < a.Length; i++)
+            if (MathF.Abs(a[i] - b[i]) > MathF.Abs(a[at] - b[at]))
+                at = i;
+        return (b[at] - a[at], at);
+    }
+
+    [Theory]
+    [InlineData(1.7f, 0.4f)]
+    [InlineData(3.2f, 0.4f)]
+    [InlineData(6.2f, 0.4f)]
+    [InlineData(3.2f, 0.8f)]
+    [InlineData(6.2f, 0.8f)]
+    public void TheCrateStops(float distance, float size)
+    {
+        string folder = Environment.GetEnvironmentVariable("TERTIUS_CRATE_OUT")!;
+        var random = new Random(5);
+        float cell = distance < 2 ? 0.25f : distance < 4 ? 0.5f : 1;
+        for (int place = 0; place < 8; place++)
+        {
+            VulkanRenderer renderer = Gpu.CreateHeadless(new RendererOptions
+            {
+                Width = Width, Height = Height, WarmUpFrames = 0, Validation = true, Impostors = false,
+                Upscaling = new NoUpscaling(), Exposure = new FixedExposure(1), LightVolume = true, Bloom = new NoBloom(),
+            });
+            try
+            {
+                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+                MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(0.5f, 0.5f, 0.5f, 1), roughness: 0.9f));
+                MaterialId orange = renderer.CreateMaterial(MaterialDesc.Color(new(0.6f, 0.3f, 0.1f, 1), roughness: 0.8f));
+                MaterialId glow = EnvironmentScenes.Emissive(renderer, new(6));
+                Vector3 at = new Vector3(random.NextSingle() - 0.5f, 0, -random.NextSingle()) * cell + new Vector3(0, -1.5f + size / 2, -distance);
+                Quaternion camera = Gpu.PitchDown(MathF.Atan2(1.3f, distance));
+                RenderSnapshot Scene(bool moving)
+                {
+                    RenderSnapshot scene = Gpu.DarkSnapshot();
+                    scene.Camera = scene.Camera with { Rotation = camera, PreviousRotation = camera };
+                    uint entity = 1;
+                    void Add(MaterialId material, Vector3 low, Vector3 high, bool moves = false)
+                    {
+                        RenderInstance instance = Gpu.Instance(mesh: box, material: material, position: (low + high) / 2,
+                            scale: high - low, chainDepth: TestChains.CamerasFrame, entity: entity++);
+                        if (moves)
+                            instance.PreviousPosition = instance.Position + new Vector3(0.0005f, 0, 0);
+                        scene.Instances.Add(instance);
+                    }
+                    Add(gray, new(-3, -1.7f, -9), new(3, -1.5f, 2));
+                    Add(gray, new(-3, 1.3f, -9), new(3, 1.5f, 2));
+                    Add(gray, new(-3.2f, -1.7f, -9), new(-3, 1.5f, 2));
+                    Add(gray, new(3, -1.7f, -9), new(3.2f, 1.5f, 2));
+                    Add(gray, new(-3.2f, -1.7f, -9.2f), new(3.2f, 1.5f, -9));
+                    Add(gray, new(-3.2f, -1.7f, 2), new(3.2f, 1.5f, 2.2f));
+                    Add(glow, new(-2.6f, 1.2f, -8), new(-1.8f, 1.28f, 1));
+                    Add(glow, new(1.8f, 1.2f, -8), new(2.6f, 1.28f, 1));
+                    Add(orange, at - new Vector3(size / 2), at + new Vector3(size / 2), moving);
+                    return scene;
+                }
+                var boxes = new List<float[]>();
+                for (int f = 0; f < Moving + AtRest; f++)
+                {
+                    Capture image = Gpu.RenderAndCapture(renderer, Scene(f < Moving), "crate");
+                    boxes.Add(Boxes(image));
+                    if (f >= Moving - 10)
+                        image.Save($"{folder}/crate-{distance}-{size}-{place}-{f:D3}.png");
+                }
+                (float step, int where) = Largest(boxes[Moving - 1], boxes[Moving]);
+                (float total, int whereTotal) = Largest(boxes[Moving - 1], boxes[^1]);
+                float noise = Enumerable.Range(Moving - 8, 7).Max(f => MathF.Abs(Largest(boxes[f], boxes[f + 1]).Step));
+                float largest = Enumerable.Range(Moving, AtRest - 1).Max(f => MathF.Abs(Largest(boxes[f], boxes[f + 1]).Step));
+                VolumeTestReport.Write($"crate {size} m at {distance} m, place {place}: step {step:F2} at box {where % (Width / Box)},{where / (Width / Box)}, total {total:F2} at {whereTotal % (Width / Box)},{whereTotal / (Width / Box)} from {boxes[Moving - 1][whereTotal]:F1}, largest later step {largest:F2}, before {noise:F2}, screen mean {boxes[^1].Average():F1}");
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+    }
+}

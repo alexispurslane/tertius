@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
+#define VOLUME_MOVER_LIST
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
@@ -55,18 +56,24 @@ void main()
 
     // The cells that the line between the two centers can touch: those between C and S, ends included.
     bool anyPlanes = false;
-    for (int i = 0; i < 8 && !anyPlanes; ++i)
+    bool anyMover = false;
+    for (int i = 0; i < 8; ++i)
     {
         ivec3 r = -ivec3(i & 1, (i >> 1) & 1, i >> 2) * v;
         if ((i & 1) != 0 && v.x == 0 || (i & 2) != 0 && v.y == 0 || (i & 4) != 0 && v.z == 0)
             continue;
-        anyPlanes = cellHasPlanes(levelFirst + cellIndex(level, c + r));
+        int between = levelFirst + cellIndex(level, c + r);
+        anyPlanes = anyPlanes || cellHasPlanes(between);
+        anyMover = anyMover || cellHoldsMover(between);
     }
     if (!anyPlanes)
     {
         volume.taps[tapIndex] = packTap(1.0, 0u, 255u, 0.0, false);
         return;
     }
+
+    if (anyMover && slot < 13)
+        listMoverTap(0u, tapIndex);
 
     int sGlobal = levelFirst + cellIndex(level, sCell);
     uint visSides = gatherVisSides(sGlobal, 1u << uint(slot));

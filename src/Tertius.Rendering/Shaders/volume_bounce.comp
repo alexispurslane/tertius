@@ -35,4 +35,12 @@ void main()
     vec3 rad1 = min(max(rad0, vec3(0.0)) + reflectedLight(paint, incoming, grayPaintKeeps(incoming)) / area,
                     vec3(MaxVolumeRadiance));
     volume.bounce[k] = vec4(rad1, 0.0);
+    float moversArea = volume.planeSurfaces[k].moversPlace.w;
+    if (moversArea > 0.0)
+    {
+        vec3 movers = moversRadianceOf(k, 0u)
+            + reflectedLight(groupPaint(k, MoversGroup), incoming, grayPaintKeeps(incoming)) / moversArea;
+        volume.moversRadiance[CellCount * PlanesPerCell + k] =
+            packHalf4(vec4(min(movers, vec3(MaxVolumeRadiance)), 0.0));
+    }
 }
