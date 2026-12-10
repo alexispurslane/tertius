@@ -27,7 +27,8 @@ public sealed class LightVolumeLocalReflectionTests
     /// <summary>
     /// The probe's surfaces: 3 m ahead and 10 m ahead with a roughness of 0.8, and 3 m ahead with 0.45, where the rays hand
     /// over to the map, with and without a ray for the sharp part. Then two surfaces that the finest grid does not see
-    /// (THE HAND-DOWN), with a roughness of 0.8.
+    /// (THE HAND-DOWN), with a roughness of 0.8. Last, the surfaces of that roughness at 5, 5.5, … 8 m ahead, through the fade
+    /// of the volume into the map.
     /// </summary>
     private readonly record struct Surfaces(
         Surface Near,
@@ -35,7 +36,8 @@ public sealed class LightVolumeLocalReflectionTests
         Surface HandOver,
         Untraced WithoutRay,
         Surface UnderPlatesEdge,
-        Surface UnderPlatesMiddle
+        Surface UnderPlatesMiddle,
+        Surface[] Fade
     );
 
     [Theory]
@@ -158,6 +160,14 @@ public sealed class LightVolumeLocalReflectionTests
         far.Reflection.Should().BeApproximately(far.Environment, 1e-3f * far.Environment);
     }
 
+    [Fact]
+    public void ARoughSurfaceInTheOpenReflectsTheWholeMapAllThroughTheFadeOfTheVolume()
+    {
+        Surface[] fade = Probe(environmentMap: true, build: _ => { }).Fade;
+
+        fade.Should().AllSatisfy(place => (place.Reflection / place.Environment).Should().BeInRange(0.97f, 1.001f));
+    }
+
     /// <summary>
     /// A black floor under the near surface, a panel of <paramref name="radiance"/> 4 m ahead of it at the eye's height, and
     /// a black screen between the two that the eye looks over.
@@ -270,7 +280,8 @@ public sealed class LightVolumeLocalReflectionTests
                     SharpShare: withoutRay[3]
                 ),
                 UnderPlatesEdge: At(image, x: 0, y: 3),
-                UnderPlatesMiddle: At(image, x: 0, y: 4)
+                UnderPlatesMiddle: At(image, x: 0, y: 4),
+                Fade: [.. Enumerable.Range(0, 7).Select(step => At(image, x: step, y: 5))]
             );
         }
         finally
