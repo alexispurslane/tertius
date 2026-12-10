@@ -354,6 +354,68 @@ public sealed class EnvironmentBoxRenderTests
             );
     }
 
+    /// <summary>
+    /// The top of a hull lies on a face of the hull's box, and the positions of its pixels round to either side of it. A
+    /// reflection that leaves the hull meets nothing of the box, so every pixel reads the map along its reflection, and none
+    /// reads the hull's own picture.
+    /// </summary>
+    /// <param name="turn">How far the hull's frame is turned about the axis (1, 2, 3), in rad.</param>
+    /// <param name="scale">The size of the hull and its distance from the eye, as a multiple of 6 × 2 × 10 m and 1.7 m.</param>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(0.7f, 1)]
+    [InlineData(0, 40)]
+    [InlineData(0.7f, 40)]
+    public void TheTopOfAHullReflectsWhatStandsBeyondTheHullAndNeverItself(float turn, float scale)
+    {
+        float[] projected = Hull(turn: turn, scale: scale, build: null);
+        float[] directionOnly = Hull(turn: turn, scale: scale, build: "direction only");
+
+        int lit = Enumerable.Range(0, Width * Height).Count(pixel => directionOnly[4 * pixel] > 0.5f);
+        int differing = Enumerable
+            .Range(0, Width * Height)
+            .Count(pixel => MathF.Abs(projected[4 * pixel] - directionOnly[4 * pixel]) > 1e-3f);
+        lit.Should().BeGreaterThan(5000, "the hull's top reflects the panel beyond it");
+        differing.Should().Be(0);
+    }
+
+    /// <summary>
+    /// The HDR image of a mirror hull below the eye, alone in its frame, in front of a bright panel of the parent frame.
+    /// </summary>
+    private static float[] Hull(float turn, float scale, string? build) =>
+        Render(
+            scene: renderer =>
+            {
+                RenderSnapshot snapshot = Dark(verticalFovDegrees: 70, pitchDown: 25 * MathF.PI / 180);
+                var axes = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 2, 3)), turn);
+                TestChains.Of(snapshot, (2, Quaternion.Identity), (1, axes), (0, Quaternion.Identity));
+                snapshot.Camera.Rotation = axes * snapshot.Camera.Rotation;
+                snapshot.Camera.PreviousRotation = snapshot.Camera.Rotation;
+                snapshot.Instances.Add(
+                    Gpu.Instance(
+                        mesh: renderer.CreateMesh(Primitives.Box(new(3, 1, 5))),
+                        material: Metal(renderer, roughness: 0),
+                        position: Vector3.Transform(scale * new Vector3(0, -2.7f, -4), axes),
+                        scale: new(scale),
+                        rotation: axes,
+                        chainDepth: 1
+                    )
+                );
+                snapshot.Instances.Add(
+                    Gpu.Instance(
+                        mesh: renderer.CreateMesh(Primitives.Plane(1f)),
+                        material: BrdfTesting.Glow(renderer, new(8)),
+                        position: Vector3.Transform(scale * new Vector3(0, 10, -30), axes),
+                        scale: scale * new Vector3(40, 1, 40),
+                        rotation: axes * FacingPlusZ,
+                        chainDepth: TestChains.Root
+                    )
+                );
+                return snapshot;
+            },
+            build: build
+        ).Hdr;
+
     private static VulkanRenderer Renderer(ScreenTraceSetting screenTrace, ExposureSetting exposure) =>
         Gpu.Headless(
             width: Width,

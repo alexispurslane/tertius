@@ -119,6 +119,42 @@ public sealed class EnvironmentBoxShaderTests
             expectedZ: expectedZ
         );
 
+    /// <summary>
+    /// A reflection that leaves the box from its own face meets nothing of it. Without the rule it would meet the surface
+    /// that it leaves.
+    /// </summary>
+    [Theory]
+    [InlineData(34, 0, 0, 1)]
+    [InlineData(35, 1, -0.001f, 0)]
+    [InlineData(38, 0, -1, 0)]
+    public void AReflectionThatLeavesTheBoxFromAFaceKeepsItsDirectionWhereRoundingPutsTheSurfaceJustInside(
+        int scenario,
+        float expectedX,
+        float expectedY,
+        float expectedZ
+    ) =>
+        TheLookupUsesTheForwardIntersectionOrTheFiniteOriginalDirection(
+            scenario: scenario,
+            expectedX: expectedX,
+            expectedY: expectedY,
+            expectedZ: expectedZ
+        );
+
+    /// <summary>
+    /// A surface near the eye that stands farther inside than rounding puts it still reflects the wall on the face, however
+    /// large the box is.
+    /// </summary>
+    [Theory]
+    [InlineData(36)]
+    [InlineData(37)]
+    public void ASurfaceInsideAFaceByMoreThanRoundingReadsTheFace(int scenario) =>
+        TheLookupUsesTheForwardIntersectionOrTheFiniteOriginalDirection(
+            scenario: scenario,
+            expectedX: 0,
+            expectedY: -2,
+            expectedZ: 1
+        );
+
     [Fact]
     public void ACommonRigidTurnPreservesTheLookupInTheMapsAxes()
     {
