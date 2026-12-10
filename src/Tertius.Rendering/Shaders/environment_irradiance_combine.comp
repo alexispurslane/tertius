@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "environment_irradiance_parts.glsl"
+#include "face_ease.glsl"
 
 layout(local_size_x = 64) in;
 layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray irradianceLevel0;
@@ -19,13 +20,9 @@ void main()
     {
         uint slot = 6u * map + face;
         uint index = slot * IrradianceTexels + texel;
-        // Signed difference after unsigned subtraction also works across the uint draw counter's wrap.
-        int drawsAfterThis = int(irradiance.endDraw[slot] - combine.draw);
-        vec4 light = irradiance.parts[index].target;
-        if (drawsAfterThis > 0)
-            light = mix(irradiance.parts[index].current, light, 1.0 / float(drawsAfterThis + 1));
-        // A refresh reaches its target on this draw and need not read an uninitialized or obsolete current value.
-        if (drawsAfterThis >= 0)
+        int drawsLeft = easeDrawsLeft(irradiance.endDraw[slot], combine.draw);
+        vec4 light = easedPart(irradiance.parts[index].current, irradiance.parts[index].target, drawsLeft);
+        if (drawsLeft >= 0)
             irradiance.parts[index].current = light;
         radiance += light;
         weight += irradiance.parts[index].weight;

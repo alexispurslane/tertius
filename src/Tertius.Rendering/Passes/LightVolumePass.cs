@@ -159,8 +159,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint SnapHistoryOffset = BorderLightOffset + BorderLightBytes;
     private const uint SnapHistoryBytes = OuterCells * 12 * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the outer grid's last lobes: 58,231,680 bytes in.
-    private const uint BorderTapsOffset = SnapHistoryOffset + SnapHistoryBytes;
+    // The parts of the far lobes per face of the far store (volume.glsl, THE FACES' PARTS), after the outer grid's last
+    // lobes: 58,231,680 bytes in, 32 bytes for each of 6 sums on each of the 3 faces of each direction's cone.
+    private const uint FarPartsOffset = SnapHistoryOffset + SnapHistoryBytes;
+    private const uint FarPartsBytes = Directions * 3 * 6 * 32;
+
+    // The list of border taps (LightGrid.borderTaps), after the far lobes' parts: 58,250,112 bytes in.
+    private const uint BorderTapsOffset = FarPartsOffset + FarPartsBytes;
 
     // THE SNAP BLEND: the frames over which the outer grid's lobes move from the last frame's to the new ones after a snap.
     private const uint SnapBlendFrames = 8;
@@ -179,12 +184,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 58,423,584 (55.72 MiB). Holds grid headers, the planes' records and
+    /// The size of the volume's buffer in bytes: 58,442,016 (55.73 MiB). Holds grid headers, the planes' records and
     /// outgoing light, six packed planes per cell, per-group direct light, 27-bit plane visibility masks, 27-tap transfer
     /// packs, packed sweep preparation words and the cell-center field (which the bins share from the capture to the
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
-    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes, the outer grid's last shown lobes
-    /// and the list of border taps.
+    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes, the outer grid's last shown lobes,
+    /// the far lobes' parts per face and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -305,9 +310,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private bool snapHistory;
     private uint snapBlendLeft;
 
-    // The far store (EnvironmentMap.FarLight) that volume_border.comp reads, or null without the environment map.
-    private readonly GpuImage? farLight;
-
     public LightVolumePass(
         VulkanDevice device,
         DeviceAllocator allocator,
@@ -318,7 +320,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
     )
     {
         this.layouts = layouts;
-        this.farLight = farLight;
         Buffer = GpuBuffer.Create(
             device: device,
             allocator: allocator,
@@ -603,6 +604,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
         ReadOnlySpan<Vector4> grids = frameGrids;
         ReadOnlySpan<GpuGridCells> cells = frameCells;
         StartFrame(context, grids);
+        // Before a debug switch can end the pass, because the far lobes' parts must take every redrawn face.
+        RecordBorder(context);
+        context.TimeStep("border");
 
         Capture(context: context, grids: grids, cells: cells, renamed: frameRenamed);
         context.TimeStep("capture");
@@ -649,8 +653,6 @@ internal sealed unsafe class LightVolumePass : RenderPass
         // THE SEPARATED TAP (volume_separation.comp): once per frame after every pass share, for both bounces' prep.
         Dispatch(context: context, pipeline: separation, index: 0, x: WorkGroups(CellCount), y: Taps);
         context.TimeStep("tap visibility");
-        RecordBorder(context);
-        context.TimeStep("border");
         RecordBounces(context);
         RecordSnapBlend(context, frameCells[Levels - 1]);
     }
@@ -684,11 +686,17 @@ internal sealed unsafe class LightVolumePass : RenderPass
     }
 
     // THE FAR LOBES (volume.glsl): writes the far light that each direction's cone gives each lobe, one workgroup per
-    // direction, from the far store that the environment faces pass drew earlier in the frame. Without a far store, or
+    // direction, from the faces of the far store that the environment faces pass drew earlier in the frame and the parts
+    // of the others (THE FACES' PARTS). The far store's first draw takes every face, and so does the first draw of another
+    // camera frame's map, so every part has a capture of the map that serves the volume. The parts and their end draws
+    // live on the GPU alone, so a frame that throws before its submission leaves them as they were. Without a far store, or
     // before the far store's first face, the border is dark: every entry is 0, its w too.
     private void RecordBorder(FrameContext context)
     {
-        if (farLight is not GpuImage far || far.State.Layout == ImageLayout.Undefined)
+        if (
+            context.Environment is not { FarLight: { } far } map
+            || far.State.Layout == ImageLayout.Undefined
+        )
         {
             Use(context, BufferUse.TransferDestination);
             context.Vk.CmdFillBuffer(
@@ -703,6 +711,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Use(context, BufferUse.ComputeWrite);
         context.Barriers.Image(far, ImageUse.SampledFragmentCompute);
         context.BeginComputePass(pipeline: border, layout: layouts.VolumeCaptureLayout, passSet: set);
+        PreparedScene scene = context.Scene;
+        var push = new VolumeBorderPushConstants
+        {
+            Faces = (uint)scene.DrawnFacesOf(scene.CameraMap),
+            Draw = unchecked((uint)context.Number),
+            BlendFrames = map.BlendFrames(scene.CameraMap),
+        };
+        context.Vk.CmdPushConstants(
+            commandBuffer: context.CommandBuffer,
+            layout: layouts.VolumeCaptureLayout,
+            stageFlags: ShaderStageFlags.ComputeBit,
+            offset: 0,
+            size: (uint)sizeof(VolumeBorderPushConstants),
+            pValues: &push
+        );
         context.Vk.CmdDispatch(
             commandBuffer: context.CommandBuffer,
             groupCountX: Directions,

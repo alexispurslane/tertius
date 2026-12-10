@@ -190,6 +190,7 @@ public sealed class GpuTimingTests
     /// <summary>The steps of the light volume in recording order, as its step timings name them after its own name.</summary>
     private static readonly string[] LightVolumeSteps =
     [
+        "border",
         "capture",
         "transfer to the coarser grids",
         "planes",
@@ -197,7 +198,6 @@ public sealed class GpuTimingTests
         "outgoing light",
         "plane visibility",
         "tap visibility",
-        "border",
         "bounce 1 prep",
         "bounce 1 sweep of the 1 m grid",
         "bounce 1 sweep of the 0.5 m grid",
