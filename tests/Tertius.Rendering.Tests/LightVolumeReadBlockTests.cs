@@ -404,10 +404,7 @@ public sealed class LightVolumeReadBlockTests
     [Fact]
     public void TheReducePassGivesEachPlaneTheCSharpCopysBlockInARoomOfPostsPlatesFoldsAndBalls()
     {
-        (uint[] gpu, uint[] bins, _) = LightVolumePlanesTests.Capture(
-            RoomOfPostsPlatesFoldsAndBalls(),
-            keepBins: true
-        );
+        (uint[] gpu, uint[] bins, _) = LightVolumePlanesTests.Capture(RoomOfPostsPlatesFoldsAndBalls(), keepBins: true);
         uint[] reference = VolumePlanes.Reduce(bins);
         (float Gpu, float Reference)[] blocks =
         [
@@ -440,9 +437,9 @@ public sealed class LightVolumeReadBlockTests
         // moving, many sheets hold surfaces of both kinds.
         VolumePlanes.Placed[] placed = RoomOfPostsPlatesFoldsAndBalls();
         (uint[] atRest, _, _) = LightVolumePlanesTests.Capture(placed);
-        (uint[] moving, _, _) = LightVolumePlanesTests.Capture(
-            [.. placed.Select((p, i) => p with { Moves = i % everyMoving == 0 })]
-        );
+        (uint[] moving, _, _) = LightVolumePlanesTests.Capture([
+            .. placed.Select((p, i) => p with { Moves = i % everyMoving == 0 }),
+        ]);
         (VolumePlanes.Plane AtRest, VolumePlanes.Plane Moving)[] planes =
         [
             .. Enumerable
