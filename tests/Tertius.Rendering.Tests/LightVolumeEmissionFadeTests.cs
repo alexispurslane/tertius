@@ -33,7 +33,7 @@ public sealed class LightVolumeEmissionFadeTests
             LightVolumeFurnaceTests.RenderRoom(renderer, 2 * half);
             Vector4[] field = renderer.ReadVolumeField();
             Vector4[] grids = renderer.ReadVolumeGrids();
-            var worst = new float[VolumeSweepLayout.Levels];
+            float[] worst = new float[VolumeSweepLayout.Levels];
             for (int level = 0; level < VolumeSweepLayout.Levels; level++)
             {
                 Vector4 grid = grids[level];
@@ -45,7 +45,7 @@ public sealed class LightVolumeEmissionFadeTests
                 {
                     Vector3 place =
                         new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
-                    Vector3 inRoom = Vector3.Abs(place - LightVolumeFurnaceTests.Center);
+                    var inRoom = Vector3.Abs(place - LightVolumeFurnaceTests.Center);
                     if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > half - grid.W)
                         continue;
                     int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
@@ -117,7 +117,12 @@ public sealed class LightVolumeEmissionFadeTests
         int outer = VolumeSweepLayout.Levels - 1;
         Vector4 plainOuter = plainGrids[outer],
             movedOuter = movedGrids[outer];
-        var shift = Vector3.Round((new Vector3(movedOuter.X, movedOuter.Y, movedOuter.Z) - new Vector3(plainOuter.X, plainOuter.Y, plainOuter.Z)) / plainOuter.W);
+        var shift = Vector3.Round(
+            (
+                new Vector3(movedOuter.X, movedOuter.Y, movedOuter.Z)
+                - new Vector3(plainOuter.X, plainOuter.Y, plainOuter.Z)
+            ) / plainOuter.W
+        );
         shift.Z.Should().Be(1, "the moved snap puts the outer grid one cell further along +z");
 
         float brightest = 0,
@@ -132,7 +137,9 @@ public sealed class LightVolumeEmissionFadeTests
             for (int cz = Math.Max(0, by.Z); cz < Math.Min(side, side + by.Z); cz++)
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
             {
-                float a = plain[VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (cx, cy, cz)))].X;
+                float a = plain[
+                    VolumeSweepLayout.FieldIndex(level, d, VolumeSweepLayout.CellIndex(level, (cx, cy, cz)))
+                ].X;
                 int movedCell = VolumeSweepLayout.CellIndex(level, (cx - by.X, cy - by.Y, cz - by.Z));
                 float b = moved[VolumeSweepLayout.FieldIndex(level, d, movedCell)].X;
                 brightest = MathF.Max(brightest, MathF.Max(a, b));
@@ -146,7 +153,9 @@ public sealed class LightVolumeEmissionFadeTests
         string record = $"brightest {brightest:G4}, largest difference {largest:G4} at {at}";
         VolumeTestReport.Write($"emission fade, panel at {panel} m across the outer snap: {record}");
 
-        largest.Should().BeLessThanOrEqualTo(0.01f * brightest, $"the panel's weight does not depend on the grid ({record})");
+        largest
+            .Should()
+            .BeLessThanOrEqualTo(0.01f * brightest, $"the panel's weight does not depend on the grid ({record})");
     }
 
     private static (Vector4[] Field, Vector4[] Grids) WithSnapSwitch(string? value, Vector3 eye, float panel)
