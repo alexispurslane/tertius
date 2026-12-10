@@ -60,7 +60,7 @@ Largest step of the floor in levels of 255 (popsnap.py, snaps 7, 28, 48, 68, 89)
 |---|---|---|---|---|---|---|
 | Main | 0.81 | 0.71 | 1.07 | 0.84 | 0.17 | 1.17 (frame 64) |
 | Base | 2.74 | 3.06 | 1.42 | 7.25 | 5.04 | 9.65 (frame 77) |
-| Area rule (prototype) | 2.87 | 3.13 | 1.67 | 5.86 | 1.98 | 2.71 (frame 75) |
+| Area rule (prototype) | 2.87 | 3.13 | 1.67 | 5.86 | 1.98 | 2.71 (frame 74) |
 | No mover in the volume at all | 4.03 | 3.37 | 2.15 | 6.42 | 1.81 | 2.52 (frame 73) |
 
 - The last row leaves every mover out of the capture. The floor still steps by 2.52. So no rule for how movers block can reach main's 1.17 on this base.
