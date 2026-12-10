@@ -171,11 +171,47 @@ vec3 planePlaceOf(int k, ivec3 c)
     return vec3(c) + clamp(volume.planeSurfaces[k].place.xyz, vec3(0.0), vec3(1.0));
 }
 
-// The clamped outgoing radiance of plane slot `k`, whose area is `area`, for bounce 0 (direct light and glow) or bounce 1.
+// THE READ'S REACH: the cells of a level between its box's faces and the end of the read's share (readShare). In the
+// outer grid of 18 cells of 1 m, the read ends 7.5 m from the camera along the farthest axis.
+const float ReadSpan = 1.5;
+// THE SNAP SLACK: a grid's middle is the lattice point nearest the camera (LightVolumePass.GridOrigin), so the camera
+// stands up to half a cell off it, and the outer grid's box ends at least 8.5 m from the camera along each axis.
+const float SnapSlack = 0.5;
+
+// THE EMISSION FADE (#191): the share of its light that plane slot `k` sends into the sweeps. It is 1 inside the read's
+// reach, falls linearly to 0 at the outer box's nearest possible face, and stays 0 beyond:
+//     w = clamp((r1 - d) / (r1 - r0), 0, 1),
+// where d is the plane's distance from the camera along the farthest axis, r0 the read's reach and r1 the outer box's
+// half side less the snap slack, in meters (7.5 and 8.5 m for 18 cells of 1 m). So w depends on the plane's place and
+// the camera alone, not on the grid's placement. A plane that the outer grid holds before and after a snap sends the same
+// light at both placements, and the slab of cells that enters or leaves the box at a snap lies past r1 and sends nothing
+// on either side. Before the fade, the whole light of that slab's planes appeared or vanished at each snap, and the walls
+// of #189's walk stepped by up to 8.1 levels of 255 where main stepped by 3.3 (docs/research/issue-191/snap-steps).
+// Only the emission fades: the plane's rate, and so its cover of the light that passes, stays whole, so no leak opens.
+// A cell that lies wholly inside the reach, as every cell of the finer grids does, keeps exactly 1.
+float emissionFade(int k)
+{
+    int gCell = k / PlanesPerCell;
+    int level = levelOfCell(gCell);
+    ivec3 c = coordinates(level, gCell - firstCellOf(level));
+    vec4 grid = volume.grids[level], outer = volume.grids[Levels - 1];
+    float halfSide = 0.5 * float(sideOf(Levels - 1));
+    float full = (halfSide - ReadSpan) * outer.w;
+    float none = (halfSide - SnapSlack) * outer.w;
+    vec3 low = grid.xyz + vec3(c) * grid.w;
+    vec3 cellReach = max(abs(low), abs(low + grid.w));
+    if (max(cellReach.x, max(cellReach.y, cellReach.z)) <= full)
+        return 1.0;
+    vec3 place = abs(grid.xyz + planePlaceOf(k, c) * grid.w);
+    return clamp((none - max(place.x, max(place.y, place.z))) / (none - full), 0.0, 1.0);
+}
+
+// The clamped outgoing radiance of plane slot `k`, whose area is `area`, for bounce 0 (direct light and glow) or bounce 1,
+// that the plane sends into the sweeps (THE EMISSION FADE).
 vec3 planeRadiance(int k, float area, uint bounceNumber)
 {
     vec3 rad = bounceNumber != 0u ? volume.bounce[k].rgb : volume.planeSent[k].rgb / max(area, 1.0);
-    return clamp(rad, vec3(0.0), vec3(MaxFieldValue));
+    return clamp(rad, vec3(0.0), vec3(MaxFieldValue)) * emissionFade(k);
 }
 
 // Packs a tap (THE TAPS in volume_source.comp) into 64 bits: its pass share, the slots of the source cell's planes that
@@ -380,7 +416,7 @@ float cellShare(int level, vec4 grid, vec3 p)
 }
 float readShare(int level, vec4 grid, vec3 p)
 {
-    return shareAt(level, grid, p, 1.5);
+    return shareAt(level, grid, p, ReadSpan);
 }
 
 // THE BORDER (#191, #204): the light that enters a level from outside its box along `direction`. A finer level takes its
