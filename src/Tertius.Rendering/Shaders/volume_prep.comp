@@ -10,13 +10,6 @@ layout(push_constant) uniform Prep
 }
 pass;
 
-ivec3 parentCellOf(ivec3 c, int level)
-{
-    vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
-    vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
-    return clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
-}
-
 // The sweep rate of plane slot `slot` of the global cell `gCell` along `step` (THE PLANE'S SURFACE): its projected area
 // along the direction over the weights of the taps that it sees, its radiance `rad` of bounce `bounceNumber`, and
 // whether it holds paint. One rate serves every cell that takes the plane's light: its own cell, the cells that see it
@@ -296,7 +289,7 @@ void main()
         }
         else if (tapHitCode(tap) < 162u)
         {
-            ivec3 coarse = hasParent ? parentCellOf(sCell, level) : ivec3(0);
+            ivec3 coarse = hasParent ? parentCellAt(level, vec3(sCell) + 0.5) : ivec3(0);
             accumulateTapHit(tap, level, c, coarse, step, projectedDir, bounceNumber, tapEmit, tapCov, hasBounce2);
         }
 
@@ -382,7 +375,7 @@ void main()
         HiddenPlanes hidden = NoHiddenPlanes;
         if (tapHitCode(selfTap) < 162u)
         {
-            ivec3 coarse = parentCellOf(c, level);
+            ivec3 coarse = parentCellAt(level, vec3(c) + 0.5);
             hidden = accumulateTapHit(
                 selfTap, level, c, coarse, step, projectedDir, bounceNumber, hEmit, hCov, hasBounce2);
             limitCover(hEmit, hCov);
