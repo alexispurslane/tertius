@@ -1,0 +1,90 @@
+{
+ "scene": "demo-exit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "cabin-camera"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "person"
+   },
+   "event": "LeaveShip",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 399
+  },
+  {
+   "do": "camera",
+   "entity": "deck-camera"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000001"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000002"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000003"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000004"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000005"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000006"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000007"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000008"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000009"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000010"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000011"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000012"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000013"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000014"
+  },
+  {
+   "do": "capture",
+   "name": "deck-000015"
+  }
+ ]
+}

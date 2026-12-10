@@ -1,0 +1,92 @@
+pixelAngle 0.001604 root (0.599,-0.704,0.375,0.066) sky solid angle 0.000 sr
+grid L0: corner (-1.99,-2.00,-2.05) width 0.250
+grid L1: corner (-3.99,-4.00,-3.80) width 0.500
+grid L2: corner (-8.99,-9.00,-8.80) width 1.000
+cone: border / far-store cone mean / source: 0(-0.90,-0.30,-0.30):0/0 1(-0.30,-0.90,-0.30):0/0 2(-0.30,-0.30,-0.90):0.01211/0.01204 3(-0.58,-0.58,-0.58):0/0 4(0.90,-0.30,-0.30):1.021/1.014 5(0.30,-0.90,-0.30):0/0 6(0.30,-0.30,-0.90):0.02233/0.02229 7(0.58,-0.58,-0.58):0.008138/0.008094 8(-0.90,0.30,-0.30):0/0 9(-0.30,0.90,-0.30):0.01328/0.01321 10(-0.30,0.30,-0.90):0.01031/0.01026 11(-0.58,0.58,-0.58):0.0002195/0.000197 12(0.90,0.30,-0.30):0.5781/0.5733 13(0.30,0.90,-0.30):0.02623/0.02615 14(0.30,0.30,-0.90):0.01746/0.01744 15(0.58,0.58,-0.58):0.01017/0.01014 16(-0.90,-0.30,0.30):0/0 17(-0.30,-0.90,0.30):0/0 18(-0.30,-0.30,0.90):0/0 19(-0.58,-0.58,0.58):0/0 20(0.90,-0.30,0.30):0.002671/0.002655 21(0.30,-0.90,0.30):0/0 22(0.30,-0.30,0.90):0/0 23(0.58,-0.58,0.58):0/0 24(-0.90,0.30,0.30):0/0 25(-0.30,0.90,0.30):0.001478/0.001469 26(-0.30,0.30,0.90):0/0 27(-0.58,0.58,0.58):0/0 28(0.90,0.30,0.30):0.003612/0.00359 29(0.30,0.90,0.30):0.003609/0.003586 30(0.30,0.30,0.90):0/0 31(0.58,0.58,0.58):0/0
+floor under the eye: height -2.599 m along +X, summed normal (1.000,0.000,0.000)
+n=up: M=0.2046 E=0.2083 E(no stars)=0.2083 Q=0.1766 QOmega=0.1862 B=0.1779 BOmega=0.1876 | E/M=1.018 Q/E=0.848 QOmega/E=0.894 B/Q=1.007
+  n=up eye L0 cell center up -0.11 m: F=0.2035 F/B=1.144 F/M=0.994
+  n=up eye L1 cell center up -0.24 m: F=0.203 F/B=1.141 F/M=0.992
+  n=up eye L2 cell center up -0.49 m: F=0.2058 F/B=1.157 F/M=1.006
+  n=up floor z0 L1 cell center up -2.24 m: F=0.2042 F/B=1.148 F/M=0.998
+  n=up floor z0 L2 cell center up -2.49 m: F=0.2037 F/B=1.145 F/M=0.996
+  n=up floor z+3 L1 cell center up -2.24 m: F=0.0101 F/B=0.057 F/M=0.049
+  n=up floor z+3 L2 cell center up -2.49 m: F=0.01047 F/B=0.059 F/M=0.051
+  n=up floor z+6 L2 cell center up -2.49 m: F=0.1111 F/B=0.625 F/M=0.543
+  n=up floor z+9 L2 cell center up -2.49 m: F=0.1719 F/B=0.966 F/M=0.840
+  n=up floor z-3 L1 cell center up -2.24 m: F=0.1898 F/B=1.067 F/M=0.928
+  n=up floor z-3 L2 cell center up -2.49 m: F=0.194 F/B=1.091 F/M=0.948
+  n=up floor z-6 L2 cell center up -2.49 m: F=0.1887 F/B=1.061 F/M=0.922
+n=+x: M=0.2046 E=0.2083 E(no stars)=0.2083 Q=0.1766 QOmega=0.1862 B=0.1779 BOmega=0.1876 | E/M=1.018 Q/E=0.848 QOmega/E=0.894 B/Q=1.007
+  n=+x eye L0 cell center up -0.11 m: F=0.2035 F/B=1.144 F/M=0.994
+  n=+x eye L1 cell center up -0.24 m: F=0.203 F/B=1.141 F/M=0.992
+  n=+x eye L2 cell center up -0.49 m: F=0.2058 F/B=1.157 F/M=1.006
+  n=+x floor z0 L1 cell center up -2.24 m: F=0.2042 F/B=1.148 F/M=0.998
+  n=+x floor z0 L2 cell center up -2.49 m: F=0.2037 F/B=1.145 F/M=0.996
+  n=+x floor z+3 L1 cell center up -2.24 m: F=0.0101 F/B=0.057 F/M=0.049
+  n=+x floor z+3 L2 cell center up -2.49 m: F=0.01047 F/B=0.059 F/M=0.051
+  n=+x floor z+6 L2 cell center up -2.49 m: F=0.1111 F/B=0.625 F/M=0.543
+  n=+x floor z+9 L2 cell center up -2.49 m: F=0.1719 F/B=0.966 F/M=0.840
+  n=+x floor z-3 L1 cell center up -2.24 m: F=0.1898 F/B=1.067 F/M=0.928
+  n=+x floor z-3 L2 cell center up -2.49 m: F=0.194 F/B=1.091 F/M=0.948
+  n=+x floor z-6 L2 cell center up -2.49 m: F=0.1887 F/B=1.061 F/M=0.922
+n=-x: M=0.001503 E=0.0006345 E(no stars)=0.0006345 Q=0.00135 QOmega=0.001423 B=0.001359 BOmega=0.001432 | E/M=0.422 Q/E=2.128 QOmega/E=2.243 B/Q=1.007
+  n=-x eye L0 cell center up -0.11 m: F=0.03594 F/B=26.442 F/M=23.915
+  n=-x eye L1 cell center up -0.24 m: F=0.0346 F/B=25.455 F/M=23.022
+  n=-x eye L2 cell center up -0.49 m: F=0.0302 F/B=22.216 F/M=20.092
+  n=-x floor z0 L1 cell center up -2.24 m: F=0.02736 F/B=20.131 F/M=18.206
+  n=-x floor z0 L2 cell center up -2.49 m: F=0.02423 F/B=17.823 F/M=16.119
+  n=-x floor z+3 L1 cell center up -2.24 m: F=0.001637 F/B=1.204 F/M=1.089
+  n=-x floor z+3 L2 cell center up -2.49 m: F=0.001674 F/B=1.231 F/M=1.113
+  n=-x floor z+6 L2 cell center up -2.49 m: F=0.0002633 F/B=0.194 F/M=0.175
+  n=-x floor z+9 L2 cell center up -2.49 m: F=0.0008765 F/B=0.645 F/M=0.583
+  n=-x floor z-3 L1 cell center up -2.24 m: F=0.02373 F/B=17.455 F/M=15.786
+  n=-x floor z-3 L2 cell center up -2.49 m: F=0.02401 F/B=17.660 F/M=15.972
+  n=-x floor z-6 L2 cell center up -2.49 m: F=0.0239 F/B=17.583 F/M=15.902
+n=+y: M=0.02011 E=0.01925 E(no stars)=0.01925 Q=0.02739 QOmega=0.02878 B=0.02759 BOmega=0.02899 | E/M=0.957 Q/E=1.423 QOmega/E=1.495 B/Q=1.007
+  n=+y eye L0 cell center up -0.11 m: F=0.05581 F/B=2.023 F/M=2.775
+  n=+y eye L1 cell center up -0.24 m: F=0.05468 F/B=1.982 F/M=2.719
+  n=+y eye L2 cell center up -0.49 m: F=0.05528 F/B=2.003 F/M=2.749
+  n=+y floor z0 L1 cell center up -2.24 m: F=0.0527 F/B=1.910 F/M=2.620
+  n=+y floor z0 L2 cell center up -2.49 m: F=0.05038 F/B=1.826 F/M=2.505
+  n=+y floor z+3 L1 cell center up -2.24 m: F=0.002983 F/B=0.108 F/M=0.148
+  n=+y floor z+3 L2 cell center up -2.49 m: F=0.003038 F/B=0.110 F/M=0.151
+  n=+y floor z+6 L2 cell center up -2.49 m: F=0.01613 F/B=0.585 F/M=0.802
+  n=+y floor z+9 L2 cell center up -2.49 m: F=0.02558 F/B=0.927 F/M=1.272
+  n=+y floor z-3 L1 cell center up -2.24 m: F=0.04212 F/B=1.527 F/M=2.094
+  n=+y floor z-3 L2 cell center up -2.49 m: F=0.04556 F/B=1.651 F/M=2.265
+  n=+y floor z-6 L2 cell center up -2.49 m: F=0.04379 F/B=1.587 F/M=2.177
+n=+z: M=0.004185 E=5.775E-05 E(no stars)=5.775E-05 Q=0.0004085 QOmega=0.0004314 B=0.0004111 BOmega=0.000434 | E/M=0.014 Q/E=7.074 QOmega/E=7.469 B/Q=1.006
+  n=+z eye L0 cell center up -0.11 m: F=0.05271 F/B=128.228 F/M=12.596
+  n=+z eye L1 cell center up -0.24 m: F=0.05161 F/B=125.555 F/M=12.333
+  n=+z eye L2 cell center up -0.49 m: F=0.05175 F/B=125.892 F/M=12.367
+  n=+z floor z0 L1 cell center up -2.24 m: F=0.0459 F/B=111.657 F/M=10.968
+  n=+z floor z0 L2 cell center up -2.49 m: F=0.0397 F/B=96.588 F/M=9.488
+  n=+z floor z+3 L1 cell center up -2.24 m: F=0.001797 F/B=4.372 F/M=0.429
+  n=+z floor z+3 L2 cell center up -2.49 m: F=0.001488 F/B=3.620 F/M=0.356
+  n=+z floor z+6 L2 cell center up -2.49 m: F=0.000411 F/B=1.000 F/M=0.098
+  n=+z floor z+9 L2 cell center up -2.49 m: F=0.000411 F/B=1.000 F/M=0.098
+  n=+z floor z-3 L1 cell center up -2.24 m: F=0.03083 F/B=74.996 F/M=7.367
+  n=+z floor z-3 L2 cell center up -2.49 m: F=0.03481 F/B=84.674 F/M=8.318
+  n=+z floor z-6 L2 cell center up -2.49 m: F=0.03118 F/B=75.838 F/M=7.450
+n=-z: M=0.03012 E=0.0336 E(no stars)=0.0336 Q=0.0668 QOmega=0.07027 B=0.06726 BOmega=0.07076 | E/M=1.115 Q/E=1.988 QOmega/E=2.092 B/Q=1.007
+  n=-z eye L0 cell center up -0.11 m: F=0.07624 F/B=1.134 F/M=2.531
+  n=-z eye L1 cell center up -0.24 m: F=0.07642 F/B=1.136 F/M=2.537
+  n=-z eye L2 cell center up -0.49 m: F=0.0768 F/B=1.142 F/M=2.550
+  n=-z floor z0 L1 cell center up -2.24 m: F=0.0779 F/B=1.158 F/M=2.586
+  n=-z floor z0 L2 cell center up -2.49 m: F=0.07762 F/B=1.154 F/M=2.577
+  n=-z floor z+3 L1 cell center up -2.24 m: F=0.003596 F/B=0.053 F/M=0.119
+  n=-z floor z+3 L2 cell center up -2.49 m: F=0.003981 F/B=0.059 F/M=0.132
+  n=-z floor z+6 L2 cell center up -2.49 m: F=0.0377 F/B=0.560 F/M=1.252
+  n=-z floor z+9 L2 cell center up -2.49 m: F=0.05941 F/B=0.883 F/M=1.972
+  n=-z floor z-3 L1 cell center up -2.24 m: F=0.07565 F/B=1.125 F/M=2.511
+  n=-z floor z-3 L2 cell center up -2.49 m: F=0.07636 F/B=1.135 F/M=2.535
+  n=-z floor z-6 L2 cell center up -2.49 m: F=0.07592 F/B=1.129 F/M=2.520
+F_d/B_d eye L0: 4[el 65° B 1.02]:0.997 12[el 65° B 0.578]:0.998 20[el 65° B 0.00267]:16.646 28[el 65° B 0.00361]:12.226 7[el 35° B 0.00814]:3.289 15[el 35° B 0.0102]:0.999 6[el 18° B 0.0223]:1.000 13[el 18° B 0.0262]:0.999 14[el 18° B 0.0175]:0.999 29[el 18° B 0.00361]:13.531 2[el -18° B 0.0121]:1.455 9[el -18° B 0.0133]:1.459 10[el -18° B 0.0103]:1.701 25[el -18° B 0.00148]:32.945
+F_d/B_d eye L1: 4[el 65° B 1.02]:0.998 12[el 65° B 0.578]:0.999 20[el 65° B 0.00267]:15.789 28[el 65° B 0.00361]:11.685 7[el 35° B 0.00814]:3.298 15[el 35° B 0.0102]:1.000 6[el 18° B 0.0223]:1.000 13[el 18° B 0.0262]:0.999 14[el 18° B 0.0175]:1.000 29[el 18° B 0.00361]:12.397 2[el -18° B 0.0121]:1.475 9[el -18° B 0.0133]:1.475 10[el -18° B 0.0103]:1.729 25[el -18° B 0.00148]:29.643
+F_d/B_d eye L2: 4[el 65° B 1.02]:0.996 12[el 65° B 0.578]:1.000 20[el 65° B 0.00267]:19.548 28[el 65° B 0.00361]:14.753 7[el 35° B 0.00814]:3.302 15[el 35° B 0.0102]:1.000 6[el 18° B 0.0223]:1.000 13[el 18° B 0.0262]:0.999 14[el 18° B 0.0175]:1.000 29[el 18° B 0.00361]:14.317 2[el -18° B 0.0121]:1.575 9[el -18° B 0.0133]:1.528 10[el -18° B 0.0103]:1.855 25[el -18° B 0.00148]:26.629
+F_d/B_d floor z0 L1: 4[el 65° B 1.02]:0.988 12[el 65° B 0.578]:0.999 20[el 65° B 0.00267]:19.102 28[el 65° B 0.00361]:14.254 7[el 35° B 0.00814]:3.296 15[el 35° B 0.0102]:1.000 6[el 18° B 0.0223]:1.000 13[el 18° B 0.0262]:0.999 14[el 18° B 0.0175]:1.000 29[el 18° B 0.00361]:14.131 2[el -18° B 0.0121]:1.934 9[el -18° B 0.0133]:1.812 10[el -18° B 0.0103]:2.313 25[el -18° B 0.00148]:22.438
+F_d/B_d floor z0 L2: 4[el 65° B 1.02]:0.982 12[el 65° B 0.578]:1.000 20[el 65° B 0.00267]:20.234 28[el 65° B 0.00361]:15.412 7[el 35° B 0.00814]:3.298 15[el 35° B 0.0102]:1.000 6[el 18° B 0.0223]:1.000 13[el 18° B 0.0262]:0.999 14[el 18° B 0.0175]:1.000 29[el 18° B 0.00361]:13.573 2[el -18° B 0.0121]:1.930 9[el -18° B 0.0133]:1.805 10[el -18° B 0.0103]:2.312 25[el -18° B 0.00148]:15.275
+F_d/B_d floor z+3 L1: 4[el 65° B 1.02]:0.052 12[el 65° B 0.578]:0.053 20[el 65° B 0.00267]:0.999 28[el 65° B 0.00361]:0.999 7[el 35° B 0.00814]:0.037 15[el 35° B 0.0102]:0.031 6[el 18° B 0.0223]:0.013 13[el 18° B 0.0262]:0.162 14[el 18° B 0.0175]:0.017 29[el 18° B 0.00361]:0.999 2[el -18° B 0.0121]:0.030 9[el -18° B 0.0133]:0.066 10[el -18° B 0.0103]:0.036 25[el -18° B 0.00148]:1.877
+F_d/B_d floor z+3 L2: 4[el 65° B 1.02]:0.054 12[el 65° B 0.578]:0.055 20[el 65° B 0.00267]:1.000 28[el 65° B 0.00361]:1.000 7[el 35° B 0.00814]:0.037 15[el 35° B 0.0102]:0.030 6[el 18° B 0.0223]:0.013 13[el 18° B 0.0262]:0.153 14[el 18° B 0.0175]:0.017 29[el 18° B 0.00361]:1.000 2[el -18° B 0.0121]:0.060 9[el -18° B 0.0133]:0.088 10[el -18° B 0.0103]:0.070 25[el -18° B 0.00148]:2.053
+F_d/B_d floor z+6 L2: 4[el 65° B 1.02]:0.632 12[el 65° B 0.578]:0.632 20[el 65° B 0.00267]:1.000 28[el 65° B 0.00361]:1.000 7[el 35° B 0.00814]:0.040 15[el 35° B 0.0102]:0.033 6[el 18° B 0.0223]:0.010 13[el 18° B 0.0262]:0.697 14[el 18° B 0.0175]:0.013 29[el 18° B 0.00361]:1.000 2[el -18° B 0.0121]:0.120 9[el -18° B 0.0133]:0.121 10[el -18° B 0.0103]:0.141 25[el -18° B 0.00148]:1.000
