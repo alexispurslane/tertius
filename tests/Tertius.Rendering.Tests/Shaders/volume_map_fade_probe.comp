@@ -1,8 +1,8 @@
 #version 460
 // Test tool: how the light volume's read hands a surface over to the map at the eye (applyLightVolumeSplit in
 // volume_receive.glsl, THE MAP'S FADE), at places 1.7 m below the camera and 4 to 9 m ahead of it along -z. Two pixels per
-// place. The first holds the distance along -z in meters, then the weight that the map gets in the place's diffuse light,
-// in its broad reflection, and in the sharp part of its reflection on a glossy surface. The second holds the share of the
+// place. The first holds the distance along -z in meters, then the weight that the map gets in the place's diffuse light
+// and in the sharp part of its reflection on a glossy surface. The second holds the share of the
 // environment that a missed reflection ray takes there (volumeTransmissionAt), the outer grid's own light (red) on a
 // surface that faces up, and the same on a surface at the camera's height plus 6 m that faces down and leans away from the
 // camera, whose read lies farther out than its place. Its last value is 1 where the border carries the far light.
@@ -19,8 +19,9 @@ ShadingInput surface(vec3 position, vec3 n, float roughness)
 float outerLight(vec3 position, vec3 n)
 {
     vec4 grid = volume.grids[Levels - 1];
-    vec4 diffuse, unusedGlossy;
-    volumeSampleLobes(Levels - 1, (position - grid.xyz) / grid.w, n, true, n, false, n, diffuse, unusedGlossy);
+    vec4 diffuse;
+    float unusedOpen;
+    volumeSampleLobes(Levels - 1, (position - grid.xyz) / grid.w, n, true, n, false, n, diffuse, unusedOpen);
     return diffuse.r;
 }
 
@@ -37,11 +38,11 @@ void main()
     vec3 up = vec3(0, 1, 0);
     // With black factors the volume adds no light of its own, so a light of 1 comes back as the map's weight.
     MaterialFactors black = MaterialFactors(vec3(0), vec3(0));
-    vec3 diffuse = vec3(1), sharp = vec3(1), broad;
+    vec3 diffuse = vec3(1), sharp = vec3(1), unusedBroad;
     uint corners;
-    applyLightVolumeSplit(surface(position, up, 0.05), view, black, false, diffuse, sharp, broad, corners);
+    applyLightVolumeSplit(surface(position, up, 0.05), view, black, false, diffuse, sharp, unusedBroad, corners);
     if (index % 2 == 0)
-        imageStore(specularSample, pixel, vec4(ahead, diffuse.r, broad.r, sharp.r));
+        imageStore(specularSample, pixel, vec4(ahead, diffuse.r, sharp.r, 0.0));
     else
     {
         float missed = volumeTransmissionAt(position, up, normalize(reflect(-view, up)), corners);

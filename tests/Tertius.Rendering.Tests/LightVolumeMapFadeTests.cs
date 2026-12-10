@@ -4,7 +4,7 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// THE MAP'S FADE (#191): a surface takes its diffuse light and its broad reflection from the light volume near the camera
+/// THE MAP'S FADE (#191): a surface takes its diffuse light from the light volume near the camera
 /// and from the map at the eye far from it, with a wide smooth fade between, because the two lights differ. A read that
 /// takes the environment through the volume's transmission counts the weight that no grid reads as open, so it keeps the
 /// grid's whole reach: a nearer fade would open a closed room. A probe (volume_map_fade_probe.comp) reads the weights at
@@ -15,13 +15,12 @@ public sealed class LightVolumeMapFadeTests
 {
     /// <summary>
     /// A place of the probe: its largest distance from the camera along an axis in m, the map's weight in its diffuse light,
-    /// its broad reflection and its sharp reflection, the environment's share in a missed reflection ray, the outer grid's
+    /// and its sharp reflection, the environment's share in a missed reflection ray, the outer grid's
     /// light on a floor and on a ceiling that leans away from the camera, and whether the border carries the far light.
     /// </summary>
     private readonly record struct Place(
         float Distance,
         float Diffuse,
-        float Broad,
         float Sharp,
         float Missed,
         float FloorLight,
@@ -35,8 +34,8 @@ public sealed class LightVolumeMapFadeTests
         Place[] places = OpenFloor(camera: 0);
 
         places.Should().OnlyContain(p => p.Carried, "the far store lights the border");
-        places.Where(p => p.Distance <= 5).Should().OnlyContain(p => p.Diffuse < 1e-4f && p.Broad < 1e-4f);
-        places.Where(p => p.Distance >= 8).Should().OnlyContain(p => p.Diffuse > 0.9999f && p.Broad > 0.9999f);
+        places.Where(p => p.Distance <= 5).Should().OnlyContain(p => p.Diffuse < 1e-4f);
+        places.Where(p => p.Distance >= 8).Should().OnlyContain(p => p.Diffuse > 0.9999f);
         At(places, 6.5f).Diffuse.Should().BeApproximately(0.5f, 0.002f, "the two lights share the fade's middle");
     }
 
@@ -125,10 +124,9 @@ public sealed class LightVolumeMapFadeTests
         places.Should().OnlyContain(p => !p.Carried, "no far store lights the border");
         Place[] reached = [.. places.Where(p => p.Distance < 6.5f)];
         VolumeTestReport.Write(
-            $"closed hall without the map, up to 6.5 m: diffuse {reached.Max(p => p.Diffuse):G4}, broad {reached.Max(p => p.Broad):G4}"
+            $"closed hall without the map, up to 6.5 m: diffuse {reached.Max(p => p.Diffuse):G4}"
         );
         reached.Max(p => p.Diffuse).Should().BeLessThan(0.01f, "the hall's walls close every line to the sky");
-        reached.Max(p => p.Broad).Should().BeLessThan(0.01f, "the hall's walls close every line to the sky");
     }
 
     /// <summary>The place nearest <paramref name="distance"/> m from the camera.</summary>
@@ -201,8 +199,7 @@ public sealed class LightVolumeMapFadeTests
                     .Select(v => new Place(
                         Distance: v[0],
                         Diffuse: v[1],
-                        Broad: v[2],
-                        Sharp: v[3],
+                        Sharp: v[2],
                         Missed: v[4],
                         FloorLight: v[5],
                         LeaningLight: v[6],

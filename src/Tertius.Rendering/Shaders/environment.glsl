@@ -49,14 +49,17 @@ vec3 inMapAxes(uint map, vec3 v)
     return v + 2.0 * cross(u, cross(u, v) + axes.w * v);
 }
 
+// D at the direction v in the axes of map `map`, which need not be unit.
+vec3 environmentDiffuseInMapAxes(uint map, vec3 v)
+{
+    return textureLod(samplerCubeArray(environmentIrradianceMap, environmentSampler), vec4(v, float(map)), 0.0).rgb;
+}
+
 // D(n): the ambient diffuse radiance of map `map` on a surface with the unit normal n, from level 0 of its irradiance cube
 // at n, filtered across the cube's texels and faces.
 vec3 environmentDiffuse(uint map, vec3 normal)
 {
-    return textureLod(
-        samplerCubeArray(environmentIrradianceMap, environmentSampler),
-        vec4(inMapAxes(map, normal), float(map)),
-        0.0).rgb;
+    return environmentDiffuseInMapAxes(map, inMapAxes(map, normal));
 }
 
 // Map `map`'s specular map along the lobe of roughness r, from 0 to 1, at the direction v in the map's axes, which need
@@ -75,7 +78,9 @@ vec4 environmentLobe(uint map, vec3 d, float roughness)
     return environmentLobeInMapAxes(map, inMapAxes(map, d), roughness);
 }
 
-vec3 environmentSpecular(uint map, vec3 position, vec3 d, vec3 geometricNormal, float roughness, float footprint)
+// The direction, in the axes of map `map`, at which a reflection along d from `position` reads the map: d itself where it
+// sees the open sky, and else the direction from the eye to the point where the reflection meets the map's box.
+vec3 environmentLookup(uint map, vec3 position, vec3 d, vec3 geometricNormal)
 {
     vec3 lookup = inMapAxes(map, d);
     if (projectsEnvironmentBoxes && dot(d, geometricNormal) > 0.0)
@@ -84,6 +89,12 @@ vec3 environmentSpecular(uint map, vec3 position, vec3 d, vec3 geometricNormal, 
         if (box.minimum.w != 0.0 && environmentLobeInMapAxes(map, lookup, 0.0).a < 1.0)
             lookup = boxProjectedDirection(box.minimum.xyz, box.maximum.xyz, inMapAxes(map, position), lookup);
     }
+    return lookup;
+}
+
+vec3 environmentSpecular(uint map, vec3 position, vec3 d, vec3 geometricNormal, float roughness, float footprint)
+{
+    vec3 lookup = environmentLookup(map, position, d, geometricNormal);
     vec4 lobe = environmentLobeInMapAxes(map, lookup, roughness);
     if (skipsTermsThatAddNothing && lobe.a == 0.0)
         return lobe.rgb;

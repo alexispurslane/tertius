@@ -154,7 +154,7 @@ public sealed class FarLightByDirectionTests
             Z: (int)MathF.Floor(-grid.Z / grid.W)
         );
         int global = VolumeSweepLayout.FirstCellOf(0) + VolumeSweepLayout.CellIndex(0, cell);
-        return renderer.ReadVolumeFiltered()[(global * 12)..(global * 12 + 6)];
+        return renderer.ReadVolumeFiltered()[(global * 6)..(global * 6 + 6)];
     }
 
     /// <summary>The reader's diffuse light for <paramref name="n"/> from a cell's six lobes: volumeLobes' n² blend of the three axes toward n.</summary>

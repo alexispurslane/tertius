@@ -30,12 +30,6 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of contactOcclusionSlices in contact_occlusion.comp.</summary>
     public const uint ContactOcclusionSlicesId = 14;
 
-    /// <summary>The constant_id of roughReflections in temporal.glsl.</summary>
-    public const uint RoughReflectionsId = 15;
-
-    /// <summary>Research of #112: the source of the reflection that no ray gives (roughReflections in temporal.glsl).</summary>
-    public int RoughReflections { get; init; }
-
     /// <summary>
     /// True under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>: the composite multiplies each
     /// pixel's diffuse indirect light by its open share (<see cref="ContactOcclusionPass"/>).
@@ -157,7 +151,6 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (LightVolumeOnId, VkBool(values.LightVolumeOn)),
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
-            (RoughReflectionsId, (uint)values.RoughReflections),
         ];
         for (int i = 0; i < rows.Length; i++)
         {

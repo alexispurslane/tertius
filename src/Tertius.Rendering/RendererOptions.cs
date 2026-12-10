@@ -95,14 +95,7 @@ public sealed class RendererOptions
     /// Glossy screen-space reflections. The directional light volume supplies diffuse light and broad reflections.
     /// A screen-space miss takes the environment. The default is <see cref="ScreenTrace.Default"/>.
     /// </summary>
-    public ScreenTraceSetting ScreenTrace { get; set; } =
-        // RESEARCH #112: another roughness limit of the reflection rays.
-        Environment.GetEnvironmentVariable("TERTIUS_TRACE_ROUGHNESS") is { Length: > 0 } limit
-            ? Rendering.ScreenTrace.Default with
-            {
-                MaxRoughness = float.Parse(limit, System.Globalization.CultureInfo.InvariantCulture),
-            }
-            : Rendering.ScreenTrace.Default;
+    public ScreenTraceSetting ScreenTrace { get; set; } = Rendering.ScreenTrace.Default;
 
     /// <summary>Local diffuse light and broad reflections from live geometry. Enabled by default.</summary>
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";

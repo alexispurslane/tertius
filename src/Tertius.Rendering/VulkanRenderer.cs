@@ -1677,9 +1677,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The light volume's filtered lobes of the last frame (volume_filter.comp): twelve per cell, indexed
-    /// <c>cell * 12 + side</c> for the diffuse lobe toward axis side <c>side</c> (volume.glsl, axisNormal) and
-    /// <c>cell * 12 + 6 + side</c> for the broad specular lobe. A test hook: it waits for the device to be idle.
+    /// The light volume's filtered lobes of the last frame (volume_filter.comp): six per cell, indexed
+    /// <c>cell * 6 + side</c> for the diffuse lobe toward axis side <c>side</c> (volume.glsl, axisNormal). A test hook: it waits for the device to be idle.
     /// </summary>
     internal Vector4[] ReadVolumeFiltered() =>
         MemoryMarshal
@@ -1693,9 +1692,23 @@ public sealed unsafe class VulkanRenderer : IRenderer
             .ToArray();
 
     /// <summary>
+    /// The transmission of the light volume's glossy lobes of the last frame (volume.glsl, THE GLOSSY LOBES), indexed as
+    /// <see cref="ReadVolumeFiltered"/>. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal float[] ReadVolumeGlossyOpen() =>
+        MemoryMarshal
+            .Cast<uint, float>(
+                ReadBufferWords(
+                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+                    offset: LightVolumePass.GlossyOpenOffset,
+                    bytes: LightVolumePass.GlossyOpenBytes
+                )
+            )
+            .ToArray();
+
+    /// <summary>
     /// The far light that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
-    /// radiance, at direction × 12 + lobe: the six diffuse lobes, then the six glossy ones. A test hook: it waits for the
-    /// device to be idle.
+    /// radiance, at direction × 6 + lobe. A test hook: it waits for the device to be idle.
     /// </summary>
     internal Vector3[] ReadVolumeBorderLobes()
     {
@@ -2614,14 +2627,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             LightVolumeOn = options.LightVolume,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
-            RoughReflections = Environment.GetEnvironmentVariable("TERTIUS_ROUGH_REFLECTIONS") switch
-            {
-                null or "" or "volume" => 0,
-                "map" => 1,
-                "map-scaled" => 2,
-                "map-darkened" => 3,
-                var value => throw new ArgumentException($"Unknown TERTIUS_ROUGH_REFLECTIONS value '{value}'."),
-            },
         };
 
     /// <summary>

@@ -63,20 +63,22 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec4 sweepPrep[CellCount * Directions];           // packed emit + parent weight + 4 tap weights, offset 16,155,712
     uvec2 field[CellCount * Directions];               // half4 cell-center directional light field, offset 23,336,000
     vec4 bounce[CellCount * PlanesPerCell];            // bounce-1 plane radiance (rad1.rgb, 0), offset 26,926,144
-    vec4 filtered[CellCount * 12];                     // directional diffuse and broad specular integrals, offset 28,272,448
-    uint fieldPoints[CellCount];                       // each cell's field point (THE FIELD POINT), offset 30,965,056
-    uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
-    uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
-    uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
-    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,111,936
-    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 58,231,680
-    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,904,832
-    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
-    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
-    uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
-    FarPart farParts[Directions * 18];                 // 32 B each, 3 faces × 6 lobes per direction (THE FACES' PARTS), offset 65,716,608
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 65,735,040
+    vec4 filtered[CellCount * 6];                      // each cell's diffuse lobes, offset 28,272,448
+    float glossyOpen[CellCount * 6];                   // the transmission of each cell's glossy lobes (THE GLOSSY LOBES), offset 29,618,752
+    uint fieldPoints[CellCount];                       // each cell's field point (THE FIELD POINT), offset 29,955,328
+    uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 30,011,424
+    uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 30,179,712
+    uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 51,384,000
+    vec4 borderLight[Directions * 6];                  // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 56,096,064
+    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 6]; // the outer grid's diffuse lobes that the last frame showed (THE SNAP BLEND), offset 56,099,136
+    float snapOpen[MaxSide * MaxSide * MaxSide * 6];   // the same of its glossy lobes, offset 56,659,008
+    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 56,798,976
+    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 57,472,128
+    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 58,986,720
+    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 62,015,904
+    uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 63,362,208: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    FarPart farParts[Directions * 9];                  // 32 B each, 3 faces × 3 lobes per direction (THE FACES' PARTS), offset 64,283,904
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 64,293,120
 }
 volume;
 
@@ -539,24 +541,20 @@ float readShare(int level, vec4 grid, vec3 p)
 // lobes by direction instead (THE FAR LOBES).
 //
 // THE FAR LOBES. volume_border.comp writes in each frame the far light that the cone of each direction
-// d (THE CONES) gives a surface that faces the axis of each lobe, in borderLight[d * 12 + lobe]. The far store holds the
+// d (THE CONES) gives a surface that faces the axis of each lobe, in borderLight[d * 6 + lobe]. The far store holds the
 // eye-independent light of the fragments outside the box (EnvironmentMap.FarLight), and the pass adds the stars' mean on
-// its sky. The entry of a diffuse lobe of axis n (lobe 0 to 5) is
+// its sky. The entry of the lobe of axis n is
 //     F[d][n] = Σ L(w) max(0, w · n) dΩ / π,
 // over the texels of d's cone, where w is the direction from which a texel's light arrives and dΩ the texel's exact solid
-// angle: the cone's irradiance over π, in radiance. The entry of a glossy lobe (lobe 6 + the axis) is
-//     G[d][n] = Σ L(w) max(0, w · n)⁴ dΩ / (2π / 5),
-// the filter's glossy weight, the solid angle times the cosine to the fourth power, over its integral on the hemisphere.
-// A uniform far light of radiance L then gives Σ_d F[d][n] = Σ_d G[d][n] = L. The filter (volume_filter.comp) adds
-// Σ_d T_d F[d][n] to each diffuse lobe and Σ_d T_d G[d][n] to each glossy lobe. So a lobe takes each texel at its own
-// cosine, where a sum of the cones' mean radiance took it at the cosine of its cone's source: under a band at the horizon
+// angle: the cone's irradiance over π, in radiance. A uniform far light of radiance L then gives Σ_d F[d][n] = L. The
+// filter (volume_filter.comp) adds Σ_d T_d F[d][n] to each diffuse lobe. So a lobe takes each texel at its own cosine, where a sum of the cones' mean radiance took it at the cosine of its cone's source: under a band at the horizon
 // that gave an upward surface 3.45 times its true irradiance (#204). A cone lies in its source's octant, so its entries
 // for the three axes that face away from the octant are 0.
 //
 // THE FACES' PARTS. A draw redraws a few faces of the far store, so each direction keeps its sums per face, and each part
 // moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
-// irradiance. farParts[(d * 3 + a) * 6 + s] holds the sums over the texels of d's cone on its face of axis a, for the
-// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side. An entry of borderLight is the
+// irradiance. farParts[(d * 3 + a) * 3 + s] holds the sum over the texels of d's cone on its face of axis a, for the lobe
+// of axis s on the cone's side. An entry of borderLight is the
 // sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every entry whole in one draw,
 // and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame. Only a draw that
 // captures a face changes the face's target: the stars' mean goes into it too, with the width of a star and the axes of
@@ -583,6 +581,18 @@ vec4 volumeLobes(int first, vec3 n)
     return weights.x * volume.filtered[first + int(n.x < 0.0)] +
            weights.y * volume.filtered[first + 2 + int(n.y < 0.0)] +
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
+}
+
+// THE GLOSSY LOBES hold no light, only the transmission along a reflection: the share of the environment that reaches a
+// cell through a lobe of the cosine to the fourth power around each axis. A read along one sharp direction takes the
+// environment through it (volumeTransmissionAt and applyLightVolumeSplit in volume_receive.glsl). The light of a broad
+// reflection comes from the environment too (THE LOCAL REFLECTION), because 32 directions blur a reflection into a glow.
+float volumeOpen(int first, vec3 n)
+{
+    vec3 weights = n * n;
+    return weights.x * volume.glossyOpen[first + int(n.x < 0.0)] +
+           weights.y * volume.glossyOpen[first + 2 + int(n.y < 0.0)] +
+           weights.z * volume.glossyOpen[first + 4 + int(n.z < 0.0)];
 }
 
 // THE PLANES (#146). Each cell keeps up to PlanesPerCell planes of the surfaces in it, the largest first: the reduce pass
@@ -1439,8 +1449,8 @@ void volumeSharesOfBits(uint bits, out float shares[8])
         shares[i] = float((bits >> uint(i)) & 1u);
 }
 
-// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners `corners` of `p` by their shares
-// `shares`
+// Blends the smooth regularized trilinear diffuse lobes along `diffuseDir` and along `aroundDir` and the transmission of
+// the glossy lobes along `openDir`, each if it is wanted, of the corners `corners` of `p` by their shares `shares`
 // (volumeCornerShares), and returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
 // volume_receive.glsl): min(1, wVis / (VisRegularization × wFront)), so 1 where the regularization floor does not act.
 // The lobes are that part times the mean of the seen corners' lobes. Callers pass compile-time booleans so unused lobe
@@ -1453,14 +1463,18 @@ float volumeBlendLobes(
     float shares[8],
     bool wantDiffuse,
     vec3 diffuseDir,
-    bool wantGlossy,
-    vec3 glossyDir,
+    bool wantAround,
+    vec3 aroundDir,
+    bool wantOpen,
+    vec3 openDir,
     out vec4 diffuse,
-    out vec4 glossy
+    out vec4 around,
+    out float open
 )
 {
     diffuse = vec4(0.0);
-    glossy = vec4(0.0);
+    around = vec4(0.0);
+    open = 0.0;
     int last = sideOf(level) - 1;
     int levelFirst = firstCellOf(level);
     float wFront = 0.0;
@@ -1478,11 +1492,13 @@ float volumeBlendLobes(
             continue;
         wVis += seen;
         ivec3 cellCoord = min(corners.base + corner, ivec3(last));
-        int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
+        int first = (levelFirst + cellIndex(level, cellCoord)) * 6;
         if (wantDiffuse)
             diffuse += seen * volumeLobes(first, diffuseDir);
-        if (wantGlossy)
-            glossy += seen * volumeLobes(first + 6, glossyDir);
+        if (wantAround)
+            around += seen * volumeLobes(first, aroundDir);
+        if (wantOpen)
+            open += seen * volumeOpen(first, openDir);
     }
     float denom = max(wVis, VisRegularization * wFront);
     if (denom > 1e-6)
@@ -1490,10 +1506,33 @@ float volumeBlendLobes(
         float invDenom = 1.0 / denom;
         if (wantDiffuse)
             diffuse *= invDenom;
-        if (wantGlossy)
-            glossy *= invDenom;
+        if (wantAround)
+            around *= invDenom;
+        if (wantOpen)
+            open *= invDenom;
     }
     return wFront > 0.0 ? min(1.0, wVis / (VisRegularization * wFront)) : 0.0;
+}
+
+// volumeBlendLobes without a second direction of the diffuse lobes.
+float volumeBlendLobes(
+    int level,
+    vec3 p,
+    vec3 geometricNormal,
+    VolumeCorners corners,
+    float shares[8],
+    bool wantDiffuse,
+    vec3 diffuseDir,
+    bool wantOpen,
+    vec3 openDir,
+    out vec4 diffuse,
+    out float open
+)
+{
+    vec4 unusedAround;
+    return volumeBlendLobes(
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, false, diffuseDir, wantOpen, openDir, diffuse,
+        unusedAround, open);
 }
 
 // Reads the lobes at `p` through its own corners' shares (THE READER), and returns the part of the level's weight that
@@ -1504,17 +1543,17 @@ float volumeSampleLobes(
     vec3 geometricNormal,
     bool wantDiffuse,
     vec3 diffuseDir,
-    bool wantGlossy,
-    vec3 glossyDir,
+    bool wantOpen,
+    vec3 openDir,
     out vec4 diffuse,
-    out vec4 glossy
+    out float open
 )
 {
     VolumeCorners corners = volumeCornersOf(level, p, geometricNormal);
     float shares[8];
     volumeCornerShares(level, p, geometricNormal, corners, false, shares);
     return volumeBlendLobes(
-        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, wantOpen, openDir, diffuse, open);
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.

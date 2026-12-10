@@ -346,7 +346,7 @@ public sealed class LightVolumeSnapBlendTests
         {
             // The grids' corners are relative to the eye.
             Vector4 grid = renderer.ReadVolumeGrids()[Outer];
-            return new(Lobes: renderer.ReadVolumeFiltered(), Low: Vector3.Round(grid.AsVector3() + eye));
+            return new(Lobes: LobesOf(renderer), Low: Vector3.Round(grid.AsVector3() + eye));
         }
     }
 
@@ -384,7 +384,20 @@ public sealed class LightVolumeSnapBlendTests
         return scene;
     }
 
-    // The index of a lobe of the outer grid's cell (x, y, z) in the filtered lobes (volume.glsl, volume.filtered).
+    // The lobes that the read takes, twelve per cell: the six diffuse ones, then the transmission of the six glossy ones in w.
+    private static Vector4[] LobesOf(VulkanRenderer renderer)
+    {
+        Vector4[] diffuse = renderer.ReadVolumeFiltered();
+        float[] open = renderer.ReadVolumeGlossyOpen();
+        return
+        [
+            .. Enumerable
+                .Range(0, 2 * diffuse.Length)
+                .Select(i => i % 12 < 6 ? diffuse[i / 12 * 6 + i % 12] : new(Vector3.Zero, open[i / 12 * 6 + i % 12 - 6])),
+        ];
+    }
+
+    // The index of a lobe of the outer grid's cell (x, y, z) in LobesOf.
     private static int LobeIndex(int x, int y, int z, int lobe) =>
         (VolumeSweepLayout.FirstCellOf(Outer) + VolumeSweepLayout.CellIndex(Outer, (x, y, z))) * 12 + lobe;
 }

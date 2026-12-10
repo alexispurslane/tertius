@@ -78,10 +78,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint FieldLength = FieldBytes;
     private const uint BounceBytes = CellCount * PlanesPerCell * 16;
 
-    // The filtered lobes (volume.glsl, volume.filtered), for the test hook VulkanRenderer.ReadVolumeFiltered: twelve vec4
-    // per cell, the six diffuse lobes and the six broad specular lobes, after the bounce lights.
+    // The filtered lobes (volume.glsl, volume.filtered), for the test hook VulkanRenderer.ReadVolumeFiltered: six vec4
+    // per cell, the diffuse lobes, after the bounce lights.
     internal const uint FilteredOffset = FieldOffset + FieldBytes + BounceBytes;
-    internal const uint FilteredBytes = CellCount * 12 * 16;
+    internal const uint FilteredBytes = CellCount * 6 * 16;
+
+    // The transmission of each cell's six glossy lobes (volume.glsl, THE GLOSSY LOBES), for the test hook
+    // VulkanRenderer.ReadVolumeGlossyOpen: one float each, after the diffuse lobes.
+    internal const uint GlossyOpenOffset = FilteredOffset + FilteredBytes;
+    internal const uint GlossyOpenBytes = CellCount * 6 * 4;
 
     /// <summary>The bins of each cell (volume.glsl, THE BINS): six signed facings times three height thirds.</summary>
     internal const int BinsPerCell = 18;
@@ -98,9 +103,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The masks of the bins' movers (volume.glsl, MoversMaskWords), one word per bin after the bins, in the same shared memory.
     private const uint MoversMasksBytes = CellCount * BinsPerCell * 4;
 
-    // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 30,965,056 bytes in. The reduce
+    // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 29,955,328 bytes in. The reduce
     // pass (volume_planes.comp) writes every cell's in each frame, so the frame's clear leaves them alone.
-    internal const uint FieldPointsOffset = FilteredOffset + FilteredBytes;
+    internal const uint FieldPointsOffset = GlossyOpenOffset + GlossyOpenBytes;
     internal const uint FieldPointsBytes = CellCount * 4;
 
     /// <summary>
@@ -114,7 +119,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     }
 
     // The planes' center masks (volume.glsl, THE PLANES and THE TWO MASKS), two 16-bit masks to a word, three words per
-    // cell, after the field points: 31,021,152 bytes in. The reduce pass writes every word in each frame.
+    // cell, after the field points: 30,011,424 bytes in. The reduce pass writes every word in each frame.
     internal const uint PlaneCentersOffset = FieldPointsOffset + FieldPointsBytes;
     internal const uint PlaneCentersBytes = CellCount * 3 * 4;
 
@@ -130,7 +135,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     /// <summary>The blocks of the bins' looks: the two groups' looks, then the movers' shape (volume.glsl, MoversShapeBlock).</summary>
     internal const int LookBlocks = 3;
 
-    // The bins' looks (volume.glsl, THE PLANES' LOOK), after the planes' center masks: 31,189,440 bytes in, 21,204,288
+    // The bins' looks (volume.glsl, THE PLANES' LOOK), after the planes' center masks: 30,179,712 bytes in, 21,204,288
     // bytes. The looks of the group at rest for every bin of every cell, then those of the movers, then the movers'
     // shapes. The capture and the restriction sum into them, and the reduce pass copies the kept planes' looks and shapes
     // out and zeroes every bin's with area, so the next frame starts from zero without a fill. Only a frame that stops
@@ -138,18 +143,18 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint LooksOffset = PlaneCentersOffset + PlaneCentersBytes;
     internal const uint LooksBytes = CellCount * BinsPerCell * LookBlocks * LookWords * 4;
 
-    // The planes' looks (volume.glsl, THE PLANES' LOOK), after the bins' looks: 52,393,728 bytes in, 4,712,064 bytes. Both
+    // The planes' looks (volume.glsl, THE PLANES' LOOK), after the bins' looks: 51,384,000 bytes in, 4,712,064 bytes. Both
     // groups' looks of each plane slot of each cell, which the reduce pass copies from the slot's bin.
     internal const uint PlaneLooksOffset = LooksOffset + LooksBytes;
     internal const uint PlaneLooksBytes = CellCount * PlanesPerCell * LookGroups * LookWords * 4;
 
-    // The far light of each direction's cone on each of the twelve lobes (volume.glsl, THE FAR LOBES), after the planes'
-    // looks: 57,105,792 bytes in, twelve vec4 per direction, which volume_border.comp writes each frame. It ends before the
+    // The far light of each direction's cone on each of the six diffuse lobes (volume.glsl, THE FAR LOBES), after the planes'
+    // looks: 56,096,064 bytes in, six vec4 per direction, which volume_border.comp writes each frame. It ends before the
     // border taps, the buffer's last region, so it moves no region that a shader places by a fixed offset (the bins).
     internal const uint BorderLightOffset = PlaneLooksOffset + PlaneLooksBytes;
 
-    /// <summary>The lobes of each direction in the far lobes: six diffuse, then six glossy.</summary>
-    internal const int BorderLobes = 12;
+    /// <summary>The lobes of each direction in the far lobes.</summary>
+    internal const int BorderLobes = 6;
 
     internal const uint BorderLightBytes = Directions * BorderLobes * 16;
 
@@ -157,25 +162,25 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const int OuterCells = OuterSide * OuterSide * OuterSide;
     private const int FirstOuterCell = CellCount - OuterCells;
 
-    // The outer grid's lobes that the last frame showed (volume.glsl, THE SNAP BLEND), after the far lobes: 57,111,936
-    // bytes in, twelve vec4 per outer cell.
+    // The outer grid's lobes that the last frame showed (volume.glsl, THE SNAP BLEND), after the far lobes: 56,099,136
+    // bytes in, six vec4 per outer cell for the diffuse lobes, then one float for each glossy lobe's transmission.
     private const uint SnapHistoryOffset = BorderLightOffset + BorderLightBytes;
-    private const uint SnapHistoryBytes = OuterCells * 12 * 16;
+    private const uint SnapHistoryBytes = OuterCells * 6 * (16 + 4);
 
     // Each plane slot's plane of its surfaces at rest alone (volume.glsl, THE GROUPS' PLANES), after the outer grid's last
-    // lobes: 58,231,680 bytes in. Then each cell's planes of its movers alone, up to eight of three words, and three words
-    // with the center masks of its surfaces at rest: 58,904,832 bytes in.
+    // lobes: 56,798,976 bytes in. Then each cell's planes of its movers alone, up to eight of three words, and three words
+    // with the center masks of its surfaces at rest: 57,472,128 bytes in.
     private const uint RestPlanesOffset = SnapHistoryOffset + SnapHistoryBytes;
     private const uint MoverPlanesOffset = RestPlanesOffset + PlanesBytes;
     private const uint MoverPlanesBytes = CellCount * (8 * 3 + 3) * 4;
 
     // What the movers do to each tap (volume_movers.glsl, THE MOVERS' BUNDLE), two words per tap, after the movers' planes:
-    // 60,419,424 bytes in. Then the radiance of each slot's movers in both bounces: 63,448,608 bytes in.
+    // 58,986,720 bytes in. Then the radiance of each slot's movers in both bounces: 62,015,904 bytes in.
     private const uint MoverTapsOffset = MoverPlanesOffset + MoverPlanesBytes;
     private const uint MoversRadianceOffset = MoverTapsOffset + TapBytes;
     private const uint MoversRadianceBytes = CellCount * PlanesPerCell * 2 * 8;
 
-    // The lists of the taps near movers (LightGrid.moverList), after the movers' radiances: 64,794,912 bytes in. They start
+    // The lists of the taps near movers (LightGrid.moverList), after the movers' radiances: 63,362,208 bytes in. They start
     // with the arguments and the count of each list's indirect dispatch. The first list holds at most one tap of each pair
     // of opposite taps, and the second at most every border tap.
     private const int ListedBorderTaps = 48104;
@@ -183,12 +188,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint MoverListBytes = (8 + CellCount * (Taps / 2) + ListedBorderTaps) * 4;
 
     // The parts of the far lobes per face of the far store (volume.glsl, THE FACES' PARTS), after the list of the movers'
-    // taps: 65,716,608 bytes in, a multiple of 16 as vec4 needs. 32 bytes for each of 6 sums on each of the 3 faces of each
+    // taps: 64,283,904 bytes in, a multiple of 16 as vec4 needs. 32 bytes for each of 3 sums on each of the 3 faces of each
     // direction's cone.
     private const uint FarPartsOffset = MoverListOffset + MoverListBytes;
-    private const uint FarPartsBytes = Directions * 3 * 6 * 32;
+    private const uint FarPartsBytes = Directions * 3 * 3 * 32;
 
-    // The list of border taps (LightGrid.borderTaps), after the far lobes' parts: 65,735,040 bytes in.
+    // The list of border taps (LightGrid.borderTaps), after the far lobes' parts: 64,293,120 bytes in.
     private const uint BorderTapsOffset = FarPartsOffset + FarPartsBytes;
 
     // THE SNAP BLEND: the frames over which the outer grid's lobes move from the last frame's to the new ones after a snap.
@@ -208,7 +213,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 65,927,456 (62.87 MiB). Holds grid headers, the planes' records and
+    /// The size of the volume's buffer in bytes: 64,485,536 (61.50 MiB). Holds grid headers, the planes' records and
     /// outgoing light, six packed planes per cell, per-group direct light, 27-bit plane visibility masks, 27-tap transfer
     /// packs, packed sweep preparation words and the cell-center field (which the bins share from the capture to the
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
@@ -709,10 +714,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         if (snapBlendLeft > 0)
         {
             uint word = (uint)(dx + 1) | (uint)(dy + 1) << 2 | (uint)(dz + 1) << 4 | snapBlendLeft << 8;
-            Dispatch(context: context, pipeline: snapBlend, index: word, x: WorkGroups(OuterCells), y: 12);
+            Dispatch(context: context, pipeline: snapBlend, index: word, x: WorkGroups(OuterCells), y: 6);
             snapBlendLeft--;
         }
-        Dispatch(context: context, pipeline: snapBlend, index: 0, x: WorkGroups(OuterCells), y: 12);
+        Dispatch(context: context, pipeline: snapBlend, index: 0, x: WorkGroups(OuterCells), y: 6);
         context.TimeStep("snap blend");
         lastOuterCells = cells;
         snapHistory = true;

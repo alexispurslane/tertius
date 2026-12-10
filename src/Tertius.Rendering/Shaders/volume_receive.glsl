@@ -10,20 +10,6 @@
 // The bits of one level in the corners that a pixel keeps (applyLightVolumeSplit): bits 8 × level to 8 × level + 7.
 const uint CornersPerLevel = 8u;
 
-void volumeAt(
-    int level,
-    vec3 p,
-    vec3 geometricNormal,
-    vec3 n,
-    vec3 reflection,
-    bool specular,
-    out vec4 diffuse,
-    out vec4 glossy
-)
-{
-    volumeSampleLobes(level, p, geometricNormal, true, n, specular, reflection, diffuse, glossy);
-}
-
 // THE HAND-DOWN (#146): the levels read a place from the finest out. A level reads the part `share` (readShare) of the
 // weight that the finer levels left, `remaining`, and keeps the part of what it reads that its corners see
 // (volumeBlendLobes). The rest goes on in `remaining` to the next coarser level, whose corners lie farther out, so
@@ -60,14 +46,15 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction, 
         float share = readShare(level, grid, p);
         if (remaining * share == 0.0)
             continue;
-        vec4 unusedDiffuse, glossy;
+        vec4 unusedDiffuse;
+        float open;
         float shares[8];
         volumeSharesOfBits((corners >> (CornersPerLevel * uint(level))) & 0xffu, shares);
         VolumeCorners levelCorners = volumeCornersOf(level, p, geometricNormal);
         float seen = volumeBlendLobes(
-            level, p, geometricNormal, levelCorners, shares, false, direction, true, direction, unusedDiffuse, glossy);
+            level, p, geometricNormal, levelCorners, shares, false, direction, true, direction, unusedDiffuse, open);
         vec2 weight = handDown(share, seen, seen, remaining, blind);
-        transmission += (weight.x + weight.y) * (glossy.a - seen);
+        transmission += (weight.x + weight.y) * (open - seen);
     }
     return clamp(transmission - blind, 0.0, 1.0);
 }
@@ -125,6 +112,20 @@ void unpackIndirectCache(uvec4 packed, out vec3 diffuse, out vec3 specular)
     specular = vec3(decodeFloat21(b0), decodeFloat21(b1), decodeFloat21(b2));
 }
 
+// THE LOCAL REFLECTION (#112): a surface takes the reflection that no ray gives from the environment, whose map holds the
+// light at the eye. Where less light reaches the surface than the eye, the map's reflection would light a dark place. So
+// the surface takes the share of it that the light at the surface is of the environment's light, `local` over
+// `environment`, both around the direction of the reflection, as the luminance of the irradiance over π of a surface that
+// faces along it. On the surface's own normal, a bright thing near the horizon of the map would hardly count, and the
+// map's wide lobe would still bring it in. Where more light reaches the surface, the share stays 1: the map's reflection
+// there is already as bright as the things that it shows.
+float localReflectionShare(vec3 local, vec3 environment)
+{
+    const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
+    float atSurface = dot(local, Luma), atEye = dot(environment, Luma);
+    return atSurface < atEye ? atSurface / atEye : 1.0;
+}
+
 // Applies the volume's scene-unit radiance and environment transmission, outputting both the composite's broad
 // specular term (replaceGlossy = true) and the caller's specular term in one pass over the volume levels. `corners` gets
 // the corners of share 1/2 or more on each level that the pass reads (volumeCornerBits), CornersPerLevel bits from bit
@@ -142,13 +143,17 @@ void applyLightVolumeSplit(
 )
 {
     corners = 0u;
-    vec4 d = vec4(0, 0, 0, 1), g = d;
+    vec4 d = vec4(0, 0, 0, 1);
+    vec4 a = vec4(0, 0, 0, 1);
+    float g = 1.0;
+    vec3 around = ambientSpecularDirection(s, view);
     vec3 reflected = normalize(reflect(-view, s.normal));
     float share = glossyShare(s.roughness);
     float carried = volume.borderLight[0].a;
-    // RESEARCH #112: with the map's reflections, only the glossy part that no trace replaces here reads the volume's lobe.
-    bool mapReflects = roughReflections != 0 && environmentMapOn;
-    bool needsSpecular = mapReflects ? share > 0.0 && !replaceGlossy : share < 1.0 || !replaceGlossy;
+    // Only the broad part reads the lobes around the reflection (THE LOCAL REFLECTION), and only the sharp part that no
+    // trace replaces here reads the glossy lobes.
+    bool readsAround = share < 1.0;
+    bool readsOpen = share > 0.0 && !replaceGlossy;
     float remaining = 1.0;
     float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
@@ -158,7 +163,8 @@ void applyLightVolumeSplit(
         float levelShare = level == Levels - 1 && carried > 0.0 ? mapFadeShare(grid, p) : readShare(level, grid, p);
         if (remaining * levelShare == 0.0)
             continue;
-        vec4 ld = vec4(0), lg = vec4(0), bd = vec4(0), bg = vec4(0);
+        vec4 ld = vec4(0), bd = vec4(0), la = vec4(0), ba = vec4(0);
+        float lg = 0.0, bg = 0.0;
         float shares[8];
         float seenOwn = 0.0, seenBlind = 0.0;
         uint bits = 0u;
@@ -167,57 +173,55 @@ void applyLightVolumeSplit(
         {
             volumeCornerShares(level, p, s.geometricNormal, levelCorners, false, shares);
             seenOwn = volumeBlendLobes(
-                level, p, s.geometricNormal, levelCorners, shares, true, s.normal, needsSpecular, reflected, ld, lg);
+                level, p, s.geometricNormal, levelCorners, shares, true, s.normal, readsAround, around, readsOpen,
+                reflected, ld, la, lg);
             bits = volumeCornerBits(shares);
         }
         if (blind > 0.0)
         {
             volumeCornerShares(level, p, s.geometricNormal, levelCorners, true, shares);
             seenBlind = volumeBlendLobes(
-                level, p, s.geometricNormal, levelCorners, shares, true, s.normal, needsSpecular, reflected, bd, bg);
+                level, p, s.geometricNormal, levelCorners, shares, true, s.normal, readsAround, around, readsOpen,
+                reflected, bd, ba, bg);
             bits = volumeCornerBits(shares);
         }
         corners |= bits << (CornersPerLevel * uint(level));
         vec2 weight = handDown(levelShare, seenOwn, seenBlind, remaining, blind);
         d += weight.x * (ld - vec4(0, 0, 0, seenOwn)) + weight.y * (bd - vec4(0, 0, 0, seenBlind));
-        g += weight.x * (lg - vec4(0, 0, 0, seenOwn)) + weight.y * (bg - vec4(0, 0, 0, seenBlind));
+        a += weight.x * (la - vec4(0, 0, 0, seenOwn)) + weight.y * (ba - vec4(0, 0, 0, seenBlind));
+        g += weight.x * (lg - seenOwn) + weight.y * (bg - seenBlind);
     }
     // THE READ (#191): the map lights the far light that the lobes do not hold. When the border carries the far light
-    // (THE FAR LOBES, `carried` 1), a broad read, the diffuse and the broad glossy, takes the lobes alone where the levels
-    // read them, and the map lights only the weight that no level reads, `remaining` − `blind`: 0 up to 5 m from the
+    // (THE FAR LOBES, `carried` 1), the diffuse read takes the lobes alone where the levels read them, and the map lights only the weight that no level reads, `remaining` − `blind`: 0 up to 5 m from the
     // camera and 1 from 8 m on (THE MAP'S FADE). When the border is dark (`carried` 0: no environment map, whose hemisphere
     // has an up per instance, or no far store yet), the map lights the transmission, which counts the weight that no level
     // reads too. A read along one sharp direction, the glossy part that no trace replaces here and the tracer's miss
     // (volumeTransmissionAt), keeps the map through the transmission, because the field's 32 directions do not resolve it.
     float unread = clamp(remaining - blind, 0.0, 1.0);
     d.a -= blind;
-    g.a -= blind;
+    a.a -= blind;
+    g -= blind;
     float mapShare = mix(clamp(d.a, 0.0, 1.0), unread, carried);
     diffuse = mapShare * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     broadSpecular = specular;
-    if (mapReflects && roughReflections >= 2)
+    if (readsAround)
     {
-        const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
-        float atEye = dot(environmentDiffuse(s.map, s.normal), Luma);
-        float atPixel = mapShare * atEye + dot(max(d.rgb, vec3(0)), Luma);
-        float local = atEye > 0.0 ? atPixel / atEye : 0.0;
-        broadSpecular *= roughReflections == 3 ? min(local, 1.0) : local;
+        vec3 environment = environmentAroundReflection(s, view);
+        float aroundMapShare = mix(clamp(a.a, 0.0, 1.0), unread, carried);
+        broadSpecular *= localReflectionShare(aroundMapShare * environment + max(a.rgb, vec3(0)), environment);
     }
-    if (needsSpecular)
+    if (readsOpen)
     {
-        // The sharp read's share of the outer grid over the broad read's (THE MAP'S FADE). No finer level reads where the
-        // two differ, so the outer grid closed all of 1 − g.a. Kept out of the loop, where it made this pass 29% slower.
+        // The sharp read's share of the outer grid over the diffuse read's (THE MAP'S FADE). No finer level reads where the
+        // two differ, so the outer grid closed all of 1 − g. Kept out of the loop, where it made this pass 29% slower.
         vec4 outer = volume.grids[Levels - 1];
         vec3 outerPlace = (s.position - outer.xyz) / outer.w;
         float fade = mapFadeShare(outer, outerPlace);
         float sharpOverBroad = carried > 0.0 && fade > 0.0 ? readShare(Levels - 1, outer, outerPlace) / fade : 1.0;
-        float open = clamp(1.0 - sharpOverBroad * (1.0 - g.a), 0.0, 1.0);
-        if (!mapReflects)
-            broadSpecular = mix(open, unread, carried) * specular + factors.specular * max(g.rgb, vec3(0));
-        // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
-        specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
+        float open = clamp(1.0 - sharpOverBroad * (1.0 - g), 0.0, 1.0);
+        specular = mix(broadSpecular, open * specular, share);
     }
-    else if (mapReflects)
+    else
         specular = broadSpecular;
 }
 
