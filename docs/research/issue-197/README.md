@@ -1,13 +1,86 @@
 # Light past the light volume's reach: two prototypes (#197)
 
-Neither prototype is ready. The read by place (design A) is the better base, but it makes the band inside the ship much worse in the #189 walk, and the cause is known. The fourth grid (design B) moves the band outward, leaks, flashes and costs more memory.
+Neither prototype is ready, and the read by place (design A) cannot become ready. At its best, at any cost, it still draws a line across the orbit cabin's floor that #191's branch does not have. In the exit cabin the eye's map cannot give it the light. The fourth grid (design B) moves the band outward, leaks, flashes and costs more memory.
+
+The second run, in the next two sections, tested A's ceiling and replaced the reference. The sections after them are the first run. Their ratios use the old reference.
+
+## The ceiling of A, eye only
+
+The ceiling build replaces the 32 cones with thin lines that read mip 0 at every texel that they pass. The surfaces' own bounce (`farAround`) takes the same lines, 256 per texel. `TERTIUS_RESEARCH_P=3` selects it. A still is the mean of 24 frozen captures with 64 lines each, so it has 1536 lines per pixel. All stills here are held at the settled exposure of #191's branch: walk 4.043 stops, exit cabin -0.004, orbit cabin 4.102.
+
+![The orbit cabin's floor](pictures/ceiling-orbitcabin-floor.jpg)
+
+| Scene | Picture of the ceiling against #191's branch | Floor level of 255 at 6 and 8 m: #191's branch | The ceiling |
+|---|---|---|---|
+| [Orbit cabin](pictures/ceiling-orbitcabin.jpg) | Worse. A line crosses the floor at the reach, and the room's ceiling is darker. | 122, 123 | 119, 139 |
+| [Exit cabin](pictures/ceiling-cabin.jpg) | Better. The white end wall is gone. A soft change stays at the reach, and the person loses color. | 60, 186 | 57, 103 |
+| [Walk, frame 30](pictures/ceiling-w30.jpg) | Better on the walls and the ceiling, the same on the floor. The walls show fine speckles. | 189, 244 | 189, 244 |
+| [Lit closed halls](pictures/ceiling-halls.jpg) | Better at the reach. The turned hall shows bright speckles and a leak in a corner. | | |
+
+The halls are single captures with 64 lines, each at its own build's exposure, so part of their noise is the take's. With the lamp off, the turned hall's mean level is 6.7, against 16.8 on #191's branch and 2.6 with the cones.
+
+The ceiling has two separate causes of error. `seen.py` measured the first with the path tracer alone, so neither the shader nor the map's resolution matters there.
+
+| Floor, 7 to 12 m | Light from surfaces that the eye sees | Light along lines that the eye sees whole |
+|---|---|---|
+| Exit cabin | 77 to 94% | 3 to 5% |
+| Walk, frame 30 | 53 to 87% | 50 to 86% |
+| Orbit cabin, without Earth | 97 to 99% | 97 to 99% |
+
+1. The eye's map holds one distance per direction. In the exit cabin the light comes from sunlit surfaces about 100 m away, through the glass. On its way to the floor it passes behind parts of the ship that the eye sees first. The map cannot tell whether such a line is open. The walk must lose that light or leak.
+2. The volume's side of the reach is too dark. In the orbit cabin the floor should get 0.0085 at 6 m from direct light and one bounce. The volume gives 0.0030. The ceiling gives 0.0058 at 8 m, where 0.0075 is right. So the line appears because the far side is closer to right than the near side. In the walk the volume holds 0.12 to 0.15 of all traced light at 3 to 6 m.
+
+The second cause applies to every design: a read past the reach that is right makes a step wherever the volume is wrong.
+
+## The path-traced reference
+
+`tools/path-tracer/pt.cpp` is #191's CPU path tracer, made independent of the scene. It traces the frame's own triangles, lights and textures. Glass is open. The sky and the haze are black or absent in all three scenes, so no sky term is missing. Each floor point has 2 million paths. The values are E / pi on a white surface.
+
+| Floor | Traced | Old reference / traced | #191's branch / traced | A, eye only | A with the volume | B | Ceiling |
+|---|---|---|---|---|---|---|---|
+| Walk 30, 3 to 6 m | 0.20 to 0.21 | 2.6 to 3.7 | 0.12 to 0.15 | 0.13 to 0.47 | 0.13 to 0.19 | 0.05 to 0.15 | 0.12 to 0.15 |
+| Walk 30, 7 to 9 m | 0.24 to 0.56 | 1.3 to 3.4 | 0.33 to 0.48 | 11 to 21 | 2.8 to 15 | 0.03 to 0.07 | 0.20 to 0.47 |
+| Exit cabin, 7 to 16 m | 0.12 to 0.20 | 1.1 to 1.6 | 12 to 54 | 0.30 to 5.0 | 0.85 to 5.4 | 0.04 to 0.40, then 50 | 1.97 at 7 m, then 0.08 to 0.11 |
+| Orbit cabin without Earth, 7 to 16 m | 0.016 to 0.020 | 0.18 to 0.32 | 0.02 to 0.09 | 0.24 to 0.38 | 0.21 to 0.32 | 0.18 to 0.29, then 0.02 | 0.24 to 0.36 |
+
+What still stands from the first run:
+
+- The order of the builds in the walk and in the exit cabin stands. A, eye only is worse in the walk than the old ratios said.
+- The exit cabin's ratios stand within a factor of 1.6.
+- The orbit cabin's ratios near 1 do not stand against all traced light. The old reference holds one bounce, and most of the light there has bounced more often. Against direct light and one bounce (0.0065 to 0.0082), A, eye only is at 0.6 to 0.9.
+- At 3 to 6 m in the walk, both were wrong: the old reference was 2.6 to 3.7 times too bright, and the volume is too dark.
+
+Earth is a special case. In the orbit cabin it is fully sunlit, 400 km straight below. The room's ceiling sees it through the windows over 0.3% of its hemisphere. With Earth the floor gets 0.65 to 0.82, about 40 times more. The eye does not see Earth, so no build has this light.
+
+![Direct light of the engine, direct light of the tracer, indirect light of the tracer with Earth](pictures/path-traced.jpg)
+
+The rows are the walk, the exit cabin and the orbit cabin. The indirect light has 256 paths per pixel.
+
+Every number is in `path-traced-rows.txt`, also for wall and ceiling points. `seen-from-the-eye.txt` and `ceiling-levels.txt` hold the other two tables.
+
+Limits:
+
+- The tracer's direct light agrees with the engine's to about 6% in sum in the walk and the exit cabin. In the orbit cabin the sums differ by a factor of 2 (275 and 546). The pictures differ there only in a few pixels at the windows. This is not explained.
+- `seen.py` weighs each surface by the light that it gets, without its paint.
+- The wall points cover the walk and the orbit cabin. The selection found none in the exit cabin.
+- The ceiling build was not filmed or timed against a budget. One take with 1024 lines per frame ended in a GPU reset, most likely caused by that take.
+
+## What a pixel past the reach could read instead
+
+This is an idea. It is not built or tested. Such a pixel could hold the volume's own light: read the volume's lobes with the pixel's normal at the place where the line from the eye to the pixel crosses the reach. The eye's map would take over only where the volume at that place is open to the outside.
+
+- The light cannot step at the reach, because both sides read the same value there.
+- By arithmetic from the light at 6 m on #191's branch, the exit cabin's floor past the reach would be 1.7 to 2.8 times the traced light, where it is now 12 to 54 times. The orbit cabin's floor would stay as even as it is inside the reach. The walk's floor would be too dark, at 0.05 to 0.26 of the traced light to 11 m.
+- It would be wrong where a pixel past the reach stands in another room or behind a window, and the rule for "open to the outside" can make a new edge.
+
+The volume's lost light in the walk is a separate fault. It deserves its own look first, because it limits every read past the reach.
 
 ## Terms
 
 - The reach: pixels read the light volume to 6.5 m from the camera and fade out of it by 7.5 m. The volume's box ends at 9 m. Every distance is the Chebyshev distance, the largest of the three axes' distances.
 - The base: #191's branch at 17fa3e53d. Past the reach, a pixel there reads the diffuse light of the environment map that was captured at the eye.
 - The far store: a cube of the diffuse light that leaves the surfaces around the eye, 128 texels a side.
-- The reference: the far store captured again with the eye 0.1 m above a floor point, summed over the floor's hemisphere. It holds direct light and one bounce. Design A's own walk computes that bounce, so the reference is not fully independent of A. `reft2.py` also prints the ratio to the map captured there, which holds direct light alone.
+- The reference, in the first run ("the old reference" above): the far store captured again with the eye 0.1 m above a floor point, summed over the floor's hemisphere. It holds direct light and one bounce. Design A's own walk computes that bounce, so the reference is not fully independent of A. `reft2.py` also prints the ratio to the map captured there, which holds direct light alone.
 
 ## The designs
 
@@ -69,7 +142,7 @@ The walk reads a coarse mip of the far store's copy where a direction's cone is 
 - At 9 m the floor gets 9.9 with every mip, 3.0 with mips 0 to 2 and 0.34 with mip 0 alone. The reference is 0.62.
 - Mip 0 alone is no fix, because 32 thin lines give hard streaks.
 
-A coarse texel must therefore keep the light of surfaces at different distances apart. This is not built, so its picture and its cost are unknown.
+A coarse texel would have to keep the light of surfaces at different distances apart. This was not built, because the ceiling fails without any coarse texel.
 
 ## What else is wrong
 
@@ -109,7 +182,7 @@ Each still is at its own build's settled exposure. Stops, in the order main, bas
 
 - Timing: `tools/ab-timing/ab_run.sh`, 5 interleaved runs on the RX 9060 XT under the exclusive GPU lock, 1920 x 1080 output at the render scale of 2/3. The clocks were not logged. `compgen` is missing in the dev shell's bash. Main is within 0.13 ms of the base.
 - The walk's reference is used to 9 m. From 10 m on, the point lies at the console, and the capture can start inside it.
-- Inside the reach in the walk, at 3 to 6 m, every build gives 0.01 to 0.07 of the reference. The cause is not known. It can be the volume or the reference.
+- Inside the reach in the walk, at 3 to 6 m, every build gives 0.01 to 0.07 of the old reference. The path tracer shows that both were wrong.
 - The readout's steps are about 6% of the light.
 - A thin bright line at the right edge of the straight halls is in every build, the base included. It sets their largest level to 255, so the table gives only the mean for the 16.6 m hall.
 - The hand-off and the deck have no reference film, only the stills' floor rows.
