@@ -1,8 +1,8 @@
-orbitcabin: rows at [2.5 3.5 4.5 5.5] m | engine 0.00384 traced 0.01259 ratio 0.305, against two surfaces 0.702
-   starts and stays inside            engine 0.00244 traced 0.00268 lost 0.00023 share 2.7%
-   outside, then one surface inside   engine 0.00014 traced 0.00112 lost 0.00098 share 11.2%
-   straight from outside              engine 0.00126 traced 0.00168 lost 0.00042 share 4.8%
-   three and more surfaces            engine 0.00000 traced 0.00712 lost 0.00712 share 81.4%
+orbitcabin: rows at [2.5 3.5 4.5 5.5] m | engine 0.00384 traced 0.67070 ratio 0.006, against two surfaces 0.015
+   starts and stays inside            engine 0.00244 traced 0.00268 lost 0.00024 share 0.0%
+   outside, then one surface inside   engine 0.00014 traced 0.18501 lost 0.18487 share 27.7%
+   straight from outside              engine 0.00126 traced 0.07135 lost 0.07010 share 10.5%
+   three and more surfaces            engine 0.00000 traced 0.41166 lost 0.41166 share 61.7%
    far light of one surface: today, by place from the eye's map, by place from the store without near surfaces, by place all surfaces, traced [0.00127 0.      0.0003  0.0003  0.00033] (3 cells)
 w30: rows at [2.9 4.  4.9 5.9] m | engine 0.02726 traced 0.43327 ratio 0.063, against two surfaces 0.065
    starts and stays inside            engine 0.02083 traced 0.02646 lost 0.00564 share 1.4%

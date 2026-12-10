@@ -1,7 +1,7 @@
 ceiling heights over the eye [5.35 5.35 5.35]
-orbitcabin at [-0.5   5.22 -2.5 ] far, down lobe: today 0.00019 | place, eye map 0.00000 | place, layer 0.00158 | traced 0.00171 || whole down lobe today 0.00659, traced from inside 0.00649
-orbitcabin at [-0.5   5.22 -4.5 ] far, down lobe: today 0.00019 | place, eye map 0.00000 | place, layer 0.00178 | traced 0.00225 || whole down lobe today 0.00674, traced from inside 0.00591
-orbitcabin at [-1.5   5.22 -6.5 ] far, down lobe: today 0.00020 | place, eye map 0.00000 | place, layer 0.00237 | traced 0.00314 || whole down lobe today 0.00542, traced from inside 0.00502
+orbitcabin at [-0.5   5.22 -2.5 ] far, down lobe: today 0.00019 | place, eye map 0.00000 | place, layer 6.56973 | traced 0.42985 || whole down lobe today 0.00659, traced from inside 0.00649
+orbitcabin at [-0.5   5.22 -4.5 ] far, down lobe: today 0.00019 | place, eye map 0.00000 | place, layer 4.95809 | traced 0.45158 || whole down lobe today 0.00674, traced from inside 0.00591
+orbitcabin at [-1.5   5.22 -6.5 ] far, down lobe: today 0.00020 | place, eye map 0.00000 | place, layer 9.55336 | traced 0.45995 || whole down lobe today 0.00542, traced from inside 0.00502
 ceiling heights over the eye [1.9  1.9  1.59]
 w30 at [-0.55  1.36 -2.91] far, down lobe: today 0.00706 | place, eye map 0.01726 | place, layer 0.24976 | traced 0.27579 || whole down lobe today 0.51572, traced from inside 0.08293
 w30 at [-0.55  1.36 -4.91] far, down lobe: today 0.01030 | place, eye map 0.02801 | place, layer 0.21905 | traced 0.43426 || whole down lobe today 0.03770, traced from inside 0.04407

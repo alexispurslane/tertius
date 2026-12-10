@@ -1,0 +1,49 @@
+hall30       outside cells, 64 lines, 5 bisections    mean 0.00000 most 0.0000 | change against the first: 0.000
+hall30       six faces, 64 lines, 5 bisections        mean 0.00000 most 0.0000 | change against the first: 0.000
+hall30       six faces, 64 lines, 1 bisection         mean 0.00000 most 0.0000 | change against the first: 0.000
+hall30       six faces, 32 lines, 1 bisection         mean 0.00000 most 0.0000 | change against the first: 0.005
+hall30       six faces, 16 lines, 1 bisection         mean 0.00000 most 0.0000 | change against the first: 0.012
+hall30       six faces, 32 lines, no bisection        mean 0.00000 most 0.0000 | change against the first: 0.005
+hall30       six faces, 32 lines, most 32 steps       mean 0.00121 most 0.4844 | change against the first: 0.005
+hall40       outside cells, 64 lines, 5 bisections    mean 0.00000 most 0.0000 | change against the first: 0.000
+hall40       six faces, 64 lines, 5 bisections        mean 0.00000 most 0.0000 | change against the first: 0.000
+hall40       six faces, 64 lines, 1 bisection         mean 0.00000 most 0.0000 | change against the first: 0.000
+hall40       six faces, 32 lines, 1 bisection         mean 0.00000 most 0.0000 | change against the first: 0.005
+hall40       six faces, 16 lines, 1 bisection         mean 0.00000 most 0.0000 | change against the first: 0.012
+hall40       six faces, 32 lines, no bisection        mean 0.00000 most 0.0000 | change against the first: 0.005
+hall40       six faces, 32 lines, most 32 steps       mean 0.00121 most 0.4844 | change against the first: 0.005
+orbitcabin   outside cells, 64 lines, 5 bisections    mean 0.00318 most 0.0104 | change against the first: 0.000
+orbitcabin   six faces, 64 lines, 5 bisections        mean 0.00318 most 0.0104 | change against the first: 0.000
+orbitcabin   six faces, 64 lines, 1 bisection         mean 0.00318 most 0.0103 | change against the first: 0.001
+orbitcabin   six faces, 32 lines, 1 bisection         mean 0.00317 most 0.0103 | change against the first: 0.023
+orbitcabin   six faces, 16 lines, 1 bisection         mean 0.00317 most 0.0102 | change against the first: 0.039
+orbitcabin   six faces, 32 lines, no bisection        mean 0.00318 most 0.0103 | change against the first: 0.023
+orbitcabin   six faces, 32 lines, most 32 steps       mean 0.05889 most 3.6486 | change against the first: 0.025
+w30          outside cells, 64 lines, 5 bisections    up over traced [0.092 0.137 0.24  0.305 0.343] | change against the first: 0.000
+w30          six faces, 64 lines, 5 bisections        up over traced [0.092 0.137 0.24  0.305 0.343] | change against the first: 0.002
+w30          six faces, 64 lines, 1 bisection         up over traced [0.079 0.117 0.206 0.264 0.299] | change against the first: 0.008
+w30          six faces, 32 lines, 1 bisection         up over traced [0.08  0.118 0.203 0.252 0.271] | change against the first: 0.018
+w30          six faces, 16 lines, 1 bisection         up over traced [0.108 0.158 0.275 0.343 0.375] | change against the first: 0.035
+w30          six faces, 32 lines, no bisection        up over traced [0.07  0.103 0.177 0.22  0.238] | change against the first: 0.040
+w30          six faces, 32 lines, most 32 steps       up over traced [0.081 0.119 0.206 0.255 0.274] | change against the first: 0.021
+cabin        outside cells, 64 lines, 5 bisections    up over traced [0.224 0.228 0.453 0.74  2.066 1.609] | change against the first: 0.000
+cabin        six faces, 64 lines, 5 bisections        up over traced [0.224 0.228 0.453 0.74  2.066 1.609] | change against the first: 0.001
+cabin        six faces, 64 lines, 1 bisection         up over traced [0.224 0.227 0.449 0.731 2.036 1.603] | change against the first: 0.009
+cabin        six faces, 32 lines, 1 bisection         up over traced [0.204 0.207 0.411 0.673 1.873 1.457] | change against the first: 0.036
+cabin        six faces, 16 lines, 1 bisection         up over traced [0.246 0.251 0.501 0.822 2.218 1.666] | change against the first: 0.050
+cabin        six faces, 32 lines, no bisection        up over traced [0.203 0.204 0.403 0.657 1.923 1.495] | change against the first: 0.039
+cabin        six faces, 32 lines, most 32 steps       up over traced [0.204 0.207 0.411 0.672 1.881 1.501] | change against the first: 0.037
+deck         outside cells, 64 lines, 5 bisections     | change against the first: 0.000
+deck         six faces, 64 lines, 5 bisections         | change against the first: 0.001
+deck         six faces, 64 lines, 1 bisection          | change against the first: 0.010
+deck         six faces, 32 lines, 1 bisection          | change against the first: 0.058
+deck         six faces, 16 lines, 1 bisection          | change against the first: 0.048
+deck         six faces, 32 lines, no bisection         | change against the first: 0.058
+deck         six faces, 32 lines, most 32 steps        | change against the first: 0.060
+handoff540   outside cells, 64 lines, 5 bisections     | change against the first: 0.000
+handoff540   six faces, 64 lines, 5 bisections         | change against the first: 0.002
+handoff540   six faces, 64 lines, 1 bisection          | change against the first: 0.009
+handoff540   six faces, 32 lines, 1 bisection          | change against the first: 0.015
+handoff540   six faces, 16 lines, 1 bisection          | change against the first: 0.025
+handoff540   six faces, 32 lines, no bisection         | change against the first: 0.028
+handoff540   six faces, 32 lines, most 32 steps        | change against the first: 0.020

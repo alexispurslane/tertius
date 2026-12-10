@@ -1,0 +1,46 @@
+deck: base masked aside, today formula T F: near error 0.204 far 0.388
+   start hidden surface; shape over M         near error 0.19 mean [0.887 1.703 0.932 0.761 0.99  1.008] | far error 0.218 mean [0.942 1.179 0.985 0.848 1.197 1.112]
+   start hidden surface; shape over O         near error 0.237 mean [1.108 2.009 1.339 1.087 1.138 1.116] | far error 0.43 mean [1.294 1.439 1.572 1.354 1.365 1.325]
+   start hidden surface; shape over max(M,O)  near error 0.198 mean [0.87  1.527 0.922 0.742 0.936 0.977] | far error 0.224 mean [0.922 1.055 0.968 0.816 1.113 1.078]
+   O over M by direction [0.    0.554 0.621 0.961 1.133 1.194 2.316] weighted by light 0.8264539707779232
+   start hidden dark; shape over M         near error 0.19 mean [0.884 1.678 0.928 0.755 0.98  1.007] | far error 0.209 mean [0.931 1.163 0.971 0.837 1.168 1.109]
+   start hidden dark; shape over O         near error 0.269 mean [1.139 2.21  1.353 1.177 1.204 1.132] | far error 0.481 mean [1.335 1.547 1.582 1.49  1.449 1.345]
+   start hidden dark; shape over max(M,O)  near error 0.197 mean [0.868 1.626 0.921 0.74  0.962 0.975] | far error 0.215 mean [0.911 1.096 0.962 0.812 1.136 1.075]
+handoff540: base masked aside, today formula T F: near error 0.331 far 0.718
+   start hidden surface; shape over M         near error 0.22 mean [0.874 1.173 1.487 0.485 1.191 0.975] | far error 0.414 mean [0.575 1.405 1.954 0.398 0.937 1.176]
+   start hidden surface; shape over O         near error 0.347 mean [1.615 1.086 1.12  0.875 1.079 1.492] | far error 1.243 mean [1.951 2.206 1.505 1.082 0.93  3.165]
+   start hidden surface; shape over max(M,O)  near error 0.188 mean [0.864 0.87  1.1   0.467 0.914 0.933] | far error 0.374 mean [0.569 1.136 1.47  0.382 0.778 1.147]
+   O over M by direction [0.    0.    0.    0.531 0.981 1.409 2.215] weighted by light 1.033152952050415
+   start hidden dark; shape over M         near error 0.219 mean [0.874 1.172 1.487 0.483 1.181 0.975] | far error 0.411 mean [0.572 1.398 1.943 0.395 0.926 1.175]
+   start hidden dark; shape over O         near error 0.442 mean [1.755 1.251 1.12  1.078 1.282 1.581] | far error 1.412 mean [2.027 2.62  1.497 1.21  1.17  3.32 ]
+   start hidden dark; shape over max(M,O)  near error 0.184 mean [0.867 0.886 1.1   0.482 0.92  0.933] | far error 0.378 mean [0.567 1.183 1.462 0.394 0.798 1.145]
+cabin: base masked aside, today formula T F: near error 0.086 far 0.165
+   start hidden surface; shape over M         near error 0.089 mean [0.956 0.98  0.931 1.107 0.851 1.017] | far error 0.095 mean [1.018 1.043 0.968 1.402 0.916 1.052]
+   start hidden surface; shape over O         near error 0.103 mean [1.037 1.028 0.971 1.42  0.995 1.003] | far error 0.15 mean [1.13  1.139 1.02  1.842 1.103 1.061]
+   start hidden surface; shape over max(M,O)  near error 0.1 mean [0.935 0.951 0.893 1.106 0.838 0.969] | far error 0.095 mean [0.997 1.015 0.93  1.366 0.903 1.005]
+   O over M by direction [0.311 0.594 0.743 0.953 1.027 1.16  1.406] weighted by light 0.9442532373612104
+   start hidden dark; shape over M         near error 0.089 mean [0.954 0.979 0.931 1.078 0.849 1.017] | far error 0.092 mean [1.013 1.035 0.966 1.368 0.911 1.049]
+   start hidden dark; shape over O         near error 0.109 mean [1.043 1.039 0.981 1.421 1.022 1.004] | far error 0.161 mean [1.134 1.153 1.03  1.839 1.147 1.058]
+   start hidden dark; shape over max(M,O)  near error 0.1 mean [0.933 0.95  0.893 1.078 0.835 0.968] | far error 0.094 mean [0.992 1.008 0.928 1.334 0.898 1.002]
+w30: base masked aside, today formula T F: near error 0.522 far 0.657
+   start hidden surface; shape over M         near error 0.373 mean [0.554 1.165 1.63  0.538 0.576 0.592] | far error 0.453 mean [0.725 1.259 1.983 0.464 0.556 0.635]
+   start hidden surface; shape over O         near error 17.674 mean [21.259 12.804  1.355 33.09  37.273 10.675] | far error 26.988 mean [33.555 25.07   2.551 35.173 34.385 21.349]
+   start hidden surface; shape over max(M,O)  near error 0.372 mean [0.554 0.902 1.023 0.521 0.539 0.508] | far error 0.429 mean [0.725 1.035 1.439 0.443 0.528 0.573]
+   O over M by direction [  0.      0.      0.      0.495   1.123   2.892 897.345] weighted by light 0.8122298426902206
+   start hidden dark; shape over M         near error 0.374 mean [0.552 1.165 1.63  0.536 0.572 0.592] | far error 0.444 mean [0.706 1.257 1.963 0.459 0.545 0.625]
+   start hidden dark; shape over O         near error 626.177 mean [  48.88   790.349    1.374 1031.588 2096.141   26.23 ] | far error 854.074 mean [  96.774 1328.997    2.548 1004.345 2051.732   52.094]
+   start hidden dark; shape over max(M,O)  near error 0.373 mean [0.552 0.902 1.024 0.519 0.537 0.508] | far error 0.422 mean [0.706 1.033 1.422 0.438 0.52  0.564]
+hall30 start 0 over M         mean 0.00000 most 0.0000
+hall30 start 0 over O         mean 0.00000 most 0.0000
+hall30 start 0 over max(M,O)  mean 0.00000 most 0.0000
+   O over M by direction [0.541 0.581 0.665 0.995 1.    1.    1.011] weighted by light 0.8672620464496876
+hall30 start 1 over M         mean 0.00000 most 0.0000
+hall30 start 1 over O         mean 0.00000 most 0.0000
+hall30 start 1 over max(M,O)  mean 0.00000 most 0.0000
+orbitcabin start 0 over M         mean 0.00318 most 0.0104
+orbitcabin start 0 over O         mean 0.00354 most 0.0111
+orbitcabin start 0 over max(M,O)  mean 0.00306 most 0.0099
+   O over M by direction [0.    0.613 0.705 1.017 1.064 1.122 1.192] weighted by light 0.9494097482074003
+orbitcabin start 1 over M         mean 0.00318 most 0.0104
+orbitcabin start 1 over O         mean 0.00359 most 0.0112
+orbitcabin start 1 over max(M,O)  mean 0.00310 most 0.0099

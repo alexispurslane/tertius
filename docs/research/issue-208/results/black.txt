@@ -1,0 +1,20 @@
+deck far box 2 m inside, lit    texels inside the box 0.089 | near: error 0.228 mean 0.81 | far: error 0.214 mean 0.87
+deck far box 2 m inside, black  texels inside the box 0.089 | near: error 0.244 mean 0.78 | far: error 0.254 mean 0.76
+deck far box 5 m inside, lit    texels inside the box 0.239 | near: error 0.257 mean 0.75 | far: error 0.291 mean 0.72
+deck far box 5 m inside, black  texels inside the box 0.239 | near: error 0.290 mean 0.72 | far: error 0.371 mean 0.64
+handoff540 far box 2 m inside, lit    texels inside the box 0.105 | near: error 0.215 mean 1.03 | far: error 0.407 mean 0.95
+handoff540 far box 2 m inside, black  texels inside the box 0.105 | near: error 0.214 mean 1.01 | far: error 0.417 mean 0.92
+handoff540 far box 5 m inside, lit    texels inside the box 0.487 | near: error 0.224 mean 1.01 | far: error 0.419 mean 0.92
+handoff540 far box 5 m inside, black  texels inside the box 0.487 | near: error 0.226 mean 1.00 | far: error 0.434 mean 0.88
+cabin far box 2 m inside, lit    texels inside the box 0.114 | near: error 0.100 mean 0.91 | far: error 0.093 mean 0.94 | up lobe of the row [0.32 0.22 0.15 0.11 0.08 0.07]
+cabin far box 2 m inside, black  texels inside the box 0.114 | near: error 0.100 mean 0.91 | far: error 0.093 mean 0.94 | up lobe of the row [0.32 0.22 0.15 0.11 0.08 0.07]
+cabin far box 5 m inside, lit    texels inside the box 0.354 | near: error 0.167 mean 0.84 | far: error 0.160 mean 0.86 | up lobe of the row [0.31 0.2  0.14 0.11 0.08 0.06]
+cabin far box 5 m inside, black  texels inside the box 0.354 | near: error 0.167 mean 0.84 | far: error 0.161 mean 0.86 | up lobe of the row [0.31 0.2  0.14 0.11 0.08 0.06]
+w30 far box 2 m inside, lit    texels inside the box 0.174 | near: error 0.377 mean 0.79 | far: error 0.446 mean 0.80 | up lobe of the row [0.01 0.04 0.07 0.11 0.16]
+w30 far box 2 m inside, black  texels inside the box 0.174 | near: error 0.384 mean 0.79 | far: error 0.458 mean 0.78 | up lobe of the row [0.01 0.04 0.07 0.11 0.16]
+w30 far box 5 m inside, lit    texels inside the box 0.579 | near: error 0.713 mean 0.37 | far: error 0.760 mean 0.33 | up lobe of the row [0.   0.01 0.02 0.03 0.04]
+w30 far box 5 m inside, black  texels inside the box 0.579 | near: error 0.716 mean 0.37 | far: error 0.764 mean 0.33 | up lobe of the row [0.   0.01 0.01 0.01 0.02]
+orbitcabin far box 2 m inside, lit    texels inside the box 0.125 | inside the cabin: mean 0.00127 most 0.0062
+orbitcabin far box 2 m inside, black  texels inside the box 0.125 | inside the cabin: mean 0.00120 most 0.0055
+orbitcabin far box 5 m inside, lit    texels inside the box 0.433 | inside the cabin: mean 0.00129 most 0.0066
+orbitcabin far box 5 m inside, black  texels inside the box 0.433 | inside the cabin: mean 0.00119 most 0.0059

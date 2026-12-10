@@ -2966,13 +2966,15 @@ Known limits of the far light:
 - The shape inside a cone is the eye's. A cell whose far light lies elsewhere in the cone gets the right amount at the wrong cosines.
 - A room across the border, seen from outside. The surroundings term lights the room's walls beyond the box although the room's near wall hides them from the eye. In a closed room with white walls under a uniform sky, the floor takes 0.43 of the sky's light. Before #208 it took 0.61. With black walls it takes none (`AClosedRoomTakesNoSkyLightOnItsFloorInsideTheBox`).
 
-The cost on aleph, at 1920 × 1080 and a render scale of 2/3, as the median over the runs of each tree against 6eb6a8533:
+The cost on aleph, at 1920 × 1080 and a render scale of 2/3, as the median over the runs of each tree. The deck and the cabin ran against main at 09540dd00, the crowd against 6eb6a8533:
 
 | Scene | Frame span | Light volume | Environment faces |
 |---|---|---|---|
-| Deck (`temporal-upscale-timing`, 9 runs) | 6.973 → 7.262 ms, +0.289 | +0.170 | +0.058 |
-| Cabin (`ter-kh4g-cabin-timing`, 4 runs) | 8.203 → 8.337 ms, +0.134 | +0.105 | less than 0.001 |
+| Deck (`temporal-upscale-timing`, 4 runs) | 6.978 → 7.261 ms, +0.283 | +0.170 | +0.055 |
+| Cabin (`ter-kh4g-cabin-timing`, 8 runs) | 8.272 → 8.408 ms, +0.136 | +0.102 | -0.002 |
 | Crowd (`ter-kh4g-crowd-timing`, 4 runs) | 7.140 → 7.349 ms, +0.209 | +0.173 | +0.029 |
+
+The read at the border's places costs about 0.03 ms of the cabin's light volume pass, because it runs beside the tap visibility. Most of the rest is the far field, which the first bounce's sweeps carry as three more channels. Fewer arcs or a longer turn of the places save at most 0.03 ms in the cabin and 0.055 ms on the deck, and each fails a test of the far light's accuracy or its ease (`docs/research/issue-208/README.md`, "Cheaper forms").
 
 `docs/research/issue-208/README.md` has the measurements: where the volume loses its light against a path tracer, the failed first build and the tests of this form.
 

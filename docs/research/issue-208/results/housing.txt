@@ -1,0 +1,5 @@
+left_front dist nan normal [nan nan nan] | base [nan nan nan] C [nan nan nan] traced [nan nan nan] | E/pi traced nan
+left_side dist 4.9 normal [-0.13  0.26  0.93] | base [148. 115. 100.] C [254. 253. 252.] traced [254. 251. 249.] | E/pi traced 4.751
+left_bottom dist 4.7 normal [0.77 0.62 0.17] | base [67. 64. 61.] C [201. 181. 171.] traced [137. 126. 121.] | E/pi traced 0.626
+right_front dist 5.5 normal [-0.13  0.15  0.98] | base [69. 63. 41.] C [99. 86. 62.] traced [141. 138. 108.] | E/pi traced 0.159
+right_side dist 5.9 normal [-0.08  0.09  0.99] | base [41. 29. 23.] C [249. 243. 240.] traced [232. 216. 208.] | E/pi traced 4.21

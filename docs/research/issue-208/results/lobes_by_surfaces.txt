@@ -1,9 +1,9 @@
 orbitcabin up lobe, E/pi | near: engine, traced 1 | 2 | 3+ surfaces | far: engine, traced 1 | 2 | 3+ | sun part of traced near2, far2 | open share engine, traced
-dist 2.5 | 0.00278 , 0.00022 0.00386 0.00493 | 0.00117 , 0.00032 0.00109 0.00217 | 0.00 0.00 | 0.354 0.299 || engine/2surf near 0.68 far 0.83 all/all 0.31
-dist 3.5 | 0.00260 , 0.00017 0.00375 0.00477 | 0.00124 , 0.00032 0.00123 0.00235 | 0.00 0.00 | 0.371 0.326 || engine/2surf near 0.66 far 0.80 all/all 0.30
-dist 4.5 | 0.00254 , 0.00014 0.00358 0.00455 | 0.00130 , 0.00033 0.00142 0.00259 | 0.00 0.00 | 0.397 0.359 || engine/2surf near 0.68 far 0.74 all/all 0.30
-dist 5.5 | 0.00238 , 0.00013 0.00332 0.00424 | 0.00132 , 0.00035 0.00164 0.00289 | 0.00 0.00 | 0.439 0.402 || engine/2surf near 0.69 far 0.67 all/all 0.29
-dist 6.5 | 0.00199 , 0.00009 0.00305 0.00390 | 0.00133 , 0.00036 0.00192 0.00324 | 0.00 0.00 | 0.501 0.452 || engine/2surf near 0.63 far 0.58 all/all 0.26
+dist 2.5 | 0.00278 , 0.00022 0.19931 0.26673 | 0.00117 , 0.00032 0.05825 0.12757 | 0.98 0.98 | 0.354 0.299 || engine/2surf near 0.01 far 0.02 all/all 0.01
+dist 3.5 | 0.00260 , 0.00017 0.18729 0.26374 | 0.00124 , 0.00032 0.06175 0.14617 | 0.98 0.97 | 0.371 0.326 || engine/2surf near 0.01 far 0.02 all/all 0.01
+dist 4.5 | 0.00254 , 0.00014 0.18586 0.25368 | 0.00130 , 0.00033 0.07565 0.16197 | 0.98 0.98 | 0.397 0.359 || engine/2surf near 0.01 far 0.02 all/all 0.01
+dist 5.5 | 0.00238 , 0.00013 0.17313 0.24581 | 0.00132 , 0.00035 0.09504 0.18098 | 0.98 0.98 | 0.439 0.402 || engine/2surf near 0.01 far 0.01 all/all 0.01
+dist 6.5 | 0.00199 , 0.00010 0.16339 0.22259 | 0.00133 , 0.00036 0.10545 0.20891 | 0.98 0.98 | 0.501 0.451 || engine/2surf near 0.01 far 0.01 all/all 0.00
 from the eye: share of rays that hit within 0.3 m 0.2449
 w30 up lobe, E/pi | near: engine, traced 1 | 2 | 3+ surfaces | far: engine, traced 1 | 2 | 3+ | sun part of traced near2, far2 | open share engine, traced
 dist 2.9 | 0.02992 , 0.00898 0.05385 0.01486 | 0.00008 , 0.21232 0.00222 0.00024 | 0.86 1.00 | 0.000 0.026 || engine/2surf near 0.48 far 0.00 all/all 0.10

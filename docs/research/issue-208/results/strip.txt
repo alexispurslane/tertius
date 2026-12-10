@@ -1,0 +1,45 @@
+deck       inset 5 strip    -1 lit   kept inside the box 0.239 | near: error 0.257 mean 0.76 | far: error 0.292 mean 0.72
+deck       inset 2 strip    -1 lit   kept inside the box 0.089 | near: error 0.228 mean 0.81 | far: error 0.214 mean 0.87
+deck       inset 2 strip    -1 black kept inside the box 0.089 | near: error 0.244 mean 0.78 | far: error 0.254 mean 0.76
+deck       inset 2 strip 0.035 lit   kept inside the box 0.089 | near: error 0.228 mean 0.81 | far: error 0.214 mean 0.87
+deck       inset 2 strip 0.035 black kept inside the box 0.089 | near: error 0.244 mean 0.78 | far: error 0.254 mean 0.76
+deck       inset 1 strip 0.035 lit   kept inside the box 0.050 | near: error 0.225 mean 0.82 | far: error 0.209 mean 0.88
+deck       inset 1 strip 0.035 black kept inside the box 0.050 | near: error 0.241 mean 0.79 | far: error 0.246 mean 0.77
+deck       inset 1 strip  0.05 black kept inside the box 0.056 | near: error 0.242 mean 0.79 | far: error 0.249 mean 0.77
+deck       inset 0 strip 0.035 black kept inside the box 0.030 | near: error 0.241 mean 0.79 | far: error 0.246 mean 0.77
+handoff540 inset 5 strip    -1 lit   kept inside the box 0.487 | near: error 0.224 mean 1.01 | far: error 0.419 mean 0.92
+handoff540 inset 2 strip    -1 lit   kept inside the box 0.105 | near: error 0.215 mean 1.03 | far: error 0.407 mean 0.95
+handoff540 inset 2 strip    -1 black kept inside the box 0.105 | near: error 0.214 mean 1.01 | far: error 0.417 mean 0.92
+handoff540 inset 2 strip 0.035 lit   kept inside the box 0.105 | near: error 0.215 mean 1.03 | far: error 0.407 mean 0.95
+handoff540 inset 2 strip 0.035 black kept inside the box 0.105 | near: error 0.214 mean 1.01 | far: error 0.417 mean 0.92
+handoff540 inset 1 strip 0.035 lit   kept inside the box 0.063 | near: error 0.214 mean 1.03 | far: error 0.414 mean 0.95
+handoff540 inset 1 strip 0.035 black kept inside the box 0.063 | near: error 0.211 mean 1.02 | far: error 0.419 mean 0.92
+handoff540 inset 1 strip  0.05 black kept inside the box 0.075 | near: error 0.212 mean 1.02 | far: error 0.420 mean 0.92
+handoff540 inset 0 strip 0.035 black kept inside the box 0.057 | near: error 0.213 mean 1.02 | far: error 0.421 mean 0.93
+cabin      inset 5 strip    -1 lit   kept inside the box 0.354 | near: error 0.168 mean 0.84 | far: error 0.160 mean 0.86 | up lobe of the row [0.306 0.2   0.141 0.106 0.078 0.056]
+cabin      inset 2 strip    -1 lit   kept inside the box 0.114 | near: error 0.100 mean 0.91 | far: error 0.093 mean 0.94 | up lobe of the row [0.323 0.217 0.154 0.111 0.082 0.067]
+cabin      inset 2 strip    -1 black kept inside the box 0.114 | near: error 0.100 mean 0.91 | far: error 0.093 mean 0.94 | up lobe of the row [0.323 0.217 0.154 0.111 0.082 0.066]
+cabin      inset 2 strip 0.035 lit   kept inside the box 0.116 | near: error 0.121 mean 0.89 | far: error 0.115 mean 0.91 | up lobe of the row [0.321 0.214 0.151 0.11  0.082 0.067]
+cabin      inset 2 strip 0.035 black kept inside the box 0.116 | near: error 0.121 mean 0.89 | far: error 0.115 mean 0.91 | up lobe of the row [0.321 0.214 0.151 0.11  0.082 0.066]
+cabin      inset 1 strip 0.035 lit   kept inside the box 0.064 | near: error 0.120 mean 0.89 | far: error 0.115 mean 0.91 | up lobe of the row [0.323 0.216 0.153 0.11  0.082 0.068]
+cabin      inset 1 strip 0.035 black kept inside the box 0.064 | near: error 0.120 mean 0.89 | far: error 0.115 mean 0.91 | up lobe of the row [0.323 0.216 0.153 0.11  0.082 0.068]
+cabin      inset 1 strip  0.05 black kept inside the box 0.070 | near: error 0.136 mean 0.87 | far: error 0.143 mean 0.88 | up lobe of the row [0.309 0.202 0.142 0.106 0.078 0.056]
+cabin      inset 0 strip 0.035 black kept inside the box 0.039 | near: error 0.120 mean 0.89 | far: error 0.116 mean 0.91 | up lobe of the row [0.323 0.216 0.153 0.11  0.082 0.068]
+w30        inset 5 strip    -1 lit   kept inside the box 0.579 | near: error 0.713 mean 0.37 | far: error 0.760 mean 0.33 | up lobe of the row [0.004 0.01  0.017 0.027 0.04 ]
+w30        inset 2 strip    -1 lit   kept inside the box 0.174 | near: error 0.377 mean 0.79 | far: error 0.446 mean 0.80 | up lobe of the row [0.015 0.039 0.066 0.106 0.156]
+w30        inset 2 strip    -1 black kept inside the box 0.174 | near: error 0.384 mean 0.79 | far: error 0.458 mean 0.78 | up lobe of the row [0.015 0.039 0.066 0.106 0.156]
+w30        inset 2 strip 0.035 lit   kept inside the box 0.175 | near: error 0.377 mean 0.80 | far: error 0.448 mean 0.80 | up lobe of the row [0.015 0.039 0.066 0.106 0.156]
+w30        inset 2 strip 0.035 black kept inside the box 0.175 | near: error 0.388 mean 0.78 | far: error 0.465 mean 0.78 | up lobe of the row [0.015 0.039 0.066 0.106 0.156]
+w30        inset 1 strip 0.035 lit   kept inside the box 0.090 | near: error 0.342 mean 0.84 | far: error 0.417 mean 0.85 | up lobe of the row [0.016 0.041 0.07  0.111 0.165]
+w30        inset 1 strip 0.035 black kept inside the box 0.090 | near: error 0.352 mean 0.83 | far: error 0.430 mean 0.83 | up lobe of the row [0.016 0.041 0.07  0.111 0.165]
+w30        inset 1 strip  0.05 black kept inside the box 0.093 | near: error 0.355 mean 0.82 | far: error 0.436 mean 0.81 | up lobe of the row [0.016 0.041 0.07  0.111 0.165]
+w30        inset 0 strip 0.035 black kept inside the box 0.056 | near: error 0.347 mean 0.83 | far: error 0.424 mean 0.84 | up lobe of the row [0.015 0.04  0.069 0.11  0.162]
+orbitcabin inset 5 strip    -1 lit   kept inside the box 0.433 | inside the cabin: mean 0.00129 most 0.0066
+orbitcabin inset 2 strip    -1 lit   kept inside the box 0.125 | inside the cabin: mean 0.00127 most 0.0062
+orbitcabin inset 2 strip    -1 black kept inside the box 0.125 | inside the cabin: mean 0.00120 most 0.0055
+orbitcabin inset 2 strip 0.035 lit   kept inside the box 0.125 | inside the cabin: mean 0.00127 most 0.0062
+orbitcabin inset 2 strip 0.035 black kept inside the box 0.125 | inside the cabin: mean 0.00120 most 0.0055
+orbitcabin inset 1 strip 0.035 lit   kept inside the box 0.078 | inside the cabin: mean 0.00127 most 0.0062
+orbitcabin inset 1 strip 0.035 black kept inside the box 0.078 | inside the cabin: mean 0.00120 most 0.0055
+orbitcabin inset 1 strip  0.05 black kept inside the box 0.089 | inside the cabin: mean 0.00120 most 0.0055
+orbitcabin inset 0 strip 0.035 black kept inside the box 0.061 | inside the cabin: mean 0.00120 most 0.0055

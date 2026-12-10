@@ -1,6 +1,6 @@
 # The ceiling over the floor row: the far light of the down lobe. Engine today, by place (the eye's map, the layer) with the engine's T_d, traced.
 from vol import *
-sc=sys.argv[1]; NR=1500000; env={'NOSUN':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2; n=18; lo=v.grids[2,:3].astype(float); rng=np.random.default_rng(3)
+sc=sys.argv[1]; NR=1500000; env={'SUNFAR':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2; n=18; lo=v.grids[2,:3].astype(float); rng=np.random.default_rng(3)
 cells=np.array(dict(orbitcabin=[2078,1430,781],w30=[2078,1430,782],cabin=[3698,4346,4994])[sc]); P3=v.point(L,cells)
 h=trace(sc,'hit',np.concatenate([P3,np.repeat([[0,1.,0]],len(P3),0)],1),'c1',1,**env).reshape(-1,7); q=h[:,1:4]-[0,.3,0]; print('ceiling heights over the eye',h[:,2].round(2)); cc=np.floor(q-lo).astype(int); cells=cc[:,0]+n*(cc[:,1]+n*cc[:,2]); P3=v.point(L,cells)
 def exitT(o,d):

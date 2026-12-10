@@ -1,0 +1,23 @@
+1. At the eye itself in open space: each lobe over the exact cosine mean (+x -x up down +z -z)
+   uniform            plain [1. 1. 1. 1. 1. 1.]  shape [1. 1. 1. 1. 1. 1.]
+   ring -4..12        plain [0.924 0.924 2.835 8.263 0.924 0.924]  shape [1. 1. 1. 1. 1. 1.]
+   low band 2..9.7    plain [0.925 0.925 2.917   nan 0.925 0.925]  shape [ 1.  1.  1. nan  1.  1.]
+   high band 10..30   plain [0.969 0.969 1.019   nan 0.969 0.969]  shape [ 1.  1.  1. nan  1.  1.]
+   panel at 45        plain [2.885 2.885 0.816   nan 0.857   nan]  shape [ 1.  1.  1. nan  1. nan]
+   half sky           plain [ 1.  1.  1. nan  1.  1.]  shape [ 1.  1.  1. nan  1.  1.]
+   deck               plain [0.83  1.426 1.041 1.01  1.13  1.2  ]  shape [1. 1. 1. 1. 1. 1.]
+   handoff540         plain [0.947 0.925 1.569 2.306 0.96  0.952]  shape [1. 1. 1. 1. 1. 1.]
+2. The deck and the hand-off: far lobes of the 1 m cells near the eye, C over today (T_d x the eye's lobes of the same store)
+   deck: 972 open cells within 5 m. today mean [6.577 0.188 4.016 3.576 2.203 2.808]
+      plain / today [0.743 1.963 0.863 0.81  1.113 1.079]
+      shape / today [0.872 1.155 0.827 0.816 1.023 0.922]
+   handoff540: 783 open cells within 5 m. today mean [ 2.466 15.661  3.872  1.264  4.704 14.577]
+      plain / today [1.206 1.415 1.958 4.771 1.728 1.311]
+      shape / today [1.319 1.538 1.281 2.031 1.772 1.373]
+3. The shape factor in the closed and the traced scenes: mean/most far lobe, then the up lobe over traced
+   hall30 plain 0.00000/0.0000 shape 0.00000/0.0000; largest shape factor over plain 1.5
+   hall40 plain 0.00000/0.0000 shape 0.00000/0.0000; largest shape factor over plain 1.5
+   hall30turned plain 0.00272/0.1496 shape 0.00283/0.1522; largest shape factor over plain 1.5
+   orbitcabin plain 0.00313/0.0105 shape 0.00318/0.0104; largest shape factor over plain 1.6
+   w30 plain [0.129 0.191 0.336 0.427 0.479] shape [0.092 0.137 0.24  0.305 0.343]
+   cabin plain [0.153 0.15  0.287 0.461 1.372 1.159] shape [0.224 0.228 0.453 0.74  2.066 1.609]

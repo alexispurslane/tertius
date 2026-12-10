@@ -1,6 +1,6 @@
 # The floor row's cells, the up lobe, exact cosines: engine near and far against traced near and far by number of surfaces and by source.
 from vol import *
-sc=sys.argv[1]; ns=int(sys.argv[2]); env={'NOSUN':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2
+sc=sys.argv[1]; ns=int(sys.argv[2]); env={'SUNFAR':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2
 cells=np.array(dict(orbitcabin=[2078,1754,1430,1105,781],w30=[2078,1754,1430,1106,782],cabin=[3698,4022,4346,4670,4994,5318])[sc]); P3=v.point(L,cells)
 t=trace(sc,'lobes',P3,'a6',ns,**env).reshape(-1,6,13)[:,2]; f=v.fieldAt(L,cells); lobe=v.filtered[FIRST[L]+cells,2,:3]@LUM; far=(f[...,3]*(v.border[:,2,:3]@LUM)).sum(1); near=lobe-far
 w=np.maximum(SRC[:,1],0)*W_; w/=w.sum(); T_=(w*f[...,3]).sum(1)

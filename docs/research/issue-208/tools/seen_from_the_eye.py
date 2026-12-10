@@ -1,7 +1,7 @@
 # Of the far light (direct light of surfaces outside the box) that reaches each cell: the part whose surface the eye sees first
 # (the far store today), and the part that the eye would see if the surfaces inside the box were left out (a second layer).
 from vol import *
-sc=sys.argv[1]; NR=3000000; env={'NOSUN':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2; lo=v.grids[2,:3].astype(float); rng=np.random.default_rng(3)
+sc=sys.argv[1]; NR=3000000; env={'SUNFAR':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2; lo=v.grids[2,:3].astype(float); rng=np.random.default_rng(3)
 cells=np.array(dict(orbitcabin=[2078,1430,781],w30=[2078,1754,1430,1106,782],cabin=[3698,4022,4346,4670,4994,5318])[sc]); P3=v.point(L,cells)
 def exitT(d): # distance from the eye to the box's border along unit d
     with np.errstate(divide='ignore'): return np.where(d>0,(lo+18)/d,lo/d).min(1)

@@ -1,7 +1,7 @@
 # The near part of the up lobe split by the second surface's place, against the engine with and without its border light.
 from vol import *
 import vol
-sc=sys.argv[1]; env={'NOSUN':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2
+sc=sys.argv[1]; env={'SUNFAR':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2
 class Z(Vol): pass
 import common
 PT0=vol.PT; vol.PT=f'{PT0}/nob'; vz=Vol(sc) if os.path.exists(f'{PT0}/nob/dump/{sc}/volume-023.bin') else None; vol.PT=PT0

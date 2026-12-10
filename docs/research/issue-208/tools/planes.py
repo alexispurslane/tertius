@@ -1,7 +1,7 @@
 # The planes of the 1 m grid, stage by stage, against the tracer at each plane's place: the radiance from direct light (planeSent / area) and the
 # radiance that the bounce pass adds (bounce - planeSent / area), which is the gathered light of one surface times the paint.
 from vol import *
-sc=sys.argv[1]; env={'NOSUN':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2; n=18; rng=np.random.default_rng(5); K0=FIRST[L]*6; N=5832*6
+sc=sys.argv[1]; env={'SUNFAR':'1'} if sc=='orbitcabin' else {}; v=Vol(sc); L=2; n=18; rng=np.random.default_rng(5); K0=FIRST[L]*6; N=5832*6
 su=v.surf[K0:K0+N]; an=su[:,0]; area=an[:,3]; nm=an[:,:3]/np.maximum(np.linalg.norm(an[:,:3],axis=1),1e-9)[:,None]; k=np.arange(N); c=k//6; cc=np.stack([c%n,c//n%n,c//n//n],-1); pl=(cc+su[:,1,:3])*v.grids[L,3]+v.grids[L,:3]
 ok=(area>2500)&(np.linalg.norm(an[:,:3],axis=1)>.98*area)&(np.abs(nm).max(1)>.98); idx=rng.permutation(np.nonzero(ok)[0])[:3000]; p=pl[idx]; m=nm[idx]
 h=trace(sc,'hit',np.concatenate([p+.2*m,-m],1),'b1h',1,**env).reshape(-1,7); d=np.linalg.norm(h[:,1:4]-(p+.2*m),axis=1); good=(h[:,0]>0)&(abs(d-.2)<.03)&((h[:,4:7]*m).sum(1)>.98); idx,p,m=idx[good],p[good],m[good]

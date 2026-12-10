@@ -46,11 +46,11 @@ void texel(int i,D u,D v,D*o){int off=ti[i*4],w=ti[i*4+1],h=ti[i*4+2],s=ti[i*4+3
 void surf(const Hit&h,V&alb,V&em){const Tri&t=T[h.tri];float*m=&mats[t.mat*16];uint32_t*mu=&matu[t.mat*16];D u=t.uv[0]*(1-h.u-h.v)+t.uv[2]*h.u+t.uv[4]*h.v,v=t.uv[1]*(1-h.u-h.v)+t.uv[3]*h.u+t.uv[5]*h.v;D b[3],mr[3];texel(mu[10],u,v,b);texel(mu[12],u,v,mr);D me=m[7]*mr[2];V base(b[0]*m[0],b[1]*m[1],b[2]*m[2]);alb=base*(1-me);em=V(m[4],m[5],m[6]);
  // an entity that holds a light sends its power through the light alone (glowSent)
  if(inst[t.inst*13+11]>0)em=V();}
-V sunDir,sunE;int sunI=-1;bool noslot=false;
+V sunDir,sunE;int sunI=-1;bool sunFar=false;/* SUNFAR=1: the sun lights only what lies more than 1 km from the eye, the planets */ bool noslot=false;
 D shadowRay(V p,V d,D tm){Hit h;return cast(p,d,tm,h,true)?0:1;}
 // E / pi of the direct light at p with normal n, one sample per light
 // With `sunPart`, also the sun's part alone.
-V direct(V p,V n,Rng&r,V*sunPart=nullptr){V o=p+n*1e-4,L;D c=dot(n,sunDir);if(c>0){V t,b;basis(sunDir,t,b);D q=sqrt(r.f())*4.571e-3,a=2*M_PI*r.f();V d=norm(sunDir+t*(q*cos(a))+b*(q*sin(a)));if(shadowRay(o,d,1e12)>0)L=L+sunE*(c/M_PI);}if(sunPart)*sunPart=L;
+V direct(V p,V n,Rng&r,V*sunPart=nullptr){V o=p+n*1e-4,L;D c=dot(n,sunDir);if(c>0&&(!sunFar||len(p)>1000)){V t,b;basis(sunDir,t,b);D q=sqrt(r.f())*4.571e-3,a=2*M_PI*r.f();V d=norm(sunDir+t*(q*cos(a))+b*(q*sin(a)));if(shadowRay(o,d,1e12)>0)L=L+sunE*(c/M_PI);}if(sunPart)*sunPart=L;
  int nl=lights.size()/32;for(int i=0;i<nl;i++){float*l=&lights[i*32];if(i==sunI)continue;V c0(l[0],l[1],l[2]);D reach=l[3];int kind=(int)l[7];bool slot=((uint32_t*)l)[20]!=0||!noslot;
   if(kind==3){V hw(l[8],l[9],l[10]),hh(l[16],l[17],l[18]);V f=cross(hw,hh);D ar=4*len(f);f=norm(f);V q=c0+hw*(2*r.f()-1)+hh*(2*r.f()-1);V d=q-p;D d2=dot(d,d),di=sqrt(d2);d=d*(1/di);D cs=dot(n,d),cl=-dot(f,d);if(cs<=0||cl<=0)continue;
    V tc=c0-p;D w2=dot(hw,hw),h2=dot(hh,hh);auto cl1=[](D x){return max(-1.,min(1.,x));};V tn=tc-hw*cl1(dot(tc,hw)/w2)-hh*cl1(dot(tc,hh)/h2);D fr=max(reach-sqrt(w2+h2),0.),nq=dot(tn,tn);if(nq>=fr*fr)continue;D ra=nq/(fr*fr),wi=max(0.,1-ra*ra);
@@ -65,7 +65,7 @@ D LUM(V a){return .2126*a.x+.7152*a.y+.0722*a.z;}
 // The light along d from o. by: the luma of each bounce: by[0] is what the first surface sends of its own direct light and glow.
 V path(V o,V d,Rng&r,D*by,V&p1,bool&hit){V thr(1,1,1),tot;hit=false;for(int b=0;b<BO;b++){Hit h;if(!cast(o,d,1e30,h,false))break;const Tri&t=T[h.tri];V al,em;surf(h,al,em);V n=t.n;if(dot(n,d)>0)n=n*-1;V p=o+d*h.t;if(b==0){hit=true;p1=p;}V L=em;if(LUM(al)>0)L=L+al*direct(p,n,r);V c=thr*L;by[b]+=LUM(c);tot=tot+c;thr=thr*al;D q=max(thr.x,max(thr.y,thr.z));if(q<=0)break;if(b>=2){D s=min(.95,q);if(r.f()>s)break;thr=thr*(1/s);}V tt,bb;basis(n,tt,bb);D u=r.f(),a=2*M_PI*r.f(),sq=sqrt(u);d=norm(tt*(sq*cos(a))+bb*(sq*sin(a))+n*sqrt(1-u));o=p+n*1e-4;}return tot;}
 bool first(V o,V d,V&p,V&n){Hit h;if(!cast(o,d,1e30,h,false))return false;n=T[h.tri].n;if(dot(n,d)>0)n=n*-1;p=o+d*h.t;return true;}
-int main(int c,char**v){string d=v[1],f=v[2],mode=v[3];noslot=getenv("NOSLOT");for(int i=0;i<256;i++){D x=i/255.;lin[i]=x<=.04045?x/12.92:pow((x+.055)/1.055,2.4);}
+int main(int c,char**v){string d=v[1],f=v[2],mode=v[3];noslot=getenv("NOSLOT");sunFar=getenv("SUNFAR");for(int i=0;i<256;i++){D x=i/255.;lin[i]=x<=.04045?x/12.92:pow((x+.055)/1.055,2.4);}
  auto S=[&](string n){return d+"/"+n+"-"+f+".bin";};auto sc=rd<float>(S("scene"));mats=rd<float>(S("materials"));matu=rd<uint32_t>(S("materials"));ti=rd<int>(S("texindex"));tx=rd<uint8_t>(S("texels"));lights=rd<float>(S("lights"));inst=rd<float>(S("instances"));auto K=rd<float>(S("constants"));
  V lo(K[K.size()-4],K[K.size()-3],K[K.size()-2]);D side=K[K.size()-1];
  for(size_t i=0;i<lights.size()/32;i++)if(lights[i*32+3]>1e12)sunI=i;
@@ -86,6 +86,10 @@ int main(int c,char**v){string d=v[1],f=v[2],mode=v[3];noslot=getenv("NOSLOT");f
    for(int j=0;j<32;j++)for(int q=0;q<Q;q++)z[j*Q+q]/=max(1l,cnt[j]);}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
  // rad: rays of 6 doubles. out: the radiance (luma) that the first surface sends from its direct light and glow, 1 for a hit, the place.
  if(mode=="rad"){int n=P.size()/6;vector<double> o(n*5);atomic<int> k(0);vector<thread> th;for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){double*z=&P[6*i],*y=&o[5*i];V q0(z[0],z[1],z[2]),d(z[3],z[4],z[5]);Hit h;if(!cast(q0,d,1e30,h,false))continue;Rng g{(uint64_t)i*104729+5};V al,em;surf(h,al,em);V nn=T[h.tri].n;if(dot(nn,d)>0)nn=nn*-1;V x=q0+d*h.t;V L;for(long m=0;m<ns;m++)L=L+direct(x,nn,g);y[0]=LUM(em+al*(L*(1./ns)));y[1]=1;y[2]=x.x;y[3]=x.y;y[4]=x.z;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
+ // far: unit directions from the eye, as 6 doubles with a place that is not read. out as rad, for the first surface that the far store keeps: outside the box less INSET m on every side,
+ // or with h (1/r - 1/f) at most STRIP rad, where h is the eye's distance from its plane, r its distance and f the distance at which the ray leaves the box.
+ if(mode=="far"){D IN=atof(getenv("INSET")),ST=atof(getenv("STRIP"));int n=P.size()/6;vector<double> o(n*5);atomic<int> k(0);vector<thread> th;for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){double*z=&P[6*i],*y=&o[5*i];V d(z[3],z[4],z[5]);D f=1e30;for(int a=0;a<3;a++){D c=d[a];if(c!=0)f=min(f,((c>0?lo[a]+side:lo[a]))/c);}D r=0;Hit h;bool ok=false;V x;for(int j=0;j<400;j++){if(!cast(d*r,d,1e30,h,false))break;r+=h.t;x=d*r;V u=x-lo;bool in=u.x>=IN&&u.y>=IN&&u.z>=IN&&u.x<side-IN&&u.y<side-IN&&u.z<side-IN;if(!in||fabs(dot(T[h.tri].n,x))*(1/r-1/f)<=ST){ok=true;break;}r+=1e-3;}
+  if(!ok)continue;Rng g{(uint64_t)i*104729+5};V al,em;surf(h,al,em);V nn=T[h.tri].n;if(dot(nn,d)>0)nn=nn*-1;V L;for(long m=0;m<ns;m++)L=L+direct(x,nn,g);y[0]=LUM(em+al*(L*(1./ns)));y[1]=1;y[2]=x.x;y[3]=x.y;y[4]=x.z;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
  // lobes: points of 3 doubles. The light that arrives at each as E/pi (luma) on the six axis normals (+x, -x, +y, -y, +z, -z), exact cosines.
  // out, per point and axis, 13 doubles: [first surface inside the box, outside][1, 2, 3 and more surfaces][lamps and glow, sun], then the
  // share of the cosine whose first surface lies outside or that is open.
@@ -96,6 +100,10 @@ int main(int c,char**v){string d=v[1],f=v[2],mode=v[3];noslot=getenv("NOSLOT");f
      V sp,L=direct(x,nn,g,&sp);int bb=min(b,2);y[side_*6+bb*2]+=LUM(thr*(em+al*(L-sp)));y[side_*6+bb*2+1]+=LUM(thr*(al*sp));thr=thr*al;D pq=max(thr.x,max(thr.y,thr.z));if(pq<=0)break;if(b>=2){D s=min(.95,pq);if(g.f()>s)break;thr=thr*(1/s);}V tt,b2;basis(nn,tt,b2);D u=g.f(),a2=2*M_PI*g.f(),sq=sqrt(u);dir=norm(tt*(sq*cos(a2))+b2*(sq*sin(a2))+nn*sqrt(1-u));q0=x+nn*1e-4;}
     for(int a=0;a<3;a++){D e=d[a];int f=2*a+(e<0);e=fabs(e)*4;for(int j=0;j<Q;j++)z[f*Q+j]+=e*y[j];}}
    for(int j=0;j<6*Q;j++)z[j]/=ns;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
+ // split: points of 3 doubles and a unit normal. Cosine-weighted E/pi (luma) at each. out, 5 doubles: light of one-surface paths from inside the box, from outside, of
+ // two-surface paths whose surfaces are inside then inside, inside then outside, and any other two-surface path.
+ if(mode=="split"){int n=P.size()/6;vector<double> o(n*5);atomic<int> k(0);vector<thread> th;auto in=[&](V x){V u=x-lo;return u.x>=0&&u.y>=0&&u.z>=0&&u.x<side&&u.y<side&&u.z<side;};
+  for(unsigned w=0;w<W;w++)th.emplace_back([&]{for(int i;(i=k++)<n;){double*z=&P[6*i],*y=&o[5*i];V p(z[0],z[1],z[2]),nm(z[3],z[4],z[5]);Rng g{(uint64_t)i*104729+31};for(long m=0;m<ns;m++){V q0=p,dir=hemi(nm,g),thr(1,1,1);bool i0=false;for(int b=0;b<2;b++){Hit h;if(!cast(q0,dir,1e30,h,false))break;V al,em;surf(h,al,em);V nn=T[h.tri].n;if(dot(nn,dir)>0)nn=nn*-1;V x=q0+dir*h.t;bool ii=in(x);D l=LUM(thr*(em+al*direct(x,nn,g)));if(b==0){y[ii?0:1]+=l;i0=ii;}else y[!i0?4:ii?2:3]+=l;thr=thr*al;dir=hemi(nn,g);q0=x+nn*1e-4;}}for(int j=0;j<5;j++)y[j]/=ns;}});for(auto&t:th)t.join();ofstream(v[5],ios::binary).write((char*)o.data(),o.size()*8);return 0;}
  // split: points of 3 doubles and a unit normal. Cosine-weighted E/pi (luma) at each. out, 5 doubles: light of one-surface paths from inside the box, from outside, of
  // two-surface paths whose surfaces are inside then inside, inside then outside, and any other two-surface path.
  if(mode=="split"){int n=P.size()/6;vector<double> o(n*5);atomic<int> k(0);vector<thread> th;auto in=[&](V x){V u=x-lo;return u.x>=0&&u.y>=0&&u.z>=0&&u.x<side&&u.y<side&&u.z<side;};
