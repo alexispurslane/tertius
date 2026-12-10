@@ -1,6 +1,6 @@
 # Light past the light volume's reach: two prototypes (#197)
 
-Neither prototype is ready, and the read by place (design A) cannot become ready. At its best, at any cost, it still draws a line across the orbit cabin's floor that #191's branch does not have. In the exit cabin the eye's map cannot give it the light. The fourth grid (design B) moves the band outward, leaks, flashes and costs more memory.
+Neither prototype is ready. The read by place (design A) was also tested at its best, at any cost. It beats #191's branch in the exit cabin, the walk and the halls. It fails narrowly in the orbit cabin, where its line across the floor is a little sharper than the band of #191's branch. In the exit cabin the eye's map cannot give it most of the light. The fourth grid (design B) moves the band outward, leaks, flashes and costs more memory.
 
 The second run, in the next two sections, tested A's ceiling and replaced the reference. The sections after them are the first run. Their ratios use the old reference.
 
@@ -10,12 +10,29 @@ The ceiling build replaces the 32 cones with thin lines that read mip 0 at every
 
 ![The orbit cabin's floor](pictures/ceiling-orbitcabin-floor.jpg)
 
-| Scene | Picture of the ceiling against #191's branch | Floor level of 255 at 6 and 8 m: #191's branch | The ceiling |
-|---|---|---|---|
-| [Orbit cabin](pictures/ceiling-orbitcabin.jpg) | Worse. A line crosses the floor at the reach, and the room's ceiling is darker. | 122, 123 | 119, 139 |
-| [Exit cabin](pictures/ceiling-cabin.jpg) | Better. The white end wall is gone. A soft change stays at the reach, and the person loses color. | 60, 186 | 57, 103 |
-| [Walk, frame 30](pictures/ceiling-w30.jpg) | Better on the walls and the ceiling, the same on the floor. The walls show fine speckles. | 189, 244 | 189, 244 |
-| [Lit closed halls](pictures/ceiling-halls.jpg) | Better at the reach. The turned hall shows bright speckles and a leak in a corner. | | |
+| Scene | Picture of the ceiling against #191's branch |
+|---|---|
+| [Orbit cabin](pictures/ceiling-orbitcabin.jpg) | Worse by a little. A line crosses the whole floor at the reach, and the room's ceiling is darker. #191's branch has a softer dark band, plainest at the sides. |
+| [Exit cabin](pictures/ceiling-cabin.jpg) | Better. The white end wall is gone. A soft change stays at the reach, and the person loses color. |
+| [Walk, frame 30](pictures/ceiling-w30.jpg) | Better on the walls and the ceiling, the same on the floor. The walls show fine speckles. |
+| [Lit closed halls](pictures/ceiling-halls.jpg) | Better at the reach. The turned hall shows bright speckles and a leak in a corner. |
+
+The floor's step is its median level (of 255) at 7.5 to 8 m minus that at 6 to 6.5 m, as in `docs/research/issue-191/band-stills`. The edge is the largest change over 0.5 m between 5.5 and 9 m, minus the mean change there. A part of each step is real.
+
+| Floor, part of the picture's width | Step: main | #191's branch | Ceiling | Edge: main | #191's branch | Ceiling |
+|---|---|---|---|---|---|---|
+| Orbit cabin, 0 to 0.2 | -5.9 | -19.9 | +10.0 | -1.2 | +2.6 | +4.7 |
+| 0.2 to 0.4 | +5.0 | -8.0 | +15.0 | -2.2 | -2.8 | +4.3 |
+| 0.4 to 0.6 | +11.0 | +0.7 | +18.0 | -1.3 | -3.0 | +2.8 |
+| 0.6 to 0.8 | +5.8 | -7.2 | +14.4 | -1.3 | -3.0 | +4.2 |
+| 0.8 to 1 | -5.9 | -19.9 | +9.2 | +0.9 | -3.3 | +5.3 |
+| Exit cabin, 0.2 to 0.4 | +107.5 | +141.0 | +64.4 | +37.0 | +49.8 | +23.3 |
+| 0.4 to 0.6 | +94.7 | +114.4 | +31.4 | +27.3 | +36.6 | -8.6 |
+| Walk 30, 0.2 to 0.4 | +88.7 | +69.9 | +70.5 | +37.9 | +27.4 | +25.7 |
+| 0.4 to 0.6 | +55.2 | +34.9 | +35.7 | +17.5 | -9.7 | -9.1 |
+| 0.6 to 0.8 | +86.3 | +64.7 | +65.9 | +36.2 | +23.6 | +21.8 |
+
+`ceiling-band.txt` also holds the walls, the ceilings and A, eye only.
 
 The halls are single captures with 64 lines, each at its own build's exposure, so part of their noise is the take's. With the lamp off, the turned hall's mean level is 6.7, against 16.8 on #191's branch and 2.6 with the cones.
 
@@ -56,7 +73,7 @@ Earth is a special case. In the orbit cabin it is fully sunlit, 400 km straight 
 
 The rows are the walk, the exit cabin and the orbit cabin. The indirect light has 256 paths per pixel.
 
-Every number is in `path-traced-rows.txt`, also for wall and ceiling points. `seen-from-the-eye.txt` and `ceiling-levels.txt` hold the other two tables.
+Every number is in `path-traced-rows.txt`, also for wall and ceiling points. `seen-from-the-eye.txt` holds the table of seen lines, and `ceiling-levels.txt` the levels along one floor strip.
 
 Limits:
 
@@ -142,7 +159,7 @@ The walk reads a coarse mip of the far store's copy where a direction's cone is 
 - At 9 m the floor gets 9.9 with every mip, 3.0 with mips 0 to 2 and 0.34 with mip 0 alone. The reference is 0.62.
 - Mip 0 alone is no fix, because 32 thin lines give hard streaks.
 
-A coarse texel would have to keep the light of surfaces at different distances apart. This was not built, because the ceiling fails without any coarse texel.
+A coarse texel would have to keep the light of surfaces at different distances apart. This was not built, because the ceiling fails in the orbit cabin without any coarse texel.
 
 ## What else is wrong
 
