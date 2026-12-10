@@ -92,7 +92,11 @@ public sealed class LightVolumeMapFadeTests
         }
         before.Min(p => p.LeaningLight).Should().BeGreaterThan(0.1f, "the emitter below lights the leaning surface");
         before
-            .Zip(after, (a, b) => MathF.Abs((1 - a.Diffuse) * a.LeaningLight - (1 - b.Diffuse) * b.LeaningLight) / a.LeaningLight)
+            .Zip(
+                after,
+                (a, b) =>
+                    MathF.Abs((1 - a.Diffuse) * a.LeaningLight - (1 - b.Diffuse) * b.LeaningLight) / a.LeaningLight
+            )
             .Max()
             .Should()
             .BeLessThan(0.01f, "the snap changes no light that a pixel reads");
