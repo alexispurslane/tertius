@@ -62,7 +62,8 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
     vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 57,111,936
+    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,111,936
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 58,231,680
 }
 volume;
 

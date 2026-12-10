@@ -209,6 +209,7 @@ public sealed class GpuTimingTests
         "bounce 2 sweep of the 0.5 m grid",
         "bounce 2 sweep of the 0.25 m grid",
         "bounce 2 filter",
+        "snap blend",
     ];
 
     [Fact]
