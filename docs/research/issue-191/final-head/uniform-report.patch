@@ -1,0 +1,23 @@
+diff --git a/tests/Tertius.Rendering.Tests/FarBorderTests.cs b/tests/Tertius.Rendering.Tests/FarBorderTests.cs
+index 8fa03df..c82a2e3 100644
+--- a/tests/Tertius.Rendering.Tests/FarBorderTests.cs
++++ b/tests/Tertius.Rendering.Tests/FarBorderTests.cs
+@@ -253,6 +253,18 @@ public sealed class FarBorderTests
+                 field[i].W.Should().BeApproximately(1f, 0.01f, $"entry {i} of the field sees through open space");
+             }
+             Vector4[] lobes = renderer.ReadVolumeFiltered();
++            foreach (bool glossy in new[] { false, true })
++            {
++                float low = float.MaxValue, high = float.MinValue;
++                for (int i = 0; i < lobes.Length; i++)
++                    if (i % 12 >= 6 == glossy)
++                        for (int k = 0; k < 3; k++)
++                        {
++                            low = MathF.Min(low, lobes[i][k] / irradiance[k]);
++                            high = MathF.Max(high, lobes[i][k] / irradiance[k]);
++                        }
++                VolumeTestReport.Write($"uniform sky, open space, {(glossy ? "glossy" : "diffuse")} lobes over the map's irradiance: {low:F5} to {high:F5}, {lobes.Length / 12} cells; the map's irradiance over the sky {irradiance.X / Sky.X:F5}");
++            }
+             for (int i = 0; i < lobes.Length; i++)
+                 ShouldBeWithin(
+                     actual: new(lobes[i].X, lobes[i].Y, lobes[i].Z),
