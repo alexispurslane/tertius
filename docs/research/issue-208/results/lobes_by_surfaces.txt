@@ -1,0 +1,22 @@
+orbitcabin up lobe, E/pi | near: engine, traced 1 | 2 | 3+ surfaces | far: engine, traced 1 | 2 | 3+ | sun part of traced near2, far2 | open share engine, traced
+dist 2.5 | 0.00278 , 0.00022 0.00386 0.00493 | 0.00117 , 0.00032 0.00109 0.00217 | 0.00 0.00 | 0.354 0.299 || engine/2surf near 0.68 far 0.83 all/all 0.31
+dist 3.5 | 0.00260 , 0.00017 0.00375 0.00477 | 0.00124 , 0.00032 0.00123 0.00235 | 0.00 0.00 | 0.371 0.326 || engine/2surf near 0.66 far 0.80 all/all 0.30
+dist 4.5 | 0.00254 , 0.00014 0.00358 0.00455 | 0.00130 , 0.00033 0.00142 0.00259 | 0.00 0.00 | 0.397 0.359 || engine/2surf near 0.68 far 0.74 all/all 0.30
+dist 5.5 | 0.00238 , 0.00013 0.00332 0.00424 | 0.00132 , 0.00035 0.00164 0.00289 | 0.00 0.00 | 0.439 0.402 || engine/2surf near 0.69 far 0.67 all/all 0.29
+dist 6.5 | 0.00199 , 0.00009 0.00305 0.00390 | 0.00133 , 0.00036 0.00192 0.00324 | 0.00 0.00 | 0.501 0.452 || engine/2surf near 0.63 far 0.58 all/all 0.26
+from the eye: share of rays that hit within 0.3 m 0.2449
+w30 up lobe, E/pi | near: engine, traced 1 | 2 | 3+ surfaces | far: engine, traced 1 | 2 | 3+ | sun part of traced near2, far2 | open share engine, traced
+dist 2.9 | 0.02992 , 0.00898 0.05385 0.01486 | 0.00008 , 0.21232 0.00222 0.00024 | 0.86 1.00 | 0.000 0.026 || engine/2surf near 0.48 far 0.00 all/all 0.10
+dist 4.0 | 0.01562 , 0.01194 0.05005 0.01241 | 0.00383 , 0.39784 0.01175 0.00115 | 0.83 1.00 | 0.021 0.033 || engine/2surf near 0.25 far 0.01 all/all 0.04
+dist 4.9 | 0.02401 , 0.00881 0.04957 0.01371 | 0.00600 , 0.34752 0.00471 0.00039 | 0.81 1.00 | 0.033 0.038 || engine/2surf near 0.41 far 0.02 all/all 0.07
+dist 5.9 | 0.02084 , 0.00822 0.04978 0.01507 | 0.00872 , 0.43713 0.00672 0.00086 | 0.81 1.00 | 0.048 0.049 || engine/2surf near 0.36 far 0.02 all/all 0.06
+dist 6.9 | 0.01649 , 0.00710 0.05155 0.01436 | 0.01165 , 0.57395 0.01131 0.00132 | 0.84 1.00 | 0.068 0.082 || engine/2surf near 0.28 far 0.02 all/all 0.04
+from the eye: share of rays that hit within 0.3 m 0.0
+cabin up lobe, E/pi | near: engine, traced 1 | 2 | 3+ surfaces | far: engine, traced 1 | 2 | 3+ | sun part of traced near2, far2 | open share engine, traced
+dist 2.4 | 0.01477 , 0.00343 0.01498 0.01325 | 0.34332 , 1.66187 0.03146 0.00439 | 0.13 0.83 | 0.053 0.098 || engine/2surf near 0.80 far 0.20 all/all 0.21
+dist 3.4 | 0.02445 , 0.00506 0.01242 0.01074 | 0.26025 , 1.18613 0.01457 0.00199 | 0.12 0.91 | 0.056 0.078 || engine/2surf near 1.40 far 0.22 all/all 0.23
+dist 4.4 | 0.02186 , 0.00698 0.01013 0.00931 | 0.22918 , 0.48510 0.00700 0.00120 | 0.10 0.90 | 0.062 0.087 || engine/2surf near 1.28 far 0.47 all/all 0.48
+dist 5.4 | 0.02754 , 0.00783 0.00761 0.00744 | 0.21391 , 0.24376 0.00747 0.00136 | 0.06 0.80 | 0.064 0.123 || engine/2surf near 1.78 far 0.85 all/all 0.88
+dist 6.4 | 0.02492 , 0.00756 0.00578 0.00590 | 0.41060 , 0.08299 0.01022 0.00193 | 0.05 0.31 | 0.134 0.185 || engine/2surf near 1.87 far 4.41 all/all 3.81
+dist 7.4 | 0.02099 , 0.00644 0.00457 0.00477 | 0.80795 , 0.10584 0.01365 0.00235 | 0.03 0.22 | 0.181 0.258 || engine/2surf near 1.91 far 6.76 all/all 6.02
+from the eye: share of rays that hit within 0.3 m 0.03435

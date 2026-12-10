@@ -1,0 +1,21 @@
+w30 face: engine mean, tracer (9 rays a texel), tracer (the texel center) | bright texels engine, tracer | outside share
+0 0.4170 0.4281 0.4158 | 0.0065 0.0065 | 0.0066 | sky engine 0.0238 tracer 0.0124
+1 0.4253 0.2914 0.2815 | 0.0052 0.0035 | 0.0036 | sky engine 0.0170 tracer 0.0080
+2 0.0000 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0000 tracer 0.0000
+3 0.0000 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0000 tracer 0.0000
+4 0.0000 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0000 tracer 0.0000
+5 0.8906 0.8073 0.8329 | 0.0061 0.0055 | 0.0217 | sky engine 0.0083 tracer 0.0014
+cabin face: engine mean, tracer (9 rays a texel), tracer (the texel center) | bright texels engine, tracer | outside share
+0 2.8940 2.6771 2.6755 | 0.3857 0.3858 | 0.5547 | sky engine 0.0000 tracer 0.0000
+1 2.4099 2.1503 2.1517 | 0.3196 0.3108 | 0.4444 | sky engine 0.0000 tracer 0.0000
+2 5.4592 5.3796 5.3875 | 0.5645 0.5641 | 0.6912 | sky engine 0.0000 tracer 0.0000
+3 0.0000 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0000 tracer 0.0000
+4 1.3624 0.9901 1.0061 | 0.1200 0.0809 | 0.2224 | sky engine 0.0000 tracer 0.0000
+5 7.8874 7.5482 7.5785 | 0.3350 0.3314 | 0.6007 | sky engine 0.0240 tracer 0.0243
+orbitcabin face: engine mean, tracer (9 rays a texel), tracer (the texel center) | bright texels engine, tracer | outside share
+0 0.0026 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0186 tracer 0.0000
+1 0.0018 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0127 tracer 0.0000
+2 0.0000 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0000 tracer 0.0000
+3 0.0000 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0000 tracer 0.0000
+4 0.0031 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0029 tracer 0.0000
+5 0.0031 0.0000 0.0000 | 0.0000 0.0000 | 0.0000 | sky engine 0.0105 tracer 0.0000

@@ -1,0 +1,25 @@
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 40dbac38e..89c0be6f8 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -747,8 +747,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
+ 
+     private void RecordBounces(FrameContext context)
+     {
+-        for (uint bouncePass = 0; bouncePass <= 1; bouncePass++)
++        int passes = int.Parse(Environment.GetEnvironmentVariable("TERTIUS_R208_PASSES") ?? "2");
++        for (int pass = 0; pass < passes; pass++)
+         {
++            uint bouncePass = (uint)Math.Min(pass, 1);
+             string[] steps = BounceSteps[bouncePass];
+             Dispatch(context: context, pipeline: prep, index: bouncePass, x: WorkGroups(CellCount), y: Directions);
+             context.TimeStep(steps[0]);
+@@ -759,7 +761,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+             }
+             Dispatch(context: context, pipeline: filter, index: bouncePass, x: WorkGroups(CellCount), y: 6);
+             context.TimeStep(steps[^1]);
+-            if (bouncePass == 0)
++            if (pass < passes - 1)
+             {
+                 Dispatch(context: context, pipeline: bounce, index: 0, x: WorkGroups(CellCount), y: PlanesPerCell);
+                 context.TimeStep("bounce 1 bounce");

@@ -1,0 +1,15 @@
+orbitcabin 660 planes | sum over planes: direct radiance engine, traced, ratio | gathered one-surface light x paint: engine, traced
+floor (up)      n   314 | 0.00829 0.00825 1.00 | 0.001137 0.000633 1.80 | paint 0.80 | median ratio of the gather 1.98
+ceiling (down)  n   312 | 0.00000 0.00000 nan | 0.003407 nan nan | paint nan | median ratio of the gather nan
+walls           n    34 | 0.00454 0.00450 1.01 | 0.003027 0.002911 1.04 | paint 0.80 | median ratio of the gather 1.05
+all             n   660 | 0.00418 0.00416 1.00 | 0.002308 0.002943 0.78 | paint 0.80 | median ratio of the gather 0.93
+w30 317 planes | sum over planes: direct radiance engine, traced, ratio | gathered one-surface light x paint: engine, traced
+floor (up)      n   232 | 10.68933 8.81756 1.21 | 0.609424 0.635854 0.96 | paint 0.09 | median ratio of the gather 0.44
+ceiling (down)  n    26 | 0.00031 0.00091 0.34 | 0.033686 0.125136 0.27 | paint 0.37 | median ratio of the gather 0.21
+walls           n    59 | 0.00955 0.00877 1.09 | 0.250784 0.535220 0.47 | paint 0.31 | median ratio of the gather 0.32
+all             n   317 | 7.82491 6.45494 1.21 | 0.495452 0.522783 0.95 | paint 0.09 | median ratio of the gather 0.37
+cabin 314 planes | sum over planes: direct radiance engine, traced, ratio | gathered one-surface light x paint: engine, traced
+floor (up)      n   271 | 0.00322 0.00237 1.36 | 0.307313 0.480162 0.64 | paint 0.04 | median ratio of the gather 0.62
+ceiling (down)  n     4 | 0.00461 0.00092 5.01 | 0.009058 0.002164 4.19 | paint 0.20 | median ratio of the gather 3.75
+walls           n    39 | 0.00201 0.00144 1.40 | 0.362492 0.752793 0.48 | paint 0.28 | median ratio of the gather 0.67
+all             n   314 | 0.00309 0.00223 1.38 | 0.310367 0.507935 0.61 | paint 0.04 | median ratio of the gather 0.62

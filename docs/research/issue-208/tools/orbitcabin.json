@@ -1,0 +1,113 @@
+{
+ "scene": "orbit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "person"
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000000"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000001"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000002"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000003"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000004"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000005"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000006"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000007"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000008"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000009"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000010"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000011"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000012"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000013"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000014"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000015"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000016"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000017"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000018"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000019"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000020"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000021"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000022"
+  },
+  {
+   "do": "capture",
+   "name": "orbitcabin-000023"
+  }
+ ]
+}
