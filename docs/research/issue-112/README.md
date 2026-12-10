@@ -79,6 +79,13 @@ overlap by only 0.003 ms, and the leaving light pass explains most of the change
 
 A first run of the exit cabin, on the same builds as the deck, gave 8.217 and 8.258 (+0.041).
 
+After the merge of main with #198 and #210, five interleaved runs of the exit cabin give 8.368 ms on main (9d60fc73f) and 8.392 ms on
+the merge (2cfff74f3): +0.024 ms, within the noise. The leaving light pass takes 0.042 ms more, and the light volume pass 0.015 ms less
+(`final/tables/timing-exit-cabin-main.txt`).
+
+`final/pictures/merged-main-left-new-right.jpg` shows the deck, the exit cabin and the walk's frame 30 on main and on the merge,
+and below them the foot of the left post at frame 30. The deck's dark pool stays gone, and #210's slit at the wall's foot stays closed.
+
 ### The reflected light on the near floor of the walk
 
 The indirect specular light as a multiple of the light that rays give there, over four blocks of frames: 3.7 to 9.3 for the
