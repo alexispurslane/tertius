@@ -1,11 +1,17 @@
 # Mutants (#112)
 
-`tools/mutate.py` ran 54 hand-chosen mutants. The tests kill 48. One showed code without an effect, which is gone. Five stay: four are equivalent, and one is a judgment call. R03, R05, R08, R11, V01, T01, T02 and X03 survived the first run, and each got a new test.
+`tools/mutate.py` ran 60 hand-chosen mutants. The tests kill 54. One showed code without an effect, which is gone. Five stay: four are equivalent, and one is a judgment call. R03, R05, R08, R11, V01, T01, T02 and X03 survived the first run, and each got a new test. O03 to O09 and R12 came with the fixes of the review. They replace O01 and O02, whose code is gone.
 
 | Mutant | File | Change | Result | First test that kills it, or the reason |
 |---|---|---|---|---|
-| O01 | `environment_box.glsl:17` | no tolerance at a face | killed | `EnvironmentBoxShaderTests.ASurfaceOnAFaceOfTheBoxThatRoundingPutsJustOutsideReadsTheFarSide` |
-| O02 | `environment_box.glsl:17` | every outside position counts as on a face | killed | `EnvironmentBoxShaderTests.TheLookupUsesTheForwardIntersectionOrTheFiniteOriginalDirection` |
+| O03 | `environment_box.glsl:20` | the margin ignores the distance from the eye | killed | `EnvironmentBoxRenderTests.TheTopOfAHullReflectsWhatStandsBeyondTheHullAndNeverItself` |
+| O04 | `environment_box.glsl:20` | a margin of 1% of the distance | killed | `EnvironmentBoxShaderTests.ASurfaceInsideAFaceByMoreThanRoundingReadsTheFace` |
+| O05 | `environment_box.glsl:21` | the margin ignores the box's own rounding | killed | `EnvironmentBoxShaderTests.AReflectionThatLeavesTheBoxFromAFaceKeepsItsDirectionWhereRoundingPutsTheSurfaceJustInside` |
+| O06 | `environment_box.glsl:21` | a margin of 1/10,000 of the box's scale | killed | `EnvironmentBoxShaderTests.ASurfaceInsideAFaceByMoreThanRoundingReadsTheFace` |
+| O07 | `environment_box.glsl:41` | every position above the low faces counts as on them | killed | `EnvironmentBoxRenderTests.ARoughFloorPlacesTheCapturedOpeningByItsFittedBox` |
+| O08 | `environment_box.glsl:41` | no margin at the low faces | killed | `EnvironmentBoxShaderTests.ASurfaceOnAFaceOfTheBoxThatRoundingPutsJustOutsideReadsTheFarSide` |
+| O09 | `environment_box.glsl:42` | no margin at the high faces | killed | `EnvironmentBoxRenderTests.TheTopOfAHullReflectsWhatStandsBeyondTheHullAndNeverItself` |
+| R12 | `volume_receive.glsl:215` | the fade takes the square of the weight that no grid reads | killed | `LightVolumeLocalReflectionTests.ARoughSurfaceInTheOpenReflectsTheWholeMapAllThroughTheFadeOfTheVolume` |
 | S01 | `SceneBatcher.cs:618` | the box ignores the map's axes | killed | `EnvironmentBoxTests.AWallThatTurnsWithItsFrameKeepsItsEnclosureInTheFramesAxes` |
 | S02 | `SceneBatcher.cs:618` | the box ignores the instance's turn | killed | `EnvironmentBoxTests.AWallThatTurnsWithItsFrameKeepsItsEnclosureInTheFramesAxes` |
 | S03 | `SceneBatcher.cs:619` | the middle is not scaled | killed | `EnvironmentBoxTests.ATurnedMirroredAndStretchedWallIsEnclosedByItsCorners` |

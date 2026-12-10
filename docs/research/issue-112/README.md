@@ -28,6 +28,22 @@ levels remove both steps:
 | 85 to 86 | 35.5 | 3.5 | 9.0 | 9.5 |
 | 105 to 106 | 28.5 | 2.5 | 26.5 | 25.5 |
 
+### The step of a fresh face (#45)
+
+Three readouts of the walk show the indirect diffuse and specular light apart: with the eased levels, with every level at
+once, and with every face of every map drawn in each frame, so that no face is older than the frame. A step is here a share of
+the patch's indirect light. `pictures/walk-at-once-left-eased-right.mp4` shows the first two states.
+
+| Patch | Frames | Largest specular step, at once | The same, eased | The same, every face | Largest diffuse step, eased |
+|---|---|---|---|---|---|
+| The side of the lamp housing, at the upper left | 76 to 90 | 46.0% | 2.9% | 8.0% | 4.4% |
+| The person's back, in the middle | 78 to 110 | 29.4% | 0.6% | 2.3% | 28.2% |
+
+So a fresh face gave the reflection a step of one frame, and the eased levels remove it. The price is age: the housing leaves
+the picture before its reflection gets bright. A new map still shows at once, as at frames 126 to 127, where the walk changes
+its map. Below roughness 0.4 the levels do not ease. There the film with the eased levels has 17 steps of 5,148 that are
+more than 5% larger than with every face, and the film with every level at once has 20. `tables/capture-steps.txt` holds the numbers.
+
 ### The row: where the brown went
 
 The strips of roughness 0.3 to 0.5 lost the brown wall because the map's box was not the room. The box enclosed the bounding
@@ -78,6 +94,15 @@ the picture's width. 1 is no step. The base is bc21050a9 and the new build is 47
 
 So about half of the step is gone, and the rest stays. The prototype's `map` state, which has no share, gave 1.08 to 1.14.
 `final/tables/deck-floor-step.txt` holds each fifth, and `final/tools/deckstep.py` computes them.
+
+### A surface on a face of its map's box
+
+The review found this fault. The outermost surface of a map lies on a face of the map's box, and its pixels round to either side of
+the face. A pixel just inside, with a reflection that leaves the box, read its own place in the map. In a 320 × 180 picture of
+a hull's top that reflects a panel beyond the hull, 2,027 to 24,891 of 57,600 pixels did so, by the hull's size and turn. Now
+a position near a face counts as on it from both sides, and no pixel does so. Both films and the stills of the deck, the exit
+cabin, the walk's frame 30 and the row stay the same in every pixel. In the orbit cabin 19,018 pixels change, by at most 5 levels of 255. The
+leaving light shader keeps its 190 vector registers and grows from 13,210 to 13,241 instructions. The GPU time was not measured again.
 
 ### Mutants
 
