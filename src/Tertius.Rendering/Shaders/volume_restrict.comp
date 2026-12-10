@@ -91,6 +91,7 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
     vec3 normal[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     vec3 place[HeightBins] = vec3[HeightBins](vec3(0.0), vec3(0.0), vec3(0.0));
     uint mask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
+    uint moversMask[HeightBins] = uint[HeightBins](0u, 0u, 0u);
     float look0[ThirdLookWords], look1[ThirdLookWords], look2[ThirdLookWords];
     [[unroll]] for (int e = 0; e < ThirdLookWords; ++e)
     {
@@ -123,6 +124,7 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
             normal[parentBin] += childNormal * 0.25;
             place[parentBin] += share * BinPlaceScale * local;
             mask[parentBin] |= restrictedMask(volumeBins.binWords[at + 7], oct[u], oct[v]);
+            moversMask[parentBin] |= restrictedMask(volumeBins.binWords[MoversMaskWords + at / BinWords], oct[u], oct[v]);
             float child[ThirdLookWords];
             [[unroll]] for (int g = 0; g < LookGroups; ++g)
             {
@@ -167,6 +169,7 @@ void restrictBins(int level, int parentCell, ivec3 first, int facing)
             volumeBins.binWords[at + 4 + i] += uint(int(roundEven(placeWords[i])));
         }
         volumeBins.binWords[at + 7] |= mask[hb];
+        volumeBins.binWords[MoversMaskWords + at / BinWords] |= moversMask[hb];
     }
     addRestrictedLook(parentCell, facing * HeightBins, look0);
     addRestrictedLook(parentCell, facing * HeightBins + 1, look1);

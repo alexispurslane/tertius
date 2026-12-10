@@ -1,0 +1,71 @@
+silhouettes, movers, mean (lowest..highest): base  ||  16 lines  ||  8 lines
+L0 card across x 0.5         random                     2.87 (0.00..6.03)  ||   1.14 (0.83..2.78)  ||   1.16 (0.47..3.28)
+L0 card across x 0.9         random                     2.25 (1.18..4.93)  ||   1.07 (0.66..2.29)  ||   1.07 (0.60..2.32)
+L0 cube 0.4                  random                     2.44 (0.14..6.02)  ||   0.92 (0.39..1.52)  ||   0.96 (0.34..1.71)
+L0 cube 0.4 turned           random                     2.95 (0.46..6.54)  ||   1.12 (0.35..2.26)  ||   1.10 (0.22..2.30)
+L0 cube 0.8                  random                     1.69 (0.89..2.82)  ||   0.94 (0.78..1.34)  ||   0.95 (0.72..1.44)
+L0 sphere 0.5                random                     2.90 (0.04..6.80)  ||   1.16 (0.42..2.24)  ||   1.13 (0.18..2.41)
+L0 leg 0.14x0.9              random                     5.01 (0.00..19.14)  ||   1.44 (0.00..3.00)  ||   1.50 (0.04..3.12)
+L0 one-sided card facing +x  random                     2.98 (0.00..8.94)  ||   0.99 (0.92..1.03)  ||   0.95 (0.50..1.51)
+L0 one-sided card facing +x  random           steep +x  2.79 (1.02..4.68)  ||   1.00 (0.97..1.03)  ||   0.96 (0.52..1.19)
+L0 one-sided card facing +x  random           steep -x  2.30 (0.00..4.01)  ||   1.00 (0.97..1.03)  ||   0.96 (0.52..1.19)
+L2 card across x 0.5         random                     2.82 (0.00..6.07)  ||   1.05 (0.84..1.47)  ||   1.02 (0.54..1.67)
+L2 card across x 0.9         random                     2.19 (1.11..4.89)  ||   1.08 (0.92..1.36)  ||   1.08 (0.83..1.38)
+L2 cube 0.4                  random                     2.50 (0.10..6.15)  ||   1.06 (0.87..1.49)  ||   1.07 (0.66..1.47)
+L2 cube 0.4 turned           random                     2.95 (0.43..6.54)  ||   1.17 (0.61..1.89)  ||   1.15 (0.45..2.02)
+L2 cube 0.8                  random                     1.70 (1.01..2.78)  ||   1.03 (0.87..1.29)  ||   1.04 (0.85..1.35)
+L2 sphere 0.5                random                     2.32 (0.00..6.22)  ||   1.10 (0.73..1.54)  ||   1.06 (0.50..1.60)
+L2 leg 0.14x0.9              random                     4.90 (0.00..19.14)  ||   1.35 (0.82..2.49)  ||   1.36 (0.63..2.42)
+L2 person                    random                     2.43 (0.56..4.35)  ||   1.15 (0.76..1.52)  ||   1.15 (0.80..1.55)
+L2 one-sided card facing +x  random                     2.98 (0.00..8.98)  ||   1.03 (0.61..2.26)  ||   0.98 (0.56..2.63)
+L2 one-sided card facing +x  random           steep +x  2.79 (1.01..4.62)  ||   1.02 (0.89..1.16)  ||   0.97 (0.59..1.34)
+L2 one-sided card facing +x  random           steep -x  2.30 (0.00..4.01)  ||   1.02 (0.89..1.17)  ||   0.97 (0.59..1.35)
+P ('grid 1 m', 'panel turned 0') along 0.211(max 0.35) diag 0.000(max 0.00) steep 0.000(max 0.00) || along 0.213(max 0.38) diag 0.000(max 0.00) steep 0.000(max 0.00) || along 0.213(max 0.38) diag 0.000(max 0.00) steep 0.000(max 0.00)
+P ('grid 1 m', 'panel turned 25') along 0.323(max 0.94) diag 0.000(max 0.00) steep 0.000(max 0.00) || along 0.315(max 0.92) diag 0.000(max 0.00) steep 0.000(max 0.00) || along 0.314(max 0.92) diag 0.000(max 0.00) steep 0.000(max 0.00)
+== base
+static same
+ grid 0.25 m  person  diagonal  mean 1.357  min 1.147  max 1.536; grid 0.25 m  person  tilted  mean 1.407  min 1.200  max 1.590;
+ grid 0.25 m  leg  diagonal  mean 1.676  min 1.051  max 2.218; grid 0.25 m  leg  tilted  mean 1.794  min 1.327  max 2.534;
+ grid 1 m  person  diagonal  mean 2.082  min 0.995  max 3.205; grid 1 m  person  tilted  mean 2.313  min 0.986  max 4.107;
+ grid 1 m  leg  diagonal  mean 4.466  min 0.000  max 9.017; grid 1 m  leg  tilted  mean 4.208  min 0.454  max 11.971;
+ grid 0.5 m  person  diagonal  mean 1.587  min 1.129  max 2.064; grid 0.5 m  person  tilted  mean 1.704  min 1.307  max 2.251;
+ grid 0.5 m  leg  diagonal  mean 2.240  min 0.630  max 3.595; grid 0.5 m  leg  tilted  mean 2.636  min 0.981  max 4.102;
+R | lit door | wall x 2.00 | door mover | 0.25 m mean 0.02940 max 1.000 | 0.5 m mean 0.03113 max 1.000 | 1 m mean 0.02875 max 0.529
+R | lit door | wall x 1.87 | door mover | 0.25 m mean 0.03149 max 1.000 | 0.5 m mean 0.03109 max 1.000 | 1 m mean 0.01592 max 0.326
+R | lit door | wall x 1.69 | door mover | 0.25 m mean 0.03295 max 1.000 | 0.5 m mean 0.03414 max 1.000 | 1 m mean 0.03041 max 0.566
+furnace off 5%: 165351
+ grid 0.5 m  cube 0.4  mean 0.917  min 0.098  max 2.564; grid 0.5 m  cube 0.8  mean 1.090  min 0.262  max 1.878; grid 0.5 m  sphere 0.5  mean 0.496  min 0.000  max 2.883; grid 0.5 m  leg 0.14x0.9  mean 0.890  min 0.000  max 4.106;
+ grid 0.25 m  cube 0.4  mean 0.830  min 0.000  max 2.563; grid 0.25 m  cube 0.8  mean 1.029  min 0.229  max 1.950; grid 0.25 m  sphere 0.5  mean 0.448  min 0.000  max 4.893; grid 0.25 m  leg 0.14x0.9  mean 1.009  min 0.000  max 5.308;
+ grid 1 m  cube 0.4  mean 0.940  min 0.098  max 2.591; grid 1 m  cube 0.8  mean 1.076  min 0.317  max 1.915; grid 1 m  sphere 0.5  mean 0.573  min 0.000  max 2.116; grid 1 m  leg 0.14x0.9  mean 0.877  min 0.000  max 2.143;
+== 16 lines
+static same
+ grid 0.25 m  person  diagonal  mean 1.006  min 0.933  max 1.085; grid 0.25 m  person  tilted  mean 1.012  min 0.857  max 1.151;
+ grid 0.25 m  leg  diagonal  mean 0.994  min 0.878  max 1.133; grid 0.25 m  leg  tilted  mean 1.148  min 0.880  max 1.430;
+ grid 1 m  person  diagonal  mean 1.139  min 0.920  max 1.360; grid 1 m  person  tilted  mean 1.115  min 0.876  max 1.397;
+ grid 1 m  leg  diagonal  mean 1.278  min 0.700  max 1.920; grid 1 m  leg  tilted  mean 1.386  min 0.822  max 2.317;
+ grid 0.5 m  person  diagonal  mean 1.035  min 0.926  max 1.180; grid 0.5 m  person  tilted  mean 1.024  min 0.857  max 1.153;
+ grid 0.5 m  leg  diagonal  mean 1.057  min 0.752  max 1.265; grid 0.5 m  leg  tilted  mean 1.188  min 0.804  max 1.602;
+D | grid 0.25 m | wall x 1.69 | door mover | along (1,3,1) 0.0010 (max 0.133) | away 0.0000 (max 0.000) | diagonal 0.0003 (max 0.107) | steep (3,1,1) 0.0010 (max 0.083)
+R | lit door | wall x 2.00 | door mover | 0.25 m mean 0.02927 max 1.000 | 0.5 m mean 0.02998 max 1.007 | 1 m mean 0.02239 max 0.540
+R | lit door | wall x 1.87 | door mover | 0.25 m mean 0.03642 max 1.008 | 0.5 m mean 0.03068 max 1.000 | 1 m mean 0.02466 max 0.422
+R | lit door | wall x 1.69 | door mover | 0.25 m mean 0.03445 max 1.000 | 0.5 m mean 0.03778 max 1.007 | 1 m mean 0.01694 max 0.575
+furnace off 5%: 16937
+ grid 0.25 m  cube 0.4  mean 0.871  min 0.371  max 1.516; grid 0.25 m  cube 0.8  mean 0.915  min 0.761  max 1.323; grid 0.25 m  sphere 0.5  mean 0.849  min 0.232  max 1.937; grid 0.25 m  leg 0.14x0.9  mean 1.288  min 0.000  max 2.647;
+ grid 0.5 m  cube 0.4  mean 0.955  min 0.703  max 1.369; grid 0.5 m  cube 0.8  mean 0.994  min 0.820  max 1.276; grid 0.5 m  sphere 0.5  mean 0.947  min 0.457  max 1.529; grid 0.5 m  leg 0.14x0.9  mean 1.170  min 0.389  max 2.269;
+ grid 1 m  cube 0.4  mean 0.985  min 0.764  max 1.187; grid 1 m  cube 0.8  mean 0.993  min 0.802  max 1.267; grid 1 m  sphere 0.5  mean 0.952  min 0.407  max 1.455; grid 1 m  leg 0.14x0.9  mean 1.169  min 0.421  max 2.294;
+== 8 lines
+static same
+ grid 0.25 m  person  diagonal  mean 1.006  min 0.904  max 1.099; grid 0.25 m  person  tilted  mean 1.014  min 0.846  max 1.150;
+ grid 0.25 m  leg  diagonal  mean 0.990  min 0.828  max 1.149; grid 0.25 m  leg  tilted  mean 1.143  min 0.872  max 1.466;
+ grid 1 m  person  diagonal  mean 1.121  min 0.887  max 1.401; grid 1 m  person  tilted  mean 1.109  min 0.811  max 1.413;
+ grid 1 m  leg  diagonal  mean 1.273  min 0.623  max 2.395; grid 1 m  leg  tilted  mean 1.379  min 0.771  max 2.498;
+ grid 0.5 m  person  diagonal  mean 1.042  min 0.923  max 1.190; grid 0.5 m  person  tilted  mean 1.026  min 0.839  max 1.161;
+ grid 0.5 m  leg  diagonal  mean 1.062  min 0.652  max 1.328; grid 0.5 m  leg  tilted  mean 1.190  min 0.809  max 1.653;
+D | grid 0.25 m | wall x 1.69 | door mover | along (1,3,1) 0.0010 (max 0.133) | away 0.0000 (max 0.000) | diagonal 0.0003 (max 0.107) | steep (3,1,1) 0.0010 (max 0.083)
+R | lit door | wall x 2.00 | door mover | 0.25 m mean 0.02928 max 1.022 | 0.5 m mean 0.02993 max 1.038 | 1 m mean 0.02190 max 0.533
+R | lit door | wall x 1.87 | door mover | 0.25 m mean 0.03641 max 1.039 | 0.5 m mean 0.03063 max 1.000 | 1 m mean 0.02413 max 0.413
+R | lit door | wall x 1.69 | door mover | 0.25 m mean 0.03444 max 1.000 | 0.5 m mean 0.03768 max 1.039 | 1 m mean 0.03557 max 0.750
+furnace off 5%: 18100
+ grid 0.25 m  cube 0.4  mean 0.902  min 0.298  max 1.670; grid 0.25 m  cube 0.8  mean 0.927  min 0.693  max 1.459; grid 0.25 m  sphere 0.5  mean 0.814  min 0.019  max 2.038; grid 0.25 m  leg 0.14x0.9  mean 1.330  min 0.000  max 2.891;
+ grid 0.5 m  cube 0.4  mean 0.973  min 0.622  max 1.489; grid 0.5 m  cube 0.8  mean 1.006  min 0.791  max 1.328; grid 0.5 m  sphere 0.5  mean 0.936  min 0.305  max 1.594; grid 0.5 m  leg 0.14x0.9  mean 1.157  min 0.325  max 2.108;
+ grid 1 m  cube 0.4  mean 1.000  min 0.634  max 1.430; grid 1 m  cube 0.8  mean 1.000  min 0.744  max 1.374; grid 1 m  sphere 0.5  mean 0.921  min 0.407  max 1.349; grid 1 m  leg 0.14x0.9  mean 1.173  min 0.356  max 2.150;
