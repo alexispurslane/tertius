@@ -74,7 +74,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,904,832
     uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
     uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
-    uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
     FarPart farParts[Directions * 21];                 // 32 B each, 3 faces × 7 sums per direction (THE FACES' PARTS), offset 65,716,608
     vec4 coneLight[Directions];                        // rgb the mean far light of each direction's cone at the eye (THE FAR LOBES), offset 65,738,112
     uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 65,738,624
@@ -655,7 +655,7 @@ vec4 volumeLobes(int first, vec3 n)
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
 // center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
-// costs it least. The walks that build the light field (the taps, the plane visibility, the edge's rays and
+// costs it least. The walks that build the light field (the taps, the plane visibility and
 // finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
 // false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
 // black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
@@ -799,7 +799,7 @@ float planeCoverPass(float cover)
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
 // or carries a cell's light ends at its field point: the reader's lines (THE READER), the taps (volume_source.comp,
-// volume_source_border.comp), the plane visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
+// volume_source_border.comp) and the plane visibility (volume_vis.comp). The field
 // point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
 // FieldPointClearance on the side that the plane faces. The plane nearest the point moves it first, then the nearest of
@@ -841,9 +841,9 @@ vec3 fieldPointOf(int level, ivec3 c)
 }
 
 // THE GROUPS' PLANES (#191). A plane slot's surfaces fall in two groups: those at rest and the movers, the surfaces of an
-// instance that moves or deforms in this frame (PreparedInstance.AtRest). volume.planes holds the plane of both together, which the shading
-// pass reads. The volume's own lines ask the groups apart, so the reduce pass also packs each group's plane alone, from the
-// group's own area, normal and place:
+// instance that can move on its own, or that moves or deforms in this frame (PreparedInstance.AtRest). volume.planes holds
+// the plane of both together, which the shading pass reads. The volume's own lines ask the groups apart, so the reduce pass
+// also packs each group's plane alone, from the group's own area, normal and place:
 //
 // - volume.restPlanes, one per slot in the slots' order. A slot without surfaces is EmptyRestPlane, and every slot after it
 //   too. A slot of movers alone is MoversOnlyPlane, with an empty mask, and slots may follow it. In a cell without movers

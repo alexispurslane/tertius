@@ -178,7 +178,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The lists of the taps near movers (LightGrid.moverList), after the movers' radiances: 64,794,912 bytes in. They start
     // with the arguments and the count of each list's indirect dispatch. The first list holds at most one tap of each pair
     // of opposite taps, and the second at most every border tap.
-    private const int ListedBorderTaps = 48104;
+    internal const int ListedBorderTaps = 48104;
     private const uint MoverListOffset = MoversRadianceOffset + MoversRadianceBytes;
     private const uint MoverListBytes = (8 + CellCount * (Taps / 2) + ListedBorderTaps) * 4;
 
@@ -658,8 +658,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     /// <summary>
     /// Places this frame's grids around the eye, before any pass records, and writes the outer grid's box into the frame
-    /// constants (<see cref="GpuFrameConstants.VolumeBox"/>): the environment faces, which record before this pass, clip
-    /// their fragments by it (https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture").
+    /// constants (<see cref="GpuFrameConstants.VolumeBox"/>): the environment faces, which record before this pass, keep
+    /// the far store's fragments by it (volume_layout.glsl, THE FAR BOX).
     /// </summary>
     public override void Prepare(FrameContext context)
     {

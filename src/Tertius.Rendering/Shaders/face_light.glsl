@@ -45,7 +45,8 @@ layout(push_constant, std430) uniform FaceLightPush
 // The map knows no occluder at the surface, so it lights the surface as if it stood at the eye. A surface in the eye's
 // enclosure takes that enclosure's light. A surface seen through an opening, outdoors from inside, takes the darker
 // light of the inside, and loses light. The rule never adds the outside's light to the walls of a closed room around the
-// eye, because the eye inside sees no outside. Only the far store takes it: the irradiance sums the full store, so the
+// eye, because the eye inside sees no outside. After a camera cut, the last capture shows the place that the camera left,
+// so the draw of a cut leaves the term out (EnvironmentMap.HoldsCapture). Only the far store takes it: the irradiance sums the full store, so the
 // surroundings never feed back into the irradiance that they read.
 void faceTexelLight(ivec2 texel, vec2 st, bool surroundings, out vec4 full, out vec4 eyeIndependent)
 {

@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Rendering/Shaders/volume_receive.glsl b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+index 76b8c89..3a39708 100644
+--- a/src/Tertius.Rendering/Shaders/volume_receive.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_receive.glsl
+@@ -77,7 +77,7 @@ float volumeTransmissionAt(vec3 position, vec3 geometricNormal, vec3 direction,
+ // has no kink at either end. The two disagree at a far surface, so a fade over 1 m showed as a band.
+ // The other reads keep readShare, 1 up to 6.5 m: they take the environment through the transmission, where the weight
+ // that no level reads counts as open, so this fade would let the sky into a closed room from 5 m on.
+-const float MapFadeStart = 5.0;
++const float MapFadeStart = 7.99;
+ const float MapFadeEnd = 8.0;
+ float mapFadeShare(vec4 grid, vec3 p)
+ {

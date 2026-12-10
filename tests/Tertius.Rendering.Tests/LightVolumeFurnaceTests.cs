@@ -131,8 +131,9 @@ public sealed class LightVolumeFurnaceTests
                     Vector3 place =
                         new Vector3(grid.X, grid.Y, grid.Z) + (new Vector3(cx, cy, cz) + new Vector3(0.5f)) * grid.W;
                     var inRoom = Vector3.Abs(place - Center);
-                    // Only the cells wholly inside the room: a cell that holds a wall holds the wall's planes.
-                    if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > half - grid.W)
+                    // Only the cells wholly inside the room, those along its walls too: a cell that holds a wall holds the
+                    // wall's planes. The 2 mm cover the rounding of a place.
+                    if (MathF.Max(inRoom.X, MathF.Max(inRoom.Y, inRoom.Z)) > half - grid.W / 2 - 0.002f)
                         continue;
                     int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
                     for (int d = 0; d < VolumeSweepLayout.Directions; d++)

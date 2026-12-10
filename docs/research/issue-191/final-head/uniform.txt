@@ -1,0 +1,12 @@
+uniform sky, open space, diffuse lobes over the map's irradiance: 1.00049 to 1.00077, 14024 cells; the map's irradiance over the sky 0.99935
+uniform sky, open space, glossy lobes over the map's irradiance: 0.99999 to 1.00027, 14024 cells; the map's irradiance over the sky 0.99935
+open floor 1.7 m below, 1 m ahead, roughness 0.9: red 0.4903 with the volume, 0.4902 with the map alone
+open floor 1.7 m below, 2 m ahead, roughness 0.9: red 0.4908 with the volume, 0.4921 with the map alone
+open floor 1.7 m below, 5 m ahead, roughness 0.9: red 0.4992 with the volume, 0.4996 with the map alone
+open floor 1.7 m below, 6.25 m ahead, roughness 0.9: red 0.5016 with the volume, 0.5023 with the map alone
+open floor 1.7 m below, 7 m ahead, roughness 0.9: red 0.5033 with the volume, 0.5037 with the map alone
+open floor 1.7 m below, 8.25 m ahead, roughness 0.9: red 0.5057 with the volume, 0.5058 with the map alone
+open floor 1.7 m below, 2 m ahead, roughness 0.35: red 0.4979 with the volume, 0.5071 with the map alone
+open floor 1.7 m below, 7 m ahead, roughness 0.35: red 0.5701 with the volume, 0.5845 with the map alone
+open floor 2.5 m below, 3 m ahead, roughness 0.9: red 0.4797 with the volume, 0.4922 with the map alone
+open floor 2.5 m below, 6.25 m ahead, roughness 0.9: red 0.4974 with the volume, 0.4978 with the map alone

@@ -1,0 +1,62 @@
+open far end (control): settles at -3.251 stops; left wall 68.0, right wall 65.5, floor 69.2, ceiling 118.5, far wall 250.6
+open far end (control), level 0, every cell wholly inside, 1024 cells: mean 0.009579, largest 0.8633
+open far end (control), level 1, every cell wholly inside, 256 cells: mean 0.02169, largest 1
+open far end (control), level 2, every cell wholly inside, 32 cells: mean 0.02229, largest 1
+open far end (control), level 0, left wall, 96 cells: transmission per direction mean 0.0071, largest 0.1827, directions above 0.01 2
+open far end (control), level 0, floor, 128 cells: transmission per direction mean 0.0155, largest 0.2457, directions above 0.01 2
+open far end (control), level 1, left wall, 48 cells: transmission per direction mean 0.0129, largest 0.2684, directions above 0.01 5
+open far end (control), level 1, floor, 48 cells: transmission per direction mean 0.0180, largest 0.2684, directions above 0.01 4
+open far end (control), level 2, left wall, 12 cells: transmission per direction mean 0.0141, largest 0.2444, directions above 0.01 4
+open far end (control), level 2, floor, 12 cells: transmission per direction mean 0.0165, largest 0.2444, directions above 0.01 4
+16.6 m hall, walls in the last cell: settles at 6.907 stops; left wall 49.2, right wall 49.2, floor 186.4, ceiling 191.2, far wall 72.4
+16.6 m hall, walls in the last cell, level 0, every cell wholly inside, 3072 cells: mean 0, largest 0
+16.6 m hall, walls in the last cell, level 1, every cell wholly inside, 1536 cells: mean 0, largest 0
+16.6 m hall, walls in the last cell, level 2, every cell wholly inside, 512 cells: mean 0, largest 0
+16.6 m hall, walls in the last cell, level 0, floor, 128 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+16.6 m hall, walls in the last cell, level 1, floor, 48 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+16.6 m hall, walls in the last cell, level 2, left wall, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+turned 45 degrees: settles at 3.476 stops; left wall 123.3, right wall 123.3, floor 96.7, ceiling 125.1, far wall 67.0
+turned 45 degrees, level 0, every cell wholly inside, 1168 cells: mean 0, largest 0
+turned 45 degrees, level 1, every cell wholly inside, 208 cells: mean 0, largest 0
+turned 45 degrees, level 2, every cell wholly inside, 8 cells: mean 0, largest 0
+turned 45 degrees, level 0, left wall, 60 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+turned 45 degrees, level 0, floor, 146 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+turned 45 degrees, level 1, left wall, 68 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+turned 45 degrees, level 1, floor, 42 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+turned 45 degrees, level 2, left wall, 10 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+turned 45 degrees, level 2, floor, 14 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+as built: settles at 3.449 stops; left wall 123.0, right wall 122.6, floor 96.7, ceiling 124.1, far wall 64.3
+as built, level 0, every cell wholly inside, 1024 cells: mean 0, largest 0
+as built, level 1, every cell wholly inside, 256 cells: mean 0, largest 0
+as built, level 2, every cell wholly inside, 32 cells: mean 0, largest 0
+as built, level 0, left wall, 96 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+as built, level 0, floor, 128 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+as built, level 1, left wall, 48 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+as built, level 1, floor, 48 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+as built, level 2, left wall, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+as built, level 2, floor, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall turned 30 degrees: settles at 5.328 stops; left wall 66.3, right wall 72.3, floor 129.9, ceiling 129.5, far wall 91.7
+12 m hall turned 30 degrees, level 0, every cell wholly inside, 3072 cells: mean 0, largest 0
+12 m hall turned 30 degrees, level 1, every cell wholly inside, 1536 cells: mean 0, largest 0
+12 m hall turned 30 degrees, level 2, every cell wholly inside, 224 cells: mean 0, largest 0
+12 m hall turned 30 degrees, level 0, floor, 132 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall turned 30 degrees, level 1, floor, 42 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall turned 30 degrees, level 2, left wall, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall turned 30 degrees, level 2, floor, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall: settles at 6.579 stops; left wall 52.2, right wall 52.4, floor 173.7, ceiling 179.2, far wall 111.3
+12 m hall, level 0, every cell wholly inside, 3072 cells: mean 0, largest 0
+12 m hall, level 1, every cell wholly inside, 1536 cells: mean 0, largest 0
+12 m hall, level 2, every cell wholly inside, 288 cells: mean 0, largest 0
+12 m hall, level 0, floor, 128 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall, level 1, floor, 48 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+12 m hall, level 2, left wall, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+shifted half a fine cell: settles at 3.573 stops; left wall 125.3, right wall 123.2, floor 106.4, ceiling 94.1, far wall 67.6
+shifted half a fine cell, level 0, every cell wholly inside, 1008 cells: mean 0, largest 0
+shifted half a fine cell, level 1, every cell wholly inside, 180 cells: mean 0, largest 0
+shifted half a fine cell, level 2, every cell wholly inside, 14 cells: mean 0, largest 0
+shifted half a fine cell, level 0, left wall, 96 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+shifted half a fine cell, level 0, floor, 128 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+shifted half a fine cell, level 1, left wall, 48 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+shifted half a fine cell, level 1, floor, 48 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+shifted half a fine cell, level 2, left wall, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
+shifted half a fine cell, level 2, floor, 12 cells: transmission per direction mean 0.0000, largest 0.0000, directions above 0.01 0
