@@ -376,6 +376,55 @@ GroupSurface groupSurface(int k, int group)
     return GroupSurface(clamp(place, vec3(0.0), vec3(1.0)), normalSums);
 }
 
+// THE LATTICE LINES (#191). The volume's own passes draw lines between cell centers and field points. Those points lie on
+// the grids' lattices, and so do the borders of the cells and of their masks' columns, so a line can run exactly along a
+// border. The center of a 1 m cell lies on a border between the cells of both finer grids. The header holds the grids' low
+// corners in meters from the eye, rounded to floats, so a place that goes from one grid to another through them lands on
+// a border in one frame and a float step beside it in the next. Until #191 a line along a border changed its side that
+// way as the camera moved, met a rail's mask in one frame and the empty cell beside it in the next, and a patch of
+// floor flickered by 5 to 8 levels of 255. So a place of these passes stays in cells of a grid, from that grid's low corner,
+// and only placeIn takes it to another grid. The grids' lattices nest, so the offset between two grids is a whole
+// number of the finer one's cells and the ratio of their cell widths a power of two. Both are exact, and so is the
+// place of every center and every field point in every grid. The per-pixel read starts at arbitrary places, so its
+// lines stay in meters from the eye (CameraFrame).
+//
+// A line that runs along a border of the finer grids belongs to neither side of it: see finerPlanesBlock.
+const int CameraFrame = -1;
+
+// The grid of `level` in the units of `frame`: its low corner in xyz and its cell width in w. The frame is a grid, whose
+// units are its cells from its low corner, exactly, or CameraFrame, meters from the eye.
+vec4 gridIn(int frame, int level)
+{
+    vec4 grid = volume.grids[level];
+    if (frame == CameraFrame)
+        return grid;
+    vec4 units = volume.grids[frame];
+    // 2^(level - frame), by exact operations alone: Vulkan lets a division be off by 2.5 float steps.
+    float width = float(1 << (level - frame + Levels - 1)) * (1.0 / float(1 << (Levels - 1)));
+    return vec4(round((grid.xyz - units.xyz) / min(grid.w, units.w)) * min(width, 1.0), width);
+}
+
+// The place `p`, in the units of `frame` (gridIn), in cells of `level` from its low corner: exact from a grid.
+vec3 placeIn(int level, int frame, vec3 p)
+{
+    if (frame == CameraFrame)
+        return (p - volume.grids[level].xyz) / volume.grids[level].w;
+    vec4 units = gridIn(level, frame);
+    return units.xyz + p * units.w;
+}
+
+// The cell of the next coarser grid that holds the place `p`, in cells of `level`, or the nearest one to it.
+ivec3 parentCellAt(int level, vec3 p)
+{
+    return clamp(ivec3(floor(placeIn(level + 1, level, p))), 0, sideOf(level + 1) - 1);
+}
+
+// The grid of `level` in cells of the next coarser grid (gridIn), or 0 for the outermost grid, which has none.
+vec4 gridInParent(int level)
+{
+    return level + 1 < Levels ? gridIn(level + 1, level) : vec4(0.0);
+}
+
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
 // rest. `p` is the place in the level's cells, and the camera stands at -grid.xyz / grid.w.
 float shareAt(int level, vec4 grid, vec3 p, float readSpan)
@@ -418,13 +467,14 @@ float readShare(int level, vec4 grid, vec3 p)
 // Every entry's w is 1 while the border carries the far light, and 0 when the pass cleared the entries: without the
 // environment map or before the far store's first face. The read (volume_receive.glsl, THE READ) then lights the rest
 // with the map.
-vec4 parentOutgoing(ivec3 c, int level, int direction)
+//
+// `inParent` is gridInParent(level). A sweep takes it once for all its cells. With the whole conversion in each call, the
+// two finer grids' sweeps cost 0.08 ms more over both bounces on aleph.
+vec4 parentOutgoing(ivec3 c, int level, int direction, vec4 inParent)
 {
     if (level + 1 == Levels)
         return vec4(0.0, 0.0, 0.0, 1.0);
-    vec4 grid = volume.grids[level], larger = volume.grids[level + 1];
-    vec3 world = grid.xyz + (vec3(c) + 0.5) * grid.w;
-    ivec3 coarse = clamp(ivec3(floor((world - larger.xyz) / larger.w)), 0, sideOf(level + 1) - 1);
+    ivec3 coarse = clamp(ivec3(floor(inParent.xyz + (vec3(c) + 0.5) * inParent.w)), 0, sideOf(level + 1) - 1);
     return fieldOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
 }
 
@@ -704,9 +754,14 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
 // The share of the segment from `a` to `b`, in cells of `level` from its low corner, that passes the planes of the
 // cells that it touches (THE PLANES): 0 or 1 when `soft` is false. The walk goes along the cells of the segment from `a`
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
-// edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
-// `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is above 0
-// (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
+// edge or corner near the crossing. A segment of the volume's own passes that ends on a border, an edge or a corner tests
+// the cells that share it too: a hand-over line ends at the center of a coarser cell, a corner of eight cells, and a
+// ceiling 6 cm before that corner can lie in the planes of the cells beside it alone (#191). A last cell without a plane
+// has no surface to miss there, and the planes of the cells beside it reach past their borders by the seam margin, so
+// the walk stops in it. It also stops at the face of the level's box, and a soft segment, which starts and ends at
+// arbitrary places, stops in its last cell. The part of the segment outside the level's box passes. A walk that needs
+// more than `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is
+// above 0 (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
 float planeSegmentPass(
     int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab, out PlaneHit hit)
 {
@@ -753,14 +808,22 @@ float planeSegmentPass(
         pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
         if (pass == 0.0)
             return 0.0;
-        if (tOut >= t1)
+        bool ends = tOut >= t1;
+        if (ends && (soft || !cellHasPlanes(firstCellOf(level) + cellIndex(level, c))))
             return pass;
         int moving = 0;
+        ivec3 next = c;
         for (int k = 0; k < 3; ++k)
             if (tMax[k] <= tOut + 1e-6)
+            {
                 moving |= 1 << k;
-        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once.
-        for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
+                next[k] += stepDir[k];
+            }
+        if (ends && !withinGrid(level, next))
+            return pass;
+        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once. The whole
+        // set is the walk's next cell, which a segment that ends here has not got.
+        for (int subset = ends ? moving : (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
         {
             ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
             if (!withinGrid(level, beside))
@@ -770,6 +833,8 @@ float planeSegmentPass(
             if (pass == 0.0)
                 return 0.0;
         }
+        if (ends)
+            return pass;
         for (int k = 0; k < 3; ++k)
             if (((moving >> k) & 1) != 0)
             {
@@ -820,11 +885,11 @@ const int NearPlaneSteps = 24;
 // the place (THE START). On the cabin, the finest lines on every read cost the leaving light pass 0.53 ms more, and a
 // walk of the finer planes over the span of flagged cells, as the volume's own lines take it, 0.10 ms more.
 
-// The part of the straight line from `a` to `b` (in meters, in the grids' frame) inside the box of the grid of `level`,
+// The part of the straight line from `a` to `b`, in the units of `frame` (gridIn), inside the box of the grid of `level`,
 // as the span of t from 0 at `a` to 1 at `b`; x > y when the line misses the box.
-vec2 gridSpan(int level, vec3 a, vec3 b)
+vec2 gridSpan(int frame, int level, vec3 a, vec3 b)
 {
-    vec4 grid = volume.grids[level];
+    vec4 grid = gridIn(frame, level);
     vec3 low = grid.xyz;
     vec3 high = grid.xyz + float(sideOf(level)) * grid.w;
     vec3 w = b - a;
@@ -843,39 +908,42 @@ vec2 gridSpan(int level, vec3 a, vec3 b)
     return span;
 }
 
-// The share of the piece of the line from `a` to `b` (in meters) from t0 to t1 that passes the planes of `level`
-// (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
+// The share of the piece of the line from `a` to `b`, in the units of `frame` (gridIn), from t0 to t1 that passes the
+// planes of `level` (planeSegmentPass): antialiased by the masks' cover when `soft` is true, and 0 or 1 by their bits when it is false.
 // The piece that starts at `a` takes the planes as slabs `slab` cells of `level` thick (THE SLAB), and a piece that
-// starts further on takes them as planes: only the line's start moves through a plane as the place moves.
-float linePiecePass(int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab)
+// starts further on takes them as planes: only the line's start moves through a plane as the place moves. `dropped` turns
+// true when the piece passes through a cell that dropped bins (THE PLANES).
+float linePiecePass(int frame, int level, vec3 a, vec3 b, float t0, float t1, bool soft, float slab, inout bool dropped)
 {
     if (t1 <= t0)
         return 1.0;
-    vec4 grid = volume.grids[level];
     PlaneHit hit;
-    return planeSegmentPass(level, (mix(a, b, t0) - grid.xyz) / grid.w, (mix(a, b, t1) - grid.xyz) / grid.w,
+    float pass = planeSegmentPass(level, placeIn(level, frame, mix(a, b, t0)), placeIn(level, frame, mix(a, b, t1)),
         NearPlaneSteps, -1, -1, soft, t0 > 0.0 ? 0.0 : slab, hit);
+    dropped = dropped || hit.dropped.x < hit.dropped.y;
+    return pass;
 }
 
-// The share of the straight line from `a` to `b` (in meters, in the grids' frame) that passes the planes (THE LINES'
+// The share of the straight line from `a` to `b`, in the units of `frame` (gridIn), that passes the planes (THE LINES'
 // OCCLUDERS), by the masks' cover when `soft` is true and by their bits when it is false: each piece of it meets the
 // planes of the finest grid that holds it, from the finest grid up to `coarsest`. A piece that no grid up to `coarsest`
 // holds passes. The grids nest, so the pieces of a grid that no finer grid holds lie before and after the span of the
-// next finer grid.
-float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
+// next finer grid. `dropped` gets whether the line passes through a cell of those planes that dropped bins.
+float lineTransmission(int frame, int coarsest, vec3 a, vec3 b, bool soft, out bool dropped)
 {
+    dropped = false;
     float pass = 1.0;
     vec2 inner = vec2(1.0, 0.0);
     for (int level = 0; level <= coarsest && pass > 0.0; ++level)
     {
-        vec2 span = gridSpan(level, a, b);
+        vec2 span = gridSpan(frame, level, a, b);
         if (span.x >= span.y)
             continue;
         if (inner.x >= inner.y)
-            pass *= linePiecePass(level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0);
+            pass *= linePiecePass(frame, level, a, b, span.x, span.y, soft, soft ? PlaneSlab : 0.0, dropped);
         else
-            pass *= linePiecePass(level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0)
-                * linePiecePass(level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0);
+            pass *= linePiecePass(frame, level, a, b, span.x, inner.x, soft, soft ? PlaneSlab : 0.0, dropped)
+                * linePiecePass(frame, level, a, b, inner.y, span.y, soft, soft ? PlaneSlab : 0.0, dropped);
         inner = span;
     }
     return pass;
@@ -886,14 +954,55 @@ float lineTransmission(int coarsest, vec3 a, vec3 b, bool soft)
 // the walk of its own level's planes. Only the part of the segment in the cells of `level` that dropped bins meets them:
 // the span `dropped` of its t, which the walk of the level's own planes gave (PlaneHit). Elsewhere a cell keeps a plane
 // of every bin that it holds.
+//
+// BOTH SIDES OF A BORDER (#191). Where the segment keeps one coordinate, it can run exactly along a border of the finer
+// cells or of their masks' columns, as every line between two 1 m centers does (THE LATTICE LINES). A mask says only that
+// a surface touches a column, so a thin part beside the line fills the columns on its side of the border and none on the
+// other. So the lines BorderHair to each side of the segment decide it: 2 lines for one such axis, and the 4 lines around
+// the segment for two. One line that is known to be open opens the segment, and it closes where a line closes and none is
+// known to be open. A surface across the segment crosses all of them. Each line may close at a place of its own along the
+// segment: two walls that fill one side each, or two walls of a closed box that meet near the segment, leave no way past
+// it, and it closes.
+//
+// A line is known to be open only where the finer grids hold a whole record of it. A line outside their box has none, and a
+// line through a finer cell that dropped bins itself has a part. Such a line can pass a wall that the cells dropped,
+// so it does not count, and the other sides decide. When it counted as open, a wall across a line on the box's face
+// passed the light, and so did a closed box whose corner cell on one side had dropped the wall that the three other
+// sides held (LightVolumeDroppedPlanesTests).
+const float BorderHair = 1.0 / 1024.0;
+
 bool finerPlanesBlock(int level, vec3 a, vec3 b, vec2 dropped)
 {
     if (level == 0 || dropped.x >= dropped.y)
         return false;
-    vec4 grid = volume.grids[level];
-    vec3 from = grid.xyz + mix(a, b, max(dropped.x, 0.0)) * grid.w;
-    vec3 to = grid.xyz + mix(a, b, min(dropped.y, 1.0)) * grid.w;
-    return lineTransmission(level - 1, from, to, false) == 0.0;
+    int finer = level - 1;
+    vec3 w = b - a;
+    vec3 from = placeIn(finer, level, a + max(dropped.x, 0.0) * w);
+    vec3 to = placeIn(finer, level, a + min(dropped.y, 1.0) * w);
+    bvec3 along = equal(w, vec3(0.0));
+    bool closed = false;
+    for (int corner = 0; corner < 8; ++corner)
+    {
+        bvec3 high = bvec3((corner & 1) != 0, (corner & 2) != 0, (corner & 4) != 0);
+        vec3 hair = vec3(0.0);
+        bool counts = true;
+        for (int k = 0; k < 3; ++k)
+        {
+            // An axis that the segment moves along has no sides, so its low one stands for both.
+            if (along[k])
+                hair[k] = high[k] ? BorderHair : -BorderHair;
+            float beside = from[k] + hair[k];
+            counts = counts && (along[k] ? beside >= 0.0 && beside <= float(sideOf(finer)) : !high[k]);
+        }
+        if (!counts)
+            continue;
+        bool droppedToo;
+        if (lineTransmission(finer, finer, from + hair, to + hair, false, droppedToo) == 0.0)
+            closed = true;
+        else if (!droppedToo)
+            return false;
+    }
+    return closed;
 }
 
 // The finest grid whose box holds `world` (in meters, in the grids' frame), at most `level`.
@@ -1138,6 +1247,7 @@ void volumeCornerShares(
     // The level's own line takes the slab of the grid that the start's search read (THE SLAB), so that a start in
     // front of the surface that the search found stays in front of that surface's planes on the level.
     float ownSlab = PlaneSlab * volume.grids[searchGrid].w / grid.w;
+    bool dropped = false; // The read takes the planes that the cells kept.
     for (int i = 0; i < 8; ++i)
     {
         shares[i] = 0.0;
@@ -1149,7 +1259,7 @@ void volumeCornerShares(
             continue;
         vec3 end = grid.xyz + point * grid.w;
         if (handedDown)
-            shares[i] = lineTransmission(level, start, end, true);
+            shares[i] = lineTransmission(CameraFrame, level, start, end, true, dropped);
         else
         {
             // The level's own planes, then the finest planes through the gap (THE START): one call of the walk, so that
@@ -1158,8 +1268,8 @@ void volumeCornerShares(
             int pieces = throughGap && rise > 0.0 ? 2 : 1;
             float pass = 1.0;
             for (int piece = 0; piece < pieces && pass > 0.0; ++piece)
-                pass *= linePiecePass(piece == 0 ? level : searchGrid, start, end, 0.0,
-                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab);
+                pass *= linePiecePass(CameraFrame, piece == 0 ? level : searchGrid, start, end, 0.0,
+                    piece == 0 ? 1.0 : min(1.0, gap / rise), true, piece == 0 ? ownSlab : PlaneSlab, dropped);
             shares[i] = pass;
         }
     }
