@@ -419,6 +419,12 @@ ivec3 parentCellAt(int level, vec3 p)
     return clamp(ivec3(floor(placeIn(level + 1, level, p))), 0, sideOf(level + 1) - 1);
 }
 
+// The grid of `level` in cells of the next coarser grid (gridIn), or 0 for the outermost grid, which has none.
+vec4 gridInParent(int level)
+{
+    return level + 1 < Levels ? gridIn(level + 1, level) : vec4(0.0);
+}
+
 // THE SHARE (#75): the part of the light at a place that a level gives, from 0 to 1, before the coarser levels give the
 // rest. `p` is the place in the level's cells, and the camera stands at -grid.xyz / grid.w.
 float shareAt(int level, vec4 grid, vec3 p, float readSpan)
@@ -461,11 +467,14 @@ float readShare(int level, vec4 grid, vec3 p)
 // Every entry's w is 1 while the border carries the far light, and 0 when the pass cleared the entries: without the
 // environment map or before the far store's first face. The read (volume_receive.glsl, THE READ) then lights the rest
 // with the map.
-vec4 parentOutgoing(ivec3 c, int level, int direction)
+//
+// `inParent` is gridInParent(level). A sweep takes it once for all its cells. With the whole conversion in each call, the
+// two finer grids' sweeps cost 0.08 ms more over both bounces on aleph.
+vec4 parentOutgoing(ivec3 c, int level, int direction, vec4 inParent)
 {
     if (level + 1 == Levels)
         return vec4(0.0, 0.0, 0.0, 1.0);
-    ivec3 coarse = parentCellAt(level, vec3(c) + 0.5);
+    ivec3 coarse = clamp(ivec3(floor(inParent.xyz + (vec3(c) + 0.5) * inParent.w)), 0, sideOf(level + 1) - 1);
     return fieldOf(volume.field[fieldIndex(level + 1, direction, cellIndex(level + 1, coarse))]);
 }
 
@@ -745,9 +754,12 @@ float cellPlanesPass(int level, ivec3 c, vec3 a, vec3 w, float tFrom, float tTo,
 // The share of the segment from `a` to `b`, in cells of `level` from its low corner, that passes the planes of the
 // cells that it touches (THE PLANES): 0 or 1 when `soft` is false. The walk goes along the cells of the segment from `a`
 // (Amanatides and Woo). Where the segment crosses an edge or a corner of cells, it also tests the cells that share that
-// edge or corner near the crossing. The part of the segment outside the level's box passes. A walk that needs more than
-// `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`, when it is above 0
-// (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
+// edge or corner near the crossing. A segment of the volume's own passes that ends on a border, an edge or a corner tests
+// the cells that share it too: a hand-over line ends at the center of a coarser cell, a corner of eight cells, and a
+// ceiling 6 cm before that corner can lie in the planes of the cells beside it alone (#191). A soft segment starts and
+// ends at arbitrary places and stops in its last cell. The part of the segment outside the level's box passes. A walk
+// that needs more than `maxSteps` cells passes nothing. `slab` gives the planes a slab behind them, in cells of `level`,
+// when it is above 0 (THE SLAB). `hit` gets the first plane that blocks whole, in the order of the walk.
 float planeSegmentPass(
     int level, vec3 a, vec3 b, int maxSteps, int skipCell, int skipSlot, bool soft, float slab, out PlaneHit hit)
 {
@@ -794,14 +806,16 @@ float planeSegmentPass(
         pass *= cellPlanesPass(level, c, a, w, tIn - margin, tOut + margin, skipCell, skipSlot, soft, slab, hit);
         if (pass == 0.0)
             return 0.0;
-        if (tOut >= t1)
+        bool ends = tOut >= t1;
+        if (ends && soft)
             return pass;
         int moving = 0;
         for (int k = 0; k < 3; ++k)
             if (tMax[k] <= tOut + 1e-6)
                 moving |= 1 << k;
-        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once.
-        for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
+        // The cells that share the crossed edge or corner: every proper subset of the axes that step at once. The whole
+        // set is the walk's next cell, which a segment that ends here has not got.
+        for (int subset = ends ? moving : (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
         {
             ivec3 beside = c + ivec3(subset & 1, (subset >> 1) & 1, (subset >> 2) & 1) * stepDir;
             if (!withinGrid(level, beside))
@@ -811,6 +825,8 @@ float planeSegmentPass(
             if (pass == 0.0)
                 return 0.0;
         }
+        if (ends)
+            return pass;
         for (int k = 0; k < 3; ++k)
             if (((moving >> k) & 1) != 0)
             {

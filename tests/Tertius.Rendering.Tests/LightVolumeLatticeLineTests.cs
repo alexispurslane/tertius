@@ -245,6 +245,92 @@ public sealed class LightVolumeLatticeLineTests
     }
 
     /// <summary>
+    /// The pass shares of eight hand-over taps of the grid with cells <paramref name="width"/> m wide, two opposite faces
+    /// of its box and four corners on each. A hand-over line runs from its cell's center to the center of the coarser
+    /// cell, which is a corner of eight cells of its own grid. A wall stands square across each line,
+    /// <paramref name="before"/> cells before that corner, or past it when negative. The wall cuts only the tip of the
+    /// tap's cell. A block in the cell's far corner has six larger faces, so the cell drops the wall, and the
+    /// cells beside the corner keep it.
+    /// </summary>
+    private static List<float> HandOversToACornerBehindAWall(float width, float before)
+    {
+        int level = width == 0.25f ? 0 : 1;
+        var passes = new List<float>();
+        foreach (int x in (int[])[-1, 1])
+        foreach (int y in (int[])[-1, 1])
+        foreach (int z in (int[])[-1, 1])
+        {
+            VulkanRenderer renderer = Gpu.VolumeRenderer();
+            try
+            {
+                // The line's way along each axis. The tap's cell lies in the outer layer of the box's x face.
+                var way = new Vector3(x, y, z);
+                Vector3 end = new Vector3(-7 * x, 1, 1) * width;
+                Vector3 center = end - way * width / 2;
+                Vector3 across = Vector3.Normalize(way);
+                RenderSnapshot scene = Gpu.DarkSnapshot();
+                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+                MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+                scene.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: white,
+                        position: center - way * width * 0.3f,
+                        scale: new(0.32f * width),
+                        chainDepth: TestChains.CamerasFrame,
+                        entity: 1
+                    )
+                );
+                scene.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: white,
+                        position: end - across * before * width,
+                        scale: new Vector3(1.4f, 1.4f, 0.02f) * width,
+                        chainDepth: TestChains.CamerasFrame,
+                        rotation: Quaternion.CreateFromAxisAngle(
+                            Vector3.Normalize(Vector3.Cross(Vector3.UnitZ, across)),
+                            MathF.Acos(across.Z)
+                        ),
+                        entity: 2
+                    )
+                );
+                scene.Camera.Position = scene.Camera.PreviousPosition = Eye * width;
+                renderer.Render(scene, 1f);
+
+                Vector4 grid = renderer.ReadVolumeGrids()[level];
+                Vector3 place = (center - Eye * width - new Vector3(grid.X, grid.Y, grid.Z)) / width;
+                int cell = VolumePlanes.CellOf(level, ((int)place.X, (int)place.Y, (int)place.Z));
+                VolumePlanes
+                    .DroppedBins(renderer.ReadVolumePlanes(), cell)
+                    .Should()
+                    .Be(before > 0, "the cell drops the wall that cuts its tip");
+                renderer.ReadVolumeFieldPoints()[cell].Should().Be(Vector3.Zero, "the line starts at the cell's center");
+                passes.Add((renderer.ReadVolumeTaps()[2 * (13 * CellCount + cell)] & 0xffff) / 65535f);
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+        return passes;
+    }
+
+    // Until this rule, the walk stopped at the corner and never asked the cells beside it. On #189's walk, two hand-over lines of
+    // the 0.5 m grid passed a ceiling that way and lit the wall under it by 50 levels of 255 at the grid's snap.
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void AWallJustBeforeTheCornerWhereAHandOverLineEndsClosesIt(float width) =>
+        HandOversToACornerBehindAWall(width: width, before: 0.06f).Should().AllBeEquivalentTo(0f);
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void AWallJustPastTheCornerWhereAHandOverLineEndsLeavesItOpen(float width) =>
+        HandOversToACornerBehindAWall(width: width, before: -0.06f).Should().AllBeEquivalentTo(1f);
+
+    /// <summary>
     /// The eye moves by up to 0.12 m around a lattice point, so no grid snaps, and nothing in the scene moves. Every tap
     /// keeps its words: the taps inside the grids, the taps across their borders, and the hand-over taps of the cells
     /// that fade at both eye places. The eye's lattice points lie from 0 to 15.5 m from the anchor, which steps past 16 m.

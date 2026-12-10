@@ -950,7 +950,7 @@ internal static class VolumePlanes
     /// its low corner, crosses a plane of a cell that it touches, inside that cell's box grown by
     /// <see cref="SeamMargin"/>, at a set column of the plane's mask (<see cref="Holds"/>; volume.glsl,
     /// planeSegmentBlocked). Where the segment crosses an edge or a corner of cells, it also touches the cells that share
-    /// that edge or corner.
+    /// that edge or corner, and where it ends on a border, the cells that share that border.
     /// </summary>
     public static bool Blocked(uint[] planes, int level, Vector3 a, Vector3 b) =>
         Walk(planes: planes, level: level, a: a, b: b, soft: false) == 0;
@@ -1167,13 +1167,14 @@ internal static class VolumePlanes
             );
             if (transmission == 0)
                 return 0;
-            if (tOut >= t1)
+            bool ends = tOut >= t1;
+            if (ends && soft)
                 return transmission;
             int moving = 0;
             for (int k = 0; k < 3; k++)
                 if (tMax[k] <= tOut + 1e-6f)
                     moving |= 1 << k;
-            for (int subset = (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
+            for (int subset = ends ? moving : (moving - 1) & moving; subset != 0; subset = (subset - 1) & moving)
             {
                 (int X, int Y, int Z) side3 = (
                     c[0] + ((subset & 1) != 0 ? step[0] : 0),
@@ -1196,6 +1197,8 @@ internal static class VolumePlanes
                 if (transmission == 0)
                     return 0;
             }
+            if (ends)
+                return transmission;
             for (int k = 0; k < 3; k++)
                 if ((moving >> k & 1) != 0)
                 {
