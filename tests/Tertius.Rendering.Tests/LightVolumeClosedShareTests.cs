@@ -20,6 +20,9 @@ public sealed class LightVolumeClosedShareTests
     // The projected area of the small square along the diagonal, in cell faces: a square of a quarter cell a side.
     private const float SmallArea = 0.0625f;
 
+    // The plane slots of a cell (volume.glsl).
+    private const int PlanesPerCell = 6;
+
     // The gap between a room's walls and the shell outside them, in m. It is more than a third of a 1 m cell, so a cell
     // that holds both sorts them into two bins (volume.glsl, THE BINS) and keeps them as two planes.
     private const float ShellGap = 0.4f;
@@ -132,10 +135,13 @@ public sealed class LightVolumeClosedShareTests
     /// <summary>
     /// A small glowing square in the cell H between a tap's two cells closes the tap's line (its hit), in front of a wall
     /// that faces away. A dark shelf of a quarter cell face stands beside the square in H. The two cover 5/16 of the
-    /// closed share, and the rest takes their mean light, a fifth of the glow.
+    /// closed share, and the rest takes their mean light, a fifth of the glow. With <paramref name="chip"/>, a chip under
+    /// the shelf hides it from the tap's cell, and only the open space around that cell sees it.
     /// </summary>
-    [Fact]
-    public void ADarkPlaneBesideASmallBrightHitTakesItsPartOfTheTapsClosedShare()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADarkPlaneBesideASmallBrightHitTakesItsPartOfTheTapsClosedShare(bool chip)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -150,12 +156,25 @@ public sealed class LightVolumeClosedShareTests
                 new(Place: new(1.225f, 0.7f, 0.5f), Normal: -Vector3.UnitY, Width: 0.25f, Depth: 1, Glows: false),
                 new(Place: new(1.35f, 1.5f, 1.5f), Normal: Vector3.UnitX, Width: 7, Depth: 7, Glows: false),
             ];
+            if (chip)
+                squares =
+                [
+                    .. squares,
+                    new(
+                        Place: new(1.045f, 0.64f, 0.55f),
+                        Normal: -Vector3.UnitY,
+                        Width: 0.09f,
+                        Depth: 0.09f,
+                        Glows: false
+                    ),
+                ];
             Render(renderer: renderer, cell: reader, eye: Vector3.Zero, squares: squares);
             uint[] taps = renderer.ReadVolumeTaps();
             int tap = TapIndex(Diagonally, reader);
             (taps[tap] & 0xffff).Should().Be(0, "the glowing square and the wall close the tap");
             ((taps[tap + 1] >> 8) & 1).Should().Be(1, "no way around the wall joins the two cells");
             ((taps[tap + 1] & 0xff) / 6).Should().Be((uint)VolumeSweepLayout.TapSlot((1, 0, 0)), "the hit lies in H");
+            SeesTheShelf(renderer, (reader.X + 1, reader.Y, reader.Z)).Should().Be(!chip, "only the chip hides the shelf");
 
             Emission(renderer, reader, Diagonal)
                 .Should()
@@ -343,15 +362,14 @@ public sealed class LightVolumeClosedShareTests
     )
     {
         (Vector4[] areas, _, int[] facings, uint[] masks) = renderer.ReadVolumePlaneVisibility();
-        const int planesPerCell = 6;
         int global = Global(cell);
         bool seesSmall = false,
             seesWall = false,
             holdsWall = false;
         string planes = "";
-        for (int slot = 0; slot < planesPerCell; slot++)
+        for (int slot = 0; slot < PlanesPerCell; slot++)
         {
-            int k = global * planesPerCell + slot;
+            int k = global * PlanesPerCell + slot;
             uint mask = masks[slot * VolumeSweepLayout.CellCount + global];
             bool sees = ((mask >> readerSlot) & 1) != 0;
             planes += $" [facing {facings[k]} area {areas[k].W / 4096:F4} mask {mask:x7}]";
@@ -364,6 +382,17 @@ public sealed class LightVolumeClosedShareTests
         seesSmall.Should().BeTrue($"nothing stands before the small square ({planes})");
         holdsWall.Should().BeTrue($"the wall crosses the cell ({planes})");
         seesWall.Should().BeFalse($"the chip hides the wall ({planes})");
+    }
+
+    // Whether the cell before `cell` along x sees the one large plane of `cell` that faces -y.
+    private static bool SeesTheShelf(VulkanRenderer renderer, (int X, int Y, int Z) cell)
+    {
+        (Vector4[] areas, _, int[] facings, uint[] masks) = renderer.ReadVolumePlaneVisibility();
+        int shelf = Enumerable
+            .Range(0, PlanesPerCell)
+            .Single(slot => facings[Global(cell) * PlanesPerCell + slot] == 3 && areas[Global(cell) * PlanesPerCell + slot].W > 0.2f * 4096);
+        uint mask = masks[shelf * VolumeSweepLayout.CellCount + Global(cell)];
+        return ((mask >> VolumeSweepLayout.TapSlot((-1, 0, 0))) & 1) != 0;
     }
 
     // The first word of the tap `slot` of `cell` in the words of ReadVolumeTaps.
