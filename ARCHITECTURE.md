@@ -2881,6 +2881,8 @@ A teleport of the same camera has no signal of its own: the snapshot counts a cu
 
 The cost is a lag. After each snap, the outer grid's light is behind for up to 8 frames, 133 ms at 60 fps, also where a lamp switches in those frames. A camera faster than 7.5 m/s along one axis at 60 fps crosses a cell in fewer than 8 frames, so its blends overlap and the lag lasts as long as it moves at that speed. Snaps along two or three axes can overlap at a lower speed. Above 60 m/s, the grid moves by more than one cell in a frame, and the frames show their own lobes, with no lag and no ramp. These speeds are relative to the camera's home.
 
+The user accepted this lag on 2026-12-10, from the film of the walk beside main's. Eight frames is the limit: do not make the blend longer.
+
 The history takes 12 lobes of 16 bytes for each of the outer grid's 5,832 cells: 1,119,744 bytes (1.07 MiB) of the volume's buffer of 58,423,584 bytes. The light volume pass took 0.002 to 0.008 ms more on the deck, in the cabin and in the crowd on aleph's RX 9060 XT, and the change of the GPU frame stayed within the noise. The store runs in every frame, and the blend only in the 8 frames after a snap. The research record, with the walk's largest steps and total changes, is `docs/research/issue-191/snap-blend/README.md`.
 
 ### Contact occlusion
