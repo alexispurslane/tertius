@@ -39,14 +39,15 @@ The table gives the median display level (Rec. 709 luma, 0 to 255) of the floor 
 
 | Scene | Inside the reach, at 5 m | Past the reach, at 8 m |
 |---|---|---|
-| Orbit cabin, without Earth's light | 0.20 | 0.02 |
+| Orbit cabin, the lamps alone | 0.30 | 0.03 |
 | Exit cabin | 1.02 | 33 |
 | Walk, frame 30 | 0.14 | 0.33 |
 
+- The orbit cabin's row comes from #208 (`docs/research/issue-208/results/pixel_read.txt` at dab9cdc3c), measured on c2fd558e8. The wide fade is in that commit, but it changes nothing at 5 m and at 8 m. #197's trace gave 0.20 and 0.02. There the sun grazed the window sills and lit a strip of a few millimeters that the engine's shadow map cannot resolve. So its reference was about 1.4 times too bright.
 - In both cabins, the larger error lies past the reach, where pixels read the map at the eye as on main.
 - In the walk, the larger error lies inside the reach. The volume loses light there and in the orbit cabin. That fault gets its own issue.
 - With Earth's light, the orbit cabin's floor gets about 40 times more. The eye does not see Earth there, and neither side of the band has that light.
 - The deck has no traced reference. Against #197's older reference, which holds direct light and one bounce, it gives 0.74 at 5 m and 0.79 at 8 m.
 - Main's own light inside the reach was not measured against either reference.
 
-The first version of this section used the older reference for the cabins too. It gave the orbit cabin 0.89 at 5 m and 0.07 at 8 m, and the exit cabin 0.49 and 24. Most of the light on the orbit cabin's floor has bounced more than once, so 0.89 was far too high.
+The first version of this section used the older reference for the cabins too. It gave the orbit cabin 0.89 at 5 m and 0.07 at 8 m, and the exit cabin 0.49 and 24. More than half of the light on the orbit cabin's floor has met three or more surfaces, so 0.89 was far too high.
