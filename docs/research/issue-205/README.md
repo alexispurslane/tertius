@@ -181,3 +181,58 @@ The whole rendering suite passes on the final head, the closed halls, the furnac
 ## The part count by the orchestrator's rule
 
 The rule: 3 × 3 if the exit cabin's extra time for #205 is at most 0.06 ms against #208's head and the walk film shows no flicker, otherwise 2 × 2. At 3 × 3 the exit cabin is 0.148 ms faster than #208's head, the deck is at 7.17 ms, and the walk film shows no flicker or pop. So the count is 3 × 3, the default (`RendererOptions.FarLightPartsPerAxis` = 3).
+
+## Why the walk's far light falls on the GPU
+
+The CPU study predicted a far share of 0.64 on the walk at k = 3. The GPU gives 0.11. This section finds where the GPU first parts from the study. It compares one direction's light at the walk's four floor cells (the 1 m grid, 2.9 to 5.9 m ahead of the eye).
+
+### The rebuild of the GPU's own numbers
+
+The walk's per-frame dumps of the whole volume buffer (frames 29 to 37, where the 1 m grid does not snap) hold the far light that the sweeps carried to each cell along each direction, X, for one part of each cone per frame. Nine frames hold every part of every cone once. The filter's far part of the up lobe, rebuilt from X, the far lobes at the eye F and the parts' light at the eye M, matches the dumped window exactly: each frame's estimate matches one slot of the window to 7e-5 or better, and the mean matches the dumped lobes to all printed digits. The same rebuild with whole cones matches #208's head. So the window, the frame's part and the filter do what their design says. No bug is in them (`tools/decomp2.py`).
+
+### Only two directions bring far light to the cells
+
+At the four cells, only d14 and d10 add far light to the up lobe. Their sources are (±0.30, 0.30, −0.90): from the opening ahead, 17.5° above the horizon. Summed over the four cells:
+
+| Direction | Whole cones: X | Turned lines: X, share-weighted mean of the parts | Whole cones: adds to the up lobe | Turned lines: adds |
+|---|---|---|---|---|
+| d14 | 5.37 | 7.17 | 0.145 | 0.119 |
+| d10 | 0.74 | 2.24 | 0.019 | 0.012 |
+
+The turned lines carry more of the far light to the cells, as designed. They also put it where it lies: in d14 most of the light comes through part 2, 5° above the horizon (X = 55.1), and part 1, 17° (X = 10.8). Light at 5° adds little to a floor's up lobe, because its cosine is sin 5° = 0.087. The weight of each part at the eye, F/M, lies at 0.4 to 1.2 of the weight of light spread evenly over the part. Part 2 takes 0.39 of it, so the shape at the eye gives d14 0.022 where an even spread would give 0.055. That is a loss, but a smaller one than the border's below (`tools/parts.py`).
+
+### The border is where the GPU parts from the study
+
+The study swept the far light on the CPU with the GPU's own sweep weights (a dump of #208's sweep prep), so its sweep is the GPU's sweep. It fed the sweep's border the exact light of each part's directions, traced from the place on the box's face outward. The GPU reads the border from the eye's far store along arcs of lines (THE BORDER'S PLACES). With the same weights the CPU sweep brought far more light along d14:
+
+| d14, summed over the 4 cells | CPU sweep, exact border | GPU |
+|---|---|---|
+| Whole cone | 13.3 | 5.37 |
+| Part 1, 17° | 117.6 | 10.8 |
+| Part 2, 5° | 175.0 | 55.1 |
+
+On the box's face toward the opening, at the places where the cells' d14 lines leave the box (x 8 to 9, y 7 to 9 of the face), part 1's exact light is 76 to 82, and the GPU reads 0 to 6.5. Part 2's exact light is 30 to 119, and the GPU reads 9 to 70. Three places beside them read 21 to 27 in part 1 where the exact light is 0. Over the whole face the GPU reads 2,160 against the exact 3,123 for the whole cone, with the light in other places (`tools/border14p.py`, `tools/cpu3.py`).
+
+No part is empty at any place: the read's 64 arcs reach every part, and the parts together carry 0.99 to 1.00 of the lines' cone mean (`tools/empty.py`). So the loss is in what the lines read, not in how they are counted.
+
+The first place where the GPU parts from the study is therefore the border's read. A place reads the light of the eye's far store along each line. The store holds one surface per direction of the eye, so a line from a place 9 m ahead finds the opening's light at the eye's direction, which is not the direction in which the place sees it. This is the read by place of #191 and #197, a limit of the model. It is not the sweep's spread on the grid and not a fault of the turned lines. The study's prediction of 0.64 assumed an exact border, which the GPU does not have.
+
+The study's own whole-cone result shows the same gap: it gave 0.20 to 0.66 at whole cones, where the GPU gives 0.07 to 0.22. At k = 3 the gap is larger, because the light that the read loses most is part 1's, at 17°, which has the larger cosine weight.
+
+Not checked in this time box: whether the 2 × 2 pop at frame 64 and the housing's growth come from the same misplaced border light. The places that read part-1 light where the exact light is 0 would carry light along the turned lines to cells that should not get it, which could raise the housing's underside. That is a hypothesis.
+
+## What lights the exit cabin's near floor in the path trace
+
+For 24 pixels in each of the three floor patches of the close-up, 6,000 cosine-weighted rays per pixel, traced with the full path. The light is split by each ray's first hit: past 1000 m (the sun-lit sky or planet), a surface outside the light volume's box, or a surface inside it (`tools/poolsrc.py`).
+
+| Patch | E/π | First hit past 1000 m | Surface outside the box | Surface inside the box |
+|---|---|---|---|---|
+| Left, under the wall | 0.230 | 0.000 | 0.892 | 0.108 |
+| Middle | 0.268 | 0.153 | 0.755 | 0.092 |
+| Right of the yellow line | 0.343 | 0.666 | 0.257 | 0.077 |
+
+- The surfaces outside the box are the station's hull, 50 to 110 m away, seen through the window. Their own direct light carries 0.85 to 0.89 of what they send, so the far store can hold them.
+- The rays that reach them rise 10° to 35° above the horizon: on the left patch, 0.51 of its light comes from 20° to 35° toward −x, and 0.22 from 10° to 20°.
+- The cabin's own walls and ceiling send 0.08 to 0.11 of each patch's light. No lit wall or ceiling inside the cabin makes the pool.
+
+So the pool is far light, from sun-lit surfaces seen through the window at 10° to 35°. In the engine it can reach the floor only along the far path: the border's read and the sweeps. At the exit cabin's nearest floor cells (2.4 and 3.4 m), the far part is 0.20 of the traced far light at whole cones and at k = 3 alike (the share table above). A change to the near light cannot bring the pool.
