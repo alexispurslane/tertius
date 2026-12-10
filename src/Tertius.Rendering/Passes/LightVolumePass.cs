@@ -299,8 +299,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline border;
     private readonly Pipeline snapBlend;
 
-    // THE SNAP BLEND: the outer grid's place on the anchor's lattice in the last frame that stored its lobes, whether the
-    // history holds them, and the frames of the blend left, the frame of the snap included.
+    // THE SNAP BLEND: the outer grid's place in the last frame that stored its lobes, in cells from this frame's anchor
+    // (MoveAnchor), whether the history holds them, and the frames of the blend left, the frame of the snap included.
     private GpuGridCells lastOuterCells;
     private bool snapHistory;
     private uint snapBlendLeft;
@@ -652,19 +652,21 @@ internal sealed unsafe class LightVolumePass : RenderPass
         RecordBorder(context);
         context.TimeStep("border");
         RecordBounces(context);
-        RecordSnapBlend(context: context, cells: frameCells[Levels - 1], renamed: frameRenamed);
+        RecordSnapBlend(context, frameCells[Levels - 1]);
     }
 
     // THE SNAP BLEND (volume_snap_blend.comp): after the outer grid snaps, its lobes move from the lobes that the last
     // frame showed at each place to the new ones over SnapBlendFrames frames, and then each frame stores the lobes that
-    // it shows. A frame without the last frame's lobes, after a new anchor (MoveAnchor) or a jump of more than one cell,
-    // shows its own.
-    private void RecordSnapBlend(FrameContext context, GpuGridCells cells, bool renamed)
+    // it shows. A snap during a blend starts a whole blend from the lobes shown at that moment. A frame that resets every
+    // history (FrameHistory.PendingFrame.Reset: a camera cut, another camera frame, the first draw of a still), one whose
+    // anchor started over (MoveAnchor) and one after a jump of more than one cell show their own lobes, and end a blend.
+    private void RecordSnapBlend(FrameContext context, GpuGridCells cells)
     {
         int dx = cells.X - lastOuterCells.X,
             dy = cells.Y - lastOuterCells.Y,
             dz = cells.Z - lastOuterCells.Z;
-        bool kept = snapHistory && !renamed && Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1 && Math.Abs(dz) <= 1;
+        bool near = Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1 && Math.Abs(dz) <= 1;
+        bool kept = snapHistory && near && !context.History.Reset;
         if (!kept)
             snapBlendLeft = 0;
         else if (dx != 0 || dy != 0 || dz != 0)
@@ -813,7 +815,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // the anchor keeps a float step of at most 2 µm.
     //
     // Returns whether the anchor started over or stepped: then every lattice cell has a new name, and the rest cache
-    // holds nothing that the frame can use.
+    // holds nothing that the frame can use. The snap blend's history (RecordSnapBlend) keeps its lobes across a step,
+    // which renames their cells, and loses them when the anchor starts over.
     private bool MoveAnchor(Double3 eye, in RenderHome home)
     {
         bool sameHome = anchored && home.Id == anchorHome;
@@ -823,6 +826,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         else if (!sameHome || home.Shifts != anchorShifts)
         {
             anchor = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+            snapHistory = false;
             renamed = true;
         }
         anchorHome = home.Id;
@@ -832,7 +836,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Double3 off = eye - anchor;
         if (Math.Abs(off.X) > AnchorReach || Math.Abs(off.Y) > AnchorReach || Math.Abs(off.Z) > AnchorReach)
         {
-            anchor += new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
+            var step = new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
+            anchor += step;
+            // An outer cell is 1 m wide, so the step in meters is the change of the cells' names.
+            lastOuterCells.X -= (int)step.X;
+            lastOuterCells.Y -= (int)step.Y;
+            lastOuterCells.Z -= (int)step.Z;
             renamed = true;
         }
         return renamed;
