@@ -221,7 +221,7 @@ The checks before the pictures:
 
 ## Criterion 7: the cost of two parts
 
-Each value is the median of 5 runs with `tools/ab-timing/ab_run.sh`. The range of the 5 runs is in brackets. `timings.txt` holds the neighboring passes and the frame. A first set of runs had outliers of up to 0.5 ms on the deck, so I repeated all six comparisons. The tables hold only the second set. The first set also showed the far output inside the spread in all three scenes, and a saving of 0.148 ms in the cabin. The whole head against main is not part of this measurement.
+Each value is the median of 5 runs with `tools/ab-timing/ab_run.sh`. The range of the 5 runs is in brackets. `timings.txt` holds the neighboring passes and the frame. A first set of runs had outliers of up to 0.5 ms on the deck, so I repeated all six comparisons. The tables hold only the second set. The first set also showed the far output inside the spread in all three scenes, and a saving of 0.148 ms in the cabin. `README.md` has the whole head against main.
 
 ### The far store's extra output
 

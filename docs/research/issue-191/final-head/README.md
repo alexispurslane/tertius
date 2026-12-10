@@ -1,8 +1,10 @@
-# The stills and the walk on the final head (#191, criteria 5 and 9)
+# The final head (#191): criteria 2, 5, 7 and 9, the films and the suites
 
 **Result: by eye, the band past the light volume's reach is no plainer than on main in any of the four scenes.** At the walk's snaps, 19 of the 20 wall steps are at most main's. The other one is 0.45 levels against 0.42, and the snap does not cause it.
 
 - Main = 3e0aa5bc3. New = 0c0dd3fa6, the head with the loose movers.
+- The last engine commit is b4bea8635. Its three stills, 127 walk frames and 180 hand-off frames are identical to those of 0c0dd3fa6, pixel by pixel. So the pictures, films and tables here stand for it too.
+- `criteria.md` has criteria 1, 3 and 6, and the parts of criterion 7.
 - Levels are display levels of 255 (Rec. 709 luma).
 - Main is on the left in each picture.
 - The cabins and the deck are the last of 90 captures, each at its own settled exposure. The walk is held at 4.0428934 stops.
@@ -85,6 +87,61 @@ Main is on the left and new on the right, at 60 frames per second, one tick per 
 - `walk-main-left-new-right.mp4`: #189's walk, held at 4.0428934 stops, 127 frames.
 - `handoff-main-left-new-right.mp4`: the hand-off outdoors, held at -6.221 stops, 180 frames.
 
-## The Host tests that fail on main
+## The closed halls (criterion 2)
 
-`host-failures-main.txt` holds the messages of the four failures of #139 on main, in Checked and in Release.
+#189 measured its closed rooms on a prototype. This is the same measurement on b4bea8635 (`tools/ClosedRoomFarLightResearch.cs.txt`, values in `closed-halls.txt`). The transmission is the share of a direction that no surface blocks, from 0 to 1. Each value is the largest over all 32 directions and all cells that lie wholly inside the room.
+
+| Room | 0.25 m grid | 0.5 m grid | 1 m grid |
+|---|---:|---:|---:|
+| 2.4 × 2.2 × 8 m | 0 | 0 | 0 |
+| The same, shifted by 0.125 m | 0 | 0 | 0 |
+| The same, turned by 45° | 0 | 0 | 0 |
+| 12 m hall | 0 | 0 | 0 |
+| 12 m hall, turned by 30° | 0 | 0 | 0 |
+| 16.6 m hall, walls in the outer grid's last cell | 0 | 0 | 0 |
+| Control: 2.4 × 2.2 × 8 m with an open end | 0.86 | 1 | 1 |
+
+In each of these rooms, the walls lie inside the outer grid. A closed room that crosses the outer grid's border still takes sky light, as on main (#202).
+
+## The GPU time
+
+Main against b4bea8635 on aleph (RX 9060 XT, RADV), at a render scale of 2/3. Each value is the median of 5 interleaved runs, in ms. The range of the 5 runs is in brackets. The frame is the GPU frame span without the capture pass.
+
+| Scene | Light volume pass, main | New | Difference | Accepted |
+|---|---|---|---:|---:|
+| Deck | 0.994 [0.989, 0.996] | 0.999 [0.985, 1.014] | +0.005, inside the spread | none set |
+| Cabin | 1.460 [1.446, 1.464] | 1.641 [1.634, 1.648] | **+0.182** | 0.179 |
+| Crowd | 1.147 [1.144, 1.147] | 1.173 [1.171, 1.173] | +0.026 | 0.053 |
+
+| Scene | Frame, main | New | Difference |
+|---|---|---|---:|
+| Deck | 7.076 [7.010, 7.101] | 7.022 [6.954, 7.052] | -0.054, inside the spread |
+| Cabin | 8.120 [8.086, 8.196] | 8.253 [8.233, 8.300] | +0.133 |
+| Crowd | 7.117 [7.108, 7.122] | 7.145 [7.140, 7.148] | +0.029 |
+
+- The cabin's pass is 0.003 ms over the accepted value. When the cost was accepted, the pass took 1.643 ms, and main took 1.464 ms. So the new pass did not get slower, and the difference comes from main's time. Main's own runs spread by 0.019 ms.
+- Every frame stays inside the budget of 8.6 ms.
+- The cabin and the crowd take more time than on main. The deck shows no difference.
+- These are the values of a second set. The first set had outliers, on main too: two of main's cabin runs had a frame of about 12 ms. Their cause is unknown. The first set's medians give +0.170 ms for the cabin's pass and +0.027 ms for the crowd's. `timings-main.txt` has both sets.
+
+`criteria.md` has the cost of the far store's extra output and the saving of the removed exceptions.
+
+## The suites
+
+All nine test projects on bc21050a9, whose engine code is that of b4bea8635. Each cell gives the tests and the failures.
+
+| Project | Checked | Release |
+|---|---:|---:|
+| Core | 1217, 0 | 1185, 0 |
+| Simulation | 2090, 0 | 2107, 0 |
+| Physics | 1506, 0 | 1507, 0 |
+| Rendering | 4679, 0 | 4678, 0 |
+| Host | 2237, **4** | 2237, **4** |
+| Assets | 65, 0 | 65, 0 |
+| Unions | 59, 0 | 59, 0 |
+| Style | 276, 0 | 276, 0 |
+| Slop | 603, 0 | 603, 0 |
+
+The counts include skipped tests: 10 in Physics, 18 in Rendering and 14 in Host.
+
+The four failures are those of #139. They fail on main too, in Checked and in Release, with the same messages. `host-failures-main.txt` holds main's messages.
