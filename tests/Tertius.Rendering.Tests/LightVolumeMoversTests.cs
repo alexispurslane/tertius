@@ -89,8 +89,8 @@ public sealed class LightVolumeMoversTests
     private static bool Meets(Part part, Vector3 p, Vector3 step)
     {
         var back = Quaternion.Inverse(part.Turn);
-        Vector3 a = Vector3.Transform(p - part.Center, back);
-        Vector3 w = Vector3.Transform(step, back);
+        var a = Vector3.Transform(p - part.Center, back);
+        var w = Vector3.Transform(step, back);
         Vector3 t0 = (-part.Size / 2 - a) / w,
             t1 = (part.Size / 2 - a) / w;
         Vector3 near = Vector3.Min(t0, t1),
