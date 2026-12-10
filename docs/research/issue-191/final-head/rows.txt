@@ -1,0 +1,68 @@
+deck   m | coarse main head | fine main head | without the paint main head | rows
+   4.00 | 0.349 0.370 | 0.3484 0.3714 | 8.090 8.644 | 32 32
+   4.25 | 0.349 0.369 | 0.3358 0.3566 | 8.143 8.661 | 25 24
+   4.50 | 0.347 0.368 | 0.3444 0.3663 | 8.202 8.704 | 24 26
+   4.75 | 0.347 0.368 | 0.3546 0.3759 | 8.242 8.748 | 22 20
+   5.00 | 0.347 0.368 | 0.3561 0.3773 | 8.295 8.788 | 20 20
+   5.25 | 0.355 0.378 | 0.3580 0.3789 | 8.343 8.825 | 17 16
+   5.50 | 0.351 0.376 | 0.3519 0.3724 | 8.373 8.871 | 16 17
+   5.75 | 0.350 0.384 | 0.3509 0.3713 | 8.426 8.927 | 14 14
+   6.00 | 0.364 0.384 | 0.3636 0.3847 | 8.494 9.002 | 13 13
+   6.25 | 0.364 0.381 | 0.3664 0.3880 | 8.532 9.053 | 13 13
+   6.50 | 0.364 0.378 | 0.3622 0.3816 | 8.601 9.102 | 11 11
+   6.75 | 0.381 0.399 | 0.3769 0.3906 | 8.796 9.148 | 11 11
+   7.00 | 0.378 0.398 | 0.3822 0.3906 | 8.991 9.171 | 10 10
+   7.25 | 0.396 0.396 | 0.3800 0.3825 | 9.116 9.174 | 9 9
+   7.50 | 0.392 0.392 | 0.3872 0.3873 | 9.208 9.206 | 10 10
+   7.75 | 0.392 0.392 | 0.3934 0.3933 | 9.216 9.216 | 6 6
+   8.00 | 0.392 0.392 | 0.3936 0.3935 | 9.205 9.203 | 8 8
+   8.25 | 0.392 0.392 | 0.3931 0.3931 | 9.222 9.222 | 8 8
+   8.50 | 0.368 0.368 | 0.3822 0.3822 | 9.208 9.208 | 8 8
+   8.75 | 0.390 0.390 | 0.3855 0.3855 | 9.184 9.184 | 5 5
+   9.00 | 0.390 0.390 | 0.3934 0.3934 | 9.209 9.209 | 6 6
+  main coarse 4-9 m: largest over 0.5 m -6.2% from 8.0 m; absolute -0.0244 from 8.0 m; 9 m over 4 m 1.117
+  main coarse 5-8 m: largest over 0.5 m +4.8% from 6.25 m; absolute +0.0173 from 6.25 m; 8 m over 5 m 1.130
+  main fine 4-9 m: largest over 0.5 m +5.6% from 4.25 m; absolute +0.0200 from 6.5 m; 9 m over 4 m 1.129
+  main fine 5-8 m: largest over 0.5 m +5.5% from 6.5 m; absolute +0.0200 from 6.5 m; 8 m over 5 m 1.105
+  main without the paint 4-9 m: largest over 0.5 m +4.5% from 6.5 m; absolute +0.3898 from 6.5 m; 9 m over 4 m 1.138
+  main without the paint 5-8 m: largest over 0.5 m +4.5% from 6.5 m; absolute +0.3898 from 6.5 m; 8 m over 5 m 1.110
+  head coarse 4-9 m: largest over 0.5 m -6.2% from 8.0 m; absolute -0.0244 from 8.0 m; 9 m over 4 m 1.052
+  head coarse 5-8 m: largest over 0.5 m +5.2% from 6.5 m; absolute +0.0197 from 6.5 m; 8 m over 5 m 1.065
+  head fine 4-9 m: largest over 0.5 m +5.4% from 4.25 m; absolute +0.0193 from 4.25 m; 9 m over 4 m 1.059
+  head fine 5-8 m: largest over 0.5 m +4.5% from 5.75 m; absolute +0.0167 from 5.75 m; 8 m over 5 m 1.043
+  head without the paint 4-9 m: largest over 0.5 m +1.5% from 5.5 m; absolute +0.1312 from 5.5 m; 9 m over 4 m 1.065
+  head without the paint 5-8 m: largest over 0.5 m +1.5% from 5.5 m; absolute +0.1312 from 5.5 m; 8 m over 5 m 1.047
+handoff540   m | coarse main head | fine main head | without the paint main head | rows
+   4.00 | 0.475 2.725 | 0.4790 2.7657 | 2.114 6.892 | 36 34
+   4.25 | 0.470 2.635 | 0.4692 2.7565 | 2.114 6.862 | 32 32
+   4.50 | 0.464 2.703 | 0.4630 2.7455 | 2.114 6.834 | 27 28
+   4.75 | 0.465 2.626 | 0.4682 2.7386 | 2.114 6.815 | 26 24
+   5.00 | 0.474 2.609 | 0.4753 2.7248 | 2.114 6.790 | 24 24
+   5.25 | 0.482 2.570 | 0.4815 2.6629 | 2.114 6.654 | 20 22
+   5.50 | 0.485 2.556 | 0.4865 2.5423 | 2.114 6.358 | 18 19
+   5.75 | 0.485 2.360 | 0.4874 2.3869 | 2.114 5.981 | 18 18
+   6.00 | 0.483 2.136 | 0.4879 2.1946 | 2.114 5.497 | 17 17
+   6.25 | 0.483 1.941 | 0.4884 1.9769 | 2.114 4.958 | 16 15
+   6.50 | 0.508 1.744 | 0.5152 1.7617 | 2.114 4.422 | 16 13
+   6.75 | 0.625 1.519 | 0.6147 1.5398 | 2.117 3.874 | 13 14
+   7.00 | 0.704 1.345 | 0.7108 1.3159 | 2.129 3.314 | 12 13
+   7.25 | 0.802 1.132 | 0.8060 1.1338 | 2.139 2.851 | 11 11
+   7.50 | 0.866 0.976 | 0.8810 0.9954 | 2.204 2.499 | 10 11
+   7.75 | 0.872 0.892 | 0.8877 0.9077 | 2.217 2.279 | 11 10
+   8.00 | 0.877 0.875 | 0.8877 0.8878 | 2.218 2.218 | 10 10
+   8.25 | 0.880 0.880 | 0.8877 0.8877 | 2.218 2.218 | 9 9
+   8.50 | 0.877 0.877 | 0.8874 0.8874 | 2.218 2.218 | 9 9
+   8.75 | 0.883 0.881 | 0.8874 0.8874 | 2.217 2.217 | 8 8
+   9.00 | 0.880 0.880 | 0.8874 0.8874 | 2.218 2.218 | 7 7
+  main coarse 4-9 m: largest over 0.5 m +38.6% from 6.5 m; absolute +0.1960 from 6.5 m; 9 m over 4 m 1.854
+  main coarse 5-8 m: largest over 0.5 m +38.6% from 6.5 m; absolute +0.1960 from 6.5 m; 8 m over 5 m 1.850
+  main fine 4-9 m: largest over 0.5 m +37.9% from 6.5 m; absolute +0.1955 from 6.5 m; 9 m over 4 m 1.853
+  main fine 5-8 m: largest over 0.5 m +37.9% from 6.5 m; absolute +0.1955 from 6.5 m; 8 m over 5 m 1.868
+  main without the paint 4-9 m: largest over 0.5 m +3.7% from 7.25 m; absolute +0.0786 from 7.25 m; 9 m over 4 m 1.049
+  main without the paint 5-8 m: largest over 0.5 m +3.7% from 7.25 m; absolute +0.0786 from 7.25 m; 8 m over 5 m 1.049
+  head coarse 4-9 m: largest over 0.5 m -27.4% from 7.0 m; absolute -0.4226 from 6.25 m; 9 m over 4 m 0.323
+  head coarse 5-8 m: largest over 0.5 m -27.4% from 7.0 m; absolute -0.4226 from 6.25 m; 8 m over 5 m 0.335
+  head fine 4-9 m: largest over 0.5 m -26.4% from 6.75 m; absolute -0.4458 from 6.5 m; 9 m over 4 m 0.321
+  head fine 5-8 m: largest over 0.5 m -26.4% from 6.75 m; absolute -0.4458 from 6.5 m; 8 m over 5 m 0.326
+  head without the paint 4-9 m: largest over 0.5 m -26.4% from 6.75 m; absolute -1.1075 from 6.5 m; 9 m over 4 m 0.322
+  head without the paint 5-8 m: largest over 0.5 m -26.4% from 6.75 m; absolute -1.1075 from 6.5 m; 8 m over 5 m 0.327

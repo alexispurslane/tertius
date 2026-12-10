@@ -42,6 +42,18 @@ public sealed class FarBorderEaseTests
             )
         );
 
+    /// <summary>A white matte wall 12 m in front of the eye, beyond the box, whose lit side faces <see cref="AddFarPanel"/>'s panel.</summary>
+    private static void AddUnlitWallThatFacesThePanel(VulkanRenderer renderer, RenderSnapshot snapshot) =>
+        snapshot.Instances.Add(
+            EnvironmentScenes.Square(
+                plane: renderer.CreateMesh(Primitives.Plane(1f)),
+                material: EnvironmentScenes.Matte(renderer),
+                center: -12 * Vector3.UnitZ,
+                halfSize: 8,
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+
     /// <summary>Draws the next frame of a running clock, 1/60 s later, and returns its far lobes.</summary>
     private static Vector3[] Draw(VulkanRenderer renderer, RenderSnapshot snapshot)
     {
@@ -233,6 +245,39 @@ public sealed class FarBorderEaseTests
                 share: 0,
                 because: $"a {refresh} takes the new far light at once"
             );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The far store lights its surfaces with the map's last irradiance, the light of the eye's surroundings
+    /// (face_light.glsl, THE SURROUNDINGS). After a camera cut inside the camera's frame, that irradiance is the old
+    /// place's. Here the old place lies in front of a glowing panel, and the new place holds only an unlit white wall, so
+    /// no draw after the cut may show any far light.
+    /// </summary>
+    [Fact]
+    public void AfterACameraCutTheLightOfTheOldPlaceLightsNoSurfaceOfTheNewPlace()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            RenderSnapshot snapshot = Space();
+            AddFarPanel(renderer, snapshot);
+            AddUnlitWallThatFacesThePanel(renderer, snapshot);
+            Vector3[] before = Draw(renderer, snapshot, draws: 3 * Turn);
+            snapshot.Instances.Clear();
+            AddUnlitWallThatFacesThePanel(renderer, snapshot);
+            snapshot.CameraCuts++;
+
+            before.Max(light => light.X).Should().BeGreaterThan(0.1f, "the panel lights the old place");
+            for (int draw = 0; draw < 2 * Turn; draw++)
+                Draw(renderer, snapshot)
+                    .Max(light => light.X)
+                    .Should()
+                    .BeLessThan(1e-4f, $"nothing lights the new place on draw {draw} after the cut");
         }
         finally
         {

@@ -622,7 +622,7 @@ float volumeOpen(int first, vec3 n)
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
 // center, such as a beam or a rail, keeps its line of columns (planeReadMask). Each walk takes the mask whose error
-// costs it least. The walks that build the light field (the taps, the plane visibility, the edge's rays and
+// costs it least. The walks that build the light field (the taps, the plane visibility and
 // finerPlanesBlock) take the touch mask: a leak there spreads light through a solid into every cell beyond it, and a
 // false block only loses light. The per-pixel read (THE READER) takes the read mask: a false block there makes a hard
 // black patch, as behind a person on a seat (#155) or under a roof frame (#156), and a leak changes one corner of a
@@ -766,7 +766,7 @@ float planeCoverPass(float cover)
 
 // THE FIELD POINT (#157): each cell's light lives at a field point in the cell's open space, and every line that reads
 // or carries a cell's light ends at its field point: the reader's lines (THE READER), the taps (volume_source.comp,
-// volume_source_border.comp), the plane visibility (volume_vis.comp) and the edge by rays (volume_prep.comp). The field
+// volume_source_border.comp) and the plane visibility (volume_vis.comp). The field
 // point is the cell's center, but where the center lies within FieldPointClearance of one of the cell's planes, at a
 // column that the plane's mask covers (THE MASK'S COVER): there the field point moves along the plane's normal to
 // FieldPointClearance on the side that the plane faces. The plane nearest the point moves it first, then the nearest of

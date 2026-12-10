@@ -1,0 +1,27 @@
+far temporal-upscale-timing
+  environment faces         nofar 0.1089 [0.1079,0.1156]  head 0.1103 [0.1067,0.1124] +0.0014 overlap
+  environment prefilter     nofar 0.0446 [0.0442,0.0483]  head 0.0444 [0.0441,0.0481] -0.0001 overlap
+  directional light volume  nofar 0.9889 [0.9861,1.1136]  head 0.9985 [0.9815,1.1214] +0.0095 overlap
+  leaving light             nofar 0.6009 [0.5989,0.6641]  head 0.6021 [0.5977,0.6630] +0.0012 overlap
+  FRAME                     nofar 6.9794 [6.9589,7.4216]  head 7.0250 [6.9393,7.5306] +0.0456 overlap
+far ter-kh4g-cabin-timing
+  environment faces         nofar 0.1522 [0.1518,0.1548]  head 0.1524 [0.1521,0.1550] +0.0002 overlap
+  environment prefilter     nofar 0.0460 [0.0458,0.0477]  head 0.0459 [0.0458,0.0469] -0.0001 overlap
+  directional light volume  nofar 1.6500 [1.6344,1.6880]  head 1.6419 [1.6378,1.6738] -0.0081 overlap
+  leaving light             nofar 1.6171 [1.6027,1.6355]  head 1.6069 [1.6020,1.6340] -0.0102 overlap
+  FRAME                     nofar 8.2961 [8.2354,8.4950]  head 8.2675 [8.2513,8.3946] -0.0287 overlap
+far ter-kh4g-crowd-timing
+  environment faces         nofar 0.0358 [0.0356,0.0359]  head 0.0362 [0.0360,0.0363] +0.0004 SEP
+  environment prefilter     nofar 0.0400 [0.0399,0.0402]  head 0.0400 [0.0399,0.0402] -0.0000 overlap
+  directional light volume  nofar 1.1729 [1.1687,1.1738]  head 1.1714 [1.1668,1.1748] -0.0015 overlap
+  leaving light             nofar 0.4511 [0.4493,0.4514]  head 0.4502 [0.4493,0.4519] -0.0009 overlap
+  FRAME                     nofar 7.1487 [7.1401,7.1528]  head 7.1530 [7.1292,7.1593] +0.0043 overlap
+exc temporal-upscale-timing
+  directional light volume  before 1.0322 [1.0300,1.0366]  keep 0.9269 [0.9253,0.9272] -0.1054 SEP  after 0.9290 [0.9230,1.0023] -0.1032 SEP
+  FRAME                     before 7.0517 [7.0462,7.1413]  keep 6.9615 [6.9284,6.9956] -0.0902 SEP  after 6.9768 [6.9291,7.2111] -0.0749 overlap
+exc ter-kh4g-cabin-timing
+  directional light volume  before 1.5009 [1.4881,1.5099]  keep 1.3395 [1.3343,1.3499] -0.1614 SEP  after 1.3384 [1.3319,1.3535] -0.1625 SEP
+  FRAME                     before 8.1310 [8.1042,8.2246]  keep 7.9708 [7.9360,8.0154] -0.1602 SEP  after 7.9720 [7.9325,8.0670] -0.1590 SEP
+exc ter-kh4g-crowd-timing
+  directional light volume  before 1.1834 [1.1813,1.1848]  keep 1.0797 [1.0733,1.0810] -0.1037 SEP  after 1.0797 [1.0750,1.0800] -0.1037 SEP
+  FRAME                     before 7.1522 [7.1461,7.1653]  keep 7.0435 [7.0245,7.0506] -0.1087 SEP  after 7.0496 [7.0266,7.0588] -0.1026 SEP

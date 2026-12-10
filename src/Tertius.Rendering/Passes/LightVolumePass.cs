@@ -625,8 +625,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     /// <summary>
     /// Places this frame's grids around the eye, before any pass records, and writes the outer grid's box into the frame
-    /// constants (<see cref="GpuFrameConstants.VolumeBox"/>): the environment faces, which record before this pass, clip
-    /// their fragments by it (https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture").
+    /// constants (<see cref="GpuFrameConstants.VolumeBox"/>): the environment faces, which record before this pass, keep
+    /// the far store black where the eye's first surface lies inside it (face_light.glsl, THE FAR MASK).
     /// </summary>
     public override void Prepare(FrameContext context)
     {

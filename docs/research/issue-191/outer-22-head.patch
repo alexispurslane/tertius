@@ -1,0 +1,457 @@
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index fc5fd3b..48f153e 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -18,7 +18,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     // camera (volume.glsl, shareAt).
+     private const int Levels = 3;
+     private const int FineSide = 16;
+-    private const int OuterSide = 18;
++    private const int OuterSide = 22;
+     private const int OuterWidth = 1;
+     private const int Directions = 32;
+     private const int Taps = 27;
+@@ -178,7 +178,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
+     // The lists of the taps near movers (LightGrid.moverList), after the movers' radiances: 64,794,912 bytes in. They start
+     // with the arguments and the count of each list's indirect dispatch. The first list holds at most one tap of each pair
+     // of opposite taps, and the second at most every border tap.
+-    internal const int ListedBorderTaps = 48104;
++    internal const int ListedBorderTaps = 56600;
+     private const uint MoverListOffset = MoversRadianceOffset + MoversRadianceBytes;
+     private const uint MoverListBytes = (8 + CellCount * (Taps / 2) + ListedBorderTaps) * 4;
+ 
+diff --git a/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs b/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
+index 327a6fe..f3c2ba0 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumeRestCache.cs
+@@ -32,7 +32,7 @@ namespace Tertius.Rendering;
+ internal sealed unsafe class LightVolumeRestCache : IDisposable
+ {
+     private const int Levels = 3;
+-    private const int CellCount = 14024;
++    private const int CellCount = 18840;
+ 
+     /// <summary>
+     /// The bytes of a slot: 18 bins of 32 and the 18 bins' looks of the group at rest, 28 bytes each (volume.glsl, THE
+@@ -330,7 +330,7 @@ internal sealed unsafe class LightVolumeRestCache : IDisposable
+     // A cell's slot along one axis: the cell modulo the side, as volume_rest_cache.glsl's slotOf gives it.
+     private static int SlotAlong(int cell, int side) => (cell % side + side) % side;
+ 
+-    private static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
++    private static int SideOf(int level) => level == Levels - 1 ? 22 : 16;
+ 
+     private static int FirstCellOf(int level) =>
+         level switch
+diff --git a/src/Tertius.Rendering/Shaders/volume.glsl b/src/Tertius.Rendering/Shaders/volume.glsl
+index 57ba781..08678fe 100644
+--- a/src/Tertius.Rendering/Shaders/volume.glsl
++++ b/src/Tertius.Rendering/Shaders/volume.glsl
+@@ -106,7 +106,7 @@ const float BinPlaceScale = 256.0;
+ #ifdef VOLUME_BINS
+ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer LightBins
+ {
+-    layout(offset = 16155712) uint binWords[];
++    layout(offset = 21703744) uint binWords[];
+ }
+ volumeBins;
+ #endif
+diff --git a/src/Tertius.Rendering/Shaders/volume_layout.glsl b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+index ba11d03..81e1251 100644
+--- a/src/Tertius.Rendering/Shaders/volume_layout.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_layout.glsl
+@@ -6,13 +6,13 @@
+ 
+ const int Levels = 3;
+ const int FineSide = 16;
+-const int MaxSide = 18;
++const int MaxSide = 22;
+ const int Directions = 32;
+ const int Taps = 27;
+ // 16³ + 16³ + 18³ cells: the sum of cellsOf over the levels.
+-const int CellCount = 14024;
++const int CellCount = 18840;
+ // The taps of volume_source_border.comp: the length of LightVolumePass.BorderTaps, which a test compares.
+-const int ListedBorderTaps = 48104;
++const int ListedBorderTaps = 56600;
+ // The pixels per row of the shading pass's raster, which holds one pixel per plane slot at planeSlotIndex
+ // (volume_shade.frag): 21 rows of 4096 cover the 84,144 slots.
+ const int PlaneColumns = 4096;
+diff --git a/src/Tertius.Rendering/Shaders/volume_movers.glsl b/src/Tertius.Rendering/Shaders/volume_movers.glsl
+index 4f4e52c..47d447c 100644
+--- a/src/Tertius.Rendering/Shaders/volume_movers.glsl
++++ b/src/Tertius.Rendering/Shaders/volume_movers.glsl
+@@ -58,7 +58,7 @@ struct MoverStep
+ };
+ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer MoverSteps
+ {
+-    layout(offset = 16155712) MoverStep moverSteps[CellCount * Taps]; // stale in a tap without TapMoversBit
++    layout(offset = 21703744) MoverStep moverSteps[CellCount * Taps]; // stale in a tap without TapMoversBit
+ }
+ volumeMovers;
+ 
+diff --git a/src/Tertius.Rendering/Shaders/volume_sweep.comp b/src/Tertius.Rendering/Shaders/volume_sweep.comp
+index 30fe04b..c38ce38 100644
+--- a/src/Tertius.Rendering/Shaders/volume_sweep.comp
++++ b/src/Tertius.Rendering/Shaders/volume_sweep.comp
+@@ -37,9 +37,9 @@ void main()
+ 
+     for (int slice = 0; slice < side; ++slice)
+     {
+-        for (int j = 0; j < 4; ++j)
++        for (int j = 0; j < 9; ++j)
+         {
+-            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 2, j / 2);
++            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 3, j / 3);
+             if (any(greaterThanEqual(xy, ivec2(side))))
+                 continue;
+             ivec3 c;
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeBorderTapsTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeBorderTapsTests.cs
+index a29285d..377bc85 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeBorderTapsTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeBorderTapsTests.cs
+@@ -11,7 +11,7 @@ namespace Tertius.Rendering.Tests;
+ public sealed class LightVolumeBorderTapsTests
+ {
+     private const int HandoffSlot = 13;
+-    private static readonly int[] Sides = [16, 16, 18];
++    private static readonly int[] Sides = [16, 16, 22];
+ 
+     [Fact]
+     public void TheListHoldsExactlyTheTapsWhoseSourceCellLiesOutsideItsGrid()
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs
+index 10d5343..1f9c222 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeDroppedPlanesTests.cs
+@@ -16,7 +16,7 @@ namespace Tertius.Rendering.Tests;
+ public sealed class LightVolumeDroppedPlanesTests
+ {
+     private const float Radiance = 8;
+-    private const int CellCount = 14024;
++    private const int CellCount = 18840;
+     private static readonly int[] Sides = [16, 16, 18];
+     private static readonly int[] FirstCells = [0, 4096, 8192];
+ 
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeFieldPointTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeFieldPointTests.cs
+index 0b5b076..4ef9838 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeFieldPointTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeFieldPointTests.cs
+@@ -425,7 +425,7 @@ public sealed class LightVolumeFieldPointTests
+ 
+         var passes = new List<uint>();
+         for (int z = 4; z < 12; z++)
+-            passes.Add(taps[2 * (13 * 14024 + 16 * (6 + 16 * z))] & 0xffff);
++            passes.Add(taps[2 * (13 * 18840 + 16 * (6 + 16 * z))] & 0xffff);
+ 
+         VolumeTestReport.Write($"Field point, hand-over taps of the cells on a floor: {string.Join(", ", passes)}");
+         passes
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeLatticeLineTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeLatticeLineTests.cs
+index 1251ef5..36a2b89 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeLatticeLineTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeLatticeLineTests.cs
+@@ -20,7 +20,7 @@ namespace Tertius.Rendering.Tests;
+ [Collection(GpuCollection.Name)]
+ public sealed class LightVolumeLatticeLineTests
+ {
+-    private const int CellCount = 14024;
++    private const int CellCount = 18840;
+ 
+     /// <summary>A part of the scene: its box in C's coordinates and its turn around the first axis, in degrees.</summary>
+     public sealed record Part(Vector3 Low, Vector3 High, float Tilt = 0)
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeLayoutTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeLayoutTests.cs
+index 8025e40..b16f050 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeLayoutTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeLayoutTests.cs
+@@ -18,7 +18,7 @@ public sealed class LightVolumeLayoutTests
+         // The three image channels check levels 0, 1 and 2. Every coordinate, including the shell's last cell,
+         // executes the production shader functions. The remaining pixels lie outside the checked range.
+         Enumerable
+-            .Range(0, level == 2 ? 5832 : 4096)
++            .Range(0, level == 2 ? 10648 : 4096)
+             .Where(cell => values[4 * cell + level] != 1)
+             .Should()
+             .BeEmpty("every cell must address its own storage");
+@@ -30,7 +30,7 @@ public sealed class LightVolumeLayoutTests
+         float[] values = Probe();
+ 
+         Enumerable
+-            .Range(0, 5832)
++            .Range(0, 10648)
+             .Where(cell => values[4 * cell + 3] != 1)
+             .Should()
+             .BeEmpty("an empty volume transmits the whole sky through every cell, including the final dispatch tail");
+@@ -44,7 +44,7 @@ public sealed class LightVolumeLayoutTests
+         float[] values = Probe(shader: "volume_surface_probe.comp", surface: (new(x, y, z), new(0.25f)));
+ 
+         Enumerable
+-            .Range(0, 5832)
++            .Range(0, 10648)
+             .Sum(cell => values[4 * cell])
+             .Should()
+             .BeApproximately(
+@@ -61,7 +61,7 @@ public sealed class LightVolumeLayoutTests
+     {
+         VulkanRenderer renderer = Gpu.Headless(
+             width: 128,
+-            height: 48,
++            height: 96,
+             screenTrace: ScreenTrace.Default,
+             warmUpFrames: 0,
+             lightVolume: true
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs
+index a9ab923..4ed91a3 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeOuterEdgeTests.cs
+@@ -103,7 +103,7 @@ public sealed class LightVolumeOuterEdgeTests
+     }
+ 
+     /// <summary>
+-    /// A roof in the outer grid's last layer: the bell's roof lies 8.2 m above the origin, in the outer grid's top layer,
++    /// A roof in the outer grid's last layer: the bell's roof lies 10.2 m above the origin, in the outer grid's top layer,
+     /// as the deck's roof lies over the cabin. The camera stands from 0.4 m below to 0.4 m above the origin, so the roof
+     /// takes every place in its layer that a walk gives it. Until #191 the top layer faded toward the sky, and below a
+     /// share of 1/2 (the eyes below the origin) 0.24 to 0.92 of the sky ran down through the roof into every layer under
+@@ -118,9 +118,9 @@ public sealed class LightVolumeOuterEdgeTests
+     [InlineData(0.4f)]
+     public void TheCellsUnderARoofInTheOuterGridsLastLayerGetNoSkyThroughTheRoof(float eye)
+     {
+-        (Vector4[] field, Vector4 grid) = FieldUnderABell(roof: 8.2f, eye: eye);
++        (Vector4[] field, Vector4 grid) = FieldUnderABell(roof: 10.2f, eye: eye);
+         int side = VolumeSweepLayout.SideOf(Outer);
+-        (8.2f - eye)
++        (10.2f - eye)
+             .Should()
+             .BeInRange(
+                 grid.Y + (side - 1) * grid.W,
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumePlaneLookTests.cs b/tests/Tertius.Rendering.Tests/LightVolumePlaneLookTests.cs
+index 44a9b46..d42e676 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumePlaneLookTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumePlaneLookTests.cs
+@@ -81,7 +81,7 @@ public sealed class LightVolumePlaneLookTests
+             long binArea = 0,
+                 moversArea = 0;
+             int larger = 0;
+-            for (int cell = 0; cell < 14024; cell++)
++            for (int cell = 0; cell < 18840; cell++)
+             for (int bin = 0; bin < VolumePlanes.BinsPerCell; bin++)
+             {
+                 uint area = bins[(cell * VolumePlanes.BinsPerCell + bin) * VolumePlanes.BinWords];
+@@ -284,7 +284,7 @@ public sealed class LightVolumePlaneLookTests
+ 
+             int[] restricted = new int[3];
+             var mismatches = new List<string>();
+-            for (int cell = 0; cell < 14024; cell++)
++            for (int cell = 0; cell < 18840; cell++)
+             {
+                 int[] kept = VolumePlanes.KeptBins(bins, cell);
+                 for (int slot = 0; slot < kept.Length; slot++)
+@@ -377,7 +377,7 @@ public sealed class LightVolumePlaneLookTests
+     private static uint[] KeptPlaneLooks(uint[] planes, uint[] looks)
+     {
+         var kept = new List<uint>();
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+             foreach ((int slot, _) in VolumePlanes.SlotsOf(planes, cell))
+                 kept.AddRange(
+                     looks.AsSpan(VolumePlanes.PlaneLookAt(0, cell, slot), 2 * VolumePlanes.LookWords).ToArray()
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumePlanesTests.cs b/tests/Tertius.Rendering.Tests/LightVolumePlanesTests.cs
+index 77a3e36..edd7457 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumePlanesTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumePlanesTests.cs
+@@ -199,7 +199,7 @@ public sealed class LightVolumePlanesTests
+         int[] maskMismatches = new int[3];
+         int[] sumMismatches = new int[3];
+         string first = "";
+-        for (int bin = 0; bin < 14024 * VolumePlanes.BinsPerCell; bin++)
++        for (int bin = 0; bin < 18840 * VolumePlanes.BinsPerCell; bin++)
+         {
+             int at = bin * VolumePlanes.BinWords;
+             int level = VolumePlanes.LevelOfCell(bin / VolumePlanes.BinsPerCell);
+@@ -249,7 +249,7 @@ public sealed class LightVolumePlanesTests
+         int planes = 0;
+         int mismatches = 0;
+         string first = "";
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+         {
+             VolumePlanes.Plane[] mine = VolumePlanes.PlanesOf(gpu, cell);
+             VolumePlanes.Plane[] theirs = VolumePlanes.PlanesOf(reference, cell);
+@@ -312,7 +312,7 @@ public sealed class LightVolumePlanesTests
+         int overfull = 0;
+         int mismatches = 0;
+         string first = "";
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+         {
+             int withArea = Enumerable
+                 .Range(0, VolumePlanes.BinsPerCell)
+@@ -366,7 +366,7 @@ public sealed class LightVolumePlanesTests
+         int[] differing = new int[3];
+         float[] farthest = new float[3];
+         float[] fullFarthest = new float[3];
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+         {
+             int level = VolumePlanes.LevelOfCell(cell);
+             VolumePlanes.Plane[] fromLevels = VolumePlanes.PlanesOf(planes, cell);
+@@ -433,7 +433,7 @@ public sealed class LightVolumePlanesTests
+ 
+         int[] differing = new int[3];
+         const int planeWords = 2 * VolumePlanes.PlanesPerCell;
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+             if (
+                 !withLevels
+                     .AsSpan(cell * planeWords, planeWords)
+@@ -502,7 +502,7 @@ public sealed class LightVolumePlanesTests
+         int[] differing = new int[3];
+         float[] farthest = new float[3];
+         const int planeWords = 2 * VolumePlanes.PlanesPerCell;
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+         {
+             if (
+                 withLevels
+@@ -604,7 +604,7 @@ public sealed class LightVolumePlanesTests
+ 
+         int[] counted = new int[3];
+         float[] worst = new float[3];
+-        for (int cell = 0; cell < 14024; cell++)
++        for (int cell = 0; cell < 18840; cell++)
+         {
+             int level = VolumePlanes.LevelOfCell(cell);
+             Vector4 grid = grids[level];
+@@ -1016,7 +1016,7 @@ public sealed class LightVolumePlanesTests
+             int cell = VolumePlanes.CellOf(0, c);
+             // The tap from the cell at +x: the source cell is c - v, so v is (-1, 0, 0).
+             int slot = VolumeSweepLayout.TapSlot((-1, 0, 0));
+-            double share = (taps[2 * (slot * 14024 + cell)] & 0xffff) / 65535.0;
++            double share = (taps[2 * (slot * 18840 + cell)] & 0xffff) / 65535.0;
+ 
+             VolumeTestReport.Write(
+                 $"Planes, tap past a panel's edge {edgeAboveTheLine:F4} m above the line: pass={share:G4}"
+@@ -1671,7 +1671,7 @@ public sealed class LightVolumePlanesTests
+         foreach ((int cell, int slot, Vector3 from, Vector3 to) in TapsInsideTheFineGrid(fieldPoints))
+         {
+             bool blocked = VolumePlanes.Blocked(planes: planes, level: 0, a: from, b: to);
+-            uint pass = taps[2 * (slot * 14024 + cell)] & 0xffff;
++            uint pass = taps[2 * (slot * 18840 + cell)] & 0xffff;
+             if (blocked)
+                 closed++;
+             if (pass != (blocked ? 0u : 0xffffu) && disagreements++ == 0)
+@@ -1700,7 +1700,7 @@ public sealed class LightVolumePlanesTests
+         foreach ((int cell, int slot, _, _) in TapsInsideTheFineGrid(fieldPoints))
+         {
+             int steps = Math.Abs(slot % 3 - 1) + Math.Abs(slot / 3 % 3 - 1) + Math.Abs(slot / 9 - 1);
+-            int at = 2 * (slot * 14024 + cell);
++            int at = 2 * (slot * 18840 + cell);
+             if (steps != 1 || (taps[at] & 0xffff) != 0)
+                 continue;
+             closed++;
+@@ -1803,7 +1803,7 @@ public sealed class LightVolumePlanesTests
+             (Vector4[] areaNormals, _, int[] facings, uint[] visMasks) = renderer.ReadVolumePlaneVisibility();
+             const int Up = 2;
+             int slot = Enumerable.Range(0, 6).FirstOrDefault(s => facings[6 * cell + s] == Up);
+-            uint mask = visMasks[slot * 14024 + cell];
++            uint mask = visMasks[slot * 18840 + cell];
+             (int X, int Y, int Z)[] beside = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)];
+             int[] seen = [.. beside.Select(v => (int)(mask >> VolumeSweepLayout.TapSlot(v)) & 1)];
+ 
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeRestCacheTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeRestCacheTests.cs
+index 16afc5d..4ed78bb 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeRestCacheTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeRestCacheTests.cs
+@@ -24,7 +24,7 @@ public sealed class LightVolumeRestCacheTests
+     private const int FineSlab = 16 * 16;
+ 
+     // Every cell of the three grids: 16³ + 16³ + 18³.
+-    private const int CellCount = 14024;
++    private const int CellCount = 18840;
+ 
+     /// <summary>
+     /// A seeded camera path walks through a still scene with a mover: moves of millimeters inside one placement of the
+diff --git a/tests/Tertius.Rendering.Tests/LightVolumeSnapBlendTests.cs b/tests/Tertius.Rendering.Tests/LightVolumeSnapBlendTests.cs
+index 0db9d2e..b45f935 100644
+--- a/tests/Tertius.Rendering.Tests/LightVolumeSnapBlendTests.cs
++++ b/tests/Tertius.Rendering.Tests/LightVolumeSnapBlendTests.cs
+@@ -375,12 +375,12 @@ public sealed class LightVolumeSnapBlendTests
+                     entity: entity++
+                 )
+             );
+-        Add(material: gray, center: new(0, -1.5f, 0), size: new(6, 0.08f, 14));
+-        Add(material: gray, center: new(0, 2.5f, 0), size: new(6, 0.08f, 14));
+-        Add(material: gray, center: new(-3, 0.5f, 0), size: new(0.08f, 4, 14));
+-        Add(material: gray, center: new(3, 0.5f, 0), size: new(0.08f, 4, 14));
+-        Add(material: red, center: new(0, 0.5f, -7), size: new(6, 4, 0.08f));
+-        Add(material: white, center: new(0, 0.5f, 7), size: new(6, 4, 0.08f));
++        Add(material: gray, center: new(0, -1.5f, 0), size: new(6, 0.08f, 18));
++        Add(material: gray, center: new(0, 2.5f, 0), size: new(6, 0.08f, 18));
++        Add(material: gray, center: new(-3, 0.5f, 0), size: new(0.08f, 4, 18));
++        Add(material: gray, center: new(3, 0.5f, 0), size: new(0.08f, 4, 18));
++        Add(material: red, center: new(0, 0.5f, -9), size: new(6, 4, 0.08f));
++        Add(material: white, center: new(0, 0.5f, 9), size: new(6, 4, 0.08f));
+         return scene;
+     }
+ 
+diff --git a/tests/Tertius.Rendering.Tests/VolumePlanes.cs b/tests/Tertius.Rendering.Tests/VolumePlanes.cs
+index d2a3823..32e01a0 100644
+--- a/tests/Tertius.Rendering.Tests/VolumePlanes.cs
++++ b/tests/Tertius.Rendering.Tests/VolumePlanes.cs
+@@ -48,9 +48,9 @@ internal static class VolumePlanes
+     /// Where the planes' center masks start in a planes array of the GPU or <see cref="Reduce"/>: after the two words of
+     /// every slot, three words per cell, slot s in bits 16 × (s &amp; 1) of the word 3 × cell + s / 2.
+     /// </summary>
+-    public const int CentersStart = 14024 * PlanesPerCell * 2;
++    public const int CentersStart = 18840 * PlanesPerCell * 2;
+ 
+-    public static int SideOf(int level) => level == 2 ? 18 : 16;
++    public static int SideOf(int level) => level == 2 ? 22 : 16;
+ 
+     public static int FirstCellOf(int level) => level * 4096;
+ 
+@@ -210,7 +210,7 @@ internal static class VolumePlanes
+     public static uint[] Bins(Placed[] instances, Vector4[] grids, bool fullDetail = false)
+     {
+         ImmutableArray<MeshLod>[] chains = [.. instances.Select(i => fullDetail ? [] : StagedMesh.Of(i.Mesh).Lods)];
+-        uint[] bins = new uint[14024 * BinsPerCell * BinWords];
++        uint[] bins = new uint[18840 * BinsPerCell * BinWords];
+         for (int level = 0; level < 3; level++)
+         {
+             Vector4 grid = grids[level];
+@@ -722,7 +722,7 @@ internal static class VolumePlanes
+     /// The first word of the look block <paramref name="group"/> (a group, or <see cref="MoversShapeBlock"/>) in
+     /// <paramref name="bin"/> of <paramref name="cell"/>.
+     /// </summary>
+-    public static int LookAt(int group, int cell, int bin) => ((group * 14024 + cell) * BinsPerCell + bin) * LookWords;
++    public static int LookAt(int group, int cell, int bin) => ((group * 18840 + cell) * BinsPerCell + bin) * LookWords;
+ 
+     /// <summary>
+     /// The first word of the look of <paramref name="group"/> in the plane slot <paramref name="slot"/> of
+@@ -894,8 +894,8 @@ internal static class VolumePlanes
+     /// </summary>
+     public static uint[] Reduce(uint[] bins)
+     {
+-        uint[] planes = new uint[CentersStart + 14024 * 3];
+-        for (int cell = 0; cell < 14024; cell++)
++        uint[] planes = new uint[CentersStart + 18840 * 3];
++        for (int cell = 0; cell < 18840; cell++)
+         {
+             uint taken = 0;
+             for (int s = 0; s < PlanesPerCell; s++)
+diff --git a/tests/Tertius.Rendering.Tests/VolumeSweepLayout.cs b/tests/Tertius.Rendering.Tests/VolumeSweepLayout.cs
+index a4b7606..d84b36d 100644
+--- a/tests/Tertius.Rendering.Tests/VolumeSweepLayout.cs
++++ b/tests/Tertius.Rendering.Tests/VolumeSweepLayout.cs
+@@ -11,11 +11,11 @@ internal static class VolumeSweepLayout
+ {
+     public const int Levels = 3;
+     public const int Directions = 32;
+-    public const int CellCount = 14024;
++    public const int CellCount = 18840;
+     public const int HandOffSlot = 13;
+ 
+     /// <summary>The cells per axis of <paramref name="level"/>'s grid.</summary>
+-    public static int SideOf(int level) => level == Levels - 1 ? 18 : 16;
++    public static int SideOf(int level) => level == Levels - 1 ? 22 : 16;
+ 
+     /// <summary>The global index of the first cell of <paramref name="level"/>.</summary>
+     public static int FirstCellOf(int level) => level * 4096;
