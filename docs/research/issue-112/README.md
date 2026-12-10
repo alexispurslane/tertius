@@ -1,9 +1,78 @@
 # Rough reflections from the environment map (#112)
 
-A prototype behind a research switch. No test covers it yet. The pictures and numbers come from commit 69a208dd4, whose
-base is c2fd558e8 of #198. After the merge of 43690ec80, the stills of the deck and the exit cabin are the same.
+The engine takes the reflection that no ray gives from the environment, times the local reflection share (ARCHITECTURE.md,
+"The local reflection"). `final/` holds the record of that form. "The prototype" below holds the choice among three
+states of a research switch, which no longer exists.
 
-## The states of the switch
+## The final form
+
+The base is 6b9fb850b of #198. The new build is b6cfb00ea. Both films hold one exposure.
+
+### The steps in the films
+
+A step is the change of a tile's mean level (0 to 255) from one frame to the next, less the mean change of the frames
+before and after it. A frame has 32 × 18 tiles.
+
+| Film | New steps more than 3 levels above the base's | Base steps more than 3 levels above the new ones | Largest step, base | Largest step, new |
+|---|---|---|---|---|
+| Walk | 87 | 196 | 164.0 | 168.5 |
+| Hand-off | 63 | 298 | 137.5 | 137.5 |
+
+The prototype stepped in two frames of the walk, because a rough surface took a redrawn face of the map at once. The eased
+levels remove both steps:
+
+| Frames | Largest step beyond the base's, prototype | The same, new | Largest step, base | Largest step, new |
+|---|---|---|---|---|
+| 85 to 86 | 35.5 | 3.5 | 9.0 | 9.5 |
+| 105 to 106 | 28.5 | 2.5 | 26.5 | 25.5 |
+
+### The row: where the brown went
+
+The strips of roughness 0.3 to 0.5 lost the brown wall because the map's box was not the room. The box enclosed the bounding
+spheres of the meshes: 19.8 × 18.4 × 19.8 m around a room of 8 × 3.2 × 8 m. At roughness 0.3 the lookup then pointed 9°
+too high, at the dark upper wall. The map's box now encloses the boxes of the meshes. The share plays no part there: it
+is 1.
+
+`final/tables/row-levels.txt` holds the strips. At roughness 0.5 the level is 96, where rays give 87 and the base gave 120.
+The ratio of red to blue is 1.51, where rays give 2.11 and the base gave 1.54. The map's lobe at the eye also takes in the
+white floor. So the ray limit stays at 0.5.
+
+### The glossy lobes
+
+Only their transmission has readers: the tracer's miss (`volumeTransmissionAt`) and the sharp part of a reflection that no
+trace replaces. So the filter and the buffers hold no color for them. The volume's buffer shrinks from 65,927,456 to
+64,485,536 bytes, and the light volume pass takes at most 0.007 ms less. The targets of the eased levels add 65,280 bytes per map and 1,008 bytes.
+
+### The GPU time
+
+The median of six runs on aleph's RX 9060 XT, at 1920 × 1080 and 2/3 render scale, in ms. On
+the deck and in the crowd the change of the frame stays within the noise. In the exit cabin the runs of the two builds
+overlap by only 0.003 ms, and the leaving light pass explains most of the change, so the cost is real. The deck ran on the build before the merge of 6b9fb850b, against 7c382adb3.
+
+| Scene | Frame, base | Frame, new | Leaving light | Light volume | Prefilter |
+|---|---|---|---|---|---|
+| Deck | 6.957 | 6.975 (+0.018) | +0.031 | −0.006 | +0.005 |
+| Exit cabin | 8.266 | 8.346 (+0.080) | +0.060 | +0.002 | +0.006 |
+| Crowd | 7.144 | 7.154 (+0.010) | +0.001 | −0.006 | +0.004 |
+
+A first run of the exit cabin, on the same builds as the deck, gave 8.217 and 8.258 (+0.041).
+
+### The reflected light on the near floor of the walk
+
+The indirect specular light as a multiple of the light that rays give there, over four blocks of frames: 3.7 to 9.3 for the
+base, and 2.1 to 5.6 for the new form. With the share taken on the surface's normal it was 16 to 57, because the map's lobe
+brought the bright end of the corridor onto a floor that does not see it.
+
+### Mutants
+
+`final/tables/mutants.md` lists the hand-chosen mutants, with the test that kills each one.
+
+## The prototype
+
+The pictures and numbers in `pictures/` and `tables/` come from commit 69a208dd4, whose base is c2fd558e8 of #198. After the
+merge of 43690ec80, the stills of the deck and the exit cabin were the same.
+
+### The states of the switch
 
 Reflection rays give the reflection of a surface up to the ray limit, a roughness of 0.5 by default. Their share fades
 from 1 to 0 over the last 0.1 of roughness before the limit. The switch `TERTIUS_ROUGH_REFLECTIONS` says where the rest
@@ -21,7 +90,7 @@ same normal, both as luminance (Lazarov 2013). A map state reads no color of the
 
 `TERTIUS_TRACE_ROUGHNESS` sets the ray limit.
 
-## Where the correction for the pixel's place works
+### Where the correction for the pixel's place works
 
 Every map in these scenes has a box for `boxProjectedDirection`. The box encloses the bounding spheres of all meshes of the map,
 so it is larger than the room, and the correction is weak:
@@ -35,7 +104,7 @@ so it is larger than the room, and the correction is weak:
 
 The boxes of the orbit cabin, the hand-off, the hallway and the crowd were not read.
 
-## Results
+### Results
 
 - `map` removes the deck's dark pool, but it leaks. It gives the exit cabin's dark floor 9 to 13 times the traced
   reflection from 0 to 5 m, and it turns the walk pale.
@@ -52,7 +121,7 @@ The boxes of the orbit cabin, the hand-off, the hallway and the crowd were not r
 - A ray limit of 0.3 removes the grain on the hand-off's dark floor and wall. In the row it loses the brown wall that the
   strips of roughness 0.3 and 0.4 reflect.
 
-## Files
+### Files
 
 - `pictures/`: stills with the base on the left unless the name says otherwise, and the films of the walk. The films hold
   one exposure. The stills use their own settled exposure. The row's stills hold one exposure, except
@@ -70,3 +139,11 @@ The boxes of the orbit cabin, the hand-off, the hallway and the crowd were not r
 - `tools/`: `ro_patch.py` and `ro_patch2.py` make the readout build. The other scripts take its pictures.
   `tools/path-trace/` is #197's CPU path tracer with a mode for the GGX lobe. In `tools/batch.sh`, `$S` is the work
   folder and `$W` the worktree.
+
+The folder `final/` holds these files:
+
+- `pictures/`: stills and films, the base on the left and the new build on the right. The base of the row is 7c382adb3 with
+  the row's scene, because #198 does not have that scene.
+- `tables/`: the steps of both films, the row's levels, the timing and the mutants.
+- `tools/`: `pk4.py` and `pkh.py` find the steps, `hue.py` reads the row, and `lin2.py` compares the linear reflected light
+  with the rays'.
