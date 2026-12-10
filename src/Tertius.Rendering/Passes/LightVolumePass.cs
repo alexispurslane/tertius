@@ -150,8 +150,20 @@ internal sealed unsafe class LightVolumePass : RenderPass
 
     internal const uint BorderLightBytes = Directions * BorderLobes * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the far lobes: 57,111,936 bytes in.
-    private const uint BorderTapsOffset = BorderLightOffset + BorderLightBytes;
+    // The outer grid's cells: the last level's, after the finer levels' cells.
+    private const int OuterCells = OuterSide * OuterSide * OuterSide;
+    private const int FirstOuterCell = CellCount - OuterCells;
+
+    // The outer grid's lobes that the last frame showed (volume.glsl, THE SNAP BLEND), after the far lobes: 57,111,936
+    // bytes in, twelve vec4 per outer cell.
+    private const uint SnapHistoryOffset = BorderLightOffset + BorderLightBytes;
+    private const uint SnapHistoryBytes = OuterCells * 12 * 16;
+
+    // The list of border taps (LightGrid.borderTaps), after the outer grid's last lobes: 58,231,680 bytes in.
+    private const uint BorderTapsOffset = SnapHistoryOffset + SnapHistoryBytes;
+
+    // THE SNAP BLEND: the frames over which the outer grid's lobes move from the last frame's to the new ones after a snap.
+    private const uint SnapBlendFrames = 8;
 
     // The tap slot of the vector (0, 0, 0): a cell's own center, which volume_source_border.comp hands off to the coarser
     // grid where the cell's share is below 1.
@@ -167,11 +179,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 57,303,840 (54.65 MiB). Holds grid headers, the planes' records and
+    /// The size of the volume's buffer in bytes: 58,423,584 (55.72 MiB). Holds grid headers, the planes' records and
     /// outgoing light, six packed planes per cell, per-group direct light, 27-bit plane visibility masks, 27-tap transfer
     /// packs, packed sweep preparation words and the cell-center field (which the bins share from the capture to the
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
-    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes and the list of border taps.
+    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes, the outer grid's last shown lobes
+    /// and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -284,6 +297,13 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
     private readonly Pipeline border;
+    private readonly Pipeline snapBlend;
+
+    // THE SNAP BLEND: the outer grid's place in the last frame that stored its lobes, in cells from this frame's anchor
+    // (MoveAnchor), whether the history holds them, and the frames of the blend left, the frame of the snap included.
+    private GpuGridCells lastOuterCells;
+    private bool snapHistory;
+    private uint snapBlendLeft;
 
     // The far store (EnvironmentMap.FarLight) that volume_border.comp reads, or null without the environment map.
     private readonly GpuImage? farLight;
@@ -348,6 +368,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             filter = Compute("volume_filter");
             bounce = Compute("volume_bounce");
             border = CacheCompute("volume_border");
+            snapBlend = Compute("volume_snap_blend");
         }
         catch
         {
@@ -588,6 +609,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         if (KeepCapture)
         {
             looksZero = false;
+            snapHistory = false;
             return;
         }
         // The restriction adds each finer cell's bins and looks into the coarser grids, and the reduce pass fits each
@@ -608,7 +630,10 @@ internal sealed unsafe class LightVolumePass : RenderPass
         context.TimeStep("planes");
         looksZero = true;
         if (KeepBins)
+        {
+            snapHistory = false;
             return;
+        }
 
         ShadePlanes(context);
         context.TimeStep("shading");
@@ -627,6 +652,35 @@ internal sealed unsafe class LightVolumePass : RenderPass
         RecordBorder(context);
         context.TimeStep("border");
         RecordBounces(context);
+        RecordSnapBlend(context, frameCells[Levels - 1]);
+    }
+
+    // THE SNAP BLEND (volume_snap_blend.comp): after the outer grid snaps, its lobes move from the lobes that the last
+    // frame showed at each place to the new ones over SnapBlendFrames frames, and then each frame stores the lobes that
+    // it shows. A snap during a blend starts a whole blend from the lobes shown at that moment. A frame that resets every
+    // history (FrameHistory.PendingFrame.Reset: a camera cut, another camera frame, the first draw of a still), one whose
+    // anchor started over (MoveAnchor) and one after a jump of more than one cell show their own lobes, and end a blend.
+    private void RecordSnapBlend(FrameContext context, GpuGridCells cells)
+    {
+        int dx = cells.X - lastOuterCells.X,
+            dy = cells.Y - lastOuterCells.Y,
+            dz = cells.Z - lastOuterCells.Z;
+        bool near = Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1 && Math.Abs(dz) <= 1;
+        bool kept = snapHistory && near && !context.History.Reset;
+        if (!kept)
+            snapBlendLeft = 0;
+        else if (dx != 0 || dy != 0 || dz != 0)
+            snapBlendLeft = SnapBlendFrames;
+        if (snapBlendLeft > 0)
+        {
+            uint word = (uint)(dx + 1) | (uint)(dy + 1) << 2 | (uint)(dz + 1) << 4 | snapBlendLeft << 8;
+            Dispatch(context: context, pipeline: snapBlend, index: word, x: WorkGroups(OuterCells), y: 12);
+            snapBlendLeft--;
+        }
+        Dispatch(context: context, pipeline: snapBlend, index: 0, x: WorkGroups(OuterCells), y: 12);
+        context.TimeStep("snap blend");
+        lastOuterCells = cells;
+        snapHistory = true;
     }
 
     // THE FAR LOBES (volume.glsl): writes the far light that each direction's cone gives each lobe, one workgroup per
@@ -761,7 +815,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // the anchor keeps a float step of at most 2 µm.
     //
     // Returns whether the anchor started over or stepped: then every lattice cell has a new name, and the rest cache
-    // holds nothing that the frame can use.
+    // holds nothing that the frame can use. The snap blend's history (RecordSnapBlend) keeps its lobes across a step,
+    // which renames their cells, and loses them when the anchor starts over.
     private bool MoveAnchor(Double3 eye, in RenderHome home)
     {
         bool sameHome = anchored && home.Id == anchorHome;
@@ -771,6 +826,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
         else if (!sameHome || home.Shifts != anchorShifts)
         {
             anchor = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+            snapHistory = false;
             renamed = true;
         }
         anchorHome = home.Id;
@@ -780,7 +836,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
         Double3 off = eye - anchor;
         if (Math.Abs(off.X) > AnchorReach || Math.Abs(off.Y) > AnchorReach || Math.Abs(off.Z) > AnchorReach)
         {
-            anchor += new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
+            var step = new Double3(Math.Round(off.X), Math.Round(off.Y), Math.Round(off.Z));
+            anchor += step;
+            // An outer cell is 1 m wide, so the step in meters is the change of the cells' names.
+            lastOuterCells.X -= (int)step.X;
+            lastOuterCells.Y -= (int)step.Y;
+            lastOuterCells.Z -= (int)step.Z;
             renamed = true;
         }
         return renamed;
