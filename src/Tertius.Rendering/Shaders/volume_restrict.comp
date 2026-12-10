@@ -181,8 +181,8 @@ void main()
     // The last work group runs past the parent's last cell.
     if (cell >= cellsOf(level))
         return;
-    vec4 parent = volume.grids[level], finer = volume.grids[level - 1];
-    ivec3 first = 2 * coordinates(level, cell) + ivec3(round((parent.xyz - finer.xyz) / finer.w));
+    // The finer cell at the parent's low corner: a whole number of finer cells (placeIn).
+    ivec3 first = ivec3(placeIn(level - 1, level, vec3(coordinates(level, cell))));
     if (any(lessThan(first, ivec3(-1))) || any(greaterThanEqual(first, ivec3(sideOf(level - 1)))))
         return;
     // The bins of the side's facing (THE BINS): each child bin adds a quarter of its sums to the parent's bin of the same
