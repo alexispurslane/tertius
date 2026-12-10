@@ -246,6 +246,33 @@ ivec3 directionStep(int d)
         v[major] = 3;
     return v * (ivec3(1) - 2 * ivec3(octant & 1, (octant >> 1) & 1, octant >> 2));
 }
+// THE CONES (#191). The cone of direction d is the set of the sphere's directions whose nearest source, among the four
+// sources of d's octant, is d's (volume_border.comp). By symmetry the three tilted cones of an octant have one solid
+// angle, and the four cones fill the octant's π/2 sr. The diagonal cone is a spherical triangle. Each of its corners lies
+// as near the diagonal source as two of the tilted ones, on the line where their two bisector planes meet. Its solid
+// angle comes from the formula of Van Oosterom and Strackee: about 0.3271 sr. Each tilted cone then takes a third of the
+// rest: about 0.4146 sr. The filter weighs each direction by its cone's solid angle (volume_filter.comp).
+const float OctantSolidAngle = 1.5707963267948966;
+float diagonalConeSolidAngle()
+{
+    vec3 diagonal = normalize(vec3(directionStep(3)));
+    vec3 corners[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        vec3 a = diagonal - normalize(vec3(directionStep(i)));
+        vec3 b = diagonal - normalize(vec3(directionStep((i + 1) % 3)));
+        corners[i] = normalize(cross(a, b));
+        corners[i] *= sign(dot(corners[i], diagonal));
+    }
+    float triple = abs(dot(corners[0], cross(corners[1], corners[2])));
+    float cosines = dot(corners[0], corners[1]) + dot(corners[1], corners[2]) + dot(corners[2], corners[0]);
+    return 2.0 * atan(triple, 1.0 + cosines);
+}
+// The solid angle of the cone of a tilted direction, given the diagonal cone's.
+float tiltedConeSolidAngle(float diagonalCone)
+{
+    return (OctantSolidAngle - diagonalCone) / 3.0;
+}
 // The axis along which a sweep in direction `step` advances one cell per slice: the axis of its largest component.
 int majorAxis(ivec3 step)
 {
