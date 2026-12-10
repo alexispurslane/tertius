@@ -66,7 +66,7 @@ One more step gained nothing: a second loop over the planes that need their neig
 
 ## On #191's newest head
 
-The pictures and the film compare with 45885abdc, so that they show this change alone. #191's branch then moved to c2fd558e8, with steadier lines at the grids' borders and a wider fade to the map. On the merge of the two (fbe304349), both faults stay gone (`merged-head.png`: main, c2fd558e8, the merge).
+The pictures compare with 45885abdc, so that they show this change alone. #191's branch then moved to c2fd558e8, with steadier lines at the grids' borders and a wider fade to the map. On the merge of the two (fbe304349), both faults stay gone (`merged-head.png`: main, c2fd558e8, the merge).
 
 | | c2fd558e8 | The merge |
 |---|---|---|
@@ -89,7 +89,7 @@ The Rendering suite passes on fbe304349: in Checked 4659 of 4677 tests pass and 
 
 On the same merge, the read's blind weight equals the one before it: every count and every step of the table above is the same for c2fd558e8 as for 45885abdc, and the same for the merge as for the fix.
 
-The pictures and the film of the walk were taken before the wall's condition changed ("A walking person"). The change moves at most 17 pixels by over 16 levels in any frame of the walk.
+The pictures of the walk were taken before the wall's condition changed ("A walking person"). The change moves at most 17 pixels by over 16 levels in any frame of the walk. The film shows the final rule on f2ba73132 at the right and #191's branch at 2ece96b64 at the left.
 
 ## A walking person
 
@@ -129,6 +129,41 @@ The next table follows fixed places of the still surfaces, in the frames where t
 
 Light steps over 50% are 12% more frequent. Half of the added steps over 25% lie on a dark wall behind the person, which gets more light than before, so its steps are larger against the old median. The film does not show them. In blocks of 8 x 8 pixels, the walker's film has a mean step of 0.980 levels per frame, against 0.982 on c2fd558e8. A block's blink is half of its second difference over time. 282 blocks blink by over 4 levels more than on c2fd558e8, and 1165 by over 4 levels less. With the first form it was 1063 more and 1571 less. In the crowd no block blinks by over 2 levels more.
 
+## With #191's movers' bundle
+
+#191's branch then changed how moving bodies light the volume (2ece96b64). It keeps the masks of moving surfaces in words of their own. The sheet read the word that then holds the surfaces at rest alone, so after a plain merge a body changed its block by moving: 5779 planes of the test's room did. The sheet now joins both words (`binMasks`), and `ABodyThatMovesBlocksTheReadAsItDoesAtRest` holds it. Every measurement ran again, 2ece96b64 against the merge f2ba73132, with new traced lines.
+
+| | 2ece96b64 | f2ba73132 |
+|---|---|---|
+| Blind pixels at walk 18, 28, 33, 110 and the cabin | 6684, 10506, 11622, 1944, 3537 | 1110, 3435, 4149, 387, 1625 |
+| Hard steps, same order | 1246, 1944, 1835, 716, 960 | 675, 975, 1115, 212, 622 |
+| Cabin posts: blind pixels, largest step | 631, 0.94 | 0, 0.00 |
+| Walk 110 posts: blind pixels, largest step | 790, 0.94 | 73, 0.46 |
+| Mean of the slit's 85 pixels, levels | 241.9 | 96.6 |
+| Walker: pixels of the shard's box under half of the traced light, frame 144 | 11 | 7 |
+| Walker: blind pixels, hard steps, mean of nine frames | 1627, 731 | 772, 438 |
+| Walker: planes per frame whose block changes by 0.4 or more | 1.2 | 15.5 |
+| Walker: reads that these changes alone move by over 25%, over 50% of their light | 1485, 467 | 1343, 367 |
+| Walker: the same, by over 0.5 of blind weight | 148 | 128 |
+| Walker: largest light step of all frames | 1.25 | 1.16 |
+| Walker: largest light step per frame, mean of the frames | 0.226 | 0.195 |
+| Walker: light steps over 25%, over 50% | 2927, 344 | 3011, 268 |
+| Walker: largest blind step per frame, mean of the frames | 0.151 | 0.085 |
+| Walker: blind steps over 0.5 | 192 | 68 |
+| Crowd: reads that the changes alone move by over 25%, over 50% of their light | 71, 15 | 28, 4 |
+
+In the walker's film, 136 blocks blink by over 4 levels more than on 2ece96b64, and 249 by over 4 levels less. In the crowd no block blinks by over 2 levels more. The orbit cabin and the closed hallway are the same to the pixel, and the deck differs by 1 level in one frame. In the cockpit, the mean error against the traced lines falls from 0.089 to 0.055 stops.
+
+| Scene | 2ece96b64 | f2ba73132 | Difference | Planes pass |
+|---|---|---|---|---|
+| Deck | 7.017 ms | 7.037 ms | +0.019 ms, the runs overlap | 0.026 to 0.063 ms |
+| Cabin | 8.249 ms | 8.322 ms | +0.074 ms, the runs overlap | 0.046 to 0.111 ms |
+| Crowd | 7.165 ms | 7.235 ms | +0.070 ms | 0.043 to 0.114 ms |
+
+A first timed run of the cabin gave 11.6 to 12.0 ms in 7 of its 10 runs, on both heads, and 8.3 ms in the others. The cause is not known. The table has the second run.
+
+The Rendering suite passes on f2ba73132: in Checked 4684 of 4702 tests pass and 18 are skipped, and in Release 4683 of 4701 pass and 18 are skipped.
+
 ## The rules that did not work
 
 1. The plane carried straight on. The first rule took the columns whose third of their cell lies within a third of a cell of the plane, carried on past the cell. The hull folds by 80° just above cell (11, 9, 5), so the carried plane missed its other side by about 2 cm. The hull's lip counted as slender and blocked 1/5 of the lines to a light of 88. `first-rule-slit.png` shows frames 28 and 33: #191's branch, the first rule, the final rule. A comparison of tile means over the walk missed this slit. The comparison of each tile over time found it.
@@ -162,5 +197,7 @@ The 119 and 135 new leaks at frames 28 and 33 are the sunlit surface of "What is
 
 - A bin without area counts for the sheet. Its place is a division by 0, so its height fails the comparison. The check stays, because GLSL does not promise that result.
 - A plane with a block of 0 does not end the search early. The search then ends with 0 too, only later.
+
+9 more mutants ran on f2ba73132, 4 of the wall's condition and 5 of the joined masks. All 9 are killed.
 
 An earlier run on the form with all 27 cells had 37 mutants and 2 survivors. One showed that no test held the check at the grid's border, and `AStripAtOneBorderOfAGridStaysSlenderBesideAPlateAtTheOppositeBorder` now does. The other showed that the two places need no clamp to their cells, so the clamp is gone.
