@@ -146,34 +146,7 @@ public sealed class FarBorderTests
             snapshot.Ambient = default;
             Settle(renderer, snapshot);
             Vector3[] lobes = renderer.ReadVolumeBorderLobes();
-
-            static Vector3 SourceOf(int d)
-            {
-                (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
-                return -Vector3.Normalize(new(step.X, step.Y, step.Z));
-            }
-            float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
-            double[,] sums = new double[VolumeSweepLayout.Directions, 6];
-            int size = (int)MathF.Sqrt(renderer.ReadFarLightFace(CubeFace.PositiveX).Length / 4);
-            for (int face = 0; face < CubeFaces.Count; face++)
-            for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                // Each texel goes into the cone whose source of its octant lies nearest the texel's center.
-                Vector3 unit = CubeFaces.Direction((CubeFace)face, (x + 0.5f) / size, (y + 0.5f) / size);
-                int nearest = -1;
-                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
-                {
-                    Vector3 source = SourceOf(d);
-                    if (unit.X * source.X < 0 || unit.Y * source.Y < 0 || unit.Z * source.Z < 0)
-                        continue;
-                    if (nearest < 0 || Vector3.Dot(unit, source) > Vector3.Dot(unit, SourceOf(nearest)))
-                        nearest = d;
-                }
-                double light = CubeFaces.TexelSolidAngle(x, y, size) * StarField.MeanRadiance(unit, pixelAngle).X;
-                for (int lobe = 0; lobe < 6; lobe++)
-                    sums[nearest, lobe] += light * MathF.Max(0, unit[lobe / 2] * (lobe % 2 == 0 ? 1 : -1)) / Math.PI;
-            }
+            double[,] sums = StarsCosineIntegrals(renderer);
 
             var rows = new List<string>();
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
@@ -201,6 +174,42 @@ public sealed class FarBorderTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// The stars' cosine integral over π of each direction's cone toward each diffuse lobe's axis, at direction × 6 +
+    /// lobe: the sum over the far store's texels of the cone, each at its center's direction and its exact solid angle.
+    /// Each texel goes into the cone whose source of its octant lies nearest the texel's center.
+    /// </summary>
+    private static double[,] StarsCosineIntegrals(VulkanRenderer renderer)
+    {
+        static Vector3 SourceOf(int d)
+        {
+            (int X, int Y, int Z) step = VolumeSweepLayout.DirectionStep(d);
+            return -Vector3.Normalize(new(step.X, step.Y, step.Z));
+        }
+        float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
+        double[,] sums = new double[VolumeSweepLayout.Directions, 6];
+        int size = (int)MathF.Sqrt(renderer.ReadFarLightFace(CubeFace.PositiveX).Length / 4);
+        for (int face = 0; face < CubeFaces.Count; face++)
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            Vector3 unit = CubeFaces.Direction((CubeFace)face, (x + 0.5f) / size, (y + 0.5f) / size);
+            int nearest = -1;
+            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+            {
+                Vector3 source = SourceOf(d);
+                if (unit.X * source.X < 0 || unit.Y * source.Y < 0 || unit.Z * source.Z < 0)
+                    continue;
+                if (nearest < 0 || Vector3.Dot(unit, source) > Vector3.Dot(unit, SourceOf(nearest)))
+                    nearest = d;
+            }
+            double light = CubeFaces.TexelSolidAngle(x, y, size) * StarField.MeanRadiance(unit, pixelAngle).X;
+            for (int lobe = 0; lobe < 6; lobe++)
+                sums[nearest, lobe] += light * MathF.Max(0, unit[lobe / 2] * (lobe % 2 == 0 ? 1 : -1)) / Math.PI;
+        }
+        return sums;
     }
 
     /// <summary>
@@ -293,44 +302,9 @@ public sealed class FarBorderTests
             Vector4[] filtered = renderer.ReadVolumeFiltered();
             Vector3[] far = renderer.ReadVolumeBorderLobes();
 
-            float worst = 0,
-                worstEqual = 0,
-                nearest = 0;
-            for (int level = 0; level < VolumeSweepLayout.Levels; level++)
-            {
-                int side = VolumeSweepLayout.SideOf(level);
-                for (int local = 0; local < side * side * side; local++)
-                {
-                    int cell = VolumeSweepLayout.FirstCellOf(level) + local;
-                    for (int lobe = 0; lobe < 12; lobe++)
-                    {
-                        Vector3 gpu = AsColor(filtered[cell * 12 + lobe]);
-                        Vector3 replica = Lobe(
-                            field: field,
-                            far: far,
-                            level: level,
-                            local: local,
-                            lobe: lobe,
-                            cone: VolumeSweepLayout.ConeSolidAngle
-                        );
-                        Vector3 equal = Lobe(
-                            field: field,
-                            far: far,
-                            level: level,
-                            local: local,
-                            lobe: lobe,
-                            cone: _ => 1
-                        );
-                        worst = MathF.Max(worst, MaxOf(Vector3.Abs(gpu - replica) / Sky));
-                        worstEqual = MathF.Max(worstEqual, MaxOf(Vector3.Abs(gpu - equal) / Sky));
-                    }
-                    for (int d = 0; d < VolumeSweepLayout.Directions; d++)
-                        nearest = MathF.Max(
-                            nearest,
-                            field[VolumeSweepLayout.FieldIndex(level, d, local)].X / Sky.X
-                        );
-                }
-            }
+            float worst = ReplicaError(field: field, filtered: filtered, far: far, cone: VolumeSweepLayout.ConeSolidAngle);
+            float worstEqual = ReplicaError(field: field, filtered: filtered, far: far, cone: _ => 1);
+            float nearest = field.Max(light => light.X) / Sky.X;
 
             VolumeTestReport.Write(
                 $"filter replica: worst {worst:G4} of the sky, with equal near weights {worstEqual:G4}, brightest near light {nearest:G4}"
@@ -343,32 +317,73 @@ public sealed class FarBorderTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
 
-        static Vector3 AsColor(Vector4 v) => new(v.X, v.Y, v.Z);
-        static float MaxOf(Vector3 v) => MathF.Max(v.X, MathF.Max(v.Y, v.Z));
-
-        // The filter's lobe `lobe` (0 to 5 diffuse, 6 to 11 glossy) of one cell, with the near light's cone weight `cone`.
-        static Vector3 Lobe(Vector4[] field, Vector3[] far, int level, int local, int lobe, Func<int, double> cone)
+    /// <summary>
+    /// The largest difference, in shares of the sky, between the GPU's lobes <paramref name="filtered"/> and the filter's
+    /// replica (<see cref="FilterReplica"/>) with the near light's cone weight <paramref name="cone"/>, over every lobe of
+    /// every cell.
+    /// </summary>
+    private static float ReplicaError(Vector4[] field, Vector4[] filtered, Vector3[] far, Func<int, double> cone)
+    {
+        float worst = 0;
+        for (int level = 0; level < VolumeSweepLayout.Levels; level++)
         {
-            var n = new Vector3(0);
-            n[lobe % 6 / 2] = lobe % 2 == 0 ? 1 : -1;
-            Vector3 sum = Vector3.Zero,
-                farSum = Vector3.Zero;
-            double total = 0;
-            for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+            int side = VolumeSweepLayout.SideOf(level);
+            for (int local = 0; local < side * side * side; local++)
             {
-                (int x, int y, int z) = VolumeSweepLayout.DirectionStep(d);
-                float cosine = Vector3.Dot(-Vector3.Normalize(new(x, y, z)), n);
-                if (cosine <= 0)
-                    continue;
-                double weight = cone(d) * cosine * (lobe < 6 ? 1 : cosine * cosine * cosine);
-                Vector4 light = field[VolumeSweepLayout.FieldIndex(level, d, local)];
-                sum += (float)weight * AsColor(light);
-                total += weight;
-                farSum += light.W * far[d * 12 + lobe];
+                int cell = VolumeSweepLayout.FirstCellOf(level) + local;
+                for (int lobe = 0; lobe < 12; lobe++)
+                {
+                    Vector4 gpu = filtered[cell * 12 + lobe];
+                    Vector3 replica = FilterReplica(
+                        field: field,
+                        far: far,
+                        level: level,
+                        local: local,
+                        lobe: lobe,
+                        cone: cone
+                    );
+                    Vector3 off = Vector3.Abs(new Vector3(gpu.X, gpu.Y, gpu.Z) - replica) / Sky;
+                    worst = MathF.Max(worst, MathF.Max(off.X, MathF.Max(off.Y, off.Z)));
+                }
             }
-            return sum / (float)total + farSum;
         }
+        return worst;
+    }
+
+    /// <summary>
+    /// The filter's lobe <paramref name="lobe"/> (0 to 5 diffuse, 6 to 11 glossy) of one cell on the CPU
+    /// (volume_filter.comp): the field's near light by <paramref name="cone"/> times the source's cosine, normalized, plus
+    /// each direction's far lobe through its transmission.
+    /// </summary>
+    private static Vector3 FilterReplica(
+        Vector4[] field,
+        Vector3[] far,
+        int level,
+        int local,
+        int lobe,
+        Func<int, double> cone
+    )
+    {
+        var n = new Vector3(0);
+        n[lobe % 6 / 2] = lobe % 2 == 0 ? 1 : -1;
+        Vector3 sum = Vector3.Zero,
+            farSum = Vector3.Zero;
+        double total = 0;
+        for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+        {
+            (int x, int y, int z) = VolumeSweepLayout.DirectionStep(d);
+            float cosine = Vector3.Dot(-Vector3.Normalize(new(x, y, z)), n);
+            if (cosine <= 0)
+                continue;
+            double weight = cone(d) * cosine * (lobe < 6 ? 1 : cosine * cosine * cosine);
+            Vector4 light = field[VolumeSweepLayout.FieldIndex(level, d, local)];
+            sum += (float)weight * new Vector3(light.X, light.Y, light.Z);
+            total += weight;
+            farSum += light.W * far[d * 12 + lobe];
+        }
+        return sum / (float)total + farSum;
     }
 
     /// <summary>The map's irradiance at the center of face <paramref name="face"/>: the light on a surface whose normal points along the face's axis.</summary>

@@ -205,32 +205,7 @@ public sealed class FarBorderQuadratureTests
             for (int frame = 0; frame < 6; frame++)
                 EnvironmentScenes.Still(renderer, snapshot, time: 1);
 
-            // Each cone's sums over the far store's texels by each texel's exact solid angle, with the stars' mean on the
-            // sky texels as the border adds it: the cosine over π for a diffuse lobe, the cosine to the fourth power over
-            // 2π / 5 for a glossy one.
-            float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
-            double[,] sums = new double[VolumeSweepLayout.Directions, 12];
-            for (int face = 0; face < CubeFaces.Count; face++)
-            {
-                Half[] data = renderer.ReadFarLightFace((CubeFace)face);
-                int size = (int)MathF.Sqrt(data.Length / 4);
-                for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    Vector3 unit = CubeFaces.Direction((CubeFace)face, (x + 0.5f) / size, (y + 0.5f) / size);
-                    Vector4 texel = EnvironmentScenes.Texel(face: data, size: size, x: x, y: y);
-                    double light =
-                        CubeFaces.TexelSolidAngle(x, y, size)
-                        * (texel.X + texel.W * StarField.MeanRadiance(unit, pixelAngle).X);
-                    int d = ConeOf(unit);
-                    for (int lobe = 0; lobe < 6; lobe++)
-                    {
-                        double cosine = MathF.Max(0, unit[lobe / 2] * (lobe % 2 == 0 ? 1 : -1));
-                        sums[d, lobe] += light * cosine / Math.PI;
-                        sums[d, 6 + lobe] += light * Math.Pow(cosine, 4) / (2 * Math.PI / 5);
-                    }
-                }
-            }
+            double[,] sums = TexelCosineIntegrals(renderer);
             Vector3[] lobes = renderer.ReadVolumeBorderLobes();
             double brightest = sums.Cast<double>().Max();
             var rows = new List<string>();
@@ -254,6 +229,39 @@ public sealed class FarBorderQuadratureTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Each cone's sums over the far store's texels at direction × 12 + lobe, by each texel's exact solid angle, with the
+    /// stars' mean on the sky texels as the border adds it: the cosine over π for a diffuse lobe (0 to 5), the cosine to
+    /// the fourth power over 2π / 5 for a glossy one (6 to 11).
+    /// </summary>
+    private static double[,] TexelCosineIntegrals(VulkanRenderer renderer)
+    {
+        float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
+        double[,] sums = new double[VolumeSweepLayout.Directions, 12];
+        for (int face = 0; face < CubeFaces.Count; face++)
+        {
+            Half[] data = renderer.ReadFarLightFace((CubeFace)face);
+            int size = (int)MathF.Sqrt(data.Length / 4);
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                Vector3 unit = CubeFaces.Direction((CubeFace)face, (x + 0.5f) / size, (y + 0.5f) / size);
+                Vector4 texel = EnvironmentScenes.Texel(face: data, size: size, x: x, y: y);
+                double light =
+                    CubeFaces.TexelSolidAngle(x, y, size)
+                    * (texel.X + texel.W * StarField.MeanRadiance(unit, pixelAngle).X);
+                int d = ConeOf(unit);
+                for (int lobe = 0; lobe < 6; lobe++)
+                {
+                    double cosine = MathF.Max(0, unit[lobe / 2] * (lobe % 2 == 0 ? 1 : -1));
+                    sums[d, lobe] += light * cosine / Math.PI;
+                    sums[d, 6 + lobe] += light * Math.Pow(cosine, 4) / (2 * Math.PI / 5);
+                }
+            }
+        }
+        return sums;
     }
 
     /// <summary>
