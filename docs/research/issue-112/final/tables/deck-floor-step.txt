@@ -1,0 +1,5 @@
+0.0-0.2 of the width, 11991 and 11526 pixels | base: step +18.1 diffuse 1.12 specular 1.52 | new: step +10.2 diffuse 1.13 specular 1.24
+0.2-0.4 of the width, 9698 and 9323 pixels | base: step +15.0 diffuse 1.07 specular 1.52 | new: step  +7.2 diffuse 1.06 specular 1.24
+0.4-0.6 of the width, 7617 and 7327 pixels | base: step +10.0 diffuse 1.01 specular 1.38 | new: step  +5.1 diffuse 1.02 specular 1.22
+0.6-0.8 of the width, 9345 and 8850 pixels | base: step  +8.2 diffuse 0.98 specular 1.39 | new: step  +5.0 diffuse 0.98 specular 1.21
+0.8-1.0 of the width, 12573 and 11875 pixels | base: step  +7.9 diffuse 1.00 specular 1.48 | new: step  +4.3 diffuse 0.98 specular 1.25

@@ -6,13 +6,15 @@ const float PI = 3.14159265358979323846;
 
 #include "brdf.glsl"
 #include "cube_faces.glsl"
+#include "environment_specular_targets.glsl"
+#include "face_ease.glsl"
 
 // A run of up to four levels of the environment map's specular map (EnvironmentPrefilterPass.cs,
 // https://github.com/alexispurslane/tertius/wiki/environment-map, "The specular levels"). Level 0 is the radiance map's level 0, texel for texel. Level k ≥ 1 is the prefilter of Karis 2013
 // with n = v = r, over N Hammersley samples with filtered importance sampling (Křivánek and Colbert 2008), in all four
 // channels, so the alpha is the open-sky share along the lobe. The dispatch prefilters one map m: it reads cube m of the
 // radiance map and writes layers 6m to 6m + 5. A map lies in its own axes, and so do its texels' rays, so the prefilter
-// needs no turn.
+// needs no turn. An eased level's texels go to their targets, not to the images (THE EASED LEVELS).
 //
 // The workgroups of each level of the dispatch follow those of the level before, so a workgroup prefilters one level,
 // and all its invocations take the same branches. A workgroup prefilters 64 / lanes texels that follow each other in layer, row and column order, with lanes invocations
@@ -56,6 +58,9 @@ layout(push_constant, std430) uniform PrefilterPush
     uint map;                 // m
     uint firstFace;           // the first of the faces that the dispatch writes
     uint faceCount;           // how many faces it writes, 1 to 6 − firstFace
+    uint easedSize;           // the width of the first eased level's faces
+    uint draw;                // the number of this draw, which wraps
+    uint blendFrames;         // the draws of the faces' move, this draw included
 } prefilter;
 
 // Sample i of the level: xyz the direction l in the axes of n (tangent, bitangent, n), so z is n·l, and w the level of the
@@ -187,6 +192,16 @@ void main()
             totalWeight += laneWeights[index + j];
         }
         // Sample 0, the point (0, 0), gives h = n and l = n, so lane 0's weight and the total are at least 1.
-        store(binding, ivec3(xy, mapLayer), total / totalWeight);
+        vec4 light = total / totalWeight;
+        if (level.levelSize > prefilter.easedSize)
+        {
+            store(binding, ivec3(xy, mapLayer), light);
+            return;
+        }
+        specularTargets.texels[specularTargetIndex(prefilter.easedSize, level.levelSize, mapLayer, xy)] =
+            uvec2(packHalf2x16(light.xy), packHalf2x16(light.zw));
+        // One texel of each face sets the end of the face's move.
+        if (level.levelSize == prefilter.easedSize && inLayer == 0u)
+            specularTargets.endDraw[mapLayer] = easeEnd(prefilter.draw, prefilter.blendFrames);
     }
 }

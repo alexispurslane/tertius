@@ -28,8 +28,9 @@ void main()
         int level = levelOfCell(cell);
         ivec3 c = coordinates(level, cell - firstCellOf(level));
         vec3 n = normalizedOr(an.xyz, planeNormalOf(volume.planes[k]));
-        vec4 diffuse, unusedGlossy;
-        volumeSampleLobes(level, planePlaceOf(k, c), n, true, n, false, n, diffuse, unusedGlossy);
+        vec4 diffuse;
+        float unusedOpen;
+        volumeSampleLobes(level, planePlaceOf(k, c), n, true, n, false, n, diffuse, unusedOpen);
         incoming = max(diffuse.rgb, vec3(0.0));
     }
     vec3 rad1 = min(max(rad0, vec3(0.0)) + reflectedLight(paint, incoming, grayPaintKeeps(incoming)) / area,

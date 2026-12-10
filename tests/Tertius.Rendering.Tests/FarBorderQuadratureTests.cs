@@ -86,7 +86,7 @@ public sealed class FarBorderQuadratureTests
             Z: (int)MathF.Floor(-grid.Z / grid.W)
         );
         int global = VolumeSweepLayout.FirstCellOf(0) + VolumeSweepLayout.CellIndex(0, cell);
-        return renderer.ReadVolumeFiltered()[global * 12 + side];
+        return renderer.ReadVolumeFiltered()[global * 6 + side];
     }
 
     /// <summary>The far store's cosine-weighted mean red toward <paramref name="n"/>, by each texel's exact solid angle.</summary>
@@ -180,7 +180,7 @@ public sealed class FarBorderQuadratureTests
     /// <summary>
     /// A square 6 m on a side, 17 m away at 45° of elevation toward +Z, beyond the box: it lies across the borders of
     /// several cones. The border sums the far store texel by texel, each texel into the cone of its own direction, at its
-    /// exact solid angle and its own cosine to each lobe's axis (THE FAR LOBES). Each direction's twelve lobes then equal
+    /// exact solid angle and its own cosine to each lobe's axis (THE FAR LOBES). Each direction's six diffuse lobes then equal
     /// the same sums on the CPU, within 0.5% of the brightest. With each 2 × 2 block of texels put whole into the cone of
     /// the block's center, the two diagonal cones under the square took 0.0001 against their texels' mean 0.156.
     /// </summary>
@@ -210,10 +210,10 @@ public sealed class FarBorderQuadratureTests
             double brightest = sums.Cast<double>().Max();
             var rows = new List<string>();
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
-            for (int lobe = 0; lobe < 12; lobe++)
+            for (int lobe = 0; lobe < 6; lobe++)
             {
                 float expected = (float)sums[d, lobe];
-                float read = lobes[d * 12 + lobe].X;
+                float read = lobes[d * 6 + lobe].X;
                 if (expected > 0.01 * brightest)
                     rows.Add(FormattableString.Invariant($"{d}/{lobe}: {read:G4}/{expected:G4}"));
                 read.Should()
@@ -232,14 +232,13 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// Each cone's sums over the far store's texels at direction × 12 + lobe, by each texel's exact solid angle, with the
-    /// stars' mean on the sky texels as the border adds it: the cosine over π for a diffuse lobe (0 to 5), the cosine to
-    /// the fourth power over 2π / 5 for a glossy one (6 to 11).
+    /// Each cone's sums over the far store's texels by direction and lobe, by each texel's exact solid angle times its
+    /// cosine over π, with the stars' mean on the sky texels as the border adds it.
     /// </summary>
     private static double[,] TexelCosineIntegrals(VulkanRenderer renderer)
     {
         float pixelAngle = 2 * MathF.Tan(Gpu.Fov / 2) / 90;
-        double[,] sums = new double[VolumeSweepLayout.Directions, 12];
+        double[,] sums = new double[VolumeSweepLayout.Directions, 6];
         for (int face = 0; face < CubeFaces.Count; face++)
         {
             Half[] data = renderer.ReadFarLightFace((CubeFace)face);
@@ -257,7 +256,6 @@ public sealed class FarBorderQuadratureTests
                 {
                     double cosine = MathF.Max(0, unit[lobe / 2] * (lobe % 2 == 0 ? 1 : -1));
                     sums[d, lobe] += light * cosine / Math.PI;
-                    sums[d, 6 + lobe] += light * Math.Pow(cosine, 4) / (2 * Math.PI / 5);
                 }
             }
         }
@@ -309,8 +307,8 @@ public sealed class FarBorderQuadratureTests
     }
 
     /// <summary>
-    /// Under a uniform sky the far lobes of each axis sum to the sky, and every line reaches the border: every diffuse and
-    /// broad specular lobe of every cell is the sky. The glossy entries' normalization, 2π / 5, makes the glossy lobes so.
+    /// Under a uniform sky the far lobes of each axis sum to the sky, and every line reaches the border: each of
+    /// the six diffuse lobes of every cell is the sky.
     /// </summary>
     [Fact]
     public void UnderAUniformSkyEveryLobeOfEveryCellIsTheSky()
@@ -334,7 +332,7 @@ public sealed class FarBorderQuadratureTests
                 EnvironmentScenes.Still(renderer, snapshot, time: 1);
 
             Vector4[] lobes = renderer.ReadVolumeFiltered();
-            lobes.Should().HaveCount(VolumeSweepLayout.CellCount * 12);
+            lobes.Should().HaveCount(VolumeSweepLayout.CellCount * 6);
             float worst = 0;
             for (int i = 0; i < lobes.Length; i++)
                 worst = MathF.Max(worst, MathF.Abs(lobes[i].X - sky.X) / sky.X);

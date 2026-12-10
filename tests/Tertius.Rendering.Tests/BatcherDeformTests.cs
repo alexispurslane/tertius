@@ -43,7 +43,10 @@ public sealed class BatcherDeformTests
             Deform: CylinderDeform,
             Closed: true,
             Clusters: StagedMesh.Of(CylinderData).Clusters
-        ),
+        )
+        {
+            Box = MeshClusters.Enclosing(StagedMesh.Of(CylinderData).Clusters),
+        },
         new(
             FirstIndex: 36 + (uint)CylinderData.Indices.Length,
             IndexCount: (uint)BoxData.Indices.Length,
@@ -52,7 +55,10 @@ public sealed class BatcherDeformTests
             Radius: GeometryStore.Radius(BoxData.Vertices),
             Deform: BoxDeform,
             Closed: true
-        ),
+        )
+        {
+            Box = MeshClusters.Enclosing(StagedMesh.Of(BoxData).Clusters),
+        },
     ];
 
     private static readonly DeformRegion Roomy = new(

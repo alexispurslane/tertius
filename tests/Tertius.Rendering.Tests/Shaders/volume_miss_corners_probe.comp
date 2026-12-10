@@ -37,7 +37,8 @@ float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction,
         float share = readShare(level, grid, p);
         if (remaining * share == 0.0)
             continue;
-        vec4 unusedDiffuse, own, handed, everyOpen;
+        vec4 unusedDiffuse;
+        float own, handed, everyOpen;
         float shares[8];
         VolumeCorners corners = volumeCornersOf(level, p, geometricNormal);
         volumeSharesOfBits(0xffu, shares);
@@ -47,7 +48,7 @@ float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction,
         float ownSeen = volumeBlendLobes(
             level, p, geometricNormal, corners, shares, false, direction, true, direction, unusedDiffuse, own);
         uint ownBits = volumeCornerBits(shares);
-        if (abs(own.a - everyOpen.a) > 0.01)
+        if (abs(own - everyOpen) > 0.01)
             flags |= 1u << uint(level);
         bool readsOwn = remaining > blind;
         for (int i = 0; i < 8; ++i)
@@ -64,12 +65,12 @@ float referenceTransmission(vec3 position, vec3 geometricNormal, vec3 direction,
         if (open)
         {
             vec2 weight = handDown(share, openSeen, openSeen, remaining, blind);
-            transmission += (weight.x + weight.y) * (everyOpen.a - openSeen);
+            transmission += (weight.x + weight.y) * (everyOpen - openSeen);
         }
         else
         {
             vec2 weight = handDown(share, ownSeen, handedSeen, remaining, blind);
-            transmission += weight.x * (own.a - ownSeen) + weight.y * (handed.a - handedSeen);
+            transmission += weight.x * (own - ownSeen) + weight.y * (handed - handedSeen);
         }
     }
     return clamp(transmission - blind, 0.0, 1.0);
