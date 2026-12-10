@@ -726,10 +726,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // before the far store's first face, the border is dark: every entry is 0, its w too.
     private void RecordBorder(FrameContext context)
     {
-        if (
-            context.Environment is not { FarLight: { } far } map
-            || far.State.Layout == ImageLayout.Undefined
-        )
+        if (context.Environment is not { FarLight: { } far } map || far.State.Layout == ImageLayout.Undefined)
         {
             Use(context, BufferUse.TransferDestination);
             context.Vk.CmdFillBuffer(

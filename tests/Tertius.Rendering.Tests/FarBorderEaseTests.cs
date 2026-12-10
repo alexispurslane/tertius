@@ -19,10 +19,7 @@ public sealed class FarBorderEaseTests
         Gpu.Headless(
             width: 96,
             height: 64,
-            environmentMap: new SceneEnvironmentMap(
-                FaceSize: EnvironmentScenes.FaceSize,
-                FacesPerFrame: facesPerFrame
-            ),
+            environmentMap: new SceneEnvironmentMap(FaceSize: EnvironmentScenes.FaceSize, FacesPerFrame: facesPerFrame),
             warmUpFrames: 0,
             lightVolume: true
         );
@@ -85,9 +82,7 @@ public sealed class FarBorderEaseTests
     {
         float brightest = MathF.Max(from.Max(light => light.X), to.Max(light => light.X));
         brightest.Should().BeGreaterThan(0.1f, "the panel lights the far lobes");
-        float largest = shown
-            .Select((light, i) => Vector3.Distance(light, Vector3.Lerp(from[i], to[i], share)))
-            .Max();
+        float largest = shown.Select((light, i) => Vector3.Distance(light, Vector3.Lerp(from[i], to[i], share))).Max();
         largest.Should().BeLessThanOrEqualTo(1e-5f * brightest, because);
     }
 
@@ -143,7 +138,13 @@ public sealed class FarBorderEaseTests
             Vector3[] settled = Draw(renderer, snapshot);
 
             ShouldLieBetween(shown: first, from: dark, to: lit, share: 0.5f, because: "the first move is half done");
-            ShouldLieBetween(shown: second, from: dark, to: lit, share: 0.25f, because: "the second move starts from the light shown");
+            ShouldLieBetween(
+                shown: second,
+                from: dark,
+                to: lit,
+                share: 0.25f,
+                because: "the second move starts from the light shown"
+            );
             ShouldLieBetween(shown: settled, from: dark, to: lit, share: 0, because: "the latest capture has no panel");
         }
         finally
@@ -168,8 +169,20 @@ public sealed class FarBorderEaseTests
             Vector3[] first = Draw(renderer, snapshot);
             Vector3[] second = Draw(renderer, snapshot);
 
-            ShouldLieBetween(shown: first, from: dark, to: lit, share: 0.5f, because: "the turn of both maps takes two draws");
-            ShouldLieBetween(shown: second, from: dark, to: lit, share: 1, because: "the root's map draws, and the move goes on");
+            ShouldLieBetween(
+                shown: first,
+                from: dark,
+                to: lit,
+                share: 0.5f,
+                because: "the turn of both maps takes two draws"
+            );
+            ShouldLieBetween(
+                shown: second,
+                from: dark,
+                to: lit,
+                share: 1,
+                because: "the root's map draws, and the move goes on"
+            );
         }
         finally
         {
@@ -213,7 +226,13 @@ public sealed class FarBorderEaseTests
             Vector3[] refreshed = Draw(renderer, snapshot);
 
             ShouldLieBetween(shown: moving, from: dark, to: lit, share: 2f / Turn, because: "the move is under way");
-            ShouldLieBetween(shown: refreshed, from: dark, to: lit, share: 0, because: $"a {refresh} takes the new far light at once");
+            ShouldLieBetween(
+                shown: refreshed,
+                from: dark,
+                to: lit,
+                share: 0,
+                because: $"a {refresh} takes the new far light at once"
+            );
         }
         finally
         {
@@ -267,7 +286,13 @@ public sealed class FarBorderEaseTests
 
             Vector3[] second = Draw(renderer, snapshot);
 
-            ShouldLieBetween(shown: second, from: dark, to: lit, share: 2f / Turn, because: "the move started on the draw before");
+            ShouldLieBetween(
+                shown: second,
+                from: dark,
+                to: lit,
+                share: 2f / Turn,
+                because: "the move started on the draw before"
+            );
         }
         finally
         {
