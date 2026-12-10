@@ -38,8 +38,8 @@ uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
 
 // The most that the heights of two planes of one sheet differ halfway between their places, along the facing's axis and
 // in cells (THE READ'S BLOCK). A sweep on the cabin and four frames of the #189 walk, against lines traced through the
-// meshes: at 1/6 the hull's lip past a fold of 80° let sunlight in, at 1/4 a strip beside a window did, and 1/2 left nearly
-// twice the blind pixels of 1/3 in the three frames beside the folded hull.
+// meshes: at 1/6 and 1/4 a strip beside a window let light in, and 1/2 left 1.4 to 2 times the blind pixels of 1/3 in the
+// three frames beside the folded hull.
 const float SheetSlack = 1.0 / 3.0;
 // The share of its flatness's block that a slender part blocks (THE READ'S BLOCK): the share of a 25 cm
 // column that a post 5 cm wide fills. A line past a post crosses at least two of its faces, and passes 0.64 of both. A
@@ -188,7 +188,7 @@ float readBlock(int cell, int bin, vec3 place, vec3 n, float flatness)
             centers |= boardOf(word >> 16u, i);
             found |= word != 0u ? 1u << uint(i) : 0u;
         }
-        if (ring == 0 && touched == boardOf(0xffffu, 4))
+        if (ring == 0 && centers == boardOf(0xffffu, 4))
             return 1.0;
         if (body == 0.0 || (wideParts(touched, centers, filled) & read) != uvec2(0u))
             return body;

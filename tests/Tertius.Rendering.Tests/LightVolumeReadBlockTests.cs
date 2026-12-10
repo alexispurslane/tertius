@@ -303,6 +303,26 @@ public sealed class LightVolumeReadBlockTests
         strip.Should().HaveCount(2).And.OnlyContain(p => p.Mask == 0x6666 && p.Block == 1);
     }
 
+    [Theory]
+    [InlineData(0.55f)]
+    [InlineData(0.6f)]
+    public void ACurvedBodyThatTouchesEveryColumnButLeavesCentersOpenBlocksByItsFlatness(float radius)
+    {
+        // A ball's cap in the middle of the cell, as a person's shoulder in a 0.25 m cell. It reaches into the columns at the
+        // cell's corners and ends before their centers, so lines pass it there. Its plane stands in the open air past it.
+        var ball = new VolumePlanes.Placed(
+            Mesh: Primitives.Sphere(radius, segments: 48, rings: 24),
+            Position: new(x: 5.5f, y: 0.5f, z: -5.9f),
+            Rotation: Quaternion.Identity,
+            Scale: Vector3.One
+        );
+        VolumePlanes.Plane[] cap = [.. PlanesAlongZ(ball).Where(p => p.Facing == 4)];
+
+        cap.Aggregate(0u, (all, p) => all | p.Mask).Should().Be(0xffffu, "the cap touches every column");
+        cap.Aggregate(0u, (all, p) => all | p.Centers).Should().NotBe(0xffffu, "the cap leaves centers open");
+        cap.Should().OnlyContain(p => p.Block < 0.9f, "the cap does not close the cell");
+    }
+
     [Fact]
     public void AStripAtOneBorderOfAGridStaysSlenderBesideAPlateAtTheOppositeBorder()
     {

@@ -137,8 +137,8 @@ internal static class VolumePlanes
 
     /// <summary>
     /// The share of a line that the plane of a bin blocks in the read where its mask covers the line whole (volume.glsl,
-    /// THE READ'S BLOCK; volume_planes.comp, readBlock), from the bins around it: 1 for a sheet that touches every column
-    /// of the cell, else the block of the bin's <paramref name="flatness"/>, of which a slender part, with no read column
+    /// THE READ'S BLOCK; volume_planes.comp, readBlock), from the bins around it: 1 for a sheet that covers the center of
+    /// every column of the cell, else the block of the bin's <paramref name="flatness"/>, of which a slender part, with no read column
     /// in a wide part of its sheet, keeps <see cref="SlenderReadBlock"/>.
     /// </summary>
     private static float ReadBlock(uint[] bins, int cell, int bin, float flatness)
@@ -204,7 +204,7 @@ internal static class VolumePlanes
             || (Center(x, y) && Center(x, y + 1))
             || (Center(x + 1, y) && Center(x + 1, y + 1));
 
-        if (TouchedBlock(x: 0, y: 0, size: 4))
+        if (Enumerable.Range(0, 16).All(k => Center(k % 4, k / 4)))
             return 1;
         uint read = ReadMask(touch: masks & 0xffffu, centers: masks >> 16);
         bool wide = Enumerable

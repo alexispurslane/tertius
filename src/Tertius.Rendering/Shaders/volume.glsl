@@ -508,9 +508,11 @@ vec4 volumeLobes(int first, vec3 n)
 // a surface around a fold, where the plane, carried on past the cell, would leave it. A bin in front of or behind the
 // plane's own that covers all its columns is another surface, as the wall behind a person, and not of the sheet. The
 // sheet shows what the surface is, which the plane's own masks cannot show where a cell's face cuts it:
-// - The sheet touches every column of the cell: a wall, which closes the cell. It blocks whole, however it folds in the
-//   cell. The Blue Danube's hull folds by 51° at a wall's foot, and while its planes blocked by their flatness, a floor
-//   beside it took a sixth of the light of the sunlit cells outside (#206).
+// - The sheet covers the center of every column of the cell: a wall, which closes the cell. It blocks whole, however it
+//   folds in the cell. The Blue Danube's hull folds by 51° at a wall's foot, and while its planes blocked by their
+//   flatness, a floor beside it took a sixth of the light of the sunlit cells outside (#206). A touch is not enough: a
+//   person's shoulder touches every column of a 0.25 m cell and leaves centers open, and while it blocked whole, its plane
+//   drew a dark shard on the seat behind it.
 // - No read column (THE TWO MASKS) lies in a wide part of the sheet: 3 × 3 touched columns, 2 × 2 center columns, or 2 × 2
 //   touched columns with two neighboring centers, in a bin whose area fills its center columns, so that the part is wider
 //   than half a column. The plane is a slender part, such as a railing's post. It blocks SlenderReadBlock of its
