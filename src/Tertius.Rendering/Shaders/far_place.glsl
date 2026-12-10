@@ -55,14 +55,18 @@ vec4 outerFieldAt(vec3 q, int d, out float seen)
 }
 
 // P0 2 leaves the volume's light out, so every line takes the walk through the eye's map alone.
+// P0 3 takes 64 thin lines per frame (P4 another number) in place of the cones (THE CEILING in far_walk.glsl), without the
+// volume's light too. The mean of 24 frozen captures has 1536 lines per pixel. A take with 1024 lines per frame ended in a GPU reset.
 vec3 diffuseByPlace(vec3 position, vec3 normal, vec3 geometricNormal)
 {
+    if (researchP0 == 3.0 && length(position) < ThinReach)
+        return farThinAround(position, normal, researchNx > 1.0 ? int(researchNx) : 64, farSeed(position), 0);
     const int level = Levels - 1;
     vec4 grid = volume.grids[level];
     float side = float(sideOf(level));
     vec3 low = grid.xyz, high = grid.xyz + side * grid.w;
     vec3 p = position + 0.45 * geometricNormal;
-    bool readsField = researchP0 != 2.0;
+    bool readsField = researchP0 < 2.0;
     // A pixel inside the box reads the cells that its surface sees, as THE READER does, once for every direction.
     vec3 local = (position - low) / grid.w;
     bool inside = readsField && all(greaterThanEqual(local, vec3(0.0))) && all(lessThan(local, vec3(side)));
