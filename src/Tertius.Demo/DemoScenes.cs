@@ -336,6 +336,7 @@ public static partial class DemoScenes
             new("reflections", Reflections),
             new("mirror-balls", MirrorBalls),
             new("rect-lights", RectLights),
+            new("roughness-row", RoughnessRow),
             .. ShadowScenes,
             .. BounceLightScenes,
             .. RigScenes,
