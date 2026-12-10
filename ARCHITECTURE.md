@@ -2799,7 +2799,7 @@ where
 - `sideOf(level)` = the cells per axis that the grid stores, so `0.5 * sideOf(level)` is H.
 - `readSpan` = the user's read span, in cells.
 
-The share depends on the camera's place alone, not on where the grid snapped. So a snap changes no share. The users and their read spans:
+The share depends on the camera's place alone, not on where the grid snapped. So a snap changes no share. A snap of the outer grid still changes its light (see "The snap blend"). The users and their read spans:
 
 | User | Function | Read span | Share 1 up to, 0 from (0.25 m, 0.5 m, 1 m grid) | What it hands over |
 |---|---|---|---|---|
@@ -2850,6 +2850,38 @@ The read (THE READ in `volume_receive.glsl`) lights a pixel with the map only fo
 Under a uniform sky, the far lobes of each axis sum to the sky within 1%, every lobe of every cell is the map's irradiance within 2%, and the field holds no light and a transmission of 1 (`FarBorderTests`). The 32 lines limit how sharp the transmission is. Each cone covers about 0.4 sr, so a direction whose line passes a bright opening's rim takes the opening's far light over the whole cone, and one whose line ends on the rim loses it. With the cone means, a black wall with sky only at its grazing rim read 1.7 to 1.95 times the map's irradiance on the GPU. That was not measured again with the far lobes.
 
 The far store's surfaces take the light of lamps and the sun (`directLight` in `face_light.glsl`), and, from the second capture on, the light of the eye's own surroundings: the camera's frame's map's last irradiance at the surface's normal, times the surface's diffuse color (THE SURROUNDINGS, #191). The far store has no data on what occludes its surfaces from the sky. So a sky term would light a closed room beyond the box, and the far walls of the orbit cabin's hull, through their roofs. The surroundings term errs the other way: a far surface in the eye's enclosure takes that enclosure's light, and an outdoor surface seen through a window takes too little. `TheWallsOfAClosedHallAroundTheEyeTakeNoSkyLightInTheFarStore` keeps every texel of a closed hall's far walls below 1e-3 under a bright sky. `ASkyLitWallBeyondTheBoxTakesTheLightOfTheEyesSurroundingsInTheFarStore` checks that the first capture adds nothing and a later one adds the map's light. The term reads the irradiance of the last prefilter, so it lags the faces by up to one round of faces. The full store, which the map's irradiance and its specular levels come from, takes no surroundings term, so the map does not feed its own irradiance back.
+
+#### The snap blend
+
+When the outer grid snaps, its light changes at once. No coarser grid lies behind it, and every outer cell has share 1 (#191). So the surfaces in the 1 m slab of cells that enters the box start to send their near light, the light from inside the box with its bounces, and the surfaces in the slab that leaves stop. The far store takes over the place of the slab that left, with other light. At one snap of #189's walk, the near part of the mean lobe changed by 0.91 in the layer beside the slab that entered, where the mean lobe was 5.3, and the far part by 0.02 (88e5ef48d).
+
+The snap blend (THE SNAP BLEND in `volume_snap_blend.comp`, `LightVolumePass.RecordSnapBlend`, timed as `"snap blend"` after the second bounce's filter) spreads that change over 8 frames. It does not remove it: the light still changes by the same amount, as a ramp in place of a step. After a snap by one cell along any axis, each outer cell shows
+
+```glsl
+volume.filtered[filtered] = mix(shown, volume.filtered[filtered], 1.0 / float(left));
+```
+
+where
+
+- `volume.filtered[filtered]` = one of the cell's twelve lobes, which the screen's pixels read: the frame's own before the line, the shown one after it.
+- `shown` = the lobe that the last frame showed at the same place in the world, from `volume.snapHistory`.
+- `left` = the frames of the blend left, this one included: 8 at the frame of the snap, 1 at the last one, which shows its own lobes whole.
+
+A cell that the last frame's box did not hold shows its own lobes. Each frame then stores the lobes that it shows. Only the pixels' lobes blend. The field, the finer grids' borders and the second bounce keep the frame's own light, so the blend never feeds back into the light. `LightVolumeSnapBlendTests` holds these rules:
+
+| Event | What the blend does |
+|---|---|
+| A second snap during a blend, along the same axis, another axis or back | It starts a whole blend of 8 frames from the lobes shown at that moment. So the light lags, and the frame of the snap moves each lobe by 1/8 of the way. |
+| A reset of every history (`FrameHistory.PendingFrame.Reset`, as for the upscaler and the accumulations): a camera cut, even one of 2 cm, another camera frame, a new output size, the first draw of a still | The frame shows its own lobes, and a running blend ends. |
+| The anchor starts over: the camera changes its physics home, or the home's origin moved more than once between two frames | The same. |
+| The outer grid moves by more than one cell along an axis in one frame, as at a teleport | The same. |
+| The anchor steps (every 16 m along an axis), or follows one move of the home's origin | Nothing. `MoveAnchor` renames the cells of the history, and a running blend goes on. |
+
+A teleport of the same camera has no signal of its own: the snapshot counts a cut only for another camera, or for a camera after a build without one. So a teleport that moves the outer grid by at most one cell blends as a step of a walk does, and the other histories carry on across it too.
+
+The cost is a lag. After each snap, the outer grid's light is behind for up to 8 frames, 133 ms at 60 fps, also where a lamp switches in those frames. A camera faster than 7.5 m/s along one axis at 60 fps crosses a cell in fewer than 8 frames, so its blends overlap and the lag lasts as long as it moves at that speed. Snaps along two or three axes can overlap at a lower speed. Above 60 m/s, the grid moves by more than one cell in a frame, and the frames show their own lobes, with no lag and no ramp. These speeds are relative to the camera's home.
+
+The history takes 12 lobes of 16 bytes for each of the outer grid's 5,832 cells: 1,119,744 bytes (1.07 MiB) of the volume's buffer of 58,423,584 bytes. The light volume pass took 0.002 to 0.008 ms more on the deck, in the cabin and in the crowd on aleph's RX 9060 XT, and the change of the GPU frame stayed within the noise. The store runs in every frame, and the blend only in the 8 frames after a snap. The research record, with the walk's largest steps and total changes, is `docs/research/issue-191/snap-blend/README.md`.
 
 ### Contact occlusion
 
