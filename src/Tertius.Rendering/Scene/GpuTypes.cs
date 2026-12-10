@@ -795,6 +795,24 @@ internal struct CapturePushConstants
 }
 
 /// <summary>
+/// The push constants of volume_border.comp: the faces of the far store that this draw captured, and the pace at which the
+/// far lobes move to them (volume.glsl, THE FACES' PARTS). 12 bytes, which fit in the capture layout's range of
+/// <see cref="CapturePushConstants"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct VolumeBorderPushConstants
+{
+    /// <summary>The captured faces of the camera's frame's map, a <see cref="FaceMask"/>.</summary>
+    public uint Faces;
+
+    /// <summary>The number of this draw, which wraps.</summary>
+    public uint Draw;
+
+    /// <summary>The draws of the captured faces' move, this draw included (<see cref="EnvironmentMap.BlendFrames"/>).</summary>
+    public uint BlendFrames;
+}
+
+/// <summary>
 /// A grid level's place on the lattice of the light volume's anchor (LightVolumePass, THE ANCHOR), as volume_capture.comp
 /// reads it: the level's low cell, counted in its cells from the anchor, and the first inner cell of the level as the
 /// next coarser level sees it: every cell from <see cref="InnerFrom"/> to the side less 1 less <see cref="InnerFrom"/> along
