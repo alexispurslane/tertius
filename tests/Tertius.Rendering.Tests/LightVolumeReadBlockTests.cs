@@ -365,15 +365,15 @@ public sealed class LightVolumeReadBlockTests
         inside.Should().HaveCountGreaterThan(8).And.OnlyContain(p => p.Block == 1);
     }
 
-    [Fact]
-    public void TheReducePassGivesEachPlaneTheCSharpCopysBlockInARoomOfPostsPlatesFoldsAndBalls()
+    // 160 posts, plates, balls and folded hulls at seeded places around the camera, half of them turned.
+    private static VolumePlanes.Placed[] RoomOfPostsPlatesFoldsAndBalls()
     {
         var random = new Random(201);
         Vector3 Anywhere() =>
             new(x: random.NextSingle() * 14 - 7, y: random.NextSingle() * 14 - 7, z: random.NextSingle() * 14 - 7);
         Quaternion Turned() =>
             Quaternion.CreateFromYawPitchRoll(random.NextSingle(), random.NextSingle(), random.NextSingle());
-        VolumePlanes.Placed[] placed =
+        return
         [
             .. Enumerable
                 .Range(0, 160)
@@ -399,7 +399,15 @@ public sealed class LightVolumeReadBlockTests
                     };
                 }),
         ];
-        (uint[] gpu, uint[] bins, _) = LightVolumePlanesTests.Capture(placed, keepBins: true);
+    }
+
+    [Fact]
+    public void TheReducePassGivesEachPlaneTheCSharpCopysBlockInARoomOfPostsPlatesFoldsAndBalls()
+    {
+        (uint[] gpu, uint[] bins, _) = LightVolumePlanesTests.Capture(
+            RoomOfPostsPlatesFoldsAndBalls(),
+            keepBins: true
+        );
         uint[] reference = VolumePlanes.Reduce(bins);
         (float Gpu, float Reference)[] blocks =
         [
@@ -421,5 +429,28 @@ public sealed class LightVolumeReadBlockTests
         blocks.Count(b => b.Reference == 0.2f).Should().BeGreaterThan(1000, "the posts are slender");
         blocks.Count(b => b.Reference is > 0.2f and < 1).Should().BeGreaterThan(100, "the balls are bodies");
         differing.Should().Be(0, "the shader follows the copy's sheet");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ABodyThatMovesBlocksTheReadAsItDoesAtRest(int everyMoving)
+    {
+        // The capture keeps the masks of moving surfaces apart from those at rest. A sheet joins both. With every third body
+        // moving, many sheets hold surfaces of both kinds.
+        VolumePlanes.Placed[] placed = RoomOfPostsPlatesFoldsAndBalls();
+        (uint[] atRest, _, _) = LightVolumePlanesTests.Capture(placed);
+        (uint[] moving, _, _) = LightVolumePlanesTests.Capture(
+            [.. placed.Select((p, i) => p with { Moves = i % everyMoving == 0 })]
+        );
+        (VolumePlanes.Plane AtRest, VolumePlanes.Plane Moving)[] planes =
+        [
+            .. Enumerable
+                .Range(0, 14024)
+                .SelectMany(cell => VolumePlanes.PlanesOf(atRest, cell).Zip(VolumePlanes.PlanesOf(moving, cell))),
+        ];
+
+        planes.Should().HaveCountGreaterThan(8000);
+        planes.Count(p => p.AtRest.Block != p.Moving.Block).Should().Be(0, "a body's shape decides, not its motion");
     }
 }

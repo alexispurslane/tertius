@@ -1,0 +1,50 @@
+crowd: base, 8 lines, 16 lines, ms (least of 2 runs)
+directional light volume: capture                              0.192   0.196   0.196
+directional light volume: transfer to the coarser grids        0.020   0.023   0.023
+directional light volume: planes                               0.033   0.046   0.046
+directional light volume: shading                              0.014   0.015   0.015
+directional light volume: outgoing light                       0.003   0.003   0.003
+directional light volume: plane visibility                     0.157   0.086   0.086
+directional light volume: tap visibility                       0.082   0.078   0.078
+directional light volume: border                               0.047   0.044   0.044
+directional light volume: bounce 1 prep                        0.036   0.041   0.041
+directional light volume: bounce 1 sweep of the 1 m grid       0.048   0.048   0.048
+directional light volume: bounce 1 sweep of the 0.5 m grid     0.074   0.074   0.074
+directional light volume: bounce 1 sweep of the 0.25 m grid    0.070   0.070   0.070
+directional light volume: bounce 1 filter                      0.024   0.024   0.024
+directional light volume: bounce 1 bounce                      0.070   0.069   0.069
+directional light volume: bounce 2 prep                        0.018   0.018   0.018
+directional light volume: bounce 2 sweep of the 1 m grid       0.046   0.046   0.046
+directional light volume: bounce 2 sweep of the 0.5 m grid     0.074   0.074   0.074
+directional light volume: bounce 2 sweep of the 0.25 m grid    0.070   0.070   0.070
+directional light volume: bounce 2 filter                      0.026   0.026   0.026
+directional light volume: snap blend                           0.008   0.008   0.008
+directional light volume                                       0.001   0.001   0.001
+directional light volume: movers' tap steps                    0.000   0.077   0.104
+directional light volume: movers' taps                         0.000   0.004   0.005
+directional light volume: movers' border taps                  0.000   0.079   0.114
+cabin: base, 8 lines, 16 lines, ms (least of 2 runs)
+directional light volume: capture                              0.110   0.111   0.111
+directional light volume: transfer to the coarser grids        0.049   0.058   0.058
+directional light volume: planes                               0.039   0.047   0.047
+directional light volume: shading                              0.071   0.070   0.070
+directional light volume: outgoing light                       0.005   0.005   0.005
+directional light volume: plane visibility                     0.185   0.189   0.188
+directional light volume: tap visibility                       0.196   0.198   0.198
+directional light volume: border                               0.050   0.045   0.045
+directional light volume: bounce 1 prep                        0.104   0.118   0.118
+directional light volume: bounce 1 sweep of the 1 m grid       0.047   0.046   0.046
+directional light volume: bounce 1 sweep of the 0.5 m grid     0.074   0.073   0.073
+directional light volume: bounce 1 sweep of the 0.25 m grid    0.069   0.068   0.068
+directional light volume: bounce 1 filter                      0.024   0.024   0.024
+directional light volume: bounce 1 bounce                      0.130   0.133   0.134
+directional light volume: bounce 2 prep                        0.076   0.087   0.087
+directional light volume: bounce 2 sweep of the 1 m grid       0.047   0.046   0.046
+directional light volume: bounce 2 sweep of the 0.5 m grid     0.074   0.073   0.073
+directional light volume: bounce 2 sweep of the 0.25 m grid    0.069   0.068   0.068
+directional light volume: bounce 2 filter                      0.026   0.026   0.026
+directional light volume: snap blend                           0.008   0.008   0.008
+directional light volume                                       0.001   0.001   0.001
+directional light volume: movers' tap steps                    0.000   0.106   0.143
+directional light volume: movers' taps                         0.000   0.004   0.005
+directional light volume: movers' border taps                  0.000   0.007   0.008

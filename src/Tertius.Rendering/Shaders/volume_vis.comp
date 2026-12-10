@@ -23,7 +23,8 @@ void main()
     int k = planeSlotIndex(cell, slot);
     int visIdx = visMaskIndexOf(slot, cell);
     uvec2 packed = volume.planes[k];
-    if (planeMaskOf(packed) == 0u)
+    // The surfaces at rest alone: the movers send their light through the taps' bundles (THE MOVERS' BUNDLE).
+    if (planeMaskOf(volume.restPlanes[k]) == 0u)
     {
         volume.visMask[visIdx] = 0u;
         return;
@@ -34,8 +35,9 @@ void main()
     vec4 g = volume.grids[level];
     float insetCells = CaptureInset / g.w;
 
-    vec3 n = normalizedOr(volume.planeSurfaces[k].areaNormal.xyz, planeNormalOf(packed));
-    vec3 planePos = planePlaceOf(k, c);
+    GroupSurface rest = groupSurface(k, LastingGroup);
+    vec3 n = normalizedOr(rest.normalSums, planeNormalOf(packed));
+    vec3 planePos = vec3(c) + rest.place;
     vec3 start = planePos + (PlaneStart + insetCells) * n;
 
     uint mask = 0u;

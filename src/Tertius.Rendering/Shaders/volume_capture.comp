@@ -558,7 +558,7 @@ void addToTargetBin(int at, uint bit, uint areaWord, ivec3 normalWords, ivec3 pl
 {
     WordTarget bins = WordTarget(capture.bins);
     if (bit != 0u)
-        atomicOr(bins.words[at + 7], bit);
+        atomicOr(bins.words[mover ? MoversMaskWords + at / BinWords : at + 7], bit);
     if (areaWord == 0u)
         return;
     atomicAdd(bins.words[at], areaWord);

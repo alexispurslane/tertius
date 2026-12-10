@@ -56,17 +56,20 @@ public sealed class LightVolumePlanesTests
             scene.Camera.PreviousPosition = camera;
             uint entity = 1;
             foreach (VolumePlanes.Placed p in placed)
-                scene.Instances.Add(
-                    Gpu.Instance(
-                        mesh: renderer.CreateMesh(p.Mesh),
-                        material: matte,
-                        position: p.Position + camera,
-                        scale: p.Scale,
-                        chainDepth: TestChains.CamerasFrame,
-                        rotation: p.Rotation,
-                        entity: entity++
-                    )
+            {
+                RenderInstance instance = Gpu.Instance(
+                    mesh: renderer.CreateMesh(p.Mesh),
+                    material: matte,
+                    position: p.Position + camera,
+                    scale: p.Scale,
+                    chainDepth: TestChains.CamerasFrame,
+                    rotation: p.Rotation,
+                    entity: entity++
                 );
+                if (p.Moves)
+                    instance.PreviousPosition = instance.Position + new Vector3(0, 0.01f, 0);
+                scene.Instances.Add(instance);
+            }
             renderer.KeepVolumeBins = keepBins;
             renderer.Render(scene, 1f);
             return (renderer.ReadVolumePlanes(), keepBins ? renderer.ReadVolumeBins() : [], renderer.ReadVolumeGrids());

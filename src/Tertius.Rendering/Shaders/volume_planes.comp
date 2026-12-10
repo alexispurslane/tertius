@@ -116,6 +116,13 @@ void binPlane(int at, int facing, out vec3 place, out vec3 n)
         / (float(volumeBins.binWords[at]) * BinPlaceScale);
 }
 
+// The two masks (THE BINS) of all the surfaces of the bin whose words start at `at`, those at rest and the movers. The read's
+// block takes a body's shape from them, so a body that moves blocks the read as it does at rest.
+uint binMasks(int at)
+{
+    return volumeBins.binWords[at + 7] | volumeBins.binWords[MoversMaskWords + at / BinWords];
+}
+
 // The two masks of the bins of the facing that belong to the sheet of the plane through `place` with the normal `n` in the
 // cell `c` (THE READ'S BLOCK), over the 3 cells along the facing's axis at `i` (boardOf). A bin in the plane's own columns
 // whose centers cover all of `covered` is another surface. The next bin of one sheet shares at most the columns at their
@@ -139,7 +146,7 @@ uint sheetMasks(int level, ivec3 c, int facing, int i, vec3 place, vec3 n, uint 
         {
             int at = (first + third) * BinWords;
             uint area = volumeBins.binWords[at];
-            uint word = volumeBins.binWords[at + 7];
+            uint word = binMasks(at);
             vec3 otherPlace, otherNormal;
             binPlane(at, facing, otherPlace, otherNormal);
             otherPlace += vec3(cellStep);
@@ -161,7 +168,7 @@ float readBlock(int cell, int bin, vec3 place, vec3 n, float flatness)
     int facing = bin / HeightBins;
     float body = clamp(1.0 - (1.0 - flatness) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0);
     int at = (cell * BinsPerCell + bin) * BinWords;
-    uint masks = volumeBins.binWords[at + 7];
+    uint masks = binMasks(at);
     uvec2 read = boardOf(planeReadMask(masks & 0xffffu, masks >> 16u), 4);
     // The bin's area across the facing's axis, in center columns of 256 steps (THE BINS).
     float across = abs(float(int(volumeBins.binWords[at + 1 + facing / 2]))) / BinNormalScale;
@@ -223,9 +230,9 @@ vec3 fieldPointOffset(int cell)
         float nearestHeight = FieldPointClearance;
         for (int s = 0; s < PlanesPerCell; ++s)
         {
-            uvec2 packed = volume.planes[cell * PlanesPerCell + s];
+            uvec2 packed = volume.restPlanes[cell * PlanesPerCell + s];
             uint mask = planeMaskOf(packed);
-            if (mask == 0u)
+            if (packed == EmptyRestPlane)
                 break;
             float height = dot(planeNormalOf(packed), point - vec3(0.5)) - planeOffsetOf(packed);
             if (((moved >> uint(s)) & 1u) != 0u || abs(height) >= abs(nearestHeight))
@@ -238,11 +245,11 @@ vec3 fieldPointOffset(int cell)
         }
         if (nearest < 0)
             break;
-        vec3 normal = planeNormalOf(volume.planes[cell * PlanesPerCell + nearest]);
+        vec3 normal = planeNormalOf(volume.restPlanes[cell * PlanesPerCell + nearest]);
         float distance = FieldPointClearance - nearestHeight;
         for (int s = 0; s < PlanesPerCell; ++s)
         {
-            uvec2 packed = volume.planes[cell * PlanesPerCell + s];
+            uvec2 packed = volume.restPlanes[cell * PlanesPerCell + s];
             float facing = dot(planeNormalOf(packed), normal);
             if (((moved >> uint(s)) & 1u) == 0u || facing >= 0.0)
                 continue;
@@ -255,6 +262,44 @@ vec3 fieldPointOffset(int cell)
     return point - vec3(0.5);
 }
 
+// The plane of one group of a bin (THE GROUPS' PLANES), from the group's sums in the units of THE BINS: its area, its
+// area times normal and its area times place. A group without area takes the bin's whole plane `whole`.
+uvec2 groupPlane(uvec2 whole, int facing, uint mask, float area, vec3 sums, vec3 places)
+{
+    if (area <= 0.0 || dot(sums, sums) <= 0.0)
+        return uvec2(whole.x & 0x0fffffffu, (whole.y & 0xffffu) | (mask << 16u));
+    vec3 n = normalize(sums);
+    return packPlane(n, dot(n, places / (area * BinPlaceScale) - vec3(0.5)), facing, mask);
+}
+
+// Adds the plane of the movers of the bin `bin` of `cell` to the cell's list, as its entry `count`.
+void addMoverPlane(int cell, int bin, uint slot, uvec2 whole, inout int count)
+{
+    uint masks = volumeBins.binWords[MoversMaskWords + cell * BinsPerCell + bin];
+    if (masks == 0u || count == MoverPlanesPerCell)
+        return;
+    int shape = lookIndex(MoversShapeBlock, cell, bin);
+    vec3 sums = vec3(int(volume.looks[shape + 1]), int(volume.looks[shape + 2]), int(volume.looks[shape + 3]));
+    vec3 places = vec3(int(volume.looks[shape + 4]), int(volume.looks[shape + 5]), int(volume.looks[shape + 6]));
+    int facing = bin / HeightBins;
+    uint touch = masks & 0xffffu;
+    uvec2 packed = groupPlane(whole, facing, touch, float(volume.looks[shape]), sums, places);
+    // What each column blocks. A column that the movers cover at its center, with its four neighbors touched too or past
+    // the cell's edge, blocks whole. The other columns share the rest of the projected area.
+    uint inner = (masks >> 16u) & touch & ((touch << 1u) | 0x1111u) & ((touch >> 1u) | 0x8888u)
+        & ((touch << 4u) | 0x000fu) & ((touch >> 4u) | 0xf000u);
+    int rim = bitCount(touch & ~inner);
+    float projected = abs(sums[facing / 2]) / (BinNormalScale * 4096.0);
+    float share = rim > 0 ? clamp((projected * 16.0 - float(bitCount(inner))) / float(rim), 0.0, 1.0) : 0.0;
+    if (inner == 0u && share <= 0.0)
+        return;
+    int at = (cell * MoverPlanesPerCell + count) * 3;
+    volume.moverPlanes[at] = (packed.x & 0x07ffffffu) | (slot << 27u);
+    volume.moverPlanes[at + 1] = packed.y;
+    volume.moverPlanes[at + 2] = inner | (uint(round(share * 65535.0)) << 16u);
+    ++count;
+}
+
 void main()
 {
     int cell = int(gl_GlobalInvocationID.x);
@@ -263,8 +308,14 @@ void main()
     uint areas[BinsPerCell];
     for (int b = 0; b < BinsPerCell; ++b)
         areas[b] = volumeBins.binWords[(cell * BinsPerCell + b) * BinWords];
+    bool holdsMover = false;
+    for (int b = 0; b < BinsPerCell; ++b)
+        if (areas[b] > 0u)
+            holdsMover = holdsMover || volumeBins.binWords[MoversMaskWords + cell * BinsPerCell + b] != 0u;
+    int movers = 0;
     uint taken = 0u;
     uint centers[3] = uint[3](0u, 0u, 0u);
+    uint restCenters[3] = uint[3](0u, 0u, 0u);
     for (int s = 0; s < PlanesPerCell; ++s)
     {
         int best = -1;
@@ -278,6 +329,7 @@ void main()
         if (best < 0)
         {
             volume.planes[cell * PlanesPerCell + s] = uvec2(0u);
+            volume.restPlanes[cell * PlanesPerCell + s] = EmptyRestPlane;
             continue;
         }
         taken |= 1u << uint(best);
@@ -289,10 +341,13 @@ void main()
         binPlane(at, facing, local, n);
         float flatness = sqrt(dot(sums, sums)) / (float(bestArea) * BinNormalScale);
         uint block = uint(roundEven(readBlock(cell, best, local, n, flatness) * PlaneBlockSteps));
-        volume.planes[cell * PlanesPerCell + s] =
-            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu)
+        uint restMasks = volumeBins.binWords[at + 7];
+        uint moversMasks = volumeBins.binWords[MoversMaskWords + at / BinWords];
+        uvec2 whole = packPlane(n, dot(n, local - vec3(0.5)), facing, (restMasks | moversMasks) & 0xffffu)
             | uvec2(block << 28u, 0u);
-        centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
+        volume.planes[cell * PlanesPerCell + s] = whole;
+        centers[s / 2] |= ((restMasks | moversMasks) >> 16u) << (16u * uint(s & 1));
+        restCenters[s / 2] |= (restMasks >> 16u) << (16u * uint(s & 1));
         for (int g = 0; g < LookGroups; ++g)
             for (int w = 0; w < LookWords; ++w)
                 volume.planeLooks[planeLookIndex(cell, s) + g * LookWords + w] = volume.looks[lookIndex(g, cell, best) + w];
@@ -307,7 +362,43 @@ void main()
             vec4(local, 0.0),
             vec4(moversArea > 0.0 ? moversPlace / (moversArea * BinPlaceScale) : local, moversArea),
             vec4(moversNormal / BinNormalScale, 0.0));
+        // THE GROUPS' PLANES.
+        uvec2 rest = uvec2(whole.x & 0x0fffffffu, whole.y);
+        if (moversMasks != 0u)
+        {
+            vec3 places = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
+                               int(volumeBins.binWords[at + 6]));
+            rest = (restMasks & 0xffffu) == 0u
+                ? uvec2(MoversOnlyPlane, 0u)
+                : groupPlane(whole, facing, restMasks & 0xffffu, float(bestArea) - moversArea, sums - moversNormal,
+                             places - moversPlace);
+        }
+        if (moversArea > 0.0)
+            rest.x |= PlaneHoldsMoversBit;
+        volume.restPlanes[cell * PlanesPerCell + s] = rest;
+        if (holdsMover)
+            addMoverPlane(cell, best, uint(s), whole, movers);
     }
+    if (holdsMover)
+    {
+        // The movers of the bins that the cell dropped: they block, and they send no light.
+        for (int b = 0; b < BinsPerCell; ++b)
+            if (((taken >> uint(b)) & 1u) == 0u && volume.looks[lookIndex(MoversShapeBlock, cell, b)] > 0u)
+                addMoverPlane(cell, b, NoPlaneSlot, uvec2(0u), movers);
+        holdsMover = movers > 0;
+        if (holdsMover)
+            volume.moverPlanes[(cell * MoverPlanesPerCell + movers - 1) * 3] |= LastMoverPlaneBit;
+        for (int k = 0; k < 3; ++k)
+            volume.moverPlanes[CellCount * MoverPlanesPerCell * 3 + cell * 3 + k] = restCenters[k];
+    }
+    bool dropped = false;
+    bool droppedRest = false;
+    for (int b = 0; b < BinsPerCell; ++b)
+        if (((taken >> uint(b)) & 1u) == 0u && areas[b] > 0u)
+        {
+            dropped = true;
+            droppedRest = droppedRest || !holdsMover || areas[b] > volume.looks[lookIndex(MoversShapeBlock, cell, b)];
+        }
     // The bins' looks and movers' shapes are scratch from here on: zero every word that a bin with area may hold.
     for (int b = 0; b < BinsPerCell; ++b)
         if (areas[b] > 0u)
@@ -316,10 +407,9 @@ void main()
                     volume.looks[lookIndex(block, cell, b) + w] = 0u;
     for (int k = 0; k < 3; ++k)
         volume.planeCenters[cell * 3 + k] = centers[k];
-    bool dropped = false;
-    for (int b = 0; b < BinsPerCell; ++b)
-        dropped = dropped || (((taken >> uint(b)) & 1u) == 0u && areas[b] > 0u);
     if (dropped)
         volume.planes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
-    volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell));
+    if (droppedRest)
+        volume.restPlanes[cell * PlanesPerCell].x |= PlaneDroppedBinsBit;
+    volume.fieldPoints[cell] = packFieldPoint(fieldPointOffset(cell)) | (holdsMover ? CellHoldsMoverBit : 0u);
 }

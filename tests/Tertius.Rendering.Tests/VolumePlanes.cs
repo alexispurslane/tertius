@@ -27,7 +27,11 @@ internal static class VolumePlanes
     private const float CaptureInset = 0.001f;
 
     /// <summary>One placed mesh, as the scene of a test places it.</summary>
-    public readonly record struct Placed(MeshData Mesh, Vector3 Position, Quaternion Rotation, Vector3 Scale);
+    public readonly record struct Placed(MeshData Mesh, Vector3 Position, Quaternion Rotation, Vector3 Scale)
+    {
+        /// <summary>Whether the mesh moves in the captured frame, so its masks are the movers'.</summary>
+        public bool Moves { get; init; }
+    }
 
     /// <summary>
     /// A plane of a cell: its unit normal, its offset from the cell's center along the normal in cells (the plane is
