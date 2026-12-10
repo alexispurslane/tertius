@@ -64,7 +64,7 @@ public sealed class LightVolumeFurnaceTests
             EnvironmentScenes.Still(renderer, snapshot, time: 1);
     }
 
-    private static void AddRoom(RenderSnapshot snapshot, MeshId plane, MaterialId walls, float half)
+    internal static void AddRoom(RenderSnapshot snapshot, MeshId plane, MaterialId walls, float half)
     {
         foreach (Vector3 axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
         foreach (float side in new[] { -1f, 1f })

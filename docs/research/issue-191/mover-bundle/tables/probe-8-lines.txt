@@ -1,0 +1,1907 @@
+L2 | card across x 0.5 | at rest | in one cell | diagonal | mean 3.766 | min 3.766 | max 3.766
+L2 | card across x 0.5 | at rest | in one cell | steep +x | mean 4.009 | min 4.006 | max 4.012
+L2 | card across x 0.5 | at rest | in one cell | steep -x | mean 4.009 | min 4.006 | max 4.012
+L2 | card across x 0.5 | at rest | in one cell | tilted | mean 6.864 | min 3.416 | max 10.242
+L2 | card across x 0.5 | at rest | off center | diagonal | mean 5.357 | min 3.766 | max 7.535
+L2 | card across x 0.5 | at rest | off center | steep +x | mean 3.610 | min 2.020 | max 4.672
+L2 | card across x 0.5 | at rest | off center | steep -x | mean 3.482 | min 2.008 | max 4.457
+L2 | card across x 0.5 | at rest | off center | tilted | mean 6.731 | min 3.416 | max 13.663
+L2 | card across x 0.5 | at rest | random | diagonal | mean 3.123 | min 0.000 | max 4.829
+L2 | card across x 0.5 | at rest | random | steep +x | mean 2.509 | min 0.879 | max 4.676
+L2 | card across x 0.5 | at rest | random | steep -x | mean 2.501 | min 0.754 | max 4.607
+L2 | card across x 0.5 | at rest | random | tilted | mean 2.822 | min 0.015 | max 6.067
+L2 | card across x 0.5 | at rest | straddles all | diagonal | mean 4.313 | min 3.945 | max 4.647
+L2 | card across x 0.5 | at rest | straddles all | steep +x | mean 1.436 | min 1.418 | max 1.457
+L2 | card across x 0.5 | at rest | straddles all | steep -x | mean 1.473 | min 1.439 | max 1.508
+L2 | card across x 0.5 | at rest | straddles all | tilted | mean 1.946 | min 1.473 | max 2.352
+L2 | card across x 0.5 | at rest | straddles center | diagonal | mean 3.766 | min 3.766 | max 3.766
+L2 | card across x 0.5 | at rest | straddles center | steep +x | mean 4.006 | min 4.006 | max 4.006
+L2 | card across x 0.5 | at rest | straddles center | steep -x | mean 4.006 | min 4.006 | max 4.006
+L2 | card across x 0.5 | at rest | straddles center | tilted | mean 6.832 | min 3.416 | max 10.242
+L2 | card across x 0.5 | at rest | straddles x | diagonal | mean 5.181 | min 3.766 | max 7.533
+L2 | card across x 0.5 | at rest | straddles x | steep +x | mean 4.117 | min 4.004 | max 4.447
+L2 | card across x 0.5 | at rest | straddles x | steep -x | mean 4.399 | min 4.012 | max 4.676
+L2 | card across x 0.5 | at rest | straddles x | tilted | mean 4.511 | min 3.416 | max 5.993
+L2 | card across x 0.5 | at rest | straddles y | diagonal | mean 2.240 | min 0.473 | max 4.239
+L2 | card across x 0.5 | at rest | straddles y | steep +x | mean 1.593 | min 1.014 | max 2.174
+L2 | card across x 0.5 | at rest | straddles y | steep -x | mean 1.594 | min 1.008 | max 2.180
+L2 | card across x 0.5 | at rest | straddles y | tilted | mean 7.370 | min 3.056 | max 12.954
+L2 | card across x 0.5 | at rest | straddles z | diagonal | mean 2.240 | min 0.473 | max 4.239
+L2 | card across x 0.5 | at rest | straddles z | steep +x | mean 1.593 | min 1.014 | max 2.174
+L2 | card across x 0.5 | at rest | straddles z | steep -x | mean 1.594 | min 1.008 | max 2.180
+L2 | card across x 0.5 | at rest | straddles z | tilted | mean 8.493 | min 5.323 | max 12.954
+L2 | card across x 0.5 | mover | in one cell | diagonal | mean 1.331 | min 1.102 | max 1.501
+L2 | card across x 0.5 | mover | in one cell | steep +x | mean 1.121 | min 1.088 | max 1.205
+L2 | card across x 0.5 | mover | in one cell | steep -x | mean 1.121 | min 1.088 | max 1.205
+L2 | card across x 0.5 | mover | in one cell | tilted | mean 1.232 | min 1.094 | max 1.403
+L2 | card across x 0.5 | mover | off center | diagonal | mean 0.957 | min 0.953 | max 0.964
+L2 | card across x 0.5 | mover | off center | steep +x | mean 1.018 | min 1.012 | max 1.020
+L2 | card across x 0.5 | mover | off center | steep -x | mean 1.017 | min 1.014 | max 1.021
+L2 | card across x 0.5 | mover | off center | tilted | mean 0.908 | min 0.889 | max 0.944
+L2 | card across x 0.5 | mover | random | diagonal | mean 1.053 | min 0.561 | max 1.670
+L2 | card across x 0.5 | mover | random | steep +x | mean 1.009 | min 0.598 | max 1.225
+L2 | card across x 0.5 | mover | random | steep -x | mean 1.026 | min 0.770 | max 1.307
+L2 | card across x 0.5 | mover | random | tilted | mean 1.009 | min 0.539 | max 1.438
+L2 | card across x 0.5 | mover | straddles all | diagonal | mean 1.708 | min 1.587 | max 1.751
+L2 | card across x 0.5 | mover | straddles all | steep +x | mean 1.525 | min 1.508 | max 1.537
+L2 | card across x 0.5 | mover | straddles all | steep -x | mean 1.527 | min 1.496 | max 1.547
+L2 | card across x 0.5 | mover | straddles all | tilted | mean 1.681 | min 1.593 | max 1.748
+L2 | card across x 0.5 | mover | straddles center | diagonal | mean 1.105 | min 1.017 | max 1.195
+L2 | card across x 0.5 | mover | straddles center | steep +x | mean 1.171 | min 1.080 | max 1.264
+L2 | card across x 0.5 | mover | straddles center | steep -x | mean 1.169 | min 1.078 | max 1.264
+L2 | card across x 0.5 | mover | straddles center | tilted | mean 1.026 | min 0.934 | max 1.119
+L2 | card across x 0.5 | mover | straddles x | diagonal | mean 1.191 | min 1.188 | max 1.195
+L2 | card across x 0.5 | mover | straddles x | steep +x | mean 1.261 | min 1.258 | max 1.262
+L2 | card across x 0.5 | mover | straddles x | steep -x | mean 1.263 | min 1.260 | max 1.268
+L2 | card across x 0.5 | mover | straddles x | tilted | mean 1.098 | min 1.094 | max 1.104
+L2 | card across x 0.5 | mover | straddles y | diagonal | mean 1.307 | min 1.300 | max 1.315
+L2 | card across x 0.5 | mover | straddles y | steep +x | mean 1.382 | min 1.377 | max 1.387
+L2 | card across x 0.5 | mover | straddles y | steep -x | mean 1.382 | min 1.377 | max 1.387
+L2 | card across x 0.5 | mover | straddles y | tilted | mean 1.217 | min 1.208 | max 1.233
+L2 | card across x 0.5 | mover | straddles z | diagonal | mean 1.304 | min 1.300 | max 1.308
+L2 | card across x 0.5 | mover | straddles z | steep +x | mean 1.382 | min 1.377 | max 1.387
+L2 | card across x 0.5 | mover | straddles z | steep -x | mean 1.382 | min 1.377 | max 1.387
+L2 | card across x 0.5 | mover | straddles z | tilted | mean 1.216 | min 1.208 | max 1.233
+L2 | card across x 0.9 | at rest | in one cell | diagonal | mean 1.194 | min 1.177 | max 1.243
+L2 | card across x 0.9 | at rest | in one cell | steep +x | mean 1.227 | min 1.219 | max 1.246
+L2 | card across x 0.9 | at rest | in one cell | steep -x | mean 1.227 | min 1.219 | max 1.246
+L2 | card across x 0.9 | at rest | in one cell | tilted | mean 3.421 | min 1.175 | max 5.076
+L2 | card across x 0.9 | at rest | off center | diagonal | mean 2.145 | min 1.177 | max 2.520
+L2 | card across x 0.9 | at rest | off center | steep +x | mean 1.755 | min 1.221 | max 2.192
+L2 | card across x 0.9 | at rest | off center | steep -x | mean 1.755 | min 1.221 | max 2.191
+L2 | card across x 0.9 | at rest | off center | tilted | mean 3.493 | min 1.183 | max 5.626
+L2 | card across x 0.9 | at rest | random | diagonal | mean 2.243 | min 1.177 | max 4.894
+L2 | card across x 0.9 | at rest | random | steep +x | mean 2.068 | min 1.115 | max 3.385
+L2 | card across x 0.9 | at rest | random | steep -x | mean 2.055 | min 1.115 | max 3.475
+L2 | card across x 0.9 | at rest | random | tilted | mean 2.233 | min 1.175 | max 4.682
+L2 | card across x 0.9 | at rest | straddles all | diagonal | mean 1.994 | min 1.919 | max 2.108
+L2 | card across x 0.9 | at rest | straddles all | steep +x | mean 1.766 | min 1.410 | max 2.057
+L2 | card across x 0.9 | at rest | straddles all | steep -x | mean 2.069 | min 2.036 | max 2.102
+L2 | card across x 0.9 | at rest | straddles all | tilted | mean 2.277 | min 1.934 | max 2.707
+L2 | card across x 0.9 | at rest | straddles center | diagonal | mean 1.177 | min 1.177 | max 1.178
+L2 | card across x 0.9 | at rest | straddles center | steep +x | mean 1.222 | min 1.221 | max 1.223
+L2 | card across x 0.9 | at rest | straddles center | steep -x | mean 1.222 | min 1.221 | max 1.223
+L2 | card across x 0.9 | at rest | straddles center | tilted | mean 3.506 | min 1.180 | max 5.071
+L2 | card across x 0.9 | at rest | straddles x | diagonal | mean 4.709 | min 4.709 | max 4.709
+L2 | card across x 0.9 | at rest | straddles x | steep +x | mean 2.168 | min 2.168 | max 2.168
+L2 | card across x 0.9 | at rest | straddles x | steep -x | mean 2.168 | min 2.168 | max 2.168
+L2 | card across x 0.9 | at rest | straddles x | tilted | mean 3.126 | min 3.124 | max 3.128
+L2 | card across x 0.9 | at rest | straddles y | diagonal | mean 2.354 | min 2.354 | max 2.354
+L2 | card across x 0.9 | at rest | straddles y | steep +x | mean 1.482 | min 1.482 | max 1.482
+L2 | card across x 0.9 | at rest | straddles y | steep -x | mean 1.482 | min 1.482 | max 1.482
+L2 | card across x 0.9 | at rest | straddles y | tilted | mean 4.223 | min 2.986 | max 5.459
+L2 | card across x 0.9 | at rest | straddles z | diagonal | mean 2.354 | min 2.354 | max 2.354
+L2 | card across x 0.9 | at rest | straddles z | steep +x | mean 1.482 | min 1.482 | max 1.482
+L2 | card across x 0.9 | at rest | straddles z | steep -x | mean 1.482 | min 1.482 | max 1.482
+L2 | card across x 0.9 | at rest | straddles z | tilted | mean 4.223 | min 2.986 | max 5.459
+L2 | card across x 0.9 | mover | in one cell | diagonal | mean 1.303 | min 1.245 | max 1.310
+L2 | card across x 0.9 | mover | in one cell | steep +x | mean 1.233 | min 1.188 | max 1.266
+L2 | card across x 0.9 | mover | in one cell | steep -x | mean 1.233 | min 1.188 | max 1.266
+L2 | card across x 0.9 | mover | in one cell | tilted | mean 1.373 | min 1.269 | max 1.438
+L2 | card across x 0.9 | mover | off center | diagonal | mean 0.972 | min 0.970 | max 0.974
+L2 | card across x 0.9 | mover | off center | steep +x | mean 1.006 | min 1.004 | max 1.009
+L2 | card across x 0.9 | mover | off center | steep -x | mean 1.006 | min 1.004 | max 1.009
+L2 | card across x 0.9 | mover | off center | tilted | mean 0.987 | min 0.978 | max 0.995
+L2 | card across x 0.9 | mover | random | diagonal | mean 1.061 | min 0.829 | max 1.291
+L2 | card across x 0.9 | mover | random | steep +x | mean 1.048 | min 0.860 | max 1.162
+L2 | card across x 0.9 | mover | random | steep -x | mean 1.048 | min 0.860 | max 1.186
+L2 | card across x 0.9 | mover | random | tilted | mean 1.100 | min 0.833 | max 1.377
+L2 | card across x 0.9 | mover | straddles all | diagonal | mean 1.211 | min 1.172 | max 1.269
+L2 | card across x 0.9 | mover | straddles all | steep +x | mean 1.147 | min 1.137 | max 1.156
+L2 | card across x 0.9 | mover | straddles all | steep -x | mean 1.121 | min 1.121 | max 1.122
+L2 | card across x 0.9 | mover | straddles all | tilted | mean 1.332 | min 1.303 | max 1.377
+L2 | card across x 0.9 | mover | straddles center | diagonal | mean 1.182 | min 1.181 | max 1.184
+L2 | card across x 0.9 | mover | straddles center | steep +x | mean 1.227 | min 1.225 | max 1.228
+L2 | card across x 0.9 | mover | straddles center | steep -x | mean 1.225 | min 1.224 | max 1.228
+L2 | card across x 0.9 | mover | straddles center | tilted | mean 1.195 | min 1.183 | max 1.199
+L2 | card across x 0.9 | mover | straddles x | diagonal | mean 1.181 | min 1.181 | max 1.181
+L2 | card across x 0.9 | mover | straddles x | steep +x | mean 1.221 | min 1.221 | max 1.221
+L2 | card across x 0.9 | mover | straddles x | steep -x | mean 1.221 | min 1.221 | max 1.221
+L2 | card across x 0.9 | mover | straddles x | tilted | mean 1.184 | min 1.182 | max 1.187
+L2 | card across x 0.9 | mover | straddles y | diagonal | mean 0.973 | min 0.972 | max 0.975
+L2 | card across x 0.9 | mover | straddles y | steep +x | mean 1.008 | min 1.007 | max 1.008
+L2 | card across x 0.9 | mover | straddles y | steep -x | mean 1.008 | min 1.007 | max 1.008
+L2 | card across x 0.9 | mover | straddles y | tilted | mean 0.985 | min 0.975 | max 0.994
+L2 | card across x 0.9 | mover | straddles z | diagonal | mean 0.973 | min 0.972 | max 0.975
+L2 | card across x 0.9 | mover | straddles z | steep +x | mean 1.008 | min 1.007 | max 1.008
+L2 | card across x 0.9 | mover | straddles z | steep -x | mean 1.008 | min 1.007 | max 1.008
+L2 | card across x 0.9 | mover | straddles z | tilted | mean 0.985 | min 0.975 | max 0.994
+L2 | cube 0.4 | at rest | in one cell | diagonal | mean 2.086 | min 2.086 | max 2.086
+L2 | cube 0.4 | at rest | in one cell | steep +x | mean 3.772 | min 3.770 | max 3.776
+L2 | cube 0.4 | at rest | in one cell | steep -x | mean 3.772 | min 3.770 | max 3.776
+L2 | cube 0.4 | at rest | in one cell | tilted | mean 2.790 | min 1.809 | max 3.770
+L2 | cube 0.4 | at rest | off center | diagonal | mean 2.749 | min 2.086 | max 3.068
+L2 | cube 0.4 | at rest | off center | steep +x | mean 2.021 | min 1.244 | max 3.340
+L2 | cube 0.4 | at rest | off center | steep -x | mean 1.989 | min 1.233 | max 3.105
+L2 | cube 0.4 | at rest | off center | tilted | mean 2.305 | min 0.890 | max 4.290
+L2 | cube 0.4 | at rest | random | diagonal | mean 2.295 | min 0.099 | max 4.663
+L2 | cube 0.4 | at rest | random | steep +x | mean 2.592 | min 1.083 | max 5.546
+L2 | cube 0.4 | at rest | random | steep -x | mean 2.572 | min 0.811 | max 5.237
+L2 | cube 0.4 | at rest | random | tilted | mean 2.555 | min 0.939 | max 6.149
+L2 | cube 0.4 | at rest | straddles all | diagonal | mean 2.989 | min 2.899 | max 3.070
+L2 | cube 0.4 | at rest | straddles all | steep +x | mean 1.501 | min 1.244 | max 1.770
+L2 | cube 0.4 | at rest | straddles all | steep -x | mean 1.506 | min 1.276 | max 1.715
+L2 | cube 0.4 | at rest | straddles all | tilted | mean 1.474 | min 1.244 | max 1.794
+L2 | cube 0.4 | at rest | straddles center | diagonal | mean 2.086 | min 2.086 | max 2.086
+L2 | cube 0.4 | at rest | straddles center | steep +x | mean 3.770 | min 3.770 | max 3.770
+L2 | cube 0.4 | at rest | straddles center | steep -x | mean 3.770 | min 3.770 | max 3.770
+L2 | cube 0.4 | at rest | straddles center | tilted | mean 3.770 | min 3.770 | max 3.770
+L2 | cube 0.4 | at rest | straddles x | diagonal | mean 0.934 | min 0.927 | max 0.941
+L2 | cube 0.4 | at rest | straddles x | steep +x | mean 1.991 | min 1.991 | max 1.991
+L2 | cube 0.4 | at rest | straddles x | steep -x | mean 2.017 | min 2.017 | max 2.017
+L2 | cube 0.4 | at rest | straddles x | tilted | mean 0.991 | min 0.989 | max 0.993
+L2 | cube 0.4 | at rest | straddles y | diagonal | mean 0.934 | min 0.927 | max 0.941
+L2 | cube 0.4 | at rest | straddles y | steep +x | mean 0.991 | min 0.989 | max 0.993
+L2 | cube 0.4 | at rest | straddles y | steep -x | mean 0.991 | min 0.989 | max 0.993
+L2 | cube 0.4 | at rest | straddles y | tilted | mean 1.497 | min 0.989 | max 2.017
+L2 | cube 0.4 | at rest | straddles z | diagonal | mean 0.934 | min 0.927 | max 0.941
+L2 | cube 0.4 | at rest | straddles z | steep +x | mean 0.991 | min 0.989 | max 0.993
+L2 | cube 0.4 | at rest | straddles z | steep -x | mean 0.991 | min 0.989 | max 0.993
+L2 | cube 0.4 | at rest | straddles z | tilted | mean 1.497 | min 0.989 | max 2.017
+L2 | cube 0.4 | mover | in one cell | diagonal | mean 1.108 | min 0.817 | max 1.613
+L2 | cube 0.4 | mover | in one cell | steep +x | mean 0.927 | min 0.790 | max 1.070
+L2 | cube 0.4 | mover | in one cell | steep -x | mean 0.927 | min 0.790 | max 1.070
+L2 | cube 0.4 | mover | in one cell | tilted | mean 1.030 | min 0.945 | max 1.206
+L2 | cube 0.4 | mover | off center | diagonal | mean 0.976 | min 0.906 | max 1.057
+L2 | cube 0.4 | mover | off center | steep +x | mean 1.107 | min 1.035 | max 1.153
+L2 | cube 0.4 | mover | off center | steep -x | mean 1.107 | min 1.035 | max 1.153
+L2 | cube 0.4 | mover | off center | tilted | mean 1.069 | min 0.993 | max 1.143
+L2 | cube 0.4 | mover | random | diagonal | mean 1.056 | min 0.662 | max 1.372
+L2 | cube 0.4 | mover | random | steep +x | mean 1.097 | min 0.869 | max 1.318
+L2 | cube 0.4 | mover | random | steep -x | mean 1.076 | min 0.805 | max 1.355
+L2 | cube 0.4 | mover | random | tilted | mean 1.064 | min 0.785 | max 1.474
+L2 | cube 0.4 | mover | straddles all | diagonal | mean 1.068 | min 0.928 | max 1.208
+L2 | cube 0.4 | mover | straddles all | steep +x | mean 1.185 | min 1.154 | max 1.211
+L2 | cube 0.4 | mover | straddles all | steep -x | mean 1.182 | min 1.149 | max 1.210
+L2 | cube 0.4 | mover | straddles all | tilted | mean 1.183 | min 1.154 | max 1.211
+L2 | cube 0.4 | mover | straddles center | diagonal | mean 0.897 | min 0.816 | max 1.171
+L2 | cube 0.4 | mover | straddles center | steep +x | mean 0.894 | min 0.853 | max 0.938
+L2 | cube 0.4 | mover | straddles center | steep -x | mean 0.937 | min 0.853 | max 1.119
+L2 | cube 0.4 | mover | straddles center | tilted | mean 0.888 | min 0.702 | max 1.077
+L2 | cube 0.4 | mover | straddles x | diagonal | mean 0.900 | min 0.817 | max 0.984
+L2 | cube 0.4 | mover | straddles x | steep +x | mean 0.933 | min 0.917 | max 0.949
+L2 | cube 0.4 | mover | straddles x | steep -x | mean 0.935 | min 0.917 | max 0.952
+L2 | cube 0.4 | mover | straddles x | tilted | mean 0.981 | min 0.958 | max 1.002
+L2 | cube 0.4 | mover | straddles y | diagonal | mean 0.923 | min 0.865 | max 1.031
+L2 | cube 0.4 | mover | straddles y | steep +x | mean 0.997 | min 0.983 | max 1.018
+L2 | cube 0.4 | mover | straddles y | steep -x | mean 0.997 | min 0.983 | max 1.018
+L2 | cube 0.4 | mover | straddles y | tilted | mean 0.963 | min 0.925 | max 1.013
+L2 | cube 0.4 | mover | straddles z | diagonal | mean 0.923 | min 0.865 | max 1.031
+L2 | cube 0.4 | mover | straddles z | steep +x | mean 0.997 | min 0.983 | max 1.018
+L2 | cube 0.4 | mover | straddles z | steep -x | mean 0.997 | min 0.983 | max 1.018
+L2 | cube 0.4 | mover | straddles z | tilted | mean 0.967 | min 0.926 | max 1.018
+L2 | cube 0.4 turned | at rest | in one cell | diagonal | mean 2.400 | min 2.180 | max 2.599
+L2 | cube 0.4 turned | at rest | in one cell | steep +x | mean 4.668 | min 3.278 | max 6.021
+L2 | cube 0.4 turned | at rest | in one cell | steep -x | mean 4.668 | min 3.278 | max 6.021
+L2 | cube 0.4 turned | at rest | in one cell | tilted | mean 4.188 | min 3.186 | max 5.864
+L2 | cube 0.4 turned | at rest | off center | diagonal | mean 3.750 | min 2.302 | max 5.133
+L2 | cube 0.4 turned | at rest | off center | steep +x | mean 4.314 | min 3.297 | max 4.996
+L2 | cube 0.4 turned | at rest | off center | steep -x | mean 4.314 | min 3.297 | max 4.996
+L2 | cube 0.4 turned | at rest | off center | tilted | mean 3.524 | min 2.041 | max 5.158
+L2 | cube 0.4 turned | at rest | random | diagonal | mean 3.228 | min 0.432 | max 6.541
+L2 | cube 0.4 turned | at rest | random | steep +x | mean 2.797 | min 1.229 | max 6.013
+L2 | cube 0.4 turned | at rest | random | steep -x | mean 2.821 | min 1.176 | max 6.088
+L2 | cube 0.4 turned | at rest | random | tilted | mean 2.876 | min 1.147 | max 6.145
+L2 | cube 0.4 turned | at rest | straddles all | diagonal | mean 2.949 | min 2.708 | max 3.224
+L2 | cube 0.4 turned | at rest | straddles all | steep +x | mean 2.435 | min 1.887 | max 2.946
+L2 | cube 0.4 turned | at rest | straddles all | steep -x | mean 2.420 | min 2.056 | max 2.621
+L2 | cube 0.4 turned | at rest | straddles all | tilted | mean 2.727 | min 1.890 | max 3.773
+L2 | cube 0.4 turned | at rest | straddles center | diagonal | mean 2.396 | min 2.180 | max 2.566
+L2 | cube 0.4 turned | at rest | straddles center | steep +x | mean 3.826 | min 3.278 | max 4.162
+L2 | cube 0.4 turned | at rest | straddles center | steep -x | mean 3.826 | min 3.278 | max 4.162
+L2 | cube 0.4 turned | at rest | straddles center | tilted | mean 3.901 | min 3.324 | max 4.798
+L2 | cube 0.4 turned | at rest | straddles x | diagonal | mean 2.719 | min 0.823 | max 4.605
+L2 | cube 0.4 turned | at rest | straddles x | steep +x | mean 3.999 | min 2.217 | max 5.101
+L2 | cube 0.4 turned | at rest | straddles x | steep -x | mean 3.958 | min 2.227 | max 5.101
+L2 | cube 0.4 turned | at rest | straddles x | tilted | mean 2.022 | min 0.620 | max 3.614
+L2 | cube 0.4 turned | at rest | straddles y | diagonal | mean 2.156 | min 0.254 | max 3.127
+L2 | cube 0.4 turned | at rest | straddles y | steep +x | mean 2.270 | min 1.787 | max 2.842
+L2 | cube 0.4 turned | at rest | straddles y | steep -x | mean 2.228 | min 1.464 | max 2.961
+L2 | cube 0.4 turned | at rest | straddles y | tilted | mean 3.934 | min 2.036 | max 6.007
+L2 | cube 0.4 turned | at rest | straddles z | diagonal | mean 3.218 | min 0.676 | max 5.133
+L2 | cube 0.4 turned | at rest | straddles z | steep +x | mean 2.867 | min 2.497 | max 3.202
+L2 | cube 0.4 turned | at rest | straddles z | steep -x | mean 2.925 | min 2.554 | max 3.287
+L2 | cube 0.4 turned | at rest | straddles z | tilted | mean 3.512 | min 0.819 | max 5.622
+L2 | cube 0.4 turned | mover | in one cell | diagonal | mean 1.120 | min 0.680 | max 1.794
+L2 | cube 0.4 turned | mover | in one cell | steep +x | mean 1.230 | min 0.710 | max 1.709
+L2 | cube 0.4 turned | mover | in one cell | steep -x | mean 1.230 | min 0.710 | max 1.709
+L2 | cube 0.4 turned | mover | in one cell | tilted | mean 1.167 | min 0.846 | max 1.750
+L2 | cube 0.4 turned | mover | off center | diagonal | mean 0.936 | min 0.514 | max 1.282
+L2 | cube 0.4 turned | mover | off center | steep +x | mean 1.073 | min 0.716 | max 1.398
+L2 | cube 0.4 turned | mover | off center | steep -x | mean 1.073 | min 0.714 | max 1.400
+L2 | cube 0.4 turned | mover | off center | tilted | mean 1.139 | min 0.766 | max 1.525
+L2 | cube 0.4 turned | mover | random | diagonal | mean 1.020 | min 0.445 | max 1.703
+L2 | cube 0.4 turned | mover | random | steep +x | mean 1.110 | min 0.748 | max 1.660
+L2 | cube 0.4 turned | mover | random | steep -x | mean 1.241 | min 0.684 | max 1.755
+L2 | cube 0.4 turned | mover | random | tilted | mean 1.207 | min 0.761 | max 2.016
+L2 | cube 0.4 turned | mover | straddles all | diagonal | mean 1.100 | min 0.861 | max 1.495
+L2 | cube 0.4 turned | mover | straddles all | steep +x | mean 1.154 | min 0.909 | max 1.260
+L2 | cube 0.4 turned | mover | straddles all | steep -x | mean 1.264 | min 1.005 | max 1.373
+L2 | cube 0.4 turned | mover | straddles all | tilted | mean 1.325 | min 0.995 | max 1.642
+L2 | cube 0.4 turned | mover | straddles center | diagonal | mean 1.098 | min 0.760 | max 1.642
+L2 | cube 0.4 turned | mover | straddles center | steep +x | mean 1.173 | min 1.012 | max 1.362
+L2 | cube 0.4 turned | mover | straddles center | steep -x | mean 1.452 | min 1.096 | max 1.861
+L2 | cube 0.4 turned | mover | straddles center | tilted | mean 1.426 | min 0.948 | max 2.459
+L2 | cube 0.4 turned | mover | straddles x | diagonal | mean 1.031 | min 0.768 | max 1.344
+L2 | cube 0.4 turned | mover | straddles x | steep +x | mean 1.191 | min 1.015 | max 1.276
+L2 | cube 0.4 turned | mover | straddles x | steep -x | mean 1.171 | min 1.021 | max 1.277
+L2 | cube 0.4 turned | mover | straddles x | tilted | mean 1.402 | min 1.131 | max 1.763
+L2 | cube 0.4 turned | mover | straddles y | diagonal | mean 1.069 | min 0.659 | max 1.678
+L2 | cube 0.4 turned | mover | straddles y | steep +x | mean 1.081 | min 0.948 | max 1.242
+L2 | cube 0.4 turned | mover | straddles y | steep -x | mean 1.400 | min 1.208 | max 1.550
+L2 | cube 0.4 turned | mover | straddles y | tilted | mean 1.360 | min 1.100 | max 1.785
+L2 | cube 0.4 turned | mover | straddles z | diagonal | mean 1.075 | min 0.672 | max 1.683
+L2 | cube 0.4 turned | mover | straddles z | steep +x | mean 1.105 | min 1.023 | max 1.169
+L2 | cube 0.4 turned | mover | straddles z | steep -x | mean 1.479 | min 1.304 | max 1.656
+L2 | cube 0.4 turned | mover | straddles z | tilted | mean 1.419 | min 1.096 | max 1.789
+L2 | cube 0.8 | at rest | in one cell | diagonal | mean 2.158 | min 1.046 | max 3.663
+L2 | cube 0.8 | at rest | in one cell | steep +x | mean 1.797 | min 1.470 | max 2.412
+L2 | cube 0.8 | at rest | in one cell | steep -x | mean 1.797 | min 1.470 | max 2.412
+L2 | cube 0.8 | at rest | in one cell | tilted | mean 1.731 | min 1.259 | max 2.412
+L2 | cube 0.8 | at rest | off center | diagonal | mean 1.315 | min 0.811 | max 1.606
+L2 | cube 0.8 | at rest | off center | steep +x | mean 1.563 | min 1.233 | max 1.889
+L2 | cube 0.8 | at rest | off center | steep -x | mean 1.563 | min 1.233 | max 1.888
+L2 | cube 0.8 | at rest | off center | tilted | mean 1.535 | min 1.233 | max 1.715
+L2 | cube 0.8 | at rest | random | diagonal | mean 1.589 | min 1.032 | max 2.036
+L2 | cube 0.8 | at rest | random | steep +x | mean 1.740 | min 1.093 | max 2.734
+L2 | cube 0.8 | at rest | random | steep -x | mean 1.738 | min 1.073 | max 2.769
+L2 | cube 0.8 | at rest | random | tilted | mean 1.740 | min 1.009 | max 2.783
+L2 | cube 0.8 | at rest | straddles all | diagonal | mean 1.280 | min 1.218 | max 1.340
+L2 | cube 0.8 | at rest | straddles all | steep +x | mean 1.270 | min 1.230 | max 1.366
+L2 | cube 0.8 | at rest | straddles all | steep -x | mean 1.357 | min 1.267 | max 1.480
+L2 | cube 0.8 | at rest | straddles all | tilted | mean 1.531 | min 1.205 | max 1.821
+L2 | cube 0.8 | at rest | straddles center | diagonal | mean 1.700 | min 0.523 | max 3.139
+L2 | cube 0.8 | at rest | straddles center | steep +x | mean 1.443 | min 0.946 | max 2.098
+L2 | cube 0.8 | at rest | straddles center | steep -x | mean 1.444 | min 0.946 | max 2.099
+L2 | cube 0.8 | at rest | straddles center | tilted | mean 1.417 | min 0.946 | max 2.099
+L2 | cube 0.8 | at rest | straddles x | diagonal | mean 1.046 | min 1.046 | max 1.046
+L2 | cube 0.8 | at rest | straddles x | steep +x | mean 1.470 | min 1.470 | max 1.470
+L2 | cube 0.8 | at rest | straddles x | steep -x | mean 1.470 | min 1.470 | max 1.470
+L2 | cube 0.8 | at rest | straddles x | tilted | mean 1.273 | min 1.267 | max 1.279
+L2 | cube 0.8 | at rest | straddles y | diagonal | mean 1.046 | min 1.046 | max 1.046
+L2 | cube 0.8 | at rest | straddles y | steep +x | mean 1.273 | min 1.267 | max 1.279
+L2 | cube 0.8 | at rest | straddles y | steep -x | mean 1.273 | min 1.267 | max 1.279
+L2 | cube 0.8 | at rest | straddles y | tilted | mean 1.371 | min 1.267 | max 1.470
+L2 | cube 0.8 | at rest | straddles z | diagonal | mean 1.046 | min 1.046 | max 1.046
+L2 | cube 0.8 | at rest | straddles z | steep +x | mean 1.273 | min 1.267 | max 1.279
+L2 | cube 0.8 | at rest | straddles z | steep -x | mean 1.273 | min 1.267 | max 1.279
+L2 | cube 0.8 | at rest | straddles z | tilted | mean 1.371 | min 1.267 | max 1.470
+L2 | cube 0.8 | mover | in one cell | diagonal | mean 1.112 | min 0.960 | max 1.362
+L2 | cube 0.8 | mover | in one cell | steep +x | mean 1.250 | min 1.100 | max 1.417
+L2 | cube 0.8 | mover | in one cell | steep -x | mean 1.250 | min 1.100 | max 1.417
+L2 | cube 0.8 | mover | in one cell | tilted | mean 1.134 | min 1.007 | max 1.310
+L2 | cube 0.8 | mover | off center | diagonal | mean 0.970 | min 0.934 | max 0.999
+L2 | cube 0.8 | mover | off center | steep +x | mean 0.985 | min 0.975 | max 0.994
+L2 | cube 0.8 | mover | off center | steep -x | mean 0.985 | min 0.975 | max 0.994
+L2 | cube 0.8 | mover | off center | tilted | mean 0.991 | min 0.956 | max 1.019
+L2 | cube 0.8 | mover | random | diagonal | mean 1.047 | min 0.850 | max 1.349
+L2 | cube 0.8 | mover | random | steep +x | mean 1.034 | min 0.943 | max 1.202
+L2 | cube 0.8 | mover | random | steep -x | mean 1.048 | min 0.929 | max 1.225
+L2 | cube 0.8 | mover | random | tilted | mean 1.034 | min 0.878 | max 1.313
+L2 | cube 0.8 | mover | straddles all | diagonal | mean 1.042 | min 0.995 | max 1.112
+L2 | cube 0.8 | mover | straddles all | steep +x | mean 1.033 | min 1.027 | max 1.040
+L2 | cube 0.8 | mover | straddles all | steep -x | mean 1.077 | min 1.049 | max 1.098
+L2 | cube 0.8 | mover | straddles all | tilted | mean 1.026 | min 0.989 | max 1.074
+L2 | cube 0.8 | mover | straddles center | diagonal | mean 1.244 | min 1.048 | max 1.375
+L2 | cube 0.8 | mover | straddles center | steep +x | mean 1.282 | min 1.157 | max 1.422
+L2 | cube 0.8 | mover | straddles center | steep -x | mean 1.283 | min 1.157 | max 1.418
+L2 | cube 0.8 | mover | straddles center | tilted | mean 1.305 | min 1.157 | max 1.536
+L2 | cube 0.8 | mover | straddles x | diagonal | mean 1.009 | min 0.958 | max 1.072
+L2 | cube 0.8 | mover | straddles x | steep +x | mean 1.112 | min 1.100 | max 1.124
+L2 | cube 0.8 | mover | straddles x | steep -x | mean 1.110 | min 1.101 | max 1.118
+L2 | cube 0.8 | mover | straddles x | tilted | mean 0.961 | min 0.947 | max 0.974
+L2 | cube 0.8 | mover | straddles y | diagonal | mean 1.031 | min 0.990 | max 1.073
+L2 | cube 0.8 | mover | straddles y | steep +x | mean 1.045 | min 1.037 | max 1.055
+L2 | cube 0.8 | mover | straddles y | steep -x | mean 1.045 | min 1.037 | max 1.055
+L2 | cube 0.8 | mover | straddles y | tilted | mean 1.023 | min 0.974 | max 1.070
+L2 | cube 0.8 | mover | straddles z | diagonal | mean 1.031 | min 0.990 | max 1.073
+L2 | cube 0.8 | mover | straddles z | steep +x | mean 1.045 | min 1.037 | max 1.055
+L2 | cube 0.8 | mover | straddles z | steep -x | mean 1.045 | min 1.037 | max 1.055
+L2 | cube 0.8 | mover | straddles z | tilted | mean 1.055 | min 1.038 | max 1.071
+L2 | sphere 0.5 | at rest | in one cell | diagonal | mean 2.982 | min 2.982 | max 2.982
+L2 | sphere 0.5 | at rest | in one cell | steep +x | mean 4.675 | min 4.672 | max 4.679
+L2 | sphere 0.5 | at rest | in one cell | steep -x | mean 4.675 | min 4.672 | max 4.679
+L2 | sphere 0.5 | at rest | in one cell | tilted | mean 2.841 | min 2.014 | max 4.688
+L2 | sphere 0.5 | at rest | off center | diagonal | mean 3.693 | min 2.982 | max 4.071
+L2 | sphere 0.5 | at rest | off center | steep +x | mean 2.105 | min 1.255 | max 3.506
+L2 | sphere 0.5 | at rest | off center | steep -x | mean 2.084 | min 1.269 | max 3.380
+L2 | sphere 0.5 | at rest | off center | tilted | mean 1.891 | min 0.772 | max 3.547
+L2 | sphere 0.5 | at rest | random | diagonal | mean 2.515 | min 0.004 | max 6.225
+L2 | sphere 0.5 | at rest | random | steep +x | mean 2.270 | min 0.513 | max 4.916
+L2 | sphere 0.5 | at rest | random | steep -x | mean 2.277 | min 0.547 | max 4.774
+L2 | sphere 0.5 | at rest | random | tilted | mean 2.253 | min 0.626 | max 4.989
+L2 | sphere 0.5 | at rest | straddles all | diagonal | mean 3.352 | min 3.199 | max 3.441
+L2 | sphere 0.5 | at rest | straddles all | steep +x | mean 1.108 | min 0.993 | max 1.282
+L2 | sphere 0.5 | at rest | straddles all | steep -x | mean 1.084 | min 1.036 | max 1.148
+L2 | sphere 0.5 | at rest | straddles all | tilted | mean 1.042 | min 0.825 | max 1.390
+L2 | sphere 0.5 | at rest | straddles center | diagonal | mean 2.982 | min 2.982 | max 2.982
+L2 | sphere 0.5 | at rest | straddles center | steep +x | mean 4.672 | min 4.672 | max 4.672
+L2 | sphere 0.5 | at rest | straddles center | steep -x | mean 4.672 | min 4.672 | max 4.672
+L2 | sphere 0.5 | at rest | straddles center | tilted | mean 4.680 | min 4.672 | max 4.688
+L2 | sphere 0.5 | at rest | straddles x | diagonal | mean 0.780 | min 0.616 | max 0.942
+L2 | sphere 0.5 | at rest | straddles x | steep +x | mean 2.724 | min 2.198 | max 3.251
+L2 | sphere 0.5 | at rest | straddles x | steep -x | mean 2.741 | min 2.246 | max 3.280
+L2 | sphere 0.5 | at rest | straddles x | tilted | mean 1.143 | min 0.512 | max 1.975
+L2 | sphere 0.5 | at rest | straddles y | diagonal | mean 0.826 | min 0.648 | max 1.009
+L2 | sphere 0.5 | at rest | straddles y | steep +x | mean 0.505 | min 0.358 | max 0.651
+L2 | sphere 0.5 | at rest | straddles y | steep -x | mean 1.076 | min 0.936 | max 1.216
+L2 | sphere 0.5 | at rest | straddles y | tilted | mean 1.630 | min 0.745 | max 2.341
+L2 | sphere 0.5 | at rest | straddles z | diagonal | mean 0.780 | min 0.616 | max 0.942
+L2 | sphere 0.5 | at rest | straddles z | steep +x | mean 0.904 | min 0.572 | max 1.219
+L2 | sphere 0.5 | at rest | straddles z | steep -x | mean 1.011 | min 0.768 | max 1.223
+L2 | sphere 0.5 | at rest | straddles z | tilted | mean 2.030 | min 0.512 | max 3.280
+L2 | sphere 0.5 | mover | in one cell | diagonal | mean 1.145 | min 1.037 | max 1.424
+L2 | sphere 0.5 | mover | in one cell | steep +x | mean 0.984 | min 0.925 | max 1.068
+L2 | sphere 0.5 | mover | in one cell | steep -x | mean 0.992 | min 0.925 | max 1.082
+L2 | sphere 0.5 | mover | in one cell | tilted | mean 0.934 | min 0.864 | max 1.098
+L2 | sphere 0.5 | mover | off center | diagonal | mean 1.142 | min 1.076 | max 1.206
+L2 | sphere 0.5 | mover | off center | steep +x | mean 1.063 | min 0.966 | max 1.159
+L2 | sphere 0.5 | mover | off center | steep -x | mean 1.063 | min 0.966 | max 1.159
+L2 | sphere 0.5 | mover | off center | tilted | mean 0.953 | min 0.882 | max 1.025
+L2 | sphere 0.5 | mover | random | diagonal | mean 1.073 | min 0.587 | max 1.602
+L2 | sphere 0.5 | mover | random | steep +x | mean 1.053 | min 0.809 | max 1.426
+L2 | sphere 0.5 | mover | random | steep -x | mean 1.086 | min 0.747 | max 1.458
+L2 | sphere 0.5 | mover | random | tilted | mean 1.045 | min 0.501 | max 1.433
+L2 | sphere 0.5 | mover | straddles all | diagonal | mean 1.076 | min 0.846 | max 1.347
+L2 | sphere 0.5 | mover | straddles all | steep +x | mean 1.067 | min 0.977 | max 1.200
+L2 | sphere 0.5 | mover | straddles all | steep -x | mean 1.101 | min 1.027 | max 1.221
+L2 | sphere 0.5 | mover | straddles all | tilted | mean 1.088 | min 0.699 | max 1.440
+L2 | sphere 0.5 | mover | straddles center | diagonal | mean 1.095 | min 1.053 | max 1.373
+L2 | sphere 0.5 | mover | straddles center | steep +x | mean 0.966 | min 0.957 | max 1.021
+L2 | sphere 0.5 | mover | straddles center | steep -x | mean 0.968 | min 0.957 | max 1.025
+L2 | sphere 0.5 | mover | straddles center | tilted | mean 0.923 | min 0.869 | max 0.995
+L2 | sphere 0.5 | mover | straddles x | diagonal | mean 1.030 | min 1.022 | max 1.040
+L2 | sphere 0.5 | mover | straddles x | steep +x | mean 0.945 | min 0.943 | max 0.948
+L2 | sphere 0.5 | mover | straddles x | steep -x | mean 0.941 | min 0.941 | max 0.941
+L2 | sphere 0.5 | mover | straddles x | tilted | mean 0.879 | min 0.866 | max 0.893
+L2 | sphere 0.5 | mover | straddles y | diagonal | mean 1.079 | min 0.866 | max 1.249
+L2 | sphere 0.5 | mover | straddles y | steep +x | mean 0.991 | min 0.854 | max 1.141
+L2 | sphere 0.5 | mover | straddles y | steep -x | mean 1.068 | min 0.995 | max 1.139
+L2 | sphere 0.5 | mover | straddles y | tilted | mean 1.116 | min 0.823 | max 1.488
+L2 | sphere 0.5 | mover | straddles z | diagonal | mean 1.028 | min 0.960 | max 1.105
+L2 | sphere 0.5 | mover | straddles z | steep +x | mean 0.896 | min 0.884 | max 0.911
+L2 | sphere 0.5 | mover | straddles z | steep -x | mean 0.896 | min 0.884 | max 0.911
+L2 | sphere 0.5 | mover | straddles z | tilted | mean 0.911 | min 0.869 | max 0.954
+L2 | leg 0.14x0.9 | at rest | in one cell | diagonal | mean 3.054 | min 0.000 | max 4.175
+L2 | leg 0.14x0.9 | at rest | in one cell | steep +x | mean 6.508 | min 3.735 | max 8.645
+L2 | leg 0.14x0.9 | at rest | in one cell | steep -x | mean 6.508 | min 3.735 | max 8.652
+L2 | leg 0.14x0.9 | at rest | in one cell | tilted | mean 5.689 | min 1.988 | max 12.349
+L2 | leg 0.14x0.9 | at rest | off center | diagonal | mean 5.053 | min 3.753 | max 7.444
+L2 | leg 0.14x0.9 | at rest | off center | steep +x | mean 6.679 | min 5.324 | max 8.216
+L2 | leg 0.14x0.9 | at rest | off center | steep -x | mean 6.700 | min 5.324 | max 8.569
+L2 | leg 0.14x0.9 | at rest | off center | tilted | mean 4.120 | min 2.145 | max 8.111
+L2 | leg 0.14x0.9 | at rest | random | diagonal | mean 4.428 | min 0.000 | max 9.044
+L2 | leg 0.14x0.9 | at rest | random | steep +x | mean 5.525 | min 0.677 | max 14.152
+L2 | leg 0.14x0.9 | at rest | random | steep -x | mean 5.611 | min 1.098 | max 14.136
+L2 | leg 0.14x0.9 | at rest | random | tilted | mean 4.805 | min 0.679 | max 19.142
+L2 | leg 0.14x0.9 | at rest | straddles all | diagonal | mean 4.181 | min 3.796 | max 4.504
+L2 | leg 0.14x0.9 | at rest | straddles all | steep +x | mean 3.948 | min 3.151 | max 4.828
+L2 | leg 0.14x0.9 | at rest | straddles all | steep -x | mean 4.079 | min 3.526 | max 4.690
+L2 | leg 0.14x0.9 | at rest | straddles all | tilted | mean 3.043 | min 1.794 | max 4.672
+L2 | leg 0.14x0.9 | at rest | straddles center | diagonal | mean 3.936 | min 3.685 | max 4.175
+L2 | leg 0.14x0.9 | at rest | straddles center | steep +x | mean 6.051 | min 5.092 | max 7.076
+L2 | leg 0.14x0.9 | at rest | straddles center | steep -x | mean 6.058 | min 5.092 | max 7.090
+L2 | leg 0.14x0.9 | at rest | straddles center | tilted | mean 7.544 | min 3.983 | max 12.300
+L2 | leg 0.14x0.9 | at rest | straddles x | diagonal | mean 0.337 | min 0.000 | max 0.670
+L2 | leg 0.14x0.9 | at rest | straddles x | steep +x | mean 5.408 | min 4.591 | max 6.286
+L2 | leg 0.14x0.9 | at rest | straddles x | steep -x | mean 5.720 | min 4.916 | max 6.597
+L2 | leg 0.14x0.9 | at rest | straddles x | tilted | mean 3.085 | min 0.834 | max 6.096
+L2 | leg 0.14x0.9 | at rest | straddles y | diagonal | mean 7.870 | min 7.370 | max 8.346
+L2 | leg 0.14x0.9 | at rest | straddles y | steep +x | mean 4.270 | min 3.578 | max 5.003
+L2 | leg 0.14x0.9 | at rest | straddles y | steep -x | mean 4.288 | min 3.570 | max 5.055
+L2 | leg 0.14x0.9 | at rest | straddles y | tilted | mean 10.350 | min 3.613 | max 19.229
+L2 | leg 0.14x0.9 | at rest | straddles z | diagonal | mean 0.421 | min 0.119 | max 0.667
+L2 | leg 0.14x0.9 | at rest | straddles z | steep +x | mean 1.241 | min 0.883 | max 1.634
+L2 | leg 0.14x0.9 | at rest | straddles z | steep -x | mean 0.890 | min 0.854 | max 0.938
+L2 | leg 0.14x0.9 | at rest | straddles z | tilted | mean 5.399 | min 4.013 | max 6.625
+L2 | leg 0.14x0.9 | mover | in one cell | diagonal | mean 1.158 | min 0.754 | max 1.585
+L2 | leg 0.14x0.9 | mover | in one cell | steep +x | mean 1.215 | min 0.904 | max 1.645
+L2 | leg 0.14x0.9 | mover | in one cell | steep -x | mean 1.215 | min 0.904 | max 1.645
+L2 | leg 0.14x0.9 | mover | in one cell | tilted | mean 1.338 | min 0.925 | max 2.018
+L2 | leg 0.14x0.9 | mover | off center | diagonal | mean 1.355 | min 0.771 | max 1.702
+L2 | leg 0.14x0.9 | mover | off center | steep +x | mean 1.393 | min 1.137 | max 1.883
+L2 | leg 0.14x0.9 | mover | off center | steep -x | mean 1.392 | min 1.137 | max 1.883
+L2 | leg 0.14x0.9 | mover | off center | tilted | mean 1.448 | min 1.077 | max 1.861
+L2 | leg 0.14x0.9 | mover | random | diagonal | mean 1.239 | min 0.634 | max 2.107
+L2 | leg 0.14x0.9 | mover | random | steep +x | mean 1.327 | min 0.774 | max 2.148
+L2 | leg 0.14x0.9 | mover | random | steep -x | mean 1.363 | min 0.693 | max 2.417
+L2 | leg 0.14x0.9 | mover | random | tilted | mean 1.438 | min 0.839 | max 2.313
+L2 | leg 0.14x0.9 | mover | straddles all | diagonal | mean 1.003 | min 0.664 | max 1.348
+L2 | leg 0.14x0.9 | mover | straddles all | steep +x | mean 1.079 | min 0.820 | max 1.308
+L2 | leg 0.14x0.9 | mover | straddles all | steep -x | mean 1.324 | min 1.010 | max 1.662
+L2 | leg 0.14x0.9 | mover | straddles all | tilted | mean 1.353 | min 1.104 | max 1.898
+L2 | leg 0.14x0.9 | mover | straddles center | diagonal | mean 1.076 | min 0.936 | max 1.284
+L2 | leg 0.14x0.9 | mover | straddles center | steep +x | mean 1.205 | min 1.023 | max 1.400
+L2 | leg 0.14x0.9 | mover | straddles center | steep -x | mean 1.214 | min 1.023 | max 1.400
+L2 | leg 0.14x0.9 | mover | straddles center | tilted | mean 1.373 | min 0.892 | max 1.825
+L2 | leg 0.14x0.9 | mover | straddles x | diagonal | mean 1.046 | min 0.772 | max 1.296
+L2 | leg 0.14x0.9 | mover | straddles x | steep +x | mean 1.102 | min 0.879 | max 1.369
+L2 | leg 0.14x0.9 | mover | straddles x | steep -x | mean 1.225 | min 0.950 | max 1.524
+L2 | leg 0.14x0.9 | mover | straddles x | tilted | mean 1.330 | min 0.994 | max 1.663
+L2 | leg 0.14x0.9 | mover | straddles y | diagonal | mean 1.095 | min 0.949 | max 1.292
+L2 | leg 0.14x0.9 | mover | straddles y | steep +x | mean 1.191 | min 1.011 | max 1.386
+L2 | leg 0.14x0.9 | mover | straddles y | steep -x | mean 1.233 | min 1.053 | max 1.424
+L2 | leg 0.14x0.9 | mover | straddles y | tilted | mean 1.413 | min 1.156 | max 1.747
+L2 | leg 0.14x0.9 | mover | straddles z | diagonal | mean 1.035 | min 0.932 | max 1.156
+L2 | leg 0.14x0.9 | mover | straddles z | steep +x | mean 1.237 | min 1.088 | max 1.393
+L2 | leg 0.14x0.9 | mover | straddles z | steep -x | mean 1.297 | min 1.147 | max 1.469
+L2 | leg 0.14x0.9 | mover | straddles z | tilted | mean 1.337 | min 1.009 | max 1.717
+L2 | person | at rest | in one cell | diagonal | mean 1.844 | min 0.995 | max 2.052
+L2 | person | at rest | in one cell | steep +x | mean 3.860 | min 2.806 | max 4.230
+L2 | person | at rest | in one cell | steep -x | mean 3.846 | min 2.848 | max 4.236
+L2 | person | at rest | in one cell | tilted | mean 2.829 | min 1.935 | max 3.982
+L2 | person | at rest | off center | diagonal | mean 1.941 | min 1.040 | max 3.010
+L2 | person | at rest | off center | steep +x | mean 2.354 | min 1.355 | max 3.207
+L2 | person | at rest | off center | steep -x | mean 2.313 | min 0.780 | max 3.291
+L2 | person | at rest | off center | tilted | mean 2.285 | min 1.359 | max 4.162
+L2 | person | at rest | random | diagonal | mean 2.201 | min 0.946 | max 3.979
+L2 | person | at rest | random | steep +x | mean 2.541 | min 1.333 | max 3.515
+L2 | person | at rest | random | steep -x | mean 2.556 | min 1.457 | max 3.512
+L2 | person | at rest | random | tilted | mean 2.484 | min 0.560 | max 4.353
+L2 | person | at rest | straddles all | diagonal | mean 3.260 | min 3.172 | max 3.365
+L2 | person | at rest | straddles all | steep +x | mean 1.763 | min 1.591 | max 1.932
+L2 | person | at rest | straddles all | steep -x | mean 1.649 | min 1.625 | max 1.674
+L2 | person | at rest | straddles all | tilted | mean 2.237 | min 1.921 | max 2.557
+L2 | person | at rest | straddles center | diagonal | mean 1.856 | min 0.946 | max 2.984
+L2 | person | at rest | straddles center | steep +x | mean 3.658 | min 2.648 | max 4.745
+L2 | person | at rest | straddles center | steep -x | mean 3.634 | min 2.593 | max 4.745
+L2 | person | at rest | straddles center | tilted | mean 3.466 | min 2.328 | max 4.702
+L2 | person | at rest | straddles x | diagonal | mean 1.276 | min 0.063 | max 2.005
+L2 | person | at rest | straddles x | steep +x | mean 2.742 | min 2.360 | max 3.145
+L2 | person | at rest | straddles x | steep -x | mean 2.684 | min 2.254 | max 3.049
+L2 | person | at rest | straddles x | tilted | mean 2.442 | min 1.315 | max 3.508
+L2 | person | at rest | straddles y | diagonal | mean 1.941 | min 1.893 | max 1.989
+L2 | person | at rest | straddles y | steep +x | mean 2.963 | min 2.768 | max 3.164
+L2 | person | at rest | straddles y | steep -x | mean 2.942 | min 2.745 | max 3.164
+L2 | person | at rest | straddles y | tilted | mean 2.996 | min 2.264 | max 3.906
+L2 | person | at rest | straddles z | diagonal | mean 1.708 | min 1.003 | max 2.329
+L2 | person | at rest | straddles z | steep +x | mean 1.617 | min 1.348 | max 1.969
+L2 | person | at rest | straddles z | steep -x | mean 1.285 | min 1.072 | max 1.479
+L2 | person | at rest | straddles z | tilted | mean 2.195 | min 1.392 | max 2.647
+L2 | person | mover | in one cell | diagonal | mean 1.101 | min 0.946 | max 1.310
+L2 | person | mover | in one cell | steep +x | mean 1.113 | min 1.034 | max 1.175
+L2 | person | mover | in one cell | steep -x | mean 1.119 | min 1.052 | max 1.201
+L2 | person | mover | in one cell | tilted | mean 1.147 | min 0.893 | max 1.504
+L2 | person | mover | off center | diagonal | mean 1.015 | min 0.846 | max 1.173
+L2 | person | mover | off center | steep +x | mean 1.133 | min 0.977 | max 1.256
+L2 | person | mover | off center | steep -x | mean 1.042 | min 0.959 | max 1.095
+L2 | person | mover | off center | tilted | mean 1.044 | min 0.766 | max 1.412
+L2 | person | mover | random | diagonal | mean 1.123 | min 0.804 | max 1.504
+L2 | person | mover | random | steep +x | mean 1.191 | min 1.038 | max 1.412
+L2 | person | mover | random | steep -x | mean 1.179 | min 1.008 | max 1.399
+L2 | person | mover | random | tilted | mean 1.154 | min 0.799 | max 1.546
+L2 | person | mover | straddles all | diagonal | mean 1.307 | min 1.220 | max 1.387
+L2 | person | mover | straddles all | steep +x | mean 1.413 | min 1.381 | max 1.446
+L2 | person | mover | straddles all | steep -x | mean 1.359 | min 1.346 | max 1.374
+L2 | person | mover | straddles all | tilted | mean 1.360 | min 1.114 | max 1.647
+L2 | person | mover | straddles center | diagonal | mean 1.122 | min 0.896 | max 1.411
+L2 | person | mover | straddles center | steep +x | mean 1.127 | min 1.036 | max 1.229
+L2 | person | mover | straddles center | steep -x | mean 1.122 | min 1.011 | max 1.266
+L2 | person | mover | straddles center | tilted | mean 1.179 | min 0.906 | max 1.522
+L2 | person | mover | straddles x | diagonal | mean 1.216 | min 1.169 | max 1.276
+L2 | person | mover | straddles x | steep +x | mean 1.226 | min 1.202 | max 1.252
+L2 | person | mover | straddles x | steep -x | mean 1.267 | min 1.244 | max 1.289
+L2 | person | mover | straddles x | tilted | mean 1.241 | min 0.971 | max 1.596
+L2 | person | mover | straddles y | diagonal | mean 1.108 | min 0.952 | max 1.231
+L2 | person | mover | straddles y | steep +x | mean 1.070 | min 1.063 | max 1.075
+L2 | person | mover | straddles y | steep -x | mean 1.220 | min 1.201 | max 1.248
+L2 | person | mover | straddles y | tilted | mean 1.204 | min 0.955 | max 1.425
+L2 | person | mover | straddles z | diagonal | mean 1.254 | min 1.065 | max 1.476
+L2 | person | mover | straddles z | steep +x | mean 1.225 | min 1.122 | max 1.344
+L2 | person | mover | straddles z | steep -x | mean 1.258 | min 1.182 | max 1.335
+L2 | person | mover | straddles z | tilted | mean 1.327 | min 1.077 | max 1.691
+L2 | one-sided card facing +x | at rest | in one cell | diagonal | mean 4.000 | min 4.000 | max 4.000
+L2 | one-sided card facing +x | at rest | in one cell | steep +x | mean 4.009 | min 4.006 | max 4.012
+L2 | one-sided card facing +x | at rest | in one cell | steep -x | mean 4.009 | min 4.006 | max 4.012
+L2 | one-sided card facing +x | at rest | in one cell | tilted | mean 3.899 | min 3.832 | max 3.965
+L2 | one-sided card facing +x | at rest | off center | diagonal | mean 3.126 | min 0.000 | max 4.002
+L2 | one-sided card facing +x | at rest | off center | steep +x | mean 3.761 | min 3.016 | max 4.018
+L2 | one-sided card facing +x | at rest | off center | steep -x | mean 3.675 | min 2.670 | max 4.012
+L2 | one-sided card facing +x | at rest | off center | tilted | mean 3.324 | min 0.000 | max 3.965
+L2 | one-sided card facing +x | at rest | random | diagonal | mean 2.995 | min 0.000 | max 5.004
+L2 | one-sided card facing +x | at rest | random | steep +x | mean 2.792 | min 1.010 | max 4.623
+L2 | one-sided card facing +x | at rest | random | steep -x | mean 2.297 | min 0.000 | max 4.012
+L2 | one-sided card facing +x | at rest | random | tilted | mean 2.973 | min 0.000 | max 8.979
+L2 | one-sided card facing +x | at rest | straddles all | diagonal | mean 4.378 | min 4.000 | max 4.818
+L2 | one-sided card facing +x | at rest | straddles all | steep +x | mean 1.205 | min 1.143 | max 1.268
+L2 | one-sided card facing +x | at rest | straddles all | steep -x | mean 0.449 | min 0.449 | max 0.449
+L2 | one-sided card facing +x | at rest | straddles all | tilted | mean 1.682 | min 1.287 | max 2.153
+L2 | one-sided card facing +x | at rest | straddles center | diagonal | mean 4.000 | min 4.000 | max 4.000
+L2 | one-sided card facing +x | at rest | straddles center | steep +x | mean 4.012 | min 4.012 | max 4.012
+L2 | one-sided card facing +x | at rest | straddles center | steep -x | mean 4.012 | min 4.012 | max 4.012
+L2 | one-sided card facing +x | at rest | straddles center | tilted | mean 3.899 | min 3.832 | max 3.965
+L2 | one-sided card facing +x | at rest | straddles x | diagonal | mean 8.251 | min 8.000 | max 9.004
+L2 | one-sided card facing +x | at rest | straddles x | steep +x | mean 5.341 | min 5.340 | max 5.342
+L2 | one-sided card facing +x | at rest | straddles x | steep -x | mean 5.341 | min 5.340 | max 5.342
+L2 | one-sided card facing +x | at rest | straddles x | tilted | mean 6.594 | min 5.270 | max 7.670
+L2 | one-sided card facing +x | at rest | straddles y | diagonal | mean 2.376 | min 0.000 | max 4.502
+L2 | one-sided card facing +x | at rest | straddles y | steep +x | mean 1.429 | min 1.014 | max 1.844
+L2 | one-sided card facing +x | at rest | straddles y | steep -x | mean 0.671 | min 0.000 | max 1.342
+L2 | one-sided card facing +x | at rest | straddles y | tilted | mean 1.669 | min 0.000 | max 4.330
+L2 | one-sided card facing +x | at rest | straddles z | diagonal | mean 2.376 | min 0.000 | max 4.502
+L2 | one-sided card facing +x | at rest | straddles z | steep +x | mean 1.429 | min 1.014 | max 1.844
+L2 | one-sided card facing +x | at rest | straddles z | steep -x | mean 0.671 | min 0.000 | max 1.342
+L2 | one-sided card facing +x | at rest | straddles z | tilted | mean 1.689 | min 0.000 | max 4.468
+L2 | one-sided card facing +x | mover | in one cell | diagonal | mean 1.089 | min 1.004 | max 1.174
+L2 | one-sided card facing +x | mover | in one cell | steep +x | mean 1.020 | min 1.006 | max 1.033
+L2 | one-sided card facing +x | mover | in one cell | steep -x | mean 1.020 | min 1.006 | max 1.033
+L2 | one-sided card facing +x | mover | in one cell | tilted | mean 0.976 | min 0.906 | max 1.027
+L2 | one-sided card facing +x | mover | off center | diagonal | mean 1.008 | min 1.006 | max 1.012
+L2 | one-sided card facing +x | mover | off center | steep +x | mean 1.013 | min 1.010 | max 1.020
+L2 | one-sided card facing +x | mover | off center | steep -x | mean 1.013 | min 1.010 | max 1.016
+L2 | one-sided card facing +x | mover | off center | tilted | mean 0.998 | min 0.968 | max 1.039
+L2 | one-sided card facing +x | mover | random | diagonal | mean 0.994 | min 0.588 | max 1.631
+L2 | one-sided card facing +x | mover | random | steep +x | mean 0.969 | min 0.590 | max 1.344
+L2 | one-sided card facing +x | mover | random | steep -x | mean 0.969 | min 0.592 | max 1.346
+L2 | one-sided card facing +x | mover | random | tilted | mean 0.977 | min 0.565 | max 2.626
+L2 | one-sided card facing +x | mover | straddles all | diagonal | mean 1.420 | min 1.420 | max 1.420
+L2 | one-sided card facing +x | mover | straddles all | steep +x | mean 1.428 | min 1.426 | max 1.430
+L2 | one-sided card facing +x | mover | straddles all | steep -x | mean 1.428 | min 1.426 | max 1.430
+L2 | one-sided card facing +x | mover | straddles all | tilted | mean 1.397 | min 1.371 | max 1.426
+L2 | one-sided card facing +x | mover | straddles center | diagonal | mean 1.037 | min 1.002 | max 1.072
+L2 | one-sided card facing +x | mover | straddles center | steep +x | mean 1.049 | min 1.014 | max 1.084
+L2 | one-sided card facing +x | mover | straddles center | steep -x | mean 1.049 | min 1.014 | max 1.084
+L2 | one-sided card facing +x | mover | straddles center | tilted | mean 1.033 | min 0.973 | max 1.102
+L2 | one-sided card facing +x | mover | straddles x | diagonal | mean 1.008 | min 1.008 | max 1.008
+L2 | one-sided card facing +x | mover | straddles x | steep +x | mean 1.010 | min 1.010 | max 1.012
+L2 | one-sided card facing +x | mover | straddles x | steep -x | mean 1.010 | min 1.010 | max 1.012
+L2 | one-sided card facing +x | mover | straddles x | tilted | mean 1.007 | min 0.985 | max 1.027
+L2 | one-sided card facing +x | mover | straddles y | diagonal | mean 1.371 | min 1.371 | max 1.371
+L2 | one-sided card facing +x | mover | straddles y | steep +x | mean 1.378 | min 1.377 | max 1.379
+L2 | one-sided card facing +x | mover | straddles y | steep -x | mean 1.378 | min 1.377 | max 1.379
+L2 | one-sided card facing +x | mover | straddles y | tilted | mean 1.350 | min 1.320 | max 1.385
+L2 | one-sided card facing +x | mover | straddles z | diagonal | mean 1.008 | min 1.008 | max 1.008
+L2 | one-sided card facing +x | mover | straddles z | steep +x | mean 1.016 | min 1.014 | max 1.018
+L2 | one-sided card facing +x | mover | straddles z | steep -x | mean 1.016 | min 1.014 | max 1.018
+L2 | one-sided card facing +x | mover | straddles z | tilted | mean 1.003 | min 0.979 | max 1.033
+L1 | card across x 0.5 | at rest | in one cell | diagonal | mean 3.766 | min 3.766 | max 3.766
+L1 | card across x 0.5 | at rest | in one cell | steep +x | mean 4.009 | min 4.006 | max 4.012
+L1 | card across x 0.5 | at rest | in one cell | steep -x | mean 4.009 | min 4.006 | max 4.012
+L1 | card across x 0.5 | at rest | in one cell | tilted | mean 6.785 | min 3.416 | max 10.242
+L1 | card across x 0.5 | at rest | off center | diagonal | mean 5.359 | min 3.766 | max 7.537
+L1 | card across x 0.5 | at rest | off center | steep +x | mean 3.609 | min 2.020 | max 4.672
+L1 | card across x 0.5 | at rest | off center | steep -x | mean 3.481 | min 2.008 | max 4.451
+L1 | card across x 0.5 | at rest | off center | tilted | mean 6.730 | min 3.416 | max 13.658
+L1 | card across x 0.5 | at rest | random | diagonal | mean 3.146 | min 0.000 | max 4.721
+L1 | card across x 0.5 | at rest | random | steep +x | mean 2.495 | min 1.008 | max 4.633
+L1 | card across x 0.5 | at rest | random | steep -x | mean 2.526 | min 0.754 | max 4.637
+L1 | card across x 0.5 | at rest | random | tilted | mean 2.919 | min 0.025 | max 6.352
+L1 | card across x 0.5 | at rest | straddles all | diagonal | mean 4.244 | min 4.006 | max 4.482
+L1 | card across x 0.5 | at rest | straddles all | steep +x | mean 1.429 | min 1.428 | max 1.434
+L1 | card across x 0.5 | at rest | straddles all | steep -x | mean 1.433 | min 1.432 | max 1.436
+L1 | card across x 0.5 | at rest | straddles all | tilted | mean 1.775 | min 1.583 | max 1.963
+L1 | card across x 0.5 | at rest | straddles center | diagonal | mean 3.766 | min 3.766 | max 3.766
+L1 | card across x 0.5 | at rest | straddles center | steep +x | mean 4.006 | min 4.006 | max 4.006
+L1 | card across x 0.5 | at rest | straddles center | steep -x | mean 4.006 | min 4.006 | max 4.006
+L1 | card across x 0.5 | at rest | straddles center | tilted | mean 6.742 | min 3.416 | max 10.242
+L1 | card across x 0.5 | at rest | straddles x | diagonal | mean 5.888 | min 3.766 | max 7.533
+L1 | card across x 0.5 | at rest | straddles x | steep +x | mean 5.119 | min 4.006 | max 5.789
+L1 | card across x 0.5 | at rest | straddles x | steep -x | mean 5.149 | min 4.012 | max 5.902
+L1 | card across x 0.5 | at rest | straddles x | tilted | mean 5.203 | min 3.421 | max 6.846
+L1 | card across x 0.5 | at rest | straddles y | diagonal | mean 2.242 | min 0.474 | max 4.241
+L1 | card across x 0.5 | at rest | straddles y | steep +x | mean 1.594 | min 1.014 | max 2.176
+L1 | card across x 0.5 | at rest | straddles y | steep -x | mean 1.595 | min 1.010 | max 2.180
+L1 | card across x 0.5 | at rest | straddles y | tilted | mean 8.493 | min 5.323 | max 12.954
+L1 | card across x 0.5 | at rest | straddles z | diagonal | mean 2.242 | min 0.474 | max 4.241
+L1 | card across x 0.5 | at rest | straddles z | steep +x | mean 1.594 | min 1.014 | max 2.176
+L1 | card across x 0.5 | at rest | straddles z | steep -x | mean 1.595 | min 1.010 | max 2.180
+L1 | card across x 0.5 | at rest | straddles z | tilted | mean 8.493 | min 5.323 | max 12.954
+L1 | card across x 0.5 | mover | in one cell | diagonal | mean 0.952 | min 0.714 | max 1.192
+L1 | card across x 0.5 | mover | in one cell | steep +x | mean 1.012 | min 0.982 | max 1.043
+L1 | card across x 0.5 | mover | in one cell | steep -x | mean 1.012 | min 0.982 | max 1.043
+L1 | card across x 0.5 | mover | in one cell | tilted | mean 0.882 | min 0.799 | max 0.964
+L1 | card across x 0.5 | mover | off center | diagonal | mean 0.960 | min 0.954 | max 0.967
+L1 | card across x 0.5 | mover | off center | steep +x | mean 1.017 | min 1.012 | max 1.021
+L1 | card across x 0.5 | mover | off center | steep -x | mean 1.017 | min 1.016 | max 1.020
+L1 | card across x 0.5 | mover | off center | tilted | mean 0.902 | min 0.894 | max 0.919
+L1 | card across x 0.5 | mover | random | diagonal | mean 1.063 | min 0.482 | max 1.457
+L1 | card across x 0.5 | mover | random | steep +x | mean 1.035 | min 0.516 | max 1.350
+L1 | card across x 0.5 | mover | random | steep -x | mean 1.063 | min 0.900 | max 1.354
+L1 | card across x 0.5 | mover | random | tilted | mean 1.058 | min 0.469 | max 2.032
+L1 | card across x 0.5 | mover | straddles all | diagonal | mean 1.424 | min 1.422 | max 1.425
+L1 | card across x 0.5 | mover | straddles all | steep +x | mean 1.512 | min 1.512 | max 1.514
+L1 | card across x 0.5 | mover | straddles all | steep -x | mean 1.514 | min 1.512 | max 1.516
+L1 | card across x 0.5 | mover | straddles all | tilted | mean 1.316 | min 1.303 | max 1.328
+L1 | card across x 0.5 | mover | straddles center | diagonal | mean 1.191 | min 1.186 | max 1.199
+L1 | card across x 0.5 | mover | straddles center | steep +x | mean 1.260 | min 1.258 | max 1.264
+L1 | card across x 0.5 | mover | straddles center | steep -x | mean 1.259 | min 1.256 | max 1.264
+L1 | card across x 0.5 | mover | straddles center | tilted | mean 1.101 | min 1.084 | max 1.119
+L1 | card across x 0.5 | mover | straddles x | diagonal | mean 1.193 | min 1.192 | max 1.195
+L1 | card across x 0.5 | mover | straddles x | steep +x | mean 1.261 | min 1.258 | max 1.262
+L1 | card across x 0.5 | mover | straddles x | steep -x | mean 1.262 | min 1.262 | max 1.264
+L1 | card across x 0.5 | mover | straddles x | tilted | mean 1.100 | min 1.094 | max 1.109
+L1 | card across x 0.5 | mover | straddles y | diagonal | mean 1.306 | min 1.302 | max 1.311
+L1 | card across x 0.5 | mover | straddles y | steep +x | mean 1.383 | min 1.381 | max 1.387
+L1 | card across x 0.5 | mover | straddles y | steep -x | mean 1.383 | min 1.381 | max 1.387
+L1 | card across x 0.5 | mover | straddles y | tilted | mean 1.214 | min 1.208 | max 1.223
+L1 | card across x 0.5 | mover | straddles z | diagonal | mean 1.306 | min 1.302 | max 1.311
+L1 | card across x 0.5 | mover | straddles z | steep +x | mean 1.383 | min 1.381 | max 1.387
+L1 | card across x 0.5 | mover | straddles z | steep -x | mean 1.383 | min 1.381 | max 1.387
+L1 | card across x 0.5 | mover | straddles z | tilted | mean 1.214 | min 1.208 | max 1.218
+L1 | card across x 0.9 | at rest | in one cell | diagonal | mean 1.178 | min 1.177 | max 1.181
+L1 | card across x 0.9 | at rest | in one cell | steep +x | mean 1.221 | min 1.219 | max 1.223
+L1 | card across x 0.9 | at rest | in one cell | steep -x | mean 1.221 | min 1.219 | max 1.223
+L1 | card across x 0.9 | at rest | in one cell | tilted | mean 3.508 | min 1.175 | max 5.072
+L1 | card across x 0.9 | at rest | off center | diagonal | mean 2.149 | min 1.179 | max 2.576
+L1 | card across x 0.9 | at rest | off center | steep +x | mean 1.759 | min 1.222 | max 2.199
+L1 | card across x 0.9 | at rest | off center | steep -x | mean 1.759 | min 1.223 | max 2.199
+L1 | card across x 0.9 | at rest | off center | tilted | mean 3.533 | min 1.182 | max 5.679
+L1 | card across x 0.9 | at rest | random | diagonal | mean 2.242 | min 1.177 | max 4.968
+L1 | card across x 0.9 | at rest | random | steep +x | mean 2.058 | min 1.050 | max 3.385
+L1 | card across x 0.9 | at rest | random | steep -x | mean 2.061 | min 1.050 | max 3.519
+L1 | card across x 0.9 | at rest | random | tilted | mean 2.252 | min 1.175 | max 5.213
+L1 | card across x 0.9 | at rest | straddles all | diagonal | mean 1.857 | min 1.786 | max 1.917
+L1 | card across x 0.9 | at rest | straddles all | steep +x | mean 1.720 | min 1.390 | max 1.983
+L1 | card across x 0.9 | at rest | straddles all | steep -x | mean 1.966 | min 1.946 | max 1.986
+L1 | card across x 0.9 | at rest | straddles all | tilted | mean 2.059 | min 1.837 | max 2.464
+L1 | card across x 0.9 | at rest | straddles center | diagonal | mean 1.178 | min 1.177 | max 1.179
+L1 | card across x 0.9 | at rest | straddles center | steep +x | mean 1.222 | min 1.221 | max 1.223
+L1 | card across x 0.9 | at rest | straddles center | steep -x | mean 1.222 | min 1.221 | max 1.223
+L1 | card across x 0.9 | at rest | straddles center | tilted | mean 3.597 | min 1.175 | max 5.065
+L1 | card across x 0.9 | at rest | straddles x | diagonal | mean 4.709 | min 4.709 | max 4.709
+L1 | card across x 0.9 | at rest | straddles x | steep +x | mean 2.168 | min 2.168 | max 2.168
+L1 | card across x 0.9 | at rest | straddles x | steep -x | mean 2.168 | min 2.168 | max 2.168
+L1 | card across x 0.9 | at rest | straddles x | tilted | mean 3.129 | min 3.128 | max 3.130
+L1 | card across x 0.9 | at rest | straddles y | diagonal | mean 2.354 | min 2.354 | max 2.354
+L1 | card across x 0.9 | at rest | straddles y | steep +x | mean 1.527 | min 1.526 | max 1.527
+L1 | card across x 0.9 | at rest | straddles y | steep -x | mean 1.527 | min 1.526 | max 1.527
+L1 | card across x 0.9 | at rest | straddles y | tilted | mean 4.244 | min 3.029 | max 5.459
+L1 | card across x 0.9 | at rest | straddles z | diagonal | mean 2.354 | min 2.354 | max 2.354
+L1 | card across x 0.9 | at rest | straddles z | steep +x | mean 1.527 | min 1.526 | max 1.527
+L1 | card across x 0.9 | at rest | straddles z | steep -x | mean 1.527 | min 1.526 | max 1.527
+L1 | card across x 0.9 | at rest | straddles z | tilted | mean 4.244 | min 3.029 | max 5.459
+L1 | card across x 0.9 | mover | in one cell | diagonal | mean 1.182 | min 1.181 | max 1.184
+L1 | card across x 0.9 | mover | in one cell | steep +x | mean 1.188 | min 1.154 | max 1.222
+L1 | card across x 0.9 | mover | in one cell | steep -x | mean 1.188 | min 1.154 | max 1.222
+L1 | card across x 0.9 | mover | in one cell | tilted | mean 1.136 | min 1.084 | max 1.185
+L1 | card across x 0.9 | mover | off center | diagonal | mean 1.038 | min 1.036 | max 1.040
+L1 | card across x 0.9 | mover | off center | steep +x | mean 1.073 | min 1.070 | max 1.074
+L1 | card across x 0.9 | mover | off center | steep -x | mean 1.073 | min 1.071 | max 1.075
+L1 | card across x 0.9 | mover | off center | tilted | mean 1.044 | min 1.040 | max 1.048
+L1 | card across x 0.9 | mover | random | diagonal | mean 1.021 | min 0.905 | max 1.360
+L1 | card across x 0.9 | mover | random | steep +x | mean 1.019 | min 0.937 | max 1.166
+L1 | card across x 0.9 | mover | random | steep -x | mean 1.019 | min 0.936 | max 1.166
+L1 | card across x 0.9 | mover | random | tilted | mean 1.073 | min 0.898 | max 1.650
+L1 | card across x 0.9 | mover | straddles all | diagonal | mean 0.900 | min 0.898 | max 0.903
+L1 | card across x 0.9 | mover | straddles all | steep +x | mean 0.934 | min 0.934 | max 0.935
+L1 | card across x 0.9 | mover | straddles all | steep -x | mean 0.933 | min 0.932 | max 0.935
+L1 | card across x 0.9 | mover | straddles all | tilted | mean 0.908 | min 0.905 | max 0.913
+L1 | card across x 0.9 | mover | straddles center | diagonal | mean 1.182 | min 1.181 | max 1.184
+L1 | card across x 0.9 | mover | straddles center | steep +x | mean 1.223 | min 1.221 | max 1.225
+L1 | card across x 0.9 | mover | straddles center | steep -x | mean 1.223 | min 1.221 | max 1.224
+L1 | card across x 0.9 | mover | straddles center | tilted | mean 1.184 | min 1.178 | max 1.189
+L1 | card across x 0.9 | mover | straddles x | diagonal | mean 1.181 | min 1.181 | max 1.182
+L1 | card across x 0.9 | mover | straddles x | steep +x | mean 1.221 | min 1.221 | max 1.221
+L1 | card across x 0.9 | mover | straddles x | steep -x | mean 1.221 | min 1.221 | max 1.221
+L1 | card across x 0.9 | mover | straddles x | tilted | mean 1.183 | min 1.182 | max 1.183
+L1 | card across x 0.9 | mover | straddles y | diagonal | mean 1.039 | min 1.038 | max 1.040
+L1 | card across x 0.9 | mover | straddles y | steep +x | mean 1.072 | min 1.071 | max 1.073
+L1 | card across x 0.9 | mover | straddles y | steep -x | mean 1.072 | min 1.071 | max 1.073
+L1 | card across x 0.9 | mover | straddles y | tilted | mean 1.043 | min 1.040 | max 1.047
+L1 | card across x 0.9 | mover | straddles z | diagonal | mean 1.039 | min 1.038 | max 1.040
+L1 | card across x 0.9 | mover | straddles z | steep +x | mean 1.072 | min 1.071 | max 1.073
+L1 | card across x 0.9 | mover | straddles z | steep -x | mean 1.072 | min 1.071 | max 1.073
+L1 | card across x 0.9 | mover | straddles z | tilted | mean 1.043 | min 1.040 | max 1.047
+L1 | cube 0.4 | at rest | in one cell | diagonal | mean 2.086 | min 2.086 | max 2.086
+L1 | cube 0.4 | at rest | in one cell | steep +x | mean 3.772 | min 3.770 | max 3.776
+L1 | cube 0.4 | at rest | in one cell | steep -x | mean 3.772 | min 3.770 | max 3.776
+L1 | cube 0.4 | at rest | in one cell | tilted | mean 2.829 | min 1.886 | max 3.770
+L1 | cube 0.4 | at rest | off center | diagonal | mean 2.854 | min 2.086 | max 3.394
+L1 | cube 0.4 | at rest | off center | steep +x | mean 2.305 | min 1.631 | max 3.750
+L1 | cube 0.4 | at rest | off center | steep -x | mean 2.229 | min 1.425 | max 3.307
+L1 | cube 0.4 | at rest | off center | tilted | mean 2.532 | min 1.301 | max 4.434
+L1 | cube 0.4 | at rest | random | diagonal | mean 2.281 | min 0.131 | max 4.666
+L1 | cube 0.4 | at rest | random | steep +x | mean 2.543 | min 0.934 | max 5.550
+L1 | cube 0.4 | at rest | random | steep -x | mean 2.531 | min 0.897 | max 5.206
+L1 | cube 0.4 | at rest | random | tilted | mean 2.532 | min 0.700 | max 6.149
+L1 | cube 0.4 | at rest | straddles all | diagonal | mean 2.753 | min 2.581 | max 2.875
+L1 | cube 0.4 | at rest | straddles all | steep +x | mean 1.193 | min 0.928 | max 1.500
+L1 | cube 0.4 | at rest | straddles all | steep -x | mean 1.201 | min 1.007 | max 1.397
+L1 | cube 0.4 | at rest | straddles all | tilted | mean 1.197 | min 0.928 | max 1.504
+L1 | cube 0.4 | at rest | straddles center | diagonal | mean 2.086 | min 2.086 | max 2.086
+L1 | cube 0.4 | at rest | straddles center | steep +x | mean 3.770 | min 3.770 | max 3.770
+L1 | cube 0.4 | at rest | straddles center | steep -x | mean 3.770 | min 3.770 | max 3.770
+L1 | cube 0.4 | at rest | straddles center | tilted | mean 3.770 | min 3.770 | max 3.770
+L1 | cube 0.4 | at rest | straddles x | diagonal | mean 1.210 | min 1.177 | max 1.243
+L1 | cube 0.4 | at rest | straddles x | steep +x | mean 2.015 | min 2.015 | max 2.015
+L1 | cube 0.4 | at rest | straddles x | steep -x | mean 2.081 | min 2.081 | max 2.081
+L1 | cube 0.4 | at rest | straddles x | tilted | mean 1.226 | min 1.215 | max 1.237
+L1 | cube 0.4 | at rest | straddles y | diagonal | mean 1.210 | min 1.177 | max 1.243
+L1 | cube 0.4 | at rest | straddles y | steep +x | mean 1.226 | min 1.215 | max 1.237
+L1 | cube 0.4 | at rest | straddles y | steep -x | mean 1.226 | min 1.215 | max 1.237
+L1 | cube 0.4 | at rest | straddles y | tilted | mean 1.637 | min 1.215 | max 2.081
+L1 | cube 0.4 | at rest | straddles z | diagonal | mean 1.210 | min 1.177 | max 1.243
+L1 | cube 0.4 | at rest | straddles z | steep +x | mean 1.226 | min 1.215 | max 1.237
+L1 | cube 0.4 | at rest | straddles z | steep -x | mean 1.226 | min 1.215 | max 1.237
+L1 | cube 0.4 | at rest | straddles z | tilted | mean 1.637 | min 1.215 | max 2.081
+L1 | cube 0.4 | mover | in one cell | diagonal | mean 1.231 | min 1.045 | max 1.588
+L1 | cube 0.4 | mover | in one cell | steep +x | mean 1.133 | min 0.735 | max 1.421
+L1 | cube 0.4 | mover | in one cell | steep -x | mean 1.132 | min 0.733 | max 1.421
+L1 | cube 0.4 | mover | in one cell | tilted | mean 1.093 | min 0.879 | max 1.270
+L1 | cube 0.4 | mover | off center | diagonal | mean 1.155 | min 0.956 | max 1.395
+L1 | cube 0.4 | mover | off center | steep +x | mean 1.305 | min 1.241 | max 1.368
+L1 | cube 0.4 | mover | off center | steep -x | mean 1.305 | min 1.241 | max 1.368
+L1 | cube 0.4 | mover | off center | tilted | mean 1.317 | min 1.195 | max 1.472
+L1 | cube 0.4 | mover | random | diagonal | mean 1.023 | min 0.681 | max 1.547
+L1 | cube 0.4 | mover | random | steep +x | mean 1.050 | min 0.792 | max 1.362
+L1 | cube 0.4 | mover | random | steep -x | mean 1.041 | min 0.824 | max 1.403
+L1 | cube 0.4 | mover | random | tilted | mean 1.044 | min 0.756 | max 1.526
+L1 | cube 0.4 | mover | straddles all | diagonal | mean 0.850 | min 0.720 | max 0.916
+L1 | cube 0.4 | mover | straddles all | steep +x | mean 0.887 | min 0.833 | max 0.912
+L1 | cube 0.4 | mover | straddles all | steep -x | mean 0.883 | min 0.858 | max 0.893
+L1 | cube 0.4 | mover | straddles all | tilted | mean 0.887 | min 0.862 | max 0.914
+L1 | cube 0.4 | mover | straddles center | diagonal | mean 1.224 | min 1.019 | max 1.565
+L1 | cube 0.4 | mover | straddles center | steep +x | mean 1.345 | min 1.094 | max 1.614
+L1 | cube 0.4 | mover | straddles center | steep -x | mean 1.395 | min 1.090 | max 1.614
+L1 | cube 0.4 | mover | straddles center | tilted | mean 1.313 | min 0.824 | max 1.614
+L1 | cube 0.4 | mover | straddles x | diagonal | mean 1.176 | min 1.045 | max 1.308
+L1 | cube 0.4 | mover | straddles x | steep +x | mean 1.394 | min 1.368 | max 1.421
+L1 | cube 0.4 | mover | straddles x | steep -x | mean 1.395 | min 1.368 | max 1.423
+L1 | cube 0.4 | mover | straddles x | tilted | mean 1.213 | min 1.169 | max 1.250
+L1 | cube 0.4 | mover | straddles y | diagonal | mean 1.110 | min 0.914 | max 1.437
+L1 | cube 0.4 | mover | straddles y | steep +x | mean 1.225 | min 1.178 | max 1.298
+L1 | cube 0.4 | mover | straddles y | steep -x | mean 1.225 | min 1.178 | max 1.298
+L1 | cube 0.4 | mover | straddles y | tilted | mean 1.287 | min 1.154 | max 1.436
+L1 | cube 0.4 | mover | straddles z | diagonal | mean 1.110 | min 0.914 | max 1.437
+L1 | cube 0.4 | mover | straddles z | steep +x | mean 1.225 | min 1.178 | max 1.298
+L1 | cube 0.4 | mover | straddles z | steep -x | mean 1.225 | min 1.178 | max 1.298
+L1 | cube 0.4 | mover | straddles z | tilted | mean 1.295 | min 1.178 | max 1.432
+L1 | cube 0.4 turned | at rest | in one cell | diagonal | mean 2.397 | min 2.180 | max 2.568
+L1 | cube 0.4 turned | at rest | in one cell | steep +x | mean 4.776 | min 3.278 | max 6.015
+L1 | cube 0.4 turned | at rest | in one cell | steep -x | mean 4.776 | min 3.278 | max 6.015
+L1 | cube 0.4 turned | at rest | in one cell | tilted | mean 4.249 | min 3.197 | max 5.864
+L1 | cube 0.4 turned | at rest | off center | diagonal | mean 3.757 | min 2.302 | max 5.133
+L1 | cube 0.4 turned | at rest | off center | steep +x | mean 4.339 | min 3.281 | max 4.990
+L1 | cube 0.4 turned | at rest | off center | steep -x | mean 4.339 | min 3.281 | max 4.990
+L1 | cube 0.4 turned | at rest | off center | tilted | mean 3.507 | min 2.006 | max 5.107
+L1 | cube 0.4 turned | at rest | random | diagonal | mean 3.215 | min 0.433 | max 6.541
+L1 | cube 0.4 turned | at rest | random | steep +x | mean 2.779 | min 1.112 | max 6.013
+L1 | cube 0.4 turned | at rest | random | steep -x | mean 2.833 | min 1.093 | max 6.092
+L1 | cube 0.4 turned | at rest | random | tilted | mean 2.881 | min 1.085 | max 6.152
+L1 | cube 0.4 turned | at rest | straddles all | diagonal | mean 2.933 | min 2.638 | max 3.271
+L1 | cube 0.4 turned | at rest | straddles all | steep +x | mean 2.465 | min 1.948 | max 3.160
+L1 | cube 0.4 turned | at rest | straddles all | steep -x | mean 2.436 | min 2.174 | max 2.648
+L1 | cube 0.4 turned | at rest | straddles all | tilted | mean 2.750 | min 1.653 | max 3.756
+L1 | cube 0.4 turned | at rest | straddles center | diagonal | mean 2.396 | min 2.180 | max 2.566
+L1 | cube 0.4 turned | at rest | straddles center | steep +x | mean 3.826 | min 3.278 | max 4.162
+L1 | cube 0.4 turned | at rest | straddles center | steep -x | mean 3.826 | min 3.278 | max 4.162
+L1 | cube 0.4 turned | at rest | straddles center | tilted | mean 3.901 | min 3.324 | max 4.798
+L1 | cube 0.4 turned | at rest | straddles x | diagonal | mean 2.704 | min 0.758 | max 4.605
+L1 | cube 0.4 turned | at rest | straddles x | steep +x | mean 3.986 | min 2.192 | max 5.101
+L1 | cube 0.4 turned | at rest | straddles x | steep -x | mean 3.959 | min 2.221 | max 5.101
+L1 | cube 0.4 turned | at rest | straddles x | tilted | mean 1.980 | min 0.528 | max 3.581
+L1 | cube 0.4 turned | at rest | straddles y | diagonal | mean 2.232 | min 0.574 | max 3.176
+L1 | cube 0.4 turned | at rest | straddles y | steep +x | mean 2.250 | min 1.790 | max 2.844
+L1 | cube 0.4 turned | at rest | straddles y | steep -x | mean 2.240 | min 1.523 | max 2.928
+L1 | cube 0.4 turned | at rest | straddles y | tilted | mean 3.941 | min 2.037 | max 6.005
+L1 | cube 0.4 turned | at rest | straddles z | diagonal | mean 3.193 | min 0.638 | max 5.133
+L1 | cube 0.4 turned | at rest | straddles z | steep +x | mean 2.870 | min 2.506 | max 3.217
+L1 | cube 0.4 turned | at rest | straddles z | steep -x | mean 2.914 | min 2.543 | max 3.287
+L1 | cube 0.4 turned | at rest | straddles z | tilted | mean 3.489 | min 0.755 | max 5.622
+L1 | cube 0.4 turned | mover | in one cell | diagonal | mean 1.093 | min 0.633 | max 1.514
+L1 | cube 0.4 turned | mover | in one cell | steep +x | mean 1.245 | min 0.844 | max 1.654
+L1 | cube 0.4 turned | mover | in one cell | steep -x | mean 1.246 | min 0.844 | max 1.654
+L1 | cube 0.4 turned | mover | in one cell | tilted | mean 1.272 | min 0.956 | max 1.742
+L1 | cube 0.4 turned | mover | off center | diagonal | mean 0.887 | min 0.435 | max 1.251
+L1 | cube 0.4 turned | mover | off center | steep +x | mean 1.062 | min 0.694 | max 1.437
+L1 | cube 0.4 turned | mover | off center | steep -x | mean 1.062 | min 0.694 | max 1.437
+L1 | cube 0.4 turned | mover | off center | tilted | mean 1.102 | min 0.784 | max 1.490
+L1 | cube 0.4 turned | mover | random | diagonal | mean 1.029 | min 0.516 | max 1.682
+L1 | cube 0.4 turned | mover | random | steep +x | mean 1.110 | min 0.737 | max 1.520
+L1 | cube 0.4 turned | mover | random | steep -x | mean 1.244 | min 0.730 | max 1.658
+L1 | cube 0.4 turned | mover | random | tilted | mean 1.211 | min 0.677 | max 2.043
+L1 | cube 0.4 turned | mover | straddles all | diagonal | mean 1.148 | min 0.971 | max 1.507
+L1 | cube 0.4 turned | mover | straddles all | steep +x | mean 1.150 | min 0.885 | max 1.273
+L1 | cube 0.4 turned | mover | straddles all | steep -x | mean 1.297 | min 1.044 | max 1.394
+L1 | cube 0.4 turned | mover | straddles all | tilted | mean 1.328 | min 0.943 | max 1.680
+L1 | cube 0.4 turned | mover | straddles center | diagonal | mean 1.060 | min 0.733 | max 1.417
+L1 | cube 0.4 turned | mover | straddles center | steep +x | mean 1.134 | min 0.890 | max 1.382
+L1 | cube 0.4 turned | mover | straddles center | steep -x | mean 1.323 | min 1.114 | max 1.524
+L1 | cube 0.4 turned | mover | straddles center | tilted | mean 1.332 | min 0.859 | max 1.744
+L1 | cube 0.4 turned | mover | straddles x | diagonal | mean 0.992 | min 0.709 | max 1.254
+L1 | cube 0.4 turned | mover | straddles x | steep +x | mean 1.152 | min 0.976 | max 1.228
+L1 | cube 0.4 turned | mover | straddles x | steep -x | mean 1.147 | min 0.986 | max 1.216
+L1 | cube 0.4 turned | mover | straddles x | tilted | mean 1.363 | min 1.078 | max 1.689
+L1 | cube 0.4 turned | mover | straddles y | diagonal | mean 1.123 | min 0.720 | max 1.709
+L1 | cube 0.4 turned | mover | straddles y | steep +x | mean 1.067 | min 0.948 | max 1.248
+L1 | cube 0.4 turned | mover | straddles y | steep -x | mean 1.425 | min 1.243 | max 1.595
+L1 | cube 0.4 turned | mover | straddles y | tilted | mean 1.375 | min 1.130 | max 1.801
+L1 | cube 0.4 turned | mover | straddles z | diagonal | mean 0.987 | min 0.577 | max 1.372
+L1 | cube 0.4 turned | mover | straddles z | steep +x | mean 1.097 | min 1.042 | max 1.165
+L1 | cube 0.4 turned | mover | straddles z | steep -x | mean 1.326 | min 1.187 | max 1.490
+L1 | cube 0.4 turned | mover | straddles z | tilted | mean 1.349 | min 1.075 | max 1.717
+L1 | cube 0.8 | at rest | in one cell | diagonal | mean 2.158 | min 1.046 | max 3.663
+L1 | cube 0.8 | at rest | in one cell | steep +x | mean 1.797 | min 1.470 | max 2.412
+L1 | cube 0.8 | at rest | in one cell | steep -x | mean 1.797 | min 1.470 | max 2.412
+L1 | cube 0.8 | at rest | in one cell | tilted | mean 1.743 | min 1.259 | max 2.507
+L1 | cube 0.8 | at rest | off center | diagonal | mean 1.277 | min 0.796 | max 1.540
+L1 | cube 0.8 | at rest | off center | steep +x | mean 1.511 | min 1.218 | max 1.700
+L1 | cube 0.8 | at rest | off center | steep -x | mean 1.511 | min 1.217 | max 1.700
+L1 | cube 0.8 | at rest | off center | tilted | mean 1.511 | min 1.217 | max 1.700
+L1 | cube 0.8 | at rest | random | diagonal | mean 1.602 | min 1.023 | max 2.061
+L1 | cube 0.8 | at rest | random | steep +x | mean 1.754 | min 1.091 | max 2.704
+L1 | cube 0.8 | at rest | random | steep -x | mean 1.754 | min 1.097 | max 2.716
+L1 | cube 0.8 | at rest | random | tilted | mean 1.754 | min 1.009 | max 2.798
+L1 | cube 0.8 | at rest | straddles all | diagonal | mean 1.240 | min 1.199 | max 1.286
+L1 | cube 0.8 | at rest | straddles all | steep +x | mean 1.275 | min 1.187 | max 1.344
+L1 | cube 0.8 | at rest | straddles all | steep -x | mean 1.301 | min 1.210 | max 1.427
+L1 | cube 0.8 | at rest | straddles all | tilted | mean 1.468 | min 1.134 | max 1.767
+L1 | cube 0.8 | at rest | straddles center | diagonal | mean 1.700 | min 0.523 | max 3.139
+L1 | cube 0.8 | at rest | straddles center | steep +x | mean 1.443 | min 0.946 | max 2.098
+L1 | cube 0.8 | at rest | straddles center | steep -x | mean 1.444 | min 0.946 | max 2.099
+L1 | cube 0.8 | at rest | straddles center | tilted | mean 1.417 | min 0.946 | max 2.099
+L1 | cube 0.8 | at rest | straddles x | diagonal | mean 1.046 | min 1.046 | max 1.046
+L1 | cube 0.8 | at rest | straddles x | steep +x | mean 1.470 | min 1.470 | max 1.470
+L1 | cube 0.8 | at rest | straddles x | steep -x | mean 1.470 | min 1.470 | max 1.470
+L1 | cube 0.8 | at rest | straddles x | tilted | mean 1.242 | min 1.242 | max 1.242
+L1 | cube 0.8 | at rest | straddles y | diagonal | mean 1.046 | min 1.046 | max 1.046
+L1 | cube 0.8 | at rest | straddles y | steep +x | mean 1.242 | min 1.242 | max 1.242
+L1 | cube 0.8 | at rest | straddles y | steep -x | mean 1.242 | min 1.242 | max 1.242
+L1 | cube 0.8 | at rest | straddles y | tilted | mean 1.356 | min 1.242 | max 1.470
+L1 | cube 0.8 | at rest | straddles z | diagonal | mean 1.046 | min 1.046 | max 1.046
+L1 | cube 0.8 | at rest | straddles z | steep +x | mean 1.242 | min 1.242 | max 1.242
+L1 | cube 0.8 | at rest | straddles z | steep -x | mean 1.242 | min 1.242 | max 1.242
+L1 | cube 0.8 | at rest | straddles z | tilted | mean 1.356 | min 1.242 | max 1.470
+L1 | cube 0.8 | mover | in one cell | diagonal | mean 1.173 | min 1.048 | max 1.310
+L1 | cube 0.8 | mover | in one cell | steep +x | mean 1.293 | min 1.231 | max 1.417
+L1 | cube 0.8 | mover | in one cell | steep -x | mean 1.293 | min 1.231 | max 1.417
+L1 | cube 0.8 | mover | in one cell | tilted | mean 1.140 | min 1.060 | max 1.263
+L1 | cube 0.8 | mover | off center | diagonal | mean 0.884 | min 0.865 | max 0.903
+L1 | cube 0.8 | mover | off center | steep +x | mean 0.896 | min 0.887 | max 0.906
+L1 | cube 0.8 | mover | off center | steep -x | mean 0.897 | min 0.887 | max 0.907
+L1 | cube 0.8 | mover | off center | tilted | mean 0.888 | min 0.863 | max 0.899
+L1 | cube 0.8 | mover | random | diagonal | mean 1.057 | min 0.810 | max 1.321
+L1 | cube 0.8 | mover | random | steep +x | mean 1.049 | min 0.846 | max 1.266
+L1 | cube 0.8 | mover | random | steep -x | mean 1.062 | min 0.908 | max 1.241
+L1 | cube 0.8 | mover | random | tilted | mean 1.040 | min 0.833 | max 1.332
+L1 | cube 0.8 | mover | straddles all | diagonal | mean 1.002 | min 0.967 | max 1.075
+L1 | cube 0.8 | mover | straddles all | steep +x | mean 1.007 | min 1.004 | max 1.012
+L1 | cube 0.8 | mover | straddles all | steep -x | mean 1.044 | min 1.026 | max 1.067
+L1 | cube 0.8 | mover | straddles all | tilted | mean 0.970 | min 0.924 | max 1.027
+L1 | cube 0.8 | mover | straddles center | diagonal | mean 1.244 | min 1.048 | max 1.375
+L1 | cube 0.8 | mover | straddles center | steep +x | mean 1.282 | min 1.156 | max 1.422
+L1 | cube 0.8 | mover | straddles center | steep -x | mean 1.282 | min 1.156 | max 1.418
+L1 | cube 0.8 | mover | straddles center | tilted | mean 1.304 | min 1.157 | max 1.536
+L1 | cube 0.8 | mover | straddles x | diagonal | mean 0.944 | min 0.886 | max 1.001
+L1 | cube 0.8 | mover | straddles x | steep +x | mean 1.070 | min 1.059 | max 1.082
+L1 | cube 0.8 | mover | straddles x | steep -x | mean 1.070 | min 1.059 | max 1.082
+L1 | cube 0.8 | mover | straddles x | tilted | mean 0.901 | min 0.890 | max 0.913
+L1 | cube 0.8 | mover | straddles y | diagonal | mean 0.984 | min 0.967 | max 1.001
+L1 | cube 0.8 | mover | straddles y | steep +x | mean 0.982 | min 0.978 | max 0.986
+L1 | cube 0.8 | mover | straddles y | steep -x | mean 0.982 | min 0.978 | max 0.986
+L1 | cube 0.8 | mover | straddles y | tilted | mean 0.975 | min 0.920 | max 1.027
+L1 | cube 0.8 | mover | straddles z | diagonal | mean 0.984 | min 0.967 | max 1.001
+L1 | cube 0.8 | mover | straddles z | steep +x | mean 0.982 | min 0.978 | max 0.986
+L1 | cube 0.8 | mover | straddles z | steep -x | mean 0.982 | min 0.978 | max 0.986
+L1 | cube 0.8 | mover | straddles z | tilted | mean 1.004 | min 0.978 | max 1.027
+L1 | sphere 0.5 | at rest | in one cell | diagonal | mean 2.982 | min 2.982 | max 2.982
+L1 | sphere 0.5 | at rest | in one cell | steep +x | mean 4.675 | min 4.672 | max 4.679
+L1 | sphere 0.5 | at rest | in one cell | steep -x | mean 4.675 | min 4.672 | max 4.679
+L1 | sphere 0.5 | at rest | in one cell | tilted | mean 3.038 | min 1.948 | max 4.688
+L1 | sphere 0.5 | at rest | off center | diagonal | mean 3.533 | min 2.982 | max 3.889
+L1 | sphere 0.5 | at rest | off center | steep +x | mean 2.178 | min 1.100 | max 3.433
+L1 | sphere 0.5 | at rest | off center | steep -x | mean 2.192 | min 1.125 | max 3.164
+L1 | sphere 0.5 | at rest | off center | tilted | mean 3.214 | min 1.210 | max 5.038
+L1 | sphere 0.5 | at rest | random | diagonal | mean 2.825 | min 0.000 | max 6.436
+L1 | sphere 0.5 | at rest | random | steep +x | mean 2.558 | min 0.298 | max 5.187
+L1 | sphere 0.5 | at rest | random | steep -x | mean 2.620 | min 0.011 | max 5.191
+L1 | sphere 0.5 | at rest | random | tilted | mean 2.492 | min 0.435 | max 6.251
+L1 | sphere 0.5 | at rest | straddles all | diagonal | mean 3.349 | min 3.123 | max 3.473
+L1 | sphere 0.5 | at rest | straddles all | steep +x | mean 0.976 | min 0.891 | max 1.057
+L1 | sphere 0.5 | at rest | straddles all | steep -x | mean 1.198 | min 1.027 | max 1.360
+L1 | sphere 0.5 | at rest | straddles all | tilted | mean 1.175 | min 0.962 | max 1.371
+L1 | sphere 0.5 | at rest | straddles center | diagonal | mean 2.982 | min 2.982 | max 2.982
+L1 | sphere 0.5 | at rest | straddles center | steep +x | mean 4.672 | min 4.672 | max 4.672
+L1 | sphere 0.5 | at rest | straddles center | steep -x | mean 4.672 | min 4.672 | max 4.672
+L1 | sphere 0.5 | at rest | straddles center | tilted | mean 4.680 | min 4.672 | max 4.688
+L1 | sphere 0.5 | at rest | straddles x | diagonal | mean 3.256 | min 3.052 | max 3.460
+L1 | sphere 0.5 | at rest | straddles x | steep +x | mean 4.672 | min 4.672 | max 4.672
+L1 | sphere 0.5 | at rest | straddles x | steep -x | mean 4.809 | min 4.809 | max 4.809
+L1 | sphere 0.5 | at rest | straddles x | tilted | mean 1.949 | min 1.779 | max 2.073
+L1 | sphere 0.5 | at rest | straddles y | diagonal | mean 3.234 | min 2.982 | max 3.490
+L1 | sphere 0.5 | at rest | straddles y | steep +x | mean 1.865 | min 1.790 | max 1.941
+L1 | sphere 0.5 | at rest | straddles y | steep -x | mean 1.973 | min 1.923 | max 2.025
+L1 | sphere 0.5 | at rest | straddles y | tilted | mean 3.358 | min 1.859 | max 4.839
+L1 | sphere 0.5 | at rest | straddles z | diagonal | mean 3.255 | min 3.052 | max 3.460
+L1 | sphere 0.5 | at rest | straddles z | steep +x | mean 1.863 | min 1.781 | max 1.948
+L1 | sphere 0.5 | at rest | straddles z | steep -x | mean 1.970 | min 1.911 | max 2.027
+L1 | sphere 0.5 | at rest | straddles z | tilted | mean 3.360 | min 1.863 | max 4.809
+L1 | sphere 0.5 | mover | in one cell | diagonal | mean 0.982 | min 0.824 | max 1.587
+L1 | sphere 0.5 | mover | in one cell | steep +x | mean 0.904 | min 0.661 | max 1.323
+L1 | sphere 0.5 | mover | in one cell | steep -x | mean 0.917 | min 0.656 | max 1.349
+L1 | sphere 0.5 | mover | in one cell | tilted | mean 0.953 | min 0.747 | max 1.456
+L1 | sphere 0.5 | mover | off center | diagonal | mean 0.870 | min 0.791 | max 0.997
+L1 | sphere 0.5 | mover | off center | steep +x | mean 0.770 | min 0.756 | max 0.797
+L1 | sphere 0.5 | mover | off center | steep -x | mean 0.766 | min 0.747 | max 0.788
+L1 | sphere 0.5 | mover | off center | tilted | mean 0.719 | min 0.658 | max 0.788
+L1 | sphere 0.5 | mover | random | diagonal | mean 1.084 | min 0.419 | max 1.691
+L1 | sphere 0.5 | mover | random | steep +x | mean 1.078 | min 0.642 | max 1.554
+L1 | sphere 0.5 | mover | random | steep -x | mean 1.147 | min 0.743 | max 1.601
+L1 | sphere 0.5 | mover | random | tilted | mean 1.115 | min 0.594 | max 1.795
+L1 | sphere 0.5 | mover | straddles all | diagonal | mean 1.043 | min 0.808 | max 1.216
+L1 | sphere 0.5 | mover | straddles all | steep +x | mean 1.173 | min 1.089 | max 1.273
+L1 | sphere 0.5 | mover | straddles all | steep -x | mean 1.255 | min 1.214 | max 1.303
+L1 | sphere 0.5 | mover | straddles all | tilted | mean 1.206 | min 1.052 | max 1.403
+L1 | sphere 0.5 | mover | straddles center | diagonal | mean 0.916 | min 0.638 | max 1.367
+L1 | sphere 0.5 | mover | straddles center | steep +x | mean 0.735 | min 0.560 | max 0.943
+L1 | sphere 0.5 | mover | straddles center | steep -x | mean 0.731 | min 0.558 | max 0.941
+L1 | sphere 0.5 | mover | straddles center | tilted | mean 0.776 | min 0.558 | max 1.082
+L1 | sphere 0.5 | mover | straddles x | diagonal | mean 0.687 | min 0.638 | max 0.740
+L1 | sphere 0.5 | mover | straddles x | steep +x | mean 0.586 | min 0.558 | max 0.613
+L1 | sphere 0.5 | mover | straddles x | steep -x | mean 0.581 | min 0.556 | max 0.608
+L1 | sphere 0.5 | mover | straddles x | tilted | mean 0.607 | min 0.544 | max 0.695
+L1 | sphere 0.5 | mover | straddles y | diagonal | mean 0.884 | min 0.826 | max 1.027
+L1 | sphere 0.5 | mover | straddles y | steep +x | mean 0.788 | min 0.697 | max 0.900
+L1 | sphere 0.5 | mover | straddles y | steep -x | mean 0.781 | min 0.690 | max 0.893
+L1 | sphere 0.5 | mover | straddles y | tilted | mean 0.822 | min 0.610 | max 1.195
+L1 | sphere 0.5 | mover | straddles z | diagonal | mean 0.783 | min 0.529 | max 0.933
+L1 | sphere 0.5 | mover | straddles z | steep +x | mean 0.708 | min 0.665 | max 0.733
+L1 | sphere 0.5 | mover | straddles z | steep -x | mean 0.707 | min 0.665 | max 0.733
+L1 | sphere 0.5 | mover | straddles z | tilted | mean 0.620 | min 0.572 | max 0.647
+L1 | leg 0.14x0.9 | at rest | in one cell | diagonal | mean 3.057 | min 0.000 | max 4.175
+L1 | leg 0.14x0.9 | at rest | in one cell | steep +x | mean 6.508 | min 3.722 | max 8.645
+L1 | leg 0.14x0.9 | at rest | in one cell | steep -x | mean 6.507 | min 3.722 | max 8.652
+L1 | leg 0.14x0.9 | at rest | in one cell | tilted | mean 5.711 | min 2.045 | max 12.392
+L1 | leg 0.14x0.9 | at rest | off center | diagonal | mean 5.059 | min 3.685 | max 7.444
+L1 | leg 0.14x0.9 | at rest | off center | steep +x | mean 6.679 | min 5.324 | max 8.216
+L1 | leg 0.14x0.9 | at rest | off center | steep -x | mean 6.687 | min 5.324 | max 8.572
+L1 | leg 0.14x0.9 | at rest | off center | tilted | mean 4.108 | min 2.185 | max 8.111
+L1 | leg 0.14x0.9 | at rest | random | diagonal | mean 4.423 | min 0.000 | max 9.066
+L1 | leg 0.14x0.9 | at rest | random | steep +x | mean 5.516 | min 0.546 | max 14.152
+L1 | leg 0.14x0.9 | at rest | random | steep -x | mean 5.620 | min 1.100 | max 14.136
+L1 | leg 0.14x0.9 | at rest | random | tilted | mean 4.792 | min 0.425 | max 19.142
+L1 | leg 0.14x0.9 | at rest | straddles all | diagonal | mean 4.291 | min 3.746 | max 4.693
+L1 | leg 0.14x0.9 | at rest | straddles all | steep +x | mean 4.048 | min 3.337 | max 4.859
+L1 | leg 0.14x0.9 | at rest | straddles all | steep -x | mean 4.182 | min 3.655 | max 4.748
+L1 | leg 0.14x0.9 | at rest | straddles all | tilted | mean 3.041 | min 1.714 | max 4.782
+L1 | leg 0.14x0.9 | at rest | straddles center | diagonal | mean 3.936 | min 3.685 | max 4.175
+L1 | leg 0.14x0.9 | at rest | straddles center | steep +x | mean 5.816 | min 4.171 | max 7.079
+L1 | leg 0.14x0.9 | at rest | straddles center | steep -x | mean 5.765 | min 3.960 | max 7.086
+L1 | leg 0.14x0.9 | at rest | straddles center | tilted | mean 7.649 | min 3.985 | max 12.355
+L1 | leg 0.14x0.9 | at rest | straddles x | diagonal | mean 0.465 | min 0.004 | max 0.809
+L1 | leg 0.14x0.9 | at rest | straddles x | steep +x | mean 5.381 | min 4.534 | max 6.286
+L1 | leg 0.14x0.9 | at rest | straddles x | steep -x | mean 5.784 | min 4.981 | max 6.659
+L1 | leg 0.14x0.9 | at rest | straddles x | tilted | mean 3.030 | min 0.482 | max 6.211
+L1 | leg 0.14x0.9 | at rest | straddles y | diagonal | mean 7.870 | min 7.370 | max 8.346
+L1 | leg 0.14x0.9 | at rest | straddles y | steep +x | mean 4.628 | min 3.888 | max 5.379
+L1 | leg 0.14x0.9 | at rest | straddles y | steep -x | mean 4.548 | min 3.772 | max 5.379
+L1 | leg 0.14x0.9 | at rest | straddles y | tilted | mean 10.440 | min 3.763 | max 19.229
+L1 | leg 0.14x0.9 | at rest | straddles z | diagonal | mean 0.167 | min 0.000 | max 0.479
+L1 | leg 0.14x0.9 | at rest | straddles z | steep +x | mean 0.632 | min 0.286 | max 1.000
+L1 | leg 0.14x0.9 | at rest | straddles z | steep -x | mean 1.451 | min 1.066 | max 2.120
+L1 | leg 0.14x0.9 | at rest | straddles z | tilted | mean 5.240 | min 4.013 | max 6.281
+L1 | leg 0.14x0.9 | mover | in one cell | diagonal | mean 1.208 | min 0.823 | max 1.785
+L1 | leg 0.14x0.9 | mover | in one cell | steep +x | mean 1.329 | min 0.929 | max 1.733
+L1 | leg 0.14x0.9 | mover | in one cell | steep -x | mean 1.329 | min 0.929 | max 1.733
+L1 | leg 0.14x0.9 | mover | in one cell | tilted | mean 1.399 | min 0.985 | max 2.367
+L1 | leg 0.14x0.9 | mover | off center | diagonal | mean 1.286 | min 0.938 | max 1.661
+L1 | leg 0.14x0.9 | mover | off center | steep +x | mean 1.391 | min 1.098 | max 1.997
+L1 | leg 0.14x0.9 | mover | off center | steep -x | mean 1.391 | min 1.101 | max 1.997
+L1 | leg 0.14x0.9 | mover | off center | tilted | mean 1.465 | min 1.111 | max 1.988
+L1 | leg 0.14x0.9 | mover | random | diagonal | mean 1.223 | min 0.593 | max 2.220
+L1 | leg 0.14x0.9 | mover | random | steep +x | mean 1.352 | min 0.792 | max 2.059
+L1 | leg 0.14x0.9 | mover | random | steep -x | mean 1.270 | min 0.521 | max 1.859
+L1 | leg 0.14x0.9 | mover | random | tilted | mean 1.420 | min 0.780 | max 2.241
+L1 | leg 0.14x0.9 | mover | straddles all | diagonal | mean 1.021 | min 0.607 | max 1.320
+L1 | leg 0.14x0.9 | mover | straddles all | steep +x | mean 1.145 | min 0.818 | max 1.446
+L1 | leg 0.14x0.9 | mover | straddles all | steep -x | mean 1.298 | min 1.049 | max 1.572
+L1 | leg 0.14x0.9 | mover | straddles all | tilted | mean 1.400 | min 0.977 | max 2.181
+L1 | leg 0.14x0.9 | mover | straddles center | diagonal | mean 1.106 | min 0.889 | max 1.477
+L1 | leg 0.14x0.9 | mover | straddles center | steep +x | mean 1.250 | min 1.012 | max 1.610
+L1 | leg 0.14x0.9 | mover | straddles center | steep -x | mean 1.260 | min 1.030 | max 1.610
+L1 | leg 0.14x0.9 | mover | straddles center | tilted | mean 1.396 | min 0.848 | max 1.958
+L1 | leg 0.14x0.9 | mover | straddles x | diagonal | mean 1.208 | min 0.796 | max 1.581
+L1 | leg 0.14x0.9 | mover | straddles x | steep +x | mean 1.245 | min 0.953 | max 1.583
+L1 | leg 0.14x0.9 | mover | straddles x | steep -x | mean 1.433 | min 1.103 | max 1.797
+L1 | leg 0.14x0.9 | mover | straddles x | tilted | mean 1.539 | min 1.168 | max 1.982
+L1 | leg 0.14x0.9 | mover | straddles y | diagonal | mean 1.080 | min 0.885 | max 1.331
+L1 | leg 0.14x0.9 | mover | straddles y | steep +x | mean 1.221 | min 1.013 | max 1.448
+L1 | leg 0.14x0.9 | mover | straddles y | steep -x | mean 1.210 | min 1.001 | max 1.428
+L1 | leg 0.14x0.9 | mover | straddles y | tilted | mean 1.365 | min 1.117 | max 1.705
+L1 | leg 0.14x0.9 | mover | straddles z | diagonal | mean 1.118 | min 1.020 | max 1.249
+L1 | leg 0.14x0.9 | mover | straddles z | steep +x | mean 1.306 | min 1.121 | max 1.507
+L1 | leg 0.14x0.9 | mover | straddles z | steep -x | mean 1.430 | min 1.249 | max 1.645
+L1 | leg 0.14x0.9 | mover | straddles z | tilted | mean 1.424 | min 1.129 | max 1.837
+L1 | one-sided card facing +x | at rest | in one cell | diagonal | mean 4.000 | min 4.000 | max 4.000
+L1 | one-sided card facing +x | at rest | in one cell | steep +x | mean 4.009 | min 4.006 | max 4.012
+L1 | one-sided card facing +x | at rest | in one cell | steep -x | mean 4.009 | min 4.006 | max 4.012
+L1 | one-sided card facing +x | at rest | in one cell | tilted | mean 3.899 | min 3.832 | max 3.965
+L1 | one-sided card facing +x | at rest | off center | diagonal | mean 3.126 | min 0.000 | max 4.002
+L1 | one-sided card facing +x | at rest | off center | steep +x | mean 3.759 | min 3.014 | max 4.012
+L1 | one-sided card facing +x | at rest | off center | steep -x | mean 3.675 | min 2.670 | max 4.012
+L1 | one-sided card facing +x | at rest | off center | tilted | mean 3.323 | min 0.000 | max 3.965
+L1 | one-sided card facing +x | at rest | random | diagonal | mean 2.996 | min 0.000 | max 5.008
+L1 | one-sided card facing +x | at rest | random | steep +x | mean 2.796 | min 1.012 | max 4.635
+L1 | one-sided card facing +x | at rest | random | steep -x | mean 2.297 | min 0.000 | max 4.012
+L1 | one-sided card facing +x | at rest | random | tilted | mean 2.967 | min 0.000 | max 9.029
+L1 | one-sided card facing +x | at rest | straddles all | diagonal | mean 4.379 | min 4.000 | max 4.758
+L1 | one-sided card facing +x | at rest | straddles all | steep +x | mean 1.205 | min 1.203 | max 1.205
+L1 | one-sided card facing +x | at rest | straddles all | steep -x | mean 0.449 | min 0.449 | max 0.449
+L1 | one-sided card facing +x | at rest | straddles all | tilted | mean 1.685 | min 1.287 | max 2.095
+L1 | one-sided card facing +x | at rest | straddles center | diagonal | mean 4.000 | min 4.000 | max 4.000
+L1 | one-sided card facing +x | at rest | straddles center | steep +x | mean 4.012 | min 4.012 | max 4.012
+L1 | one-sided card facing +x | at rest | straddles center | steep -x | mean 4.012 | min 4.012 | max 4.012
+L1 | one-sided card facing +x | at rest | straddles center | tilted | mean 3.899 | min 3.832 | max 3.965
+L1 | one-sided card facing +x | at rest | straddles x | diagonal | mean 8.251 | min 8.000 | max 9.006
+L1 | one-sided card facing +x | at rest | straddles x | steep +x | mean 5.341 | min 5.340 | max 5.342
+L1 | one-sided card facing +x | at rest | straddles x | steep -x | mean 5.341 | min 5.340 | max 5.342
+L1 | one-sided card facing +x | at rest | straddles x | tilted | mean 6.593 | min 5.270 | max 7.664
+L1 | one-sided card facing +x | at rest | straddles y | diagonal | mean 2.377 | min 0.000 | max 4.502
+L1 | one-sided card facing +x | at rest | straddles y | steep +x | mean 1.429 | min 1.014 | max 1.844
+L1 | one-sided card facing +x | at rest | straddles y | steep -x | mean 0.671 | min 0.000 | max 1.342
+L1 | one-sided card facing +x | at rest | straddles y | tilted | mean 1.669 | min 0.000 | max 4.330
+L1 | one-sided card facing +x | at rest | straddles z | diagonal | mean 2.377 | min 0.000 | max 4.502
+L1 | one-sided card facing +x | at rest | straddles z | steep +x | mean 1.429 | min 1.014 | max 1.844
+L1 | one-sided card facing +x | at rest | straddles z | steep -x | mean 0.671 | min 0.000 | max 1.342
+L1 | one-sided card facing +x | at rest | straddles z | tilted | mean 1.689 | min 0.000 | max 4.468
+L1 | one-sided card facing +x | mover | in one cell | diagonal | mean 0.884 | min 0.754 | max 1.016
+L1 | one-sided card facing +x | mover | in one cell | steep +x | mean 0.999 | min 0.977 | max 1.020
+L1 | one-sided card facing +x | mover | in one cell | steep -x | mean 0.999 | min 0.977 | max 1.020
+L1 | one-sided card facing +x | mover | in one cell | tilted | mean 1.044 | min 0.985 | max 1.102
+L1 | one-sided card facing +x | mover | off center | diagonal | mean 1.008 | min 1.006 | max 1.012
+L1 | one-sided card facing +x | mover | off center | steep +x | mean 1.013 | min 1.010 | max 1.020
+L1 | one-sided card facing +x | mover | off center | steep -x | mean 1.012 | min 1.010 | max 1.016
+L1 | one-sided card facing +x | mover | off center | tilted | mean 0.995 | min 0.968 | max 1.022
+L1 | one-sided card facing +x | mover | random | diagonal | mean 1.017 | min 0.508 | max 1.338
+L1 | one-sided card facing +x | mover | random | steep +x | mean 0.976 | min 0.510 | max 1.346
+L1 | one-sided card facing +x | mover | random | steep -x | mean 0.977 | min 0.518 | max 1.346
+L1 | one-sided card facing +x | mover | random | tilted | mean 0.937 | min 0.503 | max 1.328
+L1 | one-sided card facing +x | mover | straddles all | diagonal | mean 1.506 | min 1.506 | max 1.506
+L1 | one-sided card facing +x | mover | straddles all | steep +x | mean 1.512 | min 1.512 | max 1.512
+L1 | one-sided card facing +x | mover | straddles all | steep -x | mean 1.512 | min 1.512 | max 1.512
+L1 | one-sided card facing +x | mover | straddles all | tilted | mean 1.478 | min 1.455 | max 1.501
+L1 | one-sided card facing +x | mover | straddles center | diagonal | mean 1.131 | min 1.010 | max 1.252
+L1 | one-sided card facing +x | mover | straddles center | steep +x | mean 1.136 | min 1.014 | max 1.258
+L1 | one-sided card facing +x | mover | straddles center | steep -x | mean 1.136 | min 1.014 | max 1.258
+L1 | one-sided card facing +x | mover | straddles center | tilted | mean 1.114 | min 0.973 | max 1.264
+L1 | one-sided card facing +x | mover | straddles x | diagonal | mean 1.016 | min 1.016 | max 1.016
+L1 | one-sided card facing +x | mover | straddles x | steep +x | mean 1.018 | min 1.018 | max 1.018
+L1 | one-sided card facing +x | mover | straddles x | steep -x | mean 1.018 | min 1.018 | max 1.018
+L1 | one-sided card facing +x | mover | straddles x | tilted | mean 1.013 | min 0.985 | max 1.033
+L1 | one-sided card facing +x | mover | straddles y | diagonal | mean 1.375 | min 1.375 | max 1.375
+L1 | one-sided card facing +x | mover | straddles y | steep +x | mean 1.382 | min 1.381 | max 1.383
+L1 | one-sided card facing +x | mover | straddles y | steep -x | mean 1.382 | min 1.381 | max 1.383
+L1 | one-sided card facing +x | mover | straddles y | tilted | mean 1.352 | min 1.320 | max 1.385
+L1 | one-sided card facing +x | mover | straddles z | diagonal | mean 1.008 | min 1.008 | max 1.008
+L1 | one-sided card facing +x | mover | straddles z | steep +x | mean 1.014 | min 1.014 | max 1.014
+L1 | one-sided card facing +x | mover | straddles z | steep -x | mean 1.014 | min 1.014 | max 1.014
+L1 | one-sided card facing +x | mover | straddles z | tilted | mean 0.999 | min 0.979 | max 1.022
+L0 | card across x 0.5 | at rest | in one cell | diagonal | mean 3.766 | min 3.766 | max 3.766
+L0 | card across x 0.5 | at rest | in one cell | steep +x | mean 4.009 | min 4.006 | max 4.012
+L0 | card across x 0.5 | at rest | in one cell | steep -x | mean 4.009 | min 4.006 | max 4.012
+L0 | card across x 0.5 | at rest | in one cell | tilted | mean 6.791 | min 3.431 | max 10.242
+L0 | card across x 0.5 | at rest | off center | diagonal | mean 5.364 | min 3.766 | max 7.542
+L0 | card across x 0.5 | at rest | off center | steep +x | mean 3.614 | min 2.023 | max 4.676
+L0 | card across x 0.5 | at rest | off center | steep -x | mean 3.484 | min 2.014 | max 4.457
+L0 | card across x 0.5 | at rest | off center | tilted | mean 6.748 | min 3.441 | max 13.668
+L0 | card across x 0.5 | at rest | random | diagonal | mean 3.132 | min 0.000 | max 5.433
+L0 | card across x 0.5 | at rest | random | steep +x | mean 2.536 | min 1.010 | max 4.572
+L0 | card across x 0.5 | at rest | random | steep -x | mean 2.493 | min 0.516 | max 4.689
+L0 | card across x 0.5 | at rest | random | tilted | mean 2.918 | min 0.000 | max 6.032
+L0 | card across x 0.5 | at rest | straddles all | diagonal | mean 4.248 | min 4.006 | max 4.489
+L0 | card across x 0.5 | at rest | straddles all | steep +x | mean 1.438 | min 1.438 | max 1.439
+L0 | card across x 0.5 | at rest | straddles all | steep -x | mean 1.441 | min 1.439 | max 1.443
+L0 | card across x 0.5 | at rest | straddles all | tilted | mean 1.784 | min 1.593 | max 1.978
+L0 | card across x 0.5 | at rest | straddles center | diagonal | mean 3.766 | min 3.766 | max 3.766
+L0 | card across x 0.5 | at rest | straddles center | steep +x | mean 4.006 | min 4.006 | max 4.006
+L0 | card across x 0.5 | at rest | straddles center | steep -x | mean 4.006 | min 4.006 | max 4.006
+L0 | card across x 0.5 | at rest | straddles center | tilted | mean 6.749 | min 3.426 | max 10.242
+L0 | card across x 0.5 | at rest | straddles x | diagonal | mean 5.890 | min 3.766 | max 7.533
+L0 | card across x 0.5 | at rest | straddles x | steep +x | mean 5.119 | min 4.006 | max 5.789
+L0 | card across x 0.5 | at rest | straddles x | steep -x | mean 5.149 | min 4.012 | max 5.902
+L0 | card across x 0.5 | at rest | straddles x | tilted | mean 5.215 | min 3.431 | max 6.856
+L0 | card across x 0.5 | at rest | straddles y | diagonal | mean 2.249 | min 0.474 | max 4.243
+L0 | card across x 0.5 | at rest | straddles y | steep +x | mean 1.602 | min 1.016 | max 2.188
+L0 | card across x 0.5 | at rest | straddles y | steep -x | mean 1.602 | min 1.020 | max 2.184
+L0 | card across x 0.5 | at rest | straddles y | tilted | mean 8.501 | min 5.328 | max 12.954
+L0 | card across x 0.5 | at rest | straddles z | diagonal | mean 2.249 | min 0.474 | max 4.243
+L0 | card across x 0.5 | at rest | straddles z | steep +x | mean 1.602 | min 1.016 | max 2.188
+L0 | card across x 0.5 | at rest | straddles z | steep -x | mean 1.602 | min 1.020 | max 2.184
+L0 | card across x 0.5 | at rest | straddles z | tilted | mean 8.501 | min 5.328 | max 12.954
+L0 | card across x 0.5 | mover | in one cell | diagonal | mean 0.966 | min 0.726 | max 1.206
+L0 | card across x 0.5 | mover | in one cell | steep +x | mean 1.022 | min 0.992 | max 1.059
+L0 | card across x 0.5 | mover | in one cell | steep -x | mean 1.022 | min 0.992 | max 1.059
+L0 | card across x 0.5 | mover | in one cell | tilted | mean 0.897 | min 0.814 | max 0.979
+L0 | card across x 0.5 | mover | off center | diagonal | mean 0.977 | min 0.971 | max 0.982
+L0 | card across x 0.5 | mover | off center | steep +x | mean 1.027 | min 1.021 | max 1.029
+L0 | card across x 0.5 | mover | off center | steep -x | mean 1.027 | min 1.023 | max 1.031
+L0 | card across x 0.5 | mover | off center | tilted | mean 0.922 | min 0.909 | max 0.939
+L0 | card across x 0.5 | mover | random | diagonal | mean 1.183 | min 0.487 | max 2.979
+L0 | card across x 0.5 | mover | random | steep +x | mean 1.045 | min 0.518 | max 1.580
+L0 | card across x 0.5 | mover | random | steep -x | mean 1.076 | min 0.521 | max 1.830
+L0 | card across x 0.5 | mover | random | tilted | mean 1.189 | min 0.469 | max 3.276
+L0 | card across x 0.5 | mover | straddles all | diagonal | mean 1.434 | min 1.429 | max 1.436
+L0 | card across x 0.5 | mover | straddles all | steep +x | mean 1.519 | min 1.518 | max 1.520
+L0 | card across x 0.5 | mover | straddles all | steep -x | mean 1.520 | min 1.516 | max 1.523
+L0 | card across x 0.5 | mover | straddles all | tilted | mean 1.326 | min 1.318 | max 1.333
+L0 | card across x 0.5 | mover | straddles center | diagonal | mean 1.204 | min 1.197 | max 1.212
+L0 | card across x 0.5 | mover | straddles center | steep +x | mean 1.270 | min 1.266 | max 1.273
+L0 | card across x 0.5 | mover | straddles center | steep -x | mean 1.270 | min 1.266 | max 1.273
+L0 | card across x 0.5 | mover | straddles center | tilted | mean 1.121 | min 1.094 | max 1.139
+L0 | card across x 0.5 | mover | straddles x | diagonal | mean 1.210 | min 1.206 | max 1.214
+L0 | card across x 0.5 | mover | straddles x | steep +x | mean 1.272 | min 1.270 | max 1.273
+L0 | card across x 0.5 | mover | straddles x | steep -x | mean 1.275 | min 1.273 | max 1.275
+L0 | card across x 0.5 | mover | straddles x | tilted | mean 1.112 | min 1.104 | max 1.119
+L0 | card across x 0.5 | mover | straddles y | diagonal | mean 1.321 | min 1.317 | max 1.324
+L0 | card across x 0.5 | mover | straddles y | steep +x | mean 1.389 | min 1.387 | max 1.391
+L0 | card across x 0.5 | mover | straddles y | steep -x | mean 1.393 | min 1.391 | max 1.398
+L0 | card across x 0.5 | mover | straddles y | tilted | mean 1.234 | min 1.223 | max 1.243
+L0 | card across x 0.5 | mover | straddles z | diagonal | mean 1.321 | min 1.317 | max 1.324
+L0 | card across x 0.5 | mover | straddles z | steep +x | mean 1.389 | min 1.387 | max 1.391
+L0 | card across x 0.5 | mover | straddles z | steep -x | mean 1.393 | min 1.391 | max 1.398
+L0 | card across x 0.5 | mover | straddles z | tilted | mean 1.235 | min 1.223 | max 1.243
+L0 | card across x 0.9 | at rest | in one cell | diagonal | mean 1.179 | min 1.177 | max 1.184
+L0 | card across x 0.9 | at rest | in one cell | steep +x | mean 1.222 | min 1.219 | max 1.225
+L0 | card across x 0.9 | at rest | in one cell | steep -x | mean 1.222 | min 1.219 | max 1.225
+L0 | card across x 0.9 | at rest | in one cell | tilted | mean 3.613 | min 1.185 | max 5.074
+L0 | card across x 0.9 | at rest | off center | diagonal | mean 2.182 | min 1.178 | max 2.577
+L0 | card across x 0.9 | at rest | off center | steep +x | mean 1.768 | min 1.224 | max 2.083
+L0 | card across x 0.9 | at rest | off center | steep -x | mean 1.768 | min 1.224 | max 2.083
+L0 | card across x 0.9 | at rest | off center | tilted | mean 3.553 | min 1.202 | max 5.681
+L0 | card across x 0.9 | at rest | random | diagonal | mean 2.275 | min 1.177 | max 4.931
+L0 | card across x 0.9 | at rest | random | steep +x | mean 2.065 | min 1.274 | max 3.385
+L0 | card across x 0.9 | at rest | random | steep -x | mean 2.081 | min 1.326 | max 3.406
+L0 | card across x 0.9 | at rest | random | tilted | mean 2.332 | min 1.175 | max 4.688
+L0 | card across x 0.9 | at rest | straddles all | diagonal | mean 2.065 | min 2.064 | max 2.066
+L0 | card across x 0.9 | at rest | straddles all | steep +x | mean 1.815 | min 1.461 | max 2.137
+L0 | card across x 0.9 | at rest | straddles all | steep -x | mean 2.138 | min 2.137 | max 2.139
+L0 | card across x 0.9 | at rest | straddles all | tilted | mean 2.304 | min 2.061 | max 2.693
+L0 | card across x 0.9 | at rest | straddles center | diagonal | mean 1.178 | min 1.177 | max 1.182
+L0 | card across x 0.9 | at rest | straddles center | steep +x | mean 1.222 | min 1.221 | max 1.224
+L0 | card across x 0.9 | at rest | straddles center | steep -x | mean 1.223 | min 1.221 | max 1.224
+L0 | card across x 0.9 | at rest | straddles center | tilted | mean 3.709 | min 1.185 | max 5.065
+L0 | card across x 0.9 | at rest | straddles x | diagonal | mean 4.709 | min 4.709 | max 4.709
+L0 | card across x 0.9 | at rest | straddles x | steep +x | mean 2.168 | min 2.168 | max 2.168
+L0 | card across x 0.9 | at rest | straddles x | steep -x | mean 2.168 | min 2.168 | max 2.168
+L0 | card across x 0.9 | at rest | straddles x | tilted | mean 3.132 | min 3.131 | max 3.133
+L0 | card across x 0.9 | at rest | straddles y | diagonal | mean 2.354 | min 2.354 | max 2.354
+L0 | card across x 0.9 | at rest | straddles y | steep +x | mean 1.629 | min 1.628 | max 1.629
+L0 | card across x 0.9 | at rest | straddles y | steep -x | mean 1.629 | min 1.628 | max 1.629
+L0 | card across x 0.9 | at rest | straddles y | tilted | mean 4.295 | min 3.130 | max 5.459
+L0 | card across x 0.9 | at rest | straddles z | diagonal | mean 2.354 | min 2.354 | max 2.354
+L0 | card across x 0.9 | at rest | straddles z | steep +x | mean 1.629 | min 1.628 | max 1.629
+L0 | card across x 0.9 | at rest | straddles z | steep -x | mean 1.629 | min 1.628 | max 1.629
+L0 | card across x 0.9 | at rest | straddles z | tilted | mean 4.295 | min 3.130 | max 5.459
+L0 | card across x 0.9 | mover | in one cell | diagonal | mean 1.184 | min 1.182 | max 1.185
+L0 | card across x 0.9 | mover | in one cell | steep +x | mean 1.222 | min 1.220 | max 1.224
+L0 | card across x 0.9 | mover | in one cell | steep -x | mean 1.222 | min 1.220 | max 1.224
+L0 | card across x 0.9 | mover | in one cell | tilted | mean 1.187 | min 1.182 | max 1.197
+L0 | card across x 0.9 | mover | off center | diagonal | mean 1.186 | min 1.185 | max 1.186
+L0 | card across x 0.9 | mover | off center | steep +x | mean 1.225 | min 1.222 | max 1.227
+L0 | card across x 0.9 | mover | off center | steep -x | mean 1.225 | min 1.222 | max 1.226
+L0 | card across x 0.9 | mover | off center | tilted | mean 1.192 | min 1.187 | max 1.199
+L0 | card across x 0.9 | mover | random | diagonal | mean 1.029 | min 0.599 | max 1.767
+L0 | card across x 0.9 | mover | random | steep +x | mean 0.994 | min 0.621 | max 1.426
+L0 | card across x 0.9 | mover | random | steep -x | mean 1.003 | min 0.620 | max 1.424
+L0 | card across x 0.9 | mover | random | tilted | mean 1.124 | min 0.604 | max 2.322
+L0 | card across x 0.9 | mover | straddles all | diagonal | mean 1.182 | min 1.182 | max 1.182
+L0 | card across x 0.9 | mover | straddles all | steep +x | mean 1.222 | min 1.222 | max 1.222
+L0 | card across x 0.9 | mover | straddles all | steep -x | mean 1.225 | min 1.225 | max 1.225
+L0 | card across x 0.9 | mover | straddles all | tilted | mean 1.185 | min 1.183 | max 1.189
+L0 | card across x 0.9 | mover | straddles center | diagonal | mean 1.185 | min 1.182 | max 1.186
+L0 | card across x 0.9 | mover | straddles center | steep +x | mean 1.226 | min 1.225 | max 1.227
+L0 | card across x 0.9 | mover | straddles center | steep -x | mean 1.225 | min 1.224 | max 1.226
+L0 | card across x 0.9 | mover | straddles center | tilted | mean 1.193 | min 1.183 | max 1.199
+L0 | card across x 0.9 | mover | straddles x | diagonal | mean 1.184 | min 1.184 | max 1.184
+L0 | card across x 0.9 | mover | straddles x | steep +x | mean 1.224 | min 1.224 | max 1.224
+L0 | card across x 0.9 | mover | straddles x | steep -x | mean 1.221 | min 1.221 | max 1.221
+L0 | card across x 0.9 | mover | straddles x | tilted | mean 1.185 | min 1.183 | max 1.185
+L0 | card across x 0.9 | mover | straddles y | diagonal | mean 1.187 | min 1.186 | max 1.188
+L0 | card across x 0.9 | mover | straddles y | steep +x | mean 1.224 | min 1.224 | max 1.225
+L0 | card across x 0.9 | mover | straddles y | steep -x | mean 1.224 | min 1.224 | max 1.225
+L0 | card across x 0.9 | mover | straddles y | tilted | mean 1.193 | min 1.190 | max 1.197
+L0 | card across x 0.9 | mover | straddles z | diagonal | mean 1.187 | min 1.186 | max 1.188
+L0 | card across x 0.9 | mover | straddles z | steep +x | mean 1.224 | min 1.224 | max 1.225
+L0 | card across x 0.9 | mover | straddles z | steep -x | mean 1.224 | min 1.224 | max 1.225
+L0 | card across x 0.9 | mover | straddles z | tilted | mean 1.193 | min 1.190 | max 1.197
+L0 | cube 0.4 | at rest | in one cell | diagonal | mean 2.086 | min 2.086 | max 2.086
+L0 | cube 0.4 | at rest | in one cell | steep +x | mean 3.772 | min 3.770 | max 3.776
+L0 | cube 0.4 | at rest | in one cell | steep -x | mean 3.772 | min 3.770 | max 3.776
+L0 | cube 0.4 | at rest | in one cell | tilted | mean 2.934 | min 2.096 | max 3.770
+L0 | cube 0.4 | at rest | off center | diagonal | mean 3.165 | min 2.086 | max 3.655
+L0 | cube 0.4 | at rest | off center | steep +x | mean 2.586 | min 1.892 | max 3.987
+L0 | cube 0.4 | at rest | off center | steep -x | mean 2.507 | min 1.684 | max 3.676
+L0 | cube 0.4 | at rest | off center | tilted | mean 2.756 | min 1.419 | max 4.805
+L0 | cube 0.4 | at rest | random | diagonal | mean 2.274 | min 0.138 | max 4.704
+L0 | cube 0.4 | at rest | random | steep +x | mean 2.525 | min 0.757 | max 5.395
+L0 | cube 0.4 | at rest | random | steep -x | mean 2.468 | min 0.744 | max 5.498
+L0 | cube 0.4 | at rest | random | tilted | mean 2.489 | min 0.603 | max 6.018
+L0 | cube 0.4 | at rest | straddles all | diagonal | mean 3.128 | min 2.742 | max 3.265
+L0 | cube 0.4 | at rest | straddles all | steep +x | mean 1.783 | min 1.608 | max 2.061
+L0 | cube 0.4 | at rest | straddles all | steep -x | mean 1.766 | min 1.599 | max 1.899
+L0 | cube 0.4 | at rest | straddles all | tilted | mean 1.755 | min 1.599 | max 2.057
+L0 | cube 0.4 | at rest | straddles center | diagonal | mean 2.086 | min 2.086 | max 2.086
+L0 | cube 0.4 | at rest | straddles center | steep +x | mean 3.770 | min 3.770 | max 3.770
+L0 | cube 0.4 | at rest | straddles center | steep -x | mean 3.770 | min 3.770 | max 3.770
+L0 | cube 0.4 | at rest | straddles center | tilted | mean 3.770 | min 3.770 | max 3.770
+L0 | cube 0.4 | at rest | straddles x | diagonal | mean 1.439 | min 1.438 | max 1.439
+L0 | cube 0.4 | at rest | straddles x | steep +x | mean 2.169 | min 2.169 | max 2.169
+L0 | cube 0.4 | at rest | straddles x | steep -x | mean 2.169 | min 2.169 | max 2.169
+L0 | cube 0.4 | at rest | straddles x | tilted | mean 1.526 | min 1.524 | max 1.528
+L0 | cube 0.4 | at rest | straddles y | diagonal | mean 1.439 | min 1.438 | max 1.439
+L0 | cube 0.4 | at rest | straddles y | steep +x | mean 1.526 | min 1.524 | max 1.528
+L0 | cube 0.4 | at rest | straddles y | steep -x | mean 1.526 | min 1.524 | max 1.528
+L0 | cube 0.4 | at rest | straddles y | tilted | mean 1.847 | min 1.524 | max 2.169
+L0 | cube 0.4 | at rest | straddles z | diagonal | mean 1.439 | min 1.438 | max 1.439
+L0 | cube 0.4 | at rest | straddles z | steep +x | mean 1.526 | min 1.524 | max 1.528
+L0 | cube 0.4 | at rest | straddles z | steep -x | mean 1.526 | min 1.524 | max 1.528
+L0 | cube 0.4 | at rest | straddles z | tilted | mean 1.847 | min 1.524 | max 2.169
+L0 | cube 0.4 | mover | in one cell | diagonal | mean 1.148 | min 0.925 | max 1.566
+L0 | cube 0.4 | mover | in one cell | steep +x | mean 1.341 | min 0.976 | max 1.579
+L0 | cube 0.4 | mover | in one cell | steep -x | mean 1.341 | min 0.976 | max 1.579
+L0 | cube 0.4 | mover | in one cell | tilted | mean 1.251 | min 0.770 | max 1.586
+L0 | cube 0.4 | mover | off center | diagonal | mean 1.305 | min 1.042 | max 1.567
+L0 | cube 0.4 | mover | off center | steep +x | mean 1.523 | min 1.465 | max 1.575
+L0 | cube 0.4 | mover | off center | steep -x | mean 1.523 | min 1.465 | max 1.575
+L0 | cube 0.4 | mover | off center | tilted | mean 1.483 | min 1.399 | max 1.575
+L0 | cube 0.4 | mover | random | diagonal | mean 0.943 | min 0.485 | max 1.568
+L0 | cube 0.4 | mover | random | steep +x | mean 1.009 | min 0.338 | max 1.711
+L0 | cube 0.4 | mover | random | steep -x | mean 0.976 | min 0.335 | max 1.579
+L0 | cube 0.4 | mover | random | tilted | mean 0.956 | min 0.336 | max 1.568
+L0 | cube 0.4 | mover | straddles all | diagonal | mean 1.303 | min 1.042 | max 1.564
+L0 | cube 0.4 | mover | straddles all | steep +x | mean 1.524 | min 1.471 | max 1.577
+L0 | cube 0.4 | mover | straddles all | steep -x | mean 1.524 | min 1.471 | max 1.577
+L0 | cube 0.4 | mover | straddles all | tilted | mean 1.524 | min 1.471 | max 1.577
+L0 | cube 0.4 | mover | straddles center | diagonal | mean 1.437 | min 1.043 | max 1.845
+L0 | cube 0.4 | mover | straddles center | steep +x | mean 1.559 | min 1.482 | max 1.660
+L0 | cube 0.4 | mover | straddles center | steep -x | mean 1.615 | min 1.487 | max 1.849
+L0 | cube 0.4 | mover | straddles center | tilted | mean 1.571 | min 1.403 | max 1.794
+L0 | cube 0.4 | mover | straddles x | diagonal | mean 1.307 | min 1.045 | max 1.569
+L0 | cube 0.4 | mover | straddles x | steep +x | mean 1.527 | min 1.474 | max 1.579
+L0 | cube 0.4 | mover | straddles x | steep -x | mean 1.527 | min 1.474 | max 1.579
+L0 | cube 0.4 | mover | straddles x | tilted | mean 1.494 | min 1.432 | max 1.553
+L0 | cube 0.4 | mover | straddles y | diagonal | mean 1.306 | min 1.044 | max 1.568
+L0 | cube 0.4 | mover | straddles y | steep +x | mean 1.521 | min 1.465 | max 1.577
+L0 | cube 0.4 | mover | straddles y | steep -x | mean 1.521 | min 1.465 | max 1.577
+L0 | cube 0.4 | mover | straddles y | tilted | mean 1.508 | min 1.443 | max 1.568
+L0 | cube 0.4 | mover | straddles z | diagonal | mean 1.306 | min 1.044 | max 1.568
+L0 | cube 0.4 | mover | straddles z | steep +x | mean 1.521 | min 1.465 | max 1.577
+L0 | cube 0.4 | mover | straddles z | steep -x | mean 1.521 | min 1.465 | max 1.577
+L0 | cube 0.4 | mover | straddles z | tilted | mean 1.517 | min 1.460 | max 1.577
+L0 | cube 0.4 turned | at rest | in one cell | diagonal | mean 2.397 | min 2.180 | max 2.571
+L0 | cube 0.4 turned | at rest | in one cell | steep +x | mean 4.776 | min 3.278 | max 6.015
+L0 | cube 0.4 turned | at rest | in one cell | steep -x | mean 4.776 | min 3.278 | max 6.015
+L0 | cube 0.4 turned | at rest | in one cell | tilted | mean 4.220 | min 3.241 | max 5.864
+L0 | cube 0.4 turned | at rest | off center | diagonal | mean 3.666 | min 2.302 | max 5.137
+L0 | cube 0.4 turned | at rest | off center | steep +x | mean 4.337 | min 3.281 | max 5.009
+L0 | cube 0.4 turned | at rest | off center | steep -x | mean 4.338 | min 3.281 | max 5.009
+L0 | cube 0.4 turned | at rest | off center | tilted | mean 3.527 | min 1.848 | max 5.126
+L0 | cube 0.4 turned | at rest | random | diagonal | mean 3.210 | min 0.464 | max 6.541
+L0 | cube 0.4 turned | at rest | random | steep +x | mean 2.811 | min 0.996 | max 6.013
+L0 | cube 0.4 turned | at rest | random | steep -x | mean 2.806 | min 0.875 | max 6.013
+L0 | cube 0.4 turned | at rest | random | tilted | mean 2.883 | min 0.961 | max 5.956
+L0 | cube 0.4 turned | at rest | straddles all | diagonal | mean 2.882 | min 2.694 | max 3.193
+L0 | cube 0.4 turned | at rest | straddles all | steep +x | mean 2.411 | min 1.876 | max 2.928
+L0 | cube 0.4 turned | at rest | straddles all | steep -x | mean 2.358 | min 2.176 | max 2.627
+L0 | cube 0.4 turned | at rest | straddles all | tilted | mean 2.686 | min 1.660 | max 3.875
+L0 | cube 0.4 turned | at rest | straddles center | diagonal | mean 2.396 | min 2.180 | max 2.566
+L0 | cube 0.4 turned | at rest | straddles center | steep +x | mean 3.826 | min 3.278 | max 4.162
+L0 | cube 0.4 turned | at rest | straddles center | steep -x | mean 3.826 | min 3.278 | max 4.162
+L0 | cube 0.4 turned | at rest | straddles center | tilted | mean 3.901 | min 3.324 | max 4.798
+L0 | cube 0.4 turned | at rest | straddles x | diagonal | mean 2.662 | min 0.883 | max 4.605
+L0 | cube 0.4 turned | at rest | straddles x | steep +x | mean 3.978 | min 2.217 | max 5.101
+L0 | cube 0.4 turned | at rest | straddles x | steep -x | mean 3.934 | min 2.217 | max 5.101
+L0 | cube 0.4 turned | at rest | straddles x | tilted | mean 1.972 | min 0.748 | max 3.745
+L0 | cube 0.4 turned | at rest | straddles y | diagonal | mean 2.129 | min 0.257 | max 3.069
+L0 | cube 0.4 turned | at rest | straddles y | steep +x | mean 2.199 | min 1.799 | max 2.583
+L0 | cube 0.4 turned | at rest | straddles y | steep -x | mean 2.155 | min 1.427 | max 2.691
+L0 | cube 0.4 turned | at rest | straddles y | tilted | mean 3.870 | min 1.966 | max 6.028
+L0 | cube 0.4 turned | at rest | straddles z | diagonal | mean 2.655 | min 0.328 | max 5.133
+L0 | cube 0.4 turned | at rest | straddles z | steep +x | mean 2.742 | min 2.374 | max 3.210
+L0 | cube 0.4 turned | at rest | straddles z | steep -x | mean 2.732 | min 2.351 | max 3.213
+L0 | cube 0.4 turned | at rest | straddles z | tilted | mean 3.380 | min 0.695 | max 5.622
+L0 | cube 0.4 turned | mover | in one cell | diagonal | mean 0.974 | min 0.456 | max 1.545
+L0 | cube 0.4 turned | mover | in one cell | steep +x | mean 1.060 | min 0.666 | max 1.447
+L0 | cube 0.4 turned | mover | in one cell | steep -x | mean 1.059 | min 0.665 | max 1.447
+L0 | cube 0.4 turned | mover | in one cell | tilted | mean 1.098 | min 0.658 | max 1.813
+L0 | cube 0.4 turned | mover | off center | diagonal | mean 1.046 | min 0.407 | max 1.452
+L0 | cube 0.4 turned | mover | off center | steep +x | mean 1.106 | min 0.904 | max 1.465
+L0 | cube 0.4 turned | mover | off center | steep -x | mean 1.107 | min 0.904 | max 1.469
+L0 | cube 0.4 turned | mover | off center | tilted | mean 1.197 | min 0.950 | max 1.684
+L0 | cube 0.4 turned | mover | random | diagonal | mean 0.945 | min 0.218 | max 2.022
+L0 | cube 0.4 turned | mover | random | steep +x | mean 1.075 | min 0.476 | max 1.918
+L0 | cube 0.4 turned | mover | random | steep -x | mean 1.180 | min 0.746 | max 1.658
+L0 | cube 0.4 turned | mover | random | tilted | mean 1.156 | min 0.400 | max 2.301
+L0 | cube 0.4 turned | mover | straddles all | diagonal | mean 1.139 | min 0.497 | max 1.916
+L0 | cube 0.4 turned | mover | straddles all | steep +x | mean 1.238 | min 0.936 | max 1.425
+L0 | cube 0.4 turned | mover | straddles all | steep -x | mean 1.362 | min 1.069 | max 1.589
+L0 | cube 0.4 turned | mover | straddles all | tilted | mean 1.347 | min 0.932 | max 1.623
+L0 | cube 0.4 turned | mover | straddles center | diagonal | mean 0.939 | min 0.438 | max 1.407
+L0 | cube 0.4 turned | mover | straddles center | steep +x | mean 1.022 | min 0.882 | max 1.266
+L0 | cube 0.4 turned | mover | straddles center | steep -x | mean 1.145 | min 1.003 | max 1.287
+L0 | cube 0.4 turned | mover | straddles center | tilted | mean 1.233 | min 0.891 | max 1.780
+L0 | cube 0.4 turned | mover | straddles x | diagonal | mean 0.934 | min 0.446 | max 1.359
+L0 | cube 0.4 turned | mover | straddles x | steep +x | mean 1.046 | min 0.890 | max 1.165
+L0 | cube 0.4 turned | mover | straddles x | steep -x | mean 1.025 | min 0.919 | max 1.199
+L0 | cube 0.4 turned | mover | straddles x | tilted | mean 1.273 | min 1.019 | max 1.675
+L0 | cube 0.4 turned | mover | straddles y | diagonal | mean 1.106 | min 0.544 | max 1.709
+L0 | cube 0.4 turned | mover | straddles y | steep +x | mean 1.111 | min 1.036 | max 1.244
+L0 | cube 0.4 turned | mover | straddles y | steep -x | mean 1.335 | min 1.203 | max 1.528
+L0 | cube 0.4 turned | mover | straddles y | tilted | mean 1.349 | min 1.104 | max 1.836
+L0 | cube 0.4 turned | mover | straddles z | diagonal | mean 1.030 | min 0.417 | max 1.378
+L0 | cube 0.4 turned | mover | straddles z | steep +x | mean 1.216 | min 1.160 | max 1.350
+L0 | cube 0.4 turned | mover | straddles z | steep -x | mean 1.100 | min 1.020 | max 1.244
+L0 | cube 0.4 turned | mover | straddles z | tilted | mean 1.281 | min 1.050 | max 1.881
+L0 | cube 0.8 | at rest | in one cell | diagonal | mean 2.158 | min 1.046 | max 3.663
+L0 | cube 0.8 | at rest | in one cell | steep +x | mean 1.797 | min 1.470 | max 2.412
+L0 | cube 0.8 | at rest | in one cell | steep -x | mean 1.797 | min 1.470 | max 2.412
+L0 | cube 0.8 | at rest | in one cell | tilted | mean 1.721 | min 1.262 | max 2.634
+L0 | cube 0.8 | at rest | off center | diagonal | mean 1.567 | min 1.211 | max 1.833
+L0 | cube 0.8 | at rest | off center | steep +x | mean 1.827 | min 1.595 | max 2.102
+L0 | cube 0.8 | at rest | off center | steep -x | mean 1.827 | min 1.595 | max 2.102
+L0 | cube 0.8 | at rest | off center | tilted | mean 1.740 | min 1.413 | max 2.001
+L0 | cube 0.8 | at rest | random | diagonal | mean 1.576 | min 0.887 | max 2.063
+L0 | cube 0.8 | at rest | random | steep +x | mean 1.705 | min 0.932 | max 2.676
+L0 | cube 0.8 | at rest | random | steep -x | mean 1.704 | min 0.976 | max 2.687
+L0 | cube 0.8 | at rest | random | tilted | mean 1.737 | min 0.964 | max 2.823
+L0 | cube 0.8 | at rest | straddles all | diagonal | mean 1.307 | min 1.165 | max 1.443
+L0 | cube 0.8 | at rest | straddles all | steep +x | mean 1.408 | min 1.374 | max 1.457
+L0 | cube 0.8 | at rest | straddles all | steep -x | mean 1.425 | min 1.360 | max 1.522
+L0 | cube 0.8 | at rest | straddles all | tilted | mean 1.588 | min 1.264 | max 1.863
+L0 | cube 0.8 | at rest | straddles center | diagonal | mean 1.700 | min 0.523 | max 3.139
+L0 | cube 0.8 | at rest | straddles center | steep +x | mean 1.443 | min 0.946 | max 2.098
+L0 | cube 0.8 | at rest | straddles center | steep -x | mean 1.444 | min 0.946 | max 2.099
+L0 | cube 0.8 | at rest | straddles center | tilted | mean 1.417 | min 0.946 | max 2.099
+L0 | cube 0.8 | at rest | straddles x | diagonal | mean 1.046 | min 1.046 | max 1.046
+L0 | cube 0.8 | at rest | straddles x | steep +x | mean 1.470 | min 1.470 | max 1.470
+L0 | cube 0.8 | at rest | straddles x | steep -x | mean 1.470 | min 1.470 | max 1.470
+L0 | cube 0.8 | at rest | straddles x | tilted | mean 1.680 | min 1.680 | max 1.680
+L0 | cube 0.8 | at rest | straddles y | diagonal | mean 1.046 | min 1.046 | max 1.046
+L0 | cube 0.8 | at rest | straddles y | steep +x | mean 1.680 | min 1.680 | max 1.680
+L0 | cube 0.8 | at rest | straddles y | steep -x | mean 1.680 | min 1.680 | max 1.680
+L0 | cube 0.8 | at rest | straddles y | tilted | mean 1.575 | min 1.470 | max 1.680
+L0 | cube 0.8 | at rest | straddles z | diagonal | mean 1.046 | min 1.046 | max 1.046
+L0 | cube 0.8 | at rest | straddles z | steep +x | mean 1.680 | min 1.680 | max 1.680
+L0 | cube 0.8 | at rest | straddles z | steep -x | mean 1.680 | min 1.680 | max 1.680
+L0 | cube 0.8 | at rest | straddles z | tilted | mean 1.575 | min 1.470 | max 1.680
+L0 | cube 0.8 | mover | in one cell | diagonal | mean 1.034 | min 0.661 | max 1.310
+L0 | cube 0.8 | mover | in one cell | steep +x | mean 1.135 | min 0.821 | max 1.419
+L0 | cube 0.8 | mover | in one cell | steep -x | mean 1.135 | min 0.821 | max 1.419
+L0 | cube 0.8 | mover | in one cell | tilted | mean 1.070 | min 0.823 | max 1.263
+L0 | cube 0.8 | mover | off center | diagonal | mean 1.439 | min 1.308 | max 1.570
+L0 | cube 0.8 | mover | off center | steep +x | mean 1.574 | min 1.522 | max 1.619
+L0 | cube 0.8 | mover | off center | steep -x | mean 1.574 | min 1.522 | max 1.619
+L0 | cube 0.8 | mover | off center | tilted | mean 1.543 | min 1.466 | max 1.613
+L0 | cube 0.8 | mover | random | diagonal | mean 0.960 | min 0.719 | max 1.439
+L0 | cube 0.8 | mover | random | steep +x | mean 0.957 | min 0.839 | max 1.287
+L0 | cube 0.8 | mover | random | steep -x | mean 0.967 | min 0.838 | max 1.287
+L0 | cube 0.8 | mover | random | tilted | mean 0.941 | min 0.783 | max 1.365
+L0 | cube 0.8 | mover | straddles all | diagonal | mean 1.032 | min 0.942 | max 1.161
+L0 | cube 0.8 | mover | straddles all | steep +x | mean 1.106 | min 1.086 | max 1.117
+L0 | cube 0.8 | mover | straddles all | steep -x | mean 1.119 | min 1.077 | max 1.157
+L0 | cube 0.8 | mover | straddles all | tilted | mean 1.017 | min 0.934 | max 1.128
+L0 | cube 0.8 | mover | straddles center | diagonal | mean 1.238 | min 0.985 | max 1.571
+L0 | cube 0.8 | mover | straddles center | steep +x | mean 1.336 | min 1.095 | max 1.575
+L0 | cube 0.8 | mover | straddles center | steep -x | mean 1.336 | min 1.095 | max 1.575
+L0 | cube 0.8 | mover | straddles center | tilted | mean 1.300 | min 0.937 | max 1.575
+L0 | cube 0.8 | mover | straddles x | diagonal | mean 1.439 | min 1.309 | max 1.569
+L0 | cube 0.8 | mover | straddles x | steep +x | mean 1.547 | min 1.521 | max 1.573
+L0 | cube 0.8 | mover | straddles x | steep -x | mean 1.547 | min 1.521 | max 1.573
+L0 | cube 0.8 | mover | straddles x | tilted | mean 1.443 | min 1.418 | max 1.469
+L0 | cube 0.8 | mover | straddles y | diagonal | mean 1.438 | min 1.307 | max 1.570
+L0 | cube 0.8 | mover | straddles y | steep +x | mean 1.589 | min 1.561 | max 1.617
+L0 | cube 0.8 | mover | straddles y | steep -x | mean 1.589 | min 1.561 | max 1.617
+L0 | cube 0.8 | mover | straddles y | tilted | mean 1.458 | min 1.419 | max 1.502
+L0 | cube 0.8 | mover | straddles z | diagonal | mean 1.438 | min 1.307 | max 1.570
+L0 | cube 0.8 | mover | straddles z | steep +x | mean 1.589 | min 1.561 | max 1.617
+L0 | cube 0.8 | mover | straddles z | steep -x | mean 1.589 | min 1.561 | max 1.617
+L0 | cube 0.8 | mover | straddles z | tilted | mean 1.512 | min 1.408 | max 1.619
+L0 | sphere 0.5 | at rest | in one cell | diagonal | mean 2.417 | min 0.629 | max 2.982
+L0 | sphere 0.5 | at rest | in one cell | steep +x | mean 4.112 | min 2.415 | max 4.679
+L0 | sphere 0.5 | at rest | in one cell | steep -x | mean 4.113 | min 2.421 | max 4.679
+L0 | sphere 0.5 | at rest | in one cell | tilted | mean 3.666 | min 2.253 | max 4.688
+L0 | sphere 0.5 | at rest | off center | diagonal | mean 2.806 | min 0.754 | max 4.425
+L0 | sphere 0.5 | at rest | off center | steep +x | mean 4.055 | min 3.344 | max 4.690
+L0 | sphere 0.5 | at rest | off center | steep -x | mean 4.429 | min 3.786 | max 5.294
+L0 | sphere 0.5 | at rest | off center | tilted | mean 2.069 | min 0.542 | max 4.021
+L0 | sphere 0.5 | at rest | random | diagonal | mean 3.192 | min 0.045 | max 6.308
+L0 | sphere 0.5 | at rest | random | steep +x | mean 2.863 | min 0.574 | max 6.797
+L0 | sphere 0.5 | at rest | random | steep -x | mean 2.937 | min 0.585 | max 6.749
+L0 | sphere 0.5 | at rest | random | tilted | mean 2.754 | min 0.390 | max 6.251
+L0 | sphere 0.5 | at rest | straddles all | diagonal | mean 3.369 | min 2.997 | max 3.977
+L0 | sphere 0.5 | at rest | straddles all | steep +x | mean 1.797 | min 1.018 | max 2.196
+L0 | sphere 0.5 | at rest | straddles all | steep -x | mean 1.574 | min 0.902 | max 2.137
+L0 | sphere 0.5 | at rest | straddles all | tilted | mean 1.887 | min 0.827 | max 2.903
+L0 | sphere 0.5 | at rest | straddles center | diagonal | mean 2.982 | min 2.982 | max 2.982
+L0 | sphere 0.5 | at rest | straddles center | steep +x | mean 4.672 | min 4.672 | max 4.672
+L0 | sphere 0.5 | at rest | straddles center | steep -x | mean 4.672 | min 4.672 | max 4.672
+L0 | sphere 0.5 | at rest | straddles center | tilted | mean 4.616 | min 4.385 | max 4.688
+L0 | sphere 0.5 | at rest | straddles x | diagonal | mean 4.875 | min 3.487 | max 5.964
+L0 | sphere 0.5 | at rest | straddles x | steep +x | mean 5.692 | min 5.150 | max 6.235
+L0 | sphere 0.5 | at rest | straddles x | steep -x | mean 5.452 | min 4.672 | max 6.232
+L0 | sphere 0.5 | at rest | straddles x | tilted | mean 4.631 | min 3.631 | max 5.672
+L0 | sphere 0.5 | at rest | straddles y | diagonal | mean 0.577 | min 0.125 | max 1.293
+L0 | sphere 0.5 | at rest | straddles y | steep +x | mean 0.577 | min 0.421 | max 0.731
+L0 | sphere 0.5 | at rest | straddles y | steep -x | mean 1.720 | min 1.501 | max 1.938
+L0 | sphere 0.5 | at rest | straddles y | tilted | mean 1.920 | min 1.198 | max 2.663
+L0 | sphere 0.5 | at rest | straddles z | diagonal | mean 4.872 | min 3.486 | max 5.964
+L0 | sphere 0.5 | at rest | straddles z | steep +x | mean 3.719 | min 3.631 | max 3.845
+L0 | sphere 0.5 | at rest | straddles z | steep -x | mean 3.720 | min 3.631 | max 3.850
+L0 | sphere 0.5 | at rest | straddles z | tilted | mean 5.556 | min 4.672 | max 6.235
+L0 | sphere 0.5 | mover | in one cell | diagonal | mean 1.649 | min 1.019 | max 2.287
+L0 | sphere 0.5 | mover | in one cell | steep +x | mean 1.399 | min 1.034 | max 1.818
+L0 | sphere 0.5 | mover | in one cell | steep -x | mean 1.398 | min 1.036 | max 1.822
+L0 | sphere 0.5 | mover | in one cell | tilted | mean 1.454 | min 1.086 | max 1.945
+L0 | sphere 0.5 | mover | off center | diagonal | mean 1.671 | min 1.383 | max 2.130
+L0 | sphere 0.5 | mover | off center | steep +x | mean 1.729 | min 1.481 | max 1.950
+L0 | sphere 0.5 | mover | off center | steep -x | mean 1.728 | min 1.478 | max 1.950
+L0 | sphere 0.5 | mover | off center | tilted | mean 1.716 | min 1.159 | max 2.178
+L0 | sphere 0.5 | mover | random | diagonal | mean 1.076 | min 0.182 | max 2.414
+L0 | sphere 0.5 | mover | random | steep +x | mean 1.115 | min 0.494 | max 2.014
+L0 | sphere 0.5 | mover | random | steep -x | mean 1.154 | min 0.547 | max 1.909
+L0 | sphere 0.5 | mover | random | tilted | mean 1.149 | min 0.515 | max 2.157
+L0 | sphere 0.5 | mover | straddles all | diagonal | mean 1.185 | min 0.159 | max 1.904
+L0 | sphere 0.5 | mover | straddles all | steep +x | mean 1.420 | min 1.330 | max 1.645
+L0 | sphere 0.5 | mover | straddles all | steep -x | mean 1.001 | min 0.820 | max 1.107
+L0 | sphere 0.5 | mover | straddles all | tilted | mean 1.235 | min 0.823 | max 1.645
+L0 | sphere 0.5 | mover | straddles center | diagonal | mean 1.716 | min 1.491 | max 2.165
+L0 | sphere 0.5 | mover | straddles center | steep +x | mean 1.831 | min 1.620 | max 2.180
+L0 | sphere 0.5 | mover | straddles center | steep -x | mean 1.812 | min 1.620 | max 2.066
+L0 | sphere 0.5 | mover | straddles center | tilted | mean 1.419 | min 0.960 | max 1.803
+L0 | sphere 0.5 | mover | straddles x | diagonal | mean 1.679 | min 1.159 | max 2.283
+L0 | sphere 0.5 | mover | straddles x | steep +x | mean 1.790 | min 1.649 | max 1.879
+L0 | sphere 0.5 | mover | straddles x | steep -x | mean 1.892 | min 1.704 | max 2.027
+L0 | sphere 0.5 | mover | straddles x | tilted | mean 1.877 | min 1.694 | max 2.199
+L0 | sphere 0.5 | mover | straddles y | diagonal | mean 1.349 | min 1.129 | max 1.576
+L0 | sphere 0.5 | mover | straddles y | steep +x | mean 1.673 | min 1.631 | max 1.715
+L0 | sphere 0.5 | mover | straddles y | steep -x | mean 1.672 | min 1.631 | max 1.713
+L0 | sphere 0.5 | mover | straddles y | tilted | mean 1.654 | min 1.490 | max 1.813
+L0 | sphere 0.5 | mover | straddles z | diagonal | mean 1.704 | min 1.501 | max 1.877
+L0 | sphere 0.5 | mover | straddles z | steep +x | mean 1.761 | min 1.715 | max 1.831
+L0 | sphere 0.5 | mover | straddles z | steep -x | mean 1.763 | min 1.715 | max 1.831
+L0 | sphere 0.5 | mover | straddles z | tilted | mean 1.789 | min 1.583 | max 2.110
+L0 | leg 0.14x0.9 | at rest | in one cell | diagonal | mean 3.194 | min 0.002 | max 4.177
+L0 | leg 0.14x0.9 | at rest | in one cell | steep +x | mean 6.547 | min 3.660 | max 8.645
+L0 | leg 0.14x0.9 | at rest | in one cell | steep -x | mean 6.546 | min 3.655 | max 8.652
+L0 | leg 0.14x0.9 | at rest | in one cell | tilted | mean 5.719 | min 1.708 | max 12.512
+L0 | leg 0.14x0.9 | at rest | off center | diagonal | mean 4.873 | min 3.691 | max 7.444
+L0 | leg 0.14x0.9 | at rest | off center | steep +x | mean 6.625 | min 5.339 | max 8.203
+L0 | leg 0.14x0.9 | at rest | off center | steep -x | mean 6.625 | min 5.339 | max 8.209
+L0 | leg 0.14x0.9 | at rest | off center | tilted | mean 3.735 | min 1.728 | max 7.795
+L0 | leg 0.14x0.9 | at rest | random | diagonal | mean 4.469 | min 0.000 | max 9.660
+L0 | leg 0.14x0.9 | at rest | random | steep +x | mean 5.663 | min 1.326 | max 14.152
+L0 | leg 0.14x0.9 | at rest | random | steep -x | mean 5.730 | min 1.269 | max 14.136
+L0 | leg 0.14x0.9 | at rest | random | tilted | mean 4.934 | min 0.048 | max 19.142
+L0 | leg 0.14x0.9 | at rest | straddles all | diagonal | mean 4.100 | min 3.736 | max 4.599
+L0 | leg 0.14x0.9 | at rest | straddles all | steep +x | mean 3.749 | min 3.146 | max 4.486
+L0 | leg 0.14x0.9 | at rest | straddles all | steep -x | mean 3.779 | min 3.228 | max 4.372
+L0 | leg 0.14x0.9 | at rest | straddles all | tilted | mean 2.628 | min 1.360 | max 4.265
+L0 | leg 0.14x0.9 | at rest | straddles center | diagonal | mean 3.936 | min 3.685 | max 4.175
+L0 | leg 0.14x0.9 | at rest | straddles center | steep +x | mean 6.056 | min 5.092 | max 7.086
+L0 | leg 0.14x0.9 | at rest | straddles center | steep -x | mean 6.056 | min 5.092 | max 7.090
+L0 | leg 0.14x0.9 | at rest | straddles center | tilted | mean 7.482 | min 3.983 | max 12.300
+L0 | leg 0.14x0.9 | at rest | straddles x | diagonal | mean 0.033 | min 0.006 | max 0.193
+L0 | leg 0.14x0.9 | at rest | straddles x | steep +x | mean 5.382 | min 4.536 | max 6.286
+L0 | leg 0.14x0.9 | at rest | straddles x | steep -x | mean 5.386 | min 4.536 | max 6.303
+L0 | leg 0.14x0.9 | at rest | straddles x | tilted | mean 2.489 | min 0.023 | max 5.524
+L0 | leg 0.14x0.9 | at rest | straddles y | diagonal | mean 7.870 | min 7.370 | max 8.346
+L0 | leg 0.14x0.9 | at rest | straddles y | steep +x | mean 4.302 | min 3.590 | max 5.059
+L0 | leg 0.14x0.9 | at rest | straddles y | steep -x | mean 4.306 | min 3.595 | max 5.066
+L0 | leg 0.14x0.9 | at rest | straddles y | tilted | mean 10.218 | min 3.418 | max 19.229
+L0 | leg 0.14x0.9 | at rest | straddles z | diagonal | mean 0.019 | min 0.008 | max 0.031
+L0 | leg 0.14x0.9 | at rest | straddles z | steep +x | mean 0.046 | min 0.033 | max 0.060
+L0 | leg 0.14x0.9 | at rest | straddles z | steep -x | mean 0.798 | min 0.591 | max 1.017
+L0 | leg 0.14x0.9 | at rest | straddles z | tilted | mean 5.102 | min 3.877 | max 6.305
+L0 | leg 0.14x0.9 | mover | in one cell | diagonal | mean 1.014 | min 0.422 | max 1.865
+L0 | leg 0.14x0.9 | mover | in one cell | steep +x | mean 1.178 | min 0.436 | max 1.972
+L0 | leg 0.14x0.9 | mover | in one cell | steep -x | mean 1.180 | min 0.436 | max 1.972
+L0 | leg 0.14x0.9 | mover | in one cell | tilted | mean 1.312 | min 0.357 | max 2.527
+L0 | leg 0.14x0.9 | mover | off center | diagonal | mean 0.355 | min 0.033 | max 0.742
+L0 | leg 0.14x0.9 | mover | off center | steep +x | mean 0.557 | min 0.310 | max 0.831
+L0 | leg 0.14x0.9 | mover | off center | steep -x | mean 0.561 | min 0.310 | max 0.841
+L0 | leg 0.14x0.9 | mover | off center | tilted | mean 0.460 | min 0.243 | max 0.910
+L0 | leg 0.14x0.9 | mover | random | diagonal | mean 1.374 | min 0.040 | max 3.118
+L0 | leg 0.14x0.9 | mover | random | steep +x | mean 1.534 | min 0.710 | max 2.310
+L0 | leg 0.14x0.9 | mover | random | steep -x | mean 1.436 | min 0.047 | max 2.548
+L0 | leg 0.14x0.9 | mover | random | tilted | mean 1.574 | min 0.174 | max 3.090
+L0 | leg 0.14x0.9 | mover | straddles all | diagonal | mean 0.405 | min 0.265 | max 0.556
+L0 | leg 0.14x0.9 | mover | straddles all | steep +x | mean 0.527 | min 0.491 | max 0.569
+L0 | leg 0.14x0.9 | mover | straddles all | steep -x | mean 0.595 | min 0.397 | max 0.808
+L0 | leg 0.14x0.9 | mover | straddles all | tilted | mean 0.766 | min 0.161 | max 1.765
+L0 | leg 0.14x0.9 | mover | straddles center | diagonal | mean 0.514 | min 0.153 | max 1.169
+L0 | leg 0.14x0.9 | mover | straddles center | steep +x | mean 0.636 | min 0.300 | max 0.997
+L0 | leg 0.14x0.9 | mover | straddles center | steep -x | mean 0.678 | min 0.300 | max 1.043
+L0 | leg 0.14x0.9 | mover | straddles center | tilted | mean 0.668 | min 0.319 | max 1.681
+L0 | leg 0.14x0.9 | mover | straddles x | diagonal | mean 0.422 | min 0.145 | max 0.685
+L0 | leg 0.14x0.9 | mover | straddles x | steep +x | mean 0.514 | min 0.405 | max 0.638
+L0 | leg 0.14x0.9 | mover | straddles x | steep -x | mean 0.528 | min 0.303 | max 0.772
+L0 | leg 0.14x0.9 | mover | straddles x | tilted | mean 0.533 | min 0.328 | max 0.717
+L0 | leg 0.14x0.9 | mover | straddles y | diagonal | mean 0.325 | min 0.142 | max 0.558
+L0 | leg 0.14x0.9 | mover | straddles y | steep +x | mean 0.463 | min 0.298 | max 0.638
+L0 | leg 0.14x0.9 | mover | straddles y | steep -x | mean 0.461 | min 0.300 | max 0.621
+L0 | leg 0.14x0.9 | mover | straddles y | tilted | mean 0.421 | min 0.273 | max 0.602
+L0 | leg 0.14x0.9 | mover | straddles z | diagonal | mean 0.284 | min 0.036 | max 0.563
+L0 | leg 0.14x0.9 | mover | straddles z | steep +x | mean 0.056 | min 0.049 | max 0.062
+L0 | leg 0.14x0.9 | mover | straddles z | steep -x | mean 0.802 | min 0.678 | max 0.934
+L0 | leg 0.14x0.9 | mover | straddles z | tilted | mean 0.239 | min 0.052 | max 0.600
+L0 | one-sided card facing +x | at rest | in one cell | diagonal | mean 4.000 | min 4.000 | max 4.000
+L0 | one-sided card facing +x | at rest | in one cell | steep +x | mean 4.009 | min 4.006 | max 4.012
+L0 | one-sided card facing +x | at rest | in one cell | steep -x | mean 4.009 | min 4.006 | max 4.012
+L0 | one-sided card facing +x | at rest | in one cell | tilted | mean 3.899 | min 3.832 | max 3.965
+L0 | one-sided card facing +x | at rest | off center | diagonal | mean 3.127 | min 0.000 | max 4.004
+L0 | one-sided card facing +x | at rest | off center | steep +x | mean 3.762 | min 3.020 | max 4.016
+L0 | one-sided card facing +x | at rest | off center | steep -x | mean 3.675 | min 2.670 | max 4.012
+L0 | one-sided card facing +x | at rest | off center | tilted | mean 3.325 | min 0.000 | max 3.965
+L0 | one-sided card facing +x | at rest | random | diagonal | mean 2.992 | min 0.000 | max 5.010
+L0 | one-sided card facing +x | at rest | random | steep +x | mean 2.794 | min 1.016 | max 4.680
+L0 | one-sided card facing +x | at rest | random | steep -x | mean 2.297 | min 0.000 | max 4.012
+L0 | one-sided card facing +x | at rest | random | tilted | mean 2.978 | min 0.000 | max 8.940
+L0 | one-sided card facing +x | at rest | straddles all | diagonal | mean 4.379 | min 4.000 | max 4.760
+L0 | one-sided card facing +x | at rest | straddles all | steep +x | mean 1.210 | min 1.205 | max 1.213
+L0 | one-sided card facing +x | at rest | straddles all | steep -x | mean 0.449 | min 0.449 | max 0.449
+L0 | one-sided card facing +x | at rest | straddles all | tilted | mean 1.686 | min 1.287 | max 2.101
+L0 | one-sided card facing +x | at rest | straddles center | diagonal | mean 4.000 | min 4.000 | max 4.000
+L0 | one-sided card facing +x | at rest | straddles center | steep +x | mean 4.012 | min 4.012 | max 4.012
+L0 | one-sided card facing +x | at rest | straddles center | steep -x | mean 4.012 | min 4.012 | max 4.012
+L0 | one-sided card facing +x | at rest | straddles center | tilted | mean 3.899 | min 3.832 | max 3.965
+L0 | one-sided card facing +x | at rest | straddles x | diagonal | mean 8.253 | min 8.000 | max 9.014
+L0 | one-sided card facing +x | at rest | straddles x | steep +x | mean 5.341 | min 5.340 | max 5.342
+L0 | one-sided card facing +x | at rest | straddles x | steep -x | mean 5.341 | min 5.340 | max 5.342
+L0 | one-sided card facing +x | at rest | straddles x | tilted | mean 6.593 | min 5.270 | max 7.664
+L0 | one-sided card facing +x | at rest | straddles y | diagonal | mean 2.378 | min 0.000 | max 4.502
+L0 | one-sided card facing +x | at rest | straddles y | steep +x | mean 1.433 | min 1.021 | max 1.844
+L0 | one-sided card facing +x | at rest | straddles y | steep -x | mean 0.671 | min 0.000 | max 1.342
+L0 | one-sided card facing +x | at rest | straddles y | tilted | mean 1.671 | min 0.000 | max 4.330
+L0 | one-sided card facing +x | at rest | straddles z | diagonal | mean 2.379 | min 0.000 | max 4.504
+L0 | one-sided card facing +x | at rest | straddles z | steep +x | mean 1.433 | min 1.021 | max 1.844
+L0 | one-sided card facing +x | at rest | straddles z | steep -x | mean 0.671 | min 0.000 | max 1.342
+L0 | one-sided card facing +x | at rest | straddles z | tilted | mean 1.692 | min 0.000 | max 4.468
+L0 | one-sided card facing +x | mover | in one cell | diagonal | mean 0.889 | min 0.764 | max 1.016
+L0 | one-sided card facing +x | mover | in one cell | steep +x | mean 1.002 | min 0.984 | max 1.020
+L0 | one-sided card facing +x | mover | in one cell | steep -x | mean 1.002 | min 0.984 | max 1.020
+L0 | one-sided card facing +x | mover | in one cell | tilted | mean 1.049 | min 0.985 | max 1.120
+L0 | one-sided card facing +x | mover | off center | diagonal | mean 1.013 | min 1.010 | max 1.016
+L0 | one-sided card facing +x | mover | off center | steep +x | mean 1.017 | min 1.014 | max 1.021
+L0 | one-sided card facing +x | mover | off center | steep -x | mean 1.018 | min 1.016 | max 1.021
+L0 | one-sided card facing +x | mover | off center | tilted | mean 0.999 | min 0.973 | max 1.033
+L0 | one-sided card facing +x | mover | random | diagonal | mean 1.027 | min 0.516 | max 1.510
+L0 | one-sided card facing +x | mover | random | steep +x | mean 0.959 | min 0.516 | max 1.188
+L0 | one-sided card facing +x | mover | random | steep -x | mean 0.959 | min 0.523 | max 1.188
+L0 | one-sided card facing +x | mover | random | tilted | mean 0.907 | min 0.503 | max 1.172
+L0 | one-sided card facing +x | mover | straddles all | diagonal | mean 1.506 | min 1.506 | max 1.506
+L0 | one-sided card facing +x | mover | straddles all | steep +x | mean 1.512 | min 1.512 | max 1.514
+L0 | one-sided card facing +x | mover | straddles all | steep -x | mean 1.512 | min 1.512 | max 1.514
+L0 | one-sided card facing +x | mover | straddles all | tilted | mean 1.478 | min 1.455 | max 1.501
+L0 | one-sided card facing +x | mover | straddles center | diagonal | mean 1.135 | min 1.010 | max 1.260
+L0 | one-sided card facing +x | mover | straddles center | steep +x | mean 1.140 | min 1.014 | max 1.266
+L0 | one-sided card facing +x | mover | straddles center | steep -x | mean 1.140 | min 1.014 | max 1.266
+L0 | one-sided card facing +x | mover | straddles center | tilted | mean 1.114 | min 0.973 | max 1.264
+L0 | one-sided card facing +x | mover | straddles x | diagonal | mean 1.016 | min 1.016 | max 1.016
+L0 | one-sided card facing +x | mover | straddles x | steep +x | mean 1.018 | min 1.018 | max 1.018
+L0 | one-sided card facing +x | mover | straddles x | steep -x | mean 1.018 | min 1.018 | max 1.018
+L0 | one-sided card facing +x | mover | straddles x | tilted | mean 1.013 | min 0.985 | max 1.033
+L0 | one-sided card facing +x | mover | straddles y | diagonal | mean 1.383 | min 1.383 | max 1.383
+L0 | one-sided card facing +x | mover | straddles y | steep +x | mean 1.387 | min 1.387 | max 1.387
+L0 | one-sided card facing +x | mover | straddles y | steep -x | mean 1.387 | min 1.387 | max 1.387
+L0 | one-sided card facing +x | mover | straddles y | tilted | mean 1.357 | min 1.331 | max 1.385
+L0 | one-sided card facing +x | mover | straddles z | diagonal | mean 1.016 | min 1.016 | max 1.016
+L0 | one-sided card facing +x | mover | straddles z | steep +x | mean 1.022 | min 1.021 | max 1.023
+L0 | one-sided card facing +x | mover | straddles z | steep -x | mean 1.022 | min 1.021 | max 1.023
+L0 | one-sided card facing +x | mover | straddles z | tilted | mean 1.012 | min 0.985 | max 1.033
+M | grid 0.25 m | person | mover | diagonal | mean 1.006 | min 0.904 | max 1.099
+M | grid 0.25 m | person | mover | tilted | mean 1.014 | min 0.846 | max 1.150
+M | grid 0.25 m | person | at rest | diagonal | mean 1.357 | min 1.147 | max 1.536
+M | grid 0.25 m | person | at rest | tilted | mean 1.407 | min 1.200 | max 1.590
+M | grid 0.25 m | torso | mover | diagonal | mean 0.977 | min 0.723 | max 1.127
+M | grid 0.25 m | torso | mover | tilted | mean 1.016 | min 0.798 | max 1.296
+M | grid 0.25 m | torso | at rest | diagonal | mean 1.314 | min 0.915 | max 1.681
+M | grid 0.25 m | torso | at rest | tilted | mean 1.397 | min 1.106 | max 2.044
+M | grid 0.25 m | leg | mover | diagonal | mean 0.990 | min 0.828 | max 1.149
+M | grid 0.25 m | leg | mover | tilted | mean 1.143 | min 0.872 | max 1.466
+M | grid 0.25 m | leg | at rest | diagonal | mean 1.676 | min 1.051 | max 2.218
+M | grid 0.25 m | leg | at rest | tilted | mean 1.794 | min 1.327 | max 2.534
+M | grid 1 m | person | mover | diagonal | mean 1.121 | min 0.887 | max 1.401
+M | grid 1 m | person | mover | tilted | mean 1.109 | min 0.811 | max 1.413
+M | grid 1 m | person | at rest | diagonal | mean 2.082 | min 0.995 | max 3.205
+M | grid 1 m | person | at rest | tilted | mean 2.313 | min 0.986 | max 4.107
+M | grid 1 m | torso | mover | diagonal | mean 1.066 | min 0.574 | max 1.748
+M | grid 1 m | torso | mover | tilted | mean 1.041 | min 0.756 | max 1.543
+M | grid 1 m | torso | at rest | diagonal | mean 2.346 | min 0.327 | max 4.669
+M | grid 1 m | torso | at rest | tilted | mean 2.438 | min 0.614 | max 5.453
+M | grid 1 m | leg | mover | diagonal | mean 1.273 | min 0.623 | max 2.395
+M | grid 1 m | leg | mover | tilted | mean 1.379 | min 0.771 | max 2.498
+M | grid 1 m | leg | at rest | diagonal | mean 4.466 | min 0.000 | max 9.017
+M | grid 1 m | leg | at rest | tilted | mean 4.208 | min 0.454 | max 11.971
+M | grid 0.5 m | person | mover | diagonal | mean 1.042 | min 0.923 | max 1.190
+M | grid 0.5 m | person | mover | tilted | mean 1.026 | min 0.839 | max 1.161
+M | grid 0.5 m | person | at rest | diagonal | mean 1.587 | min 1.129 | max 2.064
+M | grid 0.5 m | person | at rest | tilted | mean 1.704 | min 1.307 | max 2.251
+M | grid 0.5 m | torso | mover | diagonal | mean 1.022 | min 0.830 | max 1.262
+M | grid 0.5 m | torso | mover | tilted | mean 1.001 | min 0.832 | max 1.236
+M | grid 0.5 m | torso | at rest | diagonal | mean 1.610 | min 0.866 | max 2.384
+M | grid 0.5 m | torso | at rest | tilted | mean 1.630 | min 0.873 | max 2.492
+M | grid 0.5 m | leg | mover | diagonal | mean 1.062 | min 0.652 | max 1.328
+M | grid 0.5 m | leg | mover | tilted | mean 1.190 | min 0.809 | max 1.653
+M | grid 0.5 m | leg | at rest | diagonal | mean 2.240 | min 0.630 | max 3.595
+M | grid 0.5 m | leg | at rest | tilted | mean 2.636 | min 0.981 | max 4.102
+E | grid 0.25 m | card across x 0.5 | mover | mean 1.093 | min 0.424 | max 3.083
+E | grid 0.25 m | card across x 0.5 | at rest | mean 1.058 | min 0.000 | max 3.405
+E | grid 0.25 m | cube 0.4 | mover | mean 0.902 | min 0.298 | max 1.670
+E | grid 0.25 m | cube 0.4 | at rest | mean 0.830 | min 0.000 | max 2.563
+E | grid 0.25 m | cube 0.8 | mover | mean 0.927 | min 0.693 | max 1.459
+E | grid 0.25 m | cube 0.8 | at rest | mean 1.029 | min 0.229 | max 1.950
+E | grid 0.25 m | sphere 0.5 | mover | mean 0.814 | min 0.019 | max 2.038
+E | grid 0.25 m | sphere 0.5 | at rest | mean 0.449 | min 0.000 | max 4.893
+E | grid 0.25 m | leg 0.14x0.9 | mover | mean 1.330 | min 0.000 | max 2.891
+E | grid 0.25 m | leg 0.14x0.9 | at rest | mean 1.009 | min 0.000 | max 5.308
+E | grid 0.5 m | card across x 0.5 | mover | mean 0.998 | min 0.428 | max 1.715
+E | grid 0.5 m | card across x 0.5 | at rest | mean 1.083 | min 0.000 | max 3.408
+E | grid 0.5 m | cube 0.4 | mover | mean 0.973 | min 0.622 | max 1.489
+E | grid 0.5 m | cube 0.4 | at rest | mean 0.917 | min 0.098 | max 2.564
+E | grid 0.5 m | cube 0.8 | mover | mean 1.006 | min 0.791 | max 1.328
+E | grid 0.5 m | cube 0.8 | at rest | mean 1.090 | min 0.262 | max 1.878
+E | grid 0.5 m | sphere 0.5 | mover | mean 0.936 | min 0.305 | max 1.594
+E | grid 0.5 m | sphere 0.5 | at rest | mean 0.496 | min 0.000 | max 2.883
+E | grid 0.5 m | leg 0.14x0.9 | mover | mean 1.157 | min 0.325 | max 2.108
+E | grid 0.5 m | leg 0.14x0.9 | at rest | mean 0.890 | min 0.000 | max 4.106
+E | grid 1 m | card across x 0.5 | mover | mean 0.967 | min 0.509 | max 1.629
+E | grid 1 m | card across x 0.5 | at rest | mean 0.992 | min 0.000 | max 3.488
+E | grid 1 m | cube 0.4 | mover | mean 1.000 | min 0.634 | max 1.430
+E | grid 1 m | cube 0.4 | at rest | mean 0.940 | min 0.098 | max 2.591
+E | grid 1 m | cube 0.8 | mover | mean 1.000 | min 0.744 | max 1.374
+E | grid 1 m | cube 0.8 | at rest | mean 1.076 | min 0.317 | max 1.915
+E | grid 1 m | sphere 0.5 | mover | mean 0.921 | min 0.407 | max 1.349
+E | grid 1 m | sphere 0.5 | at rest | mean 0.573 | min 0.000 | max 2.116
+E | grid 1 m | leg 0.14x0.9 | mover | mean 1.173 | min 0.356 | max 2.150
+E | grid 1 m | leg 0.14x0.9 | at rest | mean 0.877 | min 0.000 | max 2.143
+D | grid 0.25 m | wall x 2.00 | door none | along (1,3,1) 0.0067 (max 0.523) | away 0.0000 (max 0.000) | diagonal 0.0188 (max 0.875) | steep (3,1,1) 0.0951 (max 0.980)
+D | grid 0.5 m | wall x 2.00 | door none | along (1,3,1) 0.0049 (max 0.274) | away 0.0000 (max 0.000) | diagonal 0.0104 (max 0.749) | steep (3,1,1) 0.0953 (max 0.851)
+D | grid 1 m | wall x 2.00 | door none | along (1,3,1) 0.0005 (max 0.025) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0286 (max 0.185)
+D | grid 0.25 m | wall x 2.00 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.5 m | wall x 2.00 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 1 m | wall x 2.00 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.25 m | wall x 2.00 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.5 m | wall x 2.00 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 1 m | wall x 2.00 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.25 m | wall x 1.87 | door none | along (1,3,1) 0.0077 (max 0.614) | away 0.0000 (max 0.000) | diagonal 0.0247 (max 1.000) | steep (3,1,1) 0.1014 (max 1.000)
+D | grid 0.5 m | wall x 1.87 | door none | along (1,3,1) 0.0057 (max 0.342) | away 0.0000 (max 0.000) | diagonal 0.0149 (max 1.000) | steep (3,1,1) 0.1040 (max 0.889)
+D | grid 1 m | wall x 1.87 | door none | along (1,3,1) 0.0005 (max 0.025) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0303 (max 0.194)
+D | grid 0.25 m | wall x 1.87 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.5 m | wall x 1.87 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 1 m | wall x 1.87 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.25 m | wall x 1.87 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.5 m | wall x 1.87 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 1 m | wall x 1.87 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+C door none cell x 0: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 0.296
+C door none cell x 1: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 1.000
+C    0 facing 0 offset 0.29 mask ff00 area 0.500 normal (0.50, 0.00, 0.00)
+C    1 facing 1 offset -0.19 mask ff00 area 0.500 normal (-0.50, 0.00, 0.00)
+C    2 facing 5 offset 0.00 mask cccc area 0.125 normal (0.00, 0.00, -0.13)
+C door none cell x 2: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 1.000
+D | grid 0.25 m | wall x 1.69 | door none | along (1,3,1) 0.0082 (max 0.583) | away 0.0000 (max 0.000) | diagonal 0.0296 (max 1.000) | steep (3,1,1) 0.1096 (max 1.000)
+D | grid 0.5 m | wall x 1.69 | door none | along (1,3,1) 0.0118 (max 0.475) | away 0.0000 (max 0.000) | diagonal 0.0441 (max 1.000) | steep (3,1,1) 0.1307 (max 1.000)
+D | grid 1 m | wall x 1.69 | door none | along (1,3,1) 0.0011 (max 0.052) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0607 (max 0.296)
+C door at rest cell x 0: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 0.000
+C door at rest cell x 1: dropped False, tap along -x passes 0.00, T steep (-3,1,1) 0.000
+C    0 facing 1 offset -0.11 mask 0fff area 0.563 normal (-0.56, 0.00, 0.00)
+C    1 facing 0 offset 0.16 mask 0fff area 0.562 normal (0.56, 0.00, 0.00)
+C    2 facing 0 offset 0.29 mask ff00 area 0.500 normal (0.50, 0.00, 0.00)
+C    3 facing 1 offset -0.19 mask ff00 area 0.500 normal (-0.50, 0.00, 0.00)
+C    4 facing 5 offset 0.00 mask cccc area 0.125 normal (0.00, 0.00, -0.13)
+C    5 facing 4 offset 0.05 mask 4444 area 0.063 normal (0.00, 0.00, 0.06)
+C door at rest cell x 2: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 1.000
+D | grid 0.25 m | wall x 1.69 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 0.5 m | wall x 1.69 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 1 m | wall x 1.69 | door at rest | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+C door mover cell x 0: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 0.000
+C door mover cell x 1: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 0.000
+C    0 facing 1 offset -0.11 mask 0fff area 0.563 normal (-0.56, 0.00, 0.00)
+C    1 facing 0 offset 0.16 mask 0fff area 0.562 normal (0.56, 0.00, 0.00)
+C    2 facing 0 offset 0.29 mask ff00 area 0.500 normal (0.50, 0.00, 0.00)
+C    3 facing 1 offset -0.19 mask ff00 area 0.500 normal (-0.50, 0.00, 0.00)
+C    4 facing 5 offset 0.00 mask cccc area 0.125 normal (0.00, 0.00, -0.13)
+C    5 facing 4 offset 0.05 mask 4444 area 0.063 normal (0.00, 0.00, 0.06)
+C door mover cell x 2: dropped False, tap along -x passes 1.00, T steep (-3,1,1) 1.000
+D | grid 0.25 m | wall x 1.69 | door mover | along (1,3,1) 0.0010 (max 0.133) | away 0.0000 (max 0.000) | diagonal 0.0003 (max 0.107) | steep (3,1,1) 0.0010 (max 0.083)
+D | grid 0.5 m | wall x 1.69 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+D | grid 1 m | wall x 1.69 | door mover | along (1,3,1) 0.0000 (max 0.000) | away 0.0000 (max 0.000) | diagonal 0.0000 (max 0.000) | steep (3,1,1) 0.0000 (max 0.000)
+H | seed 0 | planes 66A9CE1E109416C4 | taps 59B55E2751FC8365 | points 662CDDDE44ED0B4C | field BFE2CC26B4F76D66 | filtered 29D434BF230DD6EC
+H | seed 1 | planes 7E806761248F8D3E | taps 98E5675EC43B7D31 | points 99B522FCA5763E4F | field D931FDEAE294DC67 | filtered 2B63359523397394
+H | seed 2 | planes 108162C0B3F233FB | taps 6576604F6381AA9A | points 1106586934B824A2 | field A83C155B909221E5 | filtered F20A527B0F951827
+H | seed 3 | planes 2D2CE26E66B181B9 | taps 322C785B9FAA5C5B | points 153A0A172B219F0B | field 058B5D3AF84019A1 | filtered 2BCD38E1B6298325
+R | lit room | wall x 2.00 | door none | 0.25 m mean 0.00714 max 0.917 | 0.5 m mean 0.00704 max 0.786 | 1 m mean 0.00150 max 0.075
+R | lit room | wall x 2.00 | door at rest | 0.25 m mean 0.00000 max 0.000 | 0.5 m mean 0.00000 max 0.000 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 2.00 | door mover | 0.25 m mean 0.00000 max 0.000 | 0.5 m mean 0.00000 max 0.000 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 1.87 | door none | 0.25 m mean 0.00789 max 0.930 | 0.5 m mean 0.00812 max 0.801 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 1.87 | door at rest | 0.25 m mean 0.00000 max 0.000 | 0.5 m mean 0.00000 max 0.000 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 1.87 | door mover | 0.25 m mean 0.00000 max 0.000 | 0.5 m mean 0.00000 max 0.000 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 1.69 | door none | 0.25 m mean 0.00751 max 0.916 | 0.5 m mean 0.00927 max 0.875 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 1.69 | door at rest | 0.25 m mean 0.00000 max 0.000 | 0.5 m mean 0.00000 max 0.000 | 1 m mean 0.00000 max 0.000
+R | lit room | wall x 1.69 | door mover | 0.25 m mean 0.00000 max 0.000 | 0.5 m mean 0.00000 max 0.000 | 1 m mean 0.00000 max 0.000
+Z | at rest 2.00 | center -0.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.18 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.37 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.24 0.00 0.00 0.00
+Z | at rest 2.00 | center -0.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.37 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.24 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.18 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.12 0.00 0.00 0.00
+Z | at rest 2.00 | center 0.50 -0.50 -0.50 | tap -x 0001FFFF 000000FF | 0.00 0.00 0.00 0.00 0.32 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.02 0.00 0.00 0.00 0.00 0.00 0.00 0.48 0.06 0.06 0.26 0.00 0.00 0.00 0.00 0.38 0.02 0.04 0.07
+Z | at rest 2.00 | center 0.50 -0.50 0.50 | tap -x 0001FFFF 000000FF | 0.00 0.00 0.00 0.00 0.48 0.06 0.06 0.26 0.00 0.00 0.00 0.00 0.38 0.02 0.05 0.07 0.00 0.00 0.00 0.00 0.32 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.02 0.00 0.00
+Z | at rest 2.00 | center 1.50 -0.50 -0.50 | tap -x 00000000 000001FF | 0.00 0.00 0.00 0.00 0.53 0.25 0.19 0.53 0.00 0.00 0.00 0.00 0.53 0.22 0.19 0.53 0.00 0.00 0.00 0.00 0.53 0.36 0.12 0.00 0.00 0.00 0.00 0.00 0.53 0.30 0.09 0.00
+Z | at rest 2.00 | center 1.50 -0.50 0.50 | tap -x 00000000 000001FF | 0.00 0.00 0.00 0.00 0.53 0.36 0.12 0.00 0.00 0.00 0.00 0.00 0.53 0.30 0.09 0.00 0.00 0.00 0.00 0.00 0.53 0.25 0.19 0.53 0.00 0.00 0.00 0.00 0.53 0.22 0.19 0.53
+Z | at rest 2.00 | center 2.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.10 0.22 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.00 0.00 0.00 0.00 0.00
+Z | at rest 2.00 | center 2.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.22 0.22 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.00 0.00 0.00 0.00 0.00 0.00 0.13 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+R | lit door | wall x 2.00 | door at rest | 0.25 m mean 0.02940 max 1.000 | 0.5 m mean 0.03113 max 1.000 | 1 m mean 0.02875 max 0.529
+Z | mover 2.00 | center -0.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.14 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.07 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.37 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.21 0.00 0.00 0.00
+Z | mover 2.00 | center -0.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.37 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.20 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.14 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.08 0.00 0.00 0.00
+Z | mover 2.00 | center 0.50 -0.50 -0.50 | tap -x 0081FFFF 000000FF | 0.00 0.00 0.00 0.00 0.25 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.15 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.53 0.03 0.01 0.03 0.00 0.00 0.00 0.00 0.36 0.00 0.01 0.00
+Z | mover 2.00 | center 0.50 -0.50 0.50 | tap -x 0081FFFF 000000FF | 0.00 0.00 0.00 0.00 0.53 0.03 0.01 0.03 0.00 0.00 0.00 0.00 0.36 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.00 0.00 0.00
+Z | mover 2.00 | center 1.50 -0.50 -0.50 | tap -x 00800000 000000FF | 0.00 0.00 0.00 0.00 0.40 0.16 0.02 0.06 0.00 0.00 0.00 0.00 0.34 0.08 0.02 0.03 0.00 0.01 0.01 0.00 0.69 0.29 0.30 0.48 0.00 0.01 0.01 0.00 0.60 0.13 0.27 0.49
+Z | mover 2.00 | center 1.50 -0.50 0.50 | tap -x 00840000 000000FF | 0.00 0.01 0.01 0.00 0.69 0.29 0.30 0.48 0.00 0.01 0.01 0.00 0.61 0.14 0.26 0.50 0.00 0.00 0.00 0.00 0.40 0.16 0.02 0.06 0.00 0.00 0.00 0.00 0.35 0.09 0.02 0.08
+Z | mover 2.00 | center 2.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.34 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.34 0.22 0.23 0.00 0.00 0.00 0.00 0.00 0.27 0.04 0.18 0.13 0.00 0.00 0.00 0.00
+Z | mover 2.00 | center 2.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.34 0.22 0.23 0.00 0.00 0.00 0.00 0.00 0.28 0.06 0.20 0.25 0.00 0.00 0.00 0.00 0.34 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.03 0.00 0.00 0.00 0.00 0.00 0.00
+R | lit door | wall x 2.00 | door mover | 0.25 m mean 0.02928 max 1.022 | 0.5 m mean 0.02993 max 1.038 | 1 m mean 0.02190 max 0.533
+Z | at rest 1.87 | center -0.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.08 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.24 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.16 0.00 0.00 0.00
+Z | at rest 1.87 | center -0.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.24 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.16 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.08 0.00 0.00 0.00
+Z | at rest 1.87 | center 0.50 -0.50 -0.50 | tap -x 0002FFFF 000000FF | 0.00 0.00 0.00 0.00 0.22 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.33 0.04 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.01 0.00 0.00
+Z | at rest 1.87 | center 0.50 -0.50 0.50 | tap -x 0001FFFF 000000FF | 0.00 0.00 0.00 0.00 0.33 0.04 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.22 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.01 0.00 0.00
+Z | at rest 1.87 | center 1.50 -0.50 -0.50 | tap -x 00000000 000001FF | 0.00 0.00 0.00 0.00 0.36 0.30 0.00 0.00 0.00 0.00 0.00 0.00 0.36 0.29 0.00 0.00 0.00 0.00 0.00 0.00 0.36 0.25 0.19 0.36 0.00 0.00 0.00 0.00 0.36 0.20 0.19 0.36
+Z | at rest 1.87 | center 1.50 -0.50 0.50 | tap -x 00000000 000001FF | 0.00 0.00 0.00 0.00 0.36 0.25 0.19 0.36 0.00 0.00 0.00 0.00 0.36 0.20 0.19 0.36 0.00 0.00 0.00 0.00 0.36 0.30 0.00 0.00 0.00 0.00 0.00 0.00 0.36 0.29 0.00 0.00
+Z | at rest 1.87 | center 2.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.23 0.07 0.00 0.00 0.00 0.00 0.00 0.00 0.16 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.24 0.08 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.02 0.00 0.04 0.00 0.00 0.00 0.00
+Z | at rest 1.87 | center 2.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.24 0.08 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.02 0.00 0.03 0.00 0.00 0.00 0.00 0.23 0.07 0.00 0.00 0.00 0.00 0.00 0.00 0.16 0.01 0.00 0.00 0.00 0.00 0.00 0.00
+R | lit door | wall x 1.87 | door at rest | 0.25 m mean 0.03149 max 1.000 | 0.5 m mean 0.03109 max 1.000 | 1 m mean 0.01592 max 0.326
+Z | mover 1.87 | center -0.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.18 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.10 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.34 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.19 0.00 0.00 0.00
+Z | mover 1.87 | center -0.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.34 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.20 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.18 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.10 0.00 0.00 0.00
+Z | mover 1.87 | center 0.50 -0.50 -0.50 | tap -x 0082FFFF 000000FF | 0.00 0.00 0.00 0.00 0.31 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.21 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.41 0.05 0.03 0.19 0.00 0.00 0.00 0.00 0.31 0.00 0.02 0.00
+Z | mover 1.87 | center 0.50 -0.50 0.50 | tap -x 0085FFFF 000000FF | 0.00 0.00 0.00 0.00 0.41 0.05 0.03 0.28 0.00 0.00 0.00 0.00 0.31 0.00 0.02 0.00 0.00 0.00 0.00 0.00 0.31 0.02 0.00 0.00 0.00 0.00 0.00 0.00 0.22 0.00 0.00 0.00
+Z | mover 1.87 | center 1.50 -0.50 -0.50 | tap -x 00800000 000000FF | 0.00 0.00 0.00 0.00 0.48 0.20 0.10 0.31 0.00 0.00 0.00 0.00 0.45 0.14 0.10 0.24 0.00 0.00 0.00 0.00 0.37 0.28 0.27 0.00 0.00 0.00 0.00 0.00 0.43 0.18 0.26 0.63
+Z | mover 1.87 | center 1.50 -0.50 0.50 | tap -x 00800000 000000FF | 0.00 0.00 0.00 0.00 0.37 0.28 0.27 0.00 0.00 0.00 0.00 0.00 0.44 0.19 0.27 0.75 0.00 0.00 0.00 0.00 0.48 0.19 0.10 0.31 0.00 0.00 0.00 0.00 0.46 0.14 0.11 0.32
+Z | mover 1.87 | center 2.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.33 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.67 0.25 0.34 1.04 0.00 0.00 0.00 0.00 0.49 0.04 0.24 0.13 0.00 0.00 0.00 0.00
+Z | mover 1.87 | center 2.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.67 0.25 0.34 1.04 0.00 0.00 0.00 0.00 0.49 0.04 0.24 0.13 0.00 0.00 0.00 0.00 0.33 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.03 0.00 0.00 0.00 0.00 0.00 0.00
+R | lit door | wall x 1.87 | door mover | 0.25 m mean 0.03641 max 1.039 | 0.5 m mean 0.03063 max 1.000 | 1 m mean 0.02413 max 0.413
+Z | at rest 1.69 | center -0.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.22 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.11 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.45 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.23 0.00 0.00 0.00
+Z | at rest 1.69 | center -0.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.45 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.23 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.22 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.11 0.00 0.00 0.00
+Z | at rest 1.69 | center 0.50 -0.50 -0.50 | tap -x 0008FFFF 000000FF | 0.00 0.00 0.00 0.00 0.38 0.04 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.57 0.06 0.06 0.36 0.00 0.00 0.00 0.00 0.39 0.00 0.04 0.07
+Z | at rest 1.69 | center 0.50 -0.50 0.50 | tap -x 0004FFFF 000000FF | 0.00 0.00 0.00 0.00 0.57 0.06 0.06 0.36 0.00 0.00 0.00 0.00 0.39 0.00 0.04 0.07 0.00 0.00 0.00 0.00 0.37 0.04 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.00 0.00 0.00
+Z | at rest 1.69 | center 1.50 -0.50 -0.50 | tap -x 00000000 000001FF | 0.00 0.00 0.00 0.00 0.56 0.26 0.19 0.56 0.00 0.00 0.00 0.00 0.56 0.20 0.19 0.56 0.00 0.00 0.00 0.00 0.57 0.37 0.64 0.59 0.00 0.00 0.00 0.00 0.57 0.26 0.62 0.59
+Z | at rest 1.69 | center 1.50 -0.50 0.50 | tap -x 00000000 000001FF | 0.00 0.00 0.00 0.00 0.57 0.37 0.64 0.59 0.00 0.00 0.00 0.00 0.57 0.26 0.62 0.59 0.00 0.00 0.00 0.00 0.56 0.26 0.19 0.56 0.00 0.00 0.00 0.00 0.56 0.20 0.19 0.56
+Z | at rest 1.69 | center 2.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.19 0.06 0.19 0.56 0.00 0.00 0.00 0.00 0.12 0.00 0.12 0.00 0.00 0.00 0.00 0.00
+Z | at rest 1.69 | center 2.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.42 0.21 0.07 0.56 0.00 0.00 0.00 0.00 0.20 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.23 0.07 0.00 0.00 0.00 0.00 0.00 0.00 0.16 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+R | lit door | wall x 1.69 | door at rest | 0.25 m mean 0.03295 max 1.000 | 0.5 m mean 0.03414 max 1.000 | 1 m mean 0.03041 max 0.566
+Z | mover 1.69 | center -0.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.20 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.11 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.54 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.32 0.00 0.00 0.00
+Z | mover 1.69 | center -0.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 0.00 0.00 0.00 0.00 0.54 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.32 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.29 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.17 0.00 0.00 0.00
+Z | mover 1.69 | center 0.50 -0.50 -0.50 | tap -x 0082FFFF 000000FF | 0.00 0.00 0.00 0.00 0.34 0.02 0.00 0.00 0.00 0.00 0.00 0.00 0.25 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.68 0.04 0.05 0.25 0.00 0.00 0.00 0.00 0.51 0.00 0.04 0.09
+Z | mover 1.69 | center 0.50 -0.50 0.50 | tap -x 0091FFFF 000000FF | 0.00 0.00 0.00 0.00 0.75 0.03 0.06 0.33 0.00 0.00 0.00 0.00 0.58 0.00 0.04 0.05 0.00 0.00 0.00 0.00 0.50 0.02 0.00 0.00 0.00 0.00 0.00 0.00 0.38 0.00 0.00 0.00
+Z | mover 1.69 | center 1.50 -0.50 -0.50 | tap -x 00800000 000000FF | 0.00 0.00 0.00 0.00 0.56 0.25 0.19 0.56 0.00 0.00 0.00 0.00 0.56 0.19 0.19 0.56 0.00 0.00 0.00 0.00 0.71 0.33 0.45 1.00 0.00 0.00 0.00 0.00 0.71 0.25 0.42 1.00
+Z | mover 1.69 | center 1.50 -0.50 0.50 | tap -x 0080FFFF 000000FF | 0.00 0.00 0.00 0.00 1.00 0.43 0.45 1.00 0.00 0.00 0.00 0.00 1.00 0.35 0.42 1.00 0.00 0.00 0.00 0.00 0.85 0.34 0.19 0.56 0.00 0.00 0.00 0.00 0.85 0.30 0.19 0.56
+Z | mover 1.69 | center 2.50 -0.50 -0.50 | tap -x 0000FFFF 000000FF | 0.33 0.11 0.00 0.00 0.00 0.00 0.00 0.00 0.22 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.67 0.23 0.34 1.04 0.00 0.00 0.00 0.00 0.45 0.00 0.22 0.00 0.00 0.00 0.00 0.00
+Z | mover 1.69 | center 2.50 -0.50 0.50 | tap -x 0000FFFF 000000FF | 1.00 0.34 0.34 1.04 0.00 0.00 0.00 0.00 0.67 0.00 0.22 0.00 0.00 0.00 0.00 0.00 0.67 0.22 0.00 0.00 0.00 0.00 0.00 0.00 0.44 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+R | lit door | wall x 1.69 | door mover | 0.25 m mean 0.03444 max 1.000 | 0.5 m mean 0.03768 max 1.039 | 1 m mean 0.03557 max 0.750
+F | room 2.6 m | none at 0.52 | at rest | 0.25 m: min 0.998 p1 0.998 mean 0.9995 p99 1.000 max 1.000, off 5%: 0 of 20736 | 0.5 m: min 0.998 p1 0.999 mean 0.9994 p99 1.000 max 1.000, off 5%: 0 of 864
+F | room 2.6 m | cube 0.4 m at 0.37 | mover | 0.25 m: min 0.831 p1 0.959 mean 0.9978 p99 1.000 max 1.038, off 5%: 157 of 20608 | 0.5 m: min 0.958 p1 0.987 mean 0.9987 p99 1.003 max 1.021, off 5%: 0 of 832
+F | room 2.6 m | cube 0.4 m at 0.37 | at rest | 0.25 m: min 0.000 p1 0.706 mean 0.9870 p99 1.000 max 1.000, off 5%: 1083 of 20608 | 0.5 m: min 0.187 p1 0.333 mean 0.9635 p99 1.000 max 1.000, off 5%: 100 of 832
+F | room 2.6 m | cube 0.4 m at 0.52 | mover | 0.25 m: min 0.791 p1 0.949 mean 0.9973 p99 1.000 max 1.034, off 5%: 208 of 20608 | 0.5 m: min 0.867 p1 0.938 mean 0.9958 p99 1.000 max 1.004, off 5%: 18 of 864
+F | room 2.6 m | cube 0.4 m at 0.52 | at rest | 0.25 m: min 0.187 p1 0.819 mean 0.9927 p99 1.000 max 1.000, off 5%: 659 of 20608 | 0.5 m: min 0.000 p1 0.187 mean 0.9603 p99 1.000 max 1.000, off 5%: 100 of 864
+F | room 2.6 m | cube 0.8 m at 0.37 | mover | 0.25 m: min 0.481 p1 0.728 mean 0.9891 p99 1.005 max 1.039, off 5%: 932 of 19872 | 0.5 m: min 0.624 p1 0.690 mean 0.9752 p99 1.003 max 1.038, off 5%: 104 of 736
+F | room 2.6 m | cube 0.8 m at 0.37 | at rest | 0.25 m: min 0.000 p1 0.720 mean 0.9855 p99 1.000 max 1.000, off 5%: 1129 of 19872 | 0.5 m: min 0.000 p1 0.000 mean 0.9474 p99 1.000 max 1.000, off 5%: 108 of 736
+F | room 2.6 m | cube 0.8 m at 0.52 | mover | 0.25 m: min 0.681 p1 0.840 mean 0.9910 p99 1.003 max 1.038, off 5%: 1102 of 19200 | 0.5 m: min 0.858 p1 0.925 mean 0.9930 p99 1.009 max 1.038, off 5%: 20 of 608
+F | room 2.6 m | cube 0.8 m at 0.52 | at rest | 0.25 m: min 0.360 p1 0.834 mean 0.9930 p99 1.000 max 1.000, off 5%: 797 of 19200 | 0.5 m: min 0.000 p1 0.000 mean 0.9573 p99 1.000 max 1.000, off 5%: 96 of 608
+F | room 2.6 m | leg at 0.37 | mover | 0.25 m: min 0.863 p1 0.980 mean 0.9987 p99 1.000 max 1.018, off 5%: 61 of 20672 | 0.5 m: min 0.824 p1 0.949 mean 0.9962 p99 1.000 max 1.002, off 5%: 11 of 864
+F | room 2.6 m | leg at 0.37 | at rest | 0.25 m: min 0.000 p1 0.750 mean 0.9875 p99 1.000 max 1.000, off 5%: 1134 of 20672 | 0.5 m: min 0.000 p1 0.178 mean 0.9539 p99 1.000 max 1.000, off 5%: 118 of 864
+F | room 2.6 m | leg at 0.52 | mover | 0.25 m: min 0.722 p1 0.975 mean 0.9984 p99 1.000 max 1.005, off 5%: 83 of 20736 | 0.5 m: min 0.863 p1 0.932 mean 0.9948 p99 1.000 max 1.004, off 5%: 16 of 864
+F | room 2.6 m | leg at 0.52 | at rest | 0.25 m: min 0.000 p1 0.685 mean 0.9864 p99 1.000 max 1.000, off 5%: 1178 of 20736 | 0.5 m: min 0.000 p1 0.139 mean 0.9578 p99 1.000 max 1.000, off 5%: 103 of 864
+F | room 5 m | none at 0.52 | at rest | 0.25 m: min 0.989 p1 0.998 mean 0.9993 p99 1.000 max 1.000, off 5%: 0 of 131072 | 0.5 m: min 0.989 p1 0.998 mean 0.9993 p99 1.000 max 1.000, off 5%: 0 of 16384 | 1 m: min 0.997 p1 0.998 mean 0.9993 p99 1.000 max 1.000, off 5%: 0 of 864
+F | room 5 m | cube 0.4 m at 0.37 | mover | 0.25 m: min 0.830 p1 0.983 mean 0.9988 p99 1.000 max 1.038, off 5%: 184 of 130944 | 0.5 m: min 0.817 p1 0.989 mean 0.9989 p99 1.000 max 1.021, off 5%: 20 of 16352 | 1 m: min 0.750 p1 0.948 mean 0.9968 p99 1.000 max 1.016, off 5%: 9 of 864
+F | room 5 m | cube 0.4 m at 0.37 | at rest | 0.25 m: min 0.000 p1 0.896 mean 0.9954 p99 1.000 max 1.000, off 5%: 2504 of 130944 | 0.5 m: min 0.031 p1 0.823 mean 0.9931 p99 1.000 max 1.000, off 5%: 487 of 16352 | 1 m: min 0.000 p1 0.164 mean 0.9796 p99 1.000 max 1.000, off 5%: 66 of 864
+F | room 5 m | cube 0.4 m at 0.52 | mover | 0.25 m: min 0.791 p1 0.982 mean 0.9987 p99 1.000 max 1.034, off 5%: 231 of 130944 | 0.5 m: min 0.884 p1 0.990 mean 0.9989 p99 1.000 max 1.004, off 5%: 42 of 16384 | 1 m: min 0.945 p1 0.978 mean 0.9983 p99 1.001 max 1.014, off 5%: 2 of 864
+F | room 5 m | cube 0.4 m at 0.52 | at rest | 0.25 m: min 0.187 p1 0.938 mean 0.9969 p99 1.000 max 1.000, off 5%: 1582 of 130944 | 0.5 m: min 0.000 p1 0.882 mean 0.9940 p99 1.000 max 1.000, off 5%: 352 of 16384 | 1 m: min 0.164 p1 0.254 mean 0.9728 p99 1.000 max 1.000, off 5%: 80 of 864
+F | room 5 m | cube 0.8 m at 0.37 | mover | 0.25 m: min 0.481 p1 0.955 mean 0.9968 p99 1.000 max 1.039, off 5%: 1087 of 130208 | 0.5 m: min 0.621 p1 0.924 mean 0.9959 p99 1.000 max 1.038, off 5%: 252 of 16256 | 1 m: min 0.902 p1 0.979 mean 0.9986 p99 1.003 max 1.016, off 5%: 2 of 864
+F | room 5 m | cube 0.8 m at 0.37 | at rest | 0.25 m: min 0.000 p1 0.890 mean 0.9943 p99 1.000 max 1.000, off 5%: 2690 of 130208 | 0.5 m: min 0.000 p1 0.771 mean 0.9901 p99 1.000 max 1.000, off 5%: 654 of 16256 | 1 m: min 0.000 p1 0.000 mean 0.9460 p99 1.000 max 1.000, off 5%: 109 of 864
+F | room 5 m | cube 0.8 m at 0.52 | mover | 0.25 m: min 0.681 p1 0.938 mean 0.9967 p99 1.000 max 1.038, off 5%: 1939 of 129536 | 0.5 m: min 0.856 p1 0.961 mean 0.9978 p99 1.000 max 1.038, off 5%: 60 of 16128 | 1 m: min 0.723 p1 0.970 mean 0.9973 p99 1.004 max 1.037, off 5%: 4 of 832
+F | room 5 m | cube 0.8 m at 0.52 | at rest | 0.25 m: min 0.360 p1 0.897 mean 0.9956 p99 1.000 max 1.000, off 5%: 3008 of 129536 | 0.5 m: min 0.000 p1 0.765 mean 0.9880 p99 1.000 max 1.000, off 5%: 793 of 16128 | 1 m: min 0.333 p1 0.446 mean 0.9713 p99 1.000 max 1.000, off 5%: 82 of 832
+F | room 5 m | leg at 0.37 | mover | 0.25 m: min 0.862 p1 0.992 mean 0.9990 p99 1.000 max 1.018, off 5%: 137 of 131008 | 0.5 m: min 0.823 p1 0.986 mean 0.9987 p99 1.000 max 1.006, off 5%: 39 of 16384 | 1 m: min 0.858 p1 0.948 mean 0.9972 p99 1.000 max 1.002, off 5%: 9 of 864
+F | room 5 m | leg at 0.37 | at rest | 0.25 m: min 0.000 p1 0.908 mean 0.9951 p99 1.000 max 1.000, off 5%: 2495 of 131008 | 0.5 m: min 0.000 p1 0.797 mean 0.9915 p99 1.000 max 1.000, off 5%: 549 of 16384 | 1 m: min 0.000 p1 0.333 mean 0.9711 p99 1.000 max 1.000, off 5%: 78 of 864
+F | room 5 m | leg at 0.52 | mover | 0.25 m: min 0.720 p1 0.991 mean 0.9989 p99 1.000 max 1.004, off 5%: 139 of 131072 | 0.5 m: min 0.863 p1 0.983 mean 0.9987 p99 1.000 max 1.002, off 5%: 38 of 16384 | 1 m: min 0.938 p1 0.963 mean 0.9979 p99 1.001 max 1.005, off 5%: 4 of 864
+F | room 5 m | leg at 0.52 | at rest | 0.25 m: min 0.000 p1 0.896 mean 0.9947 p99 1.000 max 1.000, off 5%: 2763 of 131072 | 0.5 m: min 0.000 p1 0.851 mean 0.9920 p99 1.000 max 1.000, off 5%: 459 of 16384 | 1 m: min 0.000 p1 0.430 mean 0.9777 p99 1.000 max 1.000, off 5%: 63 of 864
+F | room 5 m | person at 0.37 | mover | 0.25 m: min 0.665 p1 0.978 mean 0.9983 p99 1.000 max 1.038, off 5%: 397 of 130848 | 0.5 m: min 0.635 p1 0.962 mean 0.9975 p99 1.000 max 1.017, off 5%: 109 of 16288 | 1 m: min 0.861 p1 0.955 mean 0.9974 p99 1.001 max 1.006, off 5%: 7 of 864
+F | room 5 m | person at 0.37 | at rest | 0.25 m: min 0.000 p1 0.733 mean 0.9879 p99 1.000 max 1.001, off 5%: 6596 of 130848 | 0.5 m: min 0.000 p1 0.625 mean 0.9829 p99 1.000 max 1.000, off 5%: 1052 of 16288 | 1 m: min 0.000 p1 0.094 mean 0.9559 p99 1.000 max 1.000, off 5%: 115 of 864
+F | room 5 m | person at 0.52 | mover | 0.25 m: min 0.720 p1 0.982 mean 0.9985 p99 1.000 max 1.038, off 5%: 250 of 130752 | 0.5 m: min 0.748 p1 0.974 mean 0.9981 p99 1.000 max 1.029, off 5%: 68 of 16352 | 1 m: min 0.777 p1 0.906 mean 0.9944 p99 1.000 max 1.003, off 5%: 22 of 864
+F | room 5 m | person at 0.52 | at rest | 0.25 m: min 0.000 p1 0.803 mean 0.9904 p99 1.000 max 1.000, off 5%: 5514 of 130752 | 0.5 m: min 0.000 p1 0.639 mean 0.9829 p99 1.000 max 1.000, off 5%: 1084 of 16352 | 1 m: min 0.000 p1 0.031 mean 0.9523 p99 1.000 max 1.000, off 5%: 118 of 864
+F | room 5 m | panel 2 m at 0.37 | mover | 0.25 m: min 0.977 p1 0.997 mean 0.9992 p99 1.000 max 1.020, off 5%: 0 of 129024 | 0.5 m: min 0.959 p1 0.989 mean 0.9992 p99 1.005 max 1.039, off 5%: 0 of 16384 | 1 m: min 0.748 p1 0.913 mean 0.9948 p99 1.003 max 1.038, off 5%: 25 of 864
+F | room 5 m | panel 2 m at 0.37 | at rest | 0.25 m: min 0.333 p1 0.780 mean 0.9916 p99 1.000 max 1.000, off 5%: 5409 of 129024 | 0.5 m: min 0.000 p1 0.333 mean 0.9720 p99 1.000 max 1.000, off 5%: 1687 of 16384 | 1 m: min 0.761 p1 0.762 mean 0.9881 p99 1.000 max 1.000, off 5%: 69 of 864
+F | room 5 m | panel 2 m at 0.52 | mover | 0.25 m: min 0.823 p1 0.954 mean 0.9977 p99 1.013 max 1.039, off 5%: 1069 of 131072 | 0.5 m: min 0.807 p1 0.947 mean 0.9969 p99 1.010 max 1.018, off 5%: 184 of 16384 | 1 m: min 0.963 p1 0.968 mean 0.9969 p99 1.001 max 1.002, off 5%: 0 of 736
+F | room 5 m | panel 2 m at 0.52 | at rest | 0.25 m: min 0.000 p1 0.875 mean 0.9930 p99 1.000 max 1.000, off 5%: 3862 of 131072 | 0.5 m: min 0.000 p1 0.666 mean 0.9836 p99 1.000 max 1.000, off 5%: 971 of 16384 | 1 m: min 0.055 p1 0.055 mean 0.9360 p99 1.000 max 1.000, off 5%: 154 of 736
+F | room 5 m | panel 2 m turned at 0.37 | mover | 0.25 m: min 0.774 p1 0.970 mean 0.9982 p99 1.004 max 1.039, off 5%: 478 of 130560 | 0.5 m: min 0.874 p1 0.968 mean 0.9981 p99 1.003 max 1.038, off 5%: 58 of 16384 | 1 m: min 0.958 p1 0.966 mean 0.9972 p99 1.008 max 1.025, off 5%: 0 of 864
+F | room 5 m | panel 2 m turned at 0.37 | at rest | 0.25 m: min 0.000 p1 0.739 mean 0.9851 p99 1.000 max 1.000, off 5%: 10428 of 130560 | 0.5 m: min 0.000 p1 0.549 mean 0.9783 p99 1.000 max 1.000, off 5%: 1637 of 16384 | 1 m: min 0.000 p1 0.333 mean 0.9535 p99 1.000 max 1.000, off 5%: 155 of 864
+F | room 5 m | panel 2 m turned at 0.52 | mover | 0.25 m: min 0.749 p1 0.980 mean 0.9985 p99 1.005 max 1.039, off 5%: 298 of 130304 | 0.5 m: min 0.854 p1 0.968 mean 0.9980 p99 1.003 max 1.039, off 5%: 74 of 16384 | 1 m: min 0.869 p1 0.968 mean 0.9976 p99 1.011 max 1.019, off 5%: 5 of 864
+F | room 5 m | panel 2 m turned at 0.52 | at rest | 0.25 m: min 0.000 p1 0.682 mean 0.9855 p99 1.000 max 1.000, off 5%: 8591 of 130304 | 0.5 m: min 0.000 p1 0.576 mean 0.9781 p99 1.000 max 1.000, off 5%: 1657 of 16384 | 1 m: min 0.000 p1 0.000 mean 0.9078 p99 1.000 max 1.000, off 5%: 223 of 864
+F | room 10 m | none at 0.52 | at rest | 0.25 m: min 0.998 p1 0.998 mean 0.9993 p99 1.000 max 1.000, off 5%: 0 of 131072 | 0.5 m: min 0.998 p1 0.998 mean 0.9994 p99 1.000 max 1.000, off 5%: 0 of 131072 | 1 m: min 0.998 p1 0.998 mean 0.9995 p99 1.000 max 1.000, off 5%: 0 of 16384
+F | room 10 m | cube 0.4 m at 0.37 | mover | 0.25 m: min 0.830 p1 0.983 mean 0.9988 p99 1.000 max 1.038, off 5%: 185 of 130944 | 0.5 m: min 0.817 p1 0.997 mean 0.9993 p99 1.000 max 1.021, off 5%: 78 of 131040 | 1 m: min 0.750 p1 0.993 mean 0.9991 p99 1.000 max 1.017, off 5%: 25 of 16384
+F | room 10 m | cube 0.4 m at 0.37 | at rest | 0.25 m: min 0.000 p1 0.896 mean 0.9954 p99 1.000 max 1.000, off 5%: 2511 of 130944 | 0.5 m: min 0.031 p1 0.959 mean 0.9977 p99 1.000 max 1.000, off 5%: 1120 of 131040 | 1 m: min 0.000 p1 0.943 mean 0.9962 p99 1.000 max 1.000, off 5%: 185 of 16384
+F | room 10 m | cube 0.4 m at 0.52 | mover | 0.25 m: min 0.790 p1 0.982 mean 0.9987 p99 1.000 max 1.034, off 5%: 230 of 130944 | 0.5 m: min 0.890 p1 0.998 mean 0.9993 p99 1.000 max 1.008, off 5%: 76 of 131072 | 1 m: min 0.945 p1 0.996 mean 0.9994 p99 1.000 max 1.014, off 5%: 2 of 16384
+F | room 10 m | cube 0.4 m at 0.52 | at rest | 0.25 m: min 0.187 p1 0.937 mean 0.9969 p99 1.000 max 1.000, off 5%: 1587 of 130944 | 0.5 m: min 0.000 p1 0.970 mean 0.9979 p99 1.000 max 1.000, off 5%: 762 of 131072 | 1 m: min 0.164 p1 0.919 mean 0.9959 p99 1.000 max 1.000, off 5%: 251 of 16384
+F | room 10 m | cube 0.8 m at 0.37 | mover | 0.25 m: min 0.481 p1 0.954 mean 0.9968 p99 1.000 max 1.039, off 5%: 1094 of 130208 | 0.5 m: min 0.624 p1 0.980 mean 0.9987 p99 1.000 max 1.038, off 5%: 284 of 130944 | 1 m: min 0.902 p1 0.996 mean 0.9994 p99 1.000 max 1.017, off 5%: 6 of 16384
+F | room 10 m | cube 0.8 m at 0.37 | at rest | 0.25 m: min 0.000 p1 0.890 mean 0.9942 p99 1.000 max 1.000, off 5%: 2695 of 130208 | 0.5 m: min 0.000 p1 0.934 mean 0.9965 p99 1.000 max 1.000, off 5%: 1750 of 130944 | 1 m: min 0.000 p1 0.813 mean 0.9914 p99 1.000 max 1.000, off 5%: 543 of 16384
+F | room 10 m | cube 0.8 m at 0.52 | mover | 0.25 m: min 0.681 p1 0.938 mean 0.9967 p99 1.000 max 1.038, off 5%: 1951 of 129536 | 0.5 m: min 0.791 p1 0.984 mean 0.9990 p99 1.000 max 1.038, off 5%: 99 of 130816 | 1 m: min 0.723 p1 0.994 mean 0.9991 p99 1.000 max 1.037, off 5%: 15 of 16352
+F | room 10 m | cube 0.8 m at 0.52 | at rest | 0.25 m: min 0.360 p1 0.897 mean 0.9956 p99 1.000 max 1.000, off 5%: 3013 of 129536 | 0.5 m: min 0.000 p1 0.925 mean 0.9962 p99 1.000 max 1.000, off 5%: 1953 of 130816 | 1 m: min 0.333 p1 0.878 mean 0.9955 p99 1.000 max 1.000, off 5%: 389 of 16352
+F | room 10 m | leg at 0.37 | mover | 0.25 m: min 0.862 p1 0.992 mean 0.9990 p99 1.000 max 1.017, off 5%: 137 of 131008 | 0.5 m: min 0.823 p1 0.996 mean 0.9993 p99 1.000 max 1.006, off 5%: 102 of 131072 | 1 m: min 0.859 p1 0.992 mean 0.9991 p99 1.000 max 1.007, off 5%: 23 of 16384
+F | room 10 m | leg at 0.37 | at rest | 0.25 m: min 0.000 p1 0.908 mean 0.9951 p99 1.000 max 1.000, off 5%: 2504 of 131008 | 0.5 m: min 0.000 p1 0.951 mean 0.9972 p99 1.000 max 1.000, off 5%: 1279 of 131072 | 1 m: min 0.000 p1 0.892 mean 0.9950 p99 1.000 max 1.000, off 5%: 325 of 16384
+F | room 10 m | leg at 0.52 | mover | 0.25 m: min 0.722 p1 0.991 mean 0.9989 p99 1.000 max 1.005, off 5%: 139 of 131072 | 0.5 m: min 0.863 p1 0.995 mean 0.9993 p99 1.000 max 1.003, off 5%: 75 of 131072 | 1 m: min 0.939 p1 0.995 mean 0.9993 p99 1.000 max 1.005, off 5%: 8 of 16384
+F | room 10 m | leg at 0.52 | at rest | 0.25 m: min 0.000 p1 0.896 mean 0.9947 p99 1.000 max 1.000, off 5%: 2768 of 131072 | 0.5 m: min 0.000 p1 0.962 mean 0.9974 p99 1.000 max 1.000, off 5%: 984 of 131072 | 1 m: min 0.000 p1 0.909 mean 0.9964 p99 1.000 max 1.000, off 5%: 282 of 16384
+F | room 10 m | person at 0.37 | mover | 0.25 m: min 0.665 p1 0.978 mean 0.9983 p99 1.000 max 1.038, off 5%: 393 of 130848 | 0.5 m: min 0.635 p1 0.988 mean 0.9989 p99 1.000 max 1.018, off 5%: 207 of 130976 | 1 m: min 0.862 p1 0.991 mean 0.9991 p99 1.000 max 1.012, off 5%: 13 of 16384
+F | room 10 m | person at 0.37 | at rest | 0.25 m: min 0.000 p1 0.733 mean 0.9879 p99 1.000 max 1.001, off 5%: 6606 of 130848 | 0.5 m: min 0.000 p1 0.886 mean 0.9948 p99 1.000 max 1.000, off 5%: 2756 of 130976 | 1 m: min 0.000 p1 0.827 mean 0.9924 p99 1.000 max 1.000, off 5%: 533 of 16384
+F | room 10 m | person at 0.52 | mover | 0.25 m: min 0.720 p1 0.982 mean 0.9985 p99 1.000 max 1.038, off 5%: 251 of 130752 | 0.5 m: min 0.748 p1 0.991 mean 0.9991 p99 1.000 max 1.030, off 5%: 161 of 131040 | 1 m: min 0.777 p1 0.983 mean 0.9987 p99 1.000 max 1.003, off 5%: 50 of 16384
+F | room 10 m | person at 0.52 | at rest | 0.25 m: min 0.000 p1 0.803 mean 0.9904 p99 1.000 max 1.000, off 5%: 5523 of 130752 | 0.5 m: min 0.000 p1 0.883 mean 0.9948 p99 1.000 max 1.000, off 5%: 2799 of 131040 | 1 m: min 0.000 p1 0.833 mean 0.9921 p99 1.000 max 1.000, off 5%: 450 of 16384
+F | room 10 m | panel 2 m at 0.37 | mover | 0.25 m: min 0.977 p1 0.997 mean 0.9992 p99 1.000 max 1.020, off 5%: 0 of 129024 | 0.5 m: min 0.856 p1 0.996 mean 0.9993 p99 1.000 max 1.039, off 5%: 42 of 131072 | 1 m: min 0.748 p1 0.979 mean 0.9986 p99 1.000 max 1.038, off 5%: 60 of 16384
+F | room 10 m | panel 2 m at 0.37 | at rest | 0.25 m: min 0.333 p1 0.780 mean 0.9916 p99 1.000 max 1.000, off 5%: 5419 of 129024 | 0.5 m: min 0.000 p1 0.817 mean 0.9925 p99 1.000 max 1.000, off 5%: 4023 of 131072 | 1 m: min 0.761 p1 0.947 mean 0.9977 p99 1.000 max 1.000, off 5%: 176 of 16384
+F | room 10 m | panel 2 m at 0.52 | mover | 0.25 m: min 0.823 p1 0.954 mean 0.9977 p99 1.013 max 1.039, off 5%: 1081 of 131072 | 0.5 m: min 0.807 p1 0.978 mean 0.9988 p99 1.001 max 1.018, off 5%: 246 of 131072 | 1 m: min 0.963 p1 0.991 mean 0.9991 p99 1.000 max 1.010, off 5%: 0 of 16256
+F | room 10 m | panel 2 m at 0.52 | at rest | 0.25 m: min 0.000 p1 0.875 mean 0.9930 p99 1.000 max 1.000, off 5%: 3871 of 131072 | 0.5 m: min 0.000 p1 0.875 mean 0.9934 p99 1.000 max 1.000, off 5%: 3279 of 131072 | 1 m: min 0.000 p1 0.639 mean 0.9856 p99 1.000 max 1.000, off 5%: 917 of 16256
+F | room 10 m | panel 2 m turned at 0.37 | mover | 0.25 m: min 0.774 p1 0.970 mean 0.9982 p99 1.004 max 1.039, off 5%: 478 of 130560 | 0.5 m: min 0.874 p1 0.992 mean 0.9991 p99 1.000 max 1.038, off 5%: 120 of 131072 | 1 m: min 0.874 p1 0.986 mean 0.9990 p99 1.000 max 1.025, off 5%: 15 of 16384
+F | room 10 m | panel 2 m turned at 0.37 | at rest | 0.25 m: min 0.000 p1 0.739 mean 0.9851 p99 1.000 max 1.000, off 5%: 10444 of 130560 | 0.5 m: min 0.000 p1 0.855 mean 0.9932 p99 1.000 max 1.000, off 5%: 4141 of 131072 | 1 m: min 0.000 p1 0.756 mean 0.9884 p99 1.000 max 1.000, off 5%: 830 of 16384
+F | room 10 m | panel 2 m turned at 0.52 | mover | 0.25 m: min 0.749 p1 0.980 mean 0.9985 p99 1.005 max 1.039, off 5%: 300 of 130304 | 0.5 m: min 0.855 p1 0.991 mean 0.9991 p99 1.000 max 1.039, off 5%: 181 of 131072 | 1 m: min 0.869 p1 0.993 mean 0.9992 p99 1.000 max 1.019, off 5%: 19 of 16384
+F | room 10 m | panel 2 m turned at 0.52 | at rest | 0.25 m: min 0.000 p1 0.682 mean 0.9855 p99 1.000 max 1.000, off 5%: 8604 of 130304 | 0.5 m: min 0.000 p1 0.862 mean 0.9926 p99 1.000 max 1.000, off 5%: 4342 of 131072 | 1 m: min 0.000 p1 0.666 mean 0.9848 p99 1.000 max 1.000, off 5%: 996 of 16384
+P | grid 0.25 m | panel turned 0 | x 0.1 cell | mover | along (1,3,1) 0.324 (max 0.324) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.3 cell | mover | along (1,3,1) 0.378 (max 0.378) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.5 cell | mover | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.7 cell | mover | along (1,3,1) 0.121 (max 0.121) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.9 cell | mover | along (1,3,1) 0.110 (max 0.110) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.1 cell | at rest | along (1,3,1) 0.351 (max 0.351) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.3 cell | at rest | along (1,3,1) 0.351 (max 0.351) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.5 cell | at rest | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.7 cell | at rest | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 0 | x 0.9 cell | at rest | along (1,3,1) 0.088 (max 0.088) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.1 cell | mover | along (1,3,1) 0.403 (max 0.918) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.3 cell | mover | along (1,3,1) 0.337 (max 0.839) | diagonal 0.000 (max 0.001) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.5 cell | mover | along (1,3,1) 0.320 (max 0.829) | diagonal 0.000 (max 0.001) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.7 cell | mover | along (1,3,1) 0.278 (max 0.685) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.9 cell | mover | along (1,3,1) 0.232 (max 0.576) | diagonal 0.001 (max 0.001) | steep (3,1,1) 0.000 (max 0.001)
+P | grid 0.25 m | panel turned 25 | x 0.1 cell | at rest | along (1,3,1) 0.379 (max 0.938) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.3 cell | at rest | along (1,3,1) 0.378 (max 0.938) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.5 cell | at rest | along (1,3,1) 0.319 (max 0.839) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.7 cell | at rest | along (1,3,1) 0.297 (max 0.839) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.25 m | panel turned 25 | x 0.9 cell | at rest | along (1,3,1) 0.243 (max 0.691) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.1 cell | mover | along (1,3,1) 0.324 (max 0.324) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.3 cell | mover | along (1,3,1) 0.378 (max 0.378) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.5 cell | mover | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.7 cell | mover | along (1,3,1) 0.121 (max 0.121) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.9 cell | mover | along (1,3,1) 0.110 (max 0.110) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.1 cell | at rest | along (1,3,1) 0.351 (max 0.351) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.3 cell | at rest | along (1,3,1) 0.351 (max 0.351) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.5 cell | at rest | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.7 cell | at rest | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 0 | x 0.9 cell | at rest | along (1,3,1) 0.088 (max 0.088) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.1 cell | mover | along (1,3,1) 0.403 (max 0.918) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.3 cell | mover | along (1,3,1) 0.337 (max 0.839) | diagonal 0.000 (max 0.001) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.5 cell | mover | along (1,3,1) 0.320 (max 0.829) | diagonal 0.000 (max 0.001) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.7 cell | mover | along (1,3,1) 0.278 (max 0.685) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.9 cell | mover | along (1,3,1) 0.232 (max 0.576) | diagonal 0.001 (max 0.001) | steep (3,1,1) 0.000 (max 0.001)
+P | grid 0.5 m | panel turned 25 | x 0.1 cell | at rest | along (1,3,1) 0.379 (max 0.938) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.3 cell | at rest | along (1,3,1) 0.378 (max 0.938) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.5 cell | at rest | along (1,3,1) 0.320 (max 0.839) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.7 cell | at rest | along (1,3,1) 0.296 (max 0.839) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 0.5 m | panel turned 25 | x 0.9 cell | at rest | along (1,3,1) 0.239 (max 0.691) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.1 cell | mover | along (1,3,1) 0.324 (max 0.324) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.3 cell | mover | along (1,3,1) 0.378 (max 0.378) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.5 cell | mover | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.7 cell | mover | along (1,3,1) 0.121 (max 0.121) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.9 cell | mover | along (1,3,1) 0.110 (max 0.110) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.1 cell | at rest | along (1,3,1) 0.351 (max 0.351) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.3 cell | at rest | along (1,3,1) 0.351 (max 0.351) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.5 cell | at rest | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.7 cell | at rest | along (1,3,1) 0.132 (max 0.132) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 0 | x 0.9 cell | at rest | along (1,3,1) 0.088 (max 0.088) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.1 cell | mover | along (1,3,1) 0.404 (max 0.918) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.3 cell | mover | along (1,3,1) 0.337 (max 0.839) | diagonal 0.000 (max 0.001) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.5 cell | mover | along (1,3,1) 0.320 (max 0.829) | diagonal 0.000 (max 0.001) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.7 cell | mover | along (1,3,1) 0.278 (max 0.685) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.9 cell | mover | along (1,3,1) 0.232 (max 0.576) | diagonal 0.001 (max 0.001) | steep (3,1,1) 0.001 (max 0.001)
+P | grid 1 m | panel turned 25 | x 0.1 cell | at rest | along (1,3,1) 0.379 (max 0.938) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.3 cell | at rest | along (1,3,1) 0.378 (max 0.938) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.5 cell | at rest | along (1,3,1) 0.320 (max 0.839) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.7 cell | at rest | along (1,3,1) 0.297 (max 0.839) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
+P | grid 1 m | panel turned 25 | x 0.9 cell | at rest | along (1,3,1) 0.239 (max 0.691) | diagonal 0.000 (max 0.000) | steep (3,1,1) 0.000 (max 0.000)
