@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Rendering/Passes/LightVolumePass.cs b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+index 5093c695f..a79e87900 100644
+--- a/src/Tertius.Rendering/Passes/LightVolumePass.cs
++++ b/src/Tertius.Rendering/Passes/LightVolumePass.cs
+@@ -512,6 +512,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
+ 
+     public override string Name => "directional light volume";
+     public GpuBuffer Buffer { get; }
++    internal GpuBuffer FarPlacesBuffer => farPlaces;
++    internal const uint FarPlacesBufferBytes = FarPlacesBytes;
+ 
+     /// <summary>
+     /// Whether the pass stops after the reduce pass, so that the bins stay in their memory for a test to read
