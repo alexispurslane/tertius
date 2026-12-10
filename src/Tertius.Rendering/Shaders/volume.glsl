@@ -77,7 +77,7 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 57,472,128
     uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 58,986,720
     uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 62,015,904
-    uint moverList[8 + CellCount * 13 + 48104];        // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 63,362,208: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 63,362,208: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
     FarPart farParts[Directions * 9];                  // 32 B each, 3 faces × 3 lobes per direction (THE FACES' PARTS), offset 64,283,904
     uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 64,293,120
 }
@@ -803,9 +803,9 @@ vec3 fieldPointOf(int level, ivec3 c)
 }
 
 // THE GROUPS' PLANES (#191). A plane slot's surfaces fall in two groups: those at rest and the movers, the surfaces of an
-// instance that moves or deforms in this frame (PreparedInstance.AtRest). volume.planes holds the plane of both together, which the shading
-// pass reads. The volume's own lines ask the groups apart, so the reduce pass also packs each group's plane alone, from the
-// group's own area, normal and place:
+// instance that can move on its own, or that moves or deforms in this frame (PreparedInstance.AtRest). volume.planes holds
+// the plane of both together, which the shading pass reads. The volume's own lines ask the groups apart, so the reduce pass
+// also packs each group's plane alone, from the group's own area, normal and place:
 //
 // - volume.restPlanes, one per slot in the slots' order. A slot without surfaces is EmptyRestPlane, and every slot after it
 //   too. A slot of movers alone is MoversOnlyPlane, with an empty mask, and slots may follow it. In a cell without movers

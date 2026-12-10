@@ -565,12 +565,14 @@ internal sealed class SceneBatcher(
     }
 
     /// <summary>
-    /// Whether the snapshot's pose of <paramref name="instance"/> equals its previous pose exactly, both relative to one
-    /// origin, so the camera's motion never enters the comparison. An unset previous rotation makes a mover. A build
-    /// without motion data, whose previous pose is the pose, makes every rigid instance at rest.
+    /// Whether <paramref name="instance"/> cannot move on its own (<see cref="RenderFlags.CanMove"/>) and the snapshot's pose
+    /// of it equals its previous pose exactly. Both poses are relative to one origin, so the camera's motion never enters
+    /// the comparison. An unset previous rotation makes a mover. The flag keeps a loose thing a mover while it lies still,
+    /// so its light does not change when it stops (#191).
     /// </summary>
     private static bool AtRest(in RenderInstance instance) =>
-        instance.Position == instance.PreviousPosition
+        (instance.Flags & RenderFlags.CanMove) == 0
+        && instance.Position == instance.PreviousPosition
         && instance.Rotation == instance.PreviousRotation
         && instance.Scale == PreviousScale(instance);
 

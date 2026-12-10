@@ -183,7 +183,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
     // The lists of the taps near movers (LightGrid.moverList), after the movers' radiances: 63,362,208 bytes in. They start
     // with the arguments and the count of each list's indirect dispatch. The first list holds at most one tap of each pair
     // of opposite taps, and the second at most every border tap.
-    private const int ListedBorderTaps = 48104;
+    internal const int ListedBorderTaps = 48104;
     private const uint MoverListOffset = MoversRadianceOffset + MoversRadianceBytes;
     private const uint MoverListBytes = (8 + CellCount * (Taps / 2) + ListedBorderTaps) * 4;
 
