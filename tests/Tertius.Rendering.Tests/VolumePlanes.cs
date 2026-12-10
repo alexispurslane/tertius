@@ -33,7 +33,7 @@ internal static class VolumePlanes
     /// A plane of a cell: its unit normal, its offset from the cell's center along the normal in cells (the plane is
     /// n · (x − center) = offset), its signed facing (2 × axis + 1 when the normal points down that axis) and its 4 × 4
     /// touch mask over the cell's face across the facing's axis, its 4 × 4 center mask (volume.glsl, THE TWO MASKS), and
-    /// the third of its bin (THE PLANES' LOOK). An empty touch mask marks an empty slot.
+    /// the share of a line that it blocks in the read (THE READ'S BLOCK). An empty touch mask marks an empty slot.
     /// </summary>
     public readonly record struct Plane(
         Vector3 Normal,
@@ -41,7 +41,7 @@ internal static class VolumePlanes
         int Facing,
         uint Mask,
         uint Centers = 0,
-        float Flatness = 1
+        float Block = 1
     );
 
     /// <summary>
@@ -66,15 +66,15 @@ internal static class VolumePlanes
         };
 
     // THE PACKING: the normal as two octahedral coordinates of 12 bits, the offset as 16 bits over [-2, 2) cells, the
-    // facing as 3 bits, the bend (1 − flatness) as 4 bits in steps of 1 / BendSteps, and the mask as 16 bits.
+    // facing as 3 bits, the block in the read as 4 bits in steps of 1 / BlockSteps, and the mask as 16 bits.
     public static (uint X, uint Y) Pack(Plane p)
     {
         Vector2 o = OctEncode(p.Normal);
         uint qu = (uint)MathF.Round((o.X * 0.5f + 0.5f) * 4095f);
         uint qv = (uint)MathF.Round((o.Y * 0.5f + 0.5f) * 4095f);
         uint qd = (uint)MathF.Round((Math.Clamp(p.Offset, -2f, 2f) + 2f) * 0.25f * 65535f);
-        uint bend = Math.Min(15u, (uint)MathF.Round(MathF.Max(0, 1 - p.Flatness) * BendSteps));
-        return (qu | (qv << 12) | ((uint)p.Facing << 24) | (bend << 28), qd | (p.Mask << 16));
+        uint block = (uint)MathF.Round(p.Block * BlockSteps);
+        return (qu | (qv << 12) | ((uint)p.Facing << 24) | (block << 28), qd | (p.Mask << 16));
     }
 
     public static Plane Unpack(uint x, uint y)
@@ -86,7 +86,7 @@ internal static class VolumePlanes
             Offset: offset,
             Facing: (int)((x >> 24) & 7),
             Mask: y >> 16,
-            Flatness: 1 - (x >> 28) / BendSteps
+            Block: (x >> 28) / BlockSteps
         );
     }
 
@@ -108,17 +108,96 @@ internal static class VolumePlanes
         return Vector3.Normalize(n);
     }
 
-    /// <summary>The steps of a plane's bend in its 4 bits (volume.glsl, PlaneBendSteps).</summary>
-    public const float BendSteps = 30;
+    /// <summary>The steps of a plane's block in the read in its 4 bits (volume.glsl, PlaneBlockSteps).</summary>
+    public const float BlockSteps = 15;
 
-    /// <summary>The flatness at which a plane's block in the read falls to 0 (volume.glsl, CurvedPlaneFlatness).</summary>
-    public const float CurvedFlatness = 0.8f;
+    // The flatness at which a plane's block in the read falls to 0, how far from a plane a third of its facing still is of
+    // its sheet, in cells, and the share that a slender part blocks (volume.glsl, THE READ'S BLOCK).
+    private const float CurvedFlatness = 0.8f;
+    private const float SheetSlack = 1 / 3f;
+    private const float SlenderReadBlock = 1 / 5f;
 
     /// <summary>
-    /// The share of a line that a plane blocks in the read where its mask covers the line whole: 1 at a flatness of 1,
-    /// falling linearly to 0 at <see cref="CurvedFlatness"/> (volume.glsl, THE CURVED PLANES, planeReadBlock).
+    /// The share of a line that the plane of a bin blocks in the read where its mask covers the line whole (volume.glsl,
+    /// THE READ'S BLOCK; volume_planes.comp, readBlock), from the bins around it: 1 for a sheet that touches every column
+    /// of the cell, else the block of the bin's <paramref name="flatness"/>, of which a slender part, with no read column
+    /// in a wide part of its sheet, keeps <see cref="SlenderReadBlock"/>.
     /// </summary>
-    public static float ReadBlock(Plane p) => Math.Clamp(1 - (1 - p.Flatness) / (1 - CurvedFlatness), 0, 1);
+    private static float ReadBlock(uint[] bins, int cell, int bin, Vector3 normal, float offset, float flatness)
+    {
+        int level = LevelOfCell(cell);
+        int side = SideOf(level);
+        int index = cell - FirstCellOf(level);
+        int[] c = [index % side, index / side % side, index / side / side];
+        int facing = bin / HeightBins;
+        int axis = facing / 2;
+        int across = (axis + 1) % 3;
+        int along = (axis + 2) % 3;
+        uint masks = bins[(cell * BinsPerCell + bin) * BinWords + 7];
+        uint covered = masks >> 16 != 0 ? masks >> 16 : masks & 0xffffu;
+
+        // Whether a surface of the sheet touches, or covers the center of, the column (x, y) from the cell's low corner.
+        // A bit of 0 to 15 is a touch bit of the column in its cell, and the center bits follow.
+        bool Holds(int x, int y, int centers)
+        {
+            int cellX = (int)MathF.Floor(x / 4f);
+            int cellY = (int)MathF.Floor(y / 4f);
+            int bit = centers + x - 4 * cellX + 4 * (y - 4 * cellY);
+            float height =
+                0.5f
+                + (offset - Axis(normal, across) * ((x + 0.5f) / 4 - 0.5f) - Axis(normal, along) * ((y + 0.5f) / 4 - 0.5f))
+                    / Axis(normal, axis);
+            for (int layer = -1; layer <= 1; layer++)
+            {
+                int[] q = [.. c];
+                q[across] += cellX;
+                q[along] += cellY;
+                q[axis] += layer;
+                if (q.Any(i => i < 0 || i >= side))
+                    continue;
+                int at = CellOf(level, (q[0], q[1], q[2])) * BinsPerCell + facing * HeightBins;
+                for (int third = 0; third < HeightBins; third++)
+                {
+                    float low = layer + third / (float)HeightBins;
+                    bool near = height >= low - SheetSlack && height <= low + 1f / HeightBins + SheetSlack;
+                    bool own = at + third == cell * BinsPerCell + bin;
+                    // A bin in front of or behind the plane's own that covers all its columns is another surface.
+                    bool other =
+                        cellX == 0
+                        && cellY == 0
+                        && !own
+                        && (bins[(at + third) * BinWords + 7] >> 16 & covered) == covered;
+                    if ((near || own) && !other && (bins[(at + third) * BinWords + 7] >> bit & 1) != 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+        // Whether the column lies in a block of `size` × `size` columns that all hold the bit.
+        bool InBlock(int x, int y, int size, int centers) =>
+            Enumerable
+                .Range(0, size * size)
+                .Any(low =>
+                    Enumerable
+                        .Range(0, size * size)
+                        .All(k => Holds(x - low % size + k % size, y - low / size + k / size, centers))
+                );
+
+        if (Enumerable.Range(0, 16).All(k => Holds(k % 4, k / 4, centers: 0)))
+            return 1;
+        uint read = ReadMask(touch: masks & 0xffffu, centers: masks >> 16);
+        bool wide = Enumerable
+            .Range(0, 16)
+            .Any(k =>
+                (read >> k & 1) != 0
+                && (
+                    InBlock(x: k % 4, y: k / 4, size: 2, centers: 16)
+                    || InBlock(x: k % 4, y: k / 4, size: 3, centers: 0)
+                )
+            );
+        float body = Math.Clamp(1 - (1 - flatness) / (1 - CurvedFlatness), 0, 1);
+        return wide ? body : SlenderReadBlock * body;
+    }
 
     /// <summary>
     /// The bit of a cell's first plane word that the reduce pass sets when the cell had more bins with area than it keeps
@@ -923,13 +1002,21 @@ internal static class VolumePlanes
                         : WithAxis(default, facing / 2, facing % 2 == 0 ? 1 : -1);
                 Vector3 local =
                     new Vector3((int)bins[at + 4], (int)bins[at + 5], (int)bins[at + 6]) / (bestArea * PlaceScale);
+                float offset = Vector3.Dot(n, local - new Vector3(0.5f));
                 (uint x, uint y) = Pack(
                     new(
                         Normal: n,
-                        Offset: Vector3.Dot(n, local - new Vector3(0.5f)),
+                        Offset: offset,
                         Facing: facing,
                         Mask: bins[at + 7] & 0xffffu,
-                        Flatness: sums.Length() / (bestArea * NormalScale)
+                        Block: ReadBlock(
+                            bins: bins,
+                            cell: cell,
+                            bin: best,
+                            normal: n,
+                            offset: offset,
+                            flatness: sums.Length() / (bestArea * NormalScale)
+                        )
                     )
                 );
                 planes[2 * (cell * PlanesPerCell + s)] = x;
@@ -1261,7 +1348,7 @@ internal static class VolumePlanes
             }
             if (soft)
                 transmission *=
-                    1 - ReadBlock(p) * crossed * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
+                    1 - p.Block * crossed * (1 - Transmission(ReadMask(touch: p.Mask, centers: p.Centers), u, v));
             if (transmission == 0)
                 return 0;
         }

@@ -194,7 +194,7 @@ public sealed class LightVolumeOpenAirTests
         open.Should().BeGreaterThan(1000, "the box holds many lines in open air");
         // Measured with one mask per plane, whose touch bits block a whole column (#146): 255 to 415 of about 3,800. With
         // two masks per plane (volume.glsl, THE TWO MASKS) and the read's cover edge of 15/32: 0 in four cases and 2 at
-        // L1 seed 4. With curved planes passing in the read (volume.glsl, THE CURVED PLANES, #155): 0 in all five.
+        // L1 seed 4. With curved planes passing in the read (volume.glsl, THE READ'S BLOCK, #155): 0 in all five.
         blocked.Should().Be(0, $"a plane blocks only within 1/8 cell of its surface (first blocked line {first})");
     }
 

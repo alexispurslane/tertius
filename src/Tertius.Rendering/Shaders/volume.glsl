@@ -448,17 +448,29 @@ vec4 volumeLobes(int first, vec3 n)
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
 // offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
 // that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). Bits 28 to 31 of x hold
-// the bin's bend, 1 − its flatness in steps of 1/PlaneBendSteps (THE CURVED PLANES). The center masks lie in
+// the plane's block in the read in steps of 1/PlaneBlockSteps (THE READ'S BLOCK). The center masks lie in
 // volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
 //
-// THE CURVED PLANES (#155). A bin's flatness is the length of its summed area times normal over its area: 1 where its
-// surfaces are flat, less where they curve inside the cell. One plane cannot follow a curved surface, so a curved bin's
-// plane stands off the surface at the ends of its patch, by centimeters on a person's shoulder in a 0.25 m cell, and
-// blocks lines in the open air there. The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
-// planeReadBlock: whole at a flatness of 1, falling linearly to 0 at CurvedPlaneFlatness. A curved surface's shadow in
-// the read then has soft edges, not the hard polygons of its planes' edges, and it lets part of the light through a
-// curved solid. The walks that build the light field block whole at every plane, so no light enters the field
-// through a curved solid.
+// THE READ'S BLOCK (#155, #201, #206). The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
+// planeReadBlock, from 0 to 1. The reduce pass chooses it, so it costs the read nothing. It follows the plane's sheet:
+// the columns of the cell and its 8 neighbors across the facing's axis where surfaces of the same facing lie within
+// SheetSlack of the plane, carried on past the cell. A bin in front of or behind the plane's own that covers all
+// its columns is another surface, as the wall behind a person, and not of the sheet. The sheet shows what the surface
+// is, which the plane's own masks cannot show where a cell's face cuts it:
+// - The sheet touches every column of the cell: a wall, which closes the cell. It blocks whole, however it folds in the
+//   cell. The Blue Danube's hull folds by 51° at a wall's foot, and while its planes blocked by their flatness, a floor
+//   beside it took a sixth of the light of the sunlit cells outside (#206).
+// - No read column (THE TWO MASKS) lies in a wide part of the sheet, 2 × 2 center columns or 3 × 3 touched ones: a
+//   slender part, such as a railing's post. It blocks SlenderReadBlock of its flatness's block. A post 5 cm wide closes
+//   whole columns of 25 cm on the 1 m grid, so it hid a corner's light over five times its width, and the floor at its
+//   base read black in a lobe with a firm edge (#201).
+// - Any other plane: a body that ends in the cell. It blocks by its bin's flatness, the length of the bin's summed area
+//   times normal over its area, which is 1 where the surfaces are flat and less where they curve in the cell. One plane
+//   cannot follow a curved surface, so it stands off the surface at the ends of its patch, by centimeters on a person's
+//   shoulder in a 0.25 m cell, and blocks lines in the open air there. The block is whole at a flatness of 1 and falls
+//   linearly to 0 at CurvedPlaneFlatness. So the shadow of a curved surface has soft edges in the read, not the hard
+//   polygons of its planes' edges, and the read lets part of the light through a curved solid (#155).
+// The walks that build the light field block whole at every plane, so no light enters the field through a solid.
 //
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
@@ -470,9 +482,9 @@ vec4 volumeLobes(int first, vec3 n)
 // blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
 const uint PlaneDroppedBinsBit = 1u << 27u;
-// The steps of a plane's bend in its 4 bits (THE PLANES, the packing): 1/30 each, up to 1/2.
-const float PlaneBendSteps = 30.0;
-// The flatness at which a plane's block in the read falls to 0 (THE CURVED PLANES). A sweep from 0.5 to 0.9 on the
+// The steps of a plane's block in its 4 bits (THE PLANES, the packing), so that a whole block is exactly 1.
+const float PlaneBlockSteps = 15.0;
+// The flatness at which a plane's block in the read falls to 0 (THE READ'S BLOCK). A sweep from 0.5 to 0.9 on the
 // cabin's seat cut the blind pixels around the seated person from 706 to 41 at 0.8. 0.85 and 0.9 took 3 more away but
 // soften the block of more planes.
 const float CurvedPlaneFlatness = 0.8;
@@ -488,10 +500,8 @@ vec3 planeNormalOf(uvec2 packed)
 }
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
-float planeBendOf(uvec2 packed) { return float(packed.x >> 28u) / PlaneBendSteps; }
-// The share of a line that a plane blocks in the read where its mask covers the line whole (THE CURVED PLANES): exactly
-// 1 for a flat plane, whose bend is 0.
-float planeReadBlock(uvec2 packed) { return clamp(1.0 - planeBendOf(packed) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0); }
+// The share of a line that a plane blocks in the read where its mask covers the line whole (THE READ'S BLOCK).
+float planeReadBlock(uvec2 packed) { return float(packed.x >> 28u) / PlaneBlockSteps; }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 // The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
 uint planeCentersOf(int globalCell, int s)
@@ -563,7 +573,7 @@ const float PlaneCoverBand = 0.05;
 // line (#179). So the per-pixel read (THE READER) gives each plane a slab behind it, PlaneSlab cells of the grid that
 // the start's search reads deep (THE START), 1.6 cm on the 0.25 m grid. A line that crosses the plane blocks there as
 // at a plane. A line that starts in the slab blocks by the part of the slab between its start and the slab's far side,
-// times the mask's cover and the plane's bend, whichever way it runs. So a line's block falls from whole to none as its
+// times the mask's cover and the plane's block, whichever way it runs. So a line's block falls from whole to none as its
 // start moves from the plane to the slab's far side. A line that starts in front of a plane still blocks whole. The
 // slab lies at the start alone: the corner's end of a line meets the plane alone, and so do the pieces of a line that
 // start further on, at a grid's box. The start of a place's lines crosses the slab of the plane that faces the place

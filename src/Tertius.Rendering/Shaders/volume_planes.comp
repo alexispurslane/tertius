@@ -2,7 +2,8 @@
 // The reduce pass of the light volume's planes (#146): each cell keeps the planes of its PlanesPerCell bins of largest
 // area, the largest first, ties to the lower bin (volume.glsl, THE BINS and THE PLANES). A kept bin's plane has the
 // normalized sum of the bin's normals, or the facing's axis when the sum is 0, and passes through the bin's mean place.
-// It keeps the bin's bend, 1 − its flatness (THE CURVED PLANES).
+// The plane's sheet in the bins of the cells around it and the bin's flatness give its block in the read (THE READ'S
+// BLOCK).
 // A cell with more bins of area than PlanesPerCell flags that it dropped some (#158, THE PLANES). A plane keeps its
 // bin's touch mask in its packed words and its bin's center mask in volume.planeCenters (THE TWO MASKS). The pass
 // copies each kept bin's look into its plane slot's look in volume.planeLooks, and writes the slot's surface from the bin's
@@ -33,6 +34,106 @@ uvec2 packPlane(vec3 n, float offset, int facing, uint mask)
     uint qv = uint(roundEven((o.y * 0.5 + 0.5) * 4095.0));
     uint qd = uint(roundEven((clamp(offset, -2.0, 2.0) + 2.0) * 0.25 * 65535.0));
     return uvec2(qu | (qv << 12u) | (uint(facing) << 24u), qd | (mask << 16u));
+}
+
+// How far from the plane, along the facing's axis and in cells, a bin's third may lie and still be of the plane's sheet
+// (THE READ'S BLOCK): one third, since a fold moves a surface off the plane that fits its other side.
+const float SheetSlack = 1.0 / 3.0;
+// The share of its flatness's block that a slender part blocks (THE READ'S BLOCK): the share of a 25 cm
+// column that a post 5 cm wide fills. A line past a post crosses at least two of its faces, and passes 0.64 of both. A
+// sweep of 0, 0.13, 0.2, 0.33 and 0.5 on the cabin and two frames of the #189 walk, against lines traced through the
+// meshes, gave the read's light the least or nearly the least error from 0.13 to 0.2, and 0.2 lets less through.
+const float SlenderReadBlock = 1.0 / 5.0;
+
+// The columns of the 2 × 2 blocks of `centers` and the 3 × 3 blocks of `touched`, in the plane's cell. Each map has 12
+// rows of 12 columns, over the cell and its neighbors; the cell holds the rows and the columns 4 to 7.
+uint wideColumns(uint touched[12], uint centers[12])
+{
+    uint wide[12];
+    for (int y = 0; y < 12; ++y)
+        wide[y] = 0u;
+    for (int y = 0; y < 11; ++y)
+    {
+        uint low = centers[y] & centers[y + 1];
+        uint pairs = low & (low >> 1u);
+        uint columns = pairs | (pairs << 1u);
+        wide[y] |= columns;
+        wide[y + 1] |= columns;
+    }
+    for (int y = 0; y < 10; ++y)
+    {
+        uint low = touched[y] & touched[y + 1] & touched[y + 2];
+        uint triples = low & (low >> 1u) & (low >> 2u);
+        uint columns = triples | (triples << 1u) | (triples << 2u);
+        wide[y] |= columns;
+        wide[y + 1] |= columns;
+        wide[y + 2] |= columns;
+    }
+    uint mask = 0u;
+    for (int y = 0; y < 4; ++y)
+        mask |= ((wide[4 + y] >> 4u) & 0xfu) << uint(4 * y);
+    return mask;
+}
+
+// The block in the read of the plane n · (x − center) = offset that the bin `bin` of the global cell `cell` gives (THE
+// READ'S BLOCK), where `flatness` is the bin's.
+float readBlock(int cell, int bin, vec3 n, float offset, float flatness)
+{
+    float body = clamp(1.0 - (1.0 - flatness) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0);
+    uint masks = volumeBins.binWords[(cell * BinsPerCell + bin) * BinWords + 7];
+    uint touched[12], centers[12];
+    for (int y = 0; y < 12; ++y)
+    {
+        bool inCell = y >= 4 && y < 8;
+        touched[y] = inCell ? ((masks >> uint(4 * (y - 4))) & 0xfu) << 4u : 0u;
+        centers[y] = inCell ? ((masks >> uint(16 + 4 * (y - 4))) & 0xfu) << 4u : 0u;
+    }
+    uint read = planeReadMask(masks & 0xffffu, masks >> 16u);
+    // A flat surface with a wide part in its own cell blocks whole, with no look at its neighbors.
+    if (body == 1.0 && (wideColumns(touched, centers) & read) != 0u)
+        return 1.0;
+    int level = levelOfCell(cell);
+    ivec3 c = coordinates(level, cell - firstCellOf(level));
+    int facing = bin / HeightBins;
+    int a = facing / 2, u = (a + 1) % 3, v = (a + 2) % 3;
+    uint covered = masks >> 16u != 0u ? masks >> 16u : masks & 0xffffu;
+    for (int i = 0; i < 27; ++i)
+    {
+        ivec3 step = ivec3(i % 3, i / 3 % 3, i / 9) - 1;
+        ivec3 q = c;
+        q[u] += step.x;
+        q[v] += step.y;
+        q[a] += step.z;
+        if (!withinGrid(level, q))
+            continue;
+        int first = (firstCellOf(level) + cellIndex(level, q)) * BinsPerCell + facing * HeightBins;
+        for (int third = 0; third < HeightBins; ++third)
+        {
+            uint word = volumeBins.binWords[(first + third) * BinWords + 7];
+            // A bin in front of or behind the plane's own that covers all its columns is another surface, as a wall behind
+            // a person. The next bin of one sheet shares at most the columns at their seam.
+            bool another = step.xy == ivec2(0) && first + third != cell * BinsPerCell + bin
+                && ((word >> 16u) & covered) == covered;
+            if (word == 0u || another)
+                continue;
+            float low = float(step.z) + float(third) / float(HeightBins);
+            for (int k = 0; k < 16; ++k)
+            {
+                ivec2 column = ivec2(k & 3, k >> 2) + 4 * step.xy;
+                vec2 from = (vec2(column) + 0.5) * 0.25 - 0.5;
+                // The plane's height at the column's center, in cells from the cell's low face.
+                float height = 0.5 + (offset - n[u] * from.x - n[v] * from.y) / n[a];
+                if (height < low - SheetSlack || height > low + 1.0 / float(HeightBins) + SheetSlack)
+                    continue;
+                touched[column.y + 4] |= ((word >> uint(k)) & 1u) << uint(column.x + 4);
+                centers[column.y + 4] |= ((word >> uint(16 + k)) & 1u) << uint(column.x + 4);
+            }
+        }
+    }
+    uint closed = touched[4] & touched[5] & touched[6] & touched[7] & 0xf0u;
+    if (closed == 0xf0u)
+        return 1.0;
+    return (wideColumns(touched, centers) & read) != 0u ? body : SlenderReadBlock * body;
 }
 
 // The offset of the field point of the global cell `cell` from its center, in its cells (THE FIELD POINT), from the
@@ -114,10 +215,10 @@ void main()
         vec3 local = vec3(int(volumeBins.binWords[at + 4]), int(volumeBins.binWords[at + 5]),
                           int(volumeBins.binWords[at + 6])) / (float(bestArea) * BinPlaceScale);
         float flatness = sqrt(dot(sums, sums)) / (float(bestArea) * BinNormalScale);
-        uint bend = min(15u, uint(roundEven(max(0.0, 1.0 - flatness) * PlaneBendSteps)));
+        float offset = dot(n, local - vec3(0.5));
+        uint block = uint(roundEven(readBlock(cell, best, n, offset, flatness) * PlaneBlockSteps));
         volume.planes[cell * PlanesPerCell + s] =
-            packPlane(n, dot(n, local - vec3(0.5)), facing, volumeBins.binWords[at + 7] & 0xffffu)
-            | uvec2(bend << 28u, 0u);
+            packPlane(n, offset, facing, volumeBins.binWords[at + 7] & 0xffffu) | uvec2(block << 28u, 0u);
         centers[s / 2] |= (volumeBins.binWords[at + 7] >> 16u) << (16u * uint(s & 1));
         for (int g = 0; g < LookGroups; ++g)
             for (int w = 0; w < LookWords; ++w)

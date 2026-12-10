@@ -241,7 +241,7 @@ public sealed class LightVolumePlanesTests
     }
 
     [Fact]
-    public void EachCellKeepsItsSixLargestBinsAsPlanesThroughTheirMeanPlaceWithTheirBend()
+    public void EachCellKeepsItsSixLargestBinsAsPlanesThroughTheirMeanPlaceWithTheirReadBlock()
     {
         (uint[] gpu, uint[] bins, _) = Capture(SphereAndSlab(mirrored: false), keepBins: true);
         uint[] reference = VolumePlanes.Reduce(bins);
@@ -262,7 +262,7 @@ public sealed class LightVolumePlanesTests
                         && pair.First.Mask == pair.Second.Mask
                         && Vector3.Dot(pair.First.Normal, pair.Second.Normal) > 0.99999f
                         && MathF.Abs(pair.First.Offset - pair.Second.Offset) < 2e-4f
-                        && MathF.Abs(pair.First.Flatness - pair.Second.Flatness) <= 1.01f / VolumePlanes.BendSteps
+                        && MathF.Abs(pair.First.Block - pair.Second.Block) <= 1.01f / VolumePlanes.BlockSteps
                     );
             if (!same && mismatches++ == 0)
                 first = $"cell {cell}: gpu {string.Join("; ", mine)} reference {string.Join("; ", theirs)}";
@@ -272,7 +272,7 @@ public sealed class LightVolumePlanesTests
         planes.Should().BeGreaterThan(2000, "the sphere and the slab give many cells planes");
         mismatches
             .Should()
-            .Be(0, $"each cell keeps the reference's planes and bends in the reference's order ({first})");
+            .Be(0, $"each cell keeps the reference's planes and blocks in the reference's order ({first})");
     }
 
     // The closed box of LightVolumeDroppedPlanesTests at cells of 0.5 m: walls 0.08 m thick and a floor 0.25 m under it.
