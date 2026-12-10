@@ -77,3 +77,14 @@ The change from one frame before the snap to nine frames after it, less the drif
 | | Side left | **-6.58** | **8.35** | 15.37 | 0.14 | **-1.27** |
 | | Side right | **-12.04** | 3.98 | 14.69 | -6.24 | -2.35 |
 | | Floor | **-5.92** | **-8.43** | 0.26 | **7.38** | **3.49** |
+
+## The films
+
+Main is on the left and new on the right, at 60 frames per second, one tick per frame.
+
+- `walk-main-left-new-right.mp4`: #189's walk, held at 4.0428934 stops, 127 frames.
+- `handoff-main-left-new-right.mp4`: the hand-off outdoors, held at -6.221 stops, 180 frames.
+
+## The Host tests that fail on main
+
+`host-failures-main.txt` holds the messages of the four failures of #139 on main, in Checked and in Release.
