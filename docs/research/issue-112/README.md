@@ -65,6 +65,20 @@ The indirect specular light as a multiple of the light that rays give there, ove
 base, and 2.1 to 5.6 for the new form. With the share taken on the surface's normal it was 16 to 57, because the map's lobe
 brought the bright end of the corridor onto a floor that does not see it.
 
+### The step on the deck's floor
+
+The median of the indirect light on the floor at 7.5 to 8 m from the eye over the median at 6 to 6.5 m, in the five fifths of
+the picture's width. 1 is no step. The base is bc21050a9 and the new build is 47d20e5f0.
+
+| | Base | New |
+|---|---|---|
+| Specular | 1.38 to 1.52 | 1.21 to 1.25 |
+| Diffuse | 0.98 to 1.12 | 0.98 to 1.13 |
+| Display level, far minus near | +7.9 to +18.1 | +4.3 to +10.2 |
+
+So about half of the step is gone, and the rest stays. The prototype's `map` state, which has no share, gave 1.08 to 1.14.
+`final/tables/deck-floor-step.txt` holds each fifth, and `final/tools/deckstep.py` computes them.
+
 ### Mutants
 
 `final/tables/mutants.md` lists the hand-chosen mutants, with the test that kills each one.
