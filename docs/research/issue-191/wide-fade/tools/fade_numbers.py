@@ -1,4 +1,4 @@
-# numbers.py <from197> <SP> <variant takes> [variants]: the two numbers of the wide fade, per scene, kind of surface and part of the width.
+# fade_numbers.py <from197> <SP> <variant takes> [variants]: the two numbers of the wide fade, per scene, kind of surface and part of the width.
 #   step    band.py's: the level (Rec. 709 luma, 0 to 255) at 7.75 m minus the level at 6.25 m, distances from the box's middle.
 #   slope   the largest change over any 0.5 m between 4 and 9 m from the camera, signed, and the distance where it starts.
 import sys,os,numpy as np

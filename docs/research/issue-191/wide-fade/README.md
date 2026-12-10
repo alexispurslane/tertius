@@ -1,10 +1,12 @@
 # A wider fade from the light volume to the map at the eye (#191)
 
-**Result: the volume's light now fades into the map at the eye from 5 to 8 m on a smooth curve, and not from 6.5 to 7.5 m on a line.** By eye, the band is no plainer than on main in any of the four scenes. The numbers disagree with the eye at the sides of the orbit cabin's floor and on two wall rows of the exit cabin. The frame costs 0.01 to 0.04 ms more.
+**Result: the volume's light now fades into the map at the eye from 5 to 8 m on a smooth curve, and not from 6.5 to 7.5 m on a line.** By eye, the band is no plainer than on main in any of the four scenes. The numbers disagree with the eye at the sides of the orbit cabin's floor and on two wall rows of the exit cabin. The leaving light pass costs 0.014 to 0.030 ms more, and the frame's change is within the noise.
 
 Names in this file:
 
-- Main = 3e0aa5bc3. Now = 3891db7f1, this branch before the change. Wide = the change, variant B.
+- Main = 3e0aa5bc3.
+- Now = the branch before the change: 3891db7f1 for the comparison of the variants, the checks of the 8 m end and the deck's diffuse step, and 74574394c, with the border-line fix, for the films and the cost.
+- Wide = variant B on the same base: 808ebb5e9 on 3891db7f1, and the merge 725b35147 on 74574394c. The pictures show the merge.
 - The map = the environment map captured at the eye.
 - Distances are the largest of the three axes' distances from the camera, unless a table says otherwise. Levels are display levels of 255 (Rec. 709 luma).
 
@@ -40,7 +42,7 @@ Each cell of the next table gives two numbers for the floor. The first is the st
 | 0.4 to 0.6 | +39.0; +36.7 at 6.38 | +22.9; +14.1 at 6.38 | +23.1; +13.6 at 6.00 | +23.9; +13.8 at 6.00 | +19.9; +15.1 at 5.25 | +18.7; +16.0 at 5.25 |
 | 0.6 to 0.8 | +75.2; +76.1 at 6.50 | +48.5; +40.7 at 6.38 | +52.7; +43.4 at 6.50 | +60.5; +35.7 at 6.75 | +29.8; +26.8 at 5.88 | +22.7; +23.8 at 5.62 |
 
-`numbers.txt` has every row, with the walls and the ceilings.
+`numbers.txt` has every row, with the walls and the ceilings. The border-line fix leaves B's orbit cabin and deck as they are to the last bit, and moves the numbers of the exit cabin and the walk by at most 0.2 levels on the floor.
 
 - B is chosen because it passes by eye in all four scenes and takes less from the volume than C.
 - Now and Now + curve fail: a dark line crosses the orbit cabin's floor. The curve alone makes the largest change over 0.5 m larger in most rows, because it is steeper in the middle than the line.
@@ -89,16 +91,16 @@ The walk is #189's `walk-126.json` at 4.0428934 stops. The largest step within o
 | | side left | 0.88 | 2.44 | 1.05 | 1.20 | 0.86 | 7.18 at 63 |
 | | side right | 0.81 | 1.28 | 1.12 | 1.01 | 0.42 | 6.74 at 61 |
 | | floor | 0.81 | 0.71 | 1.07 | 0.84 | 0.17 | 1.17 at 64 |
-| Now | end left | 0.68 | 1.17 | 0.96 | 0.16 | 0.29 | 2.10 at 110 |
-| | end right | 0.49 | 0.46 | 0.47 | 0.13 | 0.33 | 4.56 at 123 |
-| | side left | 0.55 | 0.54 | 0.35 | 0.88 | 0.86 | 6.74 at 63 |
-| | side right | 0.12 | 0.41 | 0.30 | 0.62 | 0.31 | 6.10 at 61 |
-| | floor | 0.58 | 0.87 | 0.32 | 0.73 | 0.81 | 3.95 at 81 |
-| Wide | end left | 0.37 | 0.85 | 0.93 | 0.69 | 0.39 | 2.09 at 110 |
-| | end right | 0.27 | 0.36 | 0.45 | 0.42 | 0.23 | 4.55 at 123 |
-| | side left | 0.54 | 0.57 | 0.35 | 0.88 | 0.86 | 6.74 at 63 |
-| | side right | 0.19 | 0.41 | 0.30 | 0.62 | 0.31 | 6.10 at 61 |
-| | floor | 0.58 | 0.87 | 0.32 | 0.73 | 0.81 | 3.95 at 81 |
+| Now | end left | 0.68 | 1.17 | 0.96 | 0.16 | 0.28 | 2.09 at 110 |
+| | end right | 0.49 | 0.45 | 0.47 | 0.12 | 0.33 | 4.59 at 123 |
+| | side left | 0.55 | 0.55 | 0.35 | 0.89 | 0.85 | 6.80 at 63 |
+| | side right | 0.12 | 0.42 | 0.30 | 0.62 | 0.31 | 6.17 at 61 |
+| | floor | 0.58 | 0.87 | 0.32 | 0.74 | 0.87 | 3.81 at 123 |
+| Wide | end left | 0.37 | 0.85 | 0.94 | 0.69 | 0.39 | 2.08 at 110 |
+| | end right | 0.27 | 0.37 | 0.45 | 0.42 | 0.23 | 4.58 at 123 |
+| | side left | 0.54 | 0.58 | 0.35 | 0.89 | 0.85 | 6.80 at 63 |
+| | side right | 0.19 | 0.42 | 0.30 | 0.62 | 0.31 | 6.17 at 61 |
+| | floor | 0.58 | 0.86 | 0.32 | 0.74 | 0.87 | 3.81 at 123 |
 
 The total change around each snap (`../snap-blend/tools/ramp.py`):
 
@@ -109,27 +111,27 @@ The total change around each snap (`../snap-blend/tools/ramp.py`):
 | | side left | -3.78 | 7.74 | 19.24 | -2.10 | -0.69 |
 | | side right | -3.43 | 7.42 | 22.83 | -7.09 | -4.80 |
 | | floor | -1.57 | -3.62 | 2.26 | 1.61 | 0.07 |
-| Now | end left | -1.34 | -10.36 | -6.72 | -4.18 | -10.66 |
-| | end right | -11.06 | -10.72 | -6.99 | -2.30 | -2.21 |
-| | side left | -6.97 | 7.97 | 15.13 | -1.81 | -3.72 |
-| | side right | -11.65 | 3.56 | 14.52 | -7.68 | -4.14 |
-| | floor | -3.45 | -5.81 | 1.16 | 9.86 | 4.59 |
-| Wide | end left | -0.20 | -7.69 | -3.35 | -2.07 | -10.02 |
-| | end right | -5.82 | -4.52 | -1.52 | -2.77 | -2.92 |
-| | side left | -7.14 | 7.87 | 15.13 | -1.81 | -3.72 |
-| | side right | -12.04 | 3.69 | 14.53 | -7.68 | -4.14 |
-| | floor | -3.45 | -5.81 | 1.17 | 9.86 | 4.59 |
+| Now | end left | -1.35 | -10.46 | -6.72 | -4.22 | -10.55 |
+| | end right | -11.06 | -10.75 | -6.98 | -2.31 | -2.21 |
+| | side left | -6.99 | 7.88 | 15.18 | -2.10 | -3.57 |
+| | side right | -11.65 | 3.49 | 14.55 | -7.85 | -4.14 |
+| | floor | -3.45 | -5.84 | 1.16 | 8.91 | 4.91 |
+| Wide | end left | -0.19 | -7.76 | -3.34 | -2.11 | -9.93 |
+| | end right | -5.82 | -4.55 | -1.52 | -2.78 | -2.91 |
+| | side left | -7.15 | 7.77 | 15.17 | -2.10 | -3.57 |
+| | side right | -12.04 | 3.63 | 14.55 | -7.85 | -4.14 |
+| | floor | -3.45 | -5.84 | 1.17 | 8.91 | 4.91 |
 
 These five regions hardly cover the far walls, where the fade is wider. So `tools/twoway.py` looks at 32 × 18 tiles of the whole picture. It counts a tile's step when it is at least 2 levels, and 1.5 levels above the other film's step there within one frame:
 
 | Films | Steps of the first only | Steps of the second only |
 |---|---|---|
-| Walk, wide and now | 145, largest excess 5.7 at frame 126 | 253, largest excess 17.2 at frame 20 |
+| Walk, wide and now | 145, largest excess 5.7 at frame 126 | 252, largest excess 17.2 at frame 20 |
 | Hand-off, wide and now | 33, largest excess 11.3 at frame 32 | 50, largest excess 6.1 at frame 32 |
 
 So the wide fade removes more steps than it adds, but it adds some.
 
-The map's refresh: a second pair of walks redraws all six faces of the map in every frame, and `tools/refresh.py` takes the difference. The refresh makes 1,110 tile steps of 2 levels or more on the wide film and 1,094 on Now's. The ten largest are the same on both. One new step of the wide film is the refresh. On a far wall, a tile falls by 10.0 levels from frame 81 to 82, and by 3.5 with every face redrawn. On Now it falls by 2.6. The steps at frames 17, 29 and 126 stay with every face redrawn, so the refresh does not cause them.
+The map's refresh: a second pair of walks redraws all six faces of the map in every frame, and `tools/refresh.py` takes the difference. The refresh makes 1,106 tile steps of 2 levels or more on the wide film and 1,092 on Now's. The ten largest are the same on both. One new step of the wide film is the refresh. On a far wall, a tile falls by 10.0 levels from frame 81 to 82, and by 3.5 with every face redrawn. On Now it falls by 2.6. The steps at frames 17, 29 and 126 stay with every face redrawn, so the refresh does not cause them.
 
 `pictures/walk-main-left-wide-right.mp4` shows the walk at game speed, 60 frames per second.
 
@@ -150,11 +152,13 @@ Main's and Now's first row repeat the values measured before. The floor's textur
 
 | Scene | Frame, main / now / wide | Leaving light pass, main / now / wide |
 |---|---|---|
-| Deck (`temporal-upscale-timing`) | 7.074 / 7.277 / 7.085, within the noise (spreads of 0.35 to 0.53) | 0.573 / 0.608 / 0.609 |
-| Cabin (`ter-kh4g-cabin-timing`) | 8.099 / 8.105 / 8.141 | 1.583 / 1.591 / 1.622 |
-| Crowd (`ter-kh4g-crowd-timing`) | 7.119 / 7.084 / 7.096 | 0.434 / 0.437 / 0.449 |
+| Deck (`temporal-upscale-timing`) | 7.102 / 6.963 / 7.009 | 0.574 / 0.576 / 0.606 |
+| Cabin (`ter-kh4g-cabin-timing`) | 8.097 / 8.047 / 8.040 | 1.583 / 1.584 / 1.600 |
+| Crowd (`ter-kh4g-crowd-timing`) | 7.115 / 7.059 / 7.064 | 0.434 / 0.437 / 0.451 |
 
-The added pixels from 7.5 to 8 m explain the crowd's 0.012 ms: Now with its line moved out to 8 m costs the same. The first form of the rule took the sharp read's ratio inside the loop over the grids. It cost 0.565 ms in the crowd's leaving light pass, against 0.437. The final form takes the ratio after the loop and gives the same images to the last bit.
+Wide's frame differs from Now's by +0.045, -0.007 and +0.005 ms, and the runs overlap in all three scenes.
+
+The added pixels from 7.5 to 8 m explain the crowd's cost: on 3891db7f1, Now with its line moved out to 8 m costs 0.450 ms there. The first form of the rule took the sharp read's ratio inside the loop over the grids. It cost 0.565 ms in the crowd's leaving light pass, against 0.437. The final form takes the ratio after the loop and gives the same images to the last bit.
 
 ## What got worse
 
@@ -165,4 +169,4 @@ The added pixels from 7.5 to 8 m explain the crowd's 0.012 ms: Now with its line
 
 ## Tools
 
-`tools/numbers.py` gives the two numbers, and `tools/border.py` the light of the volume and the map along the floor. Both read the position and normal takes of #197, which are not in the repository.
+`tools/fade_numbers.py` gives the two numbers, and `tools/border.py` the light of the volume and the map along the floor. Both read the position and normal takes of #197, which are not in the repository.
