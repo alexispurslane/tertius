@@ -48,7 +48,8 @@ void main()
     vec3 before = a - 0.3 * direction;
     vec4 grid = volume.grids[0];
     float t0 = 0.3 / (0.3 + depth + 0.3);
-    float later = linePiecePass(0, before * grid.w + grid.xyz, b * grid.w + grid.xyz, t0, 1.0, true, PlaneSlab);
-    float first = linePiecePass(0, a * grid.w + grid.xyz, b * grid.w + grid.xyz, 0.0, 1.0, true, PlaneSlab);
+    bool dropped = false;
+    float later = linePiecePass(CameraFrame, 0, before * grid.w + grid.xyz, b * grid.w + grid.xyz, t0, 1.0, true, PlaneSlab, dropped);
+    float first = linePiecePass(CameraFrame, 0, a * grid.w + grid.xyz, b * grid.w + grid.xyz, 0.0, 1.0, true, PlaneSlab, dropped);
     imageStore(specularSample, pixel, (index & 1) == 0 ? vec4(a, later) : vec4(b, first));
 }

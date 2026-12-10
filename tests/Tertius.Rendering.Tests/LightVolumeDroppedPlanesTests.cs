@@ -72,10 +72,18 @@ public sealed class LightVolumeDroppedPlanesTests
     private static Vector3 TapVector(int slot) => new(slot % 3 - 1, slot / 3 % 3 - 1, slot / 9 - 1);
 
     /// <summary>
-    /// Renders the box of <see cref="AddClosedBoxOnAFloor"/> in cells of <paramref name="cell"/> m with the camera at (4,
-    /// 3, −1) cells, and reads the volume's records.
+    /// How a box stands in the lattice, in cells: how far it and its floor move, the eye, its walls' thickness, and the
+    /// small boxes inside it, each one's size and its place in the room from 0 to 1 on each axis.
     /// </summary>
-    private static Frame ClosedBoxOnAFloor(float cell)
+    private sealed record Setup(Vector3 Shift, Vector3 Eye, float Wall, (Vector3 Size, Vector3 Place)[] Clutter);
+
+    private static readonly Setup Plain = new(Shift: default, Eye: new(4, 3, -1), Wall: 0.16f, Clutter: []);
+
+    /// <summary>
+    /// Renders the box of <see cref="AddClosedBoxOnAFloor"/> in cells of <paramref name="cell"/> m as
+    /// <paramref name="setup"/> has it, and reads the volume's records.
+    /// </summary>
+    private static Frame ClosedBoxOnAFloor(float cell, Setup setup)
     {
         VulkanRenderer renderer = Gpu.VolumeRenderer();
         try
@@ -84,9 +92,10 @@ public sealed class LightVolumeDroppedPlanesTests
             (Vector3 lo, Vector3 hi, Vector3 inner) = AddClosedBoxOnAFloor(
                 renderer: renderer,
                 scene: scene,
-                cell: cell
+                cell: cell,
+                setup: setup
             );
-            Vector3 eye = new Vector3(4, 3, -1) * cell;
+            Vector3 eye = setup.Eye * cell;
             scene.Camera.Position = scene.Camera.PreviousPosition = eye;
             renderer.Render(scene, 1f);
             (Vector4[] areaNormals, Vector3[] places, _, uint[] visMasks) = renderer.ReadVolumePlaneVisibility();
@@ -110,14 +119,15 @@ public sealed class LightVolumeDroppedPlanesTests
     }
 
     /// <summary>
-    /// Adds the closed box of <see cref="LightVolumeWallSceneTests"/> with its walls inside cells, 0.16 cells thick, its
-    /// red emitter and a white floor half a cell under it, in cells of <paramref name="cell"/> m. Returns the box's corners
-    /// and its walls' thickness on each axis (m).
+    /// Adds the closed box of <see cref="LightVolumeWallSceneTests"/>, its red emitter, the clutter of
+    /// <paramref name="setup"/> and a white floor half a cell under it, in cells of <paramref name="cell"/> m. Returns the
+    /// box's corners and its walls' thickness on each axis (m).
     /// </summary>
     private static (Vector3 Lo, Vector3 Hi, Vector3 Inner) AddClosedBoxOnAFloor(
         VulkanRenderer renderer,
         RenderSnapshot scene,
-        float cell
+        float cell,
+        Setup setup
     )
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -137,9 +147,9 @@ public sealed class LightVolumeDroppedPlanesTests
                     entity: (uint)scene.Instances.Count + 1
                 )
             );
-        Vector3 lo = new Vector3(-1.3f, -1.3f, -6.4f) * cell,
-            hi = new Vector3(1.86f, 1.86f, -4.14f) * cell,
-            inner = new(0.16f * cell);
+        Vector3 lo = (new Vector3(-1.3f, -1.3f, -6.4f) + setup.Shift) * cell,
+            hi = (new Vector3(1.86f, 1.86f, -4.14f) + setup.Shift) * cell,
+            inner = new(setup.Wall * cell);
         Slab(lo, hi with { X = lo.X + inner.X });
         Slab(lo with { X = hi.X - inner.X }, hi);
         Slab(lo, hi with { Y = lo.Y + inner.Y });
@@ -158,16 +168,17 @@ public sealed class LightVolumeDroppedPlanesTests
                 entity: (uint)scene.Instances.Count + 1
             )
         );
+        foreach ((Vector3 size, Vector3 place) in setup.Clutter)
+        {
+            Vector3 low = lo + inner + (hi - lo - 2 * inner - size * cell) * place;
+            Slab(low, low + size * cell);
+        }
         return (lo, hi, inner);
     }
 
-    [Theory]
-    [InlineData(0.25f)]
-    [InlineData(0.5f)]
-    [InlineData(1f)]
-    public void NoTapJoinsTheInsideOfAClosedBoxToItsOutside(float cell)
+    // The taps that pass between a field point inside the box and one outside it.
+    private static List<string> TapsThatJoin(Frame frame)
     {
-        Frame frame = ClosedBoxOnAFloor(cell);
         var joins = new List<string>();
         for (int global = 0; global < CellCount; global++)
         {
@@ -189,8 +200,55 @@ public sealed class LightVolumeDroppedPlanesTests
                     joins.Add($"level {level}: {source} -> {c}");
             }
         }
+        return joins;
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    public void NoTapJoinsTheInsideOfAClosedBoxToItsOutside(float cell)
+    {
+        List<string> joins = TapsThatJoin(ClosedBoxOnAFloor(cell, Plain));
 
         VolumeTestReport.Write($"closed box, cell {cell}: {joins.Count} taps join its inside to its outside");
+        joins.Should().BeEmpty("the box's walls close every line between its inside and its outside");
+    }
+
+    /// <summary>
+    /// 250 boxes whose faces lie on and near the borders of the cells and of their masks' columns, with walls 0.04 to 0.16
+    /// cells thick and up to 16 small boxes inside, so that finer cells drop walls too (#191, BOTH SIDES OF A BORDER in
+    /// volume.glsl). Box 206 has an edge of the 0.25 m and the 0.5 m grid's cells where three of the four cells around a
+    /// coarser line hold the wall across it and the fourth dropped it. The rule that let the fourth side open the line
+    /// carried the box's light out there.
+    /// </summary>
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    public void NoTapJoinsTheInsideOfAClutteredClosedBoxToItsOutsideWhereverItStandsInTheLattice(float cell)
+    {
+        var random = new Random(158);
+        var joins = new List<string>();
+        for (int i = 0; i < 250; i++)
+        {
+            float wall = random.Next(1, 5) * 0.04f;
+            int clutter = random.Next(0, 3) * 8;
+            float NearAnEighth() => random.Next(-8, 9) / 8f;
+            float Beside() => (float)(random.NextDouble() * 0.06 - 0.03);
+            Vector3 shift = new(NearAnEighth() + Beside(), NearAnEighth() + Beside(), NearAnEighth() + Beside());
+            Vector3 eye = 2 * new Vector3(NearAnEighth(), NearAnEighth(), NearAnEighth());
+            eye += Plain.Eye + new Vector3(Beside(), Beside(), Beside());
+            var boxes = new Random(i);
+            Vector3 Next() => new(boxes.NextSingle(), boxes.NextSingle(), boxes.NextSingle());
+            var setup = new Setup(
+                Shift: shift,
+                Eye: eye,
+                Wall: wall,
+                Clutter: [.. Enumerable.Range(0, clutter).Select(_ => (new Vector3(0.1f) + 0.4f * Next(), Next()))]
+            );
+            joins.AddRange(TapsThatJoin(ClosedBoxOnAFloor(cell, setup)).Select(join => $"box {i}, {join}"));
+        }
+
         joins.Should().BeEmpty("the box's walls close every line between its inside and its outside");
     }
 
@@ -200,7 +258,7 @@ public sealed class LightVolumeDroppedPlanesTests
     [InlineData(1f)]
     public void NoPlaneInsideAClosedBoxSeesAFieldPointOutsideIt(float cell)
     {
-        Frame frame = ClosedBoxOnAFloor(cell);
+        Frame frame = ClosedBoxOnAFloor(cell, Plain);
         var sights = new List<string>();
         for (int k = 0; k < CellCount * 6; k++)
         {
