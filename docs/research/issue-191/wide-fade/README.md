@@ -70,9 +70,11 @@ A GPU reset at 04:10:23 fell into the takes of three stills: the exit cabin of B
 
 | Scene | The volume at 5, 6, 7, 8 m | The map at 5, 6, 7, 8 m |
 |---|---|---|
-| Orbit cabin | 0.21, 0.18, 0.17, 0.16 | 0.02, 0.02, 0.02, 0.02 |
+| Orbit cabin, the lamps alone | 0.31, 0.27, 0.24, 0.22 | 0.03, 0.03, 0.03, 0.03 |
 | Exit cabin | 1.0, 1.7, 3.1, 6 | 25, 27, 27, 32 |
 | Walk, frame 30 | 0.15, 0.15, 0.13, 0.10 | 0.54, 0.53, 0.47, 0.20 |
+
+The orbit cabin's row uses #208's corrected trace (0.0125 to 0.0126 on the floor, `docs/research/issue-208/results/pixel_read.txt` at dab9cdc3c), and its shares are scaled from the first, rounded ones: 0.21, 0.18, 0.17 and 0.16 for the volume and 0.02 for the map. In #197's trace the sun grazed the window sills, so that reference was about 1.4 times too bright (0.0176 to 0.0186).
 
 In the orbit cabin and the walk, the cells near the border give a somewhat smaller share of the traced light than the cells at 5 to 6 m. In the exit cabin they do not keep the ratio: the volume grows too bright toward the border, and the map is still about five times farther off. So the map is the wronger side in the two cabins, and the volume is in the walk. The exit cabin's volume at 8 m is the mean of 7.75 and 8.25 m. The walk's traced distances count from the grid's middle, 0.44 m from the camera. The deck has no traced reference. Against #197's older reference, which holds direct light and one bounce, its volume gives 0.76 and its map 0.83 at 8 m.
 
