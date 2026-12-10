@@ -1091,7 +1091,7 @@ internal struct FaceLightPushConstants
     public uint Map;
 
     /// <summary>
-    /// 1 when the map's irradiance cube holds a capture of the same map from an earlier draw
+    /// 1 when the map's irradiance cube holds the light around the eye from an earlier draw
     /// (<see cref="EnvironmentMap.HoldsCapture"/>), so that the far store can light its surfaces with their
     /// surroundings (face_light.glsl, THE SURROUNDINGS); 0 otherwise.
     /// </summary>

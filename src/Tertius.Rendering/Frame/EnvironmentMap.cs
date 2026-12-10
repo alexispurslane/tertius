@@ -186,11 +186,11 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of
-    /// the map's face size and one level: a smaller far store cost the same. Each face holds the eye-independent light of the
-    /// fragments outside the light volume's box that the face of the camera's frame's map last drew, and the sky where no
-    /// such fragment lies, with the open-sky share in alpha. So it shows what lies behind a near surface. It is drawn with
-    /// that map's faces, so a face is as old as that map's face (https://github.com/alexispurslane/tertius/wiki/environment-map,
-    /// "The capture"). The light volume's border reads each face on the draw that captures it, and moves its light toward
+    /// the map's face size and one level: a smaller far store cost the same. Each texel holds the eye-independent light of
+    /// the first surface that the eye sees there, or of the sky, with the open-sky share in alpha. It is black where that
+    /// surface lies inside the light volume's box (face_light.glsl, THE FAR MASK). It is drawn with the faces of the
+    /// camera's frame's map, so a face is as old as that map's face
+    /// (https://github.com/alexispurslane/tertius/wiki/near-and-far-light, "The model"). The light volume's border reads each face on the draw that captures it, and moves its light toward
     /// the capture over <see cref="BlendFrames"/> draws (volume.glsl, THE FACES' PARTS).
     /// </summary>
     public GpuImage? FarLight { get; }
@@ -253,8 +253,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <param name="everyFace">
     /// Whether the draw refreshes every face of every map (<see cref="FrameHistory.PendingFrame.RefreshesEveryFace"/>).
     /// </param>
+    /// <param name="cut">
+    /// Whether the draw cuts the camera (<see cref="FrameHistory.PendingFrame.CutsTheCamera"/>): the maps' last captures
+    /// then show another place.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">The served chain has no frame or more than the renderer serves.</exception>
-    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace)
+    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace, bool cut)
     {
         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
@@ -274,16 +278,18 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
-            heldOfMaps[map] = EnvironmentChain.Keeps(drawnFor: DrawnFor, served: served, map: map);
+            heldOfMaps[map] = !cut && EnvironmentChain.Keeps(drawnFor: DrawnFor, served: served, map: map);
         }
         return facesOfMaps.AsMemory(0, served.Length);
     }
 
     /// <summary>
-    /// Whether map <paramref name="map"/>'s irradiance cube holds a capture of the same map from an earlier draw, for the
+    /// Whether map <paramref name="map"/>'s irradiance cube holds the light around the eye from an earlier draw, for the
     /// draw that the last <see cref="FacesFor"/> prepares: the last submitted step drew the same chain (it keeps the map,
-    /// <see cref="EnvironmentChain.Keeps"/>). The first draw of a chain, and the first after a growth, hold none: the
-    /// cube then holds another map's light or the image's undefined content.
+    /// <see cref="EnvironmentChain.Keeps"/>), and the camera did not cut since. The first draw of a chain, and the first
+    /// after a growth, hold none: the cube then holds another map's light or the image's undefined content. The draw of a
+    /// cut holds none: the cube then holds the light of the place that the camera left. The first draw of a still keeps
+    /// its capture, because the camera moved there without a cut.
     /// </summary>
     public bool HoldsCapture(int map) => heldOfMaps[map];
 
