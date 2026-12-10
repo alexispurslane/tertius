@@ -262,6 +262,61 @@ public sealed class FarLightEaseTests
     }
 
     /// <summary>
+    /// After a camera cut, the border's places show what a new renderer shows at the new place: neither the light that
+    /// they read at the old place, nor the far store's surfaces lit by the old place's surroundings (face_light.glsl, THE
+    /// SURROUNDINGS). The old place lies in front of a glowing panel. The new place has no light, only a white surface that
+    /// the far store keeps: a wall 12 m ahead, beyond the box, or a floor 0.3 m below the eye, which the store keeps inside
+    /// the box too, where it is a thin strip.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterACameraCutNoPlaceOnTheBorderShowsTheLightOfTheOldPlace(bool floor)
+    {
+        (Vector3 center, Vector3 normal) = floor
+            ? (-0.3f * Vector3.UnitY, Vector3.UnitY)
+            : (-12 * Vector3.UnitZ, Vector3.UnitZ);
+        VulkanRenderer fresh = Renderer(),
+            renderer = Renderer();
+        try
+        {
+            RenderSnapshot newPlace = Space();
+            AddUnlitSurface(fresh, newPlace);
+            float[] expected = Draw(fresh, newPlace);
+
+            RenderSnapshot snapshot = Space();
+            AddFarPanel(renderer, snapshot);
+            AddUnlitSurface(renderer, snapshot);
+            float brightest = BrightestOf(Draw(renderer, snapshot, draws: 3 * Turn));
+            snapshot.Instances.Clear();
+            AddUnlitSurface(renderer, snapshot);
+            snapshot.CameraCuts++;
+
+            for (int draw = 0; draw < 2 * Turn; draw++)
+                Difference(shown: Draw(renderer, snapshot), expected: expected, brightest: brightest)
+                    .Should()
+                    .BeLessThan(1e-5f, $"nothing lights the new place on draw {draw} after the cut");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Gpu.DisposeAndAssertClean(fresh);
+        }
+
+        void AddUnlitSurface(VulkanRenderer target, RenderSnapshot snapshot) =>
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: target.CreateMesh(Primitives.Plane(1f)),
+                    material: EnvironmentScenes.Matte(target),
+                    center: center,
+                    normal: normal,
+                    halfSize: 11,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+    }
+
+    /// <summary>
     /// The debug switch <see cref="VulkanRenderer.KeepVolumeBins"/> ends the light volume's pass before the places read
     /// their far light, so the draw after it reads every place anew.
     /// </summary>
