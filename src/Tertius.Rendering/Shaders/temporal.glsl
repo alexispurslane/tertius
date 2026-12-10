@@ -88,6 +88,11 @@ float glossyShare(float roughness)
 
 layout(constant_id = 6) const bool screenTraceOn = false;
 
+// RESEARCH #112, TERTIUS_ROUGH_REFLECTIONS: where a pixel takes the part of its reflection that no ray gives while the
+// light volume is on. 0: the volume's glossy lobe up to 8 m and the map past it. 1: the map alone. 2: the map times the
+// pixel's indirect irradiance over the map's at the same normal. 3: as 2, but the factor is at most 1.
+layout(constant_id = 15) const int roughReflections = 0;
+
 // The environment's closed form at a surface, with every direction open (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 8,
 // "The zero cases"): the irradiance term at the shading normal and the specular term along the lobe's dominant direction,
 // from the map while it is on and from the hemisphere while it is off, in scene units. A pixel without a sample and without

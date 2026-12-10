@@ -2614,6 +2614,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
             LightVolumeOn = options.LightVolume,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
+            RoughReflections = Environment.GetEnvironmentVariable("TERTIUS_ROUGH_REFLECTIONS") switch
+            {
+                null or "" or "volume" => 0,
+                "map" => 1,
+                "map-scaled" => 2,
+                "map-darkened" => 3,
+                var value => throw new ArgumentException($"Unknown TERTIUS_ROUGH_REFLECTIONS value '{value}'."),
+            },
         };
 
     /// <summary>

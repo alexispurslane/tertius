@@ -146,7 +146,9 @@ void applyLightVolumeSplit(
     vec3 reflected = normalize(reflect(-view, s.normal));
     float share = glossyShare(s.roughness);
     float carried = volume.borderLight[0].a;
-    bool needsSpecular = share < 1.0 || !replaceGlossy;
+    // RESEARCH #112: with the map's reflections, only the glossy part that no trace replaces here reads the volume's lobe.
+    bool mapReflects = roughReflections != 0 && environmentMapOn;
+    bool needsSpecular = mapReflects ? share > 0.0 && !replaceGlossy : share < 1.0 || !replaceGlossy;
     float remaining = 1.0;
     float blind = 0.0;
     for (int level = 0; level < Levels && remaining > 0.0; ++level)
@@ -190,8 +192,17 @@ void applyLightVolumeSplit(
     float unread = clamp(remaining - blind, 0.0, 1.0);
     d.a -= blind;
     g.a -= blind;
-    diffuse = mix(clamp(d.a, 0.0, 1.0), unread, carried) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
+    float mapShare = mix(clamp(d.a, 0.0, 1.0), unread, carried);
+    diffuse = mapShare * diffuse + factors.diffuse * max(d.rgb, vec3(0));
     broadSpecular = specular;
+    if (mapReflects && roughReflections >= 2)
+    {
+        const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
+        float atEye = dot(environmentDiffuse(s.map, s.normal), Luma);
+        float atPixel = mapShare * atEye + dot(max(d.rgb, vec3(0)), Luma);
+        float local = atEye > 0.0 ? atPixel / atEye : 0.0;
+        broadSpecular *= roughReflections == 3 ? min(local, 1.0) : local;
+    }
     if (needsSpecular)
     {
         // The sharp read's share of the outer grid over the broad read's (THE MAP'S FADE). No finer level reads where the
@@ -201,10 +212,13 @@ void applyLightVolumeSplit(
         float fade = mapFadeShare(outer, outerPlace);
         float sharpOverBroad = carried > 0.0 && fade > 0.0 ? readShare(Levels - 1, outer, outerPlace) / fade : 1.0;
         float open = clamp(1.0 - sharpOverBroad * (1.0 - g.a), 0.0, 1.0);
-        broadSpecular = mix(open, unread, carried) * specular + factors.specular * max(g.rgb, vec3(0));
+        if (!mapReflects)
+            broadSpecular = mix(open, unread, carried) * specular + factors.specular * max(g.rgb, vec3(0));
         // When glossy reflections will not replace this specular term, keep volume transmission without coarse volume radiance.
         specular = replaceGlossy ? broadSpecular : mix(broadSpecular, open * specular, share);
     }
+    else if (mapReflects)
+        specular = broadSpecular;
 }
 
 // Apply the volume's scene-unit radiance and environment transmission to scene-unit surface light.
