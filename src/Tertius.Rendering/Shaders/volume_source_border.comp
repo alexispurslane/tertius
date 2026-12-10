@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #define VOLUME_SET 0
 #define VOLUME_ACCESS
+#define VOLUME_MOVER_LIST
 #include "volume.glsl"
 layout(local_size_x = 64) in;
 
@@ -112,13 +113,20 @@ void main()
     }
 
     bool anyBorderPlanes = false;
+    bool anyMover = hasParent && cellHoldsMover(firstCellOf(level + 1) + cellIndex(level + 1, coarse));
     int side = sideOf(level);
     ivec3 loF = clamp(min(c, sCell), ivec3(0), ivec3(side - 1));
     ivec3 hiF = clamp(max(c, sCell), ivec3(0), ivec3(side - 1));
     for (int dz = loF.z; dz <= hiF.z; ++dz)
         for (int dy = loF.y; dy <= hiF.y; ++dy)
             for (int dx = loF.x; dx <= hiF.x; ++dx)
-                anyBorderPlanes = anyBorderPlanes || cellHasPlanes(firstCellOf(level) + cellIndex(level, ivec3(dx, dy, dz)));
+            {
+                int near = firstCellOf(level) + cellIndex(level, ivec3(dx, dy, dz));
+                anyBorderPlanes = anyBorderPlanes || cellHasPlanes(near);
+                anyMover = anyMover || cellHoldsMover(near);
+            }
+    if (anyMover)
+        listMoverTap(1u, tapIndex);
     if (!anyBorderPlanes && hasParent)
     {
         int pLast = sideOf(level + 1) - 1;

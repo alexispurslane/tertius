@@ -95,6 +95,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     internal const uint BinsOffset = SweepPrepOffset;
     internal const uint BinsBytes = CellCount * BinsPerCell * BinWords * 4;
 
+    // The masks of the bins' movers (volume.glsl, MoversMaskWords), one word per bin after the bins, in the same shared memory.
+    private const uint MoversMasksBytes = CellCount * BinsPerCell * 4;
+
     // Each cell's field point (volume.glsl, THE FIELD POINT), after the filtered lobes: 30,965,056 bytes in. The reduce
     // pass (volume_planes.comp) writes every cell's in each frame, so the frame's clear leaves them alone.
     internal const uint FieldPointsOffset = FilteredOffset + FilteredBytes;
@@ -159,8 +162,28 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private const uint SnapHistoryOffset = BorderLightOffset + BorderLightBytes;
     private const uint SnapHistoryBytes = OuterCells * 12 * 16;
 
-    // The list of border taps (LightGrid.borderTaps), after the outer grid's last lobes: 58,231,680 bytes in.
-    private const uint BorderTapsOffset = SnapHistoryOffset + SnapHistoryBytes;
+    // Each plane slot's plane of its surfaces at rest alone (volume.glsl, THE GROUPS' PLANES), after the outer grid's last
+    // lobes: 58,231,680 bytes in. Then each cell's planes of its movers alone, up to eight of three words, and three words
+    // with the center masks of its surfaces at rest: 58,904,832 bytes in.
+    private const uint RestPlanesOffset = SnapHistoryOffset + SnapHistoryBytes;
+    private const uint MoverPlanesOffset = RestPlanesOffset + PlanesBytes;
+    private const uint MoverPlanesBytes = CellCount * (8 * 3 + 3) * 4;
+
+    // What the movers do to each tap (volume_movers.glsl, THE MOVERS' BUNDLE), two words per tap, after the movers' planes:
+    // 60,419,424 bytes in. Then the radiance of each slot's movers in both bounces: 63,448,608 bytes in.
+    private const uint MoverTapsOffset = MoverPlanesOffset + MoverPlanesBytes;
+    private const uint MoversRadianceOffset = MoverTapsOffset + TapBytes;
+    private const uint MoversRadianceBytes = CellCount * PlanesPerCell * 2 * 8;
+
+    // The lists of the taps near movers (LightGrid.moverList), after the movers' radiances: 64,794,912 bytes in. They start
+    // with the arguments and the count of each list's indirect dispatch. The first list holds at most one tap of each pair
+    // of opposite taps, and the second at most every border tap.
+    private const int ListedBorderTaps = 48104;
+    private const uint MoverListOffset = MoversRadianceOffset + MoversRadianceBytes;
+    private const uint MoverListBytes = (8 + CellCount * (Taps / 2) + ListedBorderTaps) * 4;
+
+    // The list of border taps (LightGrid.borderTaps), after the list of the movers' taps: 65,716,608 bytes in.
+    private const uint BorderTapsOffset = MoverListOffset + MoverListBytes;
 
     // THE SNAP BLEND: the frames over which the outer grid's lobes move from the last frame's to the new ones after a snap.
     private const uint SnapBlendFrames = 8;
@@ -179,12 +202,12 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private static readonly uint[] BorderTapList = BorderTaps();
 
     /// <summary>
-    /// The size of the volume's buffer in bytes: 58,423,584 (55.72 MiB). Holds grid headers, the planes' records and
+    /// The size of the volume's buffer in bytes: 65,909,024 (62.86 MiB). Holds grid headers, the planes' records and
     /// outgoing light, six packed planes per cell, per-group direct light, 27-bit plane visibility masks, 27-tap transfer
     /// packs, packed sweep preparation words and the cell-center field (which the bins share from the capture to the
     /// reduce pass), bounce-1 plane radiances, filtered directional lobes, each cell's field point, the planes' center
-    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes, the outer grid's last shown lobes
-    /// and the list of border taps.
+    /// masks, the bins' looks and movers' shapes, the planes' looks, the far lobes, the outer grid's last shown lobes,
+    /// the two groups' planes, the movers' taps and the list of border taps.
     /// </summary>
     internal static readonly uint BufferBytes = BorderTapsOffset + (uint)BorderTapList.Length * 4;
 
@@ -297,6 +320,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
     private readonly Pipeline filter;
     private readonly Pipeline bounce;
     private readonly Pipeline border;
+    private readonly Pipeline moverSteps;
+    private readonly Pipeline movers;
+    private readonly Pipeline moversBorder;
     private readonly Pipeline snapBlend;
 
     // THE SNAP BLEND: the outer grid's place in the last frame that stored its lobes, in cells from this frame's anchor
@@ -327,6 +353,7 @@ internal sealed unsafe class LightVolumePass : RenderPass
             // same capture fills the rest cache.
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
+                | BufferUsageFlags.IndirectBufferBit
                 | BufferUsageFlags.TransferDstBit
                 | BufferUsageFlags.TransferSrcBit,
             memoryUsage: MemoryUsage.GpuOnly,
@@ -362,6 +389,9 @@ internal sealed unsafe class LightVolumePass : RenderPass
             visibility = Compute("volume_vis");
             source = Compute("volume_source");
             sourceBorder = Compute("volume_source_border");
+            moverSteps = Compute("volume_mover_steps");
+            movers = Compute("volume_movers");
+            moversBorder = Compute("volume_movers_border");
             separation = Compute("volume_separation");
             prep = Compute("volume_prep");
             sweep = Compute("volume_sweep");
@@ -649,6 +679,8 @@ internal sealed unsafe class LightVolumePass : RenderPass
         // THE SEPARATED TAP (volume_separation.comp): once per frame after every pass share, for both bounces' prep.
         Dispatch(context: context, pipeline: separation, index: 0, x: WorkGroups(CellCount), y: Taps);
         context.TimeStep("tap visibility");
+        DispatchMoverTaps(context);
+        context.TimeStep("movers' border taps");
         RecordBorder(context);
         context.TimeStep("border");
         RecordBounces(context);
@@ -731,7 +763,15 @@ internal sealed unsafe class LightVolumePass : RenderPass
             borderTapsWritten = true;
         }
         Clear(CounterOffset, ClearBytes);
-        Clear(BinsOffset, BinsBytes);
+        Clear(BinsOffset, BinsBytes + MoversMasksBytes);
+        uint* emptyLists = stackalloc uint[8] { 0, 1, 1, 0, 0, 1, 1, 0 };
+        context.Vk.CmdUpdateBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: Buffer.Handle,
+            dstOffset: MoverListOffset,
+            dataSize: 32,
+            pData: emptyLists
+        );
         if (!looksZero)
             Clear(LooksOffset, LooksBytes);
 
@@ -1514,6 +1554,24 @@ internal sealed unsafe class LightVolumePass : RenderPass
             pValues: &index
         );
         context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
+    }
+
+    // THE MOVERS' BUNDLE (volume_movers.glsl): what the movers do to the taps that the taps' passes listed, by the dispatch
+    // arguments that those passes counted. First the lines of each step, then the taps inside a grid, then the border taps.
+    private void DispatchMoverTaps(FrameContext context)
+    {
+        Use(context, BufferUse.ComputeIndirectWrite);
+        Bind(context: context, point: PipelineBindPoint.Compute, layout: layouts.VolumeSweepLayout, slot: 0);
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, moverSteps);
+        context.Vk.CmdDispatchIndirect(context.CommandBuffer, Buffer.Handle, MoverListOffset);
+        context.TimeStep("movers' tap steps");
+        Use(context, BufferUse.ComputeIndirectWrite);
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, movers);
+        context.Vk.CmdDispatchIndirect(context.CommandBuffer, Buffer.Handle, MoverListOffset);
+        context.TimeStep("movers' taps");
+        Use(context, BufferUse.ComputeIndirectWrite);
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, moversBorder);
+        context.Vk.CmdDispatchIndirect(context.CommandBuffer, Buffer.Handle, MoverListOffset + 16);
     }
 
     private void Bind(FrameContext context, PipelineBindPoint point, PipelineLayout layout, uint slot)

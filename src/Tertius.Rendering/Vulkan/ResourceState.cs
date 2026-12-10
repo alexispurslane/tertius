@@ -71,6 +71,12 @@ internal enum BufferUse
     /// </summary>
     ComputeIndirectRead,
 
+    /// <summary>
+    /// Read as the command of an indirect dispatch, and read and written as a storage buffer in a compute shader, as the light
+    /// volume reads its list of taps near movers.
+    /// </summary>
+    ComputeIndirectWrite,
+
     /// <summary>Read as a uniform buffer in a compute shader, as the scatter passes read the kernel.</summary>
     ComputeUniformRead,
     TransferSource,
@@ -191,6 +197,13 @@ internal static class ResourceUses
                 ImageLayout.Undefined,
                 PipelineStageFlags2.DrawIndirectBit | PipelineStageFlags2.ComputeShaderBit,
                 AccessFlags2.IndirectCommandReadBit | AccessFlags2.ShaderStorageReadBit
+            ),
+            BufferUse.ComputeIndirectWrite => new(
+                ImageLayout.Undefined,
+                PipelineStageFlags2.DrawIndirectBit | PipelineStageFlags2.ComputeShaderBit,
+                AccessFlags2.IndirectCommandReadBit
+                    | AccessFlags2.ShaderStorageReadBit
+                    | AccessFlags2.ShaderStorageWriteBit
             ),
             BufferUse.ComputeUniformRead => new(
                 ImageLayout.Undefined,
