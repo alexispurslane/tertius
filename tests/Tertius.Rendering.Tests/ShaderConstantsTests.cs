@@ -55,7 +55,12 @@ public sealed class ShaderConstantsTests
         {
             [ShaderConstants.ContactOcclusionSlicesId] = new(Type: "int", Default: 2),
         },
-        ["volume_sweep.comp"] = new() { [ShaderConstants.CarriesFarLightId] = False },
+        ["volume_sweep.comp"] = new()
+        {
+            [ShaderConstants.CarriesFarLightId] = False,
+            [ShaderConstants.FarPartsPerAxisId] = new(Type: "int", Default: 1),
+        },
+        ["volume_filter.comp"] = new() { [ShaderConstants.FarPartsPerAxisId] = new(Type: "int", Default: 1) },
         ["direct.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,

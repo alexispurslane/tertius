@@ -813,6 +813,37 @@ internal struct VolumeBorderPushConstants
 }
 
 /// <summary>
+/// The push constants of the light volume's sweep layout (DescriptorLayouts.VolumeSweepLayout): each pass's own word, and
+/// the frame's state of THE TURNED LINES and THE FAR WINDOW (volume.glsl), which the sweeps and the filter read. Every
+/// dispatch pushes all 112 bytes, and a shader declares only the words that it reads.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct VolumeSweepPushConstants
+{
+    /// <summary>The pass's own word: a level, a bounce or a packed move (LightVolumePass.Dispatch).</summary>
+    public uint Index;
+
+    /// <summary>The frames since the far window's reset.</summary>
+    public uint Phase;
+
+    /// <summary>The frames of the window that hold light since its reset, 1 to the parts of a cone.</summary>
+    public uint Filled;
+
+    /// <summary>1 on the frame of the window's reset, whose sweeps carry whole cones, and else 0.</summary>
+    public uint Whole;
+
+    /// <summary>The slot in its ring of each grid's low cell, finest first, w unused.</summary>
+    public GpuGridCells Ring0,
+        Ring1,
+        Ring2;
+
+    /// <summary>Each grid's move since the last frame, in its cells, finest first, w unused.</summary>
+    public GpuGridCells Move0,
+        Move1,
+        Move2;
+}
+
+/// <summary>
 /// The push constants of volume_far_border.comp: the outer grid's move since the last draw, and the pace at which the places
 /// of the border read their far light (volume.glsl, THE BORDER'S PLACES). 20 bytes, which fit in the capture layout's range
 /// of <see cref="CapturePushConstants"/>.

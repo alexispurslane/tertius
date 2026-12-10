@@ -1713,32 +1713,53 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The far light at the eye that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
-    /// radiance, at direction × 12 + lobe: the six diffuse lobes, then the six glossy ones. A test hook: it waits for the
-    /// device to be idle.
+    /// radiance, at direction × 12 + lobe: the six diffuse lobes, then the six glossy ones. Each is the sum over the cone's
+    /// parts (THE TURNED LINES). A test hook: it waits for the device to be idle.
     /// </summary>
-    internal Vector3[] ReadVolumeBorderLobes() =>
-        ReadLights(offset: LightVolumePass.BorderLightOffset, bytes: LightVolumePass.BorderLightBytes);
-
-    /// <summary>
-    /// The far light at the eye that each part of each direction's cone gave each lobe in the last frame (volume.glsl, THE
-    /// TURNED LINES), at (direction × <see cref="FarLightParts.MaxParts"/> + part) × 12 + lobe. A test hook: it waits for
-    /// the device to be idle.
-    /// </summary>
-    internal Vector3[] ReadVolumeBorderLobeParts()
+    internal Vector3[] ReadVolumeBorderLobes()
     {
-        Vector3[] whole = ReadVolumeBorderLobes();
-        var parts = new Vector3[whole.Length * FarLightParts.MaxParts];
+        Vector3[] parts = ReadVolumeBorderLobeParts();
+        var whole = new Vector3[parts.Length / FarLightParts.MaxParts];
         for (int d = 0; d < whole.Length / 12; d++)
-            whole.AsSpan(d * 12, 12).CopyTo(parts.AsSpan(d * FarLightParts.MaxParts * 12));
-        return parts;
+            for (int part = 0; part < FarLightParts.MaxParts; part++)
+                for (int lobe = 0; lobe < 12; lobe++)
+                    whole[d * 12 + lobe] += parts[(d * FarLightParts.MaxParts + part) * 12 + lobe];
+        return whole;
     }
 
     /// <summary>
-    /// The mean far light of each direction's cone at the eye in the last frame (volume.glsl, THE FAR LOBES), in plain
-    /// radiance. A test hook: it waits for the device to be idle.
+    /// The far light at the eye that each part of each direction's cone gave each lobe in the last frame (volume.glsl, THE
+    /// TURNED LINES), at (direction × <see cref="FarLightParts.MaxParts"/> + part) × 12 + lobe. A part past the renderer's
+    /// parts holds 0. A test hook: it waits for the device to be idle.
     /// </summary>
-    internal Vector3[] ReadVolumeConeLight() =>
-        ReadLights(offset: LightVolumePass.ConeLightOffset, bytes: LightVolumePass.ConeLightBytes);
+    internal Vector3[] ReadVolumeBorderLobeParts() =>
+        ReadLights(offset: LightVolumePass.BorderLightOffset, bytes: LightVolumePass.BorderLightBytes);
+
+    /// <summary>
+    /// The mean far light of each direction's cone at the eye in the last frame (volume.glsl, THE FAR LOBES), in plain
+    /// radiance: the mean of its parts' light by their solid angles. A test hook: it waits for the device to be idle.
+    /// </summary>
+    internal Vector3[] ReadVolumeConeLight()
+    {
+        uint[] words = ReadBufferWords(
+            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
+            offset: LightVolumePass.ConeLightOffset,
+            bytes: LightVolumePass.ConeLightBytes
+        );
+        ReadOnlySpan<Vector4> parts = MemoryMarshal.Cast<uint, Vector4>(words);
+        var light = new Vector3[parts.Length / FarLightParts.MaxParts];
+        for (int d = 0; d < light.Length; d++)
+        {
+            Vector4 sum = Vector4.Zero;
+            for (int part = 0; part < FarLightParts.MaxParts; part++)
+            {
+                Vector4 entry = parts[d * FarLightParts.MaxParts + part];
+                sum += new Vector4(entry.W * new Vector3(entry.X, entry.Y, entry.Z), entry.W);
+            }
+            light[d] = sum.W > 0 ? new Vector3(sum.X, sum.Y, sum.Z) / sum.W : Vector3.Zero;
+        }
+        return light;
+    }
 
     /// <summary>The rgb of a run of vec4 in the light volume's buffer.</summary>
     private Vector3[] ReadLights(uint offset, uint bytes)

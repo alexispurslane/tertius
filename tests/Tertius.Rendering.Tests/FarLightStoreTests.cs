@@ -25,7 +25,9 @@ public sealed class FarLightStoreTests
     private static readonly Vector3 NearGlow = new(0.1f, 0.2f, 0.3f);
 
     /// <summary>
-    /// A renderer with the map at the tests' face size, drawing every face in each frame, and the light volume on.
+    /// A renderer with the map at the tests' face size, drawing every face in each frame, and the light volume on. The
+    /// tests compare renderers with and without the light volume draw for draw, so neither takes the far window's
+    /// warm-up draws (THE TURNED LINES).
     /// </summary>
     private static VulkanRenderer Renderer(bool lightVolume = true, int faceSize = EnvironmentScenes.FaceSize) =>
         Gpu.Headless(
@@ -36,7 +38,8 @@ public sealed class FarLightStoreTests
                 FaceSize = faceSize,
                 FacesPerFrame = CubeFaces.Count,
             },
-            lightVolume: lightVolume
+            lightVolume: lightVolume,
+            farLightParts: 1
         );
 
     /// <summary>The RGB of every texel of one face, as read back.</summary>

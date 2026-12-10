@@ -337,23 +337,31 @@ public sealed class FarLightByDirectionTests
     /// that stand nearer to it, and the sweeps spread it less on the way to the eye than its distance does. The tilted
     /// normal reads the n² blend of three axes, which no table makes exact, so the report holds it and the test does
     /// not. A normal whose E is below 5% of the layout's largest E sees almost no far light, and the bound skips it.
+    /// Whole cones read 0.94 to 0.98 of E far out. With THE TURNED LINES of 3 × 3 parts the ring read 0.93 to 0.96: a
+    /// place samples its part's light along arcs, and light near a part's edge can fall in the next part, whose shape at
+    /// the eye differs. So 3 × 3 parts keep 8%.
     /// </summary>
     [Theory]
-    [InlineData("ring", FarOut, 0.06f)]
-    [InlineData("low band", FarOut, 0.06f)]
-    [InlineData("high band", FarOut, 0.06f)]
-    [InlineData("overhead", FarOut, 0.06f)]
-    [InlineData("ring", 1f, 0.6f)]
-    [InlineData("low band", 1f, 0.6f)]
-    [InlineData("high band", 1f, 0.6f)]
-    [InlineData("overhead", 1f, 0.6f)]
+    [InlineData("ring", FarOut, 0.06f, 1)]
+    [InlineData("low band", FarOut, 0.06f, 1)]
+    [InlineData("high band", FarOut, 0.06f, 1)]
+    [InlineData("overhead", FarOut, 0.06f, 1)]
+    [InlineData("ring", 1f, 0.6f, 1)]
+    [InlineData("low band", 1f, 0.6f, 1)]
+    [InlineData("high band", 1f, 0.6f, 1)]
+    [InlineData("overhead", 1f, 0.6f, 1)]
+    [InlineData("ring", FarOut, 0.08f, 3)]
+    [InlineData("low band", FarOut, 0.08f, 3)]
+    [InlineData("high band", FarOut, 0.08f, 3)]
+    [InlineData("overhead", FarOut, 0.08f, 3)]
     public void InOpenSpaceTheEyesLobeForEachAxisIsTheFarStoresCosineMeanWhereverTheFarLightLiesInTheCones(
         string layout,
         float scale,
-        float tolerance
+        float tolerance,
+        int parts
     )
     {
-        (float Lobe, float E)[] rows = LobesAndCosineMeans(layout, scale);
+        (float Lobe, float E)[] rows = LobesAndCosineMeans(layout, scale, parts);
 
         float largest = rows.Max(row => row.E);
         largest.Should().BeGreaterThan(0, "the far light lies beyond the box, in the far store");
@@ -410,8 +418,10 @@ public sealed class FarLightByDirectionTests
     /// THE TURNED LINES (volume.glsl): under a black roof that reaches 10 m out, the eye sees the low band below the
     /// roof's edge, from 2° to 9.7° of elevation. The cones that hold the band have sources 17.5° and 35.3° up, and their
     /// lines from the eye meet the roof before the border, so the whole cone along its source gave the lobes 0.15 to 0.91
-    /// of E (#205). A cone's lowest parts travel a few degrees above the horizon and pass under the roof's edge. So the
-    /// lobe for each axis takes at least four fifths of E, and still no more than the far light that the eye sees.
+    /// of E (#205). A cone's lowest parts travel a few degrees above the horizon and pass under the roof's edge. So with
+    /// 3 × 3 parts the lobe for each axis takes at least four fifths of E, and still no more than the far light that the
+    /// eye sees. A part of 2 × 2 spans half its cone, and its line rises higher: under the roof 2.5 m up it took 0.68 of E,
+    /// so 2 × 2 must take at least three fifths.
     /// </summary>
     [Theory]
     [InlineData("low band under roof 2.5 over floor", 2)]
@@ -433,7 +443,7 @@ public sealed class FarLightByDirectionTests
             (rows[i].Lobe / rows[i].E)
                 .Should()
                 .BeInRange(
-                    0.8f,
+                    parts == 2 ? 0.6f : 0.8f,
                     1.06f,
                     $"the {Normals[i].Name} lobe takes the band below the roof's edge (lobe {rows[i].Lobe}, E {rows[i].E})"
                 );

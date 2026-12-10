@@ -21,6 +21,10 @@ public sealed class FarBorderQuadratureTests
     /// <summary>The radiance of a glowing panel.</summary>
     private const float Radiance = 20f;
 
+    /// <summary>
+    /// A renderer at <paramref name="faceSize"/> texels per face side. The tests measure the quadrature of whole cones,
+    /// so they sweep whole cones, without THE TURNED LINES.
+    /// </summary>
     private static VulkanRenderer Renderer(int faceSize) =>
         Gpu.Headless(
             width: 160,
@@ -30,7 +34,8 @@ public sealed class FarBorderQuadratureTests
                 FaceSize = faceSize,
                 FacesPerFrame = CubeFaces.Count,
             },
-            lightVolume: true
+            lightVolume: true,
+            farLightParts: 1
         );
 
     private static Vector3 SourceOf(int d)

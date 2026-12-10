@@ -70,14 +70,22 @@ internal readonly record struct StillRule(bool Headless, int WarmUpDraws)
     /// The rule of a renderer of <paramref name="options"/> (section 10, "The still rule"): <see
     /// cref="RendererOptions.WarmUpFrames"/> warm-up draws under <see cref="ScreenTrace"/> or <see cref="Fsr3Upscaling"/>,
     /// whose histories hold more than one frame. Without both, no history holds more than one frame, so a still takes 1 warm-up draw under <see
-    /// cref="AutoExposure"/>, so that the exposure has a draw to adapt in, and else 0. Under both, at least 1.
+    /// cref="AutoExposure"/>, so that the exposure has a draw to adapt in, and else 0. Under both, at least 1. The light
+    /// volume's far window (volume.glsl, THE FAR WINDOW) holds a frame for each part of a cone when <see
+    /// cref="RendererOptions.FarLightPartsPerAxis"/> is above 1 and a <see cref="SceneEnvironmentMap"/> keeps the far
+    /// store that lights it: the draw that resets it carries whole cones, and a warm-up
+    /// draw for each part fills it. The largest need wins.
     /// </summary>
     public static StillRule For(RendererOptions options, bool headless)
     {
         int histories =
             options.ScreenTrace is ScreenTrace || options.Upscaling is Fsr3Upscaling ? options.WarmUpFrames : 0;
         int exposure = options.Exposure is AutoExposure ? 1 : 0;
-        return new(Headless: headless, WarmUpDraws: Math.Max(histories, exposure));
+        int farWindow =
+            options.LightVolume && options.EnvironmentMap is SceneEnvironmentMap && options.FarLightPartsPerAxis > 1
+                ? options.FarLightPartsPerAxis * options.FarLightPartsPerAxis
+                : 0;
+        return new(Headless: headless, WarmUpDraws: Math.Max(Math.Max(histories, exposure), farWindow));
     }
 }
 

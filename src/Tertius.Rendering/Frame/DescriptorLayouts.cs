@@ -417,7 +417,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             push: null,
             name: "light volume shading layout"
         );
-        PipelineLayout sweepLayout = ComputeLayout<uint>(sets: [volumeSet], name: "light volume sweep layout");
+        PipelineLayout sweepLayout = ComputeLayout<VolumeSweepPushConstants>(
+            sets: [volumeSet],
+            name: "light volume sweep layout"
+        );
         PipelineLayout captureLayout = ComputeLayout<CapturePushConstants>(
             sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
             name: "light volume capture layout"

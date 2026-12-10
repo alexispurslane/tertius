@@ -4,11 +4,82 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 layout(local_size_x = 64) in;
+// VolumeSweepPushConstants in GpuTypes.cs.
 layout(push_constant) uniform Filter
 {
     uint finalPass;
+    uint phase;     // the frames since the far window's reset (THE TURNED LINES)
+    uint filled;    // the frames of the window that hold light since the reset, 1 to FarParts (THE FAR WINDOW)
+    uint whole;     // 1 on the frame of the window's reset, whose sweeps carry whole cones
+    ivec4 rings[3]; // xyz the slot in its ring of each grid's low cell, from 0 to the grid's side − 1
+    ivec4 moves[3]; // xyz each grid's move since the last frame, in cells
 }
 pass;
+
+// The index in the far window of slot `slot` of lobe `lobe` of the cell `c` of `level` (THE FAR WINDOW): the cell's place
+// in its grid's ring.
+int farWindowIndex(int level, ivec3 c, int lobe, int slot)
+{
+    ivec3 ring = (c + pass.rings[level].xyz) % sideOf(level);
+    return ((firstCellOf(level) + cellIndex(level, ring)) * 12 + lobe) * MaxFarParts + slot;
+}
+
+// The mean of the cell's window for `lobe`, after the frame's own far lobe `estimate` takes the frame's slot when `writes`.
+// A cell that the grid's move brought in first takes the other slots from the cell next to it that the last frame held.
+// The neighbor writes only the frame's slot in this dispatch, so the copy reads no slot that changes. With one part the
+// frame's estimate is the mean, and the window is not used.
+vec3 farWindowMean(int level, ivec3 c, int lobe, bool writes, vec3 estimate)
+{
+    if (FarParts == 1)
+        return estimate;
+    int slot = farWindowSlot(pass.phase);
+    ivec3 move = pass.moves[level].xyz;
+    ivec3 last = c + move;
+    int side = sideOf(level);
+    if (writes && !withinGrid(level, last))
+    {
+        ivec3 neighbor = clamp(last, ivec3(0), ivec3(side - 1)) - move;
+        for (int s = 0; s < FarParts; ++s)
+            if (s != slot)
+                volume.farWindow[farWindowIndex(level, c, lobe, s)] =
+                    volume.farWindow[farWindowIndex(level, neighbor, lobe, s)];
+    }
+    if (writes)
+        volume.farWindow[farWindowIndex(level, c, lobe, slot)] = packHalf4(vec4(estimate, 0.0));
+    vec3 sum = vec3(0.0);
+    int filled = int(pass.filled);
+    for (int back = 0; back < filled; ++back)
+        sum += unpackHalf4(volume.farWindow[farWindowIndex(level, c, lobe, farWindowSlot(pass.phase + uint(FarParts - back)))]).rgb;
+    return sum / float(filled);
+}
+
+// The far lobes of `side`'s diffuse and glossy halves at the eye for the far light of direction `d`'s part `part`, or of
+// the whole cone for a part below 0, over the light that the part's place reads at the eye `atEye`, and the part's share
+// of the cone's solid angle (THE TURNED LINES).
+void farPartAtEye(int d, int part, int side, out vec3 diffuse, out vec3 glossy, out vec3 atEye, out float share)
+{
+    if (part >= 0)
+    {
+        int entry = d * MaxFarParts + part;
+        diffuse = volume.borderLight[entry * 12 + side].rgb;
+        glossy = volume.borderLight[entry * 12 + 6 + side].rgb;
+        atEye = volume.coneLight[entry].rgb;
+        share = volume.farLines[entry].z;
+        return;
+    }
+    diffuse = vec3(0.0);
+    glossy = vec3(0.0);
+    vec4 light = vec4(0.0);
+    for (int p = 0; p < FarParts; ++p)
+    {
+        int entry = d * MaxFarParts + p;
+        diffuse += volume.borderLight[entry * 12 + side].rgb;
+        glossy += volume.borderLight[entry * 12 + 6 + side].rgb;
+        light += volume.coneLight[entry].w * vec4(volume.coneLight[entry].rgb, 1.0);
+    }
+    atEye = light.w > 0.0 ? light.rgb / light.w : vec3(0.0);
+    share = 1.0;
+}
 
 void main()
 {
@@ -21,9 +92,11 @@ void main()
     vec4 diffuse = vec4(0.0);
     vec4 specular = vec4(0.0);
     vec2 total = vec2(0.0);
-    // The far light by direction (THE FAR LOBES in volume.glsl): the far field in the shape that each cone's light has at
-    // the eye, so the far light needs no normalization.
+    // The far light by direction (THE FAR LOBES in volume.glsl): the far field in the shape that each cone's part has at
+    // the eye, so the far light needs no normalization. The first pass writes the frame's diffuse far lobes into the
+    // window (THE FAR WINDOW), and the final pass its glossy ones: the far field is the same in both bounces.
     bool carriesFar = volume.borderLight[0].a > 0.0;
+    bool estimatesDiffuse = carriesFar && (pass.finalPass == 0u || FarParts == 1);
     vec3 farDiffuse = vec3(0.0);
     vec3 farSpecular = vec3(0.0);
     // The field's rgb holds the near light. Each direction holds its cone's mean radiance, so it counts by its cone's
@@ -41,21 +114,36 @@ void main()
         vec4 light = fieldOf(volume.field[fieldIndex(level, d, local)]);
         diffuse += weight * light;
         total.x += weight;
-        vec3 far = vec3(0.0);
-        vec3 atEye = volume.coneLight[d].rgb;
-        bvec3 dark = lessThanEqual(atEye, vec3(0.0));
-        vec2 uniformShare = farUniformShare(d, side / 2);
-        if (carriesFar)
-            far = unpackHalf4(volume.farField[fieldIndex(level, d, local)]).rgb;
-        atEye = mix(atEye, vec3(1.0), dark);
-        farDiffuse += far * mix(volume.borderLight[d * 12 + side].rgb / atEye, vec3(uniformShare.x), dark);
         if (pass.finalPass != 0u)
         {
             float glossy = weight * cosine * cosine * cosine;
             specular += glossy * light;
             total.y += glossy;
-            farSpecular += far * mix(volume.borderLight[d * 12 + 6 + side].rgb / atEye, vec3(uniformShare.y), dark);
         }
+        if (!carriesFar)
+            continue;
+        // THE TURNED LINES: the frame's part of the cone, counted FarParts times, so that the window's mean over the
+        // parts gives each part once, or on the frame of the window's reset the whole cone, once. A part that is dark at
+        // the eye counts as uniform over its share of the cone.
+        bool whole = FarParts == 1 || pass.whole != 0u;
+        vec3 lobeDiffuse, lobeGlossy, atEye;
+        float share;
+        farPartAtEye(d, whole ? -1 : farPartOfFrame(d, pass.phase), side, lobeDiffuse, lobeGlossy, atEye, share);
+        vec3 far = (whole ? 1.0 : float(FarParts)) * unpackHalf4(volume.farField[fieldIndex(level, d, local)]).rgb;
+        bvec3 dark = lessThanEqual(atEye, vec3(0.0));
+        vec2 uniformShare = farUniformShare(d, side / 2) * share;
+        atEye = mix(atEye, vec3(1.0), dark);
+        if (estimatesDiffuse)
+            farDiffuse += far * mix(lobeDiffuse / atEye, vec3(uniformShare.x), dark);
+        if (pass.finalPass != 0u)
+            farSpecular += far * mix(lobeGlossy / atEye, vec3(uniformShare.y), dark);
+    }
+    if (carriesFar)
+    {
+        ivec3 c = coordinates(level, local);
+        farDiffuse = farWindowMean(level, c, side, estimatesDiffuse, farDiffuse);
+        if (pass.finalPass != 0u)
+            farSpecular = farWindowMean(level, c, 6 + side, true, farSpecular);
     }
     volume.filtered[cell * 12 + side] = diffuse / total.x + vec4(farDiffuse, 0.0);
     if (pass.finalPass != 0u)

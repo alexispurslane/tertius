@@ -320,12 +320,14 @@ public sealed class FarLightEaseTests
     }
 
     /// <summary>
-    /// After a camera cut, the border's places show what a new renderer shows at the new place: neither the light that
+    /// After a camera cut, the border's places show what a renderer shows that drew the new place all along and cut at the
+    /// same draw: neither the light that
     /// they read at the old place, nor the far store's surfaces lit by the old place's surroundings (face_light.glsl, THE
     /// SURROUNDINGS). The old place lies in front of a glowing panel. The new place has no light, only a white surface that
     /// the far store keeps: a wall 12 m ahead, beyond the box, or a floor 0.3 m below the eye, which the store keeps inside
     /// the box too, where it is a thin strip. Under THE TURNED LINES the cells' far lobes keep a window of the last frames
-    /// (THE FAR WINDOW), and the cut empties it too: the filtered lobes are those of the new renderer.
+    /// (THE FAR WINDOW), and the cut empties it too: the filtered lobes are those of the other renderer. Both renderers draw
+    /// the same frames, so that each frame carries the same part of each cone in both.
     /// </summary>
     [Theory]
     [InlineData(false, 1)]
@@ -343,8 +345,8 @@ public sealed class FarLightEaseTests
         {
             RenderSnapshot newPlace = Space();
             AddUnlitSurface(fresh, newPlace);
-            float[] expected = Draw(fresh, newPlace);
-            float[] expectedLobes = [.. fresh.ReadVolumeFiltered().Select(lobe => lobe.X)];
+            Draw(fresh, newPlace, draws: 3 * Turn);
+            newPlace.CameraCuts++;
 
             RenderSnapshot snapshot = Space();
             AddFarPanel(renderer, snapshot);
@@ -357,17 +359,18 @@ public sealed class FarLightEaseTests
             float brightestLobe = renderer.ReadVolumeFiltered().Max(lobe => lobe.X);
             for (int draw = 0; draw < 2 * Turn; draw++)
             {
+                float[] expected = Draw(fresh, newPlace);
+                float[] expectedLobes = [.. fresh.ReadVolumeFiltered().Select(lobe => lobe.X)];
                 Difference(shown: Draw(renderer, snapshot), expected: expected, brightest: brightest)
                     .Should()
                     .BeLessThan(1e-5f, $"nothing lights the new place on draw {draw} after the cut");
-                if (draw == 0)
-                    Difference(
-                            shown: [.. renderer.ReadVolumeFiltered().Select(lobe => lobe.X)],
-                            expected: expectedLobes,
-                            brightest: brightestLobe
-                        )
-                        .Should()
-                        .BeLessThan(1e-4f, "the window of the far lobes holds nothing of the old place");
+                Difference(
+                        shown: [.. renderer.ReadVolumeFiltered().Select(lobe => lobe.X)],
+                        expected: expectedLobes,
+                        brightest: brightestLobe
+                    )
+                    .Should()
+                    .BeLessThan(1e-4f, $"the window of the far lobes holds nothing of the old place on draw {draw}");
             }
         }
         finally

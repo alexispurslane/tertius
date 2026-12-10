@@ -9,8 +9,8 @@
 #include "far_light.glsl"
 
 // THE BORDER'S PLACES (volume.glsl): one workgroup per place, one invocation per arc of lines. A place reads the far
-// light of its sixteen cones on its turn, and each draw moves what the place shows toward its last read. The pass must not
-// touch the volume's buffer (volume_far_places.glsl).
+// light of each part of its sixteen cones (THE TURNED LINES) on its turn, and each draw moves what the place shows toward
+// its last read. The pass must not touch the volume's buffer (volume_far_places.glsl).
 
 // VolumeFarBorderPushConstants in GpuTypes.cs.
 layout(push_constant, std430) uniform VolumeFarBorderPush
@@ -26,9 +26,40 @@ far;
 layout(local_size_x = 64) in;
 const int Arcs = 64;
 
-// The mean light of the lines of each cone along each arc, and the sum of their weights in w. Each takes 8 bytes: with 16, a
-// place took all the shared memory that Vulkan guarantees, and fewer places ran at once.
-shared uvec2 coneOnArc[FarConesPerPlace][Arcs];
+// THE ARC'S SEGMENTS: each arc's runs of lines in one part of one cone, in the order of the arc. An arc crosses each cone
+// once, as the cones are convex, and a part at most twice. A half circle crossed at most 25 runs of 3 × 3 parts in 20,000
+// random arcs (docs/research/issue-205), so an arc keeps up to MaxSegments, and the lines after them count nowhere: a
+// lost run, never a run counted twice or in the wrong part. Each run keeps its key, cone · MaxFarParts + part, in bits 0
+// to 7 and its weight, the sum of its lines' weights, as a half in bits 16 to 31, and its mean light in the shared
+// exponent format of packRgb9e5. Together 15,616 bytes, within the 16,384 that Vulkan guarantees.
+const int MaxSegments = 30;
+shared uint segmentKeys[Arcs][MaxSegments];
+shared uint segmentLight[Arcs][MaxSegments];
+shared uint segmentCount[Arcs];
+
+// The light `c`, clamped to [0, 65408], in 32 bits: three 9-bit mantissas and a 5-bit exponent that they share (the
+// format of VK_FORMAT_E5B9G9R9_UFLOAT_PACK32). Each channel keeps 1/512 of the brightest channel.
+uint packRgb9e5(vec3 c)
+{
+    vec3 light = clamp(c, vec3(0.0), vec3(65408.0));
+    float brightest = max(light.r, max(light.g, light.b));
+    if (brightest <= 0.0)
+        return 0u;
+    int exponent = max(-16, int(floor(log2(brightest)))) + 16;
+    float unit = exp2(float(exponent - 24));
+    if (floor(brightest / unit + 0.5) >= 512.0)
+    {
+        unit *= 2.0;
+        exponent++;
+    }
+    uvec3 mantissa = uvec3(floor(light / unit + 0.5));
+    return mantissa.r | mantissa.g << 9u | mantissa.b << 18u | uint(exponent) << 27u;
+}
+vec3 unpackRgb9e5(uint packed)
+{
+    uvec3 mantissa = uvec3(packed, packed >> 9u, packed >> 18u) & 511u;
+    return vec3(mantissa) * exp2(float(int(packed >> 27u) - 24));
+}
 
 // The draw of the turn on which the slot reads, as an offset: a hash, so that the places of one draw lie scattered.
 uint turnOf(int slot)
@@ -43,14 +74,19 @@ vec2 turned(vec2 v, vec2 by)
     return vec2(v.x * by.x - v.y * by.y, v.y * by.x + v.x * by.y);
 }
 
-// Keeps `sum`, the weighted light and the weights of the lines of direction's cone on the arc.
-void keepCone(int arc, int axis, int direction, vec4 sum)
+// Keeps `sum`, the weighted light and the weights of a run of the arc's lines in the part and cone of `key`, as the arc's
+// next segment.
+void keepSegment(int arc, int key, vec4 sum)
 {
-    if (direction >= 0)
-        coneOnArc[farConeOf(axis, direction)][arc] = packHalf4(vec4(sum.rgb / sum.w, sum.w));
+    uint at = segmentCount[arc];
+    if (key < 0 || sum.w <= 0.0 || at >= uint(MaxSegments))
+        return;
+    segmentKeys[arc][at] = uint(key) | packHalf2x16(vec2(0.0, sum.w)) & 0xffff0000u;
+    segmentLight[arc][at] = packRgb9e5(sum.rgb / sum.w);
+    segmentCount[arc] = at + 1u;
 }
 
-// Sums the lines of one arc (far_light.glsl, THE ARC) into coneOnArc, from the place in the direction `u` at the
+// Sums the lines of one arc (far_light.glsl, THE ARC) into the arc's segments, from the place in the direction `u` at the
 // distance `reach` toward `e`, the unit vector across u in the arc's plane. The arc has one line per step, at the step's
 // own angle, and each line counts by the sine of its angle from u, the width that the arc stands for there. `outward` is
 // the side of the place's face on its `axis`: the arc ends before the first line that runs into the box.
@@ -65,8 +101,7 @@ void readArc(int arc, vec3 u, vec3 e, float reach, int axis, float outward)
     vec3 rootU = rootAxesOf(u), rootE = rootAxesOf(e);
     vec2 line = at;
     int settled = 0;
-    // The cones are convex, so an arc enters each one once at most.
-    int direction = -1;
+    int key = -1;
     vec4 sum = vec4(0.0);
     for (int i = 0; i < lines; ++i)
     {
@@ -76,11 +111,13 @@ void readArc(int arc, vec3 u, vec3 e, float reach, int axis, float outward)
             vec3 light = farTexelLight(texel, at.x * rootU + at.y * rootE);
             do
             {
-                int entered = directionFrom(line.x * u + line.y * e);
-                if (entered != direction)
+                vec3 toward = line.x * u + line.y * e;
+                int entered = directionFrom(toward);
+                int enteredKey = farConeOf(axis, entered) * MaxFarParts + farPartOf(entered, toward);
+                if (enteredKey != key)
                 {
-                    keepCone(arc, axis, direction, sum);
-                    direction = entered;
+                    keepSegment(arc, key, sum);
+                    key = enteredKey;
                     sum = vec4(0.0);
                 }
                 sum += line.y * vec4(light, 1.0);
@@ -92,7 +129,7 @@ void readArc(int arc, vec3 u, vec3 e, float reach, int axis, float outward)
         }
         at = turned(at, by);
     }
-    keepCone(arc, axis, direction, sum);
+    keepSegment(arc, key, sum);
 }
 
 void main()
@@ -120,8 +157,7 @@ void main()
         place[axis] = box[axis] + (low ? 0.0 : box.w);
         float reach = length(place);
         vec3 toPlace = place / reach;
-        for (int cone = 0; cone < FarConesPerPlace; ++cone)
-            coneOnArc[cone][i] = uvec2(0u);
+        segmentCount[i] = 0u;
         // A place behind a surface takes no light (THE LINE).
         if (farTexel(toPlace).a * reach <= 1.0)
         {
@@ -134,22 +170,29 @@ void main()
         }
     }
 
-    // Invocation i of the first sixteen owns cone i, and the first one the place's end draw.
+    // Invocation i owns the keys i, i + 64 and i + 128 of the cones' parts, and the first one the place's end draw. It
+    // sums the segments of its key over the arcs in their order.
     uint end = isNew ? far.draw : reads ? easeEnd(far.draw, far.turnDraws) : farPlaces.ends[slot];
     barrier();
-    if (i < FarConesPerPlace)
+    for (int key = i; key < FarConesPerPlace * MaxFarParts; key += Arcs)
     {
-        int at = slot * FarConesPerPlace + i;
+        if (key % MaxFarParts >= FarParts)
+            continue;
+        int at = slot * FarConesPerPlace * MaxFarParts + key;
         vec4 target = unpackHalf4(farPlaces.targets[at]);
         if (reads)
         {
             vec4 sum = vec4(0.0);
             for (int arc = 0; arc < Arcs; ++arc)
-            {
-                vec4 part = unpackHalf4(coneOnArc[i][arc]);
-                sum += part.w * vec4(part.rgb, 1.0);
-            }
-            target = vec4(sum.rgb / max(sum.w, 1e-6), 0.0);
+                for (uint s = 0u; s < segmentCount[arc]; ++s)
+                {
+                    uint word = segmentKeys[arc][s];
+                    if (int(word & 0xffu) != key)
+                        continue;
+                    float weight = unpackHalf2x16(word).y;
+                    sum += weight * vec4(unpackRgb9e5(segmentLight[arc][s]), 1.0);
+                }
+            target = sum.w > 0.0 ? vec4(sum.rgb / sum.w, sum.w) : vec4(0.0);
             farPlaces.targets[at] = packHalf4(target);
         }
         farPlaces.shown[at] = packHalf4(easedPart(unpackHalf4(farPlaces.shown[at]), target, easeDrawsLeft(end, far.draw)));

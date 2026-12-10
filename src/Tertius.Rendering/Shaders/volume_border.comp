@@ -6,9 +6,9 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 
-// THE FAR LOBES (#191, #204, volume.glsl): the far light that each direction's cone gives each lobe at the eye, and the
-// cone's mean light there, one workgroup per direction. The pass sums the faces that this draw captured and moves every
-// face's part toward its latest capture (THE FACES' PARTS). Direction d carries light that travels along
+// THE FAR LOBES (#191, #204, volume.glsl): the far light that each part of each direction's cone gives each lobe at the
+// eye, and the part's mean light there, one workgroup per direction and part (THE TURNED LINES). The pass sums the faces
+// that this draw captured and moves every face's sum toward its latest capture (THE FACES' SUMS). Direction d carries light that travels along
 // directionStep(d), so it comes from its source, −normalize(directionStep(d)). Its cone is the set of directions whose
 // nearest source is d's. The pass sums each texel of the cone at its exact solid angle and its own cosine to each lobe's
 // axis. The far store holds the eye-independent light of the fragments that it keeps (volume_layout.glsl, THE FAR BOX), in the
@@ -16,7 +16,8 @@
 // its own chain).
 //
 // The directions of one octant are four, and every source lies in the octant opposite its step, so a cone lies in its
-// source's octant, on the quadrants of three faces. Each texel goes into the cone of its own center's direction. A 2 × 2
+// source's octant, on the quadrants of three faces. Each texel goes into the cone and the part of its own center's
+// direction. A 2 × 2
 // block put whole into the cone of its center moved the cones' borders by up to a texel: under a far square at 45°, two
 // diagonal cones took 0.0001 against their texels' mean of 0.156 (FarBorderQuadratureTests).
 
@@ -47,8 +48,8 @@ vec3 sourceOf(int d)
     return -normalize(vec3(directionStep(d)));
 }
 
-// Sums the texels of direction d's cone on `face` into sums[0 to 6][0].
-void sumFace(int d, uint face)
+// Sums the texels of part `part` of direction d's cone on `face` into sums[0 to 6][0].
+void sumFace(int d, int part, uint face)
 {
     vec3 source = sourceOf(d);
     int size = textureSize(samplerCubeArray(farLight, farSampler), 0).x;
@@ -72,7 +73,7 @@ void sumFace(int d, uint face)
         ivec2 texel = corner + ivec2(t % halfSize, t / halfSize);
         vec3 ray = faceRay(face, (vec2(texel) + 0.5) / float(size));
         vec3 unit = normalize(ray);
-        if (directionFrom(unit) != d)
+        if (directionFrom(unit) != d || farPartOf(d, unit) != part)
             continue;
         vec4 light = farTexel(ray);
         float solidAngle = texelSolidAngle(uvec2(texel), uint(size));
@@ -109,6 +110,8 @@ void sumFace(int d, uint face)
 void main()
 {
     int d = int(gl_WorkGroupID.x);
+    int conePart = int(gl_WorkGroupID.y);
+    int entry = d * MaxFarParts + conePart;
     vec3 source = sourceOf(d);
     // Invocation s of the first seven owns sum s of every face: it alone writes and reads the sum's three parts.
     int s = int(gl_LocalInvocationID.x);
@@ -118,21 +121,21 @@ void main()
         uint face = uint(2 * axis + (source[axis] < 0.0 ? 1 : 0));
         bool captured = (border.faces >> face & 1u) != 0u;
         if (captured)
-            sumFace(d, face);
+            sumFace(d, conePart, face);
         if (s < Sums)
         {
-            int part = (d * 3 + axis) * Sums + s;
+            int sum = (entry * 3 + axis) * Sums + s;
             if (captured)
             {
-                volume.farParts[part].target = sums[s][0].rgb;
-                volume.farParts[part].shown.w = sums[s][0].w;
-                volume.farParts[part].endDraw = easeEnd(border.draw, border.blendFrames);
+                volume.faceSums[sum].target = sums[s][0].rgb;
+                volume.faceSums[sum].shown.w = sums[s][0].w;
+                volume.faceSums[sum].endDraw = easeEnd(border.draw, border.blendFrames);
             }
-            int drawsLeft = easeDrawsLeft(volume.farParts[part].endDraw, border.draw);
-            // The solid angle of a face's part is the same in every capture, so its ease does nothing.
-            vec4 last = volume.farParts[part].shown;
-            vec4 shown = easedPart(last, vec4(volume.farParts[part].target, last.w), drawsLeft);
-            volume.farParts[part].shown = shown;
+            int drawsLeft = easeDrawsLeft(volume.faceSums[sum].endDraw, border.draw);
+            // The solid angle of a face's sum is the same in every capture, so its ease does nothing.
+            vec4 last = volume.faceSums[sum].shown;
+            vec4 shown = easedPart(last, vec4(volume.faceSums[sum].target, last.w), drawsLeft);
+            volume.faceSums[sum].shown = shown;
             light += shown;
         }
         // The next face's sums overwrite the shared ones only after every invocation read them.
@@ -144,12 +147,13 @@ void main()
     {
         int a = s % 3;
         int side = 2 * a + (source[a] > 0.0 ? 0 : 1);
-        int entry = d * 12 + (s < 3 ? 0 : 6);
+        int lobes = entry * 12 + (s < 3 ? 0 : 6);
         // The integrals of the cosine and of its fourth power over the hemisphere: π and 2π / 5.
         light.rgb *= s < 3 ? 1.0 / PI : 5.0 / (2.0 * PI);
-        volume.borderLight[entry + side] = vec4(light.rgb, 1.0);
-        volume.borderLight[entry + (side ^ 1)] = vec4(0.0, 0.0, 0.0, 1.0);
+        volume.borderLight[lobes + side] = vec4(light.rgb, 1.0);
+        volume.borderLight[lobes + (side ^ 1)] = vec4(0.0, 0.0, 0.0, 1.0);
     }
+    // A part that no texel's direction falls in has no light and the solid angle 0.
     if (s == ConeSum)
-        volume.coneLight[d] = vec4(light.rgb / light.w, 0.0);
+        volume.coneLight[entry] = vec4(light.w > 0.0 ? light.rgb / light.w : vec3(0.0), light.w);
 }

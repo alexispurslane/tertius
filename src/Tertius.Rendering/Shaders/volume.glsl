@@ -2,6 +2,11 @@
 // A plane's area sums count 4096 units per cell face, 256 per column of the capture.
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
+// THE TURNED LINES: the parts per axis of each far cone (ShaderConstants.FarLightPartsPerAxis), the parts of a cone, and
+// the most parts that the buffer holds.
+layout(constant_id = 17) const int farPartsPerAxis = 1;
+const int FarParts = farPartsPerAxis * farPartsPerAxis;
+const int MaxFarParts = 9;
 // THE RESTRAINT's share of a gray level (restraintWeight): 1 since #191, so every surface keeps its whole bounce.
 const float NeutralSourceShare = 1.0;
 // The paint words of a look (THE PLANES' LOOK) sum, in integers, products as small as area x weight x colored part, and
@@ -33,8 +38,9 @@ struct GroupLight
     vec4 total;
     vec4 grayKept;
 };
-// The far light of one direction that arrives through one face of the far store, one of its sums (THE FACES' PARTS).
-struct FarPart
+// The far light of one part of a direction's cone that arrives through one face of the far store, one of its sums (THE
+// FACES' SUMS).
+struct FaceSum
 {
     vec4 shown;   // rgb the sum that the last draw showed, w of the cone's light the solid angle that the sum covers
     vec3 target;  // the sum of the face's latest capture
@@ -68,17 +74,19 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
     uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
     uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
-    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,111,936
-    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 58,231,680
-    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,904,832
-    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
-    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
-    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
-    FarPart farParts[Directions * 21];                 // 32 B each, 3 faces × 7 sums per direction (THE FACES' PARTS), offset 65,716,608
-    vec4 coneLight[Directions];                        // rgb the mean far light of each direction's cone at the eye (THE FAR LOBES), offset 65,738,112
-    uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 65,738,624
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 69,328,768
+    vec4 borderLight[Directions * MaxFarParts * 12];   // rgb the far light of each part of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
+    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,161,088
+    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 58,280,832
+    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,953,984
+    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,468,576
+    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,497,760
+    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,844,064: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    FaceSum faceSums[Directions * MaxFarParts * 21];   // 32 B each, 3 faces × 7 sums per part of each direction's cone (THE FACES' SUMS), offset 65,765,760
+    vec4 coneLight[Directions * MaxFarParts];          // rgb the mean far light of each part of each direction's cone at the eye, w its solid angle (THE FAR LOBES), offset 65,959,296
+    vec4 farLines[Directions * MaxFarParts];           // each part's line: x, y its sweep's shifts, z its share of the cone's solid angle (THE TURNED LINES), offset 65,963,904
+    uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 65,968,512
+    uvec2 farWindow[CellCount * 12 * MaxFarParts];     // half4 the far lobes of each cell's last frames, by the cell's place in its grid's ring (THE FAR WINDOW), offset 69,558,656
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 81,675,392
 }
 volume;
 
@@ -589,12 +597,12 @@ float readShare(int level, vec4 grid, vec3 p)
 // each lobe L. Where a cone is dark at the eye, the light counts as uniform in the cone (farUniformShare). A cone lies in
 // its source's octant, so its entries for the three axes that face away from the octant are 0.
 //
-// THE FACES' PARTS. A draw redraws a few faces of the far store, so each direction keeps its sums per face, and each part
-// moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
-// irradiance. farParts[(d * 3 + a) * 7 + s] holds the sums over the texels of d's cone on its face of axis a: for the
-// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side, and the cone's light (s = 6). An
-// entry of borderLight is the sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every
-// entry whole in one draw, and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame.
+// THE FACES' SUMS. A draw redraws a few faces of the far store, so each part of each cone keeps its sums per face, and each
+// sum moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
+// irradiance. faceSums[((d * MaxFarParts + p) * 3 + a) * 7 + s] holds the sums over the texels of part p of d's cone on its
+// face of axis a: for the diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side, and the
+// part's light (s = 6). An entry of borderLight is the sum of its three faces' sums as this draw shows them. Before the
+// sums per face, a redrawn face reached every entry whole in one draw, and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame.
 // Only a draw that captures a face changes the face's target: the stars' mean goes into it too, with the width of a star
 // and the axes of the root at the capture.
 //
@@ -609,6 +617,59 @@ vec2 farUniformShare(int direction, int axis)
 {
     int major = direction % 4;
     return major == 3 ? vec2(0.0582855, 0.0344486) : major == axis ? vec2(0.1144036, 0.1954105) : vec2(0.0386556, 0.0100706);
+}
+
+// THE TURNED LINES (#205). A sweep carries a cone's light along one line, and a cone is about 0.4 sr wide. Under a roof
+// the line of the cone that holds a band at the horizon rose 17.5°, met the roof and gave the eye 0.17 of the band that it
+// sees below the roof's edge. So each cone splits into FarParts parts, farPartsPerAxis by farPartsPerAxis, by the two
+// tangents across its source (farPartOf; FarLightParts in C#). Each part has its own far light at each place of the border
+// (THE BORDER'S PLACES), its own far lobes at the eye (THE FAR LOBES) and its own line: its mean direction of travel, by
+// the solid angle of its directions. In each frame the first bounce's sweeps carry one part of each direction's cone,
+// farPartOfFrame(d, phase), and the parts of the directions are staggered, so a frame mixes every part. A part's sweep
+// keeps the four taps of its direction and their transfers: the share of the tapped light that the cover and the planes
+// let through, the prep's weight over the tap's share of the direction's own line. It takes the shares of its own line
+// over those taps instead (volume_sweep.comp, farTapWeights). With one part, the sweeps carry each cone along its source,
+// as before the parts.
+//
+// The filter (volume_filter.comp) adds FarParts · Σ_d farField_d F[d][p][n] / M[d][p] to each lobe for the parts p of the
+// frame. Each part's F / M is at most the part's solid angle over π, so a frame's estimate is at most FarParts times the
+// cone's. Over FarParts frames each direction shows each part once, so the mean of the frames is Σ_d Σ_p farField_dp
+// F[d][p][n] / M[d][p], which gives each lobe the light of its own directions. In the open at the eye it is the far store's
+// cosine sum. A part with no directions, which the cone does not reach, has the share 0 and adds nothing in its frames.
+//
+// THE FAR WINDOW. One frame's estimate jumps from part to part, so each cell keeps the far lobes of its last FarParts
+// frames and shows their mean. A settled cell then holds still, and a change of the far light takes up to FarParts frames
+// more (#208's study of the turned lines: the mean of the turns, eased over a turn alone, flickered by up to 68 levels of
+// 255 on the walk's floor with 3 × 3 parts). The window of a cell belongs to the cell's place in its grid's lattice: it
+// lies at the cell's slot in a ring of its grid, as THE BORDER'S PLACES do on the faces, so a cell keeps its window
+// while the grid moves. A cell that the move brings in takes the window of the cell next to it that the last frame held.
+// Each frame writes the slot of farWindowSlot and reads them all. After a reset of the history (a camera cut, the first
+// frame, an anchor that started over, a move longer than a grid) the window holds the frames since the reset alone.
+
+// The part of direction `d`'s cone that holds the unit vector `w` (THE TURNED LINES): column * farPartsPerAxis + row, by
+// the tangent across the source toward the horizon and the other tangent, each over [−FarPartReach, FarPartReach] in equal
+// steps. A direction past an end counts in the part at that end.
+const float FarPartReach = 0.36;
+int farPartOf(int d, vec3 w)
+{
+    vec3 source = -normalize(vec3(directionStep(d)));
+    vec3 across = normalize(cross(source, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(source, across);
+    vec2 tangents = vec2(dot(w, across), dot(w, up));
+    ivec2 at = clamp(ivec2((tangents / FarPartReach + 1.0) * 0.5 * float(farPartsPerAxis)), ivec2(0), ivec2(farPartsPerAxis - 1));
+    return at.x * farPartsPerAxis + at.y;
+}
+
+// The part of direction `d`'s cone that the sweeps carry in the frame `phase` frames after the window's reset.
+int farPartOfFrame(int d, uint phase)
+{
+    return int((phase + uint(d)) % uint(FarParts));
+}
+
+// The slot of the window that the frame `phase` frames after the reset writes (THE FAR WINDOW).
+int farWindowSlot(uint phase)
+{
+    return int(phase % uint(FarParts));
 }
 
 // The index in both fields of the parent's cell at the cell `c` of a finer `level`. `inParent` is gridInParent(level). A

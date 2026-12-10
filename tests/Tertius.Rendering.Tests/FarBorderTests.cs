@@ -16,7 +16,9 @@ public sealed class FarBorderTests
     private static readonly Vector3 Sky = new(0.6f, 0.4f, 0.25f);
 
     /// <summary>
-    /// A renderer with the map at the tests' face size, drawing every face in each frame, and the light volume on.
+    /// A renderer with the map at the tests' face size, drawing every face in each frame, and the light volume on. The
+    /// tests read the first draw of a still and replicate the filter of whole cones, so they sweep whole cones, without
+    /// THE TURNED LINES and their warm-up draws.
     /// </summary>
     private static VulkanRenderer Renderer() =>
         Gpu.Headless(
@@ -27,7 +29,8 @@ public sealed class FarBorderTests
                 FaceSize = EnvironmentScenes.FaceSize,
                 FacesPerFrame = CubeFaces.Count,
             },
-            lightVolume: true
+            lightVolume: true,
+            farLightParts: 1
         );
 
     /// <summary>
@@ -612,28 +615,34 @@ public sealed class FarBorderTests
     /// (0.956 against 0.491 at 2 m). A glossy floor checks that the broad glossy read counts the sky once too, within
     /// 3%: its reflected direction rises 14 degrees at 7 m, and the field's cones of about 0.4 sr around it take in some
     /// of the floor below the horizon (2.5% at 7 m). A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6%
-    /// where that grid reads it, and nothing beyond 4 m.
+    /// where that grid reads it, and nothing beyond 4 m. THE TURNED LINES of 3 × 3 parts read 0.3% to 1% less near the
+    /// eye: light near a part's edge can fall in the next part at a place, whose shape at the eye differs. So their 2.5 m
+    /// floor keeps 4%.
     /// </summary>
     [Theory]
-    [InlineData(1.7f, 1f, 0.9f, 0.02f)]
-    [InlineData(1.7f, 2f, 0.9f, 0.02f)]
-    [InlineData(1.7f, 5f, 0.9f, 0.02f)]
-    [InlineData(1.7f, 6.25f, 0.9f, 0.02f)]
-    [InlineData(1.7f, 7f, 0.9f, 0.02f)]
-    [InlineData(1.7f, 8.25f, 0.9f, 0.02f)]
-    [InlineData(1.7f, 2f, 0.35f, 0.03f)]
-    [InlineData(1.7f, 7f, 0.35f, 0.03f)]
-    [InlineData(2.5f, 3f, 0.9f, 0.03f)]
-    [InlineData(2.5f, 6.25f, 0.9f, 0.02f)]
+    [InlineData(1.7f, 1f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 2f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 5f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 6.25f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 7f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 8.25f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 2f, 0.35f, 0.03f, 1)]
+    [InlineData(1.7f, 7f, 0.35f, 0.03f, 1)]
+    [InlineData(2.5f, 3f, 0.9f, 0.03f, 1)]
+    [InlineData(2.5f, 6.25f, 0.9f, 0.02f, 1)]
+    [InlineData(1.7f, 2f, 0.9f, 0.02f, 3)]
+    [InlineData(1.7f, 7f, 0.35f, 0.03f, 3)]
+    [InlineData(2.5f, 3f, 0.9f, 0.04f, 3)]
     public void AnOpenFloorTakesTheSkysLightOnceAtEveryDistance(
         float below,
         float distance,
         float roughness,
-        float tolerance
+        float tolerance,
+        int parts
     )
     {
-        float alone = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: false);
-        float volume = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: true);
+        float alone = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: false, parts: parts);
+        float volume = OpenFloorRed(below: below, distance: distance, roughness: roughness, lightVolume: true, parts: parts);
 
         VolumeTestReport.Write(
             $"open floor {below} m below, {distance} m ahead, roughness {roughness}: red {volume:G4} with the volume, {alone:G4} with the map alone"
@@ -646,9 +655,10 @@ public sealed class FarBorderTests
 
     /// <summary>
     /// The mean red of the 4 × 4 center pixels of a settled view of an open white floor <paramref name="below"/> under
-    /// the eye and <paramref name="distance"/> ahead, under the uniform sky.
+    /// the eye and <paramref name="distance"/> ahead, under the uniform sky, with <paramref name="parts"/> parts per axis of
+    /// each far cone.
     /// </summary>
-    private static float OpenFloorRed(float below, float distance, float roughness, bool lightVolume)
+    private static float OpenFloorRed(float below, float distance, float roughness, bool lightVolume, int parts)
     {
         VulkanRenderer renderer = Gpu.CreateHeadless(
             new RendererOptions
@@ -667,6 +677,7 @@ public sealed class FarBorderTests
                 },
                 ScreenTrace = new NoScreenTrace(),
                 LightVolume = lightVolume,
+                FarLightPartsPerAxis = parts,
                 ContactOcclusion = false,
             }
         );

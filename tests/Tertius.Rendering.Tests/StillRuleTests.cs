@@ -176,6 +176,7 @@ public sealed class StillRuleTests
                     Exposure = new FixedExposure(0),
                     ScreenTrace = new NoScreenTrace(),
                     Upscaling = new NoUpscaling(),
+                    FarLightPartsPerAxis = 1,
                 },
                 headless: true
             )
@@ -191,6 +192,7 @@ public sealed class StillRuleTests
                     Exposure = AutoExposure.Default,
                     ScreenTrace = new NoScreenTrace(),
                     Upscaling = new NoUpscaling(),
+                    FarLightPartsPerAxis = 1,
                 },
                 headless: true
             )
@@ -209,6 +211,7 @@ public sealed class StillRuleTests
                     ScreenTrace = ScreenTrace.Default,
                     Upscaling = new NoUpscaling(),
                     WarmUpFrames = 5,
+                    FarLightPartsPerAxis = 1,
                 },
                 headless: true
             )
@@ -225,11 +228,64 @@ public sealed class StillRuleTests
                     ScreenTrace = ScreenTrace.Default,
                     Upscaling = new NoUpscaling(),
                     WarmUpFrames = 0,
+                    FarLightPartsPerAxis = 1,
                 },
                 headless: true
             )
             .WarmUpDraws.Should()
             .Be(1, "the larger need wins: the exposure still needs a draw to adapt in");
+
+    [Theory]
+    [InlineData(2, 4)]
+    [InlineData(3, 9)]
+    public void AStillWithTurnedLinesTakesAWarmUpDrawForEachPartOfACone(int partsPerAxis, int parts) =>
+        StillRule
+            .For(
+                new RendererOptions
+                {
+                    Exposure = AutoExposure.Default,
+                    ScreenTrace = new NoScreenTrace(),
+                    Upscaling = new NoUpscaling(),
+                    FarLightPartsPerAxis = partsPerAxis,
+                },
+                headless: true
+            )
+            .WarmUpDraws.Should()
+            .Be(parts, "the draw that resets the far window carries whole cones, and each later draw fills its slot of one part");
+
+    [Fact]
+    public void AStillWithTurnedLinesButNoLightVolumeTakesNoWarmUpDrawForThem() =>
+        StillRule
+            .For(
+                new RendererOptions
+                {
+                    Exposure = new FixedExposure(0),
+                    ScreenTrace = new NoScreenTrace(),
+                    Upscaling = new NoUpscaling(),
+                    LightVolume = false,
+                    FarLightPartsPerAxis = 3,
+                },
+                headless: true
+            )
+            .WarmUpDraws.Should()
+            .Be(0, "without the light volume no far window holds frames");
+
+    [Fact]
+    public void AStillWithTurnedLinesButNoEnvironmentMapTakesNoWarmUpDrawForThem() =>
+        StillRule
+            .For(
+                new RendererOptions
+                {
+                    Exposure = new FixedExposure(0),
+                    ScreenTrace = new NoScreenTrace(),
+                    Upscaling = new NoUpscaling(),
+                    EnvironmentMap = new NoEnvironmentMap(),
+                    FarLightPartsPerAxis = 3,
+                },
+                headless: true
+            )
+            .WarmUpDraws.Should()
+            .Be(0, "without the environment map no far store lights the far window");
 
     [Fact]
     public void AWindowedRendererDrawsEachSnapshotOnceEvenAfterAStepOfZero() =>

@@ -15,13 +15,18 @@ public sealed class FarBorderEaseTests
     /// <summary>The draws of one turn of a single map's faces at one face per draw.</summary>
     private const int Turn = 6;
 
+    /// <summary>
+    /// A renderer at <paramref name="facesPerFrame"/> faces per draw. The tests read the far lobes' ease, which the far
+    /// window of THE TURNED LINES would spread over more draws, so they sweep whole cones.
+    /// </summary>
     private static VulkanRenderer Renderer(int facesPerFrame = 1) =>
         Gpu.Headless(
             width: 96,
             height: 64,
             environmentMap: new SceneEnvironmentMap(FaceSize: EnvironmentScenes.FaceSize, FacesPerFrame: facesPerFrame),
             warmUpFrames: 0,
-            lightVolume: true
+            lightVolume: true,
+            farLightParts: 1
         );
 
     private static RenderSnapshot Space()

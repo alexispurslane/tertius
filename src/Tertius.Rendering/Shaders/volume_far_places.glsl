@@ -15,8 +15,8 @@ layout(set = VOLUME_SET, binding = 3, std430) FAR_PLACES_ACCESS buffer FarPlaces
     uvec4 ring;                               // xyz the slot of the outer grid's low cell along each axis (farPlaceSlot)
     uint points[MaxSide * MaxSide * MaxSide]; // the outer grid's field points, as volume.fieldPoints
     uint ends[6 * FarPlacesPerFace];          // the last draw of each place's move
-    uvec2 shown[FarCones];                    // half4 the far light of each cone of each place as this draw shows it
-    uvec2 targets[FarCones];                  // half4 the far light that each cone's place last read
+    uvec2 shown[FarCones * MaxFarParts];      // half4 the far light of each part of each cone of each place as this draw shows it, w its lines' weight
+    uvec2 targets[FarCones * MaxFarParts];    // half4 the far light that each part's place last read, w its lines' weight
 }
 farPlaces;
 
@@ -35,14 +35,29 @@ int farConeOf(int axis, int direction)
     int below = octant & ((1 << axis) - 1);
     return (below | ((octant >> (axis + 1)) << axis)) * 4 + (direction & 3);
 }
-// The far light that enters the outer grid from the cell `c` outside it along `direction`, whose major axis is
-// `axis`. A cell past an edge or a corner lies outside along several axes. It takes the face of the major axis if it lies
-// outside along that one, and else the first.
-vec3 borderFarLight(ivec3 c, int direction, int axis)
+// The index in shown and targets of part `part` of cone `cone` of the place in `slot`.
+int farConePartIndex(int slot, int cone, int part)
+{
+    return (slot * FarConesPerPlace + cone) * MaxFarParts + part;
+}
+// The far light of part `part` of `direction`'s cone (THE TURNED LINES) that enters the outer grid from the cell `c` outside
+// it along `direction`, whose major axis is `axis`, or of the whole cone for a part below 0: the mean of its parts by their
+// lines' weights. A cell past an edge or a corner lies outside along several axes. It takes the face of the major axis if
+// it lies outside along that one, and else the first.
+vec3 borderFarLight(ivec3 c, int direction, int axis, int part)
 {
     bvec3 outside = bvec3(uvec3(lessThan(c, ivec3(0))) | uvec3(greaterThanEqual(c, ivec3(MaxSide))));
     if (!outside[axis])
         axis = outside.x ? 0 : outside.y ? 1 : 2;
     int slot = farPlaceSlot(axis, c[axis] < 0, clamp(c, ivec3(0), ivec3(MaxSide - 1)));
-    return unpackHalf4(farPlaces.shown[slot * FarConesPerPlace + farConeOf(axis, direction)]).rgb;
+    int cone = farConeOf(axis, direction);
+    if (part >= 0)
+        return unpackHalf4(farPlaces.shown[farConePartIndex(slot, cone, part)]).rgb;
+    vec4 sum = vec4(0.0);
+    for (int p = 0; p < FarParts; ++p)
+    {
+        vec4 shown = unpackHalf4(farPlaces.shown[farConePartIndex(slot, cone, p)]);
+        sum += shown.w * vec4(shown.rgb, 1.0);
+    }
+    return sum.w > 0.0 ? sum.rgb / sum.w : vec3(0.0);
 }

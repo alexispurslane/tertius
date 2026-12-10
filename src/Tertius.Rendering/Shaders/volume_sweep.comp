@@ -8,6 +8,9 @@ layout(local_size_x = 9, local_size_y = 9) in;
 layout(push_constant) uniform Sweep
 {
     int level;
+    uint phase; // the frames since the far window's reset (THE TURNED LINES)
+    uint filled;
+    uint whole; // 1 on the frame of the window's reset, which sweeps whole cones (THE FAR WINDOW)
 }
 pass;
 // Whether the sweep carries the far light (ShaderConstants.CarriesFarLight).
@@ -17,42 +20,58 @@ layout(constant_id = 16) const bool carriesFarLight = false;
 shared vec4 plane[2][MaxSide * MaxSide];
 shared uvec2 farPlane[2][MaxSide * MaxSide];
 
-// Adds the light that enters the level's grid from the cell `c` outside it to the near light and the transmission `near`
-// and to the far light `far` (THE BORDER in volume.glsl).
+// Adds the light that enters the level's grid from the cell `c` outside it to the near light and the transmission `near`,
+// by `weight`, and to the far light `far` of part `part` of the direction's cone, by `farWeight` (THE BORDER and THE
+// TURNED LINES in volume.glsl).
 void addFromOutside(
-    float weight, ivec3 c, int level, int direction, int axis, vec4 inParent, inout vec4 near, inout vec3 far)
+    float weight, float farWeight, ivec3 c, int level, int direction, int axis, int part, vec4 inParent,
+    inout vec4 near, inout vec3 far)
 {
     if (level + 1 == Levels)
     {
         near.a += weight;
-        if (carriesFarLight)
-            far += weight * borderFarLight(c, direction, axis);
+        if (carriesFarLight && farWeight > 0.0)
+            far += farWeight * borderFarLight(c, direction, axis, part);
     }
     else
     {
         int index = parentFieldIndex(c, level, direction, inParent);
         near += weight * fieldOf(volume.field[index]);
-        if (carriesFarLight)
-            far += weight * unpackHalf4(volume.farField[index]).rgb;
+        if (carriesFarLight && farWeight > 0.0)
+            far += farWeight * unpackHalf4(volume.farField[index]).rgb;
     }
 }
 
-// Adds the light of the sweep's tap at the cell `c`, which lies in the slice before `slice` or outside the grid.
+// Adds the light of the sweep's tap at the cell `c`, which lies in the slice before `slice` or outside the grid: the near
+// light by `weight` and the far light by `farWeight`.
 void addTap(
-    float weight, ivec3 c, int u, int v, int slice, int level, int direction, int axis, vec4 inParent,
-    inout vec4 near, inout vec3 far)
+    float weight, float farWeight, ivec3 c, int u, int v, int slice, int level, int direction, int axis, int part,
+    vec4 inParent, inout vec4 near, inout vec3 far)
 {
-    if (weight <= 0.0)
+    if (weight <= 0.0 && farWeight <= 0.0)
         return;
     if (withinGrid(level, c))
     {
         int last = (slice + 1) % 2, at = c[u] + MaxSide * c[v];
         near += weight * plane[last][at];
         if (carriesFarLight)
-            far += weight * unpackHalf4(farPlane[last][at]).rgb;
+            far += farWeight * unpackHalf4(farPlane[last][at]).rgb;
     }
     else
-        addFromOutside(weight, c, level, direction, axis, inParent, near, far);
+        addFromOutside(weight, farWeight, c, level, direction, axis, part, inParent, near, far);
+}
+
+// The weights of the four taps for the far light of a part of the cone of `direction` whose line has the shifts `line`
+// (THE TURNED LINES in volume.glsl). Each tap keeps its transfer, the prep's weight `weights` over the tap's share of the
+// direction's own line `shares`, and takes the share of the part's line. The diagonal direction's own line falls on its
+// last tap alone, so its other three take their transfers from the tilted direction of its octant along the same major
+// axis, whose taps are the same four, in `twinWeights` over `twinShares`.
+vec4 farTapWeights(vec4 weights, vec4 shares, vec4 twinWeights, vec4 twinShares, vec2 line)
+{
+    vec4 transfer = mix(twinWeights / max(twinShares, vec4(1e-6)), weights / max(shares, vec4(1e-6)), greaterThan(shares, vec4(0.0)));
+    vec2 inverse = 1.0 - line;
+    vec4 lineShares = vec4(inverse.x * inverse.y, line.x * inverse.y, inverse.x * line.y, line.x * line.y);
+    return lineShares * clamp(transfer, vec4(0.0), vec4(1.0));
 }
 
 void main()
@@ -66,10 +85,16 @@ void main()
     int u = (axis + 1) % 3, v = (axis + 2) % 3;
 
     ivec3 off0, off1, off2, off3;
-    sweepTap(step, 0, off0);
-    sweepTap(step, 1, off1);
-    sweepTap(step, 2, off2);
-    sweepTap(step, 3, off3);
+    vec4 shares = vec4(sweepTap(step, 0, off0), sweepTap(step, 1, off1), sweepTap(step, 2, off2), sweepTap(step, 3, off3));
+    // THE TURNED LINES: this frame's part of the direction's cone and its line. With one part, and on the frame of the
+    // window's reset, the far light takes the near light's weights along the direction's own line, for the whole cone.
+    bool turned = carriesFarLight && FarParts > 1 && pass.whole == 0u;
+    int part = turned ? farPartOfFrame(direction, pass.phase) : FarParts > 1 ? -1 : 0;
+    vec4 line = volume.farLines[direction * MaxFarParts + max(part, 0)];
+    int twin = direction - direction % 4 + majorAxis(step);
+    ivec3 twinStep = directionStep(twin), twinOffset;
+    vec4 twinShares = vec4(sweepTap(twinStep, 0, twinOffset), sweepTap(twinStep, 1, twinOffset),
+                           sweepTap(twinStep, 2, twinOffset), sweepTap(twinStep, 3, twinOffset));
 
     for (int slice = 0; slice < side; ++slice)
     {
@@ -92,14 +117,30 @@ void main()
             float emitB = unpackHalf2x16(prep.y & 0xffffu).x;
             float wParent = float((prep.y >> 16u) & 0x7fffu) * (1.0 / 32767.0);
 
+            vec4 weights = vec4(w01, w23);
+            vec4 farWeights = weights;
+            float farParent = wParent;
+            if (turned)
+            {
+                vec4 twinWeights = weights;
+                if (direction != twin)
+                {
+                    uvec4 twinPrep = volume.sweepPrep[fieldIndex(level, twin, local)];
+                    twinWeights = vec4(unpackUnorm2x16(twinPrep.z), unpackUnorm2x16(twinPrep.w));
+                }
+                // A part that the cone does not reach carries nothing.
+                farWeights = line.z > 0.0 ? farTapWeights(weights, shares, twinWeights, twinShares, line.xy) : vec4(0.0);
+                farParent = line.z > 0.0 ? wParent : 0.0;
+            }
+
             vec4 outgoing = vec4(emitRG, emitB, 0.0);
             vec3 far = vec3(0.0);
-            addTap(w01.x, c + off0, u, v, slice, level, direction, axis, inParent, outgoing, far);
-            addTap(w01.y, c + off1, u, v, slice, level, direction, axis, inParent, outgoing, far);
-            addTap(w23.x, c + off2, u, v, slice, level, direction, axis, inParent, outgoing, far);
-            addTap(w23.y, c + off3, u, v, slice, level, direction, axis, inParent, outgoing, far);
-            if (wParent > 0.0)
-                addFromOutside(wParent, c, level, direction, axis, inParent, outgoing, far);
+            addTap(weights.x, farWeights.x, c + off0, u, v, slice, level, direction, axis, part, inParent, outgoing, far);
+            addTap(weights.y, farWeights.y, c + off1, u, v, slice, level, direction, axis, part, inParent, outgoing, far);
+            addTap(weights.z, farWeights.z, c + off2, u, v, slice, level, direction, axis, part, inParent, outgoing, far);
+            addTap(weights.w, farWeights.w, c + off3, u, v, slice, level, direction, axis, part, inParent, outgoing, far);
+            if (wParent > 0.0 || farParent > 0.0)
+                addFromOutside(wParent, farParent, c, level, direction, axis, part, inParent, outgoing, far);
 
             int onPlane = xy.x + MaxSide * xy.y;
             outgoing = clamp(outgoing, vec4(0.0), vec4(MaxFieldValue));
