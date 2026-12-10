@@ -262,6 +262,59 @@ public sealed class FarLightEaseTests
     }
 
     /// <summary>
+    /// A glowing panel stands 8.5 m from the eye, inside the outer grid's box, 0.5 m from its face. The eye moves by 2 cm
+    /// along X from 0.49 m, and the grid snaps by one cell, so the panel lies outside the box. On the draw of the move,
+    /// the places on the box's face read the panel, as a new renderer's places do, though the far store's faces are up to a
+    /// turn old. The far store kept the panel before the move, because it lay outside the far box, the box less 1 m on
+    /// every side (volume_layout.glsl, THE FAR BOX). Without the inset, the store lacked the panel until its face came
+    /// round again.
+    /// </summary>
+    [Fact]
+    public void APanelThatTheGridsMoveLeavesOutsideTheBoxLightsTheBorderOnTheDrawOfTheMove()
+    {
+        const float from = 0.49f,
+            to = from + 0.02f;
+        float[] expected;
+        VulkanRenderer fresh = Renderer(),
+            renderer = Renderer();
+        try
+        {
+            RenderSnapshot atOnce = Space(to);
+            AddInnerPanel(fresh, atOnce);
+            expected = Draw(fresh, atOnce);
+            float brightest = BrightestOf(expected);
+
+            RenderSnapshot snapshot = Space();
+            AddInnerPanel(renderer, snapshot);
+            Draw(renderer, snapshot);
+            MoveTo(snapshot, from);
+            Draw(renderer, snapshot, draws: 4 * Turn);
+            MoveTo(snapshot, to);
+
+            Difference(shown: Draw(renderer, snapshot), expected: expected, brightest: brightest)
+                .Should()
+                .BeLessThan(0.12f, "the far store held the panel before the move");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Gpu.DisposeAndAssertClean(fresh);
+        }
+
+        static void AddInnerPanel(VulkanRenderer target, RenderSnapshot snapshot) =>
+            snapshot.Instances.Add(
+                EnvironmentScenes.Facing(
+                    plane: target.CreateMesh(Primitives.Plane(1f)),
+                    material: EnvironmentScenes.Emissive(target, new(20f)),
+                    center: new(-8.5f, 0, 0),
+                    normal: Vector3.UnitX,
+                    halfSize: 4,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+    }
+
+    /// <summary>
     /// After a camera cut, the border's places show what a new renderer shows at the new place: neither the light that
     /// they read at the old place, nor the far store's surfaces lit by the old place's surroundings (face_light.glsl, THE
     /// SURROUNDINGS). The old place lies in front of a glowing panel. The new place has no light, only a white surface that
