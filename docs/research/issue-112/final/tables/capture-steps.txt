@@ -1,21 +1,21 @@
-{'eased': (130, 5, 36, 64), 'at once': (130, 5, 36, 64), 'every face': (130, 5, 36, 64)}
-roughness below 0.4: 5148 steps of tiles
-  eased      specular 99th  15.09%  99.9th  31.70%  largest 119.10%  over 5%: 286
-  eased      diffuse  99th 1309.65%  99.9th 4574.96%  largest 7579.03%  over 5%: 712
-  at once    specular 99th  14.58%  99.9th  33.52%  largest 118.85%  over 5%: 290
-  at once    diffuse  99th 1298.70%  99.9th 4522.29%  largest 7455.35%  over 5%: 707
-  every face specular 99th  13.90%  99.9th  28.08%  largest 125.92%  over 5%: 306
-  every face diffuse  99th 1270.56%  99.9th 4314.33%  largest 7197.17%  over 5%: 700
+{'eased': (127, 5, 36, 64), 'at once': (127, 5, 36, 64), 'every face': (127, 5, 36, 64)}
+roughness below 0.4: 5046 steps of tiles
+  eased      specular 99th  15.19%  99.9th  32.13%  largest 120.62%  over 5%: 289
+  eased      diffuse  99th 1375.87%  99.9th 4645.31%  largest 7675.85%  over 5%: 703
+  at once    specular 99th  14.98%  99.9th  34.06%  largest 120.37%  over 5%: 291
+  at once    diffuse  99th 1359.52%  99.9th 4585.00%  largest 7550.39%  over 5%: 697
+  every face specular 99th  14.25%  99.9th  28.62%  largest 127.55%  over 5%: 307
+  every face diffuse  99th 1313.70%  99.9th 4376.33%  largest 7290.62%  over 5%: 698
   at once: specular steps more than 5% beyond every face: 20, more than 20%: 3
-    x0 y1, readouts 52 to 53: eased 0.001 0.000 0.000 0.001 0.009 0.020 (step -36.3%, diffuse -38.6%) | at once 0.001 0.000 0.000 0.001 0.010 0.021 (step -37.7%, diffuse -38.0%) | every face 0.001 0.000 0.000 0.000 0.003 0.006 (step -8.1%, diffuse -13.6%)
-    x1 y3, readouts 90 to 91: eased 0.000 0.000 0.000 0.000 0.007 0.015 (step -29.6%, diffuse -30.8%) | at once 0.000 0.000 0.000 0.000 0.008 0.018 (step -32.5%, diffuse -30.0%) | every face 0.000 0.000 0.000 0.000 0.002 0.006 (step -7.2%, diffuse -7.0%)
-    x2 y2, readouts 90 to 91: eased 0.000 0.000 0.000 0.001 0.008 0.016 (step -28.0%, diffuse -35.0%) | at once 0.000 0.000 0.000 0.001 0.008 0.019 (step -31.1%, diffuse -34.4%) | every face 0.000 0.000 0.000 0.000 0.002 0.008 (step -6.3%, diffuse -7.8%)
-    x0 y4, readouts 90 to 91: eased 0.002 0.001 0.000 0.000 0.006 0.021 (step -23.6%, diffuse -26.8%) | at once 0.002 0.001 0.000 0.000 0.007 0.025 (step -28.3%, diffuse -26.2%) | every face 0.001 0.001 0.000 0.000 0.003 0.012 (step -11.2%, diffuse -6.0%)
+    x0 y1, readouts 52 to 53: eased 0.001 0.000 0.000 0.001 0.009 0.020 (step -36.8%, diffuse -39.1%) | at once 0.001 0.000 0.000 0.001 0.010 0.021 (step -38.2%, diffuse -38.4%) | every face 0.001 0.000 0.000 0.000 0.003 0.006 (step -8.2%, diffuse -13.8%)
+    x1 y3, readouts 90 to 91: eased 0.000 0.000 0.000 0.000 0.007 0.015 (step -30.0%, diffuse -31.2%) | at once 0.000 0.000 0.000 0.000 0.008 0.018 (step -32.9%, diffuse -30.4%) | every face 0.000 0.000 0.000 0.000 0.002 0.006 (step -7.3%, diffuse -7.1%)
+    x2 y2, readouts 90 to 91: eased 0.000 0.000 0.000 0.001 0.008 0.016 (step -28.4%, diffuse -35.4%) | at once 0.000 0.000 0.000 0.001 0.008 0.019 (step -31.5%, diffuse -34.9%) | every face 0.000 0.000 0.000 0.000 0.002 0.008 (step -6.3%, diffuse -7.9%)
+    x0 y4, readouts 90 to 91: eased 0.002 0.001 0.000 0.000 0.006 0.021 (step -23.9%, diffuse -27.1%) | at once 0.002 0.001 0.000 0.000 0.007 0.025 (step -28.6%, diffuse -26.6%) | every face 0.001 0.001 0.000 0.000 0.003 0.012 (step -11.3%, diffuse -6.1%)
   eased: specular steps more than 5% beyond every face: 17, more than 20%: 3
-    x0 y1, readouts 52 to 53: eased 0.001 0.000 0.000 0.001 0.009 0.020 (step -36.3%, diffuse -38.6%) | at once 0.001 0.000 0.000 0.001 0.010 0.021 (step -37.7%, diffuse -38.0%) | every face 0.001 0.000 0.000 0.000 0.003 0.006 (step -8.1%, diffuse -13.6%)
-    x1 y3, readouts 90 to 91: eased 0.000 0.000 0.000 0.000 0.007 0.015 (step -29.6%, diffuse -30.8%) | at once 0.000 0.000 0.000 0.000 0.008 0.018 (step -32.5%, diffuse -30.0%) | every face 0.000 0.000 0.000 0.000 0.002 0.006 (step -7.2%, diffuse -7.0%)
-    x2 y2, readouts 90 to 91: eased 0.000 0.000 0.000 0.001 0.008 0.016 (step -28.0%, diffuse -35.0%) | at once 0.000 0.000 0.000 0.001 0.008 0.019 (step -31.1%, diffuse -34.4%) | every face 0.000 0.000 0.000 0.000 0.002 0.008 (step -6.3%, diffuse -7.8%)
-    x0 y4, readouts 90 to 91: eased 0.002 0.001 0.000 0.000 0.006 0.021 (step -23.6%, diffuse -26.8%) | at once 0.002 0.001 0.000 0.000 0.007 0.025 (step -28.3%, diffuse -26.2%) | every face 0.001 0.001 0.000 0.000 0.003 0.012 (step -11.2%, diffuse -6.0%)
+    x0 y1, readouts 52 to 53: eased 0.001 0.000 0.000 0.001 0.009 0.020 (step -36.8%, diffuse -39.1%) | at once 0.001 0.000 0.000 0.001 0.010 0.021 (step -38.2%, diffuse -38.4%) | every face 0.001 0.000 0.000 0.000 0.003 0.006 (step -8.2%, diffuse -13.8%)
+    x1 y3, readouts 90 to 91: eased 0.000 0.000 0.000 0.000 0.007 0.015 (step -30.0%, diffuse -31.2%) | at once 0.000 0.000 0.000 0.000 0.008 0.018 (step -32.9%, diffuse -30.4%) | every face 0.000 0.000 0.000 0.000 0.002 0.006 (step -7.3%, diffuse -7.1%)
+    x2 y2, readouts 90 to 91: eased 0.000 0.000 0.000 0.001 0.008 0.016 (step -28.4%, diffuse -35.4%) | at once 0.000 0.000 0.000 0.001 0.008 0.019 (step -31.5%, diffuse -34.9%) | every face 0.000 0.000 0.000 0.000 0.002 0.008 (step -6.3%, diffuse -7.9%)
+    x0 y4, readouts 90 to 91: eased 0.002 0.001 0.000 0.000 0.006 0.021 (step -23.9%, diffuse -27.1%) | at once 0.002 0.001 0.000 0.000 0.007 0.025 (step -28.6%, diffuse -26.6%) | every face 0.001 0.001 0.000 0.000 0.003 0.012 (step -11.3%, diffuse -6.1%)
 roughness 0.4 to 0.5: 15 steps of tiles
   eased      specular 99th   3.01%  99.9th   3.17%  largest   3.19%  over 5%: 0
   eased      diffuse  99th   2.61%  99.9th   2.62%  largest   2.62%  over 5%: 0
@@ -33,28 +33,28 @@ roughness 0.4 to 0.5: 15 steps of tiles
     x22 y0, readouts 8 to 9: eased 0.016 0.016 0.015 0.015 0.014 0.013 (step -0.8%, diffuse -2.5%) | at once 0.016 0.016 0.015 0.015 0.014 0.013 (step -0.8%, diffuse -2.5%) | every face 0.017 0.016 0.016 0.015 0.015 0.015 (step -0.1%, diffuse +2.3%)
     x41 y0, readouts 1 to 2: eased 0.025 0.026 0.027 0.025 0.025 (step +1.8%, diffuse +0.4%) | at once 0.025 0.026 0.027 0.025 0.025 (step +1.8%, diffuse +0.4%) | every face 0.025 0.026 0.027 0.026 0.026 (step +1.4%, diffuse -0.1%)
     x22 y0, readouts 3 to 4: eased 0.019 0.019 0.018 0.017 0.017 0.016 (step +1.1%, diffuse +2.3%) | at once 0.019 0.019 0.018 0.017 0.017 0.016 (step +1.1%, diffuse +2.3%) | every face 0.019 0.019 0.018 0.018 0.018 0.017 (step +0.9%, diffuse +2.7%)
-roughness 0.5 and more: 281243 steps of tiles
-  eased      specular 99th  12.24%  99.9th  40.10%  largest 342.26%  over 5%: 10709
-  eased      diffuse  99th  23.93%  99.9th 112.26%  largest 6443.82%  over 5%: 28940
-  at once    specular 99th  15.24%  99.9th  42.81%  largest 322.48%  over 5%: 13648
-  at once    diffuse  99th  23.63%  99.9th 113.29%  largest 6399.25%  over 5%: 28368
-  every face specular 99th  14.40%  99.9th  52.08%  largest 308.09%  over 5%: 13177
-  every face diffuse  99th  23.07%  99.9th 109.21%  largest 6159.37%  over 5%: 30500
-  at once: specular steps more than 5% beyond every face: 2522, more than 20%: 321
+roughness 0.5 and more: 274525 steps of tiles
+  eased      specular 99th  11.51%  99.9th  39.59%  largest 342.26%  over 5%: 9567
+  eased      diffuse  99th  24.18%  99.9th 114.96%  largest 6526.14%  over 5%: 27894
+  at once    specular 99th  14.08%  99.9th  42.02%  largest 322.48%  over 5%: 12409
+  at once    diffuse  99th  23.93%  99.9th 114.44%  largest 6480.83%  over 5%: 27335
+  every face specular 99th  14.49%  99.9th  52.32%  largest 308.09%  over 5%: 12829
+  every face diffuse  99th  23.40%  99.9th 110.84%  largest 6239.34%  over 5%: 30073
+  at once: specular steps more than 5% beyond every face: 1709, more than 20%: 147
     x32 y17, readouts 85 to 86: eased 0.008 0.008 0.008 0.008 0.009 0.010 (step +0.2%, diffuse +0.1%) | at once 0.008 0.008 0.008 0.037 0.037 0.037 (step +96.5%, diffuse -1.2%) | every face 0.035 0.035 0.035 0.036 0.037 0.039 (step +0.6%, diffuse +0.3%)
     x31 y17, readouts 85 to 86: eased 0.007 0.007 0.007 0.008 0.009 0.009 (step +0.3%, diffuse +0.8%) | at once 0.008 0.008 0.007 0.035 0.036 0.036 (step +96.6%, diffuse -0.4%) | every face 0.033 0.034 0.034 0.035 0.036 0.037 (step +1.4%, diffuse +0.5%)
     x32 y17, readouts 84 to 85: eased 0.007 0.008 0.008 0.008 0.008 0.009 (step -1.0%, diffuse -0.4%) | at once 0.008 0.008 0.008 0.008 0.037 0.037 (step -94.2%, diffuse +0.5%) | every face 0.034 0.035 0.035 0.035 0.036 0.037 (step -2.2%, diffuse -0.5%)
     x31 y17, readouts 84 to 85: eased 0.007 0.007 0.007 0.007 0.008 0.009 (step -1.4%, diffuse -1.0%) | at once 0.008 0.008 0.008 0.007 0.035 0.036 (step -93.6%, diffuse -0.4%) | every face 0.032 0.033 0.034 0.034 0.035 0.036 (step -4.3%, diffuse -0.6%)
-  eased: specular steps more than 5% beyond every face: 1166, more than 20%: 85
+  eased: specular steps more than 5% beyond every face: 430, more than 20%: 27
     x30 y9, readouts 100 to 101: eased 0.501 0.289 0.038 0.042 0.036 0.037 (step +229.9%, diffuse +19.8%) | at once 0.509 0.303 0.045 0.048 0.041 0.041 (step +211.3%, diffuse +18.6%) | every face 0.522 0.253 0.051 0.055 0.048 0.047 (step +155.0%, diffuse +8.5%)
-    x27 y21, readouts 126 to 127: eased 0.026 0.025 0.026 0.012 0.012 0.012 (step -64.1%, diffuse -6.7%) | at once 0.024 0.023 0.024 0.012 0.012 0.012 (step -61.1%, diffuse -7.2%) | every face 0.017 0.015 0.014 0.012 0.012 0.012 (step -9.0%, diffuse -0.4%)
-    x36 y21, readouts 126 to 127: eased 0.039 0.039 0.042 0.020 0.020 0.020 (step -54.7%, diffuse -2.0%) | at once 0.034 0.035 0.038 0.020 0.020 0.020 (step -47.6%, diffuse -1.5%) | every face 0.026 0.025 0.024 0.020 0.020 0.020 (step -9.2%, diffuse +2.8%)
     x29 y14, readouts 13 to 14: eased 0.038 0.075 0.237 0.075 0.175 0.186 (step -131.2%, diffuse -92.3%) | at once 0.038 0.075 0.237 0.075 0.178 0.193 (step -131.9%, diffuse -92.4%) | every face 0.041 0.087 0.276 0.113 0.184 0.224 (step -87.8%, diffuse -89.8%)
+    x30 y9, readouts 99 to 100: eased 0.999 0.501 0.289 0.038 0.042 0.036 (step -76.5%, diffuse +59.6%) | at once 1.024 0.509 0.303 0.045 0.048 0.041 (step -76.6%, diffuse +56.1%) | every face 1.037 0.522 0.253 0.051 0.055 0.048 (step -40.1%, diffuse +59.2%)
+    x60 y0, readouts 95 to 96: eased 0.009 0.023 0.005 0.001 0.000 0.001 (step +37.8%, diffuse +2521.2%) | at once 0.008 0.021 0.003 0.001 0.001 0.001 (step +53.8%, diffuse +2477.7%) | every face 0.009 0.029 0.010 0.001 0.001 0.001 (step -1.6%, diffuse +2361.2%)
 patch person's back, frames 78 to 110
   eased      largest step: specular   0.6%  diffuse  28.2% | specular light 0.0070 0.0071 0.0072 0.0073 0.0073 0.0073 0.0074 0.0075 0.0080 0.0086 0.0096 0.0108 0.0116 0.0124 0.0130 0.0142 0.0159 0.0184 0.0210 0.0234 0.0249 0.0268 0.0280 0.0289 0.0308 0.0329 0.0349 0.0389 0.0421 0.0447 0.0490 0.0562 0.0573
-  at once    largest step: specular  29.4%  diffuse  26.4% | specular light 0.0083 0.0083 0.0082 0.0081 0.0080 0.0079 0.0079 0.0078 0.0360 0.0368 0.0366 0.0362 0.0356 0.0347 0.0332 0.0328 0.0331 0.0342 0.0357 0.0367 0.0370 0.0380 0.0381 0.0380 0.0386 0.0400 0.0409 0.0436 0.0458 0.0476 0.0509 0.0573 0.0556
-  every face largest step: specular   2.3%  diffuse  24.6% | specular light 0.0259 0.0269 0.0288 0.0296 0.0328 0.0339 0.0350 0.0346 0.0353 0.0365 0.0379 0.0379 0.0385 0.0386 0.0386 0.0381 0.0393 0.0402 0.0411 0.0424 0.0431 0.0441 0.0445 0.0454 0.0464 0.0475 0.0468 0.0488 0.0507 0.0513 0.0543 0.0622 0.0639
+  at once    largest step: specular  30.7%  diffuse  26.4% | specular light 0.0083 0.0083 0.0082 0.0081 0.0080 0.0079 0.0079 0.0078 0.0360 0.0368 0.0366 0.0362 0.0356 0.0347 0.0332 0.0328 0.0331 0.0342 0.0357 0.0367 0.0370 0.0380 0.0381 0.0380 0.0386 0.0400 0.0409 0.0436 0.0458 0.0476 0.0509 0.0573 0.0556
+  every face largest step: specular   2.4%  diffuse  24.6% | specular light 0.0259 0.0269 0.0288 0.0296 0.0328 0.0339 0.0350 0.0346 0.0353 0.0365 0.0379 0.0379 0.0385 0.0386 0.0386 0.0381 0.0393 0.0402 0.0411 0.0424 0.0431 0.0441 0.0445 0.0454 0.0464 0.0475 0.0468 0.0488 0.0507 0.0513 0.0543 0.0622 0.0639
 patch lamp housing, frames 76 to 90
-  eased      largest step: specular   2.9%  diffuse   4.4% | specular light 0.0027 0.0028 0.0029 0.0031 0.0032 0.0027 0.0022 0.0020 0.0021 0.0020 0.0017 0.0015 0.0012 0.0011 0.0011
-  at once    largest step: specular  46.0%  diffuse   4.3% | specular light 0.0025 0.0026 0.0027 0.0029 0.0031 0.0027 0.0021 0.0062 0.0057 0.0051 0.0037 0.0029 0.0020 0.0015 0.0012
-  every face largest step: specular   8.0%  diffuse   7.1% | specular light 0.0039 0.0044 0.0055 0.0063 0.0072 0.0066 0.0062 0.0063 0.0059 0.0050 0.0037 0.0027 0.0019 0.0015 0.0013
+  eased      largest step: specular   3.0%  diffuse   4.5% | specular light 0.0027 0.0028 0.0029 0.0031 0.0032 0.0027 0.0022 0.0020 0.0021 0.0020 0.0017 0.0015 0.0012 0.0011 0.0011
+  at once    largest step: specular  47.1%  diffuse   4.4% | specular light 0.0025 0.0026 0.0027 0.0029 0.0031 0.0027 0.0021 0.0062 0.0057 0.0051 0.0037 0.0029 0.0020 0.0015 0.0012
+  every face largest step: specular   8.1%  diffuse   7.1% | specular light 0.0039 0.0044 0.0055 0.0063 0.0072 0.0066 0.0062 0.0063 0.0059 0.0050 0.0037 0.0027 0.0019 0.0015 0.0013

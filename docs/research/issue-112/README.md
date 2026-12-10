@@ -32,17 +32,21 @@ levels remove both steps:
 
 Three readouts of the walk show the indirect diffuse and specular light apart: with the eased levels, with every level at
 once, and with every face of every map drawn in each frame, so that no face is older than the frame. A step is here a share of
-the patch's indirect light. `pictures/walk-at-once-left-eased-right.mp4` shows the first two states.
+the patch's indirect light. `final/pictures/walk-at-once-left-eased-right.mp4` shows the first two states.
 
 | Patch | Frames | Largest specular step, at once | The same, eased | The same, every face | Largest diffuse step, eased |
 |---|---|---|---|---|---|
-| The side of the lamp housing, at the upper left | 76 to 90 | 46.0% | 2.9% | 8.0% | 4.4% |
-| The person's back, in the middle | 78 to 110 | 29.4% | 0.6% | 2.3% | 28.2% |
+| The side of the lamp housing, at the upper left | 76 to 90 | 47.1% | 3.0% | 8.1% | 4.5% |
+| The person's back, in the middle | 78 to 110 | 30.7% | 0.6% | 2.4% | 28.2% |
 
 So a fresh face gave the reflection a step of one frame, and the eased levels remove it. The price is age: the housing leaves
-the picture before its reflection gets bright. A new map still shows at once, as at frames 126 to 127, where the walk changes
-its map. Below roughness 0.4 the levels do not ease. There the film with the eased levels has 17 steps of 5,148 that are
-more than 5% larger than with every face, and the film with every level at once has 20. `tables/capture-steps.txt` holds the numbers.
+the picture before its reflection gets bright. From roughness 0.5 on, 430 of 274,525 steps of tiles are more than 5 points larger
+than with every face, where every level at once gave 1,709.
+
+Below roughness 0.4 a reflection ray gives the reflection, and the levels that a ray's miss reads do not ease. There the two states
+hardly differ: 17 and 20 of 5,046 steps are more than 5 points larger than with every face. At the largest of them the
+diffuse light steps as much. So this walk shows no step of a fresh face on those surfaces. `final/tables/capture-steps.txt`
+holds the numbers.
 
 ### The row: where the brown went
 

@@ -18,7 +18,7 @@ def tiles(path):
     d, s, r = lin(v[..., 0]), lin(v[..., 1]), v[..., 2]
     return np.stack([box(d), box(s)] + [box(((r >= lo) & (r < hi)) * 1.) for _, lo, hi in CLASSES])
 def film(folder):
-    with ProcessPoolExecutor() as pool: return np.array(list(pool.map(tiles, sorted(glob.glob(folder + '/*.png')))))
+    with ProcessPoolExecutor() as pool: return np.array(list(pool.map(tiles, sorted(glob.glob(folder + '/cockpit-*.png')))))
 def steps(t, term):
     c = np.diff(t[:, term], axis=0); total = t[:, 0] + t[:, 1]
     return 100 * (c[1:-1] - (c[:-2] + c[2:]) / 2) / np.maximum((total[1:-2] + total[2:-1]) / 2, np.median(total))
