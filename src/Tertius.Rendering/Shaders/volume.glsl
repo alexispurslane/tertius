@@ -1,5 +1,6 @@
 // The directional light volume's buffer (volume_layout.glsl has the grids' shape).
 // A plane's area sums count 4096 units per cell face, 256 per column of the capture.
+#include "meter.glsl"
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
 // THE RESTRAINT's share of a gray level (restraintWeight): 1 since #191, so every surface keeps its whole bounce.
@@ -1449,9 +1450,10 @@ void volumeSharesOfBits(uint bits, out float shares[8])
         shares[i] = float((bits >> uint(i)) & 1u);
 }
 
-// Blends the smooth regularized trilinear diffuse lobes along `diffuseDir` and along `aroundDir` and the transmission of
-// the glossy lobes along `openDir`, each if it is wanted, of the corners `corners` of `p` by their shares `shares`
-// (volumeCornerShares), and returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
+// Blends the lobes of the corners `corners` of `p` by their shares `shares` (volumeCornerShares), with regularized
+// trilinear weights, each if it is wanted: the diffuse lobes along `diffuseDir` (`diffuse`), the luminance and the
+// transmission of the diffuse lobes along `reflected` (`around`), and the transmission of the glossy lobes along
+// `reflected` (`open`). Returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
 // volume_receive.glsl): min(1, wVis / (VisRegularization × wFront)), so 1 where the regularization floor does not act.
 // The lobes are that part times the mean of the seen corners' lobes. Callers pass compile-time booleans so unused lobe
 // lookups fold away.
@@ -1464,16 +1466,15 @@ float volumeBlendLobes(
     bool wantDiffuse,
     vec3 diffuseDir,
     bool wantAround,
-    vec3 aroundDir,
     bool wantOpen,
-    vec3 openDir,
+    vec3 reflected,
     out vec4 diffuse,
-    out vec4 around,
+    out vec2 around,
     out float open
 )
 {
     diffuse = vec4(0.0);
-    around = vec4(0.0);
+    around = vec2(0.0);
     open = 0.0;
     int last = sideOf(level) - 1;
     int levelFirst = firstCellOf(level);
@@ -1496,9 +1497,12 @@ float volumeBlendLobes(
         if (wantDiffuse)
             diffuse += seen * volumeLobes(first, diffuseDir);
         if (wantAround)
-            around += seen * volumeLobes(first, aroundDir);
+        {
+            vec4 lobes = volumeLobes(first, reflected);
+            around += seen * vec2(luminance(lobes.rgb), lobes.a);
+        }
         if (wantOpen)
-            open += seen * volumeOpen(first, openDir);
+            open += seen * volumeOpen(first, reflected);
     }
     float denom = max(wVis, VisRegularization * wFront);
     if (denom > 1e-6)
@@ -1514,7 +1518,7 @@ float volumeBlendLobes(
     return wFront > 0.0 ? min(1.0, wVis / (VisRegularization * wFront)) : 0.0;
 }
 
-// volumeBlendLobes without a second direction of the diffuse lobes.
+// volumeBlendLobes without the diffuse lobes along a reflection.
 float volumeBlendLobes(
     int level,
     vec3 p,
@@ -1529,10 +1533,10 @@ float volumeBlendLobes(
     out float open
 )
 {
-    vec4 unusedAround;
+    vec2 unusedAround;
     return volumeBlendLobes(
-        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, false, diffuseDir, wantOpen, openDir, diffuse,
-        unusedAround, open);
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, false, wantOpen, openDir, diffuse, unusedAround,
+        open);
 }
 
 // Reads the lobes at `p` through its own corners' shares (THE READER), and returns the part of the level's weight that

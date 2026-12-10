@@ -2910,21 +2910,17 @@ A surface takes the part of its reflection that no ray gives from the environmen
 The map holds the light at the eye. Its reflection would light a surface that stands in a darker place than the eye. So the surface takes a share of it:
 
 ```glsl
-float localReflectionShare(vec3 local, vec3 environment)
+float localReflectionShare(float local, float environment)
 {
-    const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
-    float atSurface = dot(local, Luma), atEye = dot(environment, Luma);
-    return atSurface < atEye ? atSurface / atEye : 1.0;
+    return local < environment ? local / environment : 1.0;
 }
 ```
 
 where
 
-- `local` = the light at the surface around the direction of its reflection: the irradiance over π of a surface that stands there and faces along that direction, from the volume's diffuse lobes and, by the weight that no level reads, from `environment`.
-- `environment` = the same irradiance over π from the environment at the eye (`environmentAroundReflection`). The map's is read at the direction that the box projection gives the reflection, and the hemisphere's is its own reflected light.
-- `atSurface` and `atEye` = their luminances. The share has no color, so it keeps the hue of the map's reflection.
-
-Four choices matter:
+- `local` = the luminance of the light at the surface around the direction of its reflection: of the irradiance over π of a surface that stands there and faces along that direction, from the volume's diffuse lobes and, by the weight that no level reads, from `environment`.
+- `environment` = the luminance of the same irradiance over π from the environment at the eye (`environmentAroundReflection`). The map's is read at the direction that the box projection gives the reflection, and the hemisphere's is its own reflected light.
+The share has no color, so it keeps the hue of the map's reflection. Four choices matter:
 
 - The direction is the reflection's, not the surface's normal. The map's lobe is wide. In the cockpit corridor it brought the bright end of the corridor onto a floor whose own reflection does not see it. On the floor's normal that bright end hardly counts, so a factor there let the reflection through: the near floor took 16 to 57 times the reflected light of reflection rays. Around the reflection's direction the bright end counts above and below the line, and the floor takes 2.1 to 5.6 times the rays' light. The glossy lobes gave 3.7 to 9.3 times.
 - The share is at most 1. Where the surface gets more light than the eye, the map already shows the lit things at their own brightness.
@@ -2932,6 +2928,8 @@ Four choices matter:
 - Without an environment map the reflection is the hemisphere's, darkened by the same rule. A lit thing then shows in no rough reflection.
 
 The reflection's color still differs from the rays'. In the demo scene `roughness-row`, a floor strip of roughness 0.5 in front of a brown wall has a red-to-blue ratio of 1.51, where rays give 2.11 and the glossy lobes gave 1.54. The map's lobe at the eye also takes in the white floor. So the limit of the rays stays at roughness 0.5.
+
+The cost, against the glossy lobes at 1920 × 1080 and 2/3 render scale on aleph's RX 9060 XT, as the median of six runs each: the leaving light pass takes 0.631 ms against 0.600 on the timing deck and 1.661 against 1.613 in the timing cabin. The light volume pass saves 0.006 and 0.007 ms without the lobes' light, and the eased levels cost the prefilter 0.005 and 0.006 ms. The frame's change lies within the noise. The read is at the edge of a step of the GPU: the leaving light shader takes 190 vector registers before allocation, and above 192 it runs 6 waves per SIMD in place of 8. A first form kept the light's three channels and a second direction, took 252 registers, and cost that pass 0.436 ms more in the cabin.
 
 `LightVolumeLocalReflectionTests` holds the closed room, the share, its limit, the bright thing behind a screen and the surface past the volume. The pictures, films and numbers are in `docs/research/issue-112/README.md`.
 
