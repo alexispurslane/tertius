@@ -111,9 +111,9 @@ float readBlock(int cell, int bin, vec3 n, float offset, float flatness)
         {
             uint word = volumeBins.binWords[(first + third) * BinWords + 7];
             // A bin in front of or behind the plane's own that covers all its columns is another surface, as a wall behind
-            // a person. The next bin of one sheet shares at most the columns at their seam.
-            bool another = step.xy == ivec2(0) && first + third != cell * BinsPerCell + bin
-                && ((word >> 16u) & covered) == covered;
+            // a person. The next bin of one sheet shares at most the columns at their seam. The maps hold the plane's own
+            // bin already.
+            bool another = step.xy == ivec2(0) && ((word >> 16u) & covered) == covered;
             if (word == 0u || another)
                 continue;
             float low = float(step.z) + float(third) / float(HeightBins);
