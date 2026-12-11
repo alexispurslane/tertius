@@ -667,6 +667,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(disposed, this);
         ApplyPendingResize();
+        ResearchLampSwitch.Apply(snapshot);
 
         (FrameClock next, float step) = clock.Step(
             snapshotTime: snapshot.Time,
