@@ -1408,9 +1408,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal (System.Numerics.Vector3 Place, System.Numerics.Vector4 Guide)[] ReadScreenProbeCacheGuides()
     {
         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
-        float[] header = [.. ReadBufferWords(pass.CacheTable, offset: 0, bytes: 32).Select(BitConverter.UInt32BitsToSingle)];
+        float[] header =
+        [
+            .. ReadBufferWords(pass.CacheTable, offset: 0, bytes: 32).Select(BitConverter.UInt32BitsToSingle),
+        ];
         System.Numerics.Vector3 offset = new(header[4], header[5], header[6]);
-        float[] cells = [.. ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset).Select(BitConverter.UInt32BitsToSingle)];
+        float[] cells =
+        [
+            .. ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset)
+                .Select(BitConverter.UInt32BitsToSingle),
+        ];
         const int Words = ScreenProbePass.CacheCellWords;
         List<(System.Numerics.Vector3 Place, System.Numerics.Vector4 Guide)> guides = [];
         for (int at = 0; at + Words <= cells.Length; at += Words)

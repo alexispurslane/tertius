@@ -1,5 +1,4 @@
 using System.Numerics;
-using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
@@ -42,7 +41,7 @@ public sealed partial class ProbeLevelRenderTests
         foreach ((Vector3 place, Vector4 guide) in ceiling)
         {
             Vector3 mean = new(guide.X, guide.Y, guide.Z);
-            Vector3 toOpening = Vector3.Normalize(OpeningCenter - (place + eye));
+            var toOpening = Vector3.Normalize(OpeningCenter - (place + eye));
             float length = mean.Length();
             length.Should().BeGreaterThan(0.5f, $"the guide of the cell at {place + eye} has learned a narrow cone");
             float degrees = MathF.Acos(Math.Clamp(Vector3.Dot(mean / length, toOpening), -1, 1)) * 180 / MathF.PI;
@@ -76,9 +75,7 @@ public sealed partial class ProbeLevelRenderTests
     {
         double guided = CeilingUnderTheOpening(steering: true, guiding: true);
         double plain = CeilingUnderTheOpening(steering: false, guiding: false);
-        (guided / plain)
-            .Should()
-            .BeApproximately(1, 0.02, $"guided rays read {guided:F4} and plain rays {plain:F4}");
+        (guided / plain).Should().BeApproximately(1, 0.02, $"guided rays read {guided:F4} and plain rays {plain:F4}");
     }
 
     /// <summary>
@@ -109,7 +106,8 @@ public sealed partial class ProbeLevelRenderTests
             return [.. PatchMeans(renderer: renderer, scene: scene, settle: 0, frames: 60).Select(m => m / open)];
         });
         int dark = Array.FindIndex(after, share => share < 0.02);
-        dark.Should().BeInRange(0, FramesToDarken, $"the ceiling fell to {after.Min():P2} of its open level at the least");
+        dark.Should()
+            .BeInRange(0, FramesToDarken, $"the ceiling fell to {after.Min():P2} of its open level at the least");
         after.AsSpan(dark).ToArray().Max().Should().BeLessThan(0.02, "no light of the closed opening lasts");
     }
 
