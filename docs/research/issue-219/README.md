@@ -67,6 +67,102 @@ Portal sampling comes from offline path tracing: Bitterli and others, "Portal-Ma
 
 The window light here is no technique from a paper. It is the light model of this engine applied to an opening: a source sends its light once, and the hits of rays do not count it again.
 
+## Status
+
+Paused on 2026-12-11 at a744d6e9c. A window light comes from a pane of glass (`WindowLightData`). An opening without glass, such as an open hatch, a doorway or a gap in a hull, has no window light, so its light still depends on the probe rays that pass through it. The design may change at that root.
+
+What works:
+
+- The light through glass windows is still: the ceiling's slow boil in the orbit cabin falls from 1.265 to 0.638, and its change between frames from 0.583 to 0.522 ("Stillness").
+- No light is counted twice: all six patches come closer to the path trace ("Light against the path trace"). The exit cabin's cockpit floor takes 0.0176 against the trace's 0.0164 and #228's 0.0186.
+- People and crates shadow the window light (`WindowLightRenderTests`).
+- Nothing depends on the side of a window that the eye stands on.
+- All 3958 Rendering tests and 44 Host tests pass.
+
+What is not finished:
+
+- The deck takes 8.82 ms, over the budget of 8.6 ms and 0.30 ms over main ("Cost").
+- Coverage and mutation testing did not run. A list of 36 mutants of the shaders, the batch, the slots, the ray scene and the scenes is ready but was not run. The official Stryker run of Core and Simulation was stopped before its end.
+- The review round did not run.
+
 ## Design
 
-<!-- The built design, the pictures and the measurements follow as the work goes on. -->
+ARCHITECTURE.md, "Window lights", describes the built design and its parts. This section gives the pictures, the measurements, the faults that the work found, and how to make them again.
+
+### Pictures and videos
+
+Each picture and video shows main (a8e4dce50) on the left and this branch on the right, at game speed, with no marks. Each side has its own settled exposure where the take sets one.
+
+| File | What it shows |
+|---|---|
+| `videos/warm-fixed.mp4` | The orbit cabin from the person's place, frames 120 to 360 after the start, each side at its own settled exposure (main −2.39, this branch −2.18 stops). The ceiling's blotches of main are gone. |
+| `videos/rect-lamps.mp4` | The orbit cabin from a cold start, frame by frame, at the automatic exposure. |
+| `videos/shuttle-walk.mp4` | A walk through the shuttle of the exit scene, past the cockpit's windows. |
+| `videos/deck.mp4` | The station's deck from outside the parked shuttle, with all 21 of its windows in the frame. It matches main. |
+| `pictures/orbit-cabin.jpg` | The orbit cabin at a fixed exposure of −1.6 stops, frame 23. |
+| `pictures/exit-cabin.jpg` | The exit cabin at a fixed exposure of 0 stops, frame 23. |
+| `pictures/deck.jpg` | Frame 100 of the deck video. |
+
+### Stillness
+
+The change between frames (see "Terms") on the ceiling, a crop of 1200 × 300 px at the top of `warm-fixed`, from frame 30. The slow boil is the spread over time of the mean of each block of 48 × 48 px, after the frame's mean level is taken out, from frame 90 (`scripts/boil.py`, "local").
+
+| Measure | main | This branch |
+|---|---|---|
+| Change between frames (YDIF) | 0.583 | 0.522 |
+| Slow boil, local | 1.265 | 0.638 |
+
+### Light against the path trace
+
+The indirect light of six patches, in W/(m² sr), the mean of frames 8 to 23 with the probes' light alone (`TERTIUS_PROBE_VIEW=1`, no bloom), from the PNGs through the inverse of the tone curve (`scripts/patches.py`). The trace column is #227's (`tools/pt.cpp`, mode `irr`, 2,048 paths per point).
+
+| Patch | main | This branch | Trace |
+|---|---|---|---|
+| Orbit cabin, ceiling | 1.092 ± 0.029 | 0.931 ± 0.012 | 0.930 |
+| Orbit cabin, floor | 0.750 ± 0.020 | 0.625 ± 0.007 | 0.556 |
+| Orbit cabin, back wall | 1.058 ± 0.091 | 0.936 ± 0.023 | 0.895 |
+| Exit cabin, back wall | 0.0443 ± 0.0022 | 0.0412 ± 0.0003 | 0.0346 |
+| Exit cabin, cockpit floor's middle | 0.0186 ± 0.0016 | 0.0176 ± 0.0002 | 0.0164 |
+| Exit cabin, near floor | 0.0961 ± 0.0004 | 0.0668 ± 0.0008 | 0.0666 |
+
+Every patch comes closer to the trace, so the window's light is not counted twice. The ± is the spread over the 16 frames: on this branch it falls by 2 to 13 times.
+
+### Cost
+
+GPU frame span on aleph (RX 9060 XT, RADV) at 2/3 render scale, 1920 × 1080, median of 3 interleaved runs per tree (`tools/ab-timing/ab_run.sh`).
+
+| Scene | main | This branch | Added | Parts of the added time |
+|---|---|---|---|---|
+| Exit cabin | 8.269 | 8.497 | +0.228 | shares 0.144, cache update 0.110, harmonics 0.024 |
+| Orbit cabin | 4.830 | 4.956 | +0.126 | shares 0.041, cache update 0.038, harmonics 0.021, rays with the maps beside them 0.018 |
+| Deck | 8.516 | 8.816 | +0.299 | shares 0.101, cache update 0.098, rays with the maps beside them 0.064, harmonics 0.012 |
+
+The cabins were measured on 19167b27f and the deck on a744d6e9c, which only makes the cache update cheaper. The exit cabin keeps under the budget of 8.6 ms. The deck does not: main takes 8.52 ms there, and this branch 8.82 ms. On the deck the eye stands outside the shuttle, and most probes and cells expect less than 2% of their light from its 21 windows. They trace 1 window ray instead of 8, but the shares pass still finds each probe's expected light in a loop over all the windows that it faces.
+
+### Faults found on the way
+
+- The map read at the patch's center took one texel for a patch that covers many. As a probe moved, its patches' centers crossed the texels of a detailed outside, and the exit cabin's panels beside the cockpit mottled. A patch now reads the mip level whose texel covers as much solid angle as the patch (06ba6f6ba).
+- With the quad in the middle of the wall, the room took 7% more light than the rays through the opening found, because the map averages the shadow of the opening's outer half over the whole window. The quad now lies in the outer face of the opening.
+- A ray query in the harmonics shader lowered its occupancy: the pass took 0.42 ms instead of 0.04 ms. The visibility rays moved to a pass of their own, "window shares" (2cd282adf).
+- On RADV a wave that traces takes about as long with 8 rays as with 18. One workgroup per probe cost 0.33 ms in the exit cabin. Eight probes per workgroup of 64 lanes cost 0.14 ms.
+- Commit 667cba707 left out a window that the eye stands behind. Its message said that the deck then has no windows. That was wrong: the eye on the deck stands in front of the 10 windows of the shuttle's far side. The rule also lost the light of a cabin seen from outside through the near panes. Commit e1a1d8dfa removed it, and nothing in the design depends on the eye's side of a window.
+- After the merge of #234, a cut's warm-up replaced each cell's light with one update. A quiet cell's window light then came as 0 or as 8 times its share, so a few cells flashed in the frame of the cut. A warm-up update now traces every cell's window ray.
+
+### How to reproduce
+
+The takes run the Release demo headless under the GPU lock, with the scripts in `docs/research/issue-219/scripts/`:
+
+```
+bash tools/gpu-lock.sh --shared <log> dotnet src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo.dll --script <script> --headless --out <dir> [arguments]
+```
+
+| Take | Script | Arguments |
+|---|---|---|
+| warm-fixed | `rect-lamps-warm.json` | `--exposure <the settled stops of a take without --exposure> --video <dir>/w.mkv --fps 60` |
+| rect-lamps | `rect-lamps.json` | `--video <dir>/r.mkv --fps 60` |
+| shuttle-walk | `shuttle-walk.json` | `--video <dir>/s.mkv --fps 60` |
+| deck | `cnt-deck.json` | `--size 1920x1080 --exposure -0.04 --video <dir>/d.mkv --fps 60` |
+| orbit patches | `orbitcabin.json` | `--exposure -1.6 --in-flight 1 --bloom off`, with `TERTIUS_PROBE_VIEW=1` |
+| exit patches | `cabin.json` | `--exposure -0.004119873 --in-flight 1 --bloom off`, with `TERTIUS_PROBE_VIEW=1` |
+
+The change between frames: `ffmpeg -i w.mkv -vf "crop=1200:300:360:0,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-" -f null -`, mean from frame 30. The boil: `python3 scripts/boil.py w.mkv 1200:300:360:0`. The patches: `python3 scripts/patches.py -1.6 orbit main=<dir>/orbitcabin mine=<dir>/orbitcabin`, and `-0.004119873 cabin` for the exit cabin. The timing: `tools/ab-timing/ab_run.sh` with `DEMO_ARGS="--size 1920x1080 --video none --step-timestamps on --exposure <stops>"` and the scripts `scripts/temporal-upscale-timing.json` (deck, −0.04), `scripts/ter-kh4g-cabin-timing.json` (exit cabin, −0.19) and `scripts/ter-kh4g-rect-lamps-timing.json` (orbit cabin, −2.3).

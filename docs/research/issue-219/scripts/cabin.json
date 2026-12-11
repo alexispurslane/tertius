@@ -1,0 +1,122 @@
+{
+ "scene": "demo-exit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "cabin-camera"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "person"
+   },
+   "event": "LeaveShip",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 399
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000000"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000001"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000002"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000003"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000004"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000005"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000006"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000007"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000008"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000009"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000010"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000011"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000012"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000013"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000014"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000015"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000016"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000017"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000018"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000019"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000020"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000021"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000022"
+  },
+  {
+   "do": "capture",
+   "name": "cabin-000023"
+  }
+ ]
+}
