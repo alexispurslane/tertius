@@ -311,7 +311,6 @@ internal struct PreparedInstance
     /// </summary>
     public int PlacedIndex;
 
-
     /// <summary>Whether the shadow views draw the instance: its flags hold <see cref="RenderFlags.CastsShadow"/>.</summary>
     public readonly bool CastsShadow => (Flags & RenderFlags.CastsShadow) != 0;
 }

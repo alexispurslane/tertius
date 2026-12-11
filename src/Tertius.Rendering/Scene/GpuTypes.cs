@@ -960,7 +960,6 @@ internal struct FaceLightPushConstants
 
     /// <summary>The map whose face the pass lights. The face keeps the lights of this map and of the maps outside it.</summary>
     public uint Map;
-
 }
 
 /// <summary>

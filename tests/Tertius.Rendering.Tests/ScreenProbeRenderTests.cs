@@ -205,7 +205,12 @@ public sealed class ScreenProbeRenderTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId glow = renderer.CreateMaterial(
-                new(BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(0.5f, 0.5f, 0.5f))
+                new(
+                    BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1),
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Emissive: new(0.5f, 0.5f, 0.5f)
+                )
             );
             MaterialId mirror = renderer.CreateMaterial(
                 new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
@@ -268,7 +273,9 @@ public sealed class ScreenProbeRenderTests
             var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
             scene.Camera.Rotation = turn;
             scene.Camera.PreviousRotation = turn;
-            scene.Instances.Add(Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 20), entity: 1));
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 20), entity: 1)
+            );
             for (int frame = 0; frame < 5; frame++)
                 renderer.Render(scene, 1f);
             return MeanLuminance(renderer, scene);
@@ -285,7 +292,7 @@ public sealed class ScreenProbeRenderTests
     /// </summary>
     private static float MeanLuminanceAround(float[] hdr, Quaternion turn, Vector3 world)
     {
-        Vector3 view = Vector3.Transform(world, Quaternion.Inverse(turn));
+        var view = Vector3.Transform(world, Quaternion.Inverse(turn));
         float scale = MathF.Tan(Gpu.Fov / 2);
         float aspect = (float)Width / Height;
         int column = (int)((1 + view.X / -view.Z / (scale * aspect)) / 2 * Width);
