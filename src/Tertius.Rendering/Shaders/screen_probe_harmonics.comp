@@ -3,9 +3,11 @@
 // harmonics of bands 0 to 2. Each cell is one sample of the equal-area map, of solid angle 4π / 64, along its direction
 // of this frame. A tile without a probe gets zeros.
 //
-// The windows' light (issue #219, window_light.glsl) adds here, past the spatial filter, which its few rays do not need:
-// invocation w gathers window w. The probe's WindowRays visibility rays go to the windows by their light without
-// shadows, and every window that the probe faces takes at least one.
+// The windows' light (issue #219, window_light.glsl) adds here, past the spatial filter, which its few rays do not need.
+// The probe's lanes share the windows' work out, one item per lane at a time: first each lane w measures window w,
+// then the visibility rays, then the patches. Every window that the probe faces takes one visibility ray, and the
+// WindowRays more go to the windows by their light without shadows. A lane that gathered a whole window traced its rays
+// one after another while the other lanes waited: that cost 0.58 ms of the exit cabin's 0.93 ms.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -21,7 +23,107 @@ layout(local_size_x = 64) in;
 const float WindowRays = 8.0;
 
 shared vec3 parts[64];
-shared float weights[64];
+// Per window of the frame: its light without shadows (luminance), its patches along a side (0 for a window that the
+// probe does not face), and the clear ones among its visibility rays.
+shared float weights[MaxWindows];
+shared uint sides[MaxWindows];
+shared uint clear[MaxWindows];
+// The first visibility ray and the first patch of each window among the probe's, and at [count] their totals.
+shared uint firstRay[MaxWindows + 1u];
+shared uint firstPatch[MaxWindows + 1u];
+
+// The window that item k belongs to: the last w < count whose first item is at most k. A window without items has the
+// same first item as the next window, so the search passes over it.
+uint windowOfRay(uint k, uint count)
+{
+    uint low = 0u, high = count;
+    while (high - low > 1u)
+    {
+        uint middle = (low + high) / 2u;
+        if (firstRay[middle] <= k)
+            low = middle;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+uint windowOfPatch(uint k, uint count)
+{
+    uint low = 0u, high = count;
+    while (high - low > 1u)
+    {
+        uint middle = (low + high) / 2u;
+        if (firstPatch[middle] <= k)
+            low = middle;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// Adds the light of the frame's `count` windows at probe `index`, whose record is r, to this lane's part of the
+// harmonics. Every lane of the workgroup calls it, because it holds barriers.
+void gatherWindows(uint index, uint lane, uint count, ProbeRecord r, inout vec3 window[9])
+{
+    // 1. Lane w measures window w: whether the probe faces it, its patches, and its light without shadows.
+    if (lane < count)
+    {
+        WindowRecord record = windowRecord(lane);
+        bool facing = r.distance > 0.0 && facesWindow(record, r.position, r.normal);
+        sides[lane] = facing ? windowPatches(record, r.position) : 0u;
+        weights[lane] = facing ? dot(windowIrradiance(lane, r.position, r.normal), vec3(0.2126, 0.7152, 0.0722)) : 0.0;
+        clear[lane] = 0u;
+    }
+    barrier();
+
+    // 2. The first lane lays out the rays and the patches.
+    if (lane == 0u)
+    {
+        float total = 0.0;
+        for (uint w = 0u; w < count; w++)
+            total += weights[w];
+        uint rays = 0u, patches = 0u;
+        for (uint w = 0u; w < count; w++)
+        {
+            firstRay[w] = rays;
+            firstPatch[w] = patches;
+            if (sides[w] > 0u)
+            {
+                rays += 1u + (total > 0.0 ? uint(WindowRays * weights[w] / total + 0.5) : 0u);
+                patches += sides[w] * sides[w];
+            }
+        }
+        firstRay[count] = rays;
+        firstPatch[count] = patches;
+    }
+    barrier();
+
+    // 3. One visibility ray per lane.
+    for (uint k = lane; k < firstRay[count]; k += 64u)
+    {
+        uint w = windowOfRay(k, count);
+        uint seed = probeHash(index * MaxWindows + w + probeHash(probe.frameIndex));
+        if (windowRayClear(windowRecord(w), r.position, r.normal, k - firstRay[w], seed))
+            atomicAdd(clear[w], 1u);
+    }
+    barrier();
+
+    // 4. One patch per lane, scaled by its window's clear share.
+    for (uint k = lane; k < firstPatch[count]; k += 64u)
+    {
+        uint w = windowOfPatch(k, count);
+        uint n = sides[w];
+        uint item = k - firstPatch[w];
+        vec3 d;
+        vec3 light = windowPatchLight(windowRecord(w), r.position, r.normal, n, item % n, item / n, d);
+        light *= float(clear[w]) / float(firstRay[w + 1u] - firstRay[w]);
+        float y[9];
+        harmonicsAt(d, y);
+        for (int i = 0; i < 9; i++)
+            window[i] += light * y[i];
+    }
+}
 
 void main()
 {
@@ -36,29 +138,8 @@ void main()
         window[i] = vec3(0.0);
     // The window count is the same for the whole workgroup, so a frame without windows skips their barriers too.
     uint windows = windowCount();
-    ProbeRecord r = readProbe(probe.probeRecords, index);
-    float weight = 0.0;
-    float total = 0.0;
     if (windows > 0u)
-    {
-        weight = r.distance > 0.0 && cell < windows ? windowHarmonics(cell, r.position, r.normal, window) : 0.0;
-        weights[cell] = weight;
-        barrier();
-        for (uint stride = 32u; stride > 0u; stride >>= 1)
-        {
-            if (cell < stride)
-                weights[cell] += weights[cell + stride];
-            barrier();
-        }
-        total = weights[0];
-    }
-    if (weight > 0.0)
-    {
-        uint rays = 1u + uint(WindowRays * weight / total + 0.5);
-        float seen = windowVisibility(cell, r.position, r.normal, rays, probeHash(index * MaxWindows + cell + probeHash(probe.frameIndex)));
-        for (int i = 0; i < 9; i++)
-            window[i] *= seen;
-    }
+        gatherWindows(index, cell, windows, readProbe(probe.probeRecords, index), window);
 
     vec3 c[9];
     for (int i = 0; i < 9; i++)

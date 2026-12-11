@@ -191,34 +191,17 @@ float windowPatch(WindowRecord window, vec3 p, uint n, uint i, uint j, out vec3 
     return triangleSolidAngle(a, b, c) + triangleSolidAngle(a, c, d);
 }
 
-// The window's light at p, of unit normal n, with no shadows: the radiance of each patch above the horizon times its
-// solid angle, projected on the 9 harmonics into c[], which it adds to. Returns the irradiance's luminance, the weight
-// by which the window takes its share of the visibility rays.
-float windowHarmonics(uint w, vec3 p, vec3 n, inout vec3 c[9])
+// The light of patch (i, j) of n × n of a window at p, of unit normal `normal`, with no shadows: the map's mean radiance
+// over the patch times its solid angle, along `direction` to the patch's center, or none for a patch below p's horizon.
+vec3 windowPatchLight(WindowRecord window, vec3 p, vec3 normal, uint n, uint i, uint j, out vec3 direction)
 {
-    WindowRecord window = windowRecord(w);
-    if (!facesWindow(window, p, n))
-        return 0.0;
+    float omega = windowPatch(window, p, n, i, j, direction);
+    if (dot(direction, normal) <= 0.0)
+        return vec3(0.0);
     vec3 u, v, out_;
     windowAxes(window, u, v, out_);
-    uint patches = windowPatches(window, p);
-    float weight = 0.0;
-    for (uint j = 0u; j < patches; j++)
-        for (uint i = 0u; i < patches; i++)
-        {
-            vec3 d;
-            float omega = windowPatch(window, p, patches, i, j, d);
-            float cosine = dot(d, n);
-            if (cosine <= 0.0)
-                continue;
-            vec3 light = windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_)), omega) * omega;
-            float y[9];
-            harmonicsAt(d, y);
-            for (int k = 0; k < 9; k++)
-                c[k] += light * y[k];
-            weight += dot(light, vec3(0.2126, 0.7152, 0.0722)) * cosine;
-        }
-    return weight;
+    vec3 local = vec3(dot(direction, u), dot(direction, v), dot(direction, out_));
+    return windowRadiance(window.info.x, local, omega) * omega;
 }
 
 // The irradiance that the window gives p, of unit normal n, with no shadows, from one patch: what the cache weighs the
@@ -235,23 +218,27 @@ vec3 windowIrradiance(uint w, vec3 p, vec3 n)
     return windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_)), omega) * omega * max(dot(d, n), 0.0);
 }
 
-// The share of `rays` visibility rays from p, of unit normal n, to jittered points of window w that no drawn instance
-// blocks. The points spread over the window by the R2 sequence, shifted by `seed`. A ray stops at the window's plane, and
-// the panes are not in its mask.
+// Whether visibility ray k from p, of unit normal n, reaches the window: the ray goes to point k of the R2 sequence over
+// the window, shifted by `seed`. It stops at the window's plane, and the panes are not in its mask, so only a drawn
+// instance blocks it.
+bool windowRayClear(WindowRecord window, vec3 p, vec3 n, uint k, uint seed)
+{
+    vec3 origin = p + n * originOffsetAt(p);
+    vec2 shift = vec2(float(seed & 0xffffu), float(seed >> 16)) / 65536.0;
+    vec2 st = fract(shift + float(k + 1u) * vec2(0.7548776662466927, 0.5698402909980532));
+    vec3 to = windowPoint(window, st) - origin;
+    float reach = length(to);
+    return reach <= RayOriginOffset || rayIsClearOf(origin, to / reach, reach - RayOriginOffset, RaySeenMask);
+}
+
+// The share of `rays` visibility rays from p, of unit normal n, to window w that reach it (windowRayClear).
 float windowVisibility(uint w, vec3 p, vec3 n, uint rays, uint seed)
 {
     WindowRecord window = windowRecord(w);
-    vec3 origin = p + n * originOffsetAt(p);
-    vec2 shift = vec2(float(seed & 0xffffu), float(seed >> 16)) / 65536.0;
     uint clear = 0u;
     for (uint k = 0u; k < rays; k++)
-    {
-        vec2 st = fract(shift + float(k + 1u) * vec2(0.7548776662466927, 0.5698402909980532));
-        vec3 to = windowPoint(window, st) - origin;
-        float reach = length(to);
-        if (reach <= RayOriginOffset || rayIsClearOf(origin, to / reach, reach - RayOriginOffset, RaySeenMask))
+        if (windowRayClear(window, p, n, k, seed))
             clear++;
-    }
     return float(clear) / float(max(rays, 1u));
 }
 

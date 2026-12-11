@@ -21,32 +21,27 @@
 
 layout(local_size_x = 64) in;
 
-// The windows' irradiance at an anchor, with the shadow of one ray to a window that the cell picks in proportion to the
-// windows' light, by `seed` and the frame.
+// The windows' irradiance at an anchor, with the shadow of one ray to one window. The cell picks that window in
+// proportion to the windows' light in one pass over them (weighted reservoir sampling), by `seed` and the frame.
 vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed)
 {
     uint count = windowCount();
-    if (count == 0u)
-        return vec3(0.0);
     vec3 total = vec3(0.0);
-    for (uint w = 0u; w < count; w++)
-        total += windowIrradiance(w, position, normal);
-    float sum = dot(total, vec3(0.2126, 0.7152, 0.0722));
-    if (sum <= 0.0)
-        return vec3(0.0);
+    float sum = 0.0;
+    uint chosen = 0u;
     uint pick = probeHash(seed ^ probeHash(probe.frameIndex));
-    float target = float(pick >> 8) / 16777216.0 * sum;
-    uint chosen = count - 1u;
     for (uint w = 0u; w < count; w++)
     {
-        target -= dot(windowIrradiance(w, position, normal), vec3(0.2126, 0.7152, 0.0722));
-        if (target < 0.0)
-        {
+        vec3 light = windowIrradiance(w, position, normal);
+        float weight = dot(light, vec3(0.2126, 0.7152, 0.0722));
+        if (weight <= 0.0)
+            continue;
+        total += light;
+        sum += weight;
+        if (float(probeHash(pick + w) >> 8) / 16777216.0 * sum < weight)
             chosen = w;
-            break;
-        }
     }
-    return total * windowVisibility(chosen, position, normal, 1u, pick);
+    return sum > 0.0 ? total * windowVisibility(chosen, position, normal, 1u, pick) : vec3(0.0);
 }
 
 // The rays of each active cell in each frame.
