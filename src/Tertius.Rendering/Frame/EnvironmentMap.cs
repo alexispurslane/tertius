@@ -241,8 +241,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <param name="everyFace">
     /// Whether the draw refreshes every face of every map (<see cref="FrameHistory.PendingFrame.RefreshesEveryFace"/>).
     /// </param>
+    /// <param name="carriesTheCamera">
+    /// Whether the draw continues the last drawn frame's axes (<see cref="FrameHistory.PendingFrame.ContinuesTheLastFrame"/>),
+    /// so that the camera's map can take the last camera's map.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">The served chain has no frame or more than the renderer serves.</exception>
-    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace)
+    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace, bool carriesTheCamera)
     {
         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
@@ -253,13 +257,15 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         uint turn = (uint)EnvironmentFaces.TurnDraws(maps: served.Length, facesPerFrame: Setting.FacesPerFrame);
         for (int map = 0; map < faces.Length; map++)
         {
-            bool refreshes = EnvironmentFaces.RefreshesAll(
+            int from = EnvironmentFaces.SourceOf(
                 drawnFor: DrawnFor,
                 served: served,
                 map: map,
-                everyFace: everyFace
+                everyFace: everyFace,
+                carriesTheCamera: carriesTheCamera
             );
-            sourcesOfMaps[map] = refreshes ? -1 : map;
+            bool refreshes = from < 0;
+            sourcesOfMaps[map] = from;
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
@@ -305,9 +311,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// Records, before the frame's face pass, the copy of every map that the last <see cref="FacesFor"/> keeps from
-    /// another place: from the old images after a growth, every kept map. Each copy takes the map's layers at every level
-    /// of the four cube arrays, and its end draws and records in both buffers, so the map carries on its faces, its
-    /// filters and the moves of its eased light as if nothing moved. Each image ends in the state that it had before.
+    /// another place: from the old images after a growth, every kept map, and in the same images, every map that a
+    /// hand-off moved. Each copy takes the map's layers at every level of the four cube arrays, and its end draws and
+    /// records in both buffers, so the map carries on its faces, its filters and the moves of its eased light as if
+    /// nothing moved. Each image ends in the state that it had before.
     /// </summary>
     public void RecordMoves(CommandBuffer commandBuffer, BarrierBatch barriers)
     {
@@ -316,16 +323,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         if (images.Fresh)
             images.ToRest(barriers);
         MapImages from = CopySource;
-        if (from == images)
-        {
-            barriers.Flush(device.Vk, commandBuffer);
-            return;
-        }
+        bool inPlace = from == images;
         Span<MapMove> moves = stackalloc MapMove[servedLength];
-        int count = 0;
-        for (int map = 0; map < servedLength; map++)
-            if (sourcesOfMaps[map] >= 0)
-                moves[count++] = new(From: sourcesOfMaps[map], To: map);
+        int count = OrderedMoves(inPlace: inPlace, moves: moves);
         if (count == 0)
         {
             barriers.Flush(device.Vk, commandBuffer);
@@ -346,17 +346,18 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             before[2 * pair] = kept;
             // A grown image holds nothing yet, so it ends in the state of the image that it replaces.
             before[2 * pair + 1] = pairs[pair].To.State.Layout == ImageLayout.Undefined ? kept : pairs[pair].To.State;
-            barriers.Image(pairs[pair].From, ImageUse.TransferGeneral);
-            barriers.Image(pairs[pair].To, ImageUse.TransferGeneral);
         }
 
-        barriers.Buffer(from.IrradianceContributions, BufferUse.TransferReadWrite);
-        barriers.Buffer(images.IrradianceContributions, BufferUse.TransferReadWrite);
-        barriers.Buffer(from.SpecularTargets, BufferUse.TransferReadWrite);
-        barriers.Buffer(images.SpecularTargets, BufferUse.TransferReadWrite);
-        barriers.Flush(device.Vk, commandBuffer);
-        foreach (MapMove move in moves[..count])
+        for (int index = 0; index < count; index++)
         {
+            MapMove move = moves[index];
+            // Before the first move this prepares the copies. Between two moves in one image it makes the next move wait
+            // for the last, so that no move writes a map before an earlier move has read it.
+            if (index == 0 || inPlace)
+            {
+                PrepareCopies(barriers: barriers, from: from, pairs: pairs);
+                barriers.Flush(device.Vk, commandBuffer);
+            }
             foreach ((GpuImage source, GpuImage target) in pairs)
                 CopyMap(commandBuffer: commandBuffer, from: source, to: target, move: move);
             CopyMapBytes(
@@ -382,9 +383,68 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         for (int pair = 0; pair < pairs.Length; pair++)
         {
             Restore(barriers: barriers, image: pairs[pair].From, state: before[2 * pair]);
-            Restore(barriers: barriers, image: pairs[pair].To, state: before[2 * pair + 1]);
+            if (!inPlace)
+                Restore(barriers: barriers, image: pairs[pair].To, state: before[2 * pair + 1]);
         }
         barriers.Flush(device.Vk, commandBuffer);
+    }
+
+    /// <summary>Puts the images and buffers of both ends of the copies in the copies' state.</summary>
+    private void PrepareCopies(BarrierBatch barriers, MapImages from, ReadOnlySpan<(GpuImage From, GpuImage To)> pairs)
+    {
+        foreach ((GpuImage source, GpuImage target) in pairs)
+        {
+            barriers.Image(source, ImageUse.TransferGeneral);
+            if (target != source)
+                barriers.Image(target, ImageUse.TransferGeneral);
+        }
+        barriers.Buffer(from.IrradianceContributions, BufferUse.TransferReadWrite);
+        barriers.Buffer(from.SpecularTargets, BufferUse.TransferReadWrite);
+        if (from != images)
+        {
+            barriers.Buffer(images.IrradianceContributions, BufferUse.TransferReadWrite);
+            barriers.Buffer(images.SpecularTargets, BufferUse.TransferReadWrite);
+        }
+    }
+
+    /// <summary>
+    /// Writes the moves of the last <see cref="FacesFor"/> into <paramref name="moves"/> and returns their count: every
+    /// kept map out of other images, and every kept map that changed its place in the same images. In one image, a move
+    /// that reads a map runs before the move that writes it, so each copy reads the map that the last frame drew. The sources
+    /// keep the order of their maps (<see cref="EnvironmentChain.SourceOf"/>), so the moves never form a cycle.
+    /// </summary>
+    private int OrderedMoves(bool inPlace, Span<MapMove> moves)
+    {
+        Span<MapMove> pending = stackalloc MapMove[servedLength];
+        int left = 0;
+        for (int map = 0; map < servedLength; map++)
+            if (sourcesOfMaps[map] >= 0 && (!inPlace || sourcesOfMaps[map] != map))
+                pending[left++] = new(From: sourcesOfMaps[map], To: map);
+        if (!inPlace)
+        {
+            pending[..left].CopyTo(moves);
+            return left;
+        }
+        int count = 0;
+        while (left > 0)
+        {
+            int next = 0;
+            while (next < left && ReadsBeforeWritten(pending[..left], pending[next].To))
+                next++;
+            Contract.Assert(next < left, "the in-place moves of the maps form no cycle");
+            moves[count++] = pending[next];
+            pending[next] = pending[--left];
+        }
+        return count;
+    }
+
+    /// <summary>Whether a move of <paramref name="pending"/> must read map <paramref name="map"/> before it is written.</summary>
+    private static bool ReadsBeforeWritten(ReadOnlySpan<MapMove> pending, int map)
+    {
+        foreach (MapMove move in pending)
+            if (move.From == map)
+                return true;
+        return false;
     }
 
     /// <summary>One map's copy: the content of map <paramref name="From"/> of the copy's source into map <paramref name="To"/>.</summary>

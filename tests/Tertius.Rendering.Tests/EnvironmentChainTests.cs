@@ -26,9 +26,23 @@ public sealed class EnvironmentChainTests
         return served;
     }
 
-    /// <summary>Whether each map of <paramref name="served"/> is kept, map 0 first.</summary>
-    private static bool[] KeptMaps(long[] drawnFor, long[] served) =>
-        [.. Enumerable.Range(0, served.Length).Select(map => EnvironmentChain.Keeps(drawnFor, served, map))];
+    /// <summary>
+    /// The map of <paramref name="drawnFor"/> whose content each map of <paramref name="served"/> takes, map 0 first, or
+    /// −1 for a map that draws every face.
+    /// </summary>
+    private static int[] Sources(long[] drawnFor, long[] served, bool carriesTheCamera = true) =>
+    [
+        .. Enumerable
+            .Range(0, served.Length)
+            .Select(map =>
+                EnvironmentChain.SourceOf(
+                    drawnFor: drawnFor,
+                    served: served,
+                    map: map,
+                    carriesTheCamera: carriesTheCamera
+                )
+            ),
+    ];
 
     [Fact]
     public void AnEmptyChainServesOneMapOfFrameZero() => Served(Chain()).Should().Equal(0L);
@@ -81,46 +95,56 @@ public sealed class EnvironmentChainTests
         long[] drawnFor = [Sun, Earth, EarthSurface, 99];
         long[] served = [Sun, Earth, EarthSurface, Shuttle];
 
-        KeptMaps(drawnFor, served)
+        Sources(drawnFor, served, carriesTheCamera: false)
             .Should()
-            .Equal([true, true, false, false], "maps 0 and 1 keep their frames and the frames below them");
+            .Equal([0, 1, -1, -1], "maps 0 and 1 keep their frames and the frames below them");
     }
 
     [Fact]
     public void TheCamerasFrameMapDrawnForTheSameChainIsKept() =>
-        KeptMaps(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, EarthSurface])
-            .Should()
-            .AllBeEquivalentTo(true);
+        Sources(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, EarthSurface]).Should().Equal(0, 1, 2);
 
     [Fact]
     public void AMapWhoseFrameBelowChangedIsNotKept() =>
         EnvironmentChain
-            .Keeps(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, 14], map: 1)
+            .SourceOf(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, 14], map: 1, carriesTheCamera: true)
             .Should()
-            .BeFalse();
+            .Be(-1, "earth's map left out earth-surface and must now draw it");
 
     [Fact]
-    public void WhenTheCameraEntersAChildOnlyTheMapsOfTheOldAndTheNewCameraFrameAreNotKept() =>
-        KeptMaps(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, EarthSurface, Shuttle])
+    public void WhenTheCameraEntersAChildTheOldCameraFramesMapKeepsWhatItHolds() =>
+        Sources(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, EarthSurface, Shuttle], carriesTheCamera: false)
             .Should()
             .Equal(
-                [true, true, false, false],
-                "earth-surface's map now leaves out the shuttle, and the shuttle's is new"
+                [0, 1, 2, -1],
+                "earth-surface's map held everything, the shuttle included, which its turn of the faces leaves out"
             );
 
     [Fact]
-    public void WhenTheCameraLeavesForItsParentOnlyTheParentsMapIsNotKept() =>
-        KeptMaps(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, Earth, EarthSurface])
+    public void WhenTheCameraEntersAChildThatKeepsItsAxesTheChildsMapTakesTheOldCameraFramesMap() =>
+        Sources(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, EarthSurface, Shuttle])
             .Should()
-            .Equal([true, true, false], "earth-surface's map no longer leaves out anything");
+            .Equal([0, 1, 2, 2], "both camera maps hold everything around the eye, in the same axes");
 
     [Fact]
-    public void WhenTheCamerasFrameHandsOffToItsGrandparentTheMapsAtAndBelowTheChangeAreNotKept() =>
-        KeptMaps(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, Earth, Shuttle])
+    public void WhenTheCameraLeavesForItsParentTheParentsMapTakesTheOldCameraFramesMap() =>
+        Sources(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, Earth, EarthSurface])
             .Should()
-            .Equal([true, false, false], "earth's map now leaves out the shuttle, and map 2 is now the shuttle's");
+            .Equal([0, 1, 3], "earth-surface's map left out the shuttle, which the shuttle's map holds");
+
+    [Fact]
+    public void WhenTheCameraLeavesForItsParentWithoutACarryTheParentsMapRefreshes() =>
+        Sources(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, Earth, EarthSurface], carriesTheCamera: false)
+            .Should()
+            .Equal([0, 1, -1], "earth-surface's map no longer leaves out anything");
+
+    [Fact]
+    public void WhenTheCamerasFrameHandsOffToItsGrandparentItsMapMovesAndTheMapAboveRefreshes() =>
+        Sources(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, Earth, Shuttle])
+            .Should()
+            .Equal([0, -1, 3], "earth's map left out earth-surface, and the shuttle's map moves to map 2");
 
     [Fact]
     public void NoMapIsKeptBeforeTheFirstDrawnFrame() =>
-        KeptMaps(drawnFor: [], served: [Sun, Earth, EarthSurface]).Should().AllBeEquivalentTo(false);
+        Sources(drawnFor: [], served: [Sun, Earth, EarthSurface]).Should().AllBeEquivalentTo(-1);
 }

@@ -590,6 +590,13 @@ internal sealed class FrameHistory
         public Extent2D PreviousRenderSize => history.derived.PreviousRenderSize;
 
         /// <summary>
+        /// Whether the draw continues the last drawn frame: its chain holds a frame of the last camera's chain whose axes
+        /// kept their direction (<see cref="RelatesToTheLastFrame"/>), so the last camera's axes are this camera's, also
+        /// across a hand-off.
+        /// </summary>
+        public bool ContinuesTheLastFrame => history.derived.Continued.HasValue;
+
+        /// <summary>
         /// The placement history that this draw joins: the last drawn frame's placed instances, keys rising, turned into
         /// this draw's axes across a hand-off, or none when the draw does not relate to the last frame or no frame was
         /// drawn.

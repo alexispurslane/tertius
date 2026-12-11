@@ -50,17 +50,23 @@ internal static class EnvironmentChain
     public static bool Draws(int map, int objectMap) => objectMap <= map;
 
     /// <summary>
-    /// Whether map <paramref name="map"/> of <paramref name="served"/> keeps the faces drawn for
-    /// <paramref name="drawnFor"/>: the same frame, and the same frame below it or none (decision 9).
+    /// The map of <paramref name="drawnFor"/> whose content map <paramref name="map"/> of <paramref name="served"/> takes,
+    /// or −1 for a map that draws every face again (decision 9, #240). A map draws its frame's objects and those of the
+    /// frames above it, so the map drawn for the same frame keeps when the frame below it is the same, or when the old map
+    /// had no frame below it: then it drew the new frame below too, and a map may hold more than it should, never less.
+    /// The camera's map takes the old camera's map when <paramref name="carriesTheCamera"/>: the hand-off kept the axes,
+    /// so the old camera map saw the same world from the same place.
     /// </summary>
-    public static bool Keeps(ReadOnlySpan<long> drawnFor, ReadOnlySpan<long> served, int map)
+    public static int SourceOf(ReadOnlySpan<long> drawnFor, ReadOnlySpan<long> served, int map, bool carriesTheCamera)
     {
-        bool sameFrame = map < drawnFor.Length && drawnFor[map] == served[map];
-        int below = map + 1;
-        bool sameFrameBelow =
-            below < served.Length
-                ? below < drawnFor.Length && drawnFor[below] == served[below]
-                : drawnFor.Length == served.Length;
-        return sameFrame && sameFrameBelow;
+        int drawn = drawnFor.IndexOf(served[map]);
+        if (drawn >= 0)
+        {
+            bool drewNothingBelow = drawn == drawnFor.Length - 1;
+            if (drewNothingBelow || map + 1 < served.Length && drawnFor[drawn + 1] == served[map + 1])
+                return drawn;
+        }
+        bool cameraMap = map == served.Length - 1;
+        return cameraMap && carriesTheCamera && drawnFor.Length > 0 ? drawnFor.Length - 1 : -1;
     }
 }
