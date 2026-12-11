@@ -80,6 +80,57 @@ public sealed class ProbeLevelRenderTests
     }
 
     /// <summary>
+    /// The same room, but its -x wall, across from the opening, glows dimly. Its light fills the cells of most of the
+    /// probes' maps, so the blocks that steering merges hold light, and that light changes across each block: the wall's
+    /// edges with the dark ceiling and floor cross them. A merged block's one ray must put its light in the cell where it
+    /// went, at its own direction, and count for the whole block, or the ceiling's level moves away from that of uniform
+    /// rays.
+    /// </summary>
+    [Fact]
+    public void WhereMergedBlocksHoldLightSteeredRaysGiveTheCeilingTheLevelOfUniformRays()
+    {
+        double steered = CeilingUnderTheOpening(steering: true, farWallGlow: FarWallGlow);
+        double uniform = CeilingUnderTheOpening(steering: false, farWallGlow: FarWallGlow);
+        (steered / uniform)
+            .Should()
+            .BeApproximately(1, 0.02, $"steered rays read {steered:F4} and uniform rays {uniform:F4}");
+    }
+
+    /// <summary>
+    /// The same ceiling under the opening, read in each frame. One probe's 64 rays see the small opening in a few cells,
+    /// so its light changes much from frame to frame. The harmonics also gather the rays of the probes 2 tiles around,
+    /// and the patch's light then changes by less than half as much as with each probe's own rays alone.
+    /// </summary>
+    [Fact]
+    public void TheNeighborsRaysQuietTheFlickerOfTheCeilingUnderTheOpening()
+    {
+        double gathered = CeilingFlicker(reach: 2);
+        double alone = CeilingFlicker(reach: 0);
+        gathered
+            .Should()
+            .BeLessThan(0.5 * alone, $"the patch's light changes by {gathered:P1} with the neighbors' rays and {alone:P1} without");
+    }
+
+    /// <summary>
+    /// The standard deviation of the ceiling patch's mean luminance from frame to frame, over its mean, with the harmonics
+    /// gathering the rays of the probes <paramref name="reach"/> tiles around.
+    /// </summary>
+    private static double CeilingFlicker(int reach) =>
+        WithRenderer(renderer =>
+        {
+            renderer.ScreenProbeCacheBounces = false;
+            renderer.ScreenProbeFilterPasses = reach;
+            RenderSnapshot scene = RoomWithAnOpening(renderer, farWallGlow: 0);
+            LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
+            double[] means = PatchMeans(renderer: renderer, scene: scene, settle: 40, frames: 60);
+            double mean = means.Average();
+            return Math.Sqrt(means.Select(m => (m - mean) * (m - mean)).Average()) / mean;
+        });
+
+    /// <summary>The radiance of the -x wall in the test of merged blocks, in W/(sr m²).</summary>
+    private const float FarWallGlow = 0.5f;
+
+    /// <summary>
     /// The band limit's size in this scene, a decision of #242: the probes' harmonics weigh the opening's light by a
     /// cosine that falls 8% short at its angle, so the ceiling's exact light lies about 7% above what the probes can show.
     /// A change of the probes' representation that removes the band limit fails this test, and must then compare the
@@ -92,12 +143,12 @@ public sealed class ProbeLevelRenderTests
         share.Should().BeInRange(0.92, 0.95);
     }
 
-    private static double CeilingUnderTheOpening(bool steering) =>
+    private static double CeilingUnderTheOpening(bool steering, float farWallGlow = 0) =>
         WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
             renderer.ScreenProbeSteering = steering;
-            RenderSnapshot scene = RoomWithAnOpening(renderer);
+            RenderSnapshot scene = RoomWithAnOpening(renderer, farWallGlow);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             return MeanPatchLuminance(renderer: renderer, scene: scene, settle: 40, frames: 160);
         });
@@ -113,15 +164,19 @@ public sealed class ProbeLevelRenderTests
 
     /// <summary>
     /// A white floor lies open under a sky and a ground of one radiance L, with no lamp and no star. Every ray from the
-    /// floor that leaves the scene reads L, so the floor takes the irradiance π L and shows L.
+    /// floor that leaves the scene reads L, so the floor takes the irradiance π L and shows L, with steered rays and with
+    /// uniform rays.
     /// </summary>
-    [Fact]
-    public void AnOpenFloorUnderAnEvenSkyTakesPiTimesTheSkysRadiance()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOpenFloorUnderAnEvenSkyTakesPiTimesTheSkysRadiance(bool steering)
     {
         const float sky = 0.5f;
         double probes = WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
+            renderer.ScreenProbeSteering = steering;
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
             RenderSnapshot scene = Gpu.DarkSnapshot();
@@ -210,7 +265,7 @@ public sealed class ProbeLevelRenderTests
     /// The room's six walls with the opening in the +x wall, and the glowing floor outside below the opening, 5 cm thick,
     /// whose own albedo is 0.
     /// </summary>
-    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer)
+    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer, float farWallGlow)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId white = renderer.CreateMaterial(White);
@@ -232,7 +287,13 @@ public sealed class ProbeLevelRenderTests
         // The floor, the ceiling, and the -x, -z and +z walls.
         Add(white, outer0, outer1 with { Y = RoomLow.Y });
         Add(white, outer0 with { Y = RoomHigh.Y }, outer1);
-        Add(white, outer0, outer1 with { X = RoomLow.X });
+        MaterialId farWall =
+            farWallGlow > 0
+                ? renderer.CreateMaterial(
+                    new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(farWallGlow))
+                )
+                : white;
+        Add(farWall, outer0, outer1 with { X = RoomLow.X });
         Add(white, outer0, outer1 with { Z = RoomLow.Z });
         Add(white, outer0 with { Z = RoomHigh.Z }, outer1);
         // The +x wall in four pieces around the opening.
@@ -274,25 +335,32 @@ public sealed class ProbeLevelRenderTests
     /// The mean luminance of the square of <see cref="Patch"/> pixels around the image's center, over
     /// <paramref name="frames"/> frames after <paramref name="settle"/> frames.
     /// </summary>
-    private static double MeanPatchLuminance(VulkanRenderer renderer, RenderSnapshot scene, int settle, int frames)
+    private static double MeanPatchLuminance(VulkanRenderer renderer, RenderSnapshot scene, int settle, int frames) =>
+        PatchMeans(renderer: renderer, scene: scene, settle: settle, frames: frames).Average();
+
+    /// <summary>
+    /// The mean luminance of the square of <see cref="Patch"/> pixels around the image's center in each of
+    /// <paramref name="frames"/> frames after <paramref name="settle"/> frames.
+    /// </summary>
+    private static double[] PatchMeans(VulkanRenderer renderer, RenderSnapshot scene, int settle, int frames)
     {
         for (int frame = 0; frame < settle; frame++)
             renderer.Render(scene, 1f);
-        double sum = 0;
-        long count = 0;
+        double[] means = new double[frames];
         for (int frame = 0; frame < frames; frame++)
         {
             renderer.Render(scene, 1f);
             float[] rgba = renderer.ReadHdr();
+            double sum = 0;
             for (int y = Height / 2 - Patch; y < Height / 2 + Patch; y++)
             for (int x = Width / 2 - Patch; x < Width / 2 + Patch; x++)
             {
                 int at = 4 * (y * Width + x);
                 sum += 0.2126 * rgba[at] + 0.7152 * rgba[at + 1] + 0.0722 * rgba[at + 2];
-                count++;
             }
+            means[frame] = sum / (4 * Patch * Patch);
         }
-        return sum / count;
+        return means;
     }
 
     private static T WithRenderer<T>(Func<VulkanRenderer, T> run)

@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 120 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 144 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -43,7 +43,7 @@ internal struct ScreenProbePush
 /// <item>rays (screen_probe_trace.comp): 64 rays per probe, one per cell of its octahedral map, each hit lit like a pixel
 /// (ray_hit.glsl);</item>
 /// <item>the spherical harmonics (screen_probe_harmonics.comp), from each probe's rays and those of the probes of the
-/// tiles up to <see cref="FilterPasses"/> tiles around it, each ray at the direction in which the probe sees its light;</item>
+/// tiles up to <see cref="FilterPasses"/> tiles around it, each ray at its own direction;</item>
 /// <item>the spatial filter (screen_probe_filter.comp), <see cref="FilterPasses"/> passes over the probes' cells, which
 /// only the next frame's share of the rays reads;</item>
 /// <item>the integration per pixel (screen_probe_integrate.comp);</item>
@@ -87,7 +87,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. The harmonics gather the rays of
-    /// the probes as many tiles around, with the weights of as many passes. A test sets 0 to read the raw rays in
+    /// the probes as many tiles around, with a tent of weights that equals those of the filter's passes at 2. A test sets 0 to read the raw rays in
     /// <see cref="RawCells"/>.
     /// </summary>
     public int FilterPasses { get; set; } =
@@ -439,7 +439,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The cells that the last frame's rays filled, 64 float4 per probe (light, hit distance), while
-    /// <see cref="FilterPasses"/> is 0. With filter passes the buffer holds a filtered pass.
+    /// <see cref="FilterPasses"/> is 0. With steering on, a merged block holds 4 times its ray's light in one cell and
+    /// none in the other 3, so a test that reads single cells turns steering off. With filter passes the buffer holds a filtered pass.
     /// </summary>
     internal GpuBuffer RawCells => radiance[0];
 

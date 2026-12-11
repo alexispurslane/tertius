@@ -1,6 +1,6 @@
 #version 460
-// The screen probes' rays (issue #223): one workgroup per probe, 64 rays per probe, and each cell's light is the mean light
-// of the rays that this frame traces into its directions. Each ray starts at the probe's surface point, runs at full
+// The screen probes' rays (issue #223): one workgroup per probe, 64 rays per probe, and each cell holds one light at one point
+// (THE CELL'S POINT in screen_probe.glsl): what this frame's rays found in its directions. Each ray starts at the probe's surface point, runs at full
 // length, and stores the light that leaves the hit toward the probe (ray_hit.glsl), or the distant environment's light
 // where it leaves the ray scene, and the hit's distance. A tile without a probe stores nothing.
 //

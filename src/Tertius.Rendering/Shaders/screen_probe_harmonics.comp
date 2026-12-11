@@ -5,7 +5,7 @@
 // Each ray counts at its own direction: the direction of its cell's point (THE CELL'S POINT in screen_probe.glsl). A
 // neighbor's ray is a second ray into the same directions from a point nearby, as in the spatial filter. A neighbor
 // counts by the Gaussian of its distance from this probe's tangent plane, as in the filter, times a tent over the tiles:
-// the weights of probe.reach passes of the filter's 3 × 3 tiles. The sums of each cell over the probes are averaged by
+// probe.reach + 1 - |d| per axis at a distance of d tiles. At a reach of 2 these are the weights of the filter's 2 passes. The sums of each cell over the probes are averaged by
 // those weights, and each cell counts for its solid angle, 4π / 64.
 //
 // No weight depends on a ray's light or on what it hit, so the mean of the harmonics does not depend on where the rays
