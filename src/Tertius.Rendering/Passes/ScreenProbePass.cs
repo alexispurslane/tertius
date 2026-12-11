@@ -172,6 +172,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
+                | BufferUsageFlags.TransferSrcBit
                 | BufferUsageFlags.IndirectBufferBit,
             memoryUsage: MemoryUsage.GpuOnly,
             name: "probe cache"
@@ -336,6 +337,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <see cref="FilterPasses"/> is 0. With filter passes the buffer holds a filtered pass.
     /// </summary>
     internal GpuBuffer RawCells => radiance[0];
+
+    /// <summary>The hash grid cache: its header, keys, list of active cells and cells (probe_cache.glsl).</summary>
+    internal GpuBuffer CacheTable => cache;
 
     /// <summary>
     /// Fills every probe record, pixel history and cell with zeros: after the buffers are made, so that no reader meets the

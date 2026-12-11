@@ -137,9 +137,29 @@ public sealed class ScreenProbeRenderTests
             Look(scene: scene, position: Vector3.Zero, yaw: -90);
             float dark = MeanLuminance(renderer, scene, frames: 20);
 
-            lit.Should().BeGreaterThan(0.05f, "the glowing room's floor takes its bounce light into the cache");
+            lit.Should()
+                .BeGreaterThan(
+                    1.05f * GlowingRoomWithoutTheCache(),
+                    "the glowing room's cells, the wall's foot among them, hold the light of its later bounces"
+                );
             dark.Should()
                 .BeLessThan(1e-3f, "no ray from the dark room meets the glow, and no cache cell spans the wall");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float GlowingRoomWithoutTheCache()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            renderer.ScreenProbeCacheBounces = false;
+            RenderSnapshot scene = TwoRoomsAcrossAThinWall(renderer);
+            Look(scene: scene, position: new(2, 0, 0), yaw: 90);
+            return MeanLuminance(renderer, scene, frames: 30);
         }
         finally
         {
@@ -228,6 +248,44 @@ public sealed class ScreenProbeRenderTests
         Add(glow, new(Wall + Thin, -1, 1), new(Far, 1, 1 + Thick));
         Add(glow, new(2.5f, -0.3f, -2.5f), new(2.9f, 0.3f, -1.5f));
         return scene;
+    }
+
+    /// <summary>
+    /// The cells of a room that the camera left are freed. The camera stands inside a glowing closed box, whose faces of
+    /// albedo 0.5 light each other, so the update rays of its cells read each other's cells. Then it steps out of the box to
+    /// z 1.2 m and looks away into the dark, where no probe ray reads a cell. Every face stays within 4 m of the eye, so
+    /// the box's cells keep their size of 1/8 m and the update rays keep finding them. For CacheDecay frames
+    /// (30) the update rays of the cells that a probe ray read keep the cells alive, and for CacheDecay frames more the
+    /// sweep waits. After 70 frames the sweep has freed every cell. A rule by which any read keeps a cell alive leaves
+    /// about 2,150 cells alive here, because the cells' update rays read each other.
+    /// </summary>
+    [Fact]
+    public void TheCellsOfARoomThatTheCameraLeftAreFreed()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(0.5f))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            AddClosedBox(scene: scene, box: box, material: glow);
+            for (int frame = 0; frame < 20; frame++)
+                renderer.Render(scene, 1f);
+            uint inTheBox = renderer.ReadScreenProbeCacheActiveCells();
+            Look(scene: scene, position: new(0, 0, 1.2f), yaw: 180);
+            for (int frame = 0; frame < 70; frame++)
+                renderer.Render(scene, 1f);
+            uint left = renderer.ReadScreenProbeCacheActiveCells();
+
+            inTheBox.Should().BeGreaterThan(100u, "the probes' rays meet every face of the box");
+            left.Should().Be(0u, "no probe ray reads the box's cells, so their update rays keep none of them alive");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 
     /// <summary>
