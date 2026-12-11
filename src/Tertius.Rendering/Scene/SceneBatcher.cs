@@ -538,7 +538,6 @@ internal sealed class SceneBatcher(
             ) with
             {
                 PlacedIndex = scene.PlacedCount - 1,
-                AtRest = !scene.IsDeformed(mesh) && AtRest(instance),
                 PositionInHome = PositionInHomeOf(instance: instance, alpha: alpha),
             };
             Contract.Assert(NamesOnePlace(instance, snapshot.Home.Origin));
@@ -549,17 +548,6 @@ internal sealed class SceneBatcher(
                 scene.AddVisible() = placed with { Depth = Vector3.Dot(placement.Position, camera.Forward) };
         }
     }
-
-    /// <summary>
-    /// Whether <paramref name="instance"/> cannot move on its own (<see cref="RenderFlags.CanMove"/>) and the snapshot's pose
-    /// of it equals its previous pose exactly. Both poses are relative to one origin, so the camera's motion never enters
-    /// the comparison. An unset previous rotation makes a mover. The flag keeps a loose thing a mover while it lies still.
-    /// </summary>
-    private static bool AtRest(in RenderInstance instance) =>
-        (instance.Flags & RenderFlags.CanMove) == 0
-        && instance.Position == instance.PreviousPosition
-        && instance.Rotation == instance.PreviousRotation
-        && instance.Scale == PreviousScale(instance);
 
     /// <summary>
     /// The place of <paramref name="instance"/> in the camera's home at <paramref name="alpha"/>: its snapshot's place in

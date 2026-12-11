@@ -252,7 +252,6 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             Right = new(draw.Basis.Right, 0),
             Up = new(draw.Basis.Up, 0),
             Map = (uint)draw.Map,
-            Surroundings = map.HoldsCapture(draw.Map) ? 1u : 0u,
         };
         vk.CmdPushConstants(
             commandBuffer: commandBuffer,

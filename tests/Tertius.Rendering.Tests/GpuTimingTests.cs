@@ -184,6 +184,51 @@ public sealed class GpuTimingTests
             );
     }
 
+    /// <summary>The screen probe pass's name, which its timings carry.</summary>
+    private const string ScreenProbes = "screen probes";
+
+    /// <summary>The steps of the screen probe pass in recording order, as its step timings name them after its own name.</summary>
+    private static readonly string[] ScreenProbeSteps = ["placement", "rays", "filter", "harmonics", "integration"];
+
+    [Fact]
+    public void WithStepTimestampsTheScreenProbesTimeEachStepInOrderAndTheTimingsStillAddUpToTheSpan()
+    {
+        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: true, screenProbes: true, stepTimestamps: true);
+
+        PassTiming[] passes = timings.Passes.ToArray();
+        int first = Array.FindIndex(passes, pass => pass.Pass.StartsWith(ScreenProbes, StringComparison.Ordinal));
+        first.Should().BeGreaterThanOrEqualTo(0, "the renderer has the screen probes");
+        PassTiming[] probes = [.. passes.Skip(first).Take(ScreenProbeSteps.Length + 1)];
+        probes
+            .Select(pass => pass.Pass)
+            .Should()
+            .Equal(
+                [.. ScreenProbeSteps.Select(step => $"{ScreenProbes}: {step}"), ScreenProbes],
+                "each step has its own stamp, and the pass's own timing holds what it records after its last step"
+            );
+        probes
+            .Select(pass => pass.Stage)
+            .Should()
+            .AllBeEquivalentTo(probes[^1].Stage, "a step is part of its pass, so the render scale weighs it the same");
+        passes
+            .Sum(pass => pass.Milliseconds)
+            .Should()
+            .BeApproximately(timings.SpanMilliseconds, 1e-9, "the steps split the pass's time and add none");
+    }
+
+    [Fact]
+    public void WithoutStepTimestampsTheScreenProbesHaveOneTiming()
+    {
+        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: true, screenProbes: true);
+
+        timings
+            .Passes.ToArray()
+            .Select(pass => pass.Pass)
+            .Where(pass => pass.StartsWith(ScreenProbes, StringComparison.Ordinal))
+            .Should()
+            .Equal([ScreenProbes], "step timestamps are off by default, so measured runs keep one stamp per pass");
+    }
+
     [Fact]
     public void StepTimestampsWithoutPassTimestampsKeepOneTimingPerCostGroup()
     {

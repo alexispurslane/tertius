@@ -866,8 +866,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ReadOnlyMemory<FaceMask> faces = map.FacesFor(
             frame: FrameNumber,
             served: served,
-            everyFace: pending.RefreshesEveryFace,
-            cut: pending.CutsTheCamera
+            everyFace: pending.RefreshesEveryFace
         );
         return new(new WithMap(Faces: faces, Irradiance: map.ReadingsOf(served.Length)));
     }

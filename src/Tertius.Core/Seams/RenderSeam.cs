@@ -132,8 +132,8 @@ public enum RenderFlags : uint
     Celestial = 1 << 4,
 
     /// <summary>
-    /// The object can move on its own, whether or not it moves in this frame. The renderer counts it as a mover in every
-    /// frame, also while it stands still. The simulation sets it for an entity with a body that is not static, and for what is attached to one. Set it yourself on an entity
+    /// The object can move on its own, whether or not it moves in this frame. No pass of the renderer reads it since the
+    /// light volume's removal (#226), and #232 decides whether it stays. The simulation sets it for an entity with a body that is not static, and for what is attached to one. Set it yourself on an entity
     /// without a body that your code moves and stops.
     /// </summary>
     CanMove = 1 << 5,

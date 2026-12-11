@@ -71,7 +71,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly long[] drawnFor = new long[EnvironmentChain.MaxMaps];
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
     private readonly uint[] blendDrawsOfMaps = new uint[EnvironmentChain.MaxMaps];
-    private readonly bool[] heldOfMaps = new bool[EnvironmentChain.MaxMaps];
     private int drawnForLength;
     private MapImages images;
     private DrawnCube[] drawnCubes = [];
@@ -235,12 +234,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <param name="everyFace">
     /// Whether the draw refreshes every face of every map (<see cref="FrameHistory.PendingFrame.RefreshesEveryFace"/>).
     /// </param>
-    /// <param name="cut">
-    /// Whether the draw cuts the camera (<see cref="FrameHistory.PendingFrame.CutsTheCamera"/>): the maps' last captures
-    /// then show another place.
-    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">The served chain has no frame or more than the renderer serves.</exception>
-    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace, bool cut)
+    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace)
     {
         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
@@ -260,20 +255,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
-            heldOfMaps[map] = !cut && EnvironmentChain.Keeps(drawnFor: DrawnFor, served: served, map: map);
         }
         return facesOfMaps.AsMemory(0, served.Length);
     }
-
-    /// <summary>
-    /// Whether map <paramref name="map"/>'s irradiance cube holds the light around the eye from an earlier draw, for the
-    /// draw that the last <see cref="FacesFor"/> prepares: the last submitted step drew the same chain (it keeps the map,
-    /// <see cref="EnvironmentChain.Keeps"/>), and the camera did not cut since. The first draw of a chain, and the first
-    /// after a growth, hold none: the cube then holds another map's light or the image's undefined content. The draw of a
-    /// cut holds none: the cube then holds the light of the place that the camera left. The first draw of a still keeps
-    /// its capture, because the camera moved there without a cut.
-    /// </summary>
-    public bool HoldsCapture(int map) => heldOfMaps[map];
 
     /// <summary>
     /// The draws over which the faces of map <paramref name="map"/> that the last <see cref="FacesFor"/> chose move its

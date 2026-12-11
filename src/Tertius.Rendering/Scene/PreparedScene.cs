@@ -311,12 +311,6 @@ internal struct PreparedInstance
     /// </summary>
     public int PlacedIndex;
 
-    /// <summary>
-    /// Whether the instance is at rest (#93): its mesh is not deformed, it cannot move on its own
-    /// (<see cref="RenderFlags.CanMove"/>), and its pose equals its previous pose exactly. The default, false, is a mover.
-    /// No pass reads it now.
-    /// </summary>
-    public bool AtRest;
 
     /// <summary>Whether the shadow views draw the instance: its flags hold <see cref="RenderFlags.CastsShadow"/>.</summary>
     public readonly bool CastsShadow => (Flags & RenderFlags.CastsShadow) != 0;

@@ -31,7 +31,6 @@ layout(push_constant, std430) uniform FaceLightPush
     vec4 right;
     vec4 up;
     uint map;
-    uint surroundings;
 } face;
 
 // The light of the record's texel `texel`, whose direction from the eye is at `st` on the face (0 to 1, from the top
