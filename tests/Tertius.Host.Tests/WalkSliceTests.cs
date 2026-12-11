@@ -104,9 +104,10 @@ public sealed class WalkSliceTests(WalkRun run) : IClassFixture<WalkRun>
         // fills the middle of the image, rows 344 to 375, so the probe of the nose wall sits above it, where the wall spans
         // rows 276 to 343. The sun stands straight above the ship, so the hull keeps its direct light out, but the Earth
         // below is sunlit, and the side windows let its blue light onto the roof and the upper part of the nose wall
-        // (issue #229). So the auto exposure depends on the Earth's light, and the floor's warmth is its red over its blue:
-        // 1.14 under the light volume, which never carried the Earth's light, and 1.29 under the screen probes. The nose wall
-        // is lit, but in the Earth's blue as much as the lamps' white.
+        // (issue #229). So the auto exposure depends on the Earth's light, and the floor's warmth is its red over its blue,
+        // which the tone curve lowers as the image brightens: 1.25 at a fixed 1.59 stops and 1.14 at 4.21 stops under the
+        // light volume, which never carried the Earth's light, and 1.28 and 1.15 under the screen probes. The bound of 1.1
+        // lies below both. The nose wall is lit, but in the Earth's blue as much as the lamps' white.
         Png cabin = run.Capture("cabin");
         (int r, int g, int b) floor = cabin.Average(640, 650);
         (int r, int g, int b) wall = cabin.Average(640, 310);
@@ -121,9 +122,10 @@ public sealed class WalkSliceTests(WalkRun run) : IClassFixture<WalkRun>
         Png cabin = run.Capture("cabin");
         // The first two probes straddle the far edge of the local lighting on the same floor.
         // The last two lie under the solid roof where sunlight leaked onto the deck.
-        // The warmth is the red over the blue, which the auto exposure does not change: 1.15 to 1.16 under the light volume
-        // and 1.24 to 1.32 under the screen probes, whose Earth light through the side windows lowers the exposure 2.6
-        // stops (issue #229).
+        // The warmth is the red over the blue. The screen probes' Earth light through the side windows lowers the auto
+        // exposure 2.6 stops (issue #229), and the tone curve lowers the ratio as the image brightens: at a fixed 1.59 stops
+        // it is 1.22 to 1.30 under the light volume and 1.28 to 1.32 under the probes, and at 4.21 stops 1.14 to 1.16 and
+        // 1.15 to 1.17. The bound of 1.1 lies below all of them.
         foreach ((int x, int y) in new[] { (425, 495), (425, 515), (550, 600), (690, 548) })
         {
             (int red, _, int blue) = cabin.Average(x, y);

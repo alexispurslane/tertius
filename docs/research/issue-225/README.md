@@ -40,10 +40,12 @@ Both surfaces face up. The ship's +Y points away from Earth, and Earth's limb is
 
 All four walk tests assume that "the hull keeps its light out: the lamps light the cabin". The probes show that Earth's light enters through the side windows. The light volume never carried it.
 
-The orchestrator decided on 2026-12-11 that the Earth's light in the cabin is wanted (#219), so three of these tests now measure their intent apart from the auto exposure:
+The orchestrator decided on 2026-12-11 that the Earth's light in the cabin is wanted (#219), so three of these tests now measure their intent in a way that the auto exposure's 2.6-stop fall does not break:
 
-- The cabin floor test reads the floor's red over its blue, at least 1.1, and the nose wall's red, above 40. The upper part of the nose wall sees the sunlit Earth through the two nearest side windows, 20 to 28 degrees down, so the wall is no longer lamp-colored.
+- The cabin floor test reads the floor's red over its blue, at least 1.1, and the nose wall's red, above 40. The tone curve lowers red over blue as the image brightens, so both renderers were rendered at the two settled exposures, fixed: at 1.59 stops the floor and deck points read 1.22 to 1.30 under the light volume and 1.28 to 1.32 under the probes, and at 4.21 stops 1.14 to 1.16 and 1.15 to 1.17. The bound lies below all of them. The upper part of the nose wall sees the sunlit Earth through the two nearest side windows, 20 to 28 degrees down, so the wall is no longer lamp-colored.
 - The deck test reads red over blue, at least 1.1, at its four points.
 - The ceiling panel test moved to `ScreenProbeRenderTests.ACeilingPanelThatHoldsItsLightSendsNoGlowToTheRoofBesideIt`, without the Earth. In the cabin's picture, the Earth's light holds white clouds and blue sea, so red minus blue across the roof spans −151 to +3. A leak made on purpose (the probes' hits counting the glow of an entity that holds a light) raised red beside the panel by only 6 to 37. The Rendering test reads the roof in HDR: 0 beside the panel and 0 away from it, and with the same leak 0.493 against 0.014, 360 times its bound.
 
 The port wall test, the airlock floor and the crate top wait for #227's second bounce.
+
+The eye's ray that finds each probe's instance costs 0.031 ms in the probes' `rays` step (0.387 to 0.418 ms, median of 5 interleaved runs each, `ab_run.sh` on aleph at 1920 × 1080 and 2/3 scale, the walk script). The frame moved 0.023 ms (4.500 to 4.523 ms), within the runs' overlap.
