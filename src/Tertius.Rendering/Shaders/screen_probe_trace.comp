@@ -1,0 +1,35 @@
+#version 460
+// The screen probes' rays (issue #223): one workgroup per probe, one invocation per cell. Each cell traces one hardware
+// ray from the probe's surface point along the cell's direction of this frame, at full length, and stores the light that
+// leaves the hit toward the probe (ray_hit.glsl) and the hit's distance. A tile without a probe stores nothing.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+
+layout(local_size_x = 64) in;
+
+// The cone of one cell's ray, in rad: the side of a square of the cell's solid angle.
+const float CellSpread = 0.443;
+
+void main()
+{
+    uint index = gl_WorkGroupID.y * probe.probes.x + gl_WorkGroupID.x;
+    uint cell = gl_LocalInvocationIndex;
+    ProbeRecord r = readProbe(probe.probeRecords, index);
+    ProbeVectors cells = ProbeVectors(probe.filtered);
+    if (r.distance <= 0.0)
+    {
+        cells.v[index * CellCount + cell] = vec4(0.0);
+        return;
+    }
+    vec3 direction = cellDirection(cell, probe.frameIndex);
+    vec3 origin = r.position + r.normal * originOffsetAt(r.position);
+    RayHit h = traceRay(origin, direction, MissDistance);
+    vec3 light = hitRadiance(h, origin, direction, CellSpread);
+    // A NaN from a broken mesh would spread through the filters: it counts as black.
+    cells.v[index * CellCount + cell] = vec4(any(isnan(light)) ? vec3(0.0) : light, h.t);
+}

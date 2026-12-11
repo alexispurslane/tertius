@@ -111,6 +111,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>The contact occlusion pass under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>, else null.</summary>
     private readonly ContactOcclusionPass? contactOcclusion;
+
+    /// <summary>The screen probe gather under <see cref="RendererOptions.ScreenProbes"/> (issue #223), or null.</summary>
+    private ScreenProbePass? screenProbes;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -549,7 +552,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 $"SceneEnvironmentMap.FaceSize must be at most the device's maxImageDimensionCube, {maxCube}, not {map.FaceSize}."
-            );
+            );        if (options.ScreenProbes && !device.RayQuery)
+            throw new NotSupportedException($"ScreenProbes needs hardware ray queries, which {device.DeviceName} lacks.");
     }
 
     /// <summary>Queues a mesh. It can be drawn from the next <see cref="Render"/> on.</summary>
@@ -1177,6 +1181,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         keyFillImages?.Resize(targets);
         // Before the composite, whose light set binds the open share.
         contactOcclusion?.Resize(targets, surfaceHistory);
+        screenProbes?.Resize(targets, surfaceHistory);
         compositePass.Resize(targets);
         upscalePass?.Resize();
     }
@@ -1328,6 +1333,38 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ReadLevel(image: targets.DirectDiffuse, layer: 0, mip: 0).Values,
             ReadLevel(image: targets.DirectSpecular, layer: 0, mip: 0).Values
         );
+
+    /// <summary>
+    /// The direct pass's diffuse light of the last frame, RGBA per pixel, row by row from the top: scene radiance before
+    /// exposure. A test hook: it waits for the device to be idle and submits its own copy.
+    /// </summary>
+    internal float[] ReadDirectDiffuse() => ReadLevel(image: targets.DirectDiffuse, layer: 0, mip: 0).Values;
+
+    /// <summary>
+    /// The screen probes of the last frame (issue #223): the records, 8 floats per probe (place, distance, normal, packed
+    /// pixel), and the cells, 4 floats per cell and 64 cells per probe (light, hit distance). Set
+    /// <see cref="ScreenProbeFilterPasses"/> to 0 first to read the raw rays. A test hook: it waits for the device to be
+    /// idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (float[] Records, float[] Cells) ReadScreenProbes()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        return (
+            Floats(ReadBufferWords(pass.PlacedRecords, offset: 0, bytes: pass.PlacedRecords.Size)),
+            Floats(ReadBufferWords(pass.RawCells, offset: 0, bytes: pass.RawCells.Size))
+        );
+
+        static float[] Floats(uint[] words) => [.. words.Select(BitConverter.UInt32BitsToSingle)];
+    }
+
+    /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal int ScreenProbeFilterPasses
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).FilterPasses;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).FilterPasses = value;
+    }
 
     /// <summary>
     /// The HDR image after the upscale, RGBA per pixel, row by row from the top: FSR's output at the output size, or the
@@ -2629,7 +2666,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ReflectionSharingPrototype =
                 options.ScreenTrace is ScreenTrace
                 && Environment.GetEnvironmentVariable("TERTIUS_REFLECTION_SHARING") == "1",
-            LightVolumeOn = options.LightVolume,
+            LightVolumeOn = options.VolumeOn,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
         };
@@ -2722,7 +2759,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
             cascadedLights: options.CascadedLights,
             shadowMapSize: ShadowMap.Size,
             depthRangeScale: ShadowMap.DepthRangeScale,
-            lightVolume: options.LightVolume
+            // The screen probes' rays hit surfaces off the screen near the camera, so they keep the lights that reach
+            // the light volume's box, as the volume does (issue #223).
+            lightVolume: options.VolumeOn || options.ScreenProbes
         );
 
     /// <summary>The environment map that <paramref name="options"/> ask for, which the renderer owns, or null for none.</summary>
@@ -2736,7 +2775,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                     layouts: layouts,
                     setting: setting,
                     framesInFlight: options.FramesInFlight,
-                    farLight: options.LightVolume
+                    farLight: options.VolumeOn
                 )
             ),
             NoEnvironmentMap => null,
@@ -2777,7 +2816,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 glowLevels: GlowLevelsOf(options.Bloom),
                 historyMode: historyMode,
                 instrumentation: instrumentation,
-                lightVolume: options.LightVolume
+                lightVolume: options.VolumeOn
             )
         );
 
@@ -2823,6 +2862,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
         LightVolumePass? lightVolume = CreateLightVolumePass(shaders);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace, lightVolume);
+        // After the tracer's passes, in their stage, and before the composite, which reads the probes' history.
+        if (options.ScreenProbes)
+            AddScreenProbePasses(shaders, options);
         ContactOcclusionPass? contact = AddContactOcclusionPass(shaders);
         // After the tracer, whose light-change mask FSR reads.
         UpscalePass? upscale = AddUpscalePass(shaders, options.FramesInFlight, trace);
@@ -2836,6 +2878,27 @@ public sealed unsafe class VulkanRenderer : IRenderer
         AddScatterPasses(shaders);
         Own(Graph);
         return (atlas, manager, shadows, trace, contact, upscale, composite);
+    }
+
+    /// <summary>
+    /// The ray scene and the screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the
+    /// deform pass, the shadow maps and the G-buffer, which they read.
+    /// </summary>
+    private void AddScreenProbePasses(ShaderLibrary shaders, RendererOptions options)
+    {
+        var rays = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
+        Graph.Add(FrameGraph.Stage.ScreenTrace, rays);
+        screenProbes = new ScreenProbePass(
+            device: device,
+            allocator: Allocator,
+            shaders: shaders,
+            layouts: layouts,
+            targets: targets,
+            surfaces: surfaceHistory,
+            constants: ShadingConstants,
+            scene: rays
+        );
+        Graph.Add(FrameGraph.Stage.ScreenTrace, screenProbes);
     }
 
     private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders)

@@ -412,6 +412,13 @@ internal sealed unsafe class GeometryStore : IDisposable
         return replacement;
     }
 
+    /// <summary>
+    /// The usage by which the acceleration structures of the screen probes (issue #223) build from the buffers, on a device
+    /// with ray queries, or none.
+    /// </summary>
+    private BufferUsageFlags RayInputUsage =>
+        device.RayQuery ? BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr : 0;
+
     private GpuBuffer CreateVertexBuffer(ulong vertices) =>
         GpuBuffer.Create(
             device: device,
@@ -423,7 +430,8 @@ internal sealed unsafe class GeometryStore : IDisposable
                 | BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
-                | BufferUsageFlags.TransferSrcBit,
+                | BufferUsageFlags.TransferSrcBit
+                | RayInputUsage,
             memoryUsage: MemoryUsage.GpuOnly,
             name: "global vertices"
         );
@@ -437,7 +445,8 @@ internal sealed unsafe class GeometryStore : IDisposable
             usage: BufferUsageFlags.IndexBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
-                | BufferUsageFlags.TransferSrcBit,
+                | BufferUsageFlags.TransferSrcBit
+                | RayInputUsage,
             memoryUsage: MemoryUsage.GpuOnly,
             name: "global indices"
         );

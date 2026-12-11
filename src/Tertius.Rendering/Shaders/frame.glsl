@@ -224,6 +224,7 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock
     vec4 previousRootRotation; // the last frame's root axes in world axes, as a quaternion (xyz, w)
     GpuMapBox mapBoxes[42];
     vec4 volumeBox;           // the light volume's box: xyz its low corner relative to the eye, w its side in m, 0 without the volume
+    uvec4 screenProbes;       // the screen probes (issue #223): xy the address of this frame's light per pixel, z 1 when on
 } frame;
 
 layout(set = 0, binding = 1, std430) readonly buffer InstanceBlock { GpuInstance instances[]; };

@@ -605,6 +605,12 @@ internal struct GpuFrameConstants
     /// axes, w its side in m. A w of 0 marks a frame without the light volume. <see cref="LightVolumePass"/> writes it.
     /// </summary>
     public Vector4 VolumeBox;
+
+    /// <summary>
+    /// The screen probes (issue #223): X and Y the low and high words of the address of this frame's light per pixel
+    /// (ScreenProbePass), Z 1 when the probes run, else 0. <see cref="ScreenProbePass"/> writes it.
+    /// </summary>
+    public UInt4 ScreenProbes;
 }
 
 /// <summary>A projection enclosure. Minimum.w is 1 for a populated box and 0 for no geometry.</summary>

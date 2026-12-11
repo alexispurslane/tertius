@@ -14,6 +14,18 @@
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
 
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+// The screen probes' history per pixel (screen_probe_temporal.comp): 2 vec4 per pixel, the first rgb the diffuse
+// irradiance over π and a the reflection's share.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ScreenProbeLight { vec4 v[]; };
+
+vec4 screenProbeLightAt(ivec2 pixel)
+{
+    uint at = uint(pixel.y) * uint(frame.viewport.x) + uint(pixel.x);
+    return ScreenProbeLight(frame.screenProbes.xy).v[2u * at];
+}
+
 // Set 3 of the composite layout, the light set owned by CompositePass: the direct light's two parts, and the slow
 // histories of the indirect diffuse and indirect specular signals. Direct images hold scene radiance; histories
 // hold demodulated linear scene radiance. Under
@@ -114,6 +126,14 @@ void main()
     IndirectLight indirect = closedFormScene(withAmbientFootprint(s, pixel), V);
     indirectDiffuse = factors.diffuse * indirect.diffuse;
     indirectSpecular = factors.specular * indirect.specular;
+    // The screen probes (issue #223) replace the environment's diffuse light and darken its broad reflection where less
+    // light reaches the surface than the eye.
+    if (frame.screenProbes.z != 0u)
+    {
+        vec4 probes = screenProbeLightAt(pixel);
+        indirectDiffuse = factors.diffuse * probes.rgb;
+        indirectSpecular *= probes.a;
+    }
 #endif
     if (contactOcclusionOn)
         indirectDiffuse *= imageLoad(openShare, pixel).r;
@@ -125,6 +145,12 @@ void main()
         indirectSpecular = mix(indirectSpecular, sceneGlossy, share);
     }
     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
+#ifndef LIGHT_VOLUME
+    if (frame.screenProbes.w == 1u)
+        outColor = vec4(indirectDiffuse, 1.0);
+    else if (frame.screenProbes.w == 2u)
+        outColor = vec4(directDiffuse + directSpecular, 1.0);
+#endif
     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
     bool skin = s.model == ShadingSkin;
     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));

@@ -1,0 +1,36 @@
+#version 460
+// The screen probes' spherical harmonics (issue #223): one workgroup per probe projects its 64 filtered cells onto the 9
+// harmonics of bands 0 to 2. Each cell is one sample of the equal-area map, of solid angle 4π / 64, along its direction
+// of this frame. A tile without a probe gets zeros.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+
+layout(local_size_x = 64) in;
+
+shared vec3 parts[64];
+
+void main()
+{
+    uint index = gl_WorkGroupID.y * probe.probes.x + gl_WorkGroupID.x;
+    uint cell = gl_LocalInvocationIndex;
+    vec3 light = ProbeVectors(probe.radiance).v[index * CellCount + cell].rgb * CellSolidAngle;
+    float y[9];
+    harmonicsAt(cellDirection(cell, probe.frameIndex), y);
+    vec3 c[9];
+    for (int i = 0; i < 9; i++)
+    {
+        parts[cell] = light * y[i];
+        barrier();
+        for (uint stride = 32u; stride > 0u; stride >>= 1)
+        {
+            if (cell < stride)
+                parts[cell] += parts[cell + stride];
+            barrier();
+        }
+        c[i] = parts[0];
+        barrier();
+    }
+    if (cell == 0u)
+        writeHarmonics(index, c);
+}

@@ -1,0 +1,93 @@
+#version 460
+// The screen probes' integration (issue #223): each lit pixel takes the irradiance of the probes around it, against its
+// own shading normal, from their spherical harmonics. The probes of the 3 × 3 tiles around the pixel's tile count by a
+// tent of TentPixels around each probe's pixel, times the Gaussian of the probe's distance from the pixel's tangent
+// plane over the pixel's view distance, of width PlaneWidth. Where no probe counts, as on a thin surface whose own tiles
+// hold no probe of its plane, the pixel takes the probe of the 5 × 5 tiles nearest its plane.
+//
+// The pixel also takes the share of the environment's reflection that its broad specular light keeps: the probes'
+// irradiance over π around the reflection's direction over the environment's, as the light volume's local reflection
+// does (volume_receive.glsl, THE LOCAL REFLECTION), and 1 where the probes see more light than the environment.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#include "gbuffer_surface.glsl"
+#include "temporal.glsl"
+#include "meter.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float TentPixels = 24.0;
+const float PlaneWidth = 0.03;
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 viewport = ivec2(frame.viewport.xy);
+    if (any(greaterThanEqual(pixel, viewport)))
+        return;
+    ProbeVectors out_ = ProbeVectors(probe.pixelLight);
+    uint at = uint(pixel.y * viewport.x + pixel.x);
+    float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+    if (distanceToEye <= 0.0 || texelFetch(gbufferBaseColor, pixel, 0).a == 0.0)
+    {
+        out_.v[at] = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    ShadingInput s = materialAt(pixel);
+    vec2 center = vec2(pixel) + 0.5;
+    ivec2 tile = ivec2(center / float(ProbeTile));
+    vec3 c[9];
+    for (int i = 0; i < 9; i++)
+        c[i] = vec3(0.0);
+    float total = 0.0;
+    float bestPlace = 0.0;
+    uint best = 0xFFFFFFFFu;
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++)
+        {
+            ivec2 other = tile + ivec2(dx, dy);
+            if (any(lessThan(other, ivec2(0))) || any(greaterThanEqual(uvec2(other), probe.probes)))
+                continue;
+            uint n = probeIndex(other);
+            ProbeRecord q = readProbe(probe.probeRecords, n);
+            if (q.distance <= 0.0)
+                continue;
+            float plane = dot(q.position - s.position, s.geometricNormal) / (PlaneWidth * distanceToEye);
+            float place = exp(-0.5 * plane * plane);
+            if (place > bestPlace)
+            {
+                bestPlace = place;
+                best = n;
+            }
+            if (abs(dx) > 1 || abs(dy) > 1)
+                continue;
+            vec2 offset = abs(vec2(q.pixel) + 0.5 - center) / TentPixels;
+            float weight = place * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
+            if (weight <= 1e-4)
+                continue;
+            vec3 h[9];
+            readHarmonics(n, h);
+            for (int i = 0; i < 9; i++)
+                c[i] += weight * h[i];
+            total += weight;
+        }
+    if (total <= 1e-4)
+    {
+        if (best == 0xFFFFFFFFu)
+        {
+            out_.v[at] = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        readHarmonics(best, c);
+        total = 1.0;
+    }
+    for (int i = 0; i < 9; i++)
+        c[i] /= total;
+    vec3 V = -normalize(s.position);
+    vec3 irradiance = harmonicIrradiance(c, s.normal);
+    float local = luminance(harmonicIrradiance(c, ambientSpecularDirection(s, V)));
+    float environment = luminance(environmentAroundReflection(s, V));
+    float share = local < environment ? local / environment : 1.0;
+    out_.v[at] = vec4(irradiance, share);
+}
