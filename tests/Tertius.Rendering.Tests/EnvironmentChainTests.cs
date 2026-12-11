@@ -167,7 +167,10 @@ public sealed class EnvironmentChainTests
 
         moves[..count]
             .Should()
-            .Equal([new MapMove(From: 2, To: 1), new MapMove(From: 3, To: 2)], "map 2 is read before map 3 lands on it");
+            .Equal(
+                [new MapMove(From: 2, To: 1), new MapMove(From: 3, To: 2)],
+                "map 2 is read before map 3 lands on it"
+            );
     }
 
     [Fact]
@@ -177,7 +180,9 @@ public sealed class EnvironmentChainTests
 
         int count = EnvironmentChain.OrderMoves(sources: [0, 1, 2, 2], inPlace: true, moves: moves);
 
-        moves[..count].Should().Equal([new MapMove(From: 2, To: 3)], "only the child's map takes another map's content");
+        moves[..count]
+            .Should()
+            .Equal([new MapMove(From: 2, To: 3)], "only the child's map takes another map's content");
     }
 
     [Fact]
