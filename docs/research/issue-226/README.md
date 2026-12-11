@@ -39,7 +39,26 @@ The peak signal-to-noise ratio of each pair, in dB, says how much a picture chan
 
 ## The time
 
-<!-- TIMING-226 -->
+The GPU frame span without the capture pass, on aleph (RX 9060 XT, RADV), at 1920 × 1080 and 2/3 render scale, 5 interleaved runs of each tree (`tools/ab-timing`). The median of the 5 runs:
+
+| Walk | main, ms | branch, ms | Change, ms | Verdict of `ab_report.py` |
+|---|---|---|---|---|
+| Exit cabin (`scripts/ter-kh4g-cabin-timing.json`) | 7.654 | 7.603 | −0.051 | The runs overlap: within the noise |
+| Deck (`scripts/temporal-upscale-timing.json`) | 7.956 | 7.936 | −0.019 | The runs overlap: within the noise |
+
+The full reports are [timing-exit-cabin.txt](timing-exit-cabin.txt) and [timing-deck.txt](timing-deck.txt). The passes that changed by more than 0.02 ms on both walks:
+
+| Pass | Exit cabin, ms | Deck, ms |
+|---|---|---|
+| Screen probes (the temporal step and the integration) | 0.255 → 0.181 | 0.252 → 0.178 |
+| Composite | 0.266 → 0.202 | 0.250 → 0.189 |
+| Leaving light | 0.184 → 0.248 | 0.167 → 0.228 |
+| Light pyramid | 0.071 → 0.094 | 0.071 → 0.095 |
+
+The composite no longer reads the volume. The leaving light pass now reads the probes' light at each pixel, so it costs about 0.06 ms more.
+
+A first A/B made the deck 0.123 ms slower than main, outside the noise. Then the probes' history held its light and its frame count in one 32-byte record per pixel, and the leaving light pass read the whole record. The history now keeps the light in one 16-byte `vec4` per pixel and the frame count in its own `float` buffer. That cut the probes' own passes by 0.074 ms and brought both walks to main's time.
+
 
 ## Triage of #99, #44 and #46
 

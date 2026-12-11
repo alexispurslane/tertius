@@ -2644,7 +2644,7 @@ A ray of the screen tracer that misses reads the environment along its direction
 The batch keeps a light whose reach sphere comes within 9.5 m of the eye along every axis (`ScreenProbePass.KeepsLight`, `KeptLightHalfSide`), also where the light reaches no view. The probes' rays hit surfaces off the screen near the camera, and the hits need those lights.
 
 On aleph (RX 9060 XT, RADV) at 1920 × 1080 and 2/3 render scale, the two passes take about 2.2 ms. The probes' cost follows the render size, not the scene.
-<!-- TIMING-226 -->
+Without the light volume, the exit cabin and the deck take main's time within the noise: 7.654 → 7.603 ms and 7.956 → 7.936 ms, the medians of 5 interleaved runs (#226, `docs/research/issue-226`). The history keeps the light in one 16-byte `vec4` per pixel and the frame count in a separate `float` buffer, because the leaving light pass reads only the light, and a 32-byte record cost it 0.12 ms on the deck.
 
 `ScreenProbeRenderTests` hold the probes' behavior:
 

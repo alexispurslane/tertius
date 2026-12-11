@@ -9,8 +9,9 @@
 
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
-// The screen probes' history per pixel (screen_probe_temporal.comp): 2 vec4 per pixel, the first rgb the diffuse
-// irradiance over π and a the reflection's share.
+// The screen probes' history per pixel (screen_probe_temporal.comp): one vec4 per pixel, rgb the diffuse irradiance
+// over π and a the reflection's share. The frames that it holds lie in a buffer of their own, so a reader streams
+// 16 bytes per pixel.
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ScreenProbeLight { vec4 v[]; };
 
 // Whether the screen probes run this frame (RendererOptions.ScreenProbes).
@@ -24,7 +25,7 @@ bool screenProbesOn()
 vec4 screenProbeLightAt(ivec2 pixel)
 {
     uint at = uint(pixel.y) * uint(frame.viewport.x) + uint(pixel.x);
-    return ScreenProbeLight(frame.screenProbes.xy).v[2u * at];
+    return ScreenProbeLight(frame.screenProbes.xy).v[at];
 }
 
 // The indirect light of the surface s at the pixel, seen along V, before the material factors: under the probes, their
