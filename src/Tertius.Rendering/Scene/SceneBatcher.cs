@@ -110,6 +110,9 @@ internal sealed class SceneBatcher(
 
     private DrawItem[] transparent = new DrawItem[64];
 
+    // The frames of the camera's chain above its own frame, as this draw interpolates them. Refilled each frame.
+    private DrawnChainFrame[] chainAbove = new DrawnChainFrame[8];
+
     // The entities of this frame's snapshot that hold a light, which the lights carry. Refilled each frame.
     private readonly HashSet<Entity> lightHolders = [];
 
@@ -175,7 +178,7 @@ internal sealed class SceneBatcher(
 
         // Before the placement, whose motion rows take the last frame's eye relative to this one.
         DrawnCamera camera = DrawnCameraOf(snapshot, scene.Camera);
-        frame.Write(camera);
+        frame.Write(camera, ChainAboveTheCamera(snapshot: snapshot, alpha: alpha, eye: scene.Camera.Offset));
         scene.PreviousView = frame.PreviousViewOf(camera);
 
         scene.Atmosphere = PaintedAtmosphere.Prepare(snapshot: snapshot, alpha: alpha, eye: scene.Camera.Offset);
@@ -310,6 +313,27 @@ internal sealed class SceneBatcher(
             View = Matrix4x4.CreateFromQuaternion(Quaternion.Conjugate(rotation)),
             RootRotation = Interpolate(snapshot.PreviousRootRotation, snapshot.RootRotation, alpha),
         };
+    }
+
+    /// <summary>
+    /// The frames of the camera's chain above its own frame, at <paramref name="alpha"/>, with each origin relative to the
+    /// interpolated eye at <paramref name="eye"/> from the render origin, as the record keeps them for a hand-off.
+    /// </summary>
+    private ReadOnlySpan<DrawnChainFrame> ChainAboveTheCamera(RenderSnapshot snapshot, float alpha, Vector3 eye)
+    {
+        int count = Math.Max(snapshot.Chain.Count - 1, 0);
+        EnsureCapacity(ref chainAbove, count);
+        for (int i = 0; i < count; i++)
+        {
+            RenderChainFrame frame = snapshot.Chain[i + 1];
+            Double3 origin = frame.PreviousOrigin + (frame.Origin - frame.PreviousOrigin) * alpha;
+            chainAbove[i] = new(
+                FrameId: frame.FrameId,
+                Axes: Interpolate(frame.PreviousRotation, frame.Rotation, alpha),
+                Origin: origin - (Double3)eye
+            );
+        }
+        return chainAbove.AsSpan(0, count);
     }
 
     /// <summary>The camera of this frame, as the record of the drawn frame keeps it for the next one.</summary>

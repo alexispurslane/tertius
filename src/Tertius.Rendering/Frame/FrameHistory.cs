@@ -99,16 +99,33 @@ internal readonly record struct DrawnCamera(
     Quaternion RootRotation
 );
 
+/// <summary>
+/// A frame of a drawn camera's chain above the camera's own frame, as the batch interpolated it. The next draw relates its
+/// eye to this draw's through the nearest frame that both chains hold, when the camera's frame changed between them.
+/// </summary>
+/// <param name="FrameId">The frame's id, <see cref="RenderChainFrame.FrameId"/>.</param>
+/// <param name="Axes">The frame's axes in the axes of the camera's frame.</param>
+/// <param name="Origin">The frame's origin relative to the drawn eye, in the axes of the camera's frame, in m.</param>
+internal readonly record struct DrawnChainFrame(long FrameId, Quaternion Axes, Double3 Origin);
+
 /// <summary>The last drawn frame's camera relative to this draw's eye, which the frame constants hold.</summary>
 /// <param name="Eye">Where the last frame's eye was, relative to this draw's eye, in m, in the axes of the camera's frame.</param>
+/// <param name="Rotation">The last camera's axes in the axes of this draw's camera's frame.</param>
+/// <param name="RootRotation">The axes of the root of the last camera's frame tree in the axes of this draw's camera's frame.</param>
 /// <param name="RenderSize">The last frame's render size, the size of every history that it wrote.</param>
+/// <param name="Turn">
+/// The turn from the axes of the last camera's frame into the axes of this one's: the identity while the camera stays in
+/// its frame, and across a hand-off between frames whose axes differ, the turn that every kept direction and placement of
+/// the last frame takes.
+/// </param>
 internal readonly record struct PreviousView(
     Vector3 Eye,
     Quaternion Rotation,
     float TanHalfX,
     float TanHalfY,
     Quaternion RootRotation,
-    Extent2D RenderSize
+    Extent2D RenderSize,
+    Quaternion Turn
 );
 
 /// <summary>A drawn frame, as the history records it.</summary>
@@ -158,6 +175,7 @@ internal sealed class FrameHistory
     private readonly StillRule rule;
     private readonly PendingFrame pending;
     private List<KeptPlacement> drawnPlacements = [];
+    private List<DrawnChainFrame> drawnParents = [];
     private DrawnFrame? drawn;
     private long lastDrawIndex;
 
@@ -165,7 +183,13 @@ internal sealed class FrameHistory
     // change.
     private Derivation derived;
     private List<KeptPlacement> pendingPlacements = [];
+    private List<DrawnChainFrame> pendingParents = [];
     private DrawnCamera? pendingCamera;
+
+    // The placement history turned into the axes of this draw's camera's frame, after a hand-off between frames whose axes
+    // differ; null while the record serves as it is.
+    private readonly List<KeptPlacement> turnedPlacements = [];
+    private bool placementsTurned;
     private bool armed;
 
     public FrameHistory(StillRule rule)
@@ -240,13 +264,16 @@ internal sealed class FrameHistory
             RenderSize: renderSize,
             OutputSize: outputSize,
             CameraCuts: snapshot.CameraCuts,
-            // A position in another frame's axes means nothing in this one's, so the record then serves no motion.
-            Continued: KeepsTheFrame(snapshot) ? drawn : null,
+            // A hand-off changes the coordinates, not the world: the record serves through a frame that both chains hold
+            // (PreviousViewOf). Without such a frame, a position in the other frame's axes means nothing in this one's.
+            Continued: SharesAFrame(snapshot) ? drawn : null,
             // The images keep the size at which the last draw wrote them, in whichever frame its camera was.
             PreviousRenderSize: drawn?.RenderSize ?? renderSize
         );
         pendingCamera = null;
         pendingPlacements.Clear();
+        pendingParents.Clear();
+        placementsTurned = false;
         armed = true;
         return pending;
     }
@@ -266,12 +293,13 @@ internal sealed class FrameHistory
 
     /// <summary>
     /// Whether a draw of <paramref name="snapshot"/> at <paramref name="outputSize"/> resets every history: the first drawn
-    /// frame, a change of the count of camera cuts or of the output size, or <paramref name="firstOfAStill"/>.
+    /// frame, a change of the count of camera cuts or of the output size, a camera chain that shares no frame with the
+    /// last one, or <paramref name="firstOfAStill"/>. A hand-off between frames of one chain resets nothing.
     /// </summary>
     private bool Resets(RenderSnapshot snapshot, Extent2D outputSize, bool firstOfAStill) =>
         drawn is not { } last
         || CutsFrom(snapshot)
-        || !KeepsTheFrame(snapshot)
+        || !SharesAFrame(snapshot)
         || last.OutputSize.Width != outputSize.Width
         || last.OutputSize.Height != outputSize.Height
         || firstOfAStill;
@@ -282,9 +310,28 @@ internal sealed class FrameHistory
     /// </summary>
     private bool CutsFrom(RenderSnapshot snapshot) => drawn is { } last && last.CameraCuts != snapshot.CameraCuts;
 
-    /// <summary>Whether the camera of <paramref name="snapshot"/> is in the frame of the last drawn frame's camera.</summary>
-    private bool KeepsTheFrame(RenderSnapshot snapshot) =>
-        drawn is { } last && last.Camera.FrameId == snapshot.OriginFrameId;
+    /// <summary>
+    /// Whether the chain of <paramref name="snapshot"/>'s camera holds a frame of the last drawn camera's chain: its own
+    /// frame, while the camera stays in it, or a frame above either camera's frame across a hand-off.
+    /// </summary>
+    private bool SharesAFrame(RenderSnapshot snapshot)
+    {
+        if (drawn is not { } last)
+            return false;
+        foreach (RenderChainFrame frame in snapshot.Chain)
+            if (frame.FrameId == last.Camera.FrameId || IndexInDrawnParents(frame.FrameId) >= 0)
+                return true;
+        return snapshot.OriginFrameId == last.Camera.FrameId;
+    }
+
+    // The index of the frame of id `frameId` among the last drawn camera's parents, or -1.
+    private int IndexInDrawnParents(long frameId)
+    {
+        for (int i = 0; i < drawnParents.Count; i++)
+            if (drawnParents[i].FrameId == frameId)
+                return i;
+        return -1;
+    }
 
     /// <summary>Whether a draw after a clock step of <paramref name="step"/> s is a still: the rule of decision 32.</summary>
     private bool IsStill(float step) => rule.Headless && (step == 0 || step >= MeteringStepSeconds);
@@ -324,11 +371,72 @@ internal sealed class FrameHistory
         // The lists change places, so a draw copies no placement and allocates none.
         (drawnPlacements, pendingPlacements) = (pendingPlacements, drawnPlacements);
         pendingPlacements.Clear();
+        (drawnParents, pendingParents) = (pendingParents, drawnParents);
+        pendingParents.Clear();
 
         lastDrawIndex = derived.DrawIndex;
         DrawnFrames++;
         armed = false;
         Contract.Ensures(DrawnFrames == framesBefore + 1);
+    }
+
+    /// <summary>
+    /// The turn from the last camera's frame's axes into <paramref name="current"/>'s, and the last eye relative to this
+    /// draw's eye, through the nearest frame of this draw's chain that the last chain also holds. A camera's own frame lies
+    /// in its own axes, with its origin at minus the eye's place in it.
+    /// </summary>
+    private (Quaternion Turn, Vector3 Eye) Through(in DrawnCamera current, in DrawnCamera last)
+    {
+        for (int i = -1; i < pendingParents.Count; i++)
+        {
+            DrawnChainFrame now = i < 0 ? OwnFrameOf(current) : pendingParents[i];
+            if (FrameOfLastChain(now.FrameId, last) is not { } then)
+                continue;
+            Quaternion turn = now.Axes * Quaternion.Conjugate(then.Axes);
+            // In doubles: both origins can lie millions of meters away, and their difference is the eye's step.
+            Double3 eye = now.Origin - DQuaternion.FromQuaternion(turn).Rotate(then.Origin);
+            return (turn, eye.ToVector3());
+        }
+
+        // Begin found a shared frame from the snapshot's chain, so the batch wrote a chain without it: no motion of the eye.
+        return (Quaternion.Identity, Vector3.Zero);
+    }
+
+    /// <summary>A camera's own frame as a frame of its chain: in its own axes, with its origin at minus the eye's place in it.</summary>
+    private static DrawnChainFrame OwnFrameOf(in DrawnCamera camera) =>
+        new(FrameId: camera.FrameId, Axes: Quaternion.Identity, Origin: -camera.EyeInFrame);
+
+    /// <summary>The frame of id <paramref name="frameId"/> in the chain of <paramref name="last"/>, the last drawn camera, or null.</summary>
+    private DrawnChainFrame? FrameOfLastChain(long frameId, in DrawnCamera last)
+    {
+        if (frameId == last.FrameId)
+            return OwnFrameOf(last);
+        int index = IndexInDrawnParents(frameId);
+        return index >= 0 ? drawnParents[index] : null;
+    }
+
+    /// <summary>
+    /// Turns the placement history into the axes of this draw's camera's frame by <paramref name="turn"/>: each model
+    /// matrix, relative to the last eye, turns with its place. The identity leaves the history as it is.
+    /// </summary>
+    private void TurnPlacements(Quaternion turn)
+    {
+        placementsTurned = turn != Quaternion.Identity;
+        if (!placementsTurned)
+            return;
+        Vector3 x = Vector3.Transform(Vector3.UnitX, turn),
+            y = Vector3.Transform(Vector3.UnitY, turn),
+            z = Vector3.Transform(Vector3.UnitZ, turn);
+        turnedPlacements.Clear();
+        foreach (KeptPlacement kept in DrawnPlacements)
+            turnedPlacements.Add(
+                kept with
+                {
+                    Row0 = x.X * kept.Row0 + y.X * kept.Row1 + z.X * kept.Row2,
+                    Row1 = x.Y * kept.Row0 + y.Y * kept.Row1 + z.Y * kept.Row2,
+                    Row2 = x.Z * kept.Row0 + y.Z * kept.Row1 + z.Z * kept.Row2,
+                }
+            );
     }
 
     /// <summary>Checks the invariants in the class comment. O(placements).</summary>
@@ -460,32 +568,58 @@ internal sealed class FrameHistory
         /// The placement history that this draw joins: the last drawn frame's placed instances, keys rising, or none when
         /// the last frame's camera was in another frame, or no frame was drawn.
         /// </summary>
-        public ReadOnlySpan<KeptPlacement> PreviousPlacements =>
-            history.derived.Continued.HasValue ? history.DrawnPlacements : [];
+        public ReadOnlySpan<KeptPlacement> PreviousPlacements
+        {
+            get
+            {
+                if (!history.derived.Continued.HasValue)
+                    return [];
+                if (history.placementsTurned)
+                    return CollectionsMarshal.AsSpan(history.turnedPlacements);
+                return history.DrawnPlacements;
+            }
+        }
 
         /// <summary>
         /// The last drawn frame's camera relative to <paramref name="current"/>, this draw's camera. Where this draw
         /// continues no frame, the last camera is this one, at this eye: a point then has no motion of the camera.
         /// </summary>
+        /// <remarks>
+        /// While the camera stays in its frame, the two eyes compare in that frame's coordinates. Across a hand-off they
+        /// compare through the nearest frame of this draw's chain that the last chain also holds: a frame whose axes and
+        /// origin each chain gives relative to its own eye. The last eye then lies at that frame's origin from this eye
+        /// less the turned origin from the last eye, and the last camera, its root and its placements turn by the turn
+        /// between the two cameras' frames (issue #237). Call it after <see cref="Write"/>, which gives this draw's chain.
+        /// </remarks>
         public PreviousView PreviousViewOf(in DrawnCamera current)
         {
             DrawnCamera last = history.derived.Continued?.Camera ?? current;
+            (Quaternion turn, Vector3 eye) =
+                last.FrameId == current.FrameId
+                    // In doubles, then narrowed: two positions far from the frame's origin differ exactly by the eye's step.
+                    ? (Quaternion.Identity, (last.EyeInFrame - current.EyeInFrame).ToVector3())
+                    : history.Through(current: current, last: last);
+            history.TurnPlacements(turn);
             return new(
-                // In doubles, then narrowed: two positions far from the frame's origin differ exactly by the eye's step.
-                Eye: (last.EyeInFrame - current.EyeInFrame).ToVector3(),
-                Rotation: last.Rotation,
+                Eye: eye,
+                Rotation: turn * last.Rotation,
                 TanHalfX: last.TanHalfX,
                 TanHalfY: last.TanHalfY,
-                RootRotation: last.RootRotation,
-                RenderSize: PreviousRenderSize
+                RootRotation: turn * last.RootRotation,
+                RenderSize: PreviousRenderSize,
+                Turn: turn
             );
         }
 
-        /// <summary>Writes the draw's camera, as the batch interpolated it. Once per draw.</summary>
-        public void Write(in DrawnCamera drawn)
+        /// <summary>
+        /// Writes the draw's camera, as the batch interpolated it, and the frames of its chain above the camera's frame,
+        /// nearest first. Once per draw.
+        /// </summary>
+        public void Write(in DrawnCamera drawn, ReadOnlySpan<DrawnChainFrame> parents = default)
         {
             Contract.Requires(history.armed && history.pendingCamera is null);
             history.pendingCamera = drawn;
+            history.pendingParents.AddRange(parents);
         }
 
         /// <summary>Appends one placed instance of the draw. The keys rise strictly, in the order of the snapshot's instances.</summary>

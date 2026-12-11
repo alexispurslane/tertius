@@ -15,13 +15,40 @@ public sealed class FrameHistoryTests
 {
     private static readonly Extent2D Output = new(1280, 720);
 
-    /// <summary>A snapshot whose camera's frame is <paramref name="frameId"/>, with the render origin and the cut count given.</summary>
-    private static RenderSnapshot Snapshot(long cuts = 1, Double3 origin = default, long frameId = 7)
+    /// <summary>
+    /// A snapshot whose camera's frame is <paramref name="frameId"/>, with the render origin and the cut count given, and
+    /// the frames of <paramref name="parents"/> above it in its chain.
+    /// </summary>
+    private static RenderSnapshot Snapshot(
+        long cuts = 1,
+        Double3 origin = default,
+        long frameId = 7,
+        params DrawnChainFrame[] parents
+    )
     {
         var snapshot = new RenderSnapshot { CameraCuts = cuts, OriginInFrame = origin };
         snapshot.Chain.Add(new(FrameId: frameId, Rotation: Quaternion.Identity, PreviousRotation: Quaternion.Identity));
+        foreach (DrawnChainFrame parent in parents)
+            snapshot.Chain.Add(
+                new(FrameId: parent.FrameId, Rotation: parent.Axes, PreviousRotation: parent.Axes)
+                {
+                    Origin = parent.Origin,
+                    PreviousOrigin = parent.Origin,
+                }
+            );
         return snapshot;
     }
+
+    // The boarding of the shuttle in demo-surface, in small: the camera walks 0.05 m along x from the surface's frame 7 into
+    // the shuttle's frame 8, whose origin stands 6,371,004.92 m above the surface's, with the surface's axes.
+    private static readonly Double3 EyeInSurface = new(10, 6_371_002.45, 0);
+    private static readonly Double3 EyeInShuttle = new(9.95, -2.47, 0);
+    private const long Surface = 7;
+    private const long Shuttle = 8;
+
+    /// <summary>The surface's frame as the chain of a camera in the shuttle with its eye at <see cref="EyeInShuttle"/> holds it.</summary>
+    private static DrawnChainFrame SurfaceAboveTheShuttle(Quaternion axes) =>
+        new(FrameId: Surface, Axes: axes, Origin: -DQuaternion.FromQuaternion(axes).Rotate(new Double3(9.95, 6_371_002.45, 0)));
 
     /// <summary>The camera that a batch would write for <paramref name="snapshot"/>, with its eye at <paramref name="offset"/> from the origin.</summary>
     private static DrawnCamera CameraOf(RenderSnapshot snapshot, Vector3 offset = default) =>
@@ -186,24 +213,126 @@ public sealed class FrameHistoryTests
     }
 
     [Fact]
-    public void AHandOffOfTheCamerasFrameResetsTheHistoriesButLeavesTheMapsToTheChain()
+    public void AHandOffIntoAFrameUnderTheLastOneResetsNoHistoryAndLeavesTheMapsToTheChain()
     {
         var history = new FrameHistory(StillRule.Window);
-        Draw(history: history, snapshot: Snapshot(cuts: 1, frameId: 7));
+        Draw(history: history, snapshot: Snapshot(cuts: 1, frameId: Surface));
 
         FrameHistory.PendingFrame pending = history.Begin(
             step: FrameHistoryTesting.FilmStep,
             draw: 0,
-            snapshot: Snapshot(cuts: 1, frameId: 8),
+            snapshot: Snapshot(cuts: 1, frameId: Shuttle, parents: [SurfaceAboveTheShuttle(Quaternion.Identity)]),
             outputSize: Output,
             renderSize: Output
         );
 
-        pending.Reset.Should().BeTrue();
+        pending.Reset.Should().BeFalse("a hand-off changes the coordinates, not the world (issue #237)");
         pending
             .RefreshesEveryFace.Should()
             .BeFalse("the chain's Keeps refreshes the maps whose frames changed, and a doorway hides no extra cost");
     }
+
+    [Fact]
+    public void AHandOffBetweenChainsThatShareNoFrameResetsEveryHistory()
+    {
+        var history = new FrameHistory(StillRule.Window);
+        Draw(history: history, snapshot: Snapshot(cuts: 1, frameId: Surface));
+
+        FrameHistory.PendingFrame pending = history.Begin(
+            step: FrameHistoryTesting.FilmStep,
+            draw: 0,
+            snapshot: Snapshot(
+                cuts: 1,
+                frameId: Shuttle,
+                parents: [new DrawnChainFrame(FrameId: 2, Axes: Quaternion.Identity, Origin: Double3.Zero)]
+            ),
+            outputSize: Output,
+            renderSize: Output
+        );
+
+        pending.Reset.Should().BeTrue("no frame relates the two eyes");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AcrossAHandOffTheLastEyeComesThroughTheFrameThatBothChainsHold(bool boarding)
+    {
+        var history = new FrameHistory(StillRule.Window);
+        RenderSnapshot inSurface = Snapshot(origin: boarding ? EyeInSurface : EyeInSurface - new Double3(0.1, 0, 0), frameId: Surface);
+        RenderSnapshot inShuttle = Snapshot(
+            origin: EyeInShuttle,
+            frameId: Shuttle,
+            parents: [SurfaceAboveTheShuttle(Quaternion.Identity)]
+        );
+        (RenderSnapshot left, RenderSnapshot entered) = boarding ? (inSurface, inShuttle) : (inShuttle, inSurface);
+        DrawThroughTheBatch(history, left);
+        FrameHistory.PendingFrame pending = BeginThroughTheBatch(history, entered);
+
+        PreviousView previous = pending.PreviousViewOf(CameraOf(entered));
+
+        // Either way, the eye walked 0.05 m along -x, so the last eye stands 0.05 m along x from this one.
+        Vector3 expected = new(0.05f, 0, 0);
+        Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-6f, $"the last eye is {previous.Eye}");
+        previous.Turn.Should().Be(Quaternion.Identity, "the shuttle has the surface's axes");
+    }
+
+    [Fact]
+    public void AcrossAHandOffIntoTurnedAxesTheLastCameraAndPlacementsTurnIntoTheNewAxes()
+    {
+        var history = new FrameHistory(StillRule.Window);
+        Quaternion quarterTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        RenderSnapshot inSurface = Snapshot(origin: EyeInSurface, frameId: Surface);
+        FrameHistory.PendingFrame first = BeginThroughTheBatch(history, inSurface);
+        first.Place(Placement(slot: 3) with { Row0 = new(x: 1, y: 0, z: 0, w: 2) });
+        history.Drew(first);
+        // The shuttle is turned a quarter about y in the surface, so the surface's axes are turned back in the shuttle's.
+        RenderSnapshot inShuttle = Snapshot(
+            origin: EyeInShuttle,
+            frameId: Shuttle,
+            parents: [SurfaceAboveTheShuttle(quarterTurn)]
+        );
+        FrameHistory.PendingFrame pending = BeginThroughTheBatch(history, inShuttle);
+
+        PreviousView previous = pending.PreviousViewOf(CameraOf(inShuttle));
+
+        previous.Turn.Should().Be(quarterTurn);
+        previous.Rotation.Should().Be(quarterTurn, "the last camera looked along the surface's axes");
+        previous.RootRotation.Should().Be(quarterTurn);
+        Vector3.Distance(previous.Eye, Vector3.Transform(new Vector3(0.05f, 0, 0), quarterTurn)).Should().BeLessThan(1e-6f);
+        // The placement stood 2 m along the surface's x from the last eye, which is along the shuttle's -z.
+        KeptPlacement turned = pending.PreviousPlacements[0];
+        new Vector3(turned.Row0.W, turned.Row1.W, turned.Row2.W)
+            .Should()
+            .Match<Vector3>(v => Vector3.Distance(v, new(0, 0, -2)) < 1e-6f, "its place turns with the axes");
+        new Vector3(turned.Row0.X, turned.Row1.X, turned.Row2.X)
+            .Should()
+            .Match<Vector3>(v => Vector3.Distance(v, new(0, 0, -1)) < 1e-6f, "its x axis turns with the axes");
+    }
+
+    /// <summary>
+    /// Begins a draw of <paramref name="snapshot"/> and writes its camera and its chain above the camera's frame, as the
+    /// batch does at an alpha of 1.
+    /// </summary>
+    private static FrameHistory.PendingFrame BeginThroughTheBatch(FrameHistory history, RenderSnapshot snapshot)
+    {
+        FrameHistory.PendingFrame pending = history.Begin(
+            step: FrameHistoryTesting.FilmStep,
+            draw: 0,
+            snapshot: snapshot,
+            outputSize: Output,
+            renderSize: Output
+        );
+        DrawnChainFrame[] parents =
+        [
+            .. snapshot.Chain.Skip(1).Select(frame => new DrawnChainFrame(frame.FrameId, frame.Rotation, frame.Origin)),
+        ];
+        pending.Write(CameraOf(snapshot), parents);
+        return pending;
+    }
+
+    private static void DrawThroughTheBatch(FrameHistory history, RenderSnapshot snapshot) =>
+        history.Drew(BeginThroughTheBatch(history, snapshot));
 
     [Fact]
     public void ASwitchToACameraInAnotherFrameRefreshesEveryFaceOfTheMaps()
@@ -684,6 +813,7 @@ public sealed class FrameHistoryTests
                     TanHalfX: camera.TanHalfX,
                     TanHalfY: camera.TanHalfY,
                     RootRotation: camera.RootRotation,
+                    Turn: Quaternion.Identity,
                     RenderSize: Output
                 )
             );
@@ -729,6 +859,7 @@ public sealed class FrameHistoryTests
                     TanHalfX: 2f,
                     TanHalfY: 1f,
                     RootRotation: drawn.RootRotation,
+                    Turn: Quaternion.Identity,
                     RenderSize: new(640, 360)
                 )
             );
