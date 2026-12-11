@@ -18,6 +18,14 @@ internal struct GpuRayInstance
     public const uint CutoutFlag = 2;
     public const uint TwoSidedFlag = 4;
 
+    /// <summary>
+    /// The bits of <see cref="Flags"/> that give the mode of <see cref="Hemisphere"/>, as w of
+    /// <see cref="GpuInstance.Hemisphere"/> does: up along it, or away from it. Neither bit mixes the sky and the ground
+    /// evenly.
+    /// </summary>
+    public const uint HemisphereAlongFlag = 8;
+    public const uint HemisphereAwayFlag = 16;
+
     /// <summary>The rows of the camera-relative world-from-mesh matrix, as <see cref="GpuInstance"/> holds them.</summary>
     public Vector4 Row0;
     public Vector4 Row1;
@@ -31,9 +39,13 @@ internal struct GpuRayInstance
     public Vector3 InverseScaleSquared;
     public uint Material;
     public uint Flags;
-    public uint Unused0;
-    public uint Unused1;
-    public uint Unused2;
+
+    /// <summary>
+    /// The hemisphere ambient light's up, as xyz of <see cref="GpuInstance.Hemisphere"/>: a direction, or the
+    /// camera-relative point that up leads away from. The flags give which. A probe's ray that leaves the ray scene reads
+    /// the hemisphere by the up of the probe's own instance (issue #229).
+    /// </summary>
+    public Vector3 Hemisphere;
 }
 
 /// <summary>An instance of the top level as Vulkan reads it: VkAccelerationStructureInstanceKHR, 64 bytes.</summary>
@@ -143,6 +155,13 @@ internal sealed unsafe class RayScenePass : RenderPass
                 (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
                 | (cutout ? GpuRayInstance.CutoutFlag : 0)
                 | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0);
+            Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
+            flags |= hemisphere.W switch
+            {
+                1 => GpuRayInstance.HemisphereAlongFlag,
+                2 => GpuRayInstance.HemisphereAwayFlag,
+                _ => 0,
+            };
             slot.Rays.Add(
                 new GpuRayInstance
                 {
@@ -158,6 +177,7 @@ internal sealed unsafe class RayScenePass : RenderPass
                     ),
                     Material = p.Material,
                     Flags = flags,
+                    Hemisphere = new(hemisphere.X, hemisphere.Y, hemisphere.Z),
                 }
             );
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.

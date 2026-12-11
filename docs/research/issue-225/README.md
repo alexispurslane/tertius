@@ -13,3 +13,29 @@ Since #225 the renderer runs the screen probes of #223 unless `TERTIUS_SCREEN_PR
 - With `TERTIUS_SCREEN_PROBES=0` the exit cabin shows the light volume's picture again: the white back room of #223's main side, at a settled −0.005 stops.
 
 The scripts: `demo-exit`, `cabin-camera`, the event `LeaveShip` to `person`, then 200 ticks and a capture for the cabin, or 399 ticks, `deck-camera` and a capture for the deck. Run them with `Tertius.Demo --script <file> --headless --out <folder>`, and add `--exposure -0.016` for the fixed exposure.
+
+## The probes' misses and the six slice tests that stay red (#229)
+
+Since #229 a probe ray that leaves the ray scene reads the distant environment: the sky, plus the hemisphere ambient light by the ray's side of the up of the probe's own instance. The hemisphere is in the frame block only without the map. The map holds the ray scene's surfaces and, where none lies, the sky, so the sky is its only distant part, and a miss already read it. A frame that resets every history, such as a camera cut, now clears the probes' buffers as the first frame does. Before, the cells of the view before the cut steered the rays of the frame after it, and the bright view of `dark-and-bright` metered 0.107 stops brighter after a cut than at the start of its own run (−2.393 against −2.286). After the clear, both meter −2.286 stops.
+
+This fixes 3 of the 9 Host tests that the probes failed: the two `lit-box` captures and the exposure after a cut, all lit by the hemisphere alone. The other 6 do not depend on the miss.
+
+`airlock-and-crate-before-after.jpg`: the airlock's `hull` capture (top) and the throw's `aim` capture (bottom), before #229's change (left) and after it (right), at default settings. The orbit scenes use the map, so a miss reads the same sky as before. The crate's capture is the same PNG byte for byte.
+
+| Test | Pixel | Light volume | Probes, before | Probes, after |
+|---|---|---|---|---|
+| Airlock: the chamber floor | (640, 495) of `hull` | (2, 7, 15) | (0, 0, 0) | (0, 0, 0) |
+| Throw: the crate's top | (930, 580) of `aim` | (7, 41, 79) | (0, 0, 0) | (0, 0, 0) |
+
+Both surfaces face up. The ship's +Y points away from Earth, and Earth's limb is 19.8 degrees below the level, so no up-facing surface sees Earth. They take Earth's light only after two bounces, from the hatch frame or the hull, which do take it. The probes give one bounce, so these two tests wait for #227.
+
+`walk-volume-against-probes.jpg`: the walk's `cabin` capture (top) and `turned` capture (bottom), with the light volume (left) and the probes (right).
+
+| Test | What it reads | Light volume | Probes | Diagnosis |
+|---|---|---|---|---|
+| `FromInsideTheCabinThePersonSeesALampLitFloorAndTheNoseWallAhead` | floor (640, 650), r > 90 | (136, 129, 119) at 4.21 stops | (31, 28, 24) at 1.59 stops | The roof takes Earth's light through the side windows and is now the brightest large area, so the auto exposure falls 2.62 stops. The floor's red over blue is 1.29, warmer than the volume's 1.14. |
+| `TheEnclosedDeckStaysLampLitAcrossTheLocalLightGrids` | red − blue > 10 at four floor points | 16 to 17 | 5 to 6 | The same 2.62-stop fall. The ratio of red to blue is 1.24 to 1.32, warmer than the volume's 1.15 to 1.16. |
+| `AfterTheQuarterTurnThePortWallFillsTheView` | wall (300, 100), r > 80 | (100, 94, 86) at 4.54 stops | (77, 72, 65) at 4.39 stops | The exposures are within 0.15 stops. The wall takes about 60 % of the volume's light: one bounce from the probes against the volume's many. More bounces are #227. |
+| `TheCeilingPanelsSendNoLightToTheRoofAroundThem` | roof beside a panel (540, 40) against (300, 100), Δr ≤ 4 | (100, 94, 86) against (99, 92, 85) | (190, 215, 245) against (85, 105, 150) | No glow leaks from a panel's edge: the roof next to each panel is as blue as the rest, with no warm ring. The roof's light is Earth's, blue, in blotches about 1 m across. The sun stands straight above the ship, so Earth below is lit. From the middle of the roof (y = 3.5 m), the side windows (y = −2.45 m to −1.25 m, x = ±9.5 m) lie 26.6 to 32 degrees down, below the 19.8-degree limb. From near a side wall, the far wall's windows lie 15.2 to 18.8 degrees down, so they show black space. This is why the middle of the roof is bright and its sides are dark. The blotches are the noise of 64 rays per probe against windows that fill a small share of the view. |
+
+All four walk tests assume that "the hull keeps its light out: the lamps light the cabin". The probes show that Earth's light enters through the side windows. The light volume never carried it.
