@@ -38,8 +38,12 @@ const uint CacheDecay = 30u;
 // CacheMinCell m.
 const float CacheCellPerMeter = 1.0 / 16.0;
 const float CacheMinCell = 1.0 / 8.0;
-// The most samples that a cell's light averages; each later frame blends in at 1 / CacheMaxSamples.
-const float CacheMaxSamples = 8.0;
+// The most samples that a cell's light averages; each later update blends in at 1 / CacheMaxSamples. A cell updates
+// every other frame (screen_probe_cache.comp), so its light follows a change over about 2 * CacheMaxSamples frames.
+const float CacheMaxSamples = 4.0;
+// How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
+// walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
+const float CacheGuardLift = 0.25;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
 
@@ -162,11 +166,13 @@ uint cacheFind(uvec2 key, bool insert)
     return CacheNone;
 }
 
-// Whether the segment between two surface points is clear, each lifted off its surface by the rays' origin offset.
+// Whether the segment between two surface points is clear, each lifted off its surface by the rays' origin offset and
+// CacheGuardLift of the cell's side. A wall or a step lower than the lift does not block it.
 bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
 {
-    vec3 from = position + normal * originOffsetAt(position);
-    vec3 to = anchor + anchorNormal * originOffsetAt(anchor);
+    float lift = CacheGuardLift * cacheCellSize(position);
+    vec3 from = position + normal * (originOffsetAt(position) + lift);
+    vec3 to = anchor + anchorNormal * (originOffsetAt(anchor) + lift);
     vec3 d = to - from;
     float reach = length(d);
     return reach < 1.0e-4 || rayIsClearOf(from, d / reach, reach, RaySeenMask);

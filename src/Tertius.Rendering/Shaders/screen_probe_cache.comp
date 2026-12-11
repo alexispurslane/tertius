@@ -28,6 +28,12 @@ void main()
         return;
     uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
+    // Half of the cells update in each frame, by the parity of their index; the others carry their light over.
+    if (((at ^ probe.frameIndex) & 1u) != 0u)
+    {
+        cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
+        return;
+    }
     vec4 anchor = cells.cells[at].anchor;
     vec3 position = anchor.xyz - header.offset.xyz;
     vec3 normal = unpackCacheNormal(anchor.w);
