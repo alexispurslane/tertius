@@ -1,7 +1,9 @@
 #version 460
-// One pass of the screen probes' spatial filter (issue #223): each cell of a probe averages the same cell of the probes
-// of the 3 × 3 tiles around it. Every probe's cell c covers the same directions, so a neighbor's cell is a second ray
-// into this cell's directions from a point nearby, at its own place inside the cell (cellJitter).
+// One pass of the screen probes' spatial filter (issues #223, #242): each cell of a probe averages the same cell of the
+// probes of the 3 × 3 tiles around it. Only the next frame's share of the rays reads the filtered cells (THE RAYS' SHARE in
+// screen_probe_trace.comp). The harmonics gather the neighbors' rays themselves, each at its own direction, with the same
+// weights (screen_probe_harmonics.comp). Every probe's cell c covers the same directions, so a neighbor's cell is a second ray
+// into this cell's directions from a point nearby, at its own place inside the cell (THE CELL'S POINT).
 //
 // A neighbor counts by two weights, both this design's own and tuned by eye:
 //  - its place: the Gaussian of its distance from this probe's tangent plane, over this probe's view distance, of
@@ -48,7 +50,8 @@ void main()
             float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
             float place = exp(-0.5 * plane * plane);
             vec4 theirs = source.v[n * CellCount + cell];
-            vec3 hit = q.position + cellDirection(cell, probe.frameIndex, n) * min(theirs.a, own.a);
+            uint point = ProbeUints(probe.points).u[n * CellCount + cell];
+            vec3 hit = q.position + cellDirection(cell, point, probe.frameIndex, n) * min(theirs.a, own.a);
             vec3 seen = hit - r.position;
             float seenLength = length(seen);
             float weight = seenLength > 0.0 && cellOf(seen / seenLength) == cell ? place : 0.0;
