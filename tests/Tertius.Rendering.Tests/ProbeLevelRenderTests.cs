@@ -108,7 +108,10 @@ public sealed class ProbeLevelRenderTests
         double alone = CeilingFlicker(reach: 0);
         gathered
             .Should()
-            .BeLessThan(0.5 * alone, $"the patch's light changes by {gathered:P1} with the neighbors' rays and {alone:P1} without");
+            .BeLessThan(
+                0.5 * alone,
+                $"the patch's light changes by {gathered:P1} with the neighbors' rays and {alone:P1} without"
+            );
     }
 
     /// <summary>
@@ -124,7 +127,7 @@ public sealed class ProbeLevelRenderTests
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             double[] means = PatchMeans(renderer: renderer, scene: scene, settle: 40, frames: 60);
             double mean = means.Average();
-            return Math.Sqrt(means.Select(m => (m - mean) * (m - mean)).Average()) / mean;
+            return Math.Sqrt(means.Average(m => (m - mean) * (m - mean))) / mean;
         });
 
     /// <summary>The radiance of the -x wall in the test of merged blocks, in W/(sr m²).</summary>
