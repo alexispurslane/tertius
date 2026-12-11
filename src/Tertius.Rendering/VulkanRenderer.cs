@@ -1379,6 +1379,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
         set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces = value;
     }
 
+    /// <summary>Whether the screen probes steer their rays (<see cref="ScreenProbePass.Steering"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal bool ScreenProbeSteering
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Steering;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Steering = value;
+    }
+
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal int ScreenProbeFilterPasses
