@@ -298,16 +298,18 @@ public sealed class ScreenProbeRenderTests
     /// <summary>
     /// A teleport into a room lit by its bounces (issue #234). The camera films a frame every tick, first at
     /// <paramref name="away"/> m behind the glowing closed box of <see cref="InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight"/>
-    /// with faces of albedo 0.8, where it looks away into the dark, then the camera cuts into the box. The faces' light with
-    /// every bounce counted is L / (1 - 0.8) = 5 L, and a cold cache gives the first frame about one bounce, 1.8 L. The cut
-    /// frame warms the cache, so the first frame after the cut holds the settled light within 10%, the bound of the
-    /// issue's teleport into the orbit cabin. At 200 m the eye leaves the cache's reach, so the table starts over; at 4 m
-    /// the cut keeps the table, which holds no cell of the box's inside.
+    /// with faces of albedo 0.8, where it looks away into the dark, then the camera moves into the box, with a camera cut
+    /// when <paramref name="cut"/>. The faces' light with every bounce counted is L / (1 - 0.8) = 5 L, and a cold cache
+    /// gives the first frame about one bounce, 1.8 L. The frame of the move warms the cache, so the first frame after it
+    /// holds the settled light within 10%, the bound of the issue's teleport into the orbit cabin. At 200 m the eye leaves
+    /// the cache's reach, so the table starts over; at 4 m the cut keeps the table, which holds no cell of the box's
+    /// inside. Without the cut, only the table's start-over makes the frame cold: no history resets.
     /// </summary>
     [Theory]
-    [InlineData(200f)]
-    [InlineData(4f)]
-    public void TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight(float away)
+    [InlineData(200f, true)]
+    [InlineData(4f, true)]
+    [InlineData(200f, false)]
+    public void TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight(float away, bool cut)
     {
         VulkanRenderer renderer = Renderer(screenProbes: true);
         try
@@ -319,18 +321,18 @@ public sealed class ScreenProbeRenderTests
             RenderSnapshot scene = Gpu.DarkSnapshot();
             AddClosedBox(scene: scene, box: box, material: glow);
             Look(scene: scene, position: new(0, 0, BoxHigh.Z + BoxWall + away), yaw: 180);
-            for (int frame = 0; frame < 10; frame++)
-                renderer.Render(scene, FrameHistoryTesting.FilmStep);
+            FilmedMeanLuminance(renderer, scene, frames: 10);
 
             Look(scene: scene, position: Vector3.Zero, yaw: 0);
-            scene.CameraCuts++;
+            if (cut)
+                scene.CameraCuts++;
             float first = FilmedMeanLuminance(renderer, scene, frames: 1);
             float settled = FilmedMeanLuminance(renderer, scene, frames: 240);
 
             settled.Should().BeGreaterThan(1f, "the faces glow at 0.5 and their bounces add about four times that");
             first
                 .Should()
-                .BeGreaterThan(0.9f * settled, "the cut frame gathers the bounces before its probes read them");
+                .BeGreaterThan(0.9f * settled, "the frame of the move gathers the bounces before its probes read them");
         }
         finally
         {
@@ -582,10 +584,17 @@ public sealed class ScreenProbeRenderTests
     /// The mean luminance of the HDR image after <paramref name="frames"/> frames of <paramref name="scene"/>, each one tick
     /// after the last, as a film draws them: no frame is a still.
     /// </summary>
+    /// <summary>
+    /// Films <paramref name="frames"/> frames of <paramref name="scene"/>, one tick of the clock each, so that each is one
+    /// draw that continues the last and none is a still, and returns the last frame's mean HDR luminance.
+    /// </summary>
     private static float FilmedMeanLuminance(VulkanRenderer renderer, RenderSnapshot scene, int frames)
     {
         for (int frame = 0; frame < frames; frame++)
-            renderer.Render(scene, FrameHistoryTesting.FilmStep);
+        {
+            scene.Time += FrameHistoryTesting.FilmStep;
+            renderer.Render(scene, 1f);
+        }
         return MeanHdrLuminance(renderer);
     }
 
