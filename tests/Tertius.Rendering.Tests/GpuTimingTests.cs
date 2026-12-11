@@ -194,8 +194,8 @@ public sealed class GpuTimingTests
         "rays",
         "cache sweep",
         "cache update",
-        "filter",
         "harmonics",
+        "filter",
         "integration",
     ];
 

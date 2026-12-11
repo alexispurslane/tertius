@@ -1,0 +1,201 @@
+diff --git a/src/Tertius.Host/ScriptCommand.cs b/src/Tertius.Host/ScriptCommand.cs
+index 6c07a3f11..14b3605d3 100644
+--- a/src/Tertius.Host/ScriptCommand.cs
++++ b/src/Tertius.Host/ScriptCommand.cs
+@@ -544,6 +544,7 @@ public static partial class ScriptCommand
+                 handedOver: () =>
+                 {
+                     readings.Add(renderer.LastFrameStats);
++                    VolumeDump.After(renderer, readings.Exposures.Count - 1);
+                     // The timed span starts after the first shown frame, which holds the creation of the pipelines and
+                     // the warm-up draws of a still at the GPU's low clock.
+                     if (readings.Exposures.Count == 1)
+diff --git a/src/Tertius.Rendering/Tertius.Rendering.csproj b/src/Tertius.Rendering/Tertius.Rendering.csproj
+index d723721ad..e936a41bd 100644
+--- a/src/Tertius.Rendering/Tertius.Rendering.csproj
++++ b/src/Tertius.Rendering/Tertius.Rendering.csproj
+@@ -27,6 +27,7 @@
+     <InternalsVisibleTo Include="Tertius.Benchmarks" />
+     <InternalsVisibleTo Include="Tertius.Host.Tests" />
+     <InternalsVisibleTo Include="Tertius.LtcFit" />
++    <InternalsVisibleTo Include="Tertius.Host" />
+   </ItemGroup>
+   <!-- The LTC table of the rectangle lights, which tools/Tertius.LtcFit fits to our GGX lobe (tools/README.md, "The LTC
+        table"). -->
+diff --git a/src/Tertius.Rendering/VulkanRenderer.cs b/src/Tertius.Rendering/VulkanRenderer.cs
+index 902cc8e11..8324e8cd6 100644
+--- a/src/Tertius.Rendering/VulkanRenderer.cs
++++ b/src/Tertius.Rendering/VulkanRenderer.cs
+@@ -1614,6 +1614,114 @@ public sealed unsafe class VulkanRenderer : IRenderer
+     private PyramidImages PyramidOrThrow() =>
+         targets.Pyramid ?? throw new InvalidOperationException("The screen tracer is off.");
+ 
++    /// <summary>Research readout (#191 AC5 lines): every triangle of the last frame's placed instances, camera-relative,
++    /// as 12 floats: three corners, then the instance's index, its material and whether its mesh deforms.</summary>
++    internal float[] ReadSceneTriangles(float reach)
++    {
++        PreparedScene scene = LastScene;
++        uint[] indices = ReadBufferWords(geometry.IndexBuffer, offset: 0, bytes: geometry.IndexCount * 4);
++        int stride = sizeof(GpuVertex);
++        uint[] vwords = ReadBufferWords(geometry.VertexBuffer, offset: 0, bytes: geometry.VertexBuffer.Size / (ulong)stride * (ulong)stride);
++        ReadOnlySpan<GpuVertex> vertices = MemoryMarshal.Cast<uint, GpuVertex>(vwords);
++        var output = new List<float>();
++        ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
++        for (int i = 0; i < scene.PlacedCount; i++)
++        {
++            PreparedInstance inst = scene.Placed[i];
++            if (inst.Mesh < 0 || inst.Mesh >= meshes.Length)
++            { Console.Error.WriteLine($"tris: instance {i} mesh {inst.Mesh} skipped"); continue; }
++            MeshInfo mesh = meshes[inst.Mesh];
++            if (mesh.FirstIndex + mesh.IndexCount > indices.Length)
++            { Console.Error.WriteLine($"tris: instance {i} indices out of range"); continue; }
++            float scale = Math.Max(inst.Scale.X, Math.Max(inst.Scale.Y, inst.Scale.Z));
++            if (inst.Position.Length() - mesh.Radius * scale > reach)
++                continue;
++            for (uint t = 0; t + 2 < mesh.IndexCount; t += 3)
++            {
++                for (uint c = 0; c < 3; c++)
++                {
++                    long vi = mesh.VertexOffset + (long)indices[mesh.FirstIndex + t + c];
++                    System.Numerics.Vector3 p = vi < 0 || vi >= vertices.Length ? new System.Numerics.Vector3(float.NaN) : inst.Position + System.Numerics.Vector3.Transform(vertices[(int)vi].Position * inst.Scale, inst.Rotation);
++                    output.Add(p.X);
++                    output.Add(p.Y);
++                    output.Add(p.Z);
++                }
++                for (uint c = 0; c < 3; c++)
++                {
++                    long vi = mesh.VertexOffset + (long)indices[mesh.FirstIndex + t + c];
++                    GpuVertex vx = vi < 0 || vi >= vertices.Length ? default : vertices[(int)vi];
++                    System.Numerics.Vector3 vn = System.Numerics.Vector3.Transform(vx.Normal / inst.Scale, inst.Rotation);
++                    output.AddRange([vn.X, vn.Y, vn.Z, vx.TexCoord.X, vx.TexCoord.Y]);
++                }
++                output.Add(i);
++                output.Add(inst.Material);
++                output.Add(mesh.Deform is null ? 0 : 1);
++            }
++        }
++        return [.. output];
++    }
++
++
++
++    /// <summary>Research readout (#191 floor line).</summary>
++    internal void DumpResearch(string dir, int frame, bool scene)
++    {
++        void W<T>(string name, ReadOnlySpan<T> data) where T : unmanaged =>
++            File.WriteAllBytes(Path.Combine(dir, $"{name}-{frame:D3}.bin"), MemoryMarshal.AsBytes(data).ToArray());
++        W<System.Numerics.Vector4>("camera", LastCamera);
++        W<float>("hdr", ReadHdr());
++        W<float>("dd", ReadLevel(image: targets.DirectDiffuse, layer: 0, mip: 0).Values);
++        W<float>("ds", ReadLevel(image: targets.DirectSpecular, layer: 0, mip: 0).Values);
++        W<float>("em", ReadLevel(image: targets.Emissive, layer: 0, mip: 0).Values);
++        W<float>("base", ReadLevel(image: targets.BaseColor, layer: 0, mip: 0).Values);
++        W<float>("spec", ReadLevel(image: targets.Specular, layer: 0, mip: 0).Values);
++        W<float>("normal", ReadNormals());
++        W<float>("dist", ReadDistance());
++        W<GpuFrameConstants>("constants", [LastScene.Constants]);
++        if (!scene)
++            return;
++        var lights = new List<GpuLight>();
++        foreach (PreparedLight light in LastScene.LightSpan)
++            lights.Add(GpuLight.From(light));
++        W<GpuLight>("lights", lights.ToArray());
++        W<uint>("materials", ReadBufferWords(materials.Buffer, offset: 0, bytes: (ulong)materials.Count * (ulong)sizeof(GpuMaterial)));
++        var index = new List<int>();
++        var texels = new List<byte>();
++        for (int i = 0; i < textures.Count; i++)
++        {
++            GpuImage image = textures[i];
++            int mip = 0;
++            while (Math.Max(image.Extent.Width, image.Extent.Height) >> mip > 512)
++                mip++;
++            (float[] v, int w, int h) = ReadLevel(image: image, layer: 0, mip: mip);
++            index.AddRange([texels.Count, w, h, image.Format == Format.R8G8B8A8Srgb ? 1 : 0]);
++            foreach (float x in v)
++                texels.Add((byte)x);
++        }
++        W<int>("texindex", index.ToArray());
++        W<byte>("texels", texels.ToArray());
++        W<float>("scene", ReadSceneTriangles(float.PositiveInfinity));
++        var infos = new List<float>();
++        var alphas = new AlphaNames();
++        for (int i = 0; i < LastScene.PlacedCount; i++)
++        {
++            PreparedInstance inst = LastScene.Placed[i];
++            infos.AddRange([inst.Position.X, inst.Position.Y, inst.Position.Z, inst.Radius, inst.Mesh, inst.Material, (uint)inst.Flags, alphas.Add(inst.Alpha.ToString()), (float)inst.PositionInHome.X, (float)inst.PositionInHome.Y, (float)inst.PositionInHome.Z, inst.HoldsLight ? 1 : 0, inst.Map]);
++        }
++        W<float>("instances", infos.ToArray());
++    }
++
++
++    internal System.Numerics.Vector4[] LastCamera
++    {
++        get
++        {
++            GpuFrameConstants c = LastScene.Constants;
++            Matrix4x4 m = c.NearViewProj;
++            return [c.CameraRight, c.CameraUp, c.CameraForward, c.Viewport, c.OutputViewport, new System.Numerics.Vector4(x: m.M11, y: m.M12, z: m.M13, w: m.M14), new System.Numerics.Vector4(x: m.M21, y: m.M22, z: m.M23, w: m.M24), new System.Numerics.Vector4(x: m.M31, y: m.M32, z: m.M33, w: m.M34), new System.Numerics.Vector4(x: m.M41, y: m.M42, z: m.M43, w: m.M44)];
++        }
++    }
++
+     /// <summary>The words of <paramref name="buffer"/>. A test hook: it waits for the device to be idle and submits its own copy.</summary>
+     private uint[] ReadBufferWords(GpuBuffer buffer, ulong offset = 0, ulong? bytes = null)
+     {
+@@ -1856,8 +1964,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
+             Format.R32G32B32A32Sfloat => (4, StoredChannel.Float),
+             // Each word comes back as the bits of a float, which its hook takes apart.
+             Format.R32G32Uint => (2, StoredChannel.Float),
++            Format.R32G32B32A32Uint => (4, StoredChannel.Float),
+             Format.R16G16B16A16SNorm => (4, StoredChannel.Snorm16),
+-            Format.R8G8B8A8Uint or Format.R8G8B8A8Unorm => (4, StoredChannel.Uint8),
++            Format.R8G8B8A8Uint or Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb => (4, StoredChannel.Uint8),
+             Format.R8Uint or Format.R8Unorm => (1, StoredChannel.Uint8),
+             Format.R16G16B16A16Uint => (4, StoredChannel.Uint16),
+             Format.R16Uint => (1, StoredChannel.Uint16),
+diff --git a/src/Tertius.Host/VolumeDump.cs b/src/Tertius.Host/VolumeDump.cs
+new file mode 100644
+index 000000000..168866d5e
+--- /dev/null
++++ b/src/Tertius.Host/VolumeDump.cs
+@@ -0,0 +1,18 @@
++// Research readout (#191 floor line): writes the frame's scene data and light terms after chosen shown frames.
++using System.Runtime.InteropServices;
++using Tertius.Rendering;
++
++namespace Tertius.Host;
++
++internal static class VolumeDump
++{
++    internal static void After(VulkanRenderer renderer, int frame)
++    {
++        string? dir = Environment.GetEnvironmentVariable("TERTIUS_DUMP_VOLUME");
++        string? raw = Environment.GetEnvironmentVariable("TERTIUS_DUMP_RAW_FRAMES");
++        if (dir is null || raw is null || !raw.Split(',').Select(int.Parse).Contains(frame))
++            return;
++        Directory.CreateDirectory(dir);
++        renderer.DumpResearch(dir, frame, Environment.GetEnvironmentVariable("TERTIUS_DUMP_SCENE") == "1");
++    }
++}
+diff --git a/src/Tertius.Rendering/AlphaNames.cs b/src/Tertius.Rendering/AlphaNames.cs
+new file mode 100644
+index 000000000..e112917a7
+--- /dev/null
++++ b/src/Tertius.Rendering/AlphaNames.cs
+@@ -0,0 +1,17 @@
++namespace Tertius.Rendering;
++
++internal sealed class AlphaNames
++{
++    private readonly List<string> names = [];
++
++    internal float Add(string? name)
++    {
++        string n = name ?? "";
++        if (!names.Contains(n))
++        {
++            names.Add(n);
++            Console.Error.WriteLine($"alpha {names.Count - 1} = {n}");
++        }
++        return names.IndexOf(n);
++    }
++}

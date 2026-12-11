@@ -1348,7 +1348,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// <summary>
     /// The screen probes of the last frame (issue #223): the records, 8 floats per probe (place, distance, normal, packed
     /// pixel), and the cells, 4 floats per cell and 64 cells per probe (light, hit distance). Set
-    /// <see cref="ScreenProbeFilterPasses"/> to 0 first to read the raw rays. A test hook: it waits for the device to be
+    /// <see cref="ScreenProbeFilterPasses"/> to 0 first to read the raw rays, and <see cref="ScreenProbeSteering"/> to
+    /// false to read one ray's light in each cell. A test hook: it waits for the device to be
     /// idle and submits its own copy.
     /// </summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
@@ -1380,6 +1381,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
     {
         get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces;
         set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces = value;
+    }
+
+    /// <summary>Whether the screen probes steer their rays (<see cref="ScreenProbePass.Steering"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal bool ScreenProbeSteering
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Steering;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Steering = value;
     }
 
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
