@@ -131,7 +131,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const int CutWarmUpTraces = 8;
 
     // Whether this frame's cache may hold no light for the view: the frame resets every history, after a camera cut, a
-    // change of the camera's frame or of the output size, or at a still's first draw, or the cache started over.
+    // change of the camera's frame into a chain that shares no frame with the last, a change of the output size, or at a
+    // still's first draw, or the cache started over.
     private bool cacheCold;
 
     private int placedParity;
@@ -153,8 +154,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private bool cacheCleared;
 
     // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the home's id and
-    // the count of its origin's shifts, and whether a frame placed it yet.
+    // the count of its origin's shifts, whether a frame placed it yet, and the eye of the last frame in those coordinates.
     private Double3 cacheOrigin;
+    private Double3 cacheEye;
     private long cacheHome;
     private long cacheShifts;
     private bool cacheOriginSet;
@@ -493,7 +495,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         RenderHome home = context.Snapshot.Home;
         Double3 eye = home.Origin + (Double3)context.Scene.Camera.Offset;
         TransferBarrier(context);
-        if (MoveCacheOrigin(eye: eye, home: home) || !cacheCleared)
+        CarryCacheOrigin(eye: eye, home: home, previous: context.Scene.PreviousView, reset: context.History.Reset);
+        bool startsOver = MoveCacheOrigin(eye: eye, home: home);
+        cacheEye = eye;
+        if (startsOver || !cacheCleared)
         {
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
@@ -527,9 +532,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         TransferBarrier(context);
     }
 
-    // THE CACHE'S FIXED POINT: the point of the home's 1 m lattice nearest the eye, held in the home's coordinates. The
-    // cells' names are places from it, so they stay while the camera moves. It starts over, and the table with it, on the
-    // first frame, when the camera changes home, when the home's origin shifts, and when the eye leaves the box of
+    // THE CACHE'S FIXED POINT: a point near the eye, held in the home's coordinates, at first the point of the home's 1 m
+    // lattice nearest the eye. The cells' names are places from it, so they stay while the camera moves. A change of the
+    // coordinates that keeps the world carries it (CarryCacheOrigin). It starts over, and the table with it, on the first
+    // frame, when the camera changes home or the home's origin shifts without a carry, and when the eye leaves the box of
     // CacheReach around it, so that a place in the cache keeps a float step of a few µm. Returns whether it started over.
     private bool MoveCacheOrigin(Double3 eye, in RenderHome home)
     {
@@ -549,6 +555,35 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cacheOriginSet = true;
         return true;
     }
+
+    // THE CARRY: a hand-off of the camera into another frame, or a shift of its home's origin, changes the coordinates and
+    // not the world. The fixed point keeps its place in the world, so its new coordinates are the last eye's place in the
+    // new coordinates, from the frame history's previous view, plus the fixed point's place from the last eye. The cells
+    // keep their names, and the table its light. The frame history gives the last eye only while the camera's frame
+    // continues without a reset, and a hand-off whose axes turn by more than FrameHistory.HandOffTurnSine resets, so the
+    // cells' lattice along the home's axes holds within 0.64 mm.
+    private void CarryCacheOrigin(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
+    {
+        bool carries = cacheOriginSet && (home.Id != cacheHome || home.Shifts != cacheShifts) && !reset;
+        if (!carries)
+            return;
+        cacheOrigin = CarriedCacheOrigin(
+            origin: cacheOrigin,
+            lastEye: cacheEye,
+            eye: eye,
+            lastEyeFromEye: previous.Eye
+        );
+        cacheHome = home.Id;
+        cacheShifts = home.Shifts;
+    }
+
+    /// <summary>
+    /// The fixed point at <paramref name="origin"/> in the last frame's coordinates, carried into this frame's: the eye at
+    /// <paramref name="eye"/>, plus the last eye's place from it, plus the point's place from the last eye at
+    /// <paramref name="lastEye"/>. Both coordinates have the same axes.
+    /// </summary>
+    internal static Double3 CarriedCacheOrigin(Double3 origin, Double3 lastEye, Double3 eye, Vector3 lastEyeFromEye) =>
+        eye + (Double3)lastEyeFromEye + (origin - lastEye);
 
     /// <summary>
     /// A barrier between every use of the cache: its clear and its header's write, the shaders that read and write it, and

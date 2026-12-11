@@ -262,13 +262,27 @@ public struct RenderInstance
 }
 
 /// <summary>
-/// A frame of the camera's chain (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame): its id, and its axes in the axes of the
-/// camera's frame.
+/// A frame of the camera's chain (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame): its id, and its axes and origin in the
+/// axes of the camera's frame. The renderer relates the eyes of two draws in different frames of the camera through a
+/// frame that both chains hold.
 /// </summary>
 /// <param name="FrameId">The frame's generation in the high 32 bits and its index in the low 32 bits.</param>
 /// <param name="Rotation">The frame's axes in the axes of the camera's frame: it turns a direction in the frame's axes into world axes.</param>
 /// <param name="PreviousRotation"><paramref name="Rotation"/> at the tick before, or the same rotation when the build does not interpolate.</param>
-public readonly record struct RenderChainFrame(long FrameId, Quaternion Rotation, Quaternion PreviousRotation);
+public readonly record struct RenderChainFrame(long FrameId, Quaternion Rotation, Quaternion PreviousRotation)
+{
+    /// <summary>
+    /// The frame's origin relative to the render origin, in the axes of the camera's frame, in m, in doubles: a far frame's
+    /// origin lies millions of meters away. Zero where a build gives none, such as a test's.
+    /// </summary>
+    public Double3 Origin { get; init; }
+
+    /// <summary>
+    /// <see cref="Origin"/> at the tick before, relative to the same render origin, as an instance's previous position, or
+    /// the same origin when the build does not interpolate.
+    /// </summary>
+    public Double3 PreviousOrigin { get; init; }
+}
 
 /// <summary>
 /// The air that the camera looks through (https://github.com/alexispurslane/tertius/wiki/atmosphere): the planet medium of the nearest frame of

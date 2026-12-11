@@ -420,12 +420,17 @@ internal sealed partial class RenderSnapshotBuilder
         {
             int dense = denseOfFrame[frame.Index];
             // PrepareFramePoses gives the previous poses, which are the current ones when the build does not interpolate.
+            // The origins are relative to the render origin of this build, as the instances' places are.
             snapshot.Chain.Add(
                 new(
                     FrameId: frame.Id,
                     Rotation: relCurrent[dense].Rotation.ToQuaternion(),
                     PreviousRotation: relPrevious[dense].Rotation.ToQuaternion()
                 )
+                {
+                    Origin = relCurrent[dense].Position - renderOrigin,
+                    PreviousOrigin = relPrevious[dense].Position - renderOrigin,
+                }
             );
             depths[dense] = Math.Min(depth++, ushort.MaxValue);
         }
