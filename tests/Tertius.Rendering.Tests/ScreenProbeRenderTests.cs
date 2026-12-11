@@ -60,13 +60,33 @@ public sealed class ScreenProbeRenderTests
             const float Wall = 0.1f;
             Vector3 outer0 = inner0 - new Vector3(Wall),
                 outer1 = inner1 + new Vector3(Wall);
-            scene.Instances.Add(Slab(box: box, material: white, min: new(-20, outer0.Y - 0.2f, -20), max: new(20, outer0.Y, 20), entity: 1));
-            scene.Instances.Add(Slab(box: box, material: white, min: outer0, max: outer1 with { X = inner0.X }, entity: 2));
-            scene.Instances.Add(Slab(box: box, material: white, min: outer0 with { X = inner1.X }, max: outer1, entity: 3));
-            scene.Instances.Add(Slab(box: box, material: white, min: outer0, max: outer1 with { Y = inner0.Y }, entity: 4));
-            scene.Instances.Add(Slab(box: box, material: white, min: outer0 with { Y = inner1.Y }, max: outer1, entity: 5));
-            scene.Instances.Add(Slab(box: box, material: white, min: outer0, max: outer1 with { Z = inner0.Z }, entity: 6));
-            scene.Instances.Add(Slab(box: box, material: white, min: outer0 with { Z = inner1.Z }, max: outer1, entity: 7));
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(-20, outer0.Y - 0.2f, -20),
+                    max: new(20, outer0.Y, 20),
+                    entity: 1
+                )
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: outer0, max: outer1 with { X = inner0.X }, entity: 2)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: outer0 with { X = inner1.X }, max: outer1, entity: 3)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: outer0, max: outer1 with { Y = inner0.Y }, entity: 4)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: outer0 with { Y = inner1.Y }, max: outer1, entity: 5)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: outer0, max: outer1 with { Z = inner0.Z }, entity: 6)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: outer0 with { Z = inner1.Z }, max: outer1, entity: 7)
+            );
             for (int frame = 0; frame < 3; frame++)
                 renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
@@ -100,8 +120,12 @@ public sealed class ScreenProbeRenderTests
             Quaternion camera = Gpu.PitchDown(15 * MathF.PI / 180);
             scene.Camera.Rotation = camera;
             scene.Camera.PreviousRotation = camera;
-            scene.Instances.Add(Slab(box: box, material: black, min: new(-200, -1.2f, -4), max: new(200, -1, 1), entity: 1));
-            scene.Instances.Add(Slab(box: box, material: white, min: new(-200, -1.2f, -4.2f), max: new(200, 200, -4), entity: 2));
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-200, -1.2f, -4), max: new(200, -1, 1), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: new(-200, -1.2f, -4.2f), max: new(200, 200, -4), entity: 2)
+            );
             for (int frame = 0; frame < 3; frame++)
                 renderer.Render(scene, 1f);
 

@@ -67,7 +67,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
             properties.Limits.TimestampPeriod
         );
         Objects = new(this);
-        if (rayQuery && vk.TryGetDeviceExtension(instance: Instance, device: device, ext: out KhrAccelerationStructure api))
+        if (
+            rayQuery
+            && vk.TryGetDeviceExtension(instance: Instance, device: device, ext: out KhrAccelerationStructure api)
+        )
             AccelerationStructures = api;
     }
 

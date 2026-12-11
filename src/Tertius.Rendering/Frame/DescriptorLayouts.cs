@@ -348,7 +348,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
-        ScreenProbeSet = CreateLayout(bindings: [StorageImage(binding: 0), StorageImage(binding: 1)], name: "screen probe set");
+        ScreenProbeSet = CreateLayout(
+            bindings: [StorageImage(binding: 0), StorageImage(binding: 1)],
+            name: "screen probe set"
+        );
         (VolumeSet, VolumeShadeLayout, VolumeSweepLayout, VolumeCaptureLayout) = CreateVolumeLayouts(lightVolume);
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();

@@ -138,7 +138,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     public override void Prepare(FrameContext context)
     {
         ulong address = histories[context.History.Parity].Address;
-        context.Scene.Constants.ScreenProbes = new UInt4(X: (uint)address, Y: (uint)(address >> 32), Z: 1, W: DebugView);
+        context.Scene.Constants.ScreenProbes = new UInt4(
+            X: (uint)address,
+            Y: (uint)(address >> 32),
+            Z: 1,
+            W: DebugView
+        );
     }
 
     public override void Record(FrameContext context)
@@ -148,7 +153,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Extent2D extent = context.Extent;
         (uint probesX, uint probesY) = ProbesOf(extent);
         BarrierBatch barriers = context.Barriers;
-        foreach (GpuImage image in (GpuImage[])[targets.Distance, targets.Normal, targets.Specular, targets.BaseColor, targets.Emissive, targets.Shading])
+        foreach (
+            GpuImage image in (GpuImage[])
+                [
+                    targets.Distance,
+                    targets.Normal,
+                    targets.Specular,
+                    targets.BaseColor,
+                    targets.Emissive,
+                    targets.Shading,
+                ]
+        )
             barriers.Image(image, ImageUse.SampledCompute);
         barriers.Image(context.Shadows.Image, ImageUse.SampledFragmentCompute);
         context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledFragmentCompute);

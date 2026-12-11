@@ -204,8 +204,8 @@ internal sealed unsafe class RayScenePass : RenderPass
             sourceAccess: AccessFlags2.MemoryWriteBit,
             targetStage: PipelineStageFlags2.AccelerationStructureBuildBitKhr,
             targetAccess: AccessFlags2.AccelerationStructureReadBitKhr
-                    | AccessFlags2.AccelerationStructureWriteBitKhr
-                    | AccessFlags2.ShaderReadBit
+                | AccessFlags2.AccelerationStructureWriteBitKhr
+                | AccessFlags2.ShaderReadBit
         );
         BuildBottomLevels(context, slot, scene);
         context.TimeStep("bottom levels");
@@ -246,7 +246,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         var geometries = new AccelerationStructureGeometryKHR[builds];
         var infos = new AccelerationStructureBuildGeometryInfoKHR[builds];
         var ranges = new AccelerationStructureBuildRangeInfoKHR[builds];
-        var scratchSizes = new ulong[builds];
+        ulong[] scratchSizes = new ulong[builds];
         var targets = new Level[builds];
         for (int i = 0; i < builds; i++)
         {
@@ -271,7 +271,11 @@ internal sealed unsafe class RayScenePass : RenderPass
             scratchSizes[i] = sizes.BuildScratchSize;
             if (isStatic)
             {
-                targets[i] = CreateLevel(sizes.AccelerationStructureSize, AccelerationStructureTypeKHR.BottomLevelKhr, $"static level {mesh}");
+                targets[i] = CreateLevel(
+                    sizes.AccelerationStructureSize,
+                    AccelerationStructureTypeKHR.BottomLevelKhr,
+                    $"static level {mesh}"
+                );
                 statics[mesh] = targets[i];
             }
             else
@@ -281,12 +285,18 @@ internal sealed unsafe class RayScenePass : RenderPass
         ulong scratchTotal = 0;
         foreach (ulong size in scratchSizes)
             scratchTotal += Align(size);
-        ulong scratch = slot.EnsureScratch(device: device, allocator: allocator, size: scratchTotal, alignment: ScratchAlignment);
+        ulong scratch = slot.EnsureScratch(
+            device: device,
+            allocator: allocator,
+            size: scratchTotal,
+            alignment: ScratchAlignment
+        );
         fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
         fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
         fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = ranges)
         {
-            var rangePointers = stackalloc AccelerationStructureBuildRangeInfoKHR*[builds];
+            AccelerationStructureBuildRangeInfoKHR** rangePointers =
+                stackalloc AccelerationStructureBuildRangeInfoKHR*[builds];
             ulong offset = 0;
             for (int i = 0; i < builds; i++)
             {
@@ -448,7 +458,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>A new acceleration structure of <paramref name="size"/> bytes in a buffer of its own.</summary>
     private Level CreateLevel(ulong size, AccelerationStructureTypeKHR type, string name)
     {
-        GpuBuffer buffer = GpuBuffer.Create(
+        var buffer = GpuBuffer.Create(
             device: device,
             allocator: allocator,
             size: Math.Max(size, 256),
@@ -511,7 +521,11 @@ internal sealed unsafe class RayScenePass : RenderPass
         private int capacity;
 
         /// <summary>The ray table and the top level's instances, grown to hold at least <paramref name="count"/> instances.</summary>
-        public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(VulkanDevice device, DeviceAllocator allocator, int count)
+        public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(
+            VulkanDevice device,
+            DeviceAllocator allocator,
+            int count
+        )
         {
             if (count <= capacity && RayTable is { } table && TopBuffer is { } tops)
                 return (table, tops);
@@ -560,11 +574,17 @@ internal sealed unsafe class RayScenePass : RenderPass
         public Level DeformedLevel(RayScenePass pass, int index, ulong size)
         {
             while (DeformedLevels.Count <= index)
-                DeformedLevels.Add(pass.CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, "deformed level"));
+                DeformedLevels.Add(
+                    pass.CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, "deformed level")
+                );
             if (DeformedLevels[index].Size < size)
             {
                 pass.Destroy(DeformedLevels[index]);
-                DeformedLevels[index] = pass.CreateLevel(size * 3 / 2, AccelerationStructureTypeKHR.BottomLevelKhr, "deformed level");
+                DeformedLevels[index] = pass.CreateLevel(
+                    size * 3 / 2,
+                    AccelerationStructureTypeKHR.BottomLevelKhr,
+                    "deformed level"
+                );
             }
 
             return DeformedLevels[index];
@@ -576,7 +596,11 @@ internal sealed unsafe class RayScenePass : RenderPass
             {
                 if (top is not null)
                     pass.Destroy(top);
-                top = pass.CreateLevel(Math.Max(size, (top?.Size ?? 0) * 2), AccelerationStructureTypeKHR.TopLevelKhr, "top level");
+                top = pass.CreateLevel(
+                    Math.Max(size, (top?.Size ?? 0) * 2),
+                    AccelerationStructureTypeKHR.TopLevelKhr,
+                    "top level"
+                );
             }
 
             return top;

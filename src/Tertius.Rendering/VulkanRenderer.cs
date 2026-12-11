@@ -552,8 +552,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 $"SceneEnvironmentMap.FaceSize must be at most the device's maxImageDimensionCube, {maxCube}, not {map.FaceSize}."
-            );        if (options.ScreenProbes && !device.RayQuery)
-            throw new NotSupportedException($"ScreenProbes needs hardware ray queries, which {device.DeviceName} lacks.");
+            );
+        if (options.ScreenProbes && !device.RayQuery)
+            throw new NotSupportedException(
+                $"ScreenProbes needs hardware ray queries, which {device.DeviceName} lacks."
+            );
     }
 
     /// <summary>Queues a mesh. It can be drawn from the next <see cref="Render"/> on.</summary>
