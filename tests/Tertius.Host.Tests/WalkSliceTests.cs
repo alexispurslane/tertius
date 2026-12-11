@@ -142,9 +142,12 @@ public sealed class WalkSliceTests(WalkRun run) : IClassFixture<WalkRun>
         // curve and the sRGB curve grow less than in proportion at these levels. Since the lamps reach as far as their power
         // carries (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, Part 4), not 10 m, they light the pane at full strength, and at the
         // fixed exposure of 0 stops it shows a lighter gray, (82, 84, 85), still a little blue. So the bound grew to 270.
+        // Since the window lights (#219), the Earth's light reaches the cabin in the first frames, the automatic exposure falls,
+        // and the pane shows almost black, (3, 3, 3), too dark to keep its blue. So the pane may be gray, but never redder
+        // than blue.
         (int r, int g, int b) window = run.Capture("cabin").Average(640, 360);
 
-        (window.r + window.g + window.b < 270 && window.b > window.r)
+        (window.r + window.g + window.b < 270 && window.b >= window.r)
             .Should()
             .BeTrue($"dark space shows through the pane, not {window}");
     }

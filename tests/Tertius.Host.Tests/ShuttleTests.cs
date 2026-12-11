@@ -22,6 +22,33 @@ public sealed class ShuttleTests : IDisposable
     /// the landing's top, which lies <see cref="BoardingStair.LipDrop"/> under the porch's floor. So the person steps
     /// 3.5 cm down onto the landing, and the lip never rests in the landing.
     /// </summary>
+    /// <summary>
+    /// Each pane carries the light of its window: a convex quad in the hull's outer skin whose front faces into the cabin, from
+    /// the hole's outer corners toward its inner ones (ARCHITECTURE.md, "Window lights").
+    /// </summary>
+    [Fact]
+    public void EveryWindowIsAConvexQuadInTheOuterSkinThatFacesIntoTheCabin()
+    {
+        foreach (HullPane pane in Shuttle.Glass)
+        {
+            WindowLightData window = Shuttle.WindowOf(pane);
+            Vector2[] corners = [window.Corner0, window.Corner1, window.Corner2, window.Corner3];
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 edge = corners[(i + 1) % 4] - corners[i];
+                Vector2 next = corners[(i + 2) % 4] - corners[(i + 1) % 4];
+                (edge.X * next.Y - edge.Y * next.X)
+                    .Should()
+                    .BePositive($"{pane.Id} turns left at each corner, seen from its front");
+            }
+            Vector3 front = Vector3.Transform(Vector3.UnitZ, window.Offset.Rotation);
+            Vector3.Dot(front, pane.Inner[0] - pane.Outer[0]).Should().BePositive($"{pane.Id} faces into the cabin");
+            Vector3 middle = pane.Center + window.Offset.Position;
+            foreach (Vector3 corner in pane.Outer)
+                Vector3.Dot(corner - middle, front).Should().BeApproximately(0, 1e-4f, $"{pane.Id} lies in the outer skin");
+        }
+    }
+
     [Fact]
     public void ThePorchsLipReachesOverTheLandingWithAirUnderIt()
     {

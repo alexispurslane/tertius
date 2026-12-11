@@ -155,9 +155,23 @@ public static partial class DemoScenes
         float width,
         float height,
         float power
-    )
+    ) =>
+        new(
+            Offset: new(offset, Turn(front: front, across: across)),
+            Color: LampColor,
+            Power: power,
+            Width: width,
+            Height: height,
+            CastsShadow: true
+        );
+
+    /// <summary>
+    /// The turn that takes local +Z to the unit axis <paramref name="front"/> and local +X to the unit axis
+    /// <paramref name="across"/>, at right angles to it.
+    /// </summary>
+    private static Quaternion Turn(Vector3 front, Vector3 across)
     {
-        // The rows are the images of local X, Y and Z, so the turn takes the width to across and +Z to front.
+        // The rows are the images of local X, Y and Z.
         var up = Vector3.Cross(front, across);
         var axes = new Matrix4x4(
             m11: across.X,
@@ -177,14 +191,7 @@ public static partial class DemoScenes
             m43: 0,
             m44: 1
         );
-        return new(
-            Offset: new(offset, Quaternion.CreateFromRotationMatrix(axes)),
-            Color: LampColor,
-            Power: power,
-            Width: width,
-            Height: height,
-            CastsShadow: true
-        );
+        return Quaternion.CreateFromRotationMatrix(axes);
     }
 
     /// <summary>
@@ -1054,6 +1061,7 @@ public static partial class DemoScenes
     /// The pane of glass in <paramref name="window"/>: a box 2 cm thick in the middle of the window's wall, 1 cm larger
     /// than the window on each side, so that its edges hide in the wall and do not share a plane with the window's sides.
     /// It is transparent and casts no shadow. Panes of one size share a mesh in <paramref name="meshes"/>.
+    /// It carries the window's light (<see cref="WindowOf"/>).
     /// </summary>
     private static SpawnDesc PaneIn(
         FrameHandle frame,
@@ -1077,8 +1085,27 @@ public static partial class DemoScenes
                 Material = glass,
                 BoundingRadius = half.Length(),
                 Flags = RenderFlags.Visible,
+                Light = WindowOf(window),
             },
         };
+    }
+
+    /// <summary>
+    /// The light through <paramref name="window"/> (ARCHITECTURE.md, "Window lights"): the opening's outer face, at the hull's
+    /// outer skin, whose front faces the cabin, which lies about the ship's center. The pane stands in the middle of the
+    /// wall, half the wall's thickness inside the window.
+    /// </summary>
+    private static WindowLightData WindowOf(Opening window)
+    {
+        Vector3 front = Vector3.Dot(window.Bounds.Center, window.Through) > 0 ? -window.Through : window.Through;
+        Vector3 across = Vector3.Cross(Vector3.UnitY, front);
+        Vector3 extents = window.Bounds.Extents;
+        float halfWall = MathF.Abs(Vector3.Dot(extents, window.Through));
+        return WindowLightData.Rectangle(
+            offset: new(-front * halfWall, Turn(front: front, across: across)),
+            width: 2 * MathF.Abs(Vector3.Dot(extents, across)),
+            height: 2 * extents.Y
+        );
     }
 
     /// <summary>The mean anomaly of an orbit with eccentricity <paramref name="e"/> at true anomaly

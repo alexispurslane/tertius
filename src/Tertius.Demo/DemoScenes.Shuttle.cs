@@ -744,11 +744,39 @@ public static partial class DemoScenes
                             Material = glass,
                             BoundingRadius = pane.Mesh.Vertices.Max(vertex => vertex.Position.Length()),
                             Flags = RenderFlags.Visible,
+                            Light = WindowOf(pane),
                         },
                     }
                 );
                 scene.Add(prefix.Length == 0 ? pane.Id : $"{prefix}-{pane.Id}", entity);
             }
+        }
+
+        /// <summary>
+        /// The light through <paramref name="pane"/>'s window (ARCHITECTURE.md, "Window lights"): the hole's corners at the
+        /// hull's outer skin, relative to the pane's center, whose front faces the cabin, against the hole's outward normal.
+        /// </summary>
+        public static WindowLightData WindowOf(HullPane pane)
+        {
+            Vector3[] outer = pane.Outer;
+            // The normal of the corners by Newell's method, which holds for any order of a flat polygon's corners.
+            Vector3 newell = Vector3.Zero;
+            for (int i = 0; i < outer.Length; i++)
+                newell += Vector3.Cross(outer[i], outer[(i + 1) % outer.Length]);
+            Vector3 front = -Vector3.Normalize(newell);
+            Vector3 middle = (outer[0] + outer[1] + outer[2] + outer[3]) / 4;
+            Vector3 across = Vector3.Normalize(outer[1] - outer[0]);
+            across = Vector3.Normalize(across - front * Vector3.Dot(across, front));
+            Vector3 up = Vector3.Cross(front, across);
+            Vector2 Local(Vector3 corner) => new(Vector3.Dot(corner - middle, across), Vector3.Dot(corner - middle, up));
+            // The outer corners go counterclockwise seen from outside, so the window takes them in the other order.
+            return new(
+                Offset: new(middle - pane.Center, Turn(front: front, across: across)),
+                Corner0: Local(outer[3]),
+                Corner1: Local(outer[2]),
+                Corner2: Local(outer[1]),
+                Corner3: Local(outer[0])
+            );
         }
 
         /// <summary>Spawns the four cabin wall sconces (<see cref="Lamps"/>) and five overhead panels (<see cref="CeilingLamps"/>) in <paramref name="cabin"/>.</summary>
