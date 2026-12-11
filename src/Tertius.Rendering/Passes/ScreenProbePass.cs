@@ -567,7 +567,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         bool carries = cacheOriginSet && (home.Id != cacheHome || home.Shifts != cacheShifts) && !reset;
         if (!carries)
             return;
-        cacheOrigin = CarriedCacheOrigin(origin: cacheOrigin, lastEye: cacheEye, eye: eye, lastEyeFromEye: previous.Eye);
+        cacheOrigin = CarriedCacheOrigin(
+            origin: cacheOrigin,
+            lastEye: cacheEye,
+            eye: eye,
+            lastEyeFromEye: previous.Eye
+        );
         cacheHome = home.Id;
         cacheShifts = home.Shifts;
     }

@@ -301,7 +301,9 @@ public sealed class FrameHistoryTests
             Snapshot(origin: EyeInShuttle, frameId: Shuttle, parents: [SurfaceAboveTheShuttle(quarterTurn)])
         );
 
-        pending.Reset.Should().BeTrue("the kept directions lie in the surface's axes, a quarter turn from the shuttle's");
+        pending
+            .Reset.Should()
+            .BeTrue("the kept directions lie in the surface's axes, a quarter turn from the shuttle's");
         pending.PreviousPlacements.Length.Should().Be(0, "no motion relates the two frames' placements");
     }
 
@@ -317,10 +319,16 @@ public sealed class FrameHistoryTests
         var history = new FrameHistory(StillRule.Window);
         RenderSnapshot inSurface = Snapshot(origin: EyeInSurface, frameId: Surface);
         FrameHistory.PendingFrame first = BeginThroughTheBatch(history, inSurface);
-        first.Place(Placement(slot: 3) with { Row0 = new(x: 1, y: 0, z: 0, w: 2), Row1 = new(x: 0, y: 1, z: 0, w: 1e4f) });
+        first.Place(
+            Placement(slot: 3) with
+            {
+                Row0 = new(x: 1, y: 0, z: 0, w: 2),
+                Row1 = new(x: 0, y: 1, z: 0, w: 1e4f),
+            }
+        );
         history.Drew(first);
-        DQuaternion exact = DQuaternion.FromAxisAngle(new Double3(1, 0, 0), 8e-6);
-        Quaternion axes = exact.ToQuaternion();
+        var exact = DQuaternion.FromAxisAngle(new Double3(1, 0, 0), 8e-6);
+        var axes = exact.ToQuaternion();
         RenderSnapshot inShuttle = Snapshot(
             origin: EyeInShuttle,
             frameId: Shuttle,
@@ -338,7 +346,7 @@ public sealed class FrameHistoryTests
         PreviousView previous = pending.PreviousViewOf(CameraOf(inShuttle));
 
         pending.Reset.Should().BeFalse("the turn lies under the tolerance");
-        Vector3 expected = exact.Rotate(new Double3(0.05, 0, 0)).ToVector3();
+        var expected = exact.Rotate(new Double3(0.05, 0, 0)).ToVector3();
         Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-3f, $"the last eye is {previous.Eye}");
         previous.Turn.Should().Be(axes);
         previous.Rotation.Should().Be(axes, "the last camera looked along the surface's axes");
