@@ -527,7 +527,7 @@ public sealed class EnvironmentMapsPerFrameTests
     }
 
     [Fact]
-    public void AChainLongerThanEverBeforeGrowsTheMapsAndRefreshesEveryOne()
+    public void AChainLongerThanEverBeforeGrowsTheMapsAndKeepsTheRootsFaces()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -541,15 +541,24 @@ public sealed class EnvironmentMapsPerFrameTests
                 time: 0
             );
 
-            // The root's map keeps its frame and its frame below, but the growth to three maps makes its images anew.
+            // The growth from two maps to four copies the root's map, which keeps its frame and its frame below.
             EnvironmentScenes.Still(
                 renderer,
                 DomeScene(plane, EnvironmentScenes.Emissive(renderer, after), 2, 1, 0),
                 time: Step
             );
 
-            for (int map = 0; map < 3; map++)
-                Centers(renderer, map).Should().AllBeEquivalentTo(after, $"the growth refreshes map {map}");
+            // At one face per frame, frame 1 draws slot 1 of the 18: face −X of map 0.
+            Vector3[] root = Centers(renderer, map: 0);
+            for (int face = 0; face < CubeFaces.Count; face++)
+                root[face]
+                    .Should()
+                    .Be(
+                        (CubeFace)face == CubeFace.NegativeX ? after : before,
+                        "the growth keeps face {0} of the root's map, and frame 1 draws only −X",
+                        (CubeFace)face
+                    );
+            Centers(renderer, map: 2).Should().AllBeEquivalentTo(after, "the camera's new map draws every face");
         }
         finally
         {

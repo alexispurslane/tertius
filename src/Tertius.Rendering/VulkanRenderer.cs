@@ -782,7 +782,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     private void CommitDrawnFrame(FrameResources frame, RenderSnapshot snapshot, FrameHistory.PendingFrame pending)
     {
         long number = FrameNumber;
-        environmentMap?.Drew(served: Served(snapshot), slot: frame.Index);
+        environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
         localShadows?.Tiles.Drew();
         Exposure.Drew(frame: number, step: pending.ExposureStep);
@@ -892,6 +892,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
         CommandBuffer commandBuffer = BeginCommands(frame);
         Upload(frame, commandBuffer);
         DeformRegion region = ReserveRegion(snapshot, commandBuffer);
+        // Before the face pass, which draws over the maps that the frame refreshes.
+        environmentMap?.RecordMoves(commandBuffer: commandBuffer, barriers: barriers);
         frame.UpdateSharedDescriptors(materials: materials, textures: textures, geometry: geometry, deforms: deforms);
         // After ReserveRegion, which can replace the kept buffers, so that the sets name this frame's buffers.
         if (keptPositions is { } kept)
@@ -2432,7 +2434,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
                     allocator: Allocator,
                     layouts: layouts,
                     setting: setting,
-                    framesInFlight: options.FramesInFlight
+                    framesInFlight: options.FramesInFlight,
+                    releases: releases
                 )
             ),
             NoEnvironmentMap => null,

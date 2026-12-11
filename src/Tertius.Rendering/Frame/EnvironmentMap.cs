@@ -59,10 +59,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
     private readonly DescriptorLayouts layouts;
-    private readonly DescriptorSet[] specularDispatchSets;
-    private readonly DescriptorSet[] downsampleSets;
-    private readonly DescriptorSet[] eyeIndependentDownsampleSets;
     private readonly GpuBuffer[] readbacks;
+
+    /// <summary>The renderer's releases, which keep the images that a growth replaced until no frame reads them.</summary>
+    private readonly DeferredReleases releases;
 
     /// <summary>The served maps of each slot's last submitted frame, whose cubes' last level its readback buffer holds.</summary>
     private readonly int[] readbackMaps;
@@ -71,9 +71,22 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly long[] drawnFor = new long[EnvironmentChain.MaxMaps];
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
     private readonly uint[] blendDrawsOfMaps = new uint[EnvironmentChain.MaxMaps];
+
+    /// <summary>
+    /// For each served map of the last <see cref="FacesFor"/>, the map of <see cref="CopySource"/> whose content it takes,
+    /// or −1 for a map that draws every face.
+    /// </summary>
+    private readonly int[] sourcesOfMaps = new int[EnvironmentChain.MaxMaps];
+
+    private int servedLength;
     private int drawnForLength;
     private MapImages images;
-    private DrawnCube[] drawnCubes = [];
+
+    /// <summary>
+    /// The images that the last growth replaced, which hold the maps of <see cref="DrawnFor"/>, while no submitted frame
+    /// has copied them into <see cref="images"/>; null otherwise.
+    /// </summary>
+    private MapImages? source;
 
     /// <exception cref="NotSupportedException">
     /// The device cannot draw or sample <see cref="FaceSurface.ImageFormat"/>.
@@ -83,19 +96,16 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         SceneEnvironmentMap setting,
-        int framesInFlight
+        int framesInFlight,
+        DeferredReleases releases
     )
     {
+        this.releases = releases;
         this.device = device;
         this.allocator = allocator;
         this.layouts = layouts;
         Setting = setting;
         Levels = PrefilterLevels.Count(setting.FaceSize);
-        specularDispatchSets = new DescriptorSet[PrefilterLevels.Dispatches(Levels)];
-        downsampleSets = new DescriptorSet[
-            PrefilterLevels.DownsampleDispatches(PrefilterLevels.RadianceLevels(setting.FaceSize))
-        ];
-        eyeIndependentDownsampleSets = new DescriptorSet[downsampleSets.Length];
         readbacks = new GpuBuffer[framesInFlight];
         readbackMaps = new int[framesInFlight];
         try
@@ -108,20 +118,14 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 faceSize: setting.FaceSize
             );
             CreateReadbacks(device: device, allocator: allocator, readbacks: readbacks);
-            images = new MapImages(device: device, allocator: allocator, setting: setting, levels: Levels, maps: 1);
-            // The pool frees the sets when the descriptor layouts are disposed.
-            PrefilterSet = layouts.AllocateEnvironmentPrefilterSet();
-            for (int dispatch = 0; dispatch < specularDispatchSets.Length; dispatch++)
-                specularDispatchSets[dispatch] = layouts.AllocateEnvironmentLevelsSet();
-            for (int dispatch = 0; dispatch < downsampleSets.Length; dispatch++)
-            {
-                downsampleSets[dispatch] = layouts.AllocateEnvironmentLevelsSet();
-                eyeIndependentDownsampleSets[dispatch] = layouts.AllocateEnvironmentLevelsSet();
-            }
-
-            IrradianceSet = layouts.AllocateEnvironmentLevelsSet();
-            WriteImageSets();
-            drawnCubes = DrawnCubesOf(images);
+            images = new MapImages(
+                device: device,
+                allocator: allocator,
+                layouts: layouts,
+                setting: setting,
+                levels: Levels,
+                maps: 1
+            );
         }
         catch
         {
@@ -135,7 +139,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <summary>L, the levels of the specular maps: <see cref="PrefilterLevels.Count"/> of the face size.</summary>
     public int Levels { get; }
 
-    /// <summary>The maps that the images hold: 1 at first, then the most served maps of any frame. It never shrinks.</summary>
+    /// <summary>
+    /// The maps that the images hold: 1 at first, then <see cref="EnvironmentChain.CapacityFor"/> the most served maps of
+    /// any frame. It never shrinks.
+    /// </summary>
     public int Capacity => images.Capacity;
 
     /// <summary>
@@ -189,7 +196,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// Set 0 of the prefilter layout: the radiance map, which the specular prefilter reads, the irradiance contributions,
     /// the eye-independent light cubes, which the irradiance pass reads, and the targets of the eased specular levels.
     /// </summary>
-    public DescriptorSet PrefilterSet { get; }
+    public DescriptorSet PrefilterSet => images.PrefilterSet;
 
     /// <summary>
     /// The served chain, frame ids root first, that the stored faces were drawn for: the chain of the last submitted frame.
@@ -202,19 +209,19 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// growth: binding b holds level first + b of <see cref="PrefilterLevels.LevelsOfDispatch"/>, and a binding past the
     /// dispatch's last level holds that last level again, a valid view that the dispatch never writes.
     /// </summary>
-    public DescriptorSet SpecularDispatchSet(int dispatch) => specularDispatchSets[dispatch];
+    public DescriptorSet SpecularDispatchSet(int dispatch) => images.SpecularDispatchSets[dispatch];
 
     /// <summary>
     /// The levels set of the irradiance cubes, every layer, written again at each growth: binding b holds level b. The
     /// convolution writes binding 0, and the downsample reads binding 0 and writes the others.
     /// </summary>
-    public DescriptorSet IrradianceSet { get; }
+    public DescriptorSet IrradianceSet => images.IrradianceSet;
 
     /// <summary>
     /// The cube arrays that the face pass draws and the downsample levels, in the order of the face shaders' color outputs:
     /// the radiance maps, then the eye-independent light cubes. Made anew at each growth.
     /// </summary>
-    public ReadOnlySpan<DrawnCube> DrawnCubes => drawnCubes;
+    public ReadOnlySpan<DrawnCube> DrawnCubes => images.DrawnCubes;
 
     /// <summary>
     /// The last level of the irradiance cubes of the first <paramref name="maps"/> maps from the last frame whose GPU work
@@ -240,7 +247,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
         if (served.Length > Capacity)
-            Grow(served.Length);
+            Grow(maps: served.Length, frame: frame);
         Span<FaceMask> faces = facesOfMaps.AsSpan(0, served.Length);
         EnvironmentFaces.InTurn(frame, Setting.FacesPerFrame, faces);
         uint turn = (uint)EnvironmentFaces.TurnDraws(maps: served.Length, facesPerFrame: Setting.FacesPerFrame);
@@ -252,10 +259,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 map: map,
                 everyFace: everyFace
             );
+            sourcesOfMaps[map] = refreshes ? -1 : map;
             if (refreshes)
                 faces[map] = FaceMask.All;
             blendDrawsOfMaps[map] = refreshes ? 1 : turn;
         }
+        servedLength = served.Length;
         return facesOfMaps.AsMemory(0, served.Length);
     }
 
@@ -276,11 +285,197 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// "Portable Vulkan"), and the slot's next <see cref="Collect"/> reads only the maps that its last submitted frame
     /// copied.
     /// </summary>
-    public void Drew(ReadOnlySpan<long> served, int slot)
+    public void Drew(ReadOnlySpan<long> served, int slot, long frame)
     {
         served.CopyTo(drawnFor);
         drawnForLength = served.Length;
         readbackMaps[slot] = served.Length;
+        images.Fresh = false;
+        // The frame's copy out of the old images will run, so they retire after it.
+        if (source is not null)
+            releases.Retire(source, frame);
+        source = null;
+    }
+
+    /// <summary>The images that hold the maps of <see cref="DrawnFor"/>: the old ones while a growth's copy is pending.</summary>
+    private MapImages CopySource => source ?? images;
+
+    /// <summary>The maps that <see cref="RecordMoves"/> copied so far. A test hook.</summary>
+    internal int MovesRecorded { get; private set; }
+
+    /// <summary>
+    /// Records, before the frame's face pass, the copy of every map that the last <see cref="FacesFor"/> keeps from
+    /// another place: from the old images after a growth, every kept map. Each copy takes the map's layers at every level
+    /// of the four cube arrays, and its end draws and records in both buffers, so the map carries on its faces, its
+    /// filters and the moves of its eased light as if nothing moved. Each image ends in the state that it had before.
+    /// </summary>
+    public void RecordMoves(CommandBuffer commandBuffer, BarrierBatch barriers)
+    {
+        // A view spans every layer, the spare maps' of a capacity past the chain included, so every layer of new images
+        // starts in the state in which the passes leave it.
+        if (images.Fresh)
+            images.ToRest(barriers);
+        MapImages from = CopySource;
+        if (from == images)
+        {
+            barriers.Flush(device.Vk, commandBuffer);
+            return;
+        }
+        Span<MapMove> moves = stackalloc MapMove[servedLength];
+        int count = 0;
+        for (int map = 0; map < servedLength; map++)
+            if (sourcesOfMaps[map] >= 0)
+                moves[count++] = new(From: sourcesOfMaps[map], To: map);
+        if (count == 0)
+        {
+            barriers.Flush(device.Vk, commandBuffer);
+            return;
+        }
+
+        ReadOnlySpan<(GpuImage From, GpuImage To)> pairs =
+        [
+            (from.Radiance, images.Radiance),
+            (from.EyeIndependentLight, images.EyeIndependentLight),
+            (from.Specular, images.Specular),
+            (from.Irradiance, images.Irradiance),
+        ];
+        Span<ResourceState> before = stackalloc ResourceState[2 * pairs.Length];
+        for (int pair = 0; pair < pairs.Length; pair++)
+        {
+            ResourceState kept = pairs[pair].From.State;
+            before[2 * pair] = kept;
+            // A grown image holds nothing yet, so it ends in the state of the image that it replaces.
+            before[2 * pair + 1] = pairs[pair].To.State.Layout == ImageLayout.Undefined ? kept : pairs[pair].To.State;
+            barriers.Image(pairs[pair].From, ImageUse.TransferGeneral);
+            barriers.Image(pairs[pair].To, ImageUse.TransferGeneral);
+        }
+
+        barriers.Buffer(from.IrradianceContributions, BufferUse.TransferReadWrite);
+        barriers.Buffer(images.IrradianceContributions, BufferUse.TransferReadWrite);
+        barriers.Buffer(from.SpecularTargets, BufferUse.TransferReadWrite);
+        barriers.Buffer(images.SpecularTargets, BufferUse.TransferReadWrite);
+        barriers.Flush(device.Vk, commandBuffer);
+        foreach (MapMove move in moves[..count])
+        {
+            foreach ((GpuImage source, GpuImage target) in pairs)
+                CopyMap(commandBuffer: commandBuffer, from: source, to: target, move: move);
+            CopyMapBytes(
+                commandBuffer: commandBuffer,
+                from: from.IrradianceContributions,
+                to: images.IrradianceContributions,
+                header: IrradianceCube.ContributionHeaderBytes,
+                mapBytes: IrradianceCube.ContributionBytes(1) - IrradianceCube.ContributionHeaderBytes,
+                move: move
+            );
+            ulong targetsHeader = CubeFaces.Count * EnvironmentChain.MaxMaps * sizeof(uint);
+            CopyMapBytes(
+                commandBuffer: commandBuffer,
+                from: from.SpecularTargets,
+                to: images.SpecularTargets,
+                header: targetsHeader,
+                mapBytes: PrefilterLevels.TargetBytes(maps: 1, faceSize: Setting.FaceSize) - targetsHeader,
+                move: move
+            );
+            MovesRecorded++;
+        }
+
+        for (int pair = 0; pair < pairs.Length; pair++)
+        {
+            Restore(barriers: barriers, image: pairs[pair].From, state: before[2 * pair]);
+            Restore(barriers: barriers, image: pairs[pair].To, state: before[2 * pair + 1]);
+        }
+        barriers.Flush(device.Vk, commandBuffer);
+    }
+
+    /// <summary>One map's copy: the content of map <paramref name="From"/> of the copy's source into map <paramref name="To"/>.</summary>
+    private readonly record struct MapMove(int From, int To);
+
+    /// <summary>Copies the six layers of the move's map at every level of <paramref name="from"/> into <paramref name="to"/>.</summary>
+    private void CopyMap(CommandBuffer commandBuffer, GpuImage from, GpuImage to, MapMove move)
+    {
+        Span<ImageCopy> regions = stackalloc ImageCopy[(int)from.MipLevels];
+        for (uint level = 0; level < from.MipLevels; level++)
+            regions[(int)level] = new()
+            {
+                SrcSubresource = new(
+                    aspectMask: ImageAspectFlags.ColorBit,
+                    mipLevel: level,
+                    baseArrayLayer: (uint)(CubeFaces.Count * move.From),
+                    layerCount: CubeFaces.Count
+                ),
+                DstSubresource = new(
+                    aspectMask: ImageAspectFlags.ColorBit,
+                    mipLevel: level,
+                    baseArrayLayer: (uint)(CubeFaces.Count * move.To),
+                    layerCount: CubeFaces.Count
+                ),
+                Extent = new(Math.Max(1, from.Extent.Width >> (int)level), Math.Max(1, from.Extent.Height >> (int)level), 1),
+            };
+        fixed (ImageCopy* first = regions)
+            device.Vk.CmdCopyImage(
+                commandBuffer: commandBuffer,
+                srcImage: from.Handle,
+                srcImageLayout: ImageLayout.General,
+                dstImage: to.Handle,
+                dstImageLayout: ImageLayout.General,
+                regionCount: (uint)regions.Length,
+                pRegions: first
+            );
+    }
+
+    /// <summary>
+    /// Copies the move's map of a buffer whose <paramref name="header"/> holds one uint per layer of every map and whose
+    /// maps follow it, <paramref name="mapBytes"/> each.
+    /// </summary>
+    private void CopyMapBytes(
+        CommandBuffer commandBuffer,
+        GpuBuffer from,
+        GpuBuffer to,
+        ulong header,
+        ulong mapBytes,
+        MapMove move
+    )
+    {
+        const ulong layerBytes = CubeFaces.Count * sizeof(uint);
+        Span<BufferCopy> regions =
+        [
+            new(srcOffset: (ulong)move.From * layerBytes, dstOffset: (ulong)move.To * layerBytes, size: layerBytes),
+            new(
+                srcOffset: header + (ulong)move.From * mapBytes,
+                dstOffset: header + (ulong)move.To * mapBytes,
+                size: mapBytes
+            ),
+        ];
+        fixed (BufferCopy* first = regions)
+            device.Vk.CmdCopyBuffer(
+                commandBuffer: commandBuffer,
+                srcBuffer: from.Handle,
+                dstBuffer: to.Handle,
+                regionCount: (uint)regions.Length,
+                pRegions: first
+            );
+    }
+
+    /// <summary>
+    /// Returns every level and layer of <paramref name="image"/> from the copies to <paramref name="state"/>. An image that
+    /// no frame used stays in the copies' state, which its next use leaves by its own barrier.
+    /// </summary>
+    private static void Restore(BarrierBatch barriers, GpuImage image, ResourceState state)
+    {
+        if (state.Layout == ImageLayout.Undefined)
+            return;
+        barriers.ImageLevels(
+            image: image,
+            baseMip: 0,
+            mipCount: image.MipLevels,
+            oldLayout: ImageLayout.General,
+            newLayout: state.Layout,
+            srcStages: PipelineStageFlags2.AllTransferBit,
+            srcAccess: AccessFlags2.TransferWriteBit,
+            dstStages: state.Stages,
+            dstAccess: state.Access
+        );
+        image.State = state;
     }
 
     /// <summary>
@@ -392,21 +587,30 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     }
 
     /// <summary>
-    /// Makes the images hold <paramref name="maps"/> maps (decision 23): waits for the device, as a resize does, makes the
-    /// cube arrays and their views anew, then disposes the old ones, points the map's own sets at the new ones, and empties
-    /// <see cref="DrawnFor"/>, because the new images hold no face. A growth that throws leaves the old images whole. Each
-    /// frame slot rewrites its bindings of the specular maps and the irradiance cubes by
+    /// Makes the images hold <see cref="EnvironmentChain.CapacityFor"/> <paramref name="maps"/> maps (decision 23,
+    /// #240): makes the cube arrays, their views and their own sets anew, and keeps the old images as
+    /// <see cref="source"/>, from which <see cref="RecordMoves"/> copies the maps that the frame keeps. It waits for no
+    /// device: a frame in flight reads the old images through the old sets, which nothing rewrites, and
+    /// <see cref="Drew"/> retires the old images after the frame that copies them. A growth before that frame keeps the
+    /// first source and retires the images that no submitted frame copied into. A growth that throws leaves the images
+    /// whole. Each frame slot rewrites its bindings of the specular maps and the irradiance cubes by
     /// <see cref="ImagesVersion"/>.
     /// </summary>
-    private void Grow(int maps)
+    private void Grow(int maps, long frame)
     {
-        device.WaitIdle();
-        var grown = new MapImages(device: device, allocator: allocator, setting: Setting, levels: Levels, maps: maps);
-        images.Dispose();
+        var grown = new MapImages(
+            device: device,
+            allocator: allocator,
+            layouts: layouts,
+            setting: Setting,
+            levels: Levels,
+            maps: EnvironmentChain.CapacityFor(maps)
+        );
+        if (source is null)
+            source = images;
+        else
+            releases.Retire(images, frame);
         images = grown;
-        WriteImageSets();
-        drawnCubes = DrawnCubesOf(images);
-        drawnForLength = 0;
         ImagesVersion++;
     }
 
@@ -443,79 +647,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             );
     }
 
-    /// <summary>
-    /// The drawn cubes of <paramref name="images"/>. The prefilter is the only reader of both: the specular prefilter of the
-    /// radiance maps, and the irradiance pass of the eye-independent light cubes.
-    /// </summary>
-    private DrawnCube[] DrawnCubesOf(MapImages images) =>
-        [
-            new(
-                image: images.Radiance,
-                readers: ImageUse.SampledCompute,
-                faceViews: images.FaceViews,
-                downsampleSets: downsampleSets
-            ),
-            new(
-                image: images.EyeIndependentLight,
-                readers: ImageUse.SampledCompute,
-                faceViews: images.EyeIndependentFaceViews,
-                downsampleSets: eyeIndependentDownsampleSets
-            ),
-        ];
-
-    /// <summary>
-    /// Points the sets at the current images: the radiance maps and the eye-independent light cubes in the prefilter set,
-    /// the level views of the radiance maps, the eye-independent light cubes and the specular maps in the levels sets of
-    /// their dispatches, and those of the irradiance cubes in theirs.
-    /// </summary>
-    private void WriteImageSets()
-    {
-        layouts.WriteImage(set: PrefilterSet, binding: 0, arrayElement: 0, image: Radiance);
-        layouts.WriteImage(set: PrefilterSet, binding: 3, arrayElement: 0, image: EyeIndependentLight);
-        layouts.WriteBuffer(
-            set: PrefilterSet,
-            binding: 2,
-            type: DescriptorType.StorageBuffer,
-            buffer: IrradianceContributions
-        );
-        layouts.WriteBuffer(set: PrefilterSet, binding: 4, type: DescriptorType.StorageBuffer, buffer: SpecularTargets);
-        for (int dispatch = 0; dispatch < specularDispatchSets.Length; dispatch++)
-        {
-            (int first, int count) = PrefilterLevels.LevelsOfDispatch(dispatch: dispatch, levels: Levels);
-            WriteLevelsSet(set: specularDispatchSets[dispatch], views: images.LevelViews.AsSpan(first, count));
-        }
-
-        int radianceLevels = images.RadianceLevelViews.Length;
-        for (int dispatch = 0; dispatch < downsampleSets.Length; dispatch++)
-        {
-            (int source, int count) = PrefilterLevels.LevelsOfDownsample(dispatch: dispatch, levels: radianceLevels);
-            WriteLevelsSet(set: downsampleSets[dispatch], views: images.RadianceLevelViews.AsSpan(source, count + 1));
-            WriteLevelsSet(
-                set: eyeIndependentDownsampleSets[dispatch],
-                views: images.EyeIndependentLevelViews.AsSpan(source, count + 1)
-            );
-        }
-
-        WriteLevelsSet(set: IrradianceSet, views: images.IrradianceLevelViews);
-    }
-
-    /// <summary>
-    /// Writes binding b of the levels set <paramref name="set"/> with view b of <paramref name="views"/>, or with the last
-    /// view for a binding past them.
-    /// </summary>
-    private void WriteLevelsSet(DescriptorSet set, ReadOnlySpan<ImageView> views)
-    {
-        for (int binding = 0; binding < PrefilterLevels.LevelsPerDispatch; binding++)
-            layouts.WriteStorageImage(
-                set: set,
-                binding: (uint)binding,
-                view: views[Math.Min(binding, views.Length - 1)]
-            );
-    }
-
     public void Dispose()
     {
         images?.Dispose();
+        source?.Dispose();
         foreach (GpuBuffer? readback in readbacks)
             readback?.Dispose();
         FaceDepth?.Dispose();
@@ -523,23 +658,33 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     }
 
     /// <summary>
-    /// The cube arrays of <see cref="Capacity"/> maps and their views, which a growth makes anew as one. Map i is layers 6i
-    /// to 6i + 5 of each.
+    /// The cube arrays of <see cref="Capacity"/> maps, their views and the sets that point at them, which a growth makes
+    /// anew as one. Map i is layers 6i to 6i + 5 of each image. Each generation of the images has its own sets, so a
+    /// growth rewrites no set that a frame in flight reads. The pool holds the sets of
+    /// <see cref="EnvironmentChain.Capacities"/> generations, one for each capacity, and frees them when the descriptor
+    /// layouts are disposed.
     /// </summary>
     private sealed class MapImages : IDisposable
     {
         private readonly VulkanDevice device;
+        private readonly DescriptorLayouts layouts;
 
-        /// <summary>Makes the cube arrays and their views, and releases what it made when one of them fails.</summary>
+        /// <summary>
+        /// Makes the cube arrays and their views, then takes and writes the sets. It releases the images and views that it
+        /// made when one of them fails.
+        /// </summary>
         public MapImages(
             VulkanDevice device,
             DeviceAllocator allocator,
+            DescriptorLayouts layouts,
             SceneEnvironmentMap setting,
             int levels,
             int maps
         )
         {
             this.device = device;
+            this.layouts = layouts;
+            Levels = levels;
             Capacity = maps;
             var extent = new Extent2D((uint)setting.FaceSize, (uint)setting.FaceSize);
             uint layers = (uint)(CubeFaces.Count * maps);
@@ -589,7 +734,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                     device: device,
                     allocator: allocator,
                     size: IrradianceCube.ContributionBytes(maps),
-                    usage: BufferUsageFlags.StorageBufferBit,
+                    usage: BufferUsageFlags.StorageBufferBit
+                        | BufferUsageFlags.TransferSrcBit
+                        | BufferUsageFlags.TransferDstBit,
                     memoryUsage: MemoryUsage.GpuOnly,
                     name: "environment irradiance contributions"
                 );
@@ -597,17 +744,107 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                     device: device,
                     allocator: allocator,
                     size: PrefilterLevels.TargetBytes(maps: maps, faceSize: setting.FaceSize),
-                    usage: BufferUsageFlags.StorageBufferBit,
+                    usage: BufferUsageFlags.StorageBufferBit
+                        | BufferUsageFlags.TransferSrcBit
+                        | BufferUsageFlags.TransferDstBit,
                     memoryUsage: MemoryUsage.GpuOnly,
                     name: "environment specular targets"
                 );
                 CreateViews();
+                // After the images, so a growth that fails for memory takes no set from the pool.
+                PrefilterSet = layouts.AllocateEnvironmentPrefilterSet();
+                SpecularDispatchSets = AllocateLevelsSets(PrefilterLevels.Dispatches(levels));
+                DownsampleSets = AllocateLevelsSets(PrefilterLevels.DownsampleDispatches(radianceLevels));
+                EyeIndependentDownsampleSets = AllocateLevelsSets(DownsampleSets.Length);
+                IrradianceSet = layouts.AllocateEnvironmentLevelsSet();
+                WriteImageSets();
+                // The prefilter is the only reader of both: the specular prefilter of the radiance maps, and the
+                // irradiance pass of the eye-independent light cubes.
+                DrawnCubes =
+                [
+                    new(
+                        image: Radiance,
+                        readers: ImageUse.SampledCompute,
+                        faceViews: FaceViews,
+                        downsampleSets: DownsampleSets
+                    ),
+                    new(
+                        image: EyeIndependentLight,
+                        readers: ImageUse.SampledCompute,
+                        faceViews: EyeIndependentFaceViews,
+                        downsampleSets: EyeIndependentDownsampleSets
+                    ),
+                ];
             }
             catch
             {
                 Dispose();
                 throw;
             }
+        }
+
+        /// <summary><paramref name="count"/> levels sets from the pool.</summary>
+        private DescriptorSet[] AllocateLevelsSets(int count)
+        {
+            var sets = new DescriptorSet[count];
+            for (int set = 0; set < count; set++)
+                sets[set] = layouts.AllocateEnvironmentLevelsSet();
+            return sets;
+        }
+
+        /// <summary>
+        /// Points the sets at the images: the radiance maps, the eye-independent light cubes and both buffers in the
+        /// prefilter set, the level views of the radiance maps, the eye-independent light cubes and the specular maps in
+        /// the levels sets of their dispatches, and those of the irradiance cubes in theirs.
+        /// </summary>
+        private void WriteImageSets()
+        {
+            layouts.WriteImage(set: PrefilterSet, binding: 0, arrayElement: 0, image: Radiance);
+            layouts.WriteImage(set: PrefilterSet, binding: 3, arrayElement: 0, image: EyeIndependentLight);
+            layouts.WriteBuffer(
+                set: PrefilterSet,
+                binding: 2,
+                type: DescriptorType.StorageBuffer,
+                buffer: IrradianceContributions
+            );
+            layouts.WriteBuffer(
+                set: PrefilterSet,
+                binding: 4,
+                type: DescriptorType.StorageBuffer,
+                buffer: SpecularTargets
+            );
+            for (int dispatch = 0; dispatch < SpecularDispatchSets.Length; dispatch++)
+            {
+                (int first, int count) = PrefilterLevels.LevelsOfDispatch(dispatch: dispatch, levels: Levels);
+                WriteLevelsSet(set: SpecularDispatchSets[dispatch], views: LevelViews.AsSpan(first, count));
+            }
+
+            int radianceLevels = RadianceLevelViews.Length;
+            for (int dispatch = 0; dispatch < DownsampleSets.Length; dispatch++)
+            {
+                (int first, int count) = PrefilterLevels.LevelsOfDownsample(dispatch: dispatch, levels: radianceLevels);
+                WriteLevelsSet(set: DownsampleSets[dispatch], views: RadianceLevelViews.AsSpan(first, count + 1));
+                WriteLevelsSet(
+                    set: EyeIndependentDownsampleSets[dispatch],
+                    views: EyeIndependentLevelViews.AsSpan(first, count + 1)
+                );
+            }
+
+            WriteLevelsSet(set: IrradianceSet, views: IrradianceLevelViews);
+        }
+
+        /// <summary>
+        /// Writes binding b of the levels set <paramref name="set"/> with view b of <paramref name="views"/>, or with the
+        /// last view for a binding past them.
+        /// </summary>
+        private void WriteLevelsSet(DescriptorSet set, ReadOnlySpan<ImageView> views)
+        {
+            for (int binding = 0; binding < PrefilterLevels.LevelsPerDispatch; binding++)
+                layouts.WriteStorageImage(
+                    set: set,
+                    binding: (uint)binding,
+                    view: views[Math.Min(binding, views.Length - 1)]
+                );
         }
 
         /// <summary>Fills the arrays of views with the views of the images.</summary>
@@ -646,7 +883,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 usage: ImageUsageFlags.ColorAttachmentBit
                     | ImageUsageFlags.SampledBit
                     | ImageUsageFlags.StorageBit
-                    | ImageUsageFlags.TransferSrcBit,
+                    | ImageUsageFlags.TransferSrcBit
+                    | ImageUsageFlags.TransferDstBit,
                 mipLevels: (uint)PrefilterLevels.RadianceLevels((int)extent.Width),
                 name: name,
                 arrayLayers: layers,
@@ -670,7 +908,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 allocator: allocator,
                 extent: extent,
                 format: RadianceFormat,
-                usage: ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit,
+                usage: ImageUsageFlags.StorageBit
+                    | ImageUsageFlags.SampledBit
+                    | ImageUsageFlags.TransferSrcBit
+                    | ImageUsageFlags.TransferDstBit,
                 mipLevels: (uint)levels,
                 name: name,
                 arrayLayers: layers,
@@ -686,6 +927,46 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
         /// <summary>The maps that the cube arrays hold.</summary>
         public int Capacity { get; }
+
+        /// <summary>L, the levels of the specular maps.</summary>
+        public int Levels { get; }
+
+        /// <summary>Set 0 of the prefilter layout for these images.</summary>
+        public DescriptorSet PrefilterSet { get; }
+
+        /// <summary>The levels set of each dispatch of the specular maps.</summary>
+        public DescriptorSet[] SpecularDispatchSets { get; } = [];
+
+        /// <summary>The levels set of each downsample dispatch of the radiance maps.</summary>
+        public DescriptorSet[] DownsampleSets { get; } = [];
+
+        /// <summary>The levels set of each downsample dispatch of the eye-independent light cubes.</summary>
+        public DescriptorSet[] EyeIndependentDownsampleSets { get; } = [];
+
+        /// <summary>The levels set of the irradiance cubes.</summary>
+        public DescriptorSet IrradianceSet { get; }
+
+        /// <summary>The radiance maps and the eye-independent light cubes, as the face pass draws them.</summary>
+        public DrawnCube[] DrawnCubes { get; } = [];
+
+        /// <summary>
+        /// Whether no submitted frame has used the images yet, so their layers may still be in no layout. Each frame until
+        /// one is submitted moves them again (<see cref="ToRest"/>).
+        /// </summary>
+        public bool Fresh { get; set; } = true;
+
+        /// <summary>
+        /// Moves every layer and level of the four cube arrays, discarding their content, into the state that a frame's
+        /// passes leave it in: the drawn cubes in their readers' use, the specular maps sampled by fragments, and the
+        /// irradiance cubes by vertices and fragments after the readback.
+        /// </summary>
+        public void ToRest(BarrierBatch barriers)
+        {
+            foreach (DrawnCube cube in DrawnCubes)
+                barriers.Image(cube.Image, cube.Readers, discard: true);
+            barriers.Image(Specular, ImageUse.SampledFragment, discard: true);
+            barriers.Image(Irradiance, ImageUse.SampledVertexFragment, discard: true);
+        }
 
         public GpuImage Radiance { get; }
         public GpuImage EyeIndependentLight { get; }

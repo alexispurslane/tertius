@@ -9,6 +9,21 @@ internal static class EnvironmentChain
     /// <summary>The most maps that the renderer serves: 6 × 42 layers fit the spec's least maxImageArrayLayers (decision 19).</summary>
     public const int MaxMaps = 42;
 
+    /// <summary>
+    /// The maps that the images hold once a chain of <paramref name="maps"/> served maps grows them: the capacity doubles
+    /// from one map until it holds them, up to <see cref="MaxMaps"/> (#240). So a chain that grows by one frame at a time
+    /// grows the images at 2, 3, 5, 9, 17 and 33 maps, and a frame that grows them copies the kept maps.
+    /// </summary>
+    public static int CapacityFor(int maps) => Math.Min(MaxMaps, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)maps));
+
+    /// <summary>
+    /// The capacities that the images can take, from 1 map to <see cref="MaxMaps"/>: 1, 2, 4, 8, 16, 32 and 42. Each has
+    /// its own sets, so the descriptor pool holds this many generations of the maps' sets.
+    /// </summary>
+    public static readonly int Capacities = System.Numerics.BitOperations.Log2(
+        System.Numerics.BitOperations.RoundUpToPowerOf2((uint)MaxMaps)
+    ) + 1;
+
     /// <summary>M, the number of served maps for a chain of <paramref name="chainLength"/> frames.</summary>
     public static int Maps(int chainLength) => Math.Clamp(chainLength, 1, MaxMaps);
 
