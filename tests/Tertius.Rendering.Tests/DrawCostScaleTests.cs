@@ -53,7 +53,7 @@ public sealed class DrawCostScaleTests
     [Fact]
     public void AResetDrawFitsNoModelAndMovesNoRequest()
     {
-        var controller = AfterItsFirstDraw(FrameTimeTarget.Default);
+        RenderScaleController controller = AfterItsFirstDraw(FrameTimeTarget.Default);
         float scale = controller.Next(frame: 1, cost: DrawCost.CatchUp, resets: true);
 
         // A reset draw warms the probes' cache and refreshes every face of the maps: 18 ms against 7 ms on aleph (#234).
@@ -67,7 +67,7 @@ public sealed class DrawCostScaleTests
     [Fact]
     public void TheDrawAfterAResetIsAMeasurement()
     {
-        var controller = AfterItsFirstDraw(FrameTimeTarget.Default);
+        RenderScaleController controller = AfterItsFirstDraw(FrameTimeTarget.Default);
         float reset = controller.Next(frame: 1, cost: DrawCost.CatchUp, resets: true);
         controller.Measure(Timings(frame: 1, scale: reset, renderCost: 8 * CatchUpCost));
         float next = controller.Next(frame: 2, cost: DrawCost.CatchUp);
