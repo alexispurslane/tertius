@@ -129,40 +129,7 @@ public sealed class ScreenProbeRenderTests
         VulkanRenderer renderer = Renderer(screenProbes: true);
         try
         {
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId white = renderer.CreateMaterial(White);
-            MaterialId glow = renderer.CreateMaterial(
-                new(
-                    BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1),
-                    Roughness: 1,
-                    Reflectance: 0,
-                    Emissive: new(4, 4, 4)
-                )
-            );
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            // The thin wall runs from x 1.03 to 1.05, inside the cells of 1/16 m and 1/8 m that start at x 1.
-            const float Wall = 1.03f;
-            const float Thin = 0.02f;
-            const float Thick = 0.1f;
-            const float Far = Wall + Thin + 2;
-            uint entity = 1;
-            void Add(MaterialId material, Vector3 min, Vector3 max) =>
-                scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
-            // The floor and the ceiling of both rooms, white, from the dark room's outer wall to the glowing room's.
-            Add(white, new(-1 - Thick, -1 - Thick, -3 - Thick), new(Far + Thick, -1, 1 + Thick));
-            Add(white, new(-1 - Thick, 1, -3 - Thick), new(Far + Thick, 1 + Thick, 1 + Thick));
-            // The dark room's own walls, and the thin wall between the rooms.
-            Add(white, new(-1 - Thick, -1, -3 - Thick), new(-1, 1, 1 + Thick));
-            Add(white, new(-1, -1, -3 - Thick), new(Wall, 1, -3));
-            Add(white, new(-1, -1, 1), new(Wall, 1, 1 + Thick));
-            Add(white, new(Wall, -1, -3 - Thick), new(Wall + Thin, 1, 1 + Thick));
-            // The glowing room's walls and a glowing panel, which leave its floor and ceiling white, so that they take
-            // bounce light alone.
-            Add(glow, new(Far, -1, -3 - Thick), new(Far + Thick, 1, 1 + Thick));
-            Add(glow, new(Wall + Thin, -1, -3 - Thick), new(Far, 1, -3));
-            Add(glow, new(Wall + Thin, -1, 1), new(Far, 1, 1 + Thick));
-            Add(glow, new(2.5f, -0.3f, -2.5f), new(2.9f, 0.3f, -1.5f));
-
+            RenderSnapshot scene = TwoRoomsAcrossAThinWall(renderer);
             // The glowing room: the camera at x 2 looks along -x and down at the wall's foot.
             Look(scene: scene, position: new(2, 0, 0), yaw: 90);
             float lit = MeanLuminance(renderer, scene, frames: 30);
@@ -178,6 +145,89 @@ public sealed class ScreenProbeRenderTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// The same frames on one machine draw the same image, bit for bit, with the hash grid cache on. The GPU runs the probe
+    /// rays that claim a cell's anchor, and the cells' updates that read each other's light, in an order of its own. The
+    /// ticket picks the anchor by the lowest ray index, and the update reads only the last frame's light, so that order
+    /// changes nothing. Two renderers draw the two rooms of <see cref="TwoRoomsAcrossAThinWall"/>: 6 frames in the
+    /// dark room, whose rays anchor slot 0 of the cells at the wall's foot, a cut, and 30 frames in the glowing room, whose
+    /// rays at the wall's foot cannot see those anchors and make the cells of slot 1.
+    /// </summary>
+    [Fact]
+    public void TheSameFramesDrawTheSameImageTwiceWithTheCacheOn()
+    {
+        float[] first = TwoRoomsImage(cache: true);
+        float[] second = TwoRoomsImage(cache: true);
+        float[] single = TwoRoomsImage(cache: false);
+        first.Length.Should().Be(second.Length);
+        int differ = 0;
+        for (int at = 0; at < first.Length; at++)
+            differ += BitConverter.SingleToInt32Bits(first[at]) != BitConverter.SingleToInt32Bits(second[at]) ? 1 : 0;
+        first.Average()
+            .Should()
+            .BeGreaterThan(1.05f * single.Average(), "the cache adds the later bounces to the image that it compares");
+        differ.Should().Be(0, "the GPU's order of invocations must not reach the image");
+    }
+
+    private static float[] TwoRoomsImage(bool cache)
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            renderer.ScreenProbeCacheBounces = cache;
+            RenderSnapshot scene = TwoRoomsAcrossAThinWall(renderer);
+            Look(scene: scene, position: Vector3.Zero, yaw: -90);
+            for (int frame = 0; frame < 6; frame++)
+                renderer.Render(scene, 1f);
+            Look(scene: scene, position: new(2, 0, 0), yaw: 90);
+            for (int frame = 0; frame < 30; frame++)
+                renderer.Render(scene, 1f);
+            return renderer.ReadHdr();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Two closed rooms side by side share one wall 2 cm thick, and one floor slab and one ceiling slab run under and over
+    /// both. The glowing room, x 1.05 to 3.05, glows on its walls and on a panel, and the dark room, x -1 to 1.03, holds no
+    /// light and no glow. The wall stands inside one cell of the hash grid, so the floor on its two sides lies in that cell.
+    /// </summary>
+    private static RenderSnapshot TwoRoomsAcrossAThinWall(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId white = renderer.CreateMaterial(White);
+        MaterialId glow = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(4, 4, 4))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        // The thin wall runs from x 1.03 to 1.05, inside the cell of 1/8 m that starts at x 1.
+        const float Wall = 1.03f;
+        const float Thin = 0.02f;
+        const float Thick = 0.1f;
+        const float Far = Wall + Thin + 2;
+        uint entity = 1;
+        void Add(MaterialId material, Vector3 min, Vector3 max) =>
+            scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
+        // The floor and the ceiling of both rooms, white, from the dark room's outer wall to the glowing room's.
+        Add(white, new(-1 - Thick, -1 - Thick, -3 - Thick), new(Far + Thick, -1, 1 + Thick));
+        Add(white, new(-1 - Thick, 1, -3 - Thick), new(Far + Thick, 1 + Thick, 1 + Thick));
+        // The dark room's own walls, and the thin wall between the rooms.
+        Add(white, new(-1 - Thick, -1, -3 - Thick), new(-1, 1, 1 + Thick));
+        Add(white, new(-1, -1, -3 - Thick), new(Wall, 1, -3));
+        Add(white, new(-1, -1, 1), new(Wall, 1, 1 + Thick));
+        Add(white, new(Wall, -1, -3 - Thick), new(Wall + Thin, 1, 1 + Thick));
+        // The glowing room's walls and a glowing panel, which leave its floor and ceiling white, so that they take
+        // bounce light alone.
+        Add(glow, new(Far, -1, -3 - Thick), new(Far + Thick, 1, 1 + Thick));
+        Add(glow, new(Wall + Thin, -1, -3 - Thick), new(Far, 1, -3));
+        Add(glow, new(Wall + Thin, -1, 1), new(Far, 1, 1 + Thick));
+        Add(glow, new(2.5f, -0.3f, -2.5f), new(2.9f, 0.3f, -1.5f));
+        return scene;
     }
 
     /// <summary>

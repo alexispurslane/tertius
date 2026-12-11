@@ -1362,6 +1362,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
         static float[] Floats(uint[] words) => [.. words.Select(BitConverter.UInt32BitsToSingle)];
     }
 
+    /// <summary>Whether the probes' hits read the hash grid cache (<see cref="ScreenProbePass.CacheBounces"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal bool ScreenProbeCacheBounces
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces = value;
+    }
+
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal int ScreenProbeFilterPasses

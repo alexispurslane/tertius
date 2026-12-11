@@ -11,6 +11,7 @@
 // leak. A ray that leaves the ray scene reads the distant environment in its direction (missRadiance).
 #ifndef TERTIUS_RAY_HIT_GLSL
 #define TERTIUS_RAY_HIT_GLSL
+#extension GL_EXT_samplerless_texture_functions : require
 
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference : require
@@ -213,7 +214,7 @@ float hitLevelOfDetail(float spread, float t, float uvArea, float worldArea, ive
 
 vec4 hitTexture(uint index, vec2 uv, float spread, float t, float uvArea, float worldArea)
 {
-    ivec2 size = textureSize(sampler2D(textures[nonuniformEXT(index)], materialSampler), 0);
+    ivec2 size = textureSize(textures[nonuniformEXT(index)], 0);
     float lod = hitLevelOfDetail(spread, t, uvArea, worldArea, size);
     return textureLod(sampler2D(textures[nonuniformEXT(index)], materialSampler), uv, lod);
 }

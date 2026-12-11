@@ -37,8 +37,9 @@ void main()
         return;
     uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
-    // Half of the cells update in each frame, by the parity of their index; the others carry their light over.
-    if (((at ^ probe.frameIndex) & 1u) != 0u)
+    // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
+    // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts.
+    if (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
     {
         cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
         return;
