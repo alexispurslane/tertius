@@ -1,0 +1,43 @@
+#version 460
+// The hash grid cache's sweep (issue #227, probe_cache.glsl): one invocation per cell of the table, after the probes'
+// rays. A cell that no ray read for CacheDecay frames is freed, with its light. A cell without an anchor takes the hit of
+// the ray that its ticket names. Every other live cell joins the list of active cells, and the list's length sets the
+// arguments of the update's indirect dispatch (screen_probe_cache.comp), one invocation per active cell.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+
+layout(local_size_x = 64) in;
+
+void main()
+{
+    uint at = gl_GlobalInvocationID.x;
+    CacheCells_ cells = cacheCells();
+    CacheWords keys = cacheKeys();
+    if (keys.words[at] == 0u)
+        return;
+    uvec4 head = cells.cells[at].head;
+    if (probe.frameIndex - head.y > CacheDecay)
+    {
+        keys.words[at] = 0u;
+        cells.cells[at].head = uvec4(0u);
+        cells.cells[at].light[0] = vec4(0.0);
+        cells.cells[at].light[1] = vec4(0.0);
+        return;
+    }
+    if ((head.w & CacheAnchored) == 0u)
+    {
+        if (head.z == 0u)
+            return;
+        cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
+        cells.cells[at].head.w = head.w | CacheAnchored;
+    }
+    CacheHeader header = cacheHeader();
+    uint place = atomicAdd(header.dispatch.w, 1u);
+    cacheList().words[place] = at;
+    atomicMax(header.dispatch.x, place / 64u + 1u);
+}

@@ -188,7 +188,16 @@ public sealed class GpuTimingTests
     private const string ScreenProbes = "screen probes";
 
     /// <summary>The steps of the screen probe pass in recording order, as its step timings name them after its own name.</summary>
-    private static readonly string[] ScreenProbeSteps = ["placement", "rays", "filter", "harmonics", "integration"];
+    private static readonly string[] ScreenProbeSteps =
+    [
+        "placement",
+        "rays",
+        "cache sweep",
+        "cache update",
+        "filter",
+        "harmonics",
+        "integration",
+    ];
 
     [Fact]
     public void WithStepTimestampsTheScreenProbesTimeEachStepInOrderAndTheTimingsStillAddUpToTheSpan()

@@ -74,23 +74,24 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
-    /// A furnace: the camera stands inside a closed box whose inner faces all glow with one radiance L, and no light. Every
-    /// ray meets a face that sends L, so every surface takes the irradiance π L, and a face of albedo ρ shows L (1 + ρ): its
-    /// glow and the diffuse light ρ L. The ratio of the faces of albedo 0.5 to the faces of albedo 0 is 1.5, which holds the
-    /// scale of the whole chain from the cells' solid angle to the composite.
+    /// A furnace: the camera stands inside a closed box whose inner faces all glow with one radiance L, and no light. A face
+    /// of albedo ρ sends its glow and ρ times the light that reaches it, and with every bounce counted that is the series
+    /// L (1 + ρ + ρ² + ...) = L / (1 - ρ). The ratio of the faces of albedo 0.5 to the faces of albedo 0 is 2 once the hash
+    /// grid cache has gathered the bounces over the frames, where one bounce gives 1.5. It holds the scale of the whole chain
+    /// from the cells' solid angle and the cache's irradiance to the composite.
     /// </summary>
     [Fact]
-    public void InsideAGlowingClosedBoxEverySurfaceTakesTheGlowAsItsDiffuseLight()
+    public void InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight()
     {
-        float black = MeanLuminanceInsideAGlowingBox(albedo: 0);
-        float gray = MeanLuminanceInsideAGlowingBox(albedo: 0.5f);
+        float black = MeanLuminanceInsideAGlowingBox(albedo: 0, frames: 60);
+        float gray = MeanLuminanceInsideAGlowingBox(albedo: 0.5f, frames: 60);
         black.Should().BeGreaterThan(0.05f, "the faces glow");
         (gray / black)
             .Should()
-            .BeApproximately(1.5f, 0.03f, "a face of albedo 0.5 adds half of the glow that reaches it");
+            .BeApproximately(2f, 0.06f, "a face of albedo 0.5 sends L / (1 - 0.5) with every bounce counted");
     }
 
-    private static float MeanLuminanceInsideAGlowingBox(float albedo)
+    private static float MeanLuminanceInsideAGlowingBox(float albedo, int frames)
     {
         VulkanRenderer renderer = Renderer(screenProbes: true);
         try
@@ -106,12 +107,200 @@ public sealed class ScreenProbeRenderTests
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
             AddClosedBox(scene: scene, box: box, material: glow);
-            return MeanLuminance(renderer, scene);
+            return MeanLuminance(renderer, scene, frames);
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Two closed rooms side by side share one wall 2 cm thick, and one floor slab and one ceiling slab run under and over
+    /// both. The far room glows on its walls and on a panel, and the near room holds no light and no glow. The wall stands
+    /// inside one cell of the hash grid, so the floor on its two sides lies in that cell. The camera first stands in the
+    /// glowing room and looks at the wall's foot, so the cache holds the bounce light of that floor. Then it steps through
+    /// the wall into the dark room and looks at the wall's foot from there. A cache that merged the two sides would carry
+    /// the glowing room's light into the dark room. No light may pass: the dark room stays black.
+    /// </summary>
+    [Fact]
+    public void ALitRoomLeavesTheDarkRoomBehindAThinWallDark()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            RenderSnapshot scene = TwoRoomsAcrossAThinWall(renderer);
+            // The glowing room: the camera at x 2 looks along -x and down at the wall's foot.
+            Look(scene: scene, position: new(2, 0, 0), yaw: 90);
+            float lit = MeanLuminance(renderer, scene, frames: 30);
+            // The dark room: the camera at x 0 looks along +x and down at the wall's foot.
+            Look(scene: scene, position: Vector3.Zero, yaw: -90);
+            float dark = MeanLuminance(renderer, scene, frames: 20);
+
+            lit.Should()
+                .BeGreaterThan(
+                    1.05f * GlowingRoomWithoutTheCache(),
+                    "the glowing room's cells, the wall's foot among them, hold the light of its later bounces"
+                );
+            dark.Should()
+                .BeLessThan(1e-3f, "no ray from the dark room meets the glow, and no cache cell spans the wall");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float GlowingRoomWithoutTheCache()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            renderer.ScreenProbeCacheBounces = false;
+            RenderSnapshot scene = TwoRoomsAcrossAThinWall(renderer);
+            Look(scene: scene, position: new(2, 0, 0), yaw: 90);
+            return MeanLuminance(renderer, scene, frames: 30);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The same frames on one machine draw the same image, bit for bit, with the hash grid cache on. The GPU runs the probe
+    /// rays that claim a cell's anchor, and the cells' updates that read each other's light, in an order of its own. The
+    /// ticket picks the anchor by the lowest ray index, and the update reads only the last frame's light, so that order
+    /// changes nothing. Two renderers draw the two rooms of <see cref="TwoRoomsAcrossAThinWall"/>: 6 frames in the
+    /// dark room, whose rays anchor slot 0 of the cells at the wall's foot, a cut, and 30 frames in the glowing room, whose
+    /// rays at the wall's foot cannot see those anchors and make the cells of slot 1.
+    /// </summary>
+    [Fact]
+    public void TheSameFramesDrawTheSameImageTwiceWithTheCacheOn()
+    {
+        float[] first = TwoRoomsImage(cache: true);
+        float[] second = TwoRoomsImage(cache: true);
+        float[] single = TwoRoomsImage(cache: false);
+        first.Length.Should().Be(second.Length);
+        int differ = 0;
+        for (int at = 0; at < first.Length; at++)
+            differ += BitConverter.SingleToInt32Bits(first[at]) != BitConverter.SingleToInt32Bits(second[at]) ? 1 : 0;
+        first
+            .Average()
+            .Should()
+            .BeGreaterThan(1.05f * single.Average(), "the cache adds the later bounces to the image that it compares");
+        differ.Should().Be(0, "the GPU's order of invocations must not reach the image");
+    }
+
+    private static float[] TwoRoomsImage(bool cache)
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            renderer.ScreenProbeCacheBounces = cache;
+            RenderSnapshot scene = TwoRoomsAcrossAThinWall(renderer);
+            Look(scene: scene, position: Vector3.Zero, yaw: -90);
+            for (int frame = 0; frame < 6; frame++)
+                renderer.Render(scene, 1f);
+            Look(scene: scene, position: new(2, 0, 0), yaw: 90);
+            for (int frame = 0; frame < 30; frame++)
+                renderer.Render(scene, 1f);
+            return renderer.ReadHdr();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Two closed rooms side by side share one wall 2 cm thick, and one floor slab and one ceiling slab run under and over
+    /// both. The glowing room, x 1.05 to 3.05, glows on its walls and on a panel, and the dark room, x -1 to 1.03, holds no
+    /// light and no glow. The wall stands inside one cell of the hash grid, so the floor on its two sides lies in that cell.
+    /// </summary>
+    private static RenderSnapshot TwoRoomsAcrossAThinWall(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId white = renderer.CreateMaterial(White);
+        MaterialId glow = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(4, 4, 4))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        // The thin wall runs from x 1.03 to 1.05, inside the cell of 1/8 m that starts at x 1.
+        const float Wall = 1.03f;
+        const float Thin = 0.02f;
+        const float Thick = 0.1f;
+        const float Far = Wall + Thin + 2;
+        uint entity = 1;
+        void Add(MaterialId material, Vector3 min, Vector3 max) =>
+            scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
+        // The floor and the ceiling of both rooms, white, from the dark room's outer wall to the glowing room's.
+        Add(white, new(-1 - Thick, -1 - Thick, -3 - Thick), new(Far + Thick, -1, 1 + Thick));
+        Add(white, new(-1 - Thick, 1, -3 - Thick), new(Far + Thick, 1 + Thick, 1 + Thick));
+        // The dark room's own walls, and the thin wall between the rooms.
+        Add(white, new(-1 - Thick, -1, -3 - Thick), new(-1, 1, 1 + Thick));
+        Add(white, new(-1, -1, -3 - Thick), new(Wall, 1, -3));
+        Add(white, new(-1, -1, 1), new(Wall, 1, 1 + Thick));
+        Add(white, new(Wall, -1, -3 - Thick), new(Wall + Thin, 1, 1 + Thick));
+        // The glowing room's walls and a glowing panel, which leave its floor and ceiling white, so that they take
+        // bounce light alone.
+        Add(glow, new(Far, -1, -3 - Thick), new(Far + Thick, 1, 1 + Thick));
+        Add(glow, new(Wall + Thin, -1, -3 - Thick), new(Far, 1, -3));
+        Add(glow, new(Wall + Thin, -1, 1), new(Far, 1, 1 + Thick));
+        Add(glow, new(2.5f, -0.3f, -2.5f), new(2.9f, 0.3f, -1.5f));
+        return scene;
+    }
+
+    /// <summary>
+    /// The cells of a room that the camera left are freed. The camera stands inside a glowing closed box, whose faces of
+    /// albedo 0.5 light each other, so the update rays of its cells read each other's cells. Then it steps out of the box to
+    /// z 1.2 m and looks away into the dark, where no probe ray reads a cell. Every face stays within 4 m of the eye, so
+    /// the box's cells keep their size of 1/8 m and the update rays keep finding them. For CacheDecay frames
+    /// (30) the update rays of the cells that a probe ray read keep the cells alive, and for CacheDecay frames more the
+    /// sweep waits. After 70 frames the sweep has freed every cell. A rule by which any read keeps a cell alive leaves
+    /// about 2,150 cells alive here, because the cells' update rays read each other.
+    /// </summary>
+    [Fact]
+    public void TheCellsOfARoomThatTheCameraLeftAreFreed()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(0.5f))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            AddClosedBox(scene: scene, box: box, material: glow);
+            for (int frame = 0; frame < 20; frame++)
+                renderer.Render(scene, 1f);
+            uint inTheBox = renderer.ReadScreenProbeCacheActiveCells();
+            Look(scene: scene, position: new(0, 0, 1.2f), yaw: 180);
+            for (int frame = 0; frame < 70; frame++)
+                renderer.Render(scene, 1f);
+            uint left = renderer.ReadScreenProbeCacheActiveCells();
+
+            inTheBox.Should().BeGreaterThan(100u, "the probes' rays meet every face of the box");
+            left.Should().Be(0u, "no probe ray reads the box's cells, so their update rays keep none of them alive");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Cuts the camera to <paramref name="position"/>, turned by <paramref name="yaw"/> degrees about +y from -z and
+    /// pitched 30° down.
+    /// </summary>
+    private static void Look(RenderSnapshot scene, Vector3 position, float yaw)
+    {
+        Quaternion rotation =
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw * MathF.PI / 180) * Gpu.PitchDown(30 * MathF.PI / 180);
+        scene.Camera.Position = position;
+        scene.Camera.PreviousPosition = position;
+        scene.Camera.Rotation = rotation;
+        scene.Camera.PreviousRotation = rotation;
     }
 
     /// <summary>
@@ -186,10 +375,11 @@ public sealed class ScreenProbeRenderTests
 
     /// <summary>
     /// A furnace with a mirror floor: the camera stands inside a closed box whose walls of albedo 0.5 glow with one
-    /// radiance L, looks 20° down, and the floor is a mirror without glow. A wall shows L (1 + 0.5) under the probes: its
-    /// glow and the probes' diffuse light (<see cref="InsideAGlowingClosedBoxEverySurfaceTakesTheGlowAsItsDiffuseLight"/>).
-    /// The mirror's ray that meets the far wall carries the light that leaves the wall's pixel, so the reflection shows
-    /// the wall as bright as the wall itself. A hit that read no probe light would show the glow alone, L, two thirds of it.
+    /// radiance L, looks 20° down, and the floor is a mirror without glow. A wall shows L (1 + 0.5) or more under the
+    /// probes: its glow and the probes' diffuse light, which the hash grid cache raises toward L / (1 - 0.5) over the frames
+    /// (<see cref="InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight"/>). The mirror's ray
+    /// that meets the far wall carries the light that leaves the wall's pixel, so the reflection shows the wall as bright
+    /// as the wall itself. A hit that read no probe light would show the glow alone, L, at most two thirds of it.
     /// </summary>
     [Fact]
     public void InsideAGlowingClosedBoxAMirrorFloorShowsTheFarWallAsBrightAsTheWallItself()
@@ -331,10 +521,10 @@ public sealed class ScreenProbeRenderTests
         Wall(outer0 with { Z = inner1.Z }, outer1);
     }
 
-    /// <summary>The mean luminance of the HDR image after three frames of <paramref name="scene"/>.</summary>
-    private static float MeanLuminance(VulkanRenderer renderer, RenderSnapshot scene)
+    /// <summary>The mean luminance of the HDR image after <paramref name="frames"/> frames of <paramref name="scene"/>.</summary>
+    private static float MeanLuminance(VulkanRenderer renderer, RenderSnapshot scene, int frames = 3)
     {
-        for (int frame = 0; frame < 3; frame++)
+        for (int frame = 0; frame < frames; frame++)
             renderer.Render(scene, 1f);
         float[] hdr = renderer.ReadHdr();
         double sum = 0;
@@ -680,85 +870,18 @@ public sealed class ScreenProbeRenderTests
         VulkanRenderer renderer = Renderer(screenProbes: true);
         try
         {
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            const float power = 60,
-                side = 1.2f;
-            float faceRadiance = (float)(LightUnits.RectIntensity(power) / (side * side));
-            MaterialId glow = renderer.CreateMaterial(
-                new(
-                    BaseColor: Vector4.UnitW,
-                    Roughness: 1,
-                    Reflectance: 0,
-                    Emissive: new(faceRadiance, faceRadiance, faceRadiance)
-                )
-            );
+            const float side = 1.2f;
             var panelCenter = new Vector3(0, 1.95f, -3);
-            RenderSnapshot scene = Gpu.DarkSnapshot();
             Quaternion camera = Gpu.PitchDown(-35 * MathF.PI / 180);
-            scene.Camera.Rotation = camera;
-            scene.Camera.PreviousRotation = camera;
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: renderer.CreateMaterial(White),
-                    min: new(-20, 2, -20),
-                    max: new(20, 2.2f, 20),
-                    entity: 1
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: renderer.CreateMaterial(Black),
-                    min: new(-20, -1.9f, -20),
-                    max: new(20, -1.7f, 20),
-                    entity: 2
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: glow,
-                    min: panelCenter - new Vector3(side / 2, 0.05f, side / 2),
-                    max: panelCenter + new Vector3(side / 2, 0.05f, side / 2),
-                    entity: Gpu.LampEntity
-                )
-            );
-            Vector3 lightAt = panelCenter - new Vector3(0, 0.05f, 0);
-            var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
-            scene.Lights.Add(
-                new RectRenderLight(
-                    EntityIndex: Gpu.LampEntity,
-                    EntityGeneration: 0,
-                    Position: lightAt,
-                    PreviousPosition: lightAt,
-                    Rotation: down,
-                    PreviousRotation: down,
-                    Color: Vector3.One,
-                    Power: power,
-                    Width: side,
-                    Height: side,
-                    CastsShadow: false,
-                    ChainDepth: TestChains.CamerasFrame
-                )
-            );
+            RenderSnapshot scene = WhiteRoofOverBlackFloor(renderer, camera);
+            AddCeilingPanel(renderer: renderer, scene: scene, panelCenter: panelCenter, side: side, power: 60);
             for (int frame = 0; frame < 3; frame++)
                 renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
 
-            float MeanAround(Vector3 point)
-            {
-                Vector2 pixel = Gpu.Project(point: point, cameraRotation: camera, width: Width, height: Height);
-                float sum = 0;
-                for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2; dx <= 2; dx++)
-                    sum += Luminance(hdr, 4 * (((int)pixel.Y + dy) * Width + (int)pixel.X + dx));
-                return sum / 25;
-            }
-
-            float panel = MeanAround(panelCenter - new Vector3(0, 0.05f, 0));
-            float beside = MeanAround(panelCenter + new Vector3(side / 2 + 0.25f, 0.05f, 0));
-            float away = MeanAround(panelCenter + new Vector3(-side / 2 - 1.8f, 0.05f, 0));
+            float panel = MeanLuminanceAround(hdr, camera, panelCenter - new Vector3(0, 0.05f, 0));
+            float beside = MeanLuminanceAround(hdr, camera, panelCenter + new Vector3(side / 2 + 0.25f, 0.05f, 0));
+            float away = MeanLuminanceAround(hdr, camera, panelCenter + new Vector3(-side / 2 - 1.8f, 0.05f, 0));
             panel.Should().BeGreaterThan(1, "the camera sees the panel's glowing lower face");
             (beside - away)
                 .Should()
@@ -768,5 +891,84 @@ public sealed class ScreenProbeRenderTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>A dark scene with a white roof 2 m above the camera and a black floor 1.7 m below it.</summary>
+    private static RenderSnapshot WhiteRoofOverBlackFloor(VulkanRenderer renderer, Quaternion camera)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        scene.Camera.Rotation = camera;
+        scene.Camera.PreviousRotation = camera;
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: renderer.CreateMaterial(White),
+                min: new(-20, 2, -20),
+                max: new(20, 2.2f, 20),
+                entity: 1
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: renderer.CreateMaterial(Black),
+                min: new(-20, -1.9f, -20),
+                max: new(20, -1.7f, 20),
+                entity: 2
+            )
+        );
+        return scene;
+    }
+
+    /// <summary>
+    /// A black panel <paramref name="side"/> m square and 0.1 m thick, centered at <paramref name="panelCenter"/>, whose
+    /// lower face glows with the face radiance of a downward rectangle light of <paramref name="power"/> W, and that
+    /// light, which belongs to the panel's entity.
+    /// </summary>
+    private static void AddCeilingPanel(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        Vector3 panelCenter,
+        float side,
+        float power
+    )
+    {
+        float faceRadiance = (float)(LightUnits.RectIntensity(power) / (side * side));
+        MaterialId glow = renderer.CreateMaterial(
+            new(
+                BaseColor: Vector4.UnitW,
+                Roughness: 1,
+                Reflectance: 0,
+                Emissive: new(faceRadiance, faceRadiance, faceRadiance)
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                material: glow,
+                min: panelCenter - new Vector3(side / 2, 0.05f, side / 2),
+                max: panelCenter + new Vector3(side / 2, 0.05f, side / 2),
+                entity: Gpu.LampEntity
+            )
+        );
+        Vector3 lightAt = panelCenter - new Vector3(0, 0.05f, 0);
+        var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+        scene.Lights.Add(
+            new RectRenderLight(
+                EntityIndex: Gpu.LampEntity,
+                EntityGeneration: 0,
+                Position: lightAt,
+                PreviousPosition: lightAt,
+                Rotation: down,
+                PreviousRotation: down,
+                Color: Vector3.One,
+                Power: power,
+                Width: side,
+                Height: side,
+                CastsShadow: false,
+                ChainDepth: TestChains.CamerasFrame
+            )
+        );
     }
 }

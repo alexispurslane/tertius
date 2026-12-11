@@ -185,7 +185,7 @@ void main()
     vec3 origin = r.position + r.normal * originOffsetAt(r.position);
     RayHit h = traceRay(origin, direction, MissDistance);
     vec3 light = h.hit
-        ? hitRadiance(h, origin, direction, CellSpread)
+        ? hitRadiance(h, origin, direction, CellSpread, index * CellCount + cell)
         : missRadiance(direction, probeHemisphere, r.position);
     // A NaN from a broken mesh would spread through the filters: it counts as black.
     results[cell] = vec4(any(isnan(light)) ? vec3(0.0) : light, h.t);

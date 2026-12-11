@@ -11,6 +11,7 @@
 // leak. A ray that leaves the ray scene reads the distant environment in its direction (missRadiance).
 #ifndef TERTIUS_RAY_HIT_GLSL
 #define TERTIUS_RAY_HIT_GLSL
+#extension GL_EXT_samplerless_texture_functions : require
 
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference : require
@@ -122,20 +123,28 @@ void proceed(rayQueryEXT q)
     }
 }
 
-// Whether nothing blocks the segment from `origin` along the unit `direction` up to `reach` m.
-bool rayIsClear(vec3 origin, vec3 direction, float reach)
+// Whether no instance of `mask` blocks the segment from `origin` along the unit `direction` up to `reach` m.
+bool rayIsClearOf(vec3 origin, vec3 direction, float reach, uint mask)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(probe.topLevel), gl_RayFlagsTerminateOnFirstHitEXT, RayCasterMask,
-        origin, 0.0, direction, reach);
+    rayQueryInitializeEXT(q, accelerationStructureEXT(probe.topLevel), gl_RayFlagsTerminateOnFirstHitEXT, mask, origin,
+        0.0, direction, reach);
     proceed(q);
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+// Whether no shadow caster blocks the segment, as the shadow maps would judge it.
+bool rayIsClear(vec3 origin, vec3 direction, float reach)
+{
+    return rayIsClearOf(origin, direction, reach, RayCasterMask);
 }
 
 float originOffsetAt(vec3 position)
 {
     return RayOriginOffset + RayOriginOffsetPerMeter * length(position);
 }
+
+#include "probe_cache.glsl"
 
 // One shadow ray from a hit toward a light at distance d along L: 1 where it is clear, 0 where something blocks it.
 float shadowRay(vec3 position, vec3 normal, vec3 L, float d)
@@ -205,7 +214,7 @@ float hitLevelOfDetail(float spread, float t, float uvArea, float worldArea, ive
 
 vec4 hitTexture(uint index, vec2 uv, float spread, float t, float uvArea, float worldArea)
 {
-    ivec2 size = textureSize(sampler2D(textures[nonuniformEXT(index)], materialSampler), 0);
+    ivec2 size = textureSize(textures[nonuniformEXT(index)], 0);
     float lod = hitLevelOfDetail(spread, t, uvArea, worldArea, size);
     return textureLod(sampler2D(textures[nonuniformEXT(index)], materialSampler), uv, lod);
 }
@@ -226,9 +235,11 @@ vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
 }
 
 // The diffuse light and the glow that leave a hit toward the ray's origin, in scene radiance: what a pixel there would
-// show without its ambient and specular light. `spread` is the ray's cone, in rad, which picks the texture's level.
-// Needs h.hit: a miss reads missRadiance.
-vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread)
+// show without its ambient and specular light, with the indirect light of the hash grid cache (probe_cache.glsl) in
+// place of the ambient. `spread` is the ray's cone, in rad, which picks the texture's level. `claimRay` is the index of
+// a probe ray, which may make the hit's cell and propose the hit as its anchor, or CacheKeep or CacheNone for the cache's
+// update rays (probe_cache.glsl, THE LIFE OF A CELL). Needs h.hit: a miss reads missRadiance.
+vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
 {
     RayInstance instance = rayInstance(h.instance);
     RayVertexWords mesh = RayVertexWords(instance.vertices);
@@ -282,7 +293,8 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread)
         return s.baseColor * 0.05 + glowSent(m.emissive, instance.flags & RayHoldsLight);
     SurfaceLobes lobes = lobesOf(s, V);
     DirectTerms direct = directLight(s, lobes, V, ShadowMapsRays, EveryLightView);
-    return direct.diffuse + glowSent(m.emissive, instance.flags & RayHoldsLight);
+    vec3 indirect = lobes.diffuseColor / PI * cachedIrradiance(s.position, normal, claimRay);
+    return direct.diffuse + indirect + glowSent(m.emissive, instance.flags & RayHoldsLight);
 }
 
 #endif

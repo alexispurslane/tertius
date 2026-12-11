@@ -1359,6 +1359,25 @@ public sealed unsafe class VulkanRenderer : IRenderer
         static float[] Floats(uint[] words) => [.. words.Select(BitConverter.UInt32BitsToSingle)];
     }
 
+    /// <summary>
+    /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it
+    /// waits for the device to be idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal uint ReadScreenProbeCacheActiveCells()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        return ReadBufferWords(pass.CacheTable, offset: 0, bytes: 16)[3];
+    }
+
+    /// <summary>Whether the probes' hits read the hash grid cache (<see cref="ScreenProbePass.CacheBounces"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal bool ScreenProbeCacheBounces
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).CacheBounces = value;
+    }
+
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal int ScreenProbeFilterPasses
