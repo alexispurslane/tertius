@@ -106,7 +106,10 @@ public sealed class EnvironmentMapPlumbingTests
         map.FacesFor(frame: 0, served: Served(3), everyFace: false, carriesTheCamera: false);
         plumbing
             .Allocator.LiveAllocations.Should()
-            .BeGreaterThan(live, "frames in flight may still read the old images, so the growth does not wait for them");
+            .BeGreaterThan(
+                live,
+                "frames in flight may still read the old images, so the growth does not wait for them"
+            );
 
         map.Drew(served: Served(3), slot: 0, frame: 0);
         plumbing.Releases.Collect(completedFrame: 0);
@@ -125,9 +128,12 @@ public sealed class EnvironmentMapPlumbingTests
         EnvironmentFaces.InTurn(frame: 1, facesPerFrame: 1, faces: inTurn);
 
         // The chain of three grows the images from two maps to four.
-        FaceMask[] faces = map.FacesFor(frame: 1, served: Served(3), everyFace: false, carriesTheCamera: false).ToArray();
+        FaceMask[] faces = map.FacesFor(frame: 1, served: Served(3), everyFace: false, carriesTheCamera: false)
+            .ToArray();
 
-        faces[0].Should().Be(inTurn[0], "the root's map keeps its frame and the frame below it, so the growth copies it");
+        faces[0]
+            .Should()
+            .Be(inTurn[0], "the root's map keeps its frame and the frame below it, so the growth copies it");
         faces[2].Should().Be(FaceMask.All, "the camera's new map holds nothing yet");
     }
 
@@ -182,7 +188,8 @@ public sealed class EnvironmentMapPlumbingTests
         EnvironmentFaces.InTurn(frame: 1, facesPerFrame: 1, faces: inTurn);
 
         // The camera enters frame 3, a child of its frame 2, and the capacity of four holds the new map.
-        FaceMask[] faces = map.FacesFor(frame: 1, served: Served(4), everyFace: false, carriesTheCamera: true).ToArray();
+        FaceMask[] faces = map.FacesFor(frame: 1, served: Served(4), everyFace: false, carriesTheCamera: true)
+            .ToArray();
         using (var recording = new Recording(plumbing.Device))
             map.RecordMoves(commandBuffer: recording.CommandBuffer, barriers: new());
 

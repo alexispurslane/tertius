@@ -50,5 +50,10 @@ internal static class EnvironmentFaces
     ) =>
         everyFace
             ? -1
-            : EnvironmentChain.SourceOf(drawnFor: drawnFor, served: served, map: map, carriesTheCamera: carriesTheCamera);
+            : EnvironmentChain.SourceOf(
+                drawnFor: drawnFor,
+                served: served,
+                map: map,
+                carriesTheCamera: carriesTheCamera
+            );
 }

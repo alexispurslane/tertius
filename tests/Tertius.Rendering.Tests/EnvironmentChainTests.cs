@@ -31,18 +31,18 @@ public sealed class EnvironmentChainTests
     /// −1 for a map that draws every face.
     /// </summary>
     private static int[] Sources(long[] drawnFor, long[] served, bool carriesTheCamera = true) =>
-    [
-        .. Enumerable
-            .Range(0, served.Length)
-            .Select(map =>
-                EnvironmentChain.SourceOf(
-                    drawnFor: drawnFor,
-                    served: served,
-                    map: map,
-                    carriesTheCamera: carriesTheCamera
-                )
-            ),
-    ];
+        [
+            .. Enumerable
+                .Range(0, served.Length)
+                .Select(map =>
+                    EnvironmentChain.SourceOf(
+                        drawnFor: drawnFor,
+                        served: served,
+                        map: map,
+                        carriesTheCamera: carriesTheCamera
+                    )
+                ),
+        ];
 
     [Fact]
     public void AnEmptyChainServesOneMapOfFrameZero() => Served(Chain()).Should().Equal(0L);
@@ -113,7 +113,11 @@ public sealed class EnvironmentChainTests
 
     [Fact]
     public void WhenTheCameraEntersAChildTheOldCameraFramesMapKeepsWhatItHolds() =>
-        Sources(drawnFor: [Sun, Earth, EarthSurface], served: [Sun, Earth, EarthSurface, Shuttle], carriesTheCamera: false)
+        Sources(
+                drawnFor: [Sun, Earth, EarthSurface],
+                served: [Sun, Earth, EarthSurface, Shuttle],
+                carriesTheCamera: false
+            )
             .Should()
             .Equal(
                 [0, 1, 2, -1],
@@ -134,7 +138,11 @@ public sealed class EnvironmentChainTests
 
     [Fact]
     public void WhenTheCameraLeavesForItsParentWithoutACarryTheParentsMapRefreshes() =>
-        Sources(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, Earth, EarthSurface], carriesTheCamera: false)
+        Sources(
+                drawnFor: [Sun, Earth, EarthSurface, Shuttle],
+                served: [Sun, Earth, EarthSurface],
+                carriesTheCamera: false
+            )
             .Should()
             .Equal([0, 1, -1], "earth-surface's map no longer leaves out anything");
 

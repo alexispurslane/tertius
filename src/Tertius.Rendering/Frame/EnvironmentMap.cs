@@ -246,7 +246,12 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// so that the camera's map can take the last camera's map.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">The served chain has no frame or more than the renderer serves.</exception>
-    public ReadOnlyMemory<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bool everyFace, bool carriesTheCamera)
+    public ReadOnlyMemory<FaceMask> FacesFor(
+        long frame,
+        ReadOnlySpan<long> served,
+        bool everyFace,
+        bool carriesTheCamera
+    )
     {
         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
@@ -469,7 +474,11 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                     baseArrayLayer: (uint)(CubeFaces.Count * move.To),
                     layerCount: CubeFaces.Count
                 ),
-                Extent = new(Math.Max(1, from.Extent.Width >> (int)level), Math.Max(1, from.Extent.Height >> (int)level), 1),
+                Extent = new(
+                    Math.Max(1, from.Extent.Width >> (int)level),
+                    Math.Max(1, from.Extent.Height >> (int)level),
+                    1
+                ),
             };
         fixed (ImageCopy* first = regions)
             device.Vk.CmdCopyImage(
