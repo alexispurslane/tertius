@@ -150,7 +150,8 @@ public sealed class ScreenProbeRenderTests
 
     /// <summary>
     /// A white wall 4 m ahead faces the camera and the star behind it, over a black floor. The rays of the floor's probes
-    /// that meet the wall carry the light that the direct pass gives the wall's pixels: the hit is lit as a pixel is.
+    /// that meet the wall carry the light that the direct pass gives the wall's pixels: the hit is lit as a pixel is. A
+    /// cell holds the mean of its rays, so a cell on the wall's edge holds less, and no cell holds more.
     /// </summary>
     [Fact]
     public void ARayThatHitsALitWallCarriesTheLightThatTheDirectPassGivesTheWall()
@@ -196,8 +197,10 @@ public sealed class ScreenProbeRenderTests
                         hits.Add(light / wall);
                 }
             }
-            hits.Count.Should().BeGreaterThan(200, "many of the floor probes' rays meet the wall");
-            hits.Should().AllSatisfy(ratio => ratio.Should().BeApproximately(1, 0.02f, "a hit is lit as a pixel is"));
+            hits.Count(ratio => Math.Abs(ratio - 1) <= 0.02f)
+                .Should()
+                .BeGreaterThan(200, "many of the floor probes' cells see only the wall, and a hit is lit as a pixel is");
+            hits.Should().AllSatisfy(ratio => ratio.Should().BeLessThan(1.02f, "no ray carries more than the wall's light"));
         }
         finally
         {

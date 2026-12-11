@@ -1,15 +1,15 @@
 #version 460
 // One pass of the screen probes' spatial filter (issue #223): each cell of a probe averages the same cell of the probes
 // of the 3 × 3 tiles around it. Every probe's cell c covers the same directions, so a neighbor's cell is a second ray
-// along this cell's directions from a point nearby.
+// into this cell's directions from a point nearby, at its own place inside the cell (cellJitter).
 //
 // A neighbor counts by two weights, both this design's own and tuned by eye:
 //  - its place: the Gaussian of its distance from this probe's tangent plane, over this probe's view distance, of
 //    width PlaneWidth. A probe on another surface, in front or behind, gets no weight.
 //  - its hit: where this probe would see the neighbor's hit. The neighbor's hit distance is first cut to this probe's own,
-//    so that a neighbor that saw past a near blocker cannot fill this probe's contact shadow. The weight falls linearly
-//    from 1, where this probe sees the hit along the cell's center, to 0 at HitAngle off it, half a cell's width: there
-//    the neighbor's ray stands for directions that this probe's cell does not hold.
+//    so that a neighbor that saw past a near blocker cannot fill this probe's contact shadow. The neighbor counts in full
+//    where this probe sees that hit inside this cell, and not at all outside it: there the neighbor's ray stands for
+//    directions that this probe's cell does not hold.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -17,7 +17,6 @@
 layout(local_size_x = 64) in;
 
 const float PlaneWidth = 0.02;
-const float HitAngle = 0.22;
 
 void main()
 {
@@ -33,7 +32,6 @@ void main()
         target.v[index * CellCount + cell] = own;
         return;
     }
-    vec3 direction = cellDirection(cell, probe.frameIndex);
     vec3 sum = own.rgb;
     float weights = 1.0;
     for (int dy = -1; dy <= 1; dy++)
@@ -50,11 +48,10 @@ void main()
             float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
             float place = exp(-0.5 * plane * plane);
             vec4 theirs = source.v[n * CellCount + cell];
-            vec3 hit = q.position + direction * min(theirs.a, own.a);
+            vec3 hit = q.position + cellDirection(cell, probe.frameIndex, n) * min(theirs.a, own.a);
             vec3 seen = hit - r.position;
             float seenLength = length(seen);
-            float angle = seenLength > 0.0 ? acos(clamp(dot(seen / seenLength, direction), -1.0, 1.0)) : 3.14159265;
-            float weight = place * clamp(1.0 - angle / HitAngle, 0.0, 1.0);
+            float weight = seenLength > 0.0 && cellOf(seen / seenLength) == cell ? place : 0.0;
             sum += weight * theirs.rgb;
             weights += weight;
         }

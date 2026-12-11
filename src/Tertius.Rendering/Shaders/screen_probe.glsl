@@ -74,10 +74,22 @@ void writeProbe(uint index, ProbeRecord r)
     records.v[2u * index + 1u] = vec4(r.normal, uintBitsToFloat(uint(r.pixel.x) | (uint(r.pixel.y) << 16)));
 }
 
-// The R2 sequence (Roberts 2018): the frame's offset inside every cell, the same for all probes.
-vec2 frameCellJitter(uint frameIndex)
+// A 32-bit hash (Jarzynski and Olano 2020, pcg).
+uint probeHash(uint v)
 {
-    return fract(vec2(0.5) + float(frameIndex % 4096u) * vec2(0.7548776662466927, 0.5698402909980532));
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// The place of a probe's rays inside every cell in a frame: the R2 sequence (Roberts 2018) over the frames, shifted by
+// the probe's own hash. Each probe steps through the same well-spread sequence, and probes side by side take different
+// places, so that the spatial filter averages rays that do not repeat each other.
+vec2 cellJitter(uint frameIndex, uint index)
+{
+    uint h = probeHash(index);
+    vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
+    return fract(shift + float(frameIndex % 4096u) * vec2(0.7548776662466927, 0.5698402909980532));
 }
 
 // The equal-area octahedral map (Clarberg 2008, "Fast Equal-Area Mapping of the (Hemi)Sphere using SIMD"): a point of
@@ -117,10 +129,10 @@ vec2 equalAreaSquare(vec3 d)
     return vec2(u, v) * 0.5 + 0.5;
 }
 
-// The direction of cell `cell` (0 to CellCount − 1) in this frame: the place of the frame's jitter inside the cell.
-vec3 cellDirection(uint cell, uint frameIndex)
+// The direction of the ray of cell `cell` (0 to CellCount − 1) of probe `index` in this frame.
+vec3 cellDirection(uint cell, uint frameIndex, uint index)
 {
-    vec2 square = (vec2(cell % ProbeCells, cell / ProbeCells) + frameCellJitter(frameIndex)) / float(ProbeCells);
+    vec2 square = (vec2(cell % ProbeCells, cell / ProbeCells) + cellJitter(frameIndex, index)) / float(ProbeCells);
     return equalAreaDirection(square);
 }
 
@@ -187,14 +199,6 @@ void writeHarmonics(uint index, vec3 c[9])
     h.v[7u * index + 4u] = vec4(c[5].yz, c[6].xy);
     h.v[7u * index + 5u] = vec4(c[6].z, c[7]);
     h.v[7u * index + 6u] = vec4(c[8], 0.0);
-}
-
-// A 32-bit hash (Jarzynski and Olano 2020, pcg).
-uint probeHash(uint v)
-{
-    uint state = v * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
 }
 
 #endif

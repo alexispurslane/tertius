@@ -1,7 +1,15 @@
 #version 460
-// The screen probes' rays (issue #223): one workgroup per probe, one invocation per cell. Each cell traces one hardware
-// ray from the probe's surface point along the cell's direction of this frame, at full length, and stores the light that
-// leaves the hit toward the probe (ray_hit.glsl) and the hit's distance. A tile without a probe stores nothing.
+// The screen probes' rays (issue #223): one workgroup per probe, 64 rays per probe, and each cell's light is the mean light
+// of the rays that this frame traces into its directions. Each ray starts at the probe's surface point, runs at full
+// length, and stores the light that leaves the hit toward the probe (ray_hit.glsl) and the hit's distance. A tile
+// without a probe stores nothing.
+//
+// The rays go where the light is likely to be (THE RAYS' SHARE). Each cell's importance is the light that the cell held
+// at the end of the last frame, in this tile's probe, times the cosine of the cell's center to this probe's normal. A
+// 2 × 2 block of cells with the least importance shares one ray, in a direction of the whole block, and the 3 rays that
+// this saves split a cell of the most importance into 4 quarters with one ray each. A cell's light stays the plain mean of
+// its rays, so a poor choice of cells adds noise and no bias. The blocks below the probe's surface hold no importance,
+// and their rays would only meet the surface itself.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -14,6 +22,97 @@ layout(local_size_x = 64) in;
 
 // The cone of one cell's ray, in rad: the side of a square of the cell's solid angle.
 const float CellSpread = 0.443;
+// The importance that every cell above the surface keeps, as a share of the probe's mean, so that a probe without a
+// history (a new surface, or the first frame) still gives its rays by the cosine alone.
+const float ImportanceFloor = 0.1;
+// The most cells that one probe splits.
+const uint MaxSplits = 12u;
+const uint BlockCount = CellCount / 4u;
+
+shared float importance[CellCount];
+// Each ray: the kind of its directions in the low 2 bits (0 a cell, 1 a quarter of a cell, 2 a block of 2 × 2 cells),
+// the quarter in bits 2 and 3, and the cell, or the block's first cell, from bit 4.
+shared uint rays[CellCount];
+// Each cell: 0 traced alone, 1 split, 2 in a shared block.
+shared uint kinds[CellCount];
+shared vec4 results[CellCount];
+
+uvec2 cellPlace(uint cell)
+{
+    return uvec2(cell % ProbeCells, cell / ProbeCells);
+}
+
+uint blockFirstCell(uint block)
+{
+    uvec2 b = uvec2(block % (ProbeCells / 2u), block / (ProbeCells / 2u)) * 2u;
+    return b.y * ProbeCells + b.x;
+}
+
+uint blockOf(uint cell)
+{
+    uvec2 c = cellPlace(cell) / 2u;
+    return c.y * (ProbeCells / 2u) + c.x;
+}
+
+// THE RAYS' SHARE: one invocation picks the blocks to share and the cells to split, greedily, while the cell of most
+// importance left outweighs the whole block of least importance left.
+void shareRays()
+{
+    float blockImportance[BlockCount];
+    for (uint b = 0u; b < BlockCount; b++)
+    {
+        uint first = blockFirstCell(b);
+        blockImportance[b] = importance[first] + importance[first + 1u] + importance[first + ProbeCells]
+            + importance[first + ProbeCells + 1u];
+    }
+    for (uint c = 0u; c < CellCount; c++)
+        kinds[c] = 0u;
+    for (uint split = 0u; split < MaxSplits; split++)
+    {
+        uint low = BlockCount;
+        for (uint b = 0u; b < BlockCount; b++)
+            if (kinds[blockFirstCell(b)] == 0u && kinds[blockFirstCell(b) + 1u] == 0u
+                && kinds[blockFirstCell(b) + ProbeCells] == 0u && kinds[blockFirstCell(b) + ProbeCells + 1u] == 0u
+                && (low == BlockCount || blockImportance[b] < blockImportance[low]))
+                low = b;
+        uint high = CellCount;
+        for (uint c = 0u; c < CellCount; c++)
+            if (kinds[c] == 0u && (low == BlockCount || blockOf(c) != low)
+                && (high == CellCount || importance[c] > importance[high]))
+                high = c;
+        if (low == BlockCount || high == CellCount || importance[high] <= blockImportance[low])
+            break;
+        uint first = blockFirstCell(low);
+        kinds[first] = 2u;
+        kinds[first + 1u] = 2u;
+        kinds[first + ProbeCells] = 2u;
+        kinds[first + ProbeCells + 1u] = 2u;
+        kinds[high] = 1u;
+    }
+    uint next = 0u;
+    for (uint c = 0u; c < CellCount; c++)
+    {
+        if (kinds[c] == 0u)
+            rays[next++] = c << 4;
+        else if (kinds[c] == 1u)
+            for (uint q = 0u; q < 4u; q++)
+                rays[next++] = (c << 4) | (q << 2) | 1u;
+        else if (c == blockFirstCell(blockOf(c)))
+            rays[next++] = (c << 4) | 2u;
+    }
+}
+
+// The direction of a ray in this frame: the probe's jitter (cellJitter) placed inside the ray's square of the map.
+vec3 rayDirection(uint ray, uint index)
+{
+    vec2 jitter = cellJitter(probe.frameIndex, index);
+    vec2 corner = vec2(cellPlace(ray >> 4));
+    uint kind = ray & 3u;
+    vec2 square = kind == 0u ? corner + jitter
+        : kind == 1u ? corner + (vec2((ray >> 2) & 1u, (ray >> 3) & 1u) + jitter) * 0.5
+        : corner + jitter * 2.0;
+    return equalAreaDirection(square / float(ProbeCells));
+}
 
 void main()
 {
@@ -26,10 +125,48 @@ void main()
         cells.v[index * CellCount + cell] = vec4(0.0);
         return;
     }
-    vec3 direction = cellDirection(cell, probe.frameIndex);
+    // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes.
+    vec3 last = cells.v[index * CellCount + cell].rgb;
+    vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
+    float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
+    importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
+    barrier();
+    if (cell == 0u)
+    {
+        float mean = 0.0;
+        for (uint c = 0u; c < CellCount; c++)
+            mean += importance[c];
+        mean = max(mean / float(CellCount), 1.0e-6);
+        for (uint c = 0u; c < CellCount; c++)
+        {
+            vec2 middle = (vec2(cellPlace(c)) + 0.5) / float(ProbeCells);
+            float cosine = max(dot(equalAreaDirection(middle), r.normal), 0.0);
+            importance[c] += cosine * ImportanceFloor * mean;
+        }
+        shareRays();
+    }
+    barrier();
+
+    uint ray = rays[cell];
+    vec3 direction = rayDirection(ray, index);
     vec3 origin = r.position + r.normal * originOffsetAt(r.position);
     RayHit h = traceRay(origin, direction, MissDistance);
     vec3 light = hitRadiance(h, origin, direction, CellSpread);
     // A NaN from a broken mesh would spread through the filters: it counts as black.
-    cells.v[index * CellCount + cell] = vec4(any(isnan(light)) ? vec3(0.0) : light, h.t);
+    results[cell] = vec4(any(isnan(light)) ? vec3(0.0) : light, h.t);
+    barrier();
+
+    // Each cell gathers its rays: its own, its 4 quarters (the nearest hit stands for the cell's distance), or its block's.
+    vec4 value = vec4(0.0);
+    for (uint i = 0u; i < CellCount; i++)
+    {
+        uint owner = rays[i] >> 4;
+        uint kind = rays[i] & 3u;
+        if (kind == 2u ? blockOf(owner) == blockOf(cell) : owner == cell)
+        {
+            vec4 v = results[i];
+            value = kinds[cell] == 1u ? vec4(value.rgb + 0.25 * v.rgb, value.a == 0.0 ? v.a : min(value.a, v.a)) : v;
+        }
+    }
+    cells.v[index * CellCount + cell] = value;
 }

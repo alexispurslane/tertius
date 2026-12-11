@@ -16,7 +16,7 @@ void main()
     uint cell = gl_LocalInvocationIndex;
     vec3 light = ProbeVectors(probe.radiance).v[index * CellCount + cell].rgb * CellSolidAngle;
     float y[9];
-    harmonicsAt(cellDirection(cell, probe.frameIndex), y);
+    harmonicsAt(cellDirection(cell, probe.frameIndex, index), y);
     vec3 c[9];
     for (int i = 0; i < 9; i++)
     {
