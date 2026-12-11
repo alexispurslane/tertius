@@ -32,7 +32,7 @@ public sealed class EnvironmentMapPlumbingTests
         using var plumbing = new Plumbing();
         // Fill the pool, so that the map's first set does not fit.
         int filled = 0;
-        while (filled < 100 && plumbing.FitsAnotherPrefilterSet())
+        while (filled < 1000 && plumbing.FitsAnotherPrefilterSet())
             filled++;
 
         Action make = () =>
@@ -44,7 +44,8 @@ public sealed class EnvironmentMapPlumbingTests
                 {
                     FaceSize = 32,
                 },
-                framesInFlight: 2
+                framesInFlight: 2,
+                releases: plumbing.Releases
             ).Dispose();
 
         make.Should().Throw<VulkanException>("the pool holds no more sets");
@@ -64,7 +65,8 @@ public sealed class EnvironmentMapPlumbingTests
             {
                 FaceSize = 32,
             },
-            framesInFlight: 2
+            framesInFlight: 2,
+            releases: plumbing.Releases
         );
 
     /// <summary>The frame ids, root first, of a served chain of <paramref name="maps"/> frames.</summary>
@@ -76,7 +78,7 @@ public sealed class EnvironmentMapPlumbingTests
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
 
-        map.FacesFor(frame: 0, served: Served(EnvironmentChain.MaxMaps), everyFace: false);
+        map.FacesFor(frame: 0, served: Served(EnvironmentChain.MaxMaps), everyFace: false, carriesTheCamera: false);
 
         map.Capacity.Should().Be(EnvironmentChain.MaxMaps);
         (CubeFaces.Count * map.Capacity)
@@ -85,16 +87,54 @@ public sealed class EnvironmentMapPlumbingTests
     }
 
     [Fact]
-    public void AMapThatGrowsReleasesItsOldImages()
+    public void AGrowthDoublesTheCapacityUntilTheImagesHoldTheChain()
+    {
+        using var plumbing = new Plumbing();
+        using EnvironmentMap map = SmallMap(plumbing);
+
+        map.FacesFor(frame: 0, served: Served(3), everyFace: false, carriesTheCamera: false);
+
+        map.Capacity.Should().Be(4, "the capacity doubles from one map past the three of the chain");
+    }
+
+    [Fact]
+    public void AMapThatGrowsRetiresItsOldImagesOnceTheFrameThatCopiesThemIsDone()
     {
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
         int live = plumbing.Allocator.LiveAllocations;
+        map.FacesFor(frame: 0, served: Served(3), everyFace: false, carriesTheCamera: false);
+        plumbing
+            .Allocator.LiveAllocations.Should()
+            .BeGreaterThan(
+                live,
+                "frames in flight may still read the old images, so the growth does not wait for them"
+            );
 
-        map.FacesFor(frame: 0, served: Served(3), everyFace: false);
+        map.Drew(served: Served(3), slot: 0, frame: 0);
+        plumbing.Releases.Collect(completedFrame: 0);
 
-        map.Capacity.Should().Be(3);
         plumbing.Allocator.LiveAllocations.Should().Be(live, "the grown images replace the old ones");
+    }
+
+    [Fact]
+    public void AGrowthKeepsTheMapsWhoseFrameAndFrameBelowTheChainKeeps()
+    {
+        using var plumbing = new Plumbing();
+        using EnvironmentMap map = SmallMap(plumbing);
+        map.FacesFor(frame: 0, served: Served(2), everyFace: false, carriesTheCamera: false);
+        map.Drew(served: Served(2), slot: 0, frame: 0);
+        var inTurn = new FaceMask[3];
+        EnvironmentFaces.InTurn(frame: 1, facesPerFrame: 1, faces: inTurn);
+
+        // The chain of three grows the images from two maps to four.
+        FaceMask[] faces = map.FacesFor(frame: 1, served: Served(3), everyFace: false, carriesTheCamera: false)
+            .ToArray();
+
+        faces[0]
+            .Should()
+            .Be(inTurn[0], "the root's map keeps its frame and the frame below it, so the growth copies it");
+        faces[2].Should().Be(FaceMask.All, "the camera's new map holds nothing yet");
     }
 
     [Fact]
@@ -103,9 +143,9 @@ public sealed class EnvironmentMapPlumbingTests
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
         // The first frame chooses its faces, then throws before its submission, so it records no drawn frame.
-        map.FacesFor(frame: 0, served: Served(1), everyFace: false);
+        map.FacesFor(frame: 0, served: Served(1), everyFace: false, carriesTheCamera: false);
 
-        map.FacesFor(frame: 1, served: Served(1), everyFace: false)
+        map.FacesFor(frame: 1, served: Served(1), everyFace: false, carriesTheCamera: false)
             .ToArray()
             .Should()
             .Equal(
@@ -115,22 +155,46 @@ public sealed class EnvironmentMapPlumbingTests
     }
 
     [Fact]
-    public void AFrameThatGrewTheMapsAndWasNeverSubmittedLeavesTheNextFrameToDrawEveryFaceOfEveryMap()
+    public void AFrameThatGrewTheMapsAndWasNeverSubmittedLeavesTheNextFrameToCopyTheKeptMapsAgain()
     {
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
-        map.FacesFor(frame: 0, served: Served(3), everyFace: false);
-        map.Drew(served: Served(3), slot: 0);
-        // The camera enters a child: the frame grows the maps to four, then throws before its submission.
-        map.FacesFor(frame: 1, served: Served(4), everyFace: false);
+        map.FacesFor(frame: 0, served: Served(2), everyFace: false, carriesTheCamera: false);
+        map.Drew(served: Served(2), slot: 0, frame: 0);
+        // The chain grows the maps to four. The frame records the copy of the two kept maps, the root's and the old
+        // camera map, then throws before its submission.
+        map.FacesFor(frame: 1, served: Served(3), everyFace: false, carriesTheCamera: false);
+        using (var recording = new Recording(plumbing.Device))
+            map.RecordMoves(commandBuffer: recording.CommandBuffer, barriers: new());
+        var inTurn = new FaceMask[3];
+        EnvironmentFaces.InTurn(frame: 1, facesPerFrame: 1, faces: inTurn);
 
-        map.FacesFor(frame: 1, served: Served(4), everyFace: false)
-            .ToArray()
-            .Should()
-            .Equal(
-                [FaceMask.All, FaceMask.All, FaceMask.All, FaceMask.All],
-                "the grown images hold no drawn face, the kept maps' included"
-            );
+        FaceMask root = map.FacesFor(frame: 1, served: Served(3), everyFace: false, carriesTheCamera: false).Span[0];
+        using (var recording = new Recording(plumbing.Device))
+            map.RecordMoves(commandBuffer: recording.CommandBuffer, barriers: new());
+
+        root.Should().Be(inTurn[0], "the old images still hold the root's map");
+        map.MovesRecorded.Should().Be(4, "the retry copies both kept maps from the old images again");
+    }
+
+    [Fact]
+    public void AHandOffIntoAChildThatKeepsItsAxesCopiesTheOldCameraMapIntoTheChildsMap()
+    {
+        using var plumbing = new Plumbing();
+        using EnvironmentMap map = SmallMap(plumbing);
+        map.FacesFor(frame: 0, served: Served(3), everyFace: false, carriesTheCamera: false);
+        map.Drew(served: Served(3), slot: 0, frame: 0);
+        var inTurn = new FaceMask[4];
+        EnvironmentFaces.InTurn(frame: 1, facesPerFrame: 1, faces: inTurn);
+
+        // The camera enters frame 3, a child of its frame 2, and the capacity of four holds the new map.
+        FaceMask[] faces = map.FacesFor(frame: 1, served: Served(4), everyFace: false, carriesTheCamera: true)
+            .ToArray();
+        using (var recording = new Recording(plumbing.Device))
+            map.RecordMoves(commandBuffer: recording.CommandBuffer, barriers: new());
+
+        faces.Should().Equal(inTurn, "every map keeps what it holds or takes the old camera map's");
+        map.MovesRecorded.Should().Be(1, "the child's map takes map 2, and the others stay where they are");
     }
 
     [Fact]
@@ -138,12 +202,12 @@ public sealed class EnvironmentMapPlumbingTests
     {
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
-        map.FacesFor(frame: 0, served: Served(2), everyFace: false);
-        map.Drew(served: Served(2), slot: 0);
+        map.FacesFor(frame: 0, served: Served(2), everyFace: false, carriesTheCamera: false);
+        map.Drew(served: Served(2), slot: 0, frame: 0);
 
         var inTurn = new FaceMask[2];
         EnvironmentFaces.InTurn(frame: 1, facesPerFrame: 1, faces: inTurn);
-        map.FacesFor(frame: 1, served: Served(2), everyFace: false)
+        map.FacesFor(frame: 1, served: Served(2), everyFace: false, carriesTheCamera: false)
             .ToArray()
             .Should()
             .Equal(inTurn, "the submitted frame drew every face of both maps for this chain");
@@ -155,10 +219,10 @@ public sealed class EnvironmentMapPlumbingTests
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
         // Frame 0 serves one map in slot 0 and is submitted.
-        map.FacesFor(frame: 0, served: Served(1), everyFace: false);
-        map.Drew(served: Served(1), slot: 0);
+        map.FacesFor(frame: 0, served: Served(1), everyFace: false, carriesTheCamera: false);
+        map.Drew(served: Served(1), slot: 0, frame: 0);
         // Frame 2, in slot 0 again, serves two maps and records its readback copy, then throws before its submission.
-        map.FacesFor(frame: 2, served: Served(2), everyFace: false);
+        map.FacesFor(frame: 2, served: Served(2), everyFace: false, carriesTheCamera: false);
         using (var recording = new Recording(plumbing.Device))
             map.RecordReadback(commandBuffer: recording.CommandBuffer, barriers: new(), slot: 0, maps: 2);
 
@@ -175,13 +239,13 @@ public sealed class EnvironmentMapPlumbingTests
     {
         using var plumbing = new Plumbing();
         using EnvironmentMap map = SmallMap(plumbing);
-        map.FacesFor(frame: 0, served: Served(1), everyFace: false);
-        map.Drew(served: Served(1), slot: 0);
+        map.FacesFor(frame: 0, served: Served(1), everyFace: false, carriesTheCamera: false);
+        map.Drew(served: Served(1), slot: 0, frame: 0);
         int live = plumbing.Allocator.LiveAllocations;
         // The new radiance maps fit, and the new eye-independent light cubes do not.
         plumbing.Allocator.AllocationsBeforeFailure = 1;
 
-        Action grow = () => map.FacesFor(frame: 1, served: Served(3), everyFace: false);
+        Action grow = () => map.FacesFor(frame: 1, served: Served(3), everyFace: false, carriesTheCamera: false);
 
         grow.Should().Throw<VulkanException>("the device has no memory for the second cube array");
         plumbing.Allocator.AllocationsBeforeFailure = null;
@@ -203,6 +267,9 @@ public sealed class EnvironmentMapPlumbingTests
             Layouts = new DescriptorLayouts(device: Device, framesInFlight: 2, glowLevels: 0);
         }
 
+        /// <summary>The releases of the maps' old images, which a test collects as the frames finish.</summary>
+        public DeferredReleases Releases { get; } = new();
+
         public VulkanDevice Device { get; }
         public DeviceAllocator Allocator { get; }
         public DescriptorLayouts Layouts { get; }
@@ -223,6 +290,7 @@ public sealed class EnvironmentMapPlumbingTests
 
         public void Dispose()
         {
+            Releases.Dispose();
             Layouts.Dispose();
             Allocator.Dispose();
             Device.Dispose();

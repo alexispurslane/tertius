@@ -31,12 +31,29 @@ internal static class EnvironmentFaces
         (CubeFaces.Count * maps + facesPerFrame - 1) / facesPerFrame;
 
     /// <summary>
-    /// Whether map <paramref name="map"/> draws all six faces: it is not kept from the faces drawn for
-    /// <paramref name="drawnFor"/>, or <paramref name="everyFace"/> asks every map for every face (decision 10).
+    /// The map of <paramref name="drawnFor"/> whose content map <paramref name="map"/> takes, or −1 when the map draws
+    /// all six faces: no map holds what it must (<see cref="EnvironmentChain.SourceOf"/>), or <paramref name="everyFace"/>
+    /// asks every map for every face (decision 10).
     /// </summary>
     /// <param name="everyFace">
     /// Whether the draw refreshes every face of every map (<see cref="FrameHistory.PendingFrame.RefreshesEveryFace"/>).
     /// </param>
-    public static bool RefreshesAll(ReadOnlySpan<long> drawnFor, ReadOnlySpan<long> served, int map, bool everyFace) =>
-        !EnvironmentChain.Keeps(drawnFor, served, map) || everyFace;
+    /// <param name="carriesTheCamera">
+    /// Whether the draw continues the last drawn frame's axes (<see cref="FrameHistory.PendingFrame.ContinuesTheLastFrame"/>).
+    /// </param>
+    public static int SourceOf(
+        ReadOnlySpan<long> drawnFor,
+        ReadOnlySpan<long> served,
+        int map,
+        bool everyFace,
+        bool carriesTheCamera
+    ) =>
+        everyFace
+            ? -1
+            : EnvironmentChain.SourceOf(
+                drawnFor: drawnFor,
+                served: served,
+                map: map,
+                carriesTheCamera: carriesTheCamera
+            );
 }

@@ -357,8 +357,9 @@ internal sealed unsafe class FrameResources : IDisposable
 
     /// <summary>
     /// Points this frame's sets at the current material buffer, the current images of the environment maps, the deform
-    /// region and the deform store, and writes textures added since its last frame. A growth of the maps waited for the device, so no
-    /// submitted frame still uses the set.
+    /// region and the deform store, and writes textures added since its last frame. The slot's last frame has finished, so
+    /// no submitted frame still uses the set. Other slots keep their sets on the old images of a growth, which retire only
+    /// after the frame that grew them is done.
     /// </summary>
     public void UpdateSharedDescriptors(
         MaterialStore materials,

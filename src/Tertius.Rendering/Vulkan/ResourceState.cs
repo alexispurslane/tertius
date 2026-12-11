@@ -46,6 +46,9 @@ internal enum ImageUse
     SampledComputeGeneral,
     TransferSource,
     TransferDestination,
+
+    /// <summary>Read and written by copies in the General layout, as a copy between two layers of one image.</summary>
+    TransferGeneral,
     Present,
 }
 
@@ -75,6 +78,9 @@ internal enum BufferUse
     ComputeUniformRead,
     TransferSource,
     TransferDestination,
+
+    /// <summary>Read and written by copies, as a copy between two ranges of one buffer.</summary>
+    TransferReadWrite,
 
     /// <summary>Read by the CPU after the GPU wrote it.</summary>
     HostRead,
@@ -155,6 +161,11 @@ internal static class ResourceUses
                 PipelineStageFlags2.AllTransferBit,
                 AccessFlags2.TransferWriteBit
             ),
+            ImageUse.TransferGeneral => new(
+                ImageLayout.General,
+                PipelineStageFlags2.AllTransferBit,
+                AccessFlags2.TransferReadBit | AccessFlags2.TransferWriteBit
+            ),
             // The present engine waits on a semaphore, so the barrier has no second scope of its own.
             ImageUse.Present => new(ImageLayout.PresentSrcKhr, PipelineStageFlags2.None, AccessFlags2.None),
         };
@@ -206,6 +217,11 @@ internal static class ResourceUses
                 ImageLayout.Undefined,
                 PipelineStageFlags2.AllTransferBit,
                 AccessFlags2.TransferWriteBit
+            ),
+            BufferUse.TransferReadWrite => new(
+                ImageLayout.Undefined,
+                PipelineStageFlags2.AllTransferBit,
+                AccessFlags2.TransferReadBit | AccessFlags2.TransferWriteBit
             ),
             BufferUse.HostRead => new(ImageLayout.Undefined, PipelineStageFlags2.HostBit, AccessFlags2.HostReadBit),
         };

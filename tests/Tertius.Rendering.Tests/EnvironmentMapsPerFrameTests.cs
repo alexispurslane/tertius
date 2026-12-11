@@ -508,17 +508,19 @@ public sealed class EnvironmentMapsPerFrameTests
     }
 
     [Fact]
-    public void WhenTheCameraEntersAChildItsNewMapAndTheOldCameraFramesMapRefresh()
+    public void AcrossHandOffsThatKeepTheAxesTheCameraMapsCarryWhatTheyHeld()
     {
         VulkanRenderer renderer = Renderer();
         try
         {
             Vector3[] colors = LeaveAndEnterAChild(renderer);
 
+            // Frame 1's parent map took frame 0's camera map, and frame 2's child map took frame 1's, and frames 1 and 2
+            // drew only faces of map 0.
             for (int map = 1; map < 3; map++)
                 Centers(renderer, map)
                     .Should()
-                    .AllBeEquivalentTo(colors[2], $"map {map}'s frame or the frame below it changed in frame 2");
+                    .AllBeEquivalentTo(colors[0], $"map {map} holds the faces that frame 0 drew around the same eye");
         }
         finally
         {
@@ -527,7 +529,7 @@ public sealed class EnvironmentMapsPerFrameTests
     }
 
     [Fact]
-    public void AChainLongerThanEverBeforeGrowsTheMapsAndRefreshesEveryOne()
+    public void AChainLongerThanEverBeforeGrowsTheMapsAndKeepsTheRootsFaces()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -541,15 +543,26 @@ public sealed class EnvironmentMapsPerFrameTests
                 time: 0
             );
 
-            // The root's map keeps its frame and its frame below, but the growth to three maps makes its images anew.
+            // The growth from two maps to four copies the root's map, which keeps its frame and its frame below.
             EnvironmentScenes.Still(
                 renderer,
                 DomeScene(plane, EnvironmentScenes.Emissive(renderer, after), 2, 1, 0),
                 time: Step
             );
 
-            for (int map = 0; map < 3; map++)
-                Centers(renderer, map).Should().AllBeEquivalentTo(after, $"the growth refreshes map {map}");
+            // At one face per frame, frame 1 draws slot 1 of the 18: face −X of map 0.
+            Vector3[] root = Centers(renderer, map: 0);
+            for (int face = 0; face < CubeFaces.Count; face++)
+                root[face]
+                    .Should()
+                    .Be(
+                        (CubeFace)face == CubeFace.NegativeX ? after : before,
+                        "the growth keeps face {0} of the root's map, and frame 1 draws only −X",
+                        (CubeFace)face
+                    );
+            Centers(renderer, map: 2)
+                .Should()
+                .AllBeEquivalentTo(before, "the camera's new map takes the old camera map, drawn around the same eye");
         }
         finally
         {
@@ -963,8 +976,9 @@ public sealed class EnvironmentMapsPerFrameTests
             return snapshot;
         }
 
+        // In another tree, so the growth's frame carries no map and draws every face.
         if (grown)
-            EnvironmentScenes.Still(renderer, Scene(EnvironmentScenes.Emissive(renderer, new(1, 0, 0)), 1, 0), time: 0);
+            EnvironmentScenes.Still(renderer, Scene(EnvironmentScenes.Emissive(renderer, new(1, 0, 0)), 4, 3), time: 0);
         EnvironmentScenes.Still(renderer, Scene(green, 2, 1, 0), time: Step);
         // Two frames, one in each frame slot.
         return

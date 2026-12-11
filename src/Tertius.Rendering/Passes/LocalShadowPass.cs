@@ -68,7 +68,6 @@ internal sealed unsafe class LocalShadowPass : RenderPass
             camera: scene.Camera,
             placed: scene.PlacedSpan,
             deformed: scene.Deformed,
-            originFrameId: context.Snapshot.OriginFrameId,
             views: views,
             draws: draws
         );
