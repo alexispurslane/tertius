@@ -6,8 +6,8 @@
 // value that the last draw showed to the sum of its face's latest capture (the target). The move starts on the capture's
 // draw and takes EnvironmentMap.BlendFrames draws, that draw included. The last of them is the part's end draw. A refresh
 // of every face has a move of one draw, so it shows its target at once and does not use the value shown before.
-// The map's irradiance (environment_irradiance_combine.comp), the eased levels of its specular maps
-// (environment_specular_ease.comp) and the light volume's far lobes (volume_border.comp) follow this rule.
+// The map's irradiance (environment_irradiance_combine.comp) and the eased levels of its specular maps
+// (environment_specular_ease.comp) follow this rule.
 
 // The end draw of a move that starts on draw `draw` and takes `blendFrames` draws, at least 1.
 uint easeEnd(uint draw, uint blendFrames)

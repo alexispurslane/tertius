@@ -6,10 +6,10 @@ namespace Tertius.Rendering.Tests;
 public sealed class EnvironmentBoxTests
 {
     /// <summary>A wall of 8 m by 3 m, 0.2 m thick, whose mesh origin lies on its floor edge.</summary>
-    private static readonly ClusterBox Slab = new(new(-4, 0, -0.1f), new(4, 3, 0.1f));
+    private static readonly MeshBox Slab = new(new(-4, 0, -0.1f), new(4, 3, 0.1f));
 
     /// <summary>The box of a ball of radius 2 m, whose corners lie outside the ball.</summary>
-    private static readonly ClusterBox Ball = new(new(-2), new(2));
+    private static readonly MeshBox Ball = new(new(-2), new(2));
 
     private static readonly MeshInfo[] Meshes =
     [
@@ -222,17 +222,8 @@ public sealed class EnvironmentBoxTests
         Vector4.Distance(box.Maximum, new(maximum, 0)).Should().BeLessThan(1e-4f, $"{box.Maximum} is {maximum}");
     }
 
-    private static MeshInfo Boxed(ClusterBox box, float radius) =>
-        new(
-            FirstIndex: 0,
-            IndexCount: 36,
-            VertexOffset: 0,
-            VertexCount: 24,
-            Radius: radius,
-            Deform: null,
-            Closed: true,
-            Clusters: [box]
-        )
+    private static MeshInfo Boxed(MeshBox box, float radius) =>
+        new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, VertexCount: 24, Radius: radius, Deform: null, Closed: true)
         {
             Box = box,
         };

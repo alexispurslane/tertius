@@ -19,8 +19,7 @@ public sealed class AmbientReflectionSourceTests
             height: Height,
             exposure: new FixedExposure(stops),
             screenTrace: ScreenTrace.Default,
-            warmUpFrames: 0,
-            lightVolume: false
+            warmUpFrames: 0
         );
         try
         {

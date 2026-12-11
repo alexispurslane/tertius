@@ -1,9 +1,10 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 104 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 120 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -22,12 +23,14 @@ internal struct ScreenProbePush
     public uint ProbesY;
     public uint FrameIndex;
     public uint Step;
+    public ulong LastCounts;
+    public ulong Counts;
 }
 
 /// <summary>
 /// The screen probe gather (issue #223, docs/research/issue-223/README.md): global illumination from probes on the
-/// screen that trace hardware rays, after the design of Unreal Engine 5's Lumen as its SIGGRAPH talks describe it. It
-/// replaces the light volume's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
+/// screen that trace hardware rays, after the design of Unreal Engine 5's Lumen as its SIGGRAPH talks describe it. It is
+/// the renderer's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
 /// </summary>
 /// <remarks>
 /// <para>The pass records seven steps, each a compute dispatch, with a timestamp after each under step timestamps:</para>
@@ -53,6 +56,22 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The cells of a probe.</summary>
     public const int Cells = 64;
+
+    /// <summary>
+    /// The half side, in m, of the box around the eye in which the probes keep the lights off the screen (<see cref="KeepsLight"/>).
+    /// The probes' rays hit surfaces off the screen near the camera, so the lights that reach those surfaces must stay in
+    /// the frame. 9.5 m, the half side of the box that the light volume kept its lights for before its removal (issue #226).
+    /// </summary>
+    public const float KeptLightHalfSide = 9.5f;
+
+    /// <summary>
+    /// Whether the batcher keeps a light for the probes' hits: whether its reach sphere, at camera-relative
+    /// <paramref name="center"/> with <paramref name="radius"/> in m, comes within <see cref="KeptLightHalfSide"/> of the
+    /// eye along every axis.
+    /// </summary>
+    public static bool KeepsLight(Vector3 center, float radius) =>
+        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z)))
+        <= KeptLightHalfSide + radius;
 
     /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. A test sets 0 to read the raw
@@ -87,6 +106,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly GpuBuffer[] records = new GpuBuffer[2];
     private readonly GpuBuffer[] radiance = new GpuBuffer[2];
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
+    private readonly GpuBuffer[] counts = new GpuBuffer[2];
     private GpuBuffer harmonicsBuffer;
     private GpuBuffer pixelLight;
     private RenderTargets targets;
@@ -200,6 +220,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
             LastHistory = histories[1 - parity].Address,
+            Counts = counts[parity].Address,
+            LastCounts = counts[1 - parity].Address,
             ProbesX = probesX,
             ProbesY = probesY,
             FrameIndex = frameIndex,
@@ -281,7 +303,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.TransferWriteBit,
             }
         );
-        foreach (GpuBuffer buffer in records.Concat(histories).Concat(radiance))
+        foreach (GpuBuffer buffer in records.Concat(histories).Concat(counts).Concat(radiance))
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
                 dstBuffer: buffer.Handle,
@@ -365,7 +387,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         {
             records[i] = Buffer(probes * 32, $"probe records {i}");
             radiance[i] = Buffer(probes * Cells * 16, $"probe cells {i}");
-            histories[i] = Buffer(pixels * 32, $"probe history {i}");
+            histories[i] = Buffer(pixels * 16, $"probe history {i}");
+            counts[i] = Buffer(pixels * 4, $"probe history frames {i}");
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
@@ -389,7 +412,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     private void DestroyBuffers()
     {
-        foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories))
+        foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories).Concat(counts))
             buffer.Dispose();
         harmonicsBuffer.Dispose();
         pixelLight.Dispose();

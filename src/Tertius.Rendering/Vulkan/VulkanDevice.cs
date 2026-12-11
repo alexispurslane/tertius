@@ -490,8 +490,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
             return "descriptorBindingSampledImageUpdateAfterBind";
         if (!f12.ShaderSampledImageArrayNonUniformIndexing)
             return "shaderSampledImageArrayNonUniformIndexing";
-        // The light volume's capture reads each drawn mesh's corners through the geometry buffers' addresses
-        // (volume_capture.comp). Vulkan 1.3 requires the feature.
+        // The screen probes' ray hits read each mesh's corners through the geometry buffers' addresses (RayScenePass).
+        // Vulkan 1.3 requires the feature.
         if (!f12.BufferDeviceAddress)
             return "bufferDeviceAddress";
         return null;
@@ -520,8 +520,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
         };
 
     /// <summary>
-    /// The Vulkan 1.2 features that the renderer enables, for the bindless textures and the light volume capture's reads
-    /// through buffer addresses, with no next structure.
+    /// The Vulkan 1.2 features that the renderer enables, for the bindless textures and the reads through buffer
+    /// addresses, with no next structure.
     /// </summary>
     internal static PhysicalDeviceVulkan12Features EnabledVulkan12Features() =>
         new()

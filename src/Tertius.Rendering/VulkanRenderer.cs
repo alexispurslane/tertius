@@ -6,8 +6,6 @@ using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 using Vector2 = System.Numerics.Vector2;
-using Vector3 = System.Numerics.Vector3;
-using Vector4 = System.Numerics.Vector4;
 
 namespace Tertius.Rendering;
 
@@ -868,8 +866,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ReadOnlyMemory<FaceMask> faces = map.FacesFor(
             frame: FrameNumber,
             served: served,
-            everyFace: pending.RefreshesEveryFace,
-            cut: pending.CutsTheCamera
+            everyFace: pending.RefreshesEveryFace
         );
         return new(new WithMap(Faces: faces, Irradiance: map.ReadingsOf(served.Length)));
     }
@@ -1444,332 +1441,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 ?? throw new InvalidOperationException("The original specular history keeps no light age.")
         );
 
-    internal uint ReadVolumeLightEvaluations() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.CounterOffset,
-            bytes: sizeof(uint)
-        )[0];
-
-    /// <summary>
-    /// The light volume's grids as the last frame placed them, finest first: each one's low corner in camera-relative
-    /// meters in xyz and its cell width in w. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal Vector4[] ReadVolumeGrids() =>
-        MemoryMarshal
-            .Cast<uint, Vector4>(
-                ReadBufferWords(
-                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-                    offset: 0,
-                    bytes: LightVolumePass.CounterOffset
-                )
-            )
-            .ToArray();
-
-    /// <summary>
-    /// The light volume's planes of the last frame (volume.glsl, THE PLANES): two uint words per plane,
-    /// <see cref="LightVolumePass.PlanesPerCell"/> planes per cell, indexed <c>cell * PlanesPerCell + slot</c>, and after
-    /// them the planes' center masks, three words per cell (THE TWO MASKS). A test hook: it waits for the device to be
-    /// idle.
-    /// </summary>
-    internal uint[] ReadVolumePlanes()
-    {
-        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        uint[] planes = ReadBufferWords(
-            buffer,
-            offset: LightVolumePass.PlanesOffset,
-            bytes: LightVolumePass.PlanesBytes
-        );
-        uint[] centers = ReadBufferWords(
-            buffer,
-            offset: LightVolumePass.PlaneCentersOffset,
-            bytes: LightVolumePass.PlaneCentersBytes
-        );
-        return [.. planes, .. centers];
-    }
-
-    /// <summary>
-    /// Whether the light volume stops after its reduce pass, so that the bins of the last frame stay in the memory that
-    /// the sweep's prepared words share with them (<see cref="ReadVolumeBins"/>). A test hook: a frame with it set
-    /// leaves the volume's light unswept.
-    /// </summary>
-    internal bool KeepVolumeBins
-    {
-        get => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins;
-        set => Graph.Passes.OfType<LightVolumePass>().Single().KeepBins = value;
-    }
-
-    /// <summary>
-    /// Whether the light volume stops right after its capture, so that the capture's own words of the last frame stay as
-    /// it wrote them (<see cref="ReadVolumeBins"/>, <see cref="ReadVolumeLooks"/>). A test hook: a frame with it set leaves
-    /// the volume's light unswept.
-    /// </summary>
-    internal bool KeepVolumeCapture
-    {
-        get => Graph.Passes.OfType<LightVolumePass>().Single().KeepCapture;
-        set => Graph.Passes.OfType<LightVolumePass>().Single().KeepCapture = value;
-    }
-
-    /// <summary>
-    /// Whether the light volume keeps the rest cache of its capture (#151): on by default. A renderer without it captures
-    /// every surface in each frame, the full capture that the cache must equal word for word. A test hook.
-    /// </summary>
-    internal bool UseRestCache
-    {
-        get => Graph.Passes.OfType<LightVolumePass>().Single().UseRestCache;
-        set => Graph.Passes.OfType<LightVolumePass>().Single().UseRestCache = value;
-    }
-
-    /// <summary>
-    /// Whether each frame also fills a scratch buffer with a fresh capture of every slot of the rest cache, which
-    /// <see cref="AssertRestCacheInvariants"/> compares with the cache. A debug switch.
-    /// </summary>
-    internal bool CheckRestCache
-    {
-        get => Graph.Passes.OfType<LightVolumePass>().Single().CheckRestCache;
-        set => Graph.Passes.OfType<LightVolumePass>().Single().CheckRestCache = value;
-    }
-
-    /// <summary>
-    /// Whether the light volume's capture spreads a cluster's columns over several workgroups (#162): on by default. Off,
-    /// each cluster takes one workgroup. A test hook.
-    /// </summary>
-    internal bool SpreadCaptureColumns
-    {
-        get => Graph.Passes.OfType<LightVolumePass>().Single().SpreadCaptureColumns;
-        set => Graph.Passes.OfType<LightVolumePass>().Single().SpreadCaptureColumns = value;
-    }
-
-    /// <summary>The workgroups of the last frame's capture of its jobs into the volume. A test hook.</summary>
-    internal uint FrameCaptureWorkgroups => Graph.Passes.OfType<LightVolumePass>().Single().FrameCaptureWorkgroups;
-
-    /// <summary>The slots of the rest cache that the last frame cleared and captured again. A test hook.</summary>
-    internal int RestCacheUpdatedSlots => Graph.Passes.OfType<LightVolumePass>().Single().RestCacheUpdatedSlots;
-
-    /// <summary>
-    /// Checks every invariant of the light volume's rest cache (LightVolumeRestCache) and throws a
-    /// <see cref="ContractException"/> at the first that fails. The last frame must have run with
-    /// <see cref="CheckRestCache"/>. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal void AssertRestCacheInvariants() =>
-        Graph
-            .Passes.OfType<LightVolumePass>()
-            .Single()
-            .AssertRestCacheInvariants((buffer, bytes) => ReadBufferWords(buffer, offset: 0, bytes: bytes));
-
-    /// <summary>
-    /// Checks the invariant of the light volume's bins' looks (LightVolumePass.AssertLookInvariant): a bin without area
-    /// holds no look. A test hook, for any build: it waits for the device to be idle.
-    /// </summary>
-    internal void AssertVolumeLookInvariant() =>
-        Graph
-            .Passes.OfType<LightVolumePass>()
-            .Single()
-            .AssertLookInvariant((buffer, bytes) => ReadBufferWords(buffer, offset: 0, bytes: bytes));
-
-    /// <summary>
-    /// The light volume's bins of the last frame (volume.glsl, THE BINS), after the restriction:
-    /// <see cref="LightVolumePass.BinWords"/> uint words per bin, <see cref="LightVolumePass.BinsPerCell"/> bins per cell,
-    /// indexed <c>(cell * BinsPerCell + bin) * BinWords + word</c>. Only a frame drawn with <see cref="KeepVolumeBins"/>
-    /// leaves them. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal uint[] ReadVolumeBins() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.BinsOffset,
-            bytes: LightVolumePass.BinsBytes
-        );
-
-    /// <summary>
-    /// The light volume's bins' looks of the last frame (volume.glsl, THE PLANES' LOOK):
-    /// <see cref="LightVolumePass.LookWords"/> uint words per block and bin, indexed
-    /// <c>((block * CellCount + cell) * BinsPerCell + bin) * LookWords + word</c>: the group at rest, the movers, then the
-    /// movers' shape. After a frame
-    /// drawn with <see cref="KeepVolumeCapture"/> they are the capture's. After any other frame they are zero, because the
-    /// reduce pass zeroes them. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal uint[] ReadVolumeLooks() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.LooksOffset,
-            bytes: LightVolumePass.LooksBytes
-        );
-
-    /// <summary>
-    /// The light volume's planes' looks of the last frame (volume.glsl, THE PLANES' LOOK): both groups' looks of each plane
-    /// slot, indexed <c>((cell * PlanesPerCell + slot) * LookGroups + group) * LookWords + word</c>. The reduce pass copies
-    /// each kept slot's look from its bin, and an empty slot's look is stale. A test hook: it waits for the device to be
-    /// idle.
-    /// </summary>
-    internal uint[] ReadVolumePlaneLooks() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.PlaneLooksOffset,
-            bytes: LightVolumePass.PlaneLooksBytes
-        );
-
-    /// <summary>
-    /// The light volume's plane slots of the last frame, indexed <c>cell * PlanesPerCell + slot</c>: each kept plane's
-    /// oriented area (volume.glsl, THE PLANE'S SURFACE: xyz the sum of area times outward normal, w the area, in area
-    /// units of 4096 per cell face), mean place in its cell (0 at the cell's low corner, 1 at its high corner, unclamped)
-    /// and facing (0 to 5: +x, -x, +y, -y, +z, -z), and every slot's visibility mask of the
-    /// 27 neighbor cells' field points (<c>visMask</c>, indexed <c>slot * CellCount + cell</c>). An empty slot has the
-    /// area 0 and the facing -1. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal (Vector4[] AreaNormals, Vector3[] Places, int[] Facings, uint[] VisMasks) ReadVolumePlaneVisibility()
-    {
-        GpuBuffer buffer = Graph.Passes.OfType<LightVolumePass>().Single().Buffer;
-        uint[] surfaces = ReadBufferWords(
-            buffer,
-            offset: LightVolumePass.PlaneSurfacesOffset,
-            bytes: LightVolumePass.PlaneSurfacesBytes
-        );
-        uint[] planes = ReadBufferWords(
-            buffer,
-            offset: LightVolumePass.PlanesOffset,
-            bytes: LightVolumePass.PlanesBytes
-        );
-        var areaNormals = new Vector4[surfaces.Length / 16];
-        var places = new Vector3[areaNormals.Length];
-        int[] facings = new int[areaNormals.Length];
-        for (int k = 0; k < areaNormals.Length; k++)
-        {
-            bool kept = planes[2 * k + 1] >> 16 != 0;
-            facings[k] = kept ? (int)((planes[2 * k] >> 24) & 7) : -1;
-            areaNormals[k] = kept
-                ? new(
-                    x: BitConverter.UInt32BitsToSingle(surfaces[16 * k]),
-                    y: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 1]),
-                    z: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 2]),
-                    w: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 3])
-                )
-                : Vector4.Zero;
-            if (kept)
-                places[k] = new(
-                    x: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 4]),
-                    y: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 5]),
-                    z: BitConverter.UInt32BitsToSingle(surfaces[16 * k + 6])
-                );
-        }
-        return (
-            areaNormals,
-            places,
-            facings,
-            ReadBufferWords(buffer, offset: LightVolumePass.VisMaskOffset, bytes: LightVolumePass.VisMaskLength)
-        );
-    }
-
-    /// <summary>
-    /// The light volume's tap packs of the last frame (volume.glsl, packTap): two uint words per tap, indexed
-    /// <c>slot * CellCount + cell</c>. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal uint[] ReadVolumeTaps() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.TapsOffset,
-            bytes: LightVolumePass.TapsLength
-        );
-
-    /// <summary>
-    /// Each light volume cell's field point of the last frame (volume.glsl, THE FIELD POINT), as its offset from the
-    /// cell's center in cells of its level, indexed by the global cell. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal Vector3[] ReadVolumeFieldPoints()
-    {
-        uint[] words = ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.FieldPointsOffset,
-            bytes: LightVolumePass.FieldPointsBytes
-        );
-        var points = new Vector3[words.Length];
-        for (int i = 0; i < points.Length; i++)
-            points[i] = LightVolumePass.UnpackFieldPoint(words[i]);
-        return points;
-    }
-
-    /// <summary>
-    /// The light volume's sweep preparation words of the last frame (volume_prep.comp): four uint words per cell and
-    /// direction, indexed as the field. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal uint[] ReadVolumeSweepPrep() =>
-        ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.SweepPrepOffset,
-            bytes: LightVolumePass.SweepPrepLength
-        );
-
-    /// <summary>
-    /// The light volume's cell-center field of the last frame (volume_sweep.comp): rgb the light and w the transmission
-    /// of each cell and direction, indexed <c>Directions * firstCellOf(level) + direction * cellsOf(level) + cell</c>
-    /// (volume_layout.glsl, fieldIndex). A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal Vector4[] ReadVolumeField()
-    {
-        uint[] words = ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.FieldOffset,
-            bytes: LightVolumePass.FieldLength
-        );
-        ReadOnlySpan<Half> halves = MemoryMarshal.Cast<uint, Half>(words);
-        var field = new Vector4[halves.Length / 4];
-        for (int i = 0; i < field.Length; i++)
-            field[i] = new(
-                x: (float)halves[4 * i],
-                y: (float)halves[4 * i + 1],
-                z: (float)halves[4 * i + 2],
-                w: (float)halves[4 * i + 3]
-            );
-        return field;
-    }
-
-    /// <summary>
-    /// The light volume's filtered lobes of the last frame (volume_filter.comp): six per cell, indexed
-    /// <c>cell * 6 + side</c> for the diffuse lobe toward axis side <c>side</c> (volume.glsl, axisNormal). A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal Vector4[] ReadVolumeFiltered() =>
-        MemoryMarshal
-            .Cast<uint, Vector4>(
-                ReadBufferWords(
-                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-                    offset: LightVolumePass.FilteredOffset,
-                    bytes: LightVolumePass.FilteredBytes
-                )
-            )
-            .ToArray();
-
-    /// <summary>
-    /// The transmission of the light volume's glossy lobes of the last frame (volume.glsl, THE GLOSSY LOBES), indexed as
-    /// <see cref="ReadVolumeFiltered"/>. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal float[] ReadVolumeGlossyOpen() =>
-        MemoryMarshal
-            .Cast<uint, float>(
-                ReadBufferWords(
-                    Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-                    offset: LightVolumePass.GlossyOpenOffset,
-                    bytes: LightVolumePass.GlossyOpenBytes
-                )
-            )
-            .ToArray();
-
-    /// <summary>
-    /// The far light that each direction's cone gave each lobe in the last frame (volume.glsl, THE FAR LOBES), in plain
-    /// radiance, at direction × 6 + lobe. A test hook: it waits for the device to be idle.
-    /// </summary>
-    internal Vector3[] ReadVolumeBorderLobes()
-    {
-        uint[] words = ReadBufferWords(
-            Graph.Passes.OfType<LightVolumePass>().Single().Buffer,
-            offset: LightVolumePass.BorderLightOffset,
-            bytes: LightVolumePass.BorderLightBytes
-        );
-        ReadOnlySpan<float> floats = MemoryMarshal.Cast<uint, float>(words);
-        var light = new Vector3[floats.Length / 4];
-        for (int d = 0; d < light.Length; d++)
-            light[d] = new(floats[4 * d], floats[4 * d + 1], floats[4 * d + 2]);
-        return light;
-    }
-
     internal DescriptorSet CompositeLightSet => compositePass.LightSet;
 
     /// <summary>
@@ -2094,40 +1765,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 aspect: ImageAspectFlags.ColorBit,
                 layer: CubeFaces.Count * map + (int)face,
                 mip: level,
-                extent: new((uint)size, (uint)size),
-                buffer: buffer
-            )
-        );
-        return new ReadOnlySpan<Half>(buffer.Mapped, count).ToArray();
-    }
-
-    /// <summary>
-    /// Reads face <paramref name="face"/> of the far store (<see cref="EnvironmentMap.FarLight"/>) back to the CPU: row by
-    /// row from the top, RGBA halves. A test hook: it waits for the device to be idle and submits its own copy.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The environment map or the light volume is off.</exception>
-    internal Half[] ReadFarLightFace(CubeFace face)
-    {
-        GpuImage cube =
-            environmentMap?.FarLight
-            ?? throw new InvalidOperationException("The far store needs the environment map and the light volume.");
-        int size = (int)cube.Extent.Width;
-        int count = size * size * 4;
-        using var buffer = GpuBuffer.Create(
-            device: device,
-            allocator: Allocator,
-            size: (ulong)(count * 2),
-            usage: BufferUsageFlags.TransferDstBit,
-            memoryUsage: MemoryUsage.Readback,
-            name: "far light readback"
-        );
-        SubmitAndWait(commandBuffer =>
-            CopyLayer(
-                commandBuffer: commandBuffer,
-                image: cube,
-                aspect: ImageAspectFlags.ColorBit,
-                layer: (int)face,
-                mip: 0,
                 extent: new((uint)size, (uint)size),
                 buffer: buffer
             )
@@ -2670,7 +2307,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ReflectionSharingPrototype =
                 options.ScreenTrace is ScreenTrace
                 && Environment.GetEnvironmentVariable("TERTIUS_REFLECTION_SHARING") == "1",
-            LightVolumeOn = options.VolumeOn,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
         };
@@ -2763,9 +2399,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             cascadedLights: options.CascadedLights,
             shadowMapSize: ShadowMap.Size,
             depthRangeScale: ShadowMap.DepthRangeScale,
-            // The screen probes' rays hit surfaces off the screen near the camera, so they keep the lights that reach
-            // the light volume's box, as the volume does (issue #223).
-            lightVolume: options.VolumeOn || options.ScreenProbes
+            screenProbes: options.ScreenProbes
         );
 
     /// <summary>The environment map that <paramref name="options"/> ask for, which the renderer owns, or null for none.</summary>
@@ -2778,8 +2412,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                     allocator: Allocator,
                     layouts: layouts,
                     setting: setting,
-                    framesInFlight: options.FramesInFlight,
-                    farLight: options.VolumeOn
+                    framesInFlight: options.FramesInFlight
                 )
             ),
             NoEnvironmentMap => null,
@@ -2819,8 +2452,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 framesInFlight: options.FramesInFlight,
                 glowLevels: GlowLevelsOf(options.Bloom),
                 historyMode: historyMode,
-                instrumentation: instrumentation,
-                lightVolume: options.VolumeOn
+                instrumentation: instrumentation
             )
         );
 
@@ -2863,12 +2495,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
             shaders,
             options
         );
-        LightVolumePass? lightVolume = CreateLightVolumePass(shaders);
-        // Before the composite, which reads the tracer's signals.
-        ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace, lightVolume);
-        // After the tracer's passes, in their stage, and before the composite, which reads the probes' history.
+        // Before the tracer's passes, in their stage, and the composite: the tracer's leaving light and misses and the
+        // composite read the probes' light of this frame.
         if (options.ScreenProbes)
             AddScreenProbePasses(shaders, options);
+        // Before the composite, which reads the tracer's signals.
+        ScreenTraceImages? trace = AddScreenTracePasses(shaders, options.ScreenTrace);
         ContactOcclusionPass? contact = AddContactOcclusionPass(shaders);
         // After the tracer, whose light-change mask FSR reads.
         UpscalePass? upscale = AddUpscalePass(shaders, options.FramesInFlight, trace);
@@ -2876,7 +2508,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             shaders: shaders,
             options: options,
             tracer: trace,
-            volume: lightVolume,
             contact: contact
         );
         AddScatterPasses(shaders);
@@ -2905,33 +2536,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
         Graph.Add(FrameGraph.Stage.ScreenTrace, screenProbes);
     }
 
-    private LightVolumePass? CreateLightVolumePass(ShaderLibrary shaders)
-    {
-        if (layouts.VolumeSet.Handle == 0)
-            return null;
-        var volume = new LightVolumePass(
-            device: device,
-            allocator: Allocator,
-            layouts: layouts,
-            shaders: shaders,
-            constants: ShadingConstants,
-            farLight: environmentMap?.FarLight
-        );
-        // After ShadowPass, LocalShadowPass and GeometryPass write shadows and materials, and before ScreenTrace and Composite.
-        Graph.Add(FrameGraph.Stage.ScreenTrace, volume);
-        return volume;
-    }
-
     /// <summary>
     /// The screen tracer's images under <see cref="ScreenTrace"/>, with its reflection history; the depth pyramid's pass after the
     /// G-buffer; and the tracer's four passes and the two accumulations in <see cref="FrameGraph.Stage.ScreenTrace"/>. Null
     /// under <see cref="NoScreenTrace"/>. The renderer owns them.
     /// </summary>
-    private ScreenTraceImages? AddScreenTracePasses(
-        ShaderLibrary shaders,
-        ScreenTraceSetting setting,
-        LightVolumePass? lightVolume
-    )
+    private ScreenTraceImages? AddScreenTracePasses(ShaderLibrary shaders, ScreenTraceSetting setting)
     {
         if (setting is not ScreenTrace trace)
             return null;
@@ -2958,8 +2568,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 surfaces: surfaceHistory,
                 pyramid: pyramid,
                 specular: specular,
-                guided: LightPyramidPass.SwitchedOn(),
-                lightVolume: lightVolume?.Buffer
+                guided: LightPyramidPass.SwitchedOn()
             )
         );
         if (images.Guided)
@@ -3047,7 +2656,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
     private CompositePass AddLightingPasses(
         ShaderLibrary shaders,
         ScreenTraceImages? tracer,
-        LightVolumePass? volume,
         ContactOcclusionPass? contact
     )
     {
@@ -3081,7 +2689,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             constants: ShadingConstants,
             scatter: ScatterImages is not null,
             tracer: tracer,
-            volume: volume,
             targets: targets,
             contact: contact
         );
@@ -3097,11 +2704,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ShaderLibrary shaders,
         RendererOptions options,
         ScreenTraceImages? tracer,
-        LightVolumePass? volume,
         ContactOcclusionPass? contact
     )
     {
-        CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, volume: volume, contact: contact);
+        CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, contact: contact);
         Graph.Add(FrameGraph.Stage.Haze, new HazePass(device: device, shaders: shaders, layouts: layouts));
         Graph.Add(
             FrameGraph.Stage.Transparent,

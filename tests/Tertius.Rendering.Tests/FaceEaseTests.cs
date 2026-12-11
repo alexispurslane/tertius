@@ -1,7 +1,7 @@
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// THE EASE OF A REDRAWN FACE (face_ease.glsl), the rule that the map's irradiance and the light volume's far lobes share.
+/// THE EASE OF A REDRAWN FACE (face_ease.glsl), the rule that the map's irradiance and its eased specular levels share.
 /// The shaders count the draws in a uint, which wraps after 2^32 draws. A probe runs the rule on the GPU
 /// (face_ease_probe.comp).
 /// </summary>

@@ -281,7 +281,6 @@ public sealed class CameraCutExposureTests
                 ScreenTrace = new NoScreenTrace(),
                 EnvironmentMap = new NoEnvironmentMap(),
                 LocalShadows = new NoLocalShadows(),
-                LightVolume = false,
                 LightPairs = new EveryLightPair(),
                 Subsurface = new NoSubsurface(),
                 Impostors = false,

@@ -41,11 +41,10 @@ public sealed class BatcherDeformTests
             VertexCount: (uint)CylinderData.Vertices.Length,
             Radius: GeometryStore.Radius(CylinderData.Vertices),
             Deform: CylinderDeform,
-            Closed: true,
-            Clusters: StagedMesh.Of(CylinderData).Clusters
+            Closed: true
         )
         {
-            Box = MeshClusters.Enclosing(StagedMesh.Of(CylinderData).Clusters),
+            Box = StagedMesh.Of(CylinderData).Box,
         },
         new(
             FirstIndex: 36 + (uint)CylinderData.Indices.Length,
@@ -57,7 +56,7 @@ public sealed class BatcherDeformTests
             Closed: true
         )
         {
-            Box = MeshClusters.Enclosing(StagedMesh.Of(BoxData).Clusters),
+            Box = StagedMesh.Of(BoxData).Box,
         },
     ];
 
@@ -152,63 +151,6 @@ public sealed class BatcherDeformTests
     private static int[] VertexOffsets(PreparedScene scene) =>
         [.. scene.Commands.AsSpan(0, scene.CommandCount).ToArray().Select(command => command.VertexOffset)];
 
-    /// <summary>
-    /// THE REST CLASS (#93): the class chooses which group of a light-volume face an instance's paint joins. A
-    /// deformed mesh can change its shape inside an unchanged pose, so it is a mover, also where its pose and its rig's
-    /// pose equal those of the tick before. A rigid instance with the same pose is at rest.
-    /// </summary>
-    [Fact]
-    public void APosedInstanceIsAMoverAndARigidOneWithTheSamePoseIsAtRest()
-    {
-        RenderSnapshot snapshot = Empty();
-        snapshot.Instances.Add(Instance(Rigid, new(-1, 0, -5)));
-        AddPosed(snapshot, Instance(Cylinder, new(1, 0, -5)), CylinderRest);
-
-        PreparedInstance[] placed = Prepare(snapshot, Roomy).PlacedSpan.ToArray();
-
-        placed.Single(p => p.Mesh == Rigid).AtRest.Should().BeTrue("the rigid box keeps its pose");
-        placed.Single(p => p.Mesh >= StaticMeshCount).AtRest.Should().BeFalse("a deformed copy can change its shape");
-    }
-
-    /// <summary>THE REST CLASS (#93): a rigid instance that only turned since the tick before is a mover.</summary>
-    [Fact]
-    public void ARigidInstanceThatOnlyTurnedIsAMover()
-    {
-        RenderSnapshot snapshot = Empty();
-        RenderInstance box = Instance(Rigid, new(0, 0, -5));
-        box.PreviousRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.01f);
-        snapshot.Instances.Add(box);
-
-        Prepare(snapshot, Roomy).PlacedSpan[0].AtRest.Should().BeFalse();
-    }
-
-    /// <summary>THE REST CLASS (#93): a rigid instance that only changed its scale since the tick before is a mover.</summary>
-    [Fact]
-    public void ARigidInstanceThatOnlyChangedItsScaleIsAMover()
-    {
-        RenderSnapshot snapshot = Empty();
-        RenderInstance box = Instance(Rigid, new(0, 0, -5));
-        box.PreviousScale = new(0.9f);
-        snapshot.Instances.Add(box);
-
-        Prepare(snapshot, Roomy).PlacedSpan[0].AtRest.Should().BeFalse();
-    }
-
-    /// <summary>
-    /// THE REST CLASS (#93): a previous scale with no volume, such as an unset one, counts as the current scale, as the
-    /// motion's interpolation takes it, so an instance whose pose is otherwise unchanged is at rest.
-    /// </summary>
-    [Fact]
-    public void AnInstanceWithAPreviousScaleOfNoVolumeAndAnUnchangedPoseIsAtRest()
-    {
-        RenderSnapshot snapshot = Empty();
-        RenderInstance box = Instance(Rigid, new(0, 0, -5));
-        box.PreviousScale = Vector3.Zero;
-        snapshot.Instances.Add(box);
-
-        Prepare(snapshot, Roomy).PlacedSpan[0].AtRest.Should().BeTrue();
-    }
-
     [Fact]
     public void ADeformedCopyOfAClosedMeshDrawsInTheClosedOneSidedRunOfTheBackFacePass()
     {
@@ -278,20 +220,6 @@ public sealed class BatcherDeformTests
             );
         scene.VisibleSpan[0].Mesh.Should().Be(StaticMeshCount);
         VertexOffsets(scene).Should().Equal(RegionBase);
-    }
-
-    [Fact]
-    public void ADeformedCopyLeavesTheLightVolumesCaptureEveryCluster()
-    {
-        // The copy's vertices move with the pose, so the static mesh's cluster boxes need not hold them, and the capture
-        // takes every triangle of the copy (LightVolumePass.NextReachingRun).
-        RenderSnapshot snapshot = Empty();
-        AddPosed(snapshot, Instance(Cylinder, new(0, 0, -10)), CylinderRest);
-
-        PreparedScene scene = Prepare(snapshot, Roomy);
-
-        Meshes[Cylinder].Clusters.Should().NotBeNullOrEmpty();
-        scene.Meshes[StaticMeshCount].Clusters.Should().BeNull();
     }
 
     [Fact]

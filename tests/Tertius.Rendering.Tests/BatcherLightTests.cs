@@ -281,6 +281,38 @@ public sealed class BatcherLightTests
         scene.LightSpan.ToArray().Select(light => light.Position).Should().Equal(new Vector3(0, 0, -50));
     }
 
+    /// <summary>
+    /// The screen probes' rays hit surfaces off the screen near the camera, so under the probes the batch keeps a light
+    /// behind the camera whose reach comes within 9.5 m of the eye along every axis (<see cref="ScreenProbePass.KeepsLight"/>).
+    /// The rule is a box around the eye: a light 15 m out along each axis, 26 m from the eye, reaches into it. Without the
+    /// probes, no view sees any of these lights' reach.
+    /// </summary>
+    [Fact]
+    public void UnderTheScreenProbesALightBehindTheCameraStaysWhenItsReachComesWithinNineAndAHalfMetersOfTheEye()
+    {
+        RenderSnapshot snapshot = Dark();
+        // Each lamp's reach is 10 m. Behind the eye along z, the reach stops 9.4 m and 9.6 m from the eye.
+        snapshot.Lights.Add(Lamp(new(0, 0, 19.4f)));
+        snapshot.Lights.Add(Lamp(new(0, 0, 19.6f)));
+        snapshot.Lights.Add(Lamp(new(15, 15, 15)));
+        var probes = new SceneBatcher(
+            cascadedLights: 1,
+            shadowMapSize: ShadowMap.DefaultSize,
+            depthRangeScale: 16f,
+            screenProbes: true
+        );
+
+        Prepare(snapshot: snapshot).LightCount.Should().Be(0, "no view sees the lights' reach");
+        Prepare(snapshot: snapshot, batcher: probes)
+            .LightSpan.ToArray()
+            .Select(light => light.Position)
+            .Should()
+            .BeEquivalentTo(
+                [new Vector3(0, 0, 19.4f), new Vector3(15, 15, 15)],
+                "the probes keep the lights whose reach enters the box of half side 9.5 m around the eye"
+            );
+    }
+
     [Fact]
     public void ALightsReachEndsWhereItsIrradianceFallsBelowTheCutoffOfTheFramesHighestExposure()
     {

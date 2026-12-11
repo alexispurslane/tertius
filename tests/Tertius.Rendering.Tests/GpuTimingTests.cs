@@ -34,7 +34,7 @@ public sealed class GpuTimingTests
         ScreenTraceSetting screenTrace = default,
         SubsurfaceSetting subsurface = default,
         bool passTimestamps = true,
-        bool lightVolume = false,
+        bool screenProbes = false,
         bool stepTimestamps = false
     )
     {
@@ -45,7 +45,7 @@ public sealed class GpuTimingTests
             screenTrace: screenTrace,
             subsurface: subsurface,
             passTimestamps: passTimestamps,
-            lightVolume: lightVolume,
+            screenProbes: screenProbes,
             stepTimestamps: stepTimestamps
         );
         if (!renderer.TimesPasses)
@@ -184,57 +184,32 @@ public sealed class GpuTimingTests
             );
     }
 
-    /// <summary>The light volume's name, which its timings carry.</summary>
-    private const string LightVolume = "directional light volume";
+    /// <summary>The screen probe pass's name, which its timings carry.</summary>
+    private const string ScreenProbes = "screen probes";
 
-    /// <summary>The steps of the light volume in recording order, as its step timings name them after its own name.</summary>
-    private static readonly string[] LightVolumeSteps =
-    [
-        "border",
-        "capture",
-        "transfer to the coarser grids",
-        "planes",
-        "shading",
-        "outgoing light",
-        "plane visibility",
-        "tap visibility",
-        "movers' tap steps",
-        "movers' taps",
-        "movers' border taps",
-        "bounce 1 prep",
-        "bounce 1 sweep of the 1 m grid",
-        "bounce 1 sweep of the 0.5 m grid",
-        "bounce 1 sweep of the 0.25 m grid",
-        "bounce 1 filter",
-        "bounce 1 bounce",
-        "bounce 2 prep",
-        "bounce 2 sweep of the 1 m grid",
-        "bounce 2 sweep of the 0.5 m grid",
-        "bounce 2 sweep of the 0.25 m grid",
-        "bounce 2 filter",
-        "snap blend",
-    ];
+    /// <summary>The steps of the screen probe pass in recording order, as its step timings name them after its own name.</summary>
+    private static readonly string[] ScreenProbeSteps = ["placement", "rays", "filter", "harmonics", "integration"];
 
     [Fact]
-    public void WithStepTimestampsTheLightVolumeTimesEachStepInOrderAndTheTimingsStillAddUpToTheSpan()
+    public void WithStepTimestampsTheScreenProbesTimeEachStepInOrderAndTheTimingsStillAddUpToTheSpan()
     {
-        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: true, lightVolume: true, stepTimestamps: true);
+        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: true, screenProbes: true, stepTimestamps: true);
 
         PassTiming[] passes = timings.Passes.ToArray();
-        int first = Array.FindIndex(passes, pass => pass.Pass.StartsWith(LightVolume, StringComparison.Ordinal));
-        first.Should().BeGreaterThanOrEqualTo(0, "the renderer has the light volume");
-        PassTiming[] volume = [.. passes.Skip(first).Take(LightVolumeSteps.Length + 1)];
-        volume
+        int first = Array.FindIndex(passes, pass => pass.Pass.StartsWith(ScreenProbes, StringComparison.Ordinal));
+        first.Should().BeGreaterThanOrEqualTo(0, "the renderer has the screen probes");
+        PassTiming[] probes = [.. passes.Skip(first).Take(ScreenProbeSteps.Length + 1)];
+        probes
             .Select(pass => pass.Pass)
             .Should()
             .Equal(
-                [.. LightVolumeSteps.Select(step => $"{LightVolume}: {step}"), LightVolume],
+                [.. ScreenProbeSteps.Select(step => $"{ScreenProbes}: {step}"), ScreenProbes],
                 "each step has its own stamp, and the pass's own timing holds what it records after its last step"
             );
-        volume
+        probes
             .Select(pass => pass.Stage)
             .Should()
-            .AllBeEquivalentTo(volume[^1].Stage, "a step is part of its pass, so the render scale weighs it the same");
+            .AllBeEquivalentTo(probes[^1].Stage, "a step is part of its pass, so the render scale weighs it the same");
         passes
             .Sum(pass => pass.Milliseconds)
             .Should()
@@ -242,16 +217,16 @@ public sealed class GpuTimingTests
     }
 
     [Fact]
-    public void WithoutStepTimestampsTheLightVolumeHasOneTiming()
+    public void WithoutStepTimestampsTheScreenProbesHaveOneTiming()
     {
-        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: true, lightVolume: true);
+        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: true, screenProbes: true);
 
         timings
             .Passes.ToArray()
             .Select(pass => pass.Pass)
-            .Where(pass => pass.StartsWith(LightVolume, StringComparison.Ordinal))
+            .Where(pass => pass.StartsWith(ScreenProbes, StringComparison.Ordinal))
             .Should()
-            .Equal([LightVolume], "step timestamps are off by default, so measured runs keep one stamp per pass");
+            .Equal([ScreenProbes], "step timestamps are off by default, so measured runs keep one stamp per pass");
     }
 
     [Fact]
@@ -259,12 +234,12 @@ public sealed class GpuTimingTests
     {
         string[] groups =
         [
-            .. TimingsOfTheThirdFrame(passTimestamps: false, lightVolume: true)
+            .. TimingsOfTheThirdFrame(passTimestamps: false, screenProbes: true)
                 .Passes.ToArray()
                 .Select(pass => pass.Pass),
         ];
 
-        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: false, lightVolume: true, stepTimestamps: true);
+        GpuTimings timings = TimingsOfTheThirdFrame(passTimestamps: false, screenProbes: true, stepTimestamps: true);
 
         timings
             .Passes.ToArray()
@@ -274,19 +249,19 @@ public sealed class GpuTimingTests
     }
 
     /// <summary>
-    /// The timings of the first frame that reports any, of the test scene, with or without pass timestamps, the light
-    /// volume and step timestamps, with the pass named <paramref name="skipped"/> skipped.
+    /// The timings of the first frame that reports any, of the test scene, with or without pass timestamps, the screen
+    /// probes (the pass that marks its steps) and step timestamps, with the pass named <paramref name="skipped"/> skipped.
     /// </summary>
     private static GpuTimings TimingsOfTheThirdFrame(
         bool passTimestamps,
         string? skipped = null,
-        bool lightVolume = false,
+        bool screenProbes = false,
         bool stepTimestamps = false
     )
     {
         VulkanRenderer renderer = TimedRenderer(
             passTimestamps: passTimestamps,
-            lightVolume: lightVolume,
+            screenProbes: screenProbes,
             stepTimestamps: stepTimestamps
         );
         try

@@ -98,22 +98,12 @@ public sealed class RendererOptions
     public ScreenTraceSetting ScreenTrace { get; set; } = Rendering.ScreenTrace.Default;
 
     /// <summary>
-    /// Local diffuse light from live geometry, which also darkens the environment's broad reflections. It runs only with
-    /// <see cref="ScreenProbes"/> off, until its removal (issue #226). The environment variable TERTIUS_LIGHT_VOLUME=0
-    /// turns it off.
-    /// </summary>
-    public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
-
-    /// <summary>
     /// The screen probe gather (issue #223), the renderer's diffuse light: probes on the screen trace hardware rays, and
-    /// each ray's hit is lit like a pixel. It replaces the light volume, which it turns off. It needs a device with ray
-    /// queries. On by default (issue #225). The environment variable TERTIUS_SCREEN_PROBES=0 turns it off and brings back
-    /// the light volume, for comparisons with the old picture.
+    /// each ray's hit is lit like a pixel. It needs a device with ray queries. On by default (issue #225). With the probes
+    /// off, the composite takes the environment's diffuse light (its closed form). The option stays for comparisons. The
+    /// environment variable TERTIUS_SCREEN_PROBES=0 turns it off.
     /// </summary>
     public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") != "0";
-
-    /// <summary>Whether the light volume runs: <see cref="LightVolume"/>, unless <see cref="ScreenProbes"/> replaces it.</summary>
-    internal bool VolumeOn => LightVolume && !ScreenProbes;
 
     /// <summary>
     /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
@@ -180,9 +170,9 @@ public sealed class RendererOptions
 
     /// <summary>
     /// Whether a pass that marks its steps also gets a timestamp after each of them, so that
-    /// <see cref="RenderStats.GpuTimings"/> splits the pass's time by step. Today only the directional light volume marks
-    /// its steps. A step's timing has the name of its pass and of the step, such as "directional light volume: capture",
-    /// and the pass's own timing then holds only what the pass records after its last step. It works only together with
+    /// <see cref="RenderStats.GpuTimings"/> splits the pass's time by step. Today only the screen probes mark their steps.
+    /// A step's timing has the name of its pass and of the step, such as "screen probes: rays", and the pass's own timing
+    /// then holds only what the pass records after its last step. It works only together with
     /// <see cref="PassTimestamps"/>, because a stamp inside a cost group would split the group that the render scale
     /// weighs. Off by default, so that a measured run keeps one timestamp per pass (ARCHITECTURE.md, "GPU timings").
     /// </summary>

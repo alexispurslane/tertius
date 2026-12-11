@@ -73,8 +73,8 @@ internal struct GpuTopInstance
 /// <remarks>
 /// <para>
 /// The pass also writes the frame's table of <see cref="GpuRayInstance"/>, whose entry i the top level's instance of
-/// custom index i names. A hit reads its triangle through the table's addresses, as the light volume's capture does
-/// (volume_capture.comp), and its material from the frame's material buffer.
+/// custom index i names. A hit reads its triangle through the table's addresses (ray_hit.glsl), and its material from the
+/// frame's material buffer.
 /// </para>
 /// <para>
 /// Per-frame resources (the top level, its instances, the table, the deformed bottom levels and the scratch) belong to

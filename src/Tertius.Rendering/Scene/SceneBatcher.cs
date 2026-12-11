@@ -11,11 +11,6 @@ namespace Tertius.Rendering;
 /// Whether the mesh bounds a volume (<see cref="MeshClosure.IsClosed"/>), which its upload computes once. A deformed copy
 /// keeps its mesh's.
 /// </param>
-/// <param name="Clusters">
-/// The boxes of the mesh's clusters of triangles (<see cref="MeshClusters"/>), from which the light volume's capture
-/// takes only those that reach a level's grid, or null when every cluster counts: for a deformed copy, whose vertices
-/// move with its pose.
-/// </param>
 internal readonly record struct MeshInfo(
     uint FirstIndex,
     uint IndexCount,
@@ -23,22 +18,21 @@ internal readonly record struct MeshInfo(
     uint VertexCount,
     float Radius,
     MeshDeform? Deform,
-    bool Closed,
-    ClusterBox[]? Clusters = null
+    bool Closed
 )
 {
     /// <summary>
     /// The mesh's coarser levels of detail, coarsest last, which follow its own indices in the index buffer. Each one
-    /// indexes the mesh's vertices, so a deformed copy keeps its mesh's. The camera draws the mesh itself, and the light
-    /// volume's capture reads one level for each grid level (<see cref="LightVolumePass.CapturedLevelOf"/>).
+    /// indexes the mesh's vertices, so a deformed copy keeps its mesh's. The camera and the ray scene draw the mesh itself,
+    /// and no pass reads the coarser levels now.
     /// </summary>
     public ReadOnlyMemory<LodRange> Lods { get; init; }
 
     /// <summary>
-    /// The box of the mesh's triangles in mesh space, or null when <see cref="Clusters"/> is null: for a deformed copy,
-    /// which only <see cref="Radius"/> bounds.
+    /// The box of the mesh's triangles in mesh space, or null for a deformed copy, which only <see cref="Radius"/> bounds,
+    /// and for a mesh without a triangle.
     /// </summary>
-    public ClusterBox? Box { get; init; }
+    public MeshBox? Box { get; init; }
 
     /// <summary>
     /// The index range of level <paramref name="level"/> of the mesh: 0 is the mesh itself, and k is its k-th coarser
@@ -46,22 +40,13 @@ internal readonly record struct MeshInfo(
     /// </summary>
     public (uint FirstIndex, uint IndexCount) RangeOf(int level) =>
         level == 0 ? (FirstIndex, IndexCount) : (Lods.Span[level - 1].FirstIndex, Lods.Span[level - 1].IndexCount);
-
-    /// <summary>
-    /// The cluster boxes of level <paramref name="level"/> of the mesh (<see cref="MeshClusters"/>): <see cref="Clusters"/>
-    /// for 0 and the level's own for k, since each level is an index list of its own. Null when <see cref="Clusters"/> is
-    /// null, for a deformed copy, whose vertices move out of every level's boxes.
-    /// </summary>
-    public ClusterBox[]? ClustersOf(int level) =>
-        Clusters is null || level == 0 ? Clusters : Lods.Span[level - 1].Clusters;
 }
 
 /// <summary>A level of detail of a mesh in the global index buffer.</summary>
 /// <param name="FirstIndex">The level's first index in the global index buffer.</param>
 /// <param name="IndexCount">The level's index count, three for each triangle.</param>
 /// <param name="Error">The level's error, in meters of mesh space: meshoptimizer's estimate, as <see cref="MeshLod.Error"/> describes it.</param>
-/// <param name="Clusters">The boxes of the level's clusters of triangles (<see cref="MeshClusters"/>), in mesh space.</param>
-internal readonly record struct LodRange(uint FirstIndex, uint IndexCount, float Error, ClusterBox[]? Clusters = null);
+internal readonly record struct LodRange(uint FirstIndex, uint IndexCount, float Error);
 
 /// <summary>
 /// Turns a <see cref="RenderSnapshot"/> into GPU-ready arrays on the render thread: interpolates the camera, the
@@ -74,11 +59,12 @@ internal readonly record struct LodRange(uint FirstIndex, uint IndexCount, float
 /// <param name="cascadedLights">How many far lights get a cascade set, 0 to <see cref="RendererOptions.MaxCascadedLights"/>.</param>
 /// <param name="shadowMapSize">The side of each cascade's shadow map in texels, <see cref="ShadowMap.Size"/>.</param>
 /// <param name="depthRangeScale">How many times deeper than wide each cascade box is, <see cref="ShadowMap.DepthRangeScale"/>.</param>
+/// <param name="screenProbes">Whether the screen probes run, so that the lights near the eye stay (<see cref="ScreenProbePass.KeepsLight"/>).</param>
 internal sealed class SceneBatcher(
     int cascadedLights,
     int shadowMapSize,
     float depthRangeScale,
-    bool lightVolume = false
+    bool screenProbes = false
 )
 {
     private const float DefaultVerticalFov = MathF.PI / 3f;
@@ -552,7 +538,6 @@ internal sealed class SceneBatcher(
             ) with
             {
                 PlacedIndex = scene.PlacedCount - 1,
-                AtRest = !scene.IsDeformed(mesh) && AtRest(instance),
                 PositionInHome = PositionInHomeOf(instance: instance, alpha: alpha),
             };
             Contract.Assert(NamesOnePlace(instance, snapshot.Home.Origin));
@@ -563,18 +548,6 @@ internal sealed class SceneBatcher(
                 scene.AddVisible() = placed with { Depth = Vector3.Dot(placement.Position, camera.Forward) };
         }
     }
-
-    /// <summary>
-    /// Whether <paramref name="instance"/> cannot move on its own (<see cref="RenderFlags.CanMove"/>) and the snapshot's pose
-    /// of it equals its previous pose exactly. Both poses are relative to one origin, so the camera's motion never enters
-    /// the comparison. An unset previous rotation makes a mover. The flag keeps a loose thing a mover while it lies still,
-    /// so its light does not change when it stops (#191).
-    /// </summary>
-    private static bool AtRest(in RenderInstance instance) =>
-        (instance.Flags & RenderFlags.CanMove) == 0
-        && instance.Position == instance.PreviousPosition
-        && instance.Rotation == instance.PreviousRotation
-        && instance.Scale == PreviousScale(instance);
 
     /// <summary>
     /// The place of <paramref name="instance"/> in the camera's home at <paramref name="alpha"/>: its snapshot's place in
@@ -616,7 +589,7 @@ internal sealed class SceneBatcher(
         if (mesh.Box is { } own)
         {
             Quaternion turn = toMap * instance.Rotation;
-            Vector3 middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, turn);
+            var middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, turn);
             Vector3 half = (own.Max - own.Min) / 2 * instance.Scale;
             Vector3 reach =
                 Vector3.Abs(Vector3.Transform(half.X * Vector3.UnitX, turn))
@@ -1546,15 +1519,16 @@ internal sealed class SceneBatcher(
 
     /// <summary>
     /// Whether a prepared light can light a surface that a view draws: it lies within
-    /// <see cref="ShaderInput.PositionLimit"/> of the eye, and the main view keeps it (<see cref="PreparedLight.InMainView"/>)
-    /// or its reach sphere is not outside the frustum of a drawn face of a map that keeps the light: a map at or above
-    /// the light's map, in the map's axes.
+    /// <see cref="ShaderInput.PositionLimit"/> of the eye, and the main view keeps it (<see cref="PreparedLight.InMainView"/>),
+    /// or under the screen probes its reach comes near the eye (<see cref="ScreenProbePass.KeepsLight"/>), or its reach
+    /// sphere is not outside the frustum of a drawn face of a map that keeps the light: a map at or above the light's map,
+    /// in the map's axes.
     /// </summary>
     private bool Reaches(ReadOnlySpan<FaceMask> faces, Quaternion[] axes, in PreparedLight light) =>
         ShaderInput.InPositionRange(light.Position, 0f)
         && (
             light.InMainView
-            || (lightVolume && LightVolumePass.Intersects(light.Position, light.Reach))
+            || (screenProbes && ScreenProbePass.KeepsLight(light.Position, light.Reach))
             || AnyFaceKeeps(faces: faces, lightMap: light.Map, axes: axes, center: light.Position, radius: light.Reach)
         );
 

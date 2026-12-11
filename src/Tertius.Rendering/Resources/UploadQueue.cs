@@ -164,8 +164,8 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     /// <summary>
     /// Refuses a given LOD chain that a pass cannot read: a level must be one or more whole triangles of the mesh's
     /// <paramref name="vertexCount"/> vertices, and its error a finite number at least the error of the level before, and
-    /// at least 0 for the first level. The light volume's capture reads a level through the index buffer's address,
-    /// unchecked (https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 15).
+    /// at least 0 for the first level. A shader that reads a level through the index buffer's address reads it unchecked
+    /// (https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 15).
     /// </summary>
     private static void CheckLods(ImmutableArray<MeshLod> lods, uint vertexCount)
     {

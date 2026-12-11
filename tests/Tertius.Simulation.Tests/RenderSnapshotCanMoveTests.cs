@@ -5,7 +5,7 @@ using static Tertius.Simulation.Tests.RenderSnapshotSupport;
 namespace Tertius.Simulation.Tests;
 
 /// <summary>
-/// Which objects of a render snapshot can move on their own (<see cref="RenderFlags.CanMove"/>, #191). The light volume treats
+/// Which objects of a render snapshot can move on their own (<see cref="RenderFlags.CanMove"/>, #191). The renderer treats
 /// those as movers in every frame, so the answer says what the object can do, not what it did in the last tick.
 /// </summary>
 public sealed class RenderSnapshotCanMoveTests

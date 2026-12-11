@@ -101,8 +101,8 @@ public sealed partial class FrameTree
     private Double3[] stepAcceleration = new Double3[64];
 
     // How many times each numeric frame's origin moved in its parent while its contents kept their places there
-    // (ShiftNumeric, JumpFollowingFrame), and the last such move. The renderer carries the light volume's anchor across
-    // a shift of the camera's home with them (see OriginShiftsOf).
+    // (ShiftNumeric, JumpFollowingFrame), and the last such move. The render snapshot hands them to the renderer with the
+    // camera's home (see OriginShiftsOf).
     private long[] originShiftCount = new long[64];
     private Double3[] lastOriginShift = new Double3[64];
 

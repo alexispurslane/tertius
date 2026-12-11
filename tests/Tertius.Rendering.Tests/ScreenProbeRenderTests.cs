@@ -114,25 +114,218 @@ public sealed class ScreenProbeRenderTests
         }
     }
 
+    /// <summary>
+    /// The camera stands inside the closed box of <see cref="TheInsideOfAClosedBoxOnALitFloorStaysDark"/> and looks 20° down
+    /// at its floor, a mirror. Most of the mirror's rays meet the box's far wall on the screen, and a hit carries the light
+    /// that leaves the wall's pixel. Under the probes that is the probes' light, as the composite gives the wall itself, so
+    /// the reflected walls stay as dark as the walls. The closed forms of the environment light the walls and their
+    /// reflection without the probes.
+    /// </summary>
+    [Fact]
+    public void InsideAClosedBoxAMirrorFloorShowsTheWallsAsDarkAsTheProbesLightThem()
+    {
+        float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -20);
+        float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -20);
+        lit.Should().BeGreaterThan(0.02f, "the closed forms light the walls and their reflection without the probes");
+        probed
+            .Should()
+            .BeLessThan(0.05f * lit, "a reflected wall takes the probes' light, which no ray brings into the box");
+    }
+
+    /// <summary>
+    /// The camera inside the closed box looks straight down at the mirror floor, so every ray of the mirror leaves the
+    /// screen toward the ceiling behind the camera. A miss reads the environment, which holds the light at the eye, and
+    /// takes the probes' share of it at the floor, as the composite's broad reflection does: the probes see no light where
+    /// the environment sees the sky, so the share is near 0.
+    /// </summary>
+    [Fact]
+    public void InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesShareOfTheEnvironment()
+    {
+        float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90);
+        float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90);
+        lit.Should().BeGreaterThan(0.02f, "a miss reads the environment's light without the probes");
+        probed
+            .Should()
+            .BeLessThan(0.05f * lit, "a miss takes the probes' share of the environment's light at the floor");
+    }
+
+    /// <summary>
+    /// The mean luminance of the image of the closed box with a mirror floor, under the screen tracer, with the camera
+    /// turned <paramref name="pitch"/> degrees about the x axis, negative down.
+    /// </summary>
+    private static float MeanLuminanceOverAMirrorFloor(bool screenProbes, float pitch)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: screenProbes
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch * MathF.PI / 180);
+            scene.Camera.Rotation = turn;
+            scene.Camera.PreviousRotation = turn;
+            AddClosedBox(scene: scene, box: box, material: white, floor: mirror);
+            for (int frame = 0; frame < 5; frame++)
+                renderer.Render(scene, 1f);
+            return MeanLuminance(renderer, scene);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A furnace with a mirror floor: the camera stands inside a closed box whose walls of albedo 0.5 glow with one
+    /// radiance L, looks 20° down, and the floor is a mirror without glow. A wall shows L (1 + 0.5) under the probes: its
+    /// glow and the probes' diffuse light (<see cref="InsideAGlowingClosedBoxEverySurfaceTakesTheGlowAsItsDiffuseLight"/>).
+    /// The mirror's ray that meets the far wall carries the light that leaves the wall's pixel, so the reflection shows
+    /// the wall as bright as the wall itself. A hit that read no probe light would show the glow alone, L, two thirds of it.
+    /// </summary>
+    [Fact]
+    public void InsideAGlowingClosedBoxAMirrorFloorShowsTheFarWallAsBrightAsTheWallItself()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(
+                    BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1),
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Emissive: new(0.5f, 0.5f, 0.5f)
+                )
+            );
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -20 * MathF.PI / 180);
+            scene.Camera.Rotation = turn;
+            scene.Camera.PreviousRotation = turn;
+            AddClosedBox(scene: scene, box: box, material: glow, floor: mirror);
+            for (int frame = 0; frame < 8; frame++)
+                renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+            // A point on the far wall, half a meter above the floor, and its mirror image half a meter below the floor.
+            float wall = MeanLuminanceAround(hdr, turn, new(0, BoxLow.Y + 0.5f, BoxLow.Z));
+            float reflection = MeanLuminanceAround(hdr, turn, new(0, BoxLow.Y - 0.5f, BoxLow.Z));
+            wall.Should().BeGreaterThan(0.05f, "the walls glow");
+            (reflection / wall)
+                .Should()
+                .BeInRange(0.9f, 1.1f, "the hit carries the wall's glow and its diffuse light from the probes");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A mirror floor under the open sky of the hemisphere, seen straight down: every ray of the mirror leaves the screen
+    /// toward the sky. The scene has no star, so the sky alone lights the mirror: a star's highlight would outshine the
+    /// sky's reflection. The probes on the floor see the same sky as the environment, so their share is near 1 and a
+    /// miss keeps the environment's reflection whole, as it does without the probes. A miss that read no probe share
+    /// would be black.
+    /// </summary>
+    [Fact]
+    public void UnderAnOpenSkyAMirrorFloorWhoseRaysLeaveTheScreenKeepsTheEnvironmentsReflection()
+    {
+        float lit = MirrorUnderTheSkyLuminance(screenProbes: false);
+        float probed = MirrorUnderTheSkyLuminance(screenProbes: true);
+        lit.Should().BeGreaterThan(0.02f, "the mirror reflects the sky");
+        (probed / lit).Should().BeInRange(0.8f, 1.05f, "the probes see the sky that the environment holds");
+    }
+
+    private static float MirrorUnderTheSkyLuminance(bool screenProbes)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: screenProbes
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
+            scene.Lights.Clear();
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+            scene.Camera.Rotation = turn;
+            scene.Camera.PreviousRotation = turn;
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 20), entity: 1)
+            );
+            for (int frame = 0; frame < 5; frame++)
+                renderer.Render(scene, 1f);
+            return MeanLuminance(renderer, scene);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The mean luminance of the 5 × 5 pixels of <paramref name="hdr"/> around the pixel where the camera at the origin,
+    /// turned by <paramref name="turn"/>, sees the point <paramref name="world"/>.
+    /// </summary>
+    private static float MeanLuminanceAround(float[] hdr, Quaternion turn, Vector3 world)
+    {
+        var view = Vector3.Transform(world, Quaternion.Inverse(turn));
+        float scale = MathF.Tan(Gpu.Fov / 2);
+        float aspect = (float)Width / Height;
+        int column = (int)((1 + view.X / -view.Z / (scale * aspect)) / 2 * Width);
+        int row = (int)((1 - view.Y / -view.Z / scale) / 2 * Height);
+        double sum = 0;
+        for (int y = row - 2; y <= row + 2; y++)
+        for (int x = column - 2; x <= column + 2; x++)
+            sum += Luminance(hdr, (y * Width + x) * 4);
+        return (float)(sum / 25);
+    }
+
     /// <summary>The inner corners of the closed box around the camera, in m, and the thickness of its walls.</summary>
     private static readonly Vector3 BoxLow = new(-1, -1, -2),
         BoxHigh = new(1, 1, 0.5f);
 
     private const float BoxWall = 0.1f;
 
-    /// <summary>The six walls of the closed box of <paramref name="material"/> around the camera.</summary>
-    private static void AddClosedBox(RenderSnapshot scene, MeshId box, MaterialId material)
+    /// <summary>
+    /// The six walls of the closed box of <paramref name="material"/> around the camera, with a floor of
+    /// <paramref name="floor"/> when it is given.
+    /// </summary>
+    private static void AddClosedBox(RenderSnapshot scene, MeshId box, MaterialId material, MaterialId? floor = null)
     {
         Vector3 inner0 = BoxLow,
             inner1 = BoxHigh;
         Vector3 outer0 = inner0 - new Vector3(BoxWall),
             outer1 = inner1 + new Vector3(BoxWall);
         uint entity = 10;
-        void Wall(Vector3 min, Vector3 max) =>
-            scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
+        void Wall(Vector3 min, Vector3 max, MaterialId? own = null) =>
+            scene.Instances.Add(Slab(box: box, material: own ?? material, min: min, max: max, entity: entity++));
         Wall(outer0, outer1 with { X = inner0.X });
         Wall(outer0 with { X = inner1.X }, outer1);
-        Wall(outer0, outer1 with { Y = inner0.Y });
+        Wall(outer0, outer1 with { Y = inner0.Y }, floor);
         Wall(outer0 with { Y = inner1.Y }, outer1);
         Wall(outer0, outer1 with { Z = inner0.Z });
         Wall(outer0 with { Z = inner1.Z }, outer1);

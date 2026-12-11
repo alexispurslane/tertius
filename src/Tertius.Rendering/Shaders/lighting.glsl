@@ -113,12 +113,6 @@ struct DirectTerms
 {
     vec3 diffuse;
     vec3 specular;
-#ifdef VOLUME_JUDGES_LAMPS
-    // The light volume's shading (volume_shade.frag) alone defines VOLUME_JUDGES_LAMPS, after it includes volume.glsl.
-    // Its restraint judges each lamp's light alone (grayPaintKeeps), so modelLight's sum also holds, over the lamps,
-    // what gray paint keeps of each lamp's diffuse light. No other shader compiles the field.
-    vec3 grayKept;
-#endif
 };
 
 // The unit half vector of L and V, or `fallback` where L = −V and the two have no half vector.
@@ -805,10 +799,6 @@ void shapeLight(bool fiber, bool tinted, uint shape, ShadingInput s, SurfaceLobe
             vec3 diffuse = terms.diffuse * visibility;
             sum.diffuse += diffuse;
             sum.specular += terms.specular * visibility;
-#ifdef VOLUME_JUDGES_LAMPS
-            // The same shadowed light as the total, so the gray paint never keeps light that the shadow takes.
-            sum.grayKept += grayPaintKeeps(diffuse);
-#endif
         }
     }
 }
@@ -824,9 +814,6 @@ DirectTerms modelLight(
     DirectTerms sum;
     sum.diffuse = vec3(0.0);
     sum.specular = vec3(0.0);
-#ifdef VOLUME_JUDGES_LAMPS
-    sum.grayKept = vec3(0.0);
-#endif
     shapeLight(fiber, tinted, PointShape, s, lobes, V, shadowMaps, view, sum);
     shapeLight(fiber, tinted, TubeShape, s, lobes, V, shadowMaps, view, sum);
     shapeLight(fiber, tinted, RectShape, s, lobes, V, shadowMaps, view, sum);
