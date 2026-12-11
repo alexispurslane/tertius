@@ -341,6 +341,172 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
+    /// The coordinates change around a camera that stands still in the glowing closed box of
+    /// <see cref="TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight"/> (issue #237). The world does
+    /// not change: the box and the eye keep their places. When the camera boards a frame under its frame, as it boards the
+    /// shuttle on the surface, its home changes. When its home's origin shifts, its place in the home changes. Either way
+    /// the probes keep their cache, so the probe pass at the change costs what it costs on the frames before it. A cache
+    /// that started over would warm up, and the warm-up's 32 cache frames and 8 traces take many times one frame's rays.
+    /// </summary>
+    [Theory]
+    [InlineData(CoordinateChange.Boarding)]
+    [InlineData(CoordinateChange.HomeShift)]
+    public void AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(
+        CoordinateChange change
+    )
+    {
+        // Without the first still's warm-up draws, draw k is the k-th call of Render, so the timings name the change's draw.
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            warmUpFrames: 0,
+            screenProbes: true
+        );
+        try
+        {
+            RenderSnapshot scene = GlowingBoxInTheSurfaceFrame(renderer);
+            var probeMilliseconds = new Dictionary<long, double>();
+            long frame = 0;
+            void Film(int frames)
+            {
+                for (int i = 0; i < frames; i++, frame++)
+                {
+                    scene.Time += FrameHistoryTesting.FilmStep;
+                    renderer.Render(scene, 1f);
+                    if (renderer.LastFrameStats.GpuTimings is { } timings)
+                        foreach (PassTiming pass in timings.Passes.Span)
+                            if (pass.Pass == "screen probes")
+                                probeMilliseconds[timings.Frame] = pass.Milliseconds;
+                }
+            }
+
+            Film(30);
+            long changed = frame;
+            Change(scene, change);
+            Film(6);
+
+            double before = Enumerable.Range(1, 6).Max(back => probeMilliseconds[changed - back]);
+            probeMilliseconds[changed]
+                .Should()
+                .BeLessThan(2 * before, "the cache holds its cells across the change and does not warm up again");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The light of the still camera's view across the change of coordinates of
+    /// <see cref="AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt"/>. The world does not
+    /// change, so the settled light that the probes and their cache give the box's faces holds: the frame of the change
+    /// shows what the frame before it showed, within the 1% that the probes' rays vary by from frame to frame.
+    /// </summary>
+    [Theory]
+    [InlineData(CoordinateChange.Boarding)]
+    [InlineData(CoordinateChange.HomeShift)]
+    public void AChangeOfTheCoordinatesAroundAStillCameraKeepsTheLightOfItsView(CoordinateChange change)
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            RenderSnapshot scene = GlowingBoxInTheSurfaceFrame(renderer);
+            float before = FilmedMeanLuminance(renderer, scene, frames: 240);
+            Change(scene, change);
+            float after = FilmedMeanLuminance(renderer, scene, frames: 1);
+
+            before.Should().BeGreaterThan(1f, "the faces glow at 0.5 and their bounces add about four times that");
+            after.Should().BeApproximately(before, 0.01f * before, "the cache holds the settled light of every face");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    public enum CoordinateChange
+    {
+        /// <summary>The camera boards a frame under its frame: its frame, its home and its place in them change.</summary>
+        Boarding,
+
+        /// <summary>The camera's home moves its origin: its place in the home changes, and the home's count of shifts.</summary>
+        HomeShift,
+    }
+
+    // THE SURFACE FRAME: the camera's frame and home before the change, of id 1, with the eye 1 km above its origin and off
+    // its 1 m lattice. THE SHUTTLE FRAME: a frame of id 2 under it, with its origin 1,002 m above the surface frame's and the
+    // axes of the surface frame.
+    private const long SurfaceFrame = 1;
+    private const long ShuttleFrame = 2;
+    private static readonly Double3 EyeInTheSurfaceFrame = new(10.3, 1000.4, 0.2);
+    private static readonly Double3 EyeInTheShuttleFrame = new(10.3, -1.6, 0.2);
+
+    // The glowing closed box of albedo 0.8 around a camera that stands in the surface frame and looks at the box's floor.
+    private static RenderSnapshot GlowingBoxInTheSurfaceFrame(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId glow = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(0.5f))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        AddClosedBox(scene: scene, box: box, material: glow);
+        Look(scene: scene, position: Vector3.Zero, yaw: 0);
+        StandIn(scene: scene, frame: SurfaceFrame, eye: EyeInTheSurfaceFrame);
+        return scene;
+    }
+
+    private static void Change(RenderSnapshot scene, CoordinateChange change)
+    {
+        if (change == CoordinateChange.HomeShift)
+        {
+            scene.Home.Origin -= new Double3(0, 1000, 0);
+            scene.Home.LastShift = new(0, 1000, 0);
+            scene.Home.Shifts++;
+            PlaceInTheHome(scene);
+            return;
+        }
+        StandIn(scene: scene, frame: ShuttleFrame, eye: EyeInTheShuttleFrame);
+        scene.Chain.Add(
+            new(FrameId: SurfaceFrame, Rotation: Quaternion.Identity, PreviousRotation: Quaternion.Identity)
+            {
+                Origin = -EyeInTheSurfaceFrame,
+                PreviousOrigin = -EyeInTheSurfaceFrame,
+            }
+        );
+    }
+
+    /// <summary>
+    /// Places the render origin at <paramref name="eye"/> in the frame of id <paramref name="frame"/>, which becomes the
+    /// camera's frame, the only frame of its chain, and its home.
+    /// </summary>
+    private static void StandIn(RenderSnapshot scene, long frame, Double3 eye)
+    {
+        scene.Chain.Clear();
+        scene.Chain.Add(
+            new(FrameId: frame, Rotation: Quaternion.Identity, PreviousRotation: Quaternion.Identity)
+            {
+                Origin = -eye,
+                PreviousOrigin = -eye,
+            }
+        );
+        scene.OriginInFrame = eye;
+        scene.Home = new() { Id = frame, Origin = eye };
+        PlaceInTheHome(scene);
+    }
+
+    // Gives each instance of `scene` its place in the camera's home: its place from the render origin plus the origin's.
+    private static void PlaceInTheHome(RenderSnapshot scene)
+    {
+        for (int i = 0; i < scene.Instances.Count; i++)
+        {
+            RenderInstance instance = scene.Instances[i];
+            instance.PositionInHome = scene.Home.Origin + (Double3)instance.Position;
+            scene.Instances[i] = instance;
+        }
+    }
+
+    /// <summary>
     /// Cuts the camera to <paramref name="position"/>, turned by <paramref name="yaw"/> degrees about +y from -z and
     /// pitched 30° down.
     /// </summary>
@@ -580,10 +746,6 @@ public sealed class ScreenProbeRenderTests
         return MeanHdrLuminance(renderer);
     }
 
-    /// <summary>
-    /// The mean luminance of the HDR image after <paramref name="frames"/> frames of <paramref name="scene"/>, each one tick
-    /// after the last, as a film draws them: no frame is a still.
-    /// </summary>
     /// <summary>
     /// Films <paramref name="frames"/> frames of <paramref name="scene"/>, one tick of the clock each, so that each is one
     /// draw that continues the last and none is a still, and returns the last frame's mean HDR luminance.
