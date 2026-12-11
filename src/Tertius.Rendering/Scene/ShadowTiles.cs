@@ -153,14 +153,7 @@ internal sealed class ShadowTiles
                 continue;
             lights[light].Shadow = new(new AtlasTiles(First: views.Count, Count: tileCounts[light]));
             CollectReachable(light: lights[light], placed: placed);
-            AddViews(
-                light: light,
-                lights: lights,
-                placed: placed,
-                deformed: deformed,
-                views: views,
-                draws: draws
-            );
+            AddViews(light: light, lights: lights, placed: placed, deformed: deformed, views: views, draws: draws);
         }
     }
 

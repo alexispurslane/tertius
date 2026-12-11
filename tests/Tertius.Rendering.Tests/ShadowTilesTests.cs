@@ -644,14 +644,7 @@ public sealed class ShadowTilesTests
         var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
         Frame(tiles, [Spot(entity: 1, intensity: 1)]);
         // A frame without the holder throws before its submission, so its records stay as they were.
-        tiles.Update(
-            lights: [],
-            camera: Eye,
-            placed: [],
-            deformed: FrameMeshes.Static.Deformed,
-            views: [],
-            draws: []
-        );
+        tiles.Update(lights: [], camera: Eye, placed: [], deformed: FrameMeshes.Static.Deformed, views: [], draws: []);
         PreparedLight[] lights = [Spot(entity: 1, intensity: 1), Spot(entity: 2, intensity: 1.9f)];
 
         Frame(tiles, lights);
@@ -1260,11 +1253,13 @@ public sealed class ShadowTilesTests
         Vector3 shift = new(-3.5f, 1.25f, 12f);
         PreparedLight[] Lights(Vector3 by) => [Point(entity: 1, position: by), Spot(entity: 2, position: by)];
         PreparedInstance[] Casters(Vector3 by) =>
-            [Caster(entity: 7, position: new Vector3(6, 0, 0) + by), Caster(entity: 8, position: new Vector3(0, 0, -5) + by)];
+            [
+                Caster(entity: 7, position: new Vector3(6, 0, 0) + by),
+                Caster(entity: 8, position: new Vector3(0, 0, -5) + by),
+            ];
         Frame(tiles: tiles, lights: Lights(Vector3.Zero), casters: Casters(Vector3.Zero));
 
-        List<TileDraw> draws = Frame(tiles: tiles, lights: Lights(shift), casters: Casters(shift))
-            .Draws;
+        List<TileDraw> draws = Frame(tiles: tiles, lights: Lights(shift), casters: Casters(shift)).Draws;
 
         draws.Should().BeEmpty();
     }
