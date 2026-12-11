@@ -177,6 +177,21 @@ internal sealed unsafe class BarrierBatch
         uint layerCount = 0
     )
     {
+        uint layers = layerCount == 0 ? image.ArrayLayers - baseLayer : layerCount;
+        Contract.Requires(
+            !TransitionMeets(
+                image: image.Handle,
+                transitions: oldLayout != newLayout,
+                range: new(
+                    aspectMask: image.Aspect,
+                    baseMipLevel: baseMip,
+                    levelCount: mipCount,
+                    baseArrayLayer: baseLayer,
+                    layerCount: layers
+                )
+            ),
+            "a batch changes the layout of a subresource only in a barrier of its own, because Vulkan does not order the barriers of one command"
+        );
         if (imageCount == images.Length)
             Array.Resize(ref images, images.Length * 2);
         images[imageCount++] = new()
@@ -197,9 +212,30 @@ internal sealed unsafe class BarrierBatch
                 baseMipLevel: baseMip,
                 levelCount: mipCount,
                 baseArrayLayer: baseLayer,
-                layerCount: layerCount == 0 ? image.ArrayLayers - baseLayer : layerCount
+                layerCount: layers
             ),
         };
+    }
+
+    // Whether a barrier of the batch meets this range of the image while it or the new barrier changes the layout. A
+    // layout transition writes the subresource, and two barriers of one vkCmdPipelineBarrier2 run in no order.
+    private bool TransitionMeets(Image image, bool transitions, ImageSubresourceRange range)
+    {
+        for (int index = 0; index < imageCount; index++)
+        {
+            ImageMemoryBarrier2 barrier = images[index];
+            ImageSubresourceRange pending = barrier.SubresourceRange;
+            bool mipsMeet =
+                range.BaseMipLevel < pending.BaseMipLevel + pending.LevelCount
+                && pending.BaseMipLevel < range.BaseMipLevel + range.LevelCount;
+            bool layersMeet =
+                range.BaseArrayLayer < pending.BaseArrayLayer + pending.LayerCount
+                && pending.BaseArrayLayer < range.BaseArrayLayer + range.LayerCount;
+            bool eitherTransitions = transitions || barrier.OldLayout != barrier.NewLayout;
+            if (barrier.Image.Handle == image.Handle && mipsMeet && layersMeet && eitherTransitions)
+                return true;
+        }
+        return false;
     }
 
     private void AddBuffer(

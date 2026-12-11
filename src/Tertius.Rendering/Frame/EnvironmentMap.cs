@@ -324,9 +324,13 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     public void RecordMoves(CommandBuffer commandBuffer, BarrierBatch barriers)
     {
         // A view spans every layer, the spare maps' of a capacity past the chain included, so every layer of new images
-        // starts in the state in which the passes leave it.
+        // starts in the state in which the passes leave it. The flush keeps that transition in a barrier command of its own,
+        // because Vulkan does not order two transitions of one image inside one command, and the copies transition again.
         if (images.Fresh)
+        {
             images.ToRest(barriers);
+            barriers.Flush(device.Vk, commandBuffer);
+        }
         MapImages from = CopySource;
         bool inPlace = from == images;
         Span<MapMove> moves = stackalloc MapMove[servedLength];
