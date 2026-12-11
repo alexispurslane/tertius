@@ -1,6 +1,6 @@
 # More bounces for the screen probes from a world-space hash grid cache (#227)
 
-The screen probes of #223 give one bounce of light. A probe's ray meets a surface, and that hit takes only the direct light of the lamps, the sun and the glow. So a place that gets most of its light after two or more bounces stays too dark. This work adds a radiance cache in world space, stored in a hash grid. A probe ray's hit adds the light that its surface received in earlier frames, and each frame adds one more bounce.
+The screen probes of #223 give one bounce of light. A probe's ray meets a surface, and that hit takes only the direct light of the lamps, the sun and the glow. So a place that gets most of its light after two or more bounces stays too dark. This work adds a cache of indirect light in world space, stored in a hash grid. A probe ray's hit adds the light that its surface received in earlier frames, and each frame adds one more bounce.
 
 No Unreal Engine source code was read or used for this work.
 
@@ -48,4 +48,112 @@ Verdict: GI-1.0's hash grid applies as a store. Its way of getting more bounces 
 
 ## Design
 
-TODO: filled as the build goes.
+ARCHITECTURE.md, "The screen probes' cache", describes the cache as built. This section gives the choices and the reasons for them.
+
+```mermaid
+flowchart LR
+    R[probe rays<br/>screen_probe_trace.comp] -- hit reads cell,<br/>claims an anchor --> C[(hash grid cache)]
+    C -- last frame's light --> R
+    C --> S[cache sweep<br/>free, anchor, list]
+    S --> U[cache update<br/>1 ray per anchor]
+    U -- hit reads cell --> C
+    U -- this frame's light --> C
+    R --> P[probe filter, harmonics,<br/>pixel integration]
+```
+
+1. Only hits read the cache. A pixel takes its light from the probes, as in #223. The cache only adds light to each probe ray's hit. So the size of a cell never shows on a surface in view. It is averaged by 64 rays per probe and the probes' filters first.
+2. The cache holds irradiance, not radiance by direction. A hit's own direct light stays exact, from the light loop. The cache adds only the hit's indirect diffuse light, `diffuseColor / π` times the cell's irradiance. Indirect diffuse light varies slowly, so one value per cell and side is enough.
+3. The key is the cube, the side of the surface and a slot. The side is the normal rounded to 26 directions. Opposite faces of a wall never share a cell.
+4. Every read is guarded by a ray to the cell's anchor. The two floors at the foot of a thin wall face the same way and fall in the same cube. The ray from one floor to the other floor's anchor meets the wall. So the reader goes to slot 1, which takes its own anchor on its own side. A third surface in the same cube, side and slots gets no cache light. It keeps its direct light and #223's first bounce, and loses only the later bounces. That is the safe failure.
+5. The cells fill themselves. Each anchored cell traces one cosine-weighted ray per frame from its anchor. The ray's hit is lit as a probe hit, including its own cache read. So each frame adds one bounce, and off-screen surfaces get their light too. GI-1.0's screen feedback could not do this in interiors.
+6. The anchor does not depend on the GPU's order. The lowest ray index among the claiming rays wins, and the sweep sets it. The light keeps two copies by the frame's parity, so the update never reads a value that another invocation wrote in the same frame. Same machine, same frames.
+7. A cell averages at most 4 updates, and half of the cells update in each frame. More samples give less noise but a long lag, because every bounce waits for the cell before it. With 32 samples and every cell in every frame, the orbit cabin's floor still grew after 460 frames. With 8, it reached its level in about 80 frames. Half the cells with 4 samples follow at the same pace and cost 0.075 ms less. The floor's change between frames, at a fixed exposure, is 0.07, 0.13 and 0.20 luma levels for the three.
+8. Cells grow with the distance from the eye: the power of two at or below 1/16 of the distance, and at least 1/8 m. The first build had cells half as large (1/32 of the distance, at least 1/16 m) and 2 update rays per cell, and its update took 1.84 ms in the exit cabin. The present sizes, 1 ray, and the keys in their own array cut it to 0.42 ms. The indirect diffuse light of the exit cabin's three patches changed by at most 3%.
+9. Each guard ray runs a quarter of the cell's side above the two surfaces. At the height of the rays' origin offset, a guard ray grazes the floor and walks the boxes of all its triangles. The lifted ray costs 0.06 ms less on the deck. A wall still blocks it. A step lower than the lift does not, and light across a low step is no leak.
+
+## Pictures
+
+Each still is a frozen world. Left: #223's probes (`TERTIUS_PROBE_CACHE=0`). Middle: the probes with the cache. Right: #208's path trace, the base frame with its indirect diffuse light replaced by the traced light of up to 8 bounces. All three are at one exposure, the trace's own.
+
+- `pictures/exit-cabin.jpg`: the exit cabin at −0.004 stops.
+- `pictures/orbit-cabin.jpg`: the orbit cabin at −1.6 stops.
+
+The trace's picture of the exit cabin is brighter than both of ours in the back room and on the cockpit floor. That light is not diffuse bounce light. In #208's frame, the old base's indirect specular light gives 0.156 of the cockpit floor's 0.19 (81%) and 0.20 of the back wall's 0.27. That is #197's flood of the far map. So the pictures compare the look, and the table below compares like with like: the indirect diffuse light alone (`TERTIUS_PROBE_VIEW=1`, bloom off), turned back to linear radiance through the tone curve, against the trace's traced indirect light at the same pixels.
+
+| Patch | #223's probes | With the cache | Trace | Trace's first bounce |
+|---|---|---|---|---|
+| Exit cabin, back wall | 0.0279 | 0.0405 | 0.0346 | 0.0268 |
+| Exit cabin, cockpit floor's middle | 0.0156 | 0.0186 | 0.0164 | 0.0135 |
+| Exit cabin, near floor | 0.0679 | 0.0778 | 0.0666 | 0.0611 |
+| Orbit cabin, floor | 0.0099 | 0.664 | 0.556 | |
+| Orbit cabin, back wall | 0.0665 | 0.808 | 0.895 | |
+| Orbit cabin, ceiling | 0.352 | 1.025 | 0.930 | |
+
+- The orbit cabin's floor now takes its Earth-lit ceiling's light: 0.66 against the trace's 0.56, where #223 gave 0.01. The settled exposure of the orbit scenes falls from about 1.5 to about −2.0 stops.
+- In the exit cabin, the first bounce carries 78%, 83% and 92% of the traced indirect light of the three patches (`tools/pt.cpp`, mode `irr`, 2,048 paths per point). #223's probes, one bounce, already give 4%, 16% and 11% more than that first bounce. The cache adds the later bounces on top: 0.0126, 0.0030 and 0.0099, against the trace's 0.0078, 0.0029 and 0.0055. On the cockpit floor that is the trace's amount. On the back wall and the near floor it is about 1.7 times the trace's.
+- So the back wall comes closer to the trace (0.0059 off, against 0.0067), and both floor patches move past it (0.0022 and 0.0112 off, against 0.0008 and 0.0013). See "Faults".
+
+## Videos
+
+Each video is at game speed, #223's probes on the left and the probes with the cache on the right, plain, with auto exposure. The scene scripts are #223's. "Change between frames" is the mean luma change between consecutive frames over the whole picture (ffmpeg `signalstats` YDIF, 0 to 255, frames 30 and on).
+
+| Scene | Video | Stops, #223 | Stops, cache | Change between frames, #223 | Change, cache |
+|---|---|---|---|---|---|
+| Bay sunbeam | `videos/bay-sunbeam.mp4` | −4.63 | −4.67 | 0.70 | 0.70 |
+| Rect lamps (orbit) | `videos/rect-lamps.mp4` | 1.53 | −1.95 | 0.88 | 0.70 |
+| Exit floor | `videos/exit-floor.mp4` | −2.93 | −2.95 | 0.65 | 0.65 |
+| Cockpit | `videos/cockpit.mp4` | 5.67 | 5.62 | 0.43 | 0.41 |
+| Cabin lamp switch (orbit) | `videos/lamp-switch.mp4` | 1.54 | −2.08 | 0.84 | 0.67 |
+| Shuttle walk (orbit) | `videos/shuttle-walk.mp4` | 1.50 | −2.15 | 0.97 | 0.75 |
+| Deck walk | `videos/deck-walk.mp4` | −3.28 | −3.36 | 0.67 | 0.68 |
+
+- No video shows a new blotch, flicker or block at the size of a cell. The orbit scenes change less between frames than with #223's probes.
+- The orbit rooms are blue: the Earth's light now reaches every surface after its bounces. On the ceiling, the soft patches of #223 remain, at the probes' own scale.
+
+### The lamp switch
+
+A switch's settle time is the number of frames that the floor's luma takes to reach 90% of its change, at a fixed exposure. #223 measured 30 and 38 frames (lamps off, lamps on) with its own crop and its own exposure. The same measure on the probes' indirect light alone (`TERTIUS_PROBE_VIEW=1`, a fixed exposure):
+
+| Scene | #223's probes | With the cache |
+|---|---|---|
+| Lamp hall (`lamp-hall-16`, lamps x −15 to −8) | 28, 26 | 28, 30 |
+| Orbit cabin (lamps z −12 to 4) | 25, 28 | not measurable |
+
+In the orbit cabin with the cache, the Earth's bounce light outweighs the switched lamps on the floor. The switch changes the floor's indirect light by less than its slow drift of about 2 luma levels over the take. In the lamp hall, the cache adds at most 4 frames.
+
+The cache's own lag shows where the cache carries most of the light. At a fixed exposure, the orbit cabin's floor reaches its level about 80 frames after the cache starts empty. With 32 samples per cell, it still grew after 460 frames (see "Design", item 7).
+
+## Cost
+
+GPU frame span without the capture pass, at 2/3 render scale of 1920 × 1080, 5 interleaved runs of each side (`tools/ab-timing`), main 66d77c604 with `TERTIUS_SCREEN_PROBES=1` against this branch:
+
+| Scene | main (#223's probes) | With the cache | Difference |
+|---|---|---|---|
+| Exit cabin (`ter-kh4g-cabin-timing.json`) | 7.42 ms | 8.12 ms | +0.70 ms |
+| Deck (`temporal-upscale-timing.json`) | 7.83 ms | 8.47 ms | +0.65 ms |
+
+Both stay within 8.6 ms. Each new step, by `--step-timestamps on`, median ms:
+
+| Step | Exit cabin | Deck |
+|---|---|---|
+| Probe rays, growth (cache reads and their guard rays) | +0.40 | +0.35 |
+| Cache sweep | 0.019 | 0.021 |
+| Cache update | 0.281 | 0.301 |
+
+The guard rays are most of the rays' growth. A build without them (a test of cost only, which leaks) grew the rays by 0.02 ms. Guard rays that treat cutouts as solid saved nothing.
+
+## Faults
+
+1. The exit cabin's floors get more indirect light than the trace: the cockpit floor's middle 13% more, the near floor 17% more. Most of it comes from #223's first bounce, which is already 11% to 16% above the trace's first bounce. The cache carries that excess into the later bounces. On the near floor and the back wall, the later bounces are also about 1.7 times the trace's. A likely cause, not tested: a cell gives every point of its surface the anchor's irradiance, so a point in a corner gets the light of a more open place. This is the cell-size blur of the second and later bounces that "What applies", item 3, accepted.
+2. A third surface in the same cube that faces the same way, and that sees neither of the two anchors, gets no light from the cache. It keeps its direct light and #223's first bounce. No still or video showed this.
+3. A wall or step lower than a quarter of a cell's side does not block a guard ray: 3 cm near the eye, 25 cm for a cell of 1 m at 16 m. Light across such a step is not a leak through a wall.
+4. The orbit cabin's lamp switch cannot be measured with the cache, because the Earth's light outweighs the lamps (see "The lamp switch").
+
+## How to reproduce
+
+- The tests: `dotnet test --project tests/Tertius.Rendering.Tests -c Checked --filter-class '*.ScreenProbeRenderTests'` (4 tests). `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` needs every bounce. `ALitRoomLeavesTheDarkRoomBehindAThinWallDark` puts a 2 cm wall off the cells' grid between a lit and a dark room. With the guard ray replaced by `true`, the dark room reads 0.19 and the test fails.
+- The stills: the Release demo, headless, with `--script` of #208's `cabin.json` and `orbitcabin.json` (`docs/research/issue-208/tools`), `--exposure -0.004119873` and `--exposure -1.6`, `--in-flight 1`, with `TERTIUS_SCREEN_PROBES=1` and `TERTIUS_PROBE_CACHE` at 0 and 1. For the patches, add `TERTIUS_PROBE_VIEW=1 --bloom off`, invert the tone curve as #208's `common.py` `tone()` does, and take the luma means of the patches (in 960 × 540 pixels: back wall 300–600 × 150–250, cockpit floor's middle 350–480 × 290–318, near floor 150–450 × 420–520; orbit floor 300–660 × 380–500, back wall 380–580 × 205–280, ceiling 330–630 × 40–120).
+- The trace's bounce split: `pt <dump> 023 irr <points> <out> 2048` on the patches' pixels, every 12th pixel at the dump's 1280 × 720.
+- The videos: #223's scene scripts at 1920 × 1080, `--video <file>.mkv --fps 60`, then `ffmpeg -filter_complex hstack=inputs=2 -c:v libx264 -crf 18 -pix_fmt yuv420p`.
+- The lamp switch: `TERTIUS_LAMP_SWITCH=160-360` with `TERTIUS_LAMP_SELECT=x:-15:-8` in `lamp-hall-16` (10 ticks, then a film of 460 frames) at `--exposure 4.99`, and `z:-12:4` in the orbit cabin (the person's camera, 60 ticks, then 460 frames).
+- The cost: `tools/ab-timing/ab_run.sh` with `TERTIUS_SCREEN_PROBES=1` for both trees, `--exposure -0.19` for the cabin and `-0.04` for the deck, `--step-timestamps on`.
