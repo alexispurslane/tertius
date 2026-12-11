@@ -2923,7 +2923,7 @@ The first draw of a still resets every history (`FrameHistory.Begin`), and it dr
 
 Under the defaults, a still is 33 draws: 32 warm-up draws and the shown draw. Under `NoScreenTrace`, no `ScreenProbes` and `FixedExposure`, it is one draw, so the exact tests see one frame. Under `NoScreenTrace`, no `ScreenProbes` and `AutoExposure`, it is two draws: the one warm-up draw is the metering draw of the renderer before the still rule.
 
-0.09 s is 5.4 ticks at 60 Hz. It is longer than the longest step of the demo's real-time films (4 ticks), and shorter than the shortest step of its time-lapse films (6 ticks) and than the shortest run before a capture (30 ticks). It lies between two whole ticks, so no step of whole ticks lies on it. A time-lapse film draws each of its frames as a still, so each frame adapts toward its own view: 33 draws per frame under the defaults, and 2 under `NoScreenTrace`, the one warm-up draw under `AutoExposure` and the shown draw. The meter reads scene luminance across the FP32 normal range, so an incoming exposure cannot compress a dim destination into the black bin.
+0.09 s is 5.4 ticks at 60 Hz. It is longer than the longest step of the demo's real-time films (4 ticks), and shorter than the shortest step of its time-lapse films (6 ticks) and than the shortest run before a capture (30 ticks). It lies between two whole ticks, so no step of whole ticks lies on it. A time-lapse film draws each of its frames as a still, so each frame adapts toward its own view: 33 draws per frame under the defaults, and 2 under `NoScreenTrace` and no `ScreenProbes`, the one warm-up draw under `AutoExposure` and the shown draw. The meter reads scene luminance across the FP32 normal range, so an incoming exposure cannot compress a dim destination into the black bin.
 
 #### The reach from the exposure
 
@@ -3077,7 +3077,7 @@ The GPU timers (see "GPU timings") measured the cost in Release, at 1920 × 1080
 - The sum of the pass means is about 4.12 ms on the base and about 4.14 ms on the branch. So the whole feature costs about 0 ms within the noise. The lighting pass (−0.24 ms) and the transparent pass (−0.05 ms) got cheaper by about as much as the exposure pass costs. Why they did, and why the shadow maps and the G-buffer got dearer, is not explained. The timestamps may shift work between neighbors, because the exposure pass sits after the transparent pass.
 - The p95 of the G-buffer pass doubles in both branch runs, from 1.14 ms to about 2.24 ms, more than the spread. It is an unexplained cost of the worst frames.
 - The tone map costs 0.02 ms more, where it was expected to cost a multiply less. The change is within what the other passes show.
-- The cost of a still's warm-up draws (see "The still rule") was not measured: 32 more frames of GPU time for each still of a headless run under the defaults, and 1 under `NoScreenTrace` and `AutoExposure`.
+- The cost of a still's warm-up draws (see "The still rule") was not measured: 32 more frames of GPU time for each still of a headless run under the defaults, and 1 under `NoScreenTrace`, no `ScreenProbes` and `AutoExposure`.
 
 The meter on one pixel of each 2 × 2 block was measured the same way: Release, 1920 × 1080, `scripts/demo-exit.json`, 3,878 frames of the exposure pass in each run. "Every pixel" is main before the change, and "one of four" is the change. Each build ran twice, one run at a time: every pixel, every pixel, one of four, one of four. The 1-minute load of the machine before the four runs was 4.8, 3.4, 4.9 and 6.3. The exposure pass in each run:
 
