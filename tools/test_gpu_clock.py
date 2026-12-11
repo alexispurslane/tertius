@@ -341,21 +341,31 @@ class DemoTiming(unittest.TestCase):
     """The real timing wrapper forwards report warnings, with external build and renderer commands substituted."""
 
     @staticmethod
-    def launch(report: dict, log: str, *options: str) -> subprocess.CompletedProcess:
+    def launch(report: dict, log: str, *options: str, stale_build: bool = False) -> subprocess.CompletedProcess:
+        """Runs demo-timing.sh with a `dotnet` stand-in whose publish writes the demo stand-in into its -o folder and
+        records its arguments. With `stale_build`, a plain build of another demo lies at the build's output path."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             commands = root / "commands"
             commands.mkdir()
             dotnet = commands / "dotnet"
-            dotnet.write_text("#!/usr/bin/env bash\nexit 0\n")
+            dotnet.write_text(
+                '#!/usr/bin/env bash\necho "$*" >> "$DEMO_TEST_ROOT/dotnet.calls"\n[[ "$1" == publish ]] || exit 0\n'
+                'while [[ $# -gt 0 ]]; do [[ "$1" == -o ]] && out=$2; shift; done\n'
+                'mkdir -p "$out" && cp "$DEMO_TEST_ROOT/demo" "$out/Tertius.Demo"\n'
+            )
             dotnet.chmod(0o755)
-            demo = root / "src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo"
-            demo.parent.mkdir(parents=True)
+            demo = root / "demo"
             demo.write_text(
                 '#!/usr/bin/env bash\ncp "$DEMO_TEST_ROOT/report.json" "$DEMO_TEST_ROOT/out/gpu-timings.json"\n'
                 'cat "$DEMO_TEST_ROOT/demo.log"\n'
             )
             demo.chmod(0o755)
+            if stale_build:
+                stale = root / "src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo"
+                stale.parent.mkdir(parents=True)
+                stale.write_text('#!/usr/bin/env bash\necho "GPU frame span: mean 99.000 ms"\n')
+                stale.chmod(0o755)
             (root / "report.json").write_text(json.dumps(report))
             (root / "demo.log").write_text(log)
             script = root / "script.json"
@@ -372,13 +382,30 @@ class DemoTiming(unittest.TestCase):
             }
             # The script times the tree of the working directory's git top level (tools/tree.sh), so the folder is a
             # repository with one commit.
-            (root / ".gitignore").write_text("out/\ngpu.*\n")
+            (root / ".gitignore").write_text("out/\ngpu.*\ndotnet.calls\n")
             for git in [["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "first"]]:
                 subprocess.run(["git", *git], cwd=root, env=env, check=True, capture_output=True)
-            return subprocess.run(
+            result = subprocess.run(
                 ["bash", str(Path(__file__).with_name("demo-timing.sh").resolve()), str(root / "out"), str(script), *options],
                 env=env, cwd=root, capture_output=True, text=True, check=False, timeout=30,
             )
+            calls = root / "dotnet.calls"
+            result.dotnet_calls = calls.read_text().splitlines() if calls.exists() else []
+            return result
+
+    def test_the_timed_run_runs_the_demo_of_a_self_contained_composite_ready_to_run_publish(self):
+        span = "GPU frame span: mean 10.000 ms"
+
+        result = self.launch({"frame": {"meanMs": 10.0}, "passes": []}, f"timed-start\ntimed-end\n{span}\n",
+                             stale_build=True)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(span, result.stdout, "the published demo ran, not the plain build")
+        self.assertNotIn("99.000", result.stdout)
+        [publish] = result.dotnet_calls
+        for flag in ["publish src/Tertius.Demo", "-c Release", "--use-current-runtime", "--self-contained",
+                     "-p:PublishReadyToRun=true", "-p:PublishReadyToRunComposite=true", "-p:TieredPGO=false"]:
+            self.assertIn(flag, publish)
 
     def test_a_late_driver_explanation_reaches_the_terminal_with_or_without_requested_ranges(self):
         warning = "A pass can include neighbouring work. Individual pass times are omitted; raw values are not valid alone."

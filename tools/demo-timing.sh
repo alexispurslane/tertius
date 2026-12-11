@@ -6,8 +6,9 @@
 #   nix develop --command bash tools/demo-timing.sh captures/deck deck-120.json --size 1280x720 --in-flight 2
 # Run it from the checkout whose demo it times. It prints that tree's path and commit first, and writes them into
 # gpu-timings.json as "treePath", "commit" and "uncommittedChanges". It fails in a copy of the repository that has no
-# git of its own, such as an export in an ignored folder (tools/tree.sh). It builds the demo in Release and runs the
-# built binary with --headless --out <out folder> --video none and the demo options, so the run holds no build. The
+# git of its own, such as an export in an ignored folder (tools/tree.sh). It publishes the demo with ReadyToRun
+# (tools/demo-publish.sh), so that no first-time code path waits for the JIT, and runs the published binary with
+# --headless --out <out folder> --video none and the demo options, so the run holds no build. The
 # run's output goes to <out folder>/run.log. The script writes the clock over the run's timed span into <out
 # folder>/gpu-timings.json as "gpuClock", and prints the report's warning and the GPU lines of the run: valid pass
 # times, the frame span, requested range sums and the clock. tools/gpu_clock.py compare compares two such runs. A demo
@@ -25,13 +26,14 @@ shift 2
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # The tree is the git top level of the working directory, and the run names it (tools/tree.sh).
 source "$tools/tree.sh"
+source "$tools/demo-publish.sh"
 root=$(tree_root) || exit 2
 cd "$root"
 tree_line "$root" || exit 2
 mkdir -p "$out"
 
-dotnet build src/Tertius.Demo -c Release -v quiet -nologo > "$out/build.log" 2>&1 || { tail -20 "$out/build.log" >&2; exit 1; }
-bash "$tools/gpu-lock.sh" "$out/run.log" bash "$tools/gpu-clock.sh" src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo \
+publish_demo "$out/build.log" || { tail -20 "$out/build.log" >&2; exit 1; }
+bash "$tools/gpu-lock.sh" "$out/run.log" bash "$tools/gpu-clock.sh" "$demo_binary" \
     --script "$script" --headless --out "$out" --video none "$@"
 code=$?
 if [[ "$code" -ne 0 ]]; then
