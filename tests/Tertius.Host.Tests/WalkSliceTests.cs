@@ -160,7 +160,9 @@ public sealed class WalkSliceTests(WalkRun run) : IClassFixture<WalkRun>
         foreach ((int x, int y) in new[] { (300, 100), (640, 360), (980, 620) })
         {
             (int r, int g, int b) wall = turned.Average(x, y);
-            (wall.r + wall.g + wall.b).Should().BeGreaterThan(150, $"the lit port wall shows at ({x}, {y}), not {wall}");
+            (wall.r + wall.g + wall.b)
+                .Should()
+                .BeGreaterThan(150, $"the lit port wall shows at ({x}, {y}), not {wall}");
             wall.b.Should().BeGreaterThan(wall.r, $"the port wall at ({x}, {y}) shows the Earth's blue, not {wall}");
         }
     }

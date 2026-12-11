@@ -185,7 +185,8 @@ public sealed class ScreenProbeRenderTests
         int differ = 0;
         for (int at = 0; at < first.Length; at++)
             differ += BitConverter.SingleToInt32Bits(first[at]) != BitConverter.SingleToInt32Bits(second[at]) ? 1 : 0;
-        first.Average()
+        first
+            .Average()
             .Should()
             .BeGreaterThan(1.05f * single.Average(), "the cache adds the later bounces to the image that it compares");
         differ.Should().Be(0, "the GPU's order of invocations must not reach the image");

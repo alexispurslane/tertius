@@ -111,7 +111,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline temporal;
     private readonly Pipeline cacheSweep;
     private readonly Pipeline cacheUpdate;
-    private readonly GpuBuffer cache;
     private GpuBuffer claims;
     private bool cacheCleared;
 
@@ -165,7 +164,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
-        cache = GpuBuffer.Create(
+        CacheTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
             size: CacheHeaderBytes + 2 * CacheWordsBytes + CacheCellBytes * CacheCells,
@@ -265,7 +264,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesX = probesX,
             ProbesY = probesY,
             FrameIndex = frameIndex,
-            Cache = CacheBounces ? cache.Address : 0,
+            Cache = CacheBounces ? CacheTable.Address : 0,
             Claims = claims.Address,
         };
 
@@ -339,7 +338,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     internal GpuBuffer RawCells => radiance[0];
 
     /// <summary>The hash grid cache: its header, keys, list of active cells and cells (probe_cache.glsl).</summary>
-    internal GpuBuffer CacheTable => cache;
+    internal GpuBuffer CacheTable { get; }
 
     /// <summary>
     /// Fills every probe record, pixel history and cell with zeros: after the buffers are made, so that no reader meets the
@@ -413,7 +412,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         {
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
-                dstBuffer: cache.Handle,
+                dstBuffer: CacheTable.Handle,
                 dstOffset: 0,
                 size: Vk.WholeSize,
                 data: 0
@@ -434,7 +433,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         header[7] = 0;
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
-            dstBuffer: cache.Handle,
+            dstBuffer: CacheTable.Handle,
             dstOffset: 0,
             dataSize: CacheHeaderBytes,
             pData: header
@@ -530,7 +529,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 size: (uint)sizeof(ScreenProbePush),
                 pValues: p
             );
-        context.Vk.CmdDispatchIndirect(commandBuffer: context.CommandBuffer, buffer: cache.Handle, offset: 0);
+        context.Vk.CmdDispatchIndirect(commandBuffer: context.CommandBuffer, buffer: CacheTable.Handle, offset: 0);
         MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
@@ -620,6 +619,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     public override void Dispose()
     {
         DestroyBuffers();
-        cache.Dispose();
+        CacheTable.Dispose();
     }
 }
