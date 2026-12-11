@@ -28,13 +28,20 @@ const float ImportanceFloor = 0.1;
 // The most cells that one probe splits.
 const uint MaxSplits = 12u;
 const uint BlockCount = CellCount / 4u;
+const uint None = 0xffffffffu;
 
 shared float importance[CellCount];
+shared float blockImportance[BlockCount];
+// The blocks in order of least importance, and the cells that may split in order of most importance.
+shared uint blockByRank[MaxSplits];
+shared uint cellByRank[MaxSplits];
+shared bool lowBlock[BlockCount];
+// Each cell: 0 traced alone, 1 split, 2 in a shared block.
+shared uint kinds[CellCount];
+shared uint rayCounts[CellCount];
 // Each ray: the kind of its directions in the low 2 bits (0 a cell, 1 a quarter of a cell, 2 a block of 2 × 2 cells),
 // the quarter in bits 2 and 3, and the cell, or the block's first cell, from bit 4.
 shared uint rays[CellCount];
-// Each cell: 0 traced alone, 1 split, 2 in a shared block.
-shared uint kinds[CellCount];
 shared vec4 results[CellCount];
 
 uvec2 cellPlace(uint cell)
@@ -54,52 +61,71 @@ uint blockOf(uint cell)
     return c.y * (ProbeCells / 2u) + c.x;
 }
 
-// THE RAYS' SHARE: one invocation picks the blocks to share and the cells to split, greedily, while the cell of most
-// importance left outweighs the whole block of least importance left.
-void shareRays()
+// THE RAYS' SHARE, run by all 64 invocations at once, one per cell. The k-th block of least importance pairs with the
+// k-th cell of most importance outside those blocks, for k below MaxSplits, while the cell outweighs the whole block.
+// The cells fall and the blocks rise with k, so the pairs that pass form the first K. Ties go to the lower index.
+void shareRays(uint cell)
 {
-    float blockImportance[BlockCount];
-    for (uint b = 0u; b < BlockCount; b++)
+    if (cell < BlockCount)
     {
-        uint first = blockFirstCell(b);
-        blockImportance[b] = importance[first] + importance[first + 1u] + importance[first + ProbeCells]
+        uint first = blockFirstCell(cell);
+        blockImportance[cell] = importance[first] + importance[first + 1u] + importance[first + ProbeCells]
             + importance[first + ProbeCells + 1u];
     }
-    for (uint c = 0u; c < CellCount; c++)
-        kinds[c] = 0u;
-    for (uint split = 0u; split < MaxSplits; split++)
+    if (cell < MaxSplits)
     {
-        uint low = BlockCount;
+        blockByRank[cell] = None;
+        cellByRank[cell] = None;
+    }
+    kinds[cell] = 0u;
+    barrier();
+    if (cell < BlockCount)
+    {
+        uint rank = 0u;
         for (uint b = 0u; b < BlockCount; b++)
-            if (kinds[blockFirstCell(b)] == 0u && kinds[blockFirstCell(b) + 1u] == 0u
-                && kinds[blockFirstCell(b) + ProbeCells] == 0u && kinds[blockFirstCell(b) + ProbeCells + 1u] == 0u
-                && (low == BlockCount || blockImportance[b] < blockImportance[low]))
-                low = b;
-        uint high = CellCount;
+            rank += blockImportance[b] < blockImportance[cell] || (blockImportance[b] == blockImportance[cell] && b < cell)
+                ? 1u : 0u;
+        lowBlock[cell] = rank < MaxSplits;
+        if (rank < MaxSplits)
+            blockByRank[rank] = cell;
+    }
+    barrier();
+    if (!lowBlock[blockOf(cell)])
+    {
+        uint rank = 0u;
         for (uint c = 0u; c < CellCount; c++)
-            if (kinds[c] == 0u && (low == BlockCount || blockOf(c) != low)
-                && (high == CellCount || importance[c] > importance[high]))
-                high = c;
-        if (low == BlockCount || high == CellCount || importance[high] <= blockImportance[low])
-            break;
-        uint first = blockFirstCell(low);
+            rank += !lowBlock[blockOf(c)]
+                    && (importance[c] > importance[cell] || (importance[c] == importance[cell] && c < cell))
+                ? 1u : 0u;
+        if (rank < MaxSplits)
+            cellByRank[rank] = cell;
+    }
+    barrier();
+    if (cell < MaxSplits && blockByRank[cell] != None && cellByRank[cell] != None
+        && importance[cellByRank[cell]] > blockImportance[blockByRank[cell]])
+    {
+        uint first = blockFirstCell(blockByRank[cell]);
         kinds[first] = 2u;
         kinds[first + 1u] = 2u;
         kinds[first + ProbeCells] = 2u;
         kinds[first + ProbeCells + 1u] = 2u;
-        kinds[high] = 1u;
+        kinds[cellByRank[cell]] = 1u;
     }
+    barrier();
+    uint kind = kinds[cell];
+    rayCounts[cell] = kind == 0u ? 1u : kind == 1u ? 4u : cell == blockFirstCell(blockOf(cell)) ? 1u : 0u;
+    barrier();
     uint next = 0u;
-    for (uint c = 0u; c < CellCount; c++)
-    {
-        if (kinds[c] == 0u)
-            rays[next++] = c << 4;
-        else if (kinds[c] == 1u)
-            for (uint q = 0u; q < 4u; q++)
-                rays[next++] = (c << 4) | (q << 2) | 1u;
-        else if (c == blockFirstCell(blockOf(c)))
-            rays[next++] = (c << 4) | 2u;
-    }
+    for (uint c = 0u; c < cell; c++)
+        next += rayCounts[c];
+    if (kind == 0u)
+        rays[next] = cell << 4;
+    else if (kind == 1u)
+        for (uint q = 0u; q < 4u; q++)
+            rays[next + q] = (cell << 4) | (q << 2) | 1u;
+    else if (rayCounts[cell] == 1u)
+        rays[next] = (cell << 4) | 2u;
+    barrier();
 }
 
 // The direction of a ray in this frame: the probe's jitter (cellJitter) placed inside the ray's square of the map.
@@ -131,21 +157,14 @@ void main()
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
     barrier();
-    if (cell == 0u)
-    {
-        float mean = 0.0;
-        for (uint c = 0u; c < CellCount; c++)
-            mean += importance[c];
-        mean = max(mean / float(CellCount), 1.0e-6);
-        for (uint c = 0u; c < CellCount; c++)
-        {
-            vec2 middle = (vec2(cellPlace(c)) + 0.5) / float(ProbeCells);
-            float cosine = max(dot(equalAreaDirection(middle), r.normal), 0.0);
-            importance[c] += cosine * ImportanceFloor * mean;
-        }
-        shareRays();
-    }
+    float mean = 0.0;
+    for (uint c = 0u; c < CellCount; c++)
+        mean += importance[c];
+    mean = max(mean / float(CellCount), 1.0e-6);
     barrier();
+    importance[cell] += facing * ImportanceFloor * mean;
+    barrier();
+    shareRays(cell);
 
     uint ray = rays[cell];
     vec3 direction = rayDirection(ray, index);
@@ -157,16 +176,17 @@ void main()
     barrier();
 
     // Each cell gathers its rays: its own, its 4 quarters (the nearest hit stands for the cell's distance), or its block's.
-    vec4 value = vec4(0.0);
-    for (uint i = 0u; i < CellCount; i++)
+    uint kind = kinds[cell];
+    uint owner = kind == 2u ? blockFirstCell(blockOf(cell)) : cell;
+    uint at = 0u;
+    for (uint c = 0u; c < owner; c++)
+        at += rayCounts[c];
+    vec4 value = results[at];
+    if (kind == 1u)
     {
-        uint owner = rays[i] >> 4;
-        uint kind = rays[i] & 3u;
-        if (kind == 2u ? blockOf(owner) == blockOf(cell) : owner == cell)
-        {
-            vec4 v = results[i];
-            value = kinds[cell] == 1u ? vec4(value.rgb + 0.25 * v.rgb, value.a == 0.0 ? v.a : min(value.a, v.a)) : v;
-        }
+        for (uint q = 1u; q < 4u; q++)
+            value = vec4(value.rgb + results[at + q].rgb, min(value.a, results[at + q].a));
+        value.rgb *= 0.25;
     }
     cells.v[index * CellCount + cell] = value;
 }

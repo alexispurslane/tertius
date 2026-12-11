@@ -250,6 +250,10 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread)
     s.model = ShadingStandard;
     s.strand = vec3(0.0);
     vec3 V = -direction;
+    // A research switch for timing (TERTIUS_PROBE_VIEW=3): the hit skips its light loop and its shadows, to measure what
+    // a cache of lit surfaces would save. The picture is wrong in this view.
+    if (frame.screenProbes.w == 3u)
+        return s.baseColor * 0.05 + glowSent(m.emissive, instance.flags & RayHoldsLight);
     SurfaceLobes lobes = lobesOf(s, V);
     DirectTerms direct = directLight(s, lobes, V, ShadowMapsRays, EveryLightView);
     return direct.diffuse + glowSent(m.emissive, instance.flags & RayHoldsLight);
