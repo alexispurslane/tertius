@@ -435,7 +435,7 @@ public sealed class ScreenProbeRenderTests
                 )
             );
             Vector3 lightAt = panelCenter - new Vector3(0, 0.05f, 0);
-            Quaternion down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+            var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
             scene.Lights.Add(
                 new RectRenderLight(
                     EntityIndex: Gpu.LampEntity,

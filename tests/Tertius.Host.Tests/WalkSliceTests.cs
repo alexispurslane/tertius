@@ -127,8 +127,7 @@ public sealed class WalkSliceTests(WalkRun run) : IClassFixture<WalkRun>
         foreach ((int x, int y) in new[] { (425, 495), (425, 515), (550, 600), (690, 548) })
         {
             (int red, _, int blue) = cabin.Average(x, y);
-            red.Should()
-                .BeGreaterThan((int)(1.1 * blue), $"the enclosed deck at ({x}, {y}) receives warm lamplight");
+            red.Should().BeGreaterThan((int)(1.1 * blue), $"the enclosed deck at ({x}, {y}) receives warm lamplight");
         }
     }
 
