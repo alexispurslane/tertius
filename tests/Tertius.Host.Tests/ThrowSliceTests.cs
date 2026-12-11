@@ -257,10 +257,9 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
         // reference. The band-2 harmonics had lit them a dark blue green with light from behind them, so this test
         // compared the copy's front with the wall before.
         //
-        // Changed on purpose by the light volume's full bounce of gray paint (#191): Earth's light through the hatch
-        // bounces off the chamber's gray floor and walls onto the wall around the hatch, so that wall shows a dark blue. It
-        // was black while gray paint kept 2% of its bounce. With the hatch shut, the chamber stays black. The chamber is
-        // the same on both sides of the hatch, so the wall where the copy was must look like its mirror image on the left.
+        // Earth's light through the hatch can bounce off the chamber's gray floor and walls onto the wall around the hatch.
+        // With the hatch shut, the chamber stays black. The chamber is the same on both sides of the hatch, so the wall
+        // where the copy was must look like its mirror image on the left.
         Png aim = run.Capture("aim"),
             thrown = run.Capture("throw");
         (int r, int g, int b) space = aim.Average(640, 300),
@@ -268,9 +267,8 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
             after = thrown.Average(930, 580),
             mirrored = thrown.Average(350, 580);
 
-        // Changed on purpose by directional volume specular occlusion (#18): glossy reflections inside the chamber are
-        // now occluded by the chamber ceiling and walls, leaving only the unoccluded fraction of Earth's blue environment
-        // light through the open hatch (about (5, 20, 49) instead of > 60 blue).
+        // The chamber's ceiling and walls occlude the glossy reflections inside it, so they keep only the share of Earth's
+        // blue environment light that comes through the open hatch.
         (top.b > 40 && top.b > top.g + 20 && top.g > top.r)
             .Should()
             .BeTrue($"the copy's top face, blue in Earth's light through the hatch, shows low on the right, not {top}");

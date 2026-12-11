@@ -1,8 +1,8 @@
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The guard of the reads through the geometry buffers' addresses (GeometryStore.AddressProblem, #122). The light
-/// volume's capture reads each drawn mesh's triangles and corners through those addresses with no bounds check, so the
+/// The guard of the reads through the geometry buffers' addresses (GeometryStore.AddressProblem, #122). The screen
+/// probes' ray hits read each mesh's triangles and corners through those addresses with no bounds check, so the
 /// store checks each mesh's full index and vertex span at upload and draw. A vertex is 52 bytes and an index 4. No GPU
 /// needed.
 /// </summary>

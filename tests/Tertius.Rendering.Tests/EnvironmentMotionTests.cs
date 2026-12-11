@@ -187,8 +187,7 @@ public sealed class EnvironmentMotionTests
                 FaceSize = 32,
             },
             warmUpFrames: 0,
-            outputDither: false,
-            lightVolume: true
+            outputDither: false
         );
         try
         {

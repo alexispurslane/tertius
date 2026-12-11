@@ -1027,9 +1027,6 @@ public sealed class EnvironmentLightingTests
                     EnvironmentMap = SmallMap,
                     // The map's closed form, which a ray's miss also takes, with no noise of the tracer's samples.
                     ScreenTrace = new NoScreenTrace(),
-                    // The map's closed form alone. Inside the read's reach the light volume lights a broad lobe from its
-                    // field, whose border carries the stars' mean over each direction's cone (THE BORDER, #191).
-                    LightVolume = false,
                     // The star tests read single pixels and their deviations from their neighbours' mean, down to 2 %
                     // of a dark pixel, which the dither's one code passes.
                     OutputDither = false,

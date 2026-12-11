@@ -206,18 +206,11 @@ public sealed class DescriptorLayoutsTests
     /// The per-stage limits that the renderer needs of a device: the most that one stage of any of its layouts sees, which
     /// ARCHITECTURE.md, "Required device features", states.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersTwentyOneStorageImagesAndNineteenSampledImages(bool lightVolume)
+    [Fact]
+    public void TheLayoutsNeedOfAStageTenStorageBuffersNineteenStorageImagesAndNineteenSampledImages()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
-        using var layouts = new DescriptorLayouts(
-            device: device,
-            framesInFlight: 2,
-            glowLevels: 0,
-            lightVolume: lightVolume
-        );
+        using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
 
         LimitedDescriptors[] all =
         [
@@ -233,8 +226,8 @@ public sealed class DescriptorLayoutsTests
         all.Max(counts => counts.StorageImages.Most)
             .Should()
             .Be(
-                21,
-                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share, the block guide, the indirect cache and the light volume's corners"
+                19,
+                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share and the block guide"
             );
         all.Max(counts => counts.SampledImages.Most)
             .Should()

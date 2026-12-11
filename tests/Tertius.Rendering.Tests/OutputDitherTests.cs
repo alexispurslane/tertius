@@ -51,9 +51,6 @@ public sealed class OutputDitherTests
             LocalShadows = default,
             LightPairs = default,
             Subsurface = default,
-            // Only emission and the test's lamps light a pixel: the light volume would add about 1.1e-5 to a wall's glow of
-            // 1/16 at the frame's corners (#75), and a corner pixel lies at the edge between two codes.
-            LightVolume = false,
         };
         if (!dither)
             options.OutputDither = false;

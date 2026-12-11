@@ -72,7 +72,6 @@ internal static class Gpu
         bool passTimestamps = true,
         LightPairSetting lightPairs = default,
         bool outputDither = true,
-        bool lightVolume = false,
         bool stepTimestamps = false,
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
@@ -102,7 +101,6 @@ internal static class Gpu
                 StepTimestamps = stepTimestamps,
                 LightPairs = lightPairs,
                 OutputDither = outputDither,
-                LightVolume = lightVolume,
                 ContactOcclusion = contactOcclusion,
                 ContactOcclusionSlices = contactOcclusionSlices,
                 ScreenProbes = screenProbes,
@@ -263,43 +261,6 @@ internal static class Gpu
 
     /// <summary>The color of the test star, which scales its power per channel.</summary>
     public static readonly Vector3 StarColor = new(1f, 0.96f, 0.9f);
-
-    /// <summary>
-    /// A 64 × 64 headless renderer for the directional light volume's tests: the volume on, no upscaling and no
-    /// impostors, at the fixed exposure <paramref name="exposureStops"/>, with the screen tracer only when
-    /// <paramref name="screenTrace"/> asks for it. No environment map, unless <paramref name="environmentMap"/> asks for
-    /// one of 32 texels a face that draws every face in each frame: then the volume's border takes the far store's light.
-    /// Contact occlusion stays off, unless <paramref name="contactOcclusion"/> asks for it.
-    /// </summary>
-    public static VulkanRenderer VolumeRenderer(
-        bool screenTrace = false,
-        float exposureStops = 0,
-        bool environmentMap = false,
-        bool contactOcclusion = false
-    ) =>
-        CreateHeadless(
-            new RendererOptions
-            {
-                Width = 64,
-                Height = 64,
-                WarmUpFrames = 0,
-                Validation = true,
-                Impostors = false,
-                Upscaling = new NoUpscaling(),
-                Exposure = new FixedExposure(exposureStops),
-                EnvironmentMap = environmentMap
-                    ? SceneEnvironmentMap.Default with
-                    {
-                        FaceSize = 32,
-                        FacesPerFrame = CubeFaces.Count,
-                    }
-                    : new NoEnvironmentMap(),
-                ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
-                LightVolume = true,
-                ScreenProbes = false,
-                ContactOcclusion = contactOcclusion,
-            }
-        );
 
     /// <summary>A snapshot of <see cref="Snapshot"/> with no light and no ambient light: only emission lights a pixel.</summary>
     public static RenderSnapshot DarkSnapshot()
