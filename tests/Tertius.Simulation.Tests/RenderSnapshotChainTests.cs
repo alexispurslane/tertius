@@ -155,6 +155,64 @@ public sealed class RenderSnapshotChainTests
         after.Chain[^1].Rotation.Should().NotBe(before[^1], "earth turned by 1 rad/s for one tick under the shuttle");
     }
 
+    private static void ExpectSame(Double3 actual, Double3 expected, string what) =>
+        (actual - expected).Length.Should().BeLessThan(1e-6, $"{what}: {actual} is not {expected}");
+
+    [Fact]
+    public void TheCamerasFrameHasItsOriginOppositeTheEye()
+    {
+        using var test = new TestWorld();
+        SpawnCabinChain(test);
+
+        test.Run(1);
+
+        // The camera stands at (1, 1, 0) in the shuttle, so the shuttle's origin lies at (-1, -1, 0) from the eye.
+        ExpectSame(test.World.Latest().Chain[0].Origin, new(-1, -1, 0), "the shuttle's origin");
+    }
+
+    [Fact]
+    public void EachChainFramesOriginIsItsPlaceRelativeToTheEyeInTheAxesOfTheCamerasFrame()
+    {
+        using var test = new TestWorld();
+        SpawnCabinChain(test);
+
+        test.Run(1);
+
+        // The shuttle stands at (30, 2, -5) in the surface, turned by TiltAboutZ, so the surface's origin lies at
+        // TiltAboutZ⁻¹ (-30, -2, 5) in the shuttle's axes, less the eye at (1, 1, 0).
+        Double3 surface = TiltAboutZ.Conjugate().Rotate(new Double3(-30, -2, 5)) - new Double3(1, 1, 0);
+        ExpectSame(test.World.Latest().Chain[1].Origin, surface, "the surface's origin");
+    }
+
+    [Fact]
+    public void TheChainsPreviousOriginsAreItsOriginsWhenTheBuildDoesNotInterpolate()
+    {
+        using var test = new TestWorld();
+        SpawnCabinChain(test, earth: SpawnSpinningEarth(test));
+
+        test.Run(1);
+
+        test.World.Latest().Chain.Should().AllSatisfy(frame => frame.PreviousOrigin.Should().Be(frame.Origin));
+    }
+
+    [Fact]
+    public void AFrameThatMovedSinceTheLastBuildCarriesItsLastOriginInTheChain()
+    {
+        using var test = new TestWorld();
+        SpawnCabinChain(test, earth: SpawnSpinningEarth(test));
+        test.Run(1);
+        Double3[] before = [.. test.World.Latest().Chain.Select(frame => frame.Origin)];
+
+        test.Run(1);
+        RenderSnapshot after = test.World.Latest();
+
+        // The camera stands still in the shuttle, so the render origin keeps its place, and the sun's origin, seen from the
+        // shuttle on the spinning earth, moved.
+        for (int i = 0; i < before.Length; i++)
+            ExpectSame(after.Chain[i].PreviousOrigin, before[i], $"chain frame {i}'s last origin");
+        (after.Chain[^1].Origin - before[^1]).Length.Should().BeGreaterThan(1, "earth turned by 1 rad/s under the shuttle");
+    }
+
     /// <summary>An entity at <paramref name="pose"/> in <paramref name="frame"/> that carries <paramref name="light"/> and draws nothing.</summary>
     private static void SpawnLight(TestWorld test, FrameHandle frame, DPose pose, LightData light) =>
         test.World.Spawn(
