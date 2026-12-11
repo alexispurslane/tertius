@@ -48,6 +48,14 @@ public sealed class ShaderConstantsTests
         {
             [ShaderConstants.ContactOcclusionSlicesId] = new(Type: "int", Default: 2),
         },
+        // The cache's update lights its rays' hits as the probes' rays do (ray_hit.glsl).
+        ["screen_probe_cache.comp"] = new()
+        {
+            [ShaderConstants.EnvironmentMapId] = False,
+            [ShaderConstants.DropsFibersId] = False,
+            [ShaderConstants.TileCornerMeansId] = False,
+            [ShaderConstants.CacheWarmUpId] = False,
+        },
         ["direct.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,

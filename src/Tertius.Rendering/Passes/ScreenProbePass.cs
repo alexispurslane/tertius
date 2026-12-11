@@ -132,6 +132,24 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// </summary>
     public bool CacheBounces { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_PROBE_CACHE") != "0";
 
+    /// <summary>
+    /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
+    /// <see cref="WarmCache"/>). Each adds one bounce, and the light of a closed room of albedo 0.8 has 0.8^33 of it left
+    /// after them.
+    /// </summary>
+    private const int CutWarmUpFrames = 32;
+
+    /// <summary>
+    /// The first of the <see cref="CutWarmUpFrames"/> that also trace the probes' rays, each with the jitter of its own
+    /// frame, so that the cells exist that the rays of the next frames meet. The others run the cache alone. Their
+    /// difference stays under CacheDecay (probe_cache.glsl), so that no cell that a probe ray made dies in the warm-up.
+    /// </summary>
+    private const int CutWarmUpTraces = 8;
+
+    // Whether this frame's cache may hold no light for the view: the frame resets every history, after a camera cut, a
+    // change of the camera's frame or of the output size, or at a still's first draw, or the cache started over.
+    private bool cacheCold;
+
     private int placedParity;
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
@@ -146,6 +164,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline temporal;
     private readonly Pipeline cacheSweep;
     private readonly Pipeline cacheUpdate;
+    private readonly Pipeline cacheWarmUpdate;
     private readonly Pipeline windowMaps;
     private readonly Pipeline windowShareRays;
     private readonly GpuBuffer windowTable;
@@ -198,14 +217,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         this.surfaces = surfaces;
         this.scene = scene;
         set = layouts.AllocateScreenProbeSet();
-        Pipeline Kernel(string name, string shader) =>
+        Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
                 Name = name,
                 Shader = shader,
                 Layout = layouts.ScreenProbeLayout,
-                Constants = constants,
+                Constants = constants with { CacheWarmUp = cacheWarmUp },
             }.Get(device, shaders);
+
         place = Kernel("probe placement", "screen_probe_place.comp");
         trace = Kernel("probe rays", "screen_probe_trace.comp");
         filter = Kernel("probe filter", "screen_probe_filter.comp");
@@ -214,6 +234,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
+        cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
         windowMaps = Kernel("probe window maps", "screen_probe_window.comp");
         windowShareRays = Kernel("probe window shares", "screen_probe_window_shares.comp");
         windowTable = GpuBuffer.Create(
@@ -288,6 +309,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // frame, which steer this frame's rays, show the view before a camera cut.
         if (!cleared || context.History.Reset)
             Clear(context);
+        cacheCold = context.History.Reset;
         if (CacheBounces)
             StartCache(context);
         DescriptorSet probeSet = set;
@@ -340,10 +362,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         // The windows' maps are few long chains of rays, so they run beside the probes' rays, with no barrier between
         // them, and the GPU fills its idle lanes with the probes' work. Neither writes what the other reads: a map's ray
-        // reads the cache and makes no cell, and a cell that a probe ray makes has no anchor and gives no light yet.
+        // reads the cache and makes no cell, and a cell that a probe ray makes has no anchor and gives no light yet. A
+        // cut's warm-up writes the cells' light and reads the maps, so in a cold frame the maps end before it starts.
         push.Filtered = radiance[0].Address;
+        bool warm = CacheBounces && cacheCold;
         if (windows > 0)
-            Dispatch(context: context, pipeline: windowMaps, push: ref push, x: (uint)windows, y: 1, barrier: false);
+            Dispatch(context: context, pipeline: windowMaps, push: ref push, x: (uint)windows, y: 1, barrier: warm);
+        if (warm)
+            WarmCache(context: context, push: ref push, probesX: probesX, probesY: probesY);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
@@ -476,6 +502,44 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         push.Radiance = radiance[current].Address;
     }
 
+    // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
+    // a place whose cells the cache lacks, gives the probes' rays no light from the cache. Each frame then adds about one
+    // bounce, so the light of a room lit by its bounces fades in over 2 s. A cold frame instead runs CutWarmUpFrames frames
+    // of the cache inside itself, before its own probes' rays: each with its own frame index, as the next frame would run
+    // them, so that the parity of the cells' light alternates and the sweep frees nothing early. The first
+    // CutWarmUpTraces of them trace the probes' rays, which make and claim the cells; the sweep after each trace anchors
+    // the claims of that trace alone. Each of these frames' updates replaces the light of every cell with the mean of
+    // 4 rays (screen_probe_cache.comp under ShaderConstants.CacheWarmUp), so it adds one whole bounce. Then the frame
+    // traces its own rays, which read the warm cache, and runs its own sweep and update.
+    private void WarmCache(FrameContext context, ref ScreenProbePush push, uint probesX, uint probesY)
+    {
+        for (int warm = 1; warm <= CutWarmUpFrames; warm++)
+        {
+            if (warm <= CutWarmUpTraces)
+                Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
+            Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
+            DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push);
+            EmptyCacheList(context);
+            frameIndex++;
+            push.FrameIndex = frameIndex;
+        }
+    }
+
+    /// <summary>Writes an empty list of active cells into the cache's header, for the next sweep.</summary>
+    private void EmptyCacheList(FrameContext context)
+    {
+        uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
+        TransferBarrier(context);
+        context.Vk.CmdUpdateBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: CacheTable.Handle,
+            dstOffset: 0,
+            dataSize: 4 * sizeof(uint),
+            pData: dispatch
+        );
+        TransferBarrier(context);
+    }
+
     /// <summary>The cache's sweep and update (probe_cache.glsl), after the probes' rays.</summary>
     private void RecordCache(FrameContext context, ref ScreenProbePush push)
     {
@@ -599,6 +663,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             );
             TransferBarrier(context);
             cacheCleared = true;
+            cacheCold = true;
         }
 
         Double3 offset = eye - cacheOrigin;

@@ -36,7 +36,10 @@ public sealed class ScreenProbeRenderTests
     /// <summary>
     /// The camera stands inside a closed box of walls 10 cm thick on a white floor, under the star and the ambient sky.
     /// No light reaches the inside: the probes' rays meet only the box's dark inner faces, so the inside stays dark where
-    /// the closed forms of the environment light it.
+    /// the closed forms of the environment light it. The box's faces have albedo 0.8, as a light room's walls do. Under
+    /// albedo 1 no bounce loses light, so the probes would gather the star's light that the direct pass leaks along one
+    /// inner edge of the box without bound: with the cut's warm-up of the first frame, 0.0022 after 3 frames and 0.076, as
+    /// bright as the closed forms, after 240; without it 0.0006 after 240 frames. Issue #235 holds the leak.
     /// </summary>
     [Fact]
     public void TheInsideOfAClosedBoxOnALitFloorStaysDark()
@@ -54,6 +57,9 @@ public sealed class ScreenProbeRenderTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
+            MaterialId light = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0)
+            );
             RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
             scene.Instances.Add(
                 Slab(
@@ -64,7 +70,7 @@ public sealed class ScreenProbeRenderTests
                     entity: 1
                 )
             );
-            AddClosedBox(scene: scene, box: box, material: white);
+            AddClosedBox(scene: scene, box: box, material: light);
             return MeanLuminance(renderer, scene);
         }
         finally
@@ -282,6 +288,51 @@ public sealed class ScreenProbeRenderTests
 
             inTheBox.Should().BeGreaterThan(100u, "the probes' rays meet every face of the box");
             left.Should().Be(0u, "no probe ray reads the box's cells, so their update rays keep none of them alive");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A teleport into a room lit by its bounces (issue #234). The camera films a frame every tick, first at
+    /// <paramref name="away"/> m behind the glowing closed box of <see cref="InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight"/>
+    /// with faces of albedo 0.8, where it looks away into the dark, then the camera moves into the box, with a camera cut
+    /// when <paramref name="cut"/>. The faces' light with every bounce counted is L / (1 - 0.8) = 5 L, and a cold cache
+    /// gives the first frame about one bounce, 1.8 L. The frame of the move warms the cache, so the first frame after it
+    /// holds the settled light within 10%, the bound of the issue's teleport into the orbit cabin. At 200 m the eye leaves
+    /// the cache's reach, so the table starts over; at 4 m the cut keeps the table, which holds no cell of the box's
+    /// inside. Without the cut, only the table's start-over makes the frame cold: no history resets.
+    /// </summary>
+    [Theory]
+    [InlineData(200f, true)]
+    [InlineData(4f, true)]
+    [InlineData(200f, false)]
+    public void TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight(float away, bool cut)
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(0.5f))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            AddClosedBox(scene: scene, box: box, material: glow);
+            Look(scene: scene, position: new(0, 0, BoxHigh.Z + BoxWall + away), yaw: 180);
+            FilmedMeanLuminance(renderer, scene, frames: 10);
+
+            Look(scene: scene, position: Vector3.Zero, yaw: 0);
+            if (cut)
+                scene.CameraCuts++;
+            float first = FilmedMeanLuminance(renderer, scene, frames: 1);
+            float settled = FilmedMeanLuminance(renderer, scene, frames: 240);
+
+            settled.Should().BeGreaterThan(1f, "the faces glow at 0.5 and their bounces add about four times that");
+            first
+                .Should()
+                .BeGreaterThan(0.9f * settled, "the frame of the move gathers the bounces before its probes read them");
         }
         finally
         {
@@ -526,6 +577,29 @@ public sealed class ScreenProbeRenderTests
     {
         for (int frame = 0; frame < frames; frame++)
             renderer.Render(scene, 1f);
+        return MeanHdrLuminance(renderer);
+    }
+
+    /// <summary>
+    /// The mean luminance of the HDR image after <paramref name="frames"/> frames of <paramref name="scene"/>, each one tick
+    /// after the last, as a film draws them: no frame is a still.
+    /// </summary>
+    /// <summary>
+    /// Films <paramref name="frames"/> frames of <paramref name="scene"/>, one tick of the clock each, so that each is one
+    /// draw that continues the last and none is a still, and returns the last frame's mean HDR luminance.
+    /// </summary>
+    private static float FilmedMeanLuminance(VulkanRenderer renderer, RenderSnapshot scene, int frames)
+    {
+        for (int frame = 0; frame < frames; frame++)
+        {
+            scene.Time += FrameHistoryTesting.FilmStep;
+            renderer.Render(scene, 1f);
+        }
+        return MeanHdrLuminance(renderer);
+    }
+
+    private static float MeanHdrLuminance(VulkanRenderer renderer)
+    {
         float[] hdr = renderer.ReadHdr();
         double sum = 0;
         for (int at = 0; at < hdr.Length; at += 4)

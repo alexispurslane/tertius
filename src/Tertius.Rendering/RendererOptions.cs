@@ -125,8 +125,9 @@ public sealed class RendererOptions
     public const int MaxContactOcclusionSlices = 4;
 
     /// <summary>
-    /// The warm-up draws of a headless still under <see cref="ScreenTrace"/>, 0 to <see cref="MaxWarmUpFrames"/>: the
-    /// draws of the still's snapshot before the shown one, in which the tracer's signals converge
+    /// The warm-up draws of a headless still under <see cref="ScreenTrace"/>, <see cref="Fsr3Upscaling"/> or
+    /// <see cref="ScreenProbes"/>, 0 to <see cref="MaxWarmUpFrames"/>: the draws of the still's snapshot before the shown
+    /// one, in which the temporal signals converge
     /// (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 10, "The still rule"). The default is 32.
     /// </summary>
     public int WarmUpFrames { get; set; } = DefaultWarmUpFrames;
