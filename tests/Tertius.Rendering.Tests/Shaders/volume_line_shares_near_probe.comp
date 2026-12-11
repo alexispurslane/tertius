@@ -1,8 +1,0 @@
-#version 460
-// Test tool: volume_line_shares_probe.comp at 200 places from x = 0.44 m to x = 0.47 m, 0.15 mm apart, for
-// LightVolumePlaneSlabTests. The pixels hold what that probe's pixels hold.
-#extension GL_GOOGLE_include_directive : require
-#include "screen_trace.glsl"
-#define ProbeFromX 0.44
-#define ProbeToX 0.47
-#include "volume_line_shares_probe.glsl"

@@ -313,9 +313,8 @@ internal struct PreparedInstance
 
     /// <summary>
     /// Whether the instance is at rest (#93): its mesh is not deformed, it cannot move on its own
-    /// (<see cref="RenderFlags.CanMove"/>), and its pose equals its previous pose exactly.
-    /// The class chooses which group of a light-volume face the instance's paint joins (volume.glsl, THE TWO GROUPS OF A
-    /// FACE). The default, false, is a mover.
+    /// (<see cref="RenderFlags.CanMove"/>), and its pose equals its previous pose exactly. The default, false, is a mover.
+    /// No pass reads it now.
     /// </summary>
     public bool AtRest;
 
@@ -635,9 +634,6 @@ internal sealed class PreparedScene
     /// <summary>M, the served maps of this frame: 1 with the map off, whose one map every object takes.</summary>
     public int MapCount;
 
-    /// <summary>The camera's frame's map, the last served one: the far store follows it (<see cref="EnvironmentMap.FarLight"/>).</summary>
-    public int CameraMap => MapCount - 1;
-
     /// <summary>The faces of map <paramref name="map"/> that this frame draws.</summary>
     public FaceMask DrawnFacesOf(int map)
     {
@@ -764,7 +760,6 @@ internal sealed class PreparedScene
             VertexOffset = region.Base + target,
             Radius = bound,
             Deform = null,
-            Clusters = null,
             Box = null,
         };
         DeformedInstances++;

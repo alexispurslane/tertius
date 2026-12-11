@@ -132,9 +132,8 @@ public enum RenderFlags : uint
     Celestial = 1 << 4,
 
     /// <summary>
-    /// The object can move on its own, whether or not it moves in this frame. The light volume blocks and sends its light
-    /// as a mover's in every frame, so a crate or a door changes no light when it stops or starts (#191). The simulation
-    /// sets it for an entity with a body that is not static, and for what is attached to one. Set it yourself on an entity
+    /// The object can move on its own, whether or not it moves in this frame. The renderer counts it as a mover in every
+    /// frame, also while it stands still. The simulation sets it for an entity with a body that is not static, and for what is attached to one. Set it yourself on an entity
     /// without a body that your code moves and stops.
     /// </summary>
     CanMove = 1 << 5,
@@ -197,7 +196,7 @@ public struct RenderInstance
     /// before the builder subtracts the render origin (<see cref="RenderHome.Origin"/>). The render origin moves with the
     /// eye from tick to tick, so <see cref="Position"/> of a still object rounds differently at each tick, and this place
     /// does not. The home lies near the camera, so this place is exact near the camera however far the camera's frame
-    /// reaches. The light volume places its capture from it (#151).
+    /// reaches.
     /// </summary>
     public Double3 PositionInHome;
 

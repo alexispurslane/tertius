@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
@@ -26,8 +27,8 @@ internal struct ScreenProbePush
 
 /// <summary>
 /// The screen probe gather (issue #223, docs/research/issue-223/README.md): global illumination from probes on the
-/// screen that trace hardware rays, after the design of Unreal Engine 5's Lumen as its SIGGRAPH talks describe it. It
-/// replaces the light volume's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
+/// screen that trace hardware rays, after the design of Unreal Engine 5's Lumen as its SIGGRAPH talks describe it. It is
+/// the renderer's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
 /// </summary>
 /// <remarks>
 /// <para>The pass records seven steps, each a compute dispatch, with a timestamp after each under step timestamps:</para>
@@ -53,6 +54,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The cells of a probe.</summary>
     public const int Cells = 64;
+
+    /// <summary>
+    /// The half side, in m, of the box around the eye in which the probes keep the lights off the screen (<see cref="KeepsLight"/>).
+    /// The probes' rays hit surfaces off the screen near the camera, so the lights that reach those surfaces must stay in
+    /// the frame. 9.5 m, the half side of the box that the light volume kept its lights for before its removal (issue #226).
+    /// </summary>
+    public const float KeptLightHalfSide = 9.5f;
+
+    /// <summary>
+    /// Whether the batcher keeps a light for the probes' hits: whether its reach sphere, at camera-relative
+    /// <paramref name="center"/> with <paramref name="radius"/> in m, comes within <see cref="KeptLightHalfSide"/> of the
+    /// eye along every axis.
+    /// </summary>
+    public static bool KeepsLight(Vector3 center, float radius) =>
+        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z))) <= KeptLightHalfSide + radius;
 
     /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. A test sets 0 to read the raw

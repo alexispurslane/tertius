@@ -36,7 +36,7 @@ public sealed class GeometryStoreUploadTests
 
     // The map's box takes the mesh's box (SceneBatcher.EncloseInMap), so a box of fewer triangles would cut the room.
     [Fact]
-    public void AnUploadedMeshsBoxHoldsAllOfItsClusters()
+    public void AnUploadedMeshsBoxHoldsAllOfItsTriangles()
     {
         using var plumbing = new RecordingPlumbing();
         using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
@@ -55,8 +55,7 @@ public sealed class GeometryStoreUploadTests
             frame: 0
         );
 
-        sphere.Clusters.Length.Should().BeGreaterThan(1);
-        ClusterBox box = store.Meshes[0].Box!.Value;
+        MeshBox box = store.Meshes[0].Box!.Value;
         Vector3.Distance(box.Min, new(-2)).Should().BeLessThan(1e-5f, $"{box.Min} is the sphere's low corner");
         Vector3.Distance(box.Max, new(2)).Should().BeLessThan(1e-5f, $"{box.Max} is the sphere's high corner");
     }
@@ -98,8 +97,7 @@ public sealed class GeometryStoreUploadTests
                 new(
                     FirstIndex: first,
                     IndexCount: (uint)lod.Indices.Length,
-                    Error: lod.Error,
-                    Clusters: sphere.LodClusters[level]
+                    Error: lod.Error
                 )
             );
             first += (uint)lod.Indices.Length;

@@ -37,8 +37,8 @@ layout(push_constant, std430) uniform ContactOcclusionPush
 const float Pi = 3.14159265358979;
 const float HalfPi = 1.57079632679490;
 
-// The world distance around the surface point inside which geometry blocks light, in m: one finest cell of the light
-// volume, which already blocks the light at larger distances.
+// The world distance around the surface point inside which geometry blocks light, in m. Farther blockers are left to
+// the source of the diffuse light: the screen probes' rays see them.
 const float Radius = 0.25;
 // The share of Radius over which a blocker's weight falls to 0 at its edge, so that a blocker that moves across the
 // edge fades instead of popping.

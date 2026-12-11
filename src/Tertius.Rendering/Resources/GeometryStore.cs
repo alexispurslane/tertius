@@ -244,8 +244,7 @@ internal sealed unsafe class GeometryStore : IDisposable
                 lods[level] = new(
                     FirstIndex: (uint)(IndexCount + lodCursor),
                     IndexCount: (uint)lod.Indices.Length,
-                    Error: lod.Error,
-                    Clusters: staged.LodClusters[level]
+                    Error: lod.Error
                 );
                 Copy(indices: lod.Indices, indexStage: indexStage, at: lodCursor);
                 lodCursor += (ulong)lod.Indices.Length;
@@ -258,16 +257,15 @@ internal sealed unsafe class GeometryStore : IDisposable
                 VertexCount: (uint)data.Vertices.Length,
                 Radius: Radius(data.Vertices),
                 Deform: deforms[mesh] is { } packed ? deformStore.Add(packed) : null,
-                Closed: staged.Closed,
-                Clusters: staged.Clusters
+                Closed: staged.Closed
             )
             {
                 Lods = lods,
-                Box = MeshClusters.Enclosing(staged.Clusters),
+                Box = staged.Box,
             };
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every
-            // build, because the light volume's capture reads the mesh through the buffers' addresses, unchecked.
+            // build, because the screen probes' ray scene reads the mesh through the buffers' addresses, unchecked.
             if (
                 AddressProblem(
                     mesh: info,
@@ -424,8 +422,8 @@ internal sealed unsafe class GeometryStore : IDisposable
             device: device,
             allocator: allocator,
             size: vertices * (ulong)Unsafe.SizeOf<GpuVertex>(),
-            // Storage: the deform pass writes the region through a window of the buffer. The address: the light volume's
-            // capture reads each drawn mesh's corners through it (volume_capture.comp).
+            // Storage: the deform pass writes the region through a window of the buffer. The address: the screen probes'
+            // ray hits read each mesh's corners through it (RayScenePass).
             usage: BufferUsageFlags.VertexBufferBit
                 | BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
@@ -441,7 +439,7 @@ internal sealed unsafe class GeometryStore : IDisposable
             device: device,
             allocator: allocator,
             size: indices * sizeof(uint),
-            // The address: the light volume's capture reads each drawn mesh's triangles through it (volume_capture.comp).
+            // The address: the screen probes' ray hits read each mesh's triangles through it (RayScenePass).
             usage: BufferUsageFlags.IndexBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit

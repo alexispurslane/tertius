@@ -114,7 +114,7 @@ public sealed class BatcherTests
         second.VertexOffset.Should().Be(Meshes[1].VertexOffset);
     }
 
-    // The light volume's capture alone reads a mesh's levels of detail (#130). The camera draws the full mesh.
+    // No pass reads a mesh's levels of detail now. The camera draws the full mesh.
     [Fact]
     public void TheCameraDrawsTheFullMeshOfAMeshWithLevelsOfDetail()
     {
@@ -2227,8 +2227,8 @@ public sealed class BatcherTests
     [Fact]
     public void TheFrameConstantsMatchTheShadersFrameBlock()
     {
-        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3840, "the screen probes' uvec4 ends the block (issue #223)");
-        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ScreenProbes))).Should().Be(3824);
+        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3824, "the screen probes' uvec4 ends the block (issue #223)");
+        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ScreenProbes))).Should().Be(3808);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.RenderParams))).Should().Be(288);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.OutputViewport))).Should().Be(304);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.PreviousJitter))).Should().Be(320);
@@ -2313,22 +2313,6 @@ public sealed class BatcherTests
             .Be(8);
         Unsafe.SizeOf<DrawIndexedIndirectCommand>().Should().Be(20);
         Unsafe.SizeOf<Vertex>().Should().Be(48);
-    }
-
-    [Fact]
-    public void TheLightVolumeCapturesJobAndPushConstantsMatchItsShaderLayout()
-    {
-        Unsafe.SizeOf<GpuCaptureJob>().Should().Be(96, "std430 rounds 92 bytes of members up to the vec4's 16");
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Indices))).Should().Be(48);
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.Level))).Should().Be(64);
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.FirstGroup))).Should().Be(80);
-        ((int)Marshal.OffsetOf<GpuCaptureJob>(nameof(GpuCaptureJob.HoldsLight))).Should().Be(84);
-        Unsafe.SizeOf<CapturePushConstants>().Should().Be(96, "92 bytes of members, rounded up to the ulong's 8");
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cells))).Should().Be(16);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Bins))).Should().Be(64);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Look))).Should().Be(72);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Cache))).Should().Be(80);
-        ((int)Marshal.OffsetOf<CapturePushConstants>(nameof(CapturePushConstants.Mode))).Should().Be(88);
     }
 
     [Fact]

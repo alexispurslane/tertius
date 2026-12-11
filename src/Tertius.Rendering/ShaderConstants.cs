@@ -21,8 +21,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of tileCornerMeans in shadows.glsl.</summary>
     public const uint TileCornerMeansId = 11;
 
-    /// <summary>The constant_id of lightVolumeOn in screen_trace.glsl.</summary>
-    public const uint LightVolumeOnId = 12;
+    // constant_id 12 is unused: the light volume's switch held it until its removal (issue #226).
 
     /// <summary>The constant_id of contactOcclusionOn in composite_pass.glsl.</summary>
     public const uint ContactOcclusionOnId = 13;
@@ -42,12 +41,6 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <see cref="RendererOptions.DefaultContactOcclusionSlices"/>.
     /// </summary>
     public int ContactOcclusionSlices { get; init; } = RendererOptions.DefaultContactOcclusionSlices;
-
-    /// <summary>
-    /// True when the directional light volume is active so the screen tracer applies its environment transmission on
-    /// off-screen misses and its local indirect light on hits.
-    /// </summary>
-    public bool LightVolumeOn { get; init; }
 
     /// <summary>
     /// True when the filter of a local shadow tile reads sixteen corner means, false when it reads nine gathers
@@ -148,7 +141,6 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (NeighborLimitPrototypeId, VkBool(values.NeighborLimitPrototype)),
             (ReflectionSharingPrototypeId, VkBool(values.ReflectionSharingPrototype)),
             (TileCornerMeansId, VkBool(values.TileCornerMeans)),
-            (LightVolumeOnId, VkBool(values.LightVolumeOn)),
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
         ];

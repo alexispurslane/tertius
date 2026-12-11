@@ -63,8 +63,8 @@ public sealed class DeviceFeatureTests
     [Fact]
     public void ADeviceWithoutBufferDeviceAddressesIsRefusedByItsName()
     {
-        // The light volume's capture reads each drawn mesh's corners through the geometry buffers' addresses
-        // (volume_capture.comp, #122). Vulkan 1.3 requires the feature, but a device that lacks it is refused by name.
+        // The screen probes' ray hits read each mesh's corners through the geometry buffers' addresses (RayScenePass).
+        // Vulkan 1.3 requires the feature, but a device that lacks it is refused by name.
         PhysicalDeviceVulkan12Features withoutIt = Vulkan12 with
         {
             BufferDeviceAddress = false,

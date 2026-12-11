@@ -67,9 +67,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// <summary>The served maps of each slot's last submitted frame, whose cubes' last level its readback buffer holds.</summary>
     private readonly int[] readbackMaps;
 
-    /// <summary>The views of <see cref="FarLight"/>'s faces, empty without it.</summary>
-    private readonly ImageView[] farFaceViews = [];
-
     private readonly IrradianceReading?[] readings = new IrradianceReading?[EnvironmentChain.MaxMaps];
     private readonly long[] drawnFor = new long[EnvironmentChain.MaxMaps];
     private readonly FaceMask[] facesOfMaps = new FaceMask[EnvironmentChain.MaxMaps];
@@ -87,8 +84,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         SceneEnvironmentMap setting,
-        int framesInFlight,
-        bool farLight = false
+        int framesInFlight
     )
     {
         this.device = device;
@@ -113,13 +109,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 faceSize: setting.FaceSize
             );
             CreateReadbacks(device: device, allocator: allocator, readbacks: readbacks);
-            if (farLight)
-            {
-                FarLight = CreateFarLight(device: device, allocator: allocator, faceSize: setting.FaceSize);
-                farFaceViews = new ImageView[CubeFaces.Count];
-                for (int face = 0; face < CubeFaces.Count; face++)
-                    farFaceViews[face] = FarLight.CreateLayerView((uint)face);
-            }
             images = new MapImages(device: device, allocator: allocator, setting: setting, levels: Levels, maps: 1);
             // The pool frees the sets when the descriptor layouts are disposed.
             PrefilterSet = layouts.AllocateEnvironmentPrefilterSet();
@@ -190,20 +179,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// end draw of each face's move.
     /// </summary>
     public GpuBuffer SpecularTargets => images.SpecularTargets;
-
-    /// <summary>
-    /// The far store of the camera's frame's map, while the light volume is on, else null: one RGBA16F cube of
-    /// the map's face size and one level: a smaller far store cost the same. Each texel holds the eye-independent light of
-    /// the first surface that the eye sees there, or of the sky, with the open-sky share in alpha. It is black where that
-    /// surface lies inside the light volume's box (face_light.glsl, THE FAR MASK). It is drawn with the faces of the
-    /// camera's frame's map, so a face is as old as that map's face
-    /// (https://github.com/alexispurslane/tertius/wiki/near-and-far-light, "The model"). The light volume's border reads each face on the draw that captures it, and moves its light toward
-    /// the capture over <see cref="BlendFrames"/> draws (volume.glsl, THE FACES' PARTS).
-    /// </summary>
-    public GpuImage? FarLight { get; }
-
-    /// <summary>The 2D view of face <paramref name="face"/> of <see cref="FarLight"/>: the third color attachment of the light pass of the camera's frame's map.</summary>
-    public ImageView FarFaceView(CubeFace face) => farFaceViews[(int)face];
 
     /// <summary>The depth target of a face: D32, reversed, cleared for each depth range. The faces draw one after another.</summary>
     public GpuImage FaceDepth { get; }
@@ -302,8 +277,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// The draws over which the faces of map <paramref name="map"/> that the last <see cref="FacesFor"/> chose move its
-    /// published light to their capture, the current draw included (face_ease.glsl): the map's diffuse light, its eased
-    /// specular levels, and the far light of the light volume's border for the camera's frame's map. An ordinary capture
+    /// published light to their capture, the current draw included (face_ease.glsl): the map's diffuse light and its eased
+    /// specular levels. An ordinary capture
     /// takes one turn of the faces (<see cref="EnvironmentFaces.TurnDraws"/>). A refresh takes one draw.
     /// </summary>
     public uint BlendFrames(int map) => blendDrawsOfMaps[map];
@@ -468,23 +443,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         );
 
     /// <summary>
-    /// The far store: one cube of <paramref name="faceSize"/> texels a side and one level, which the light pass of the camera's frame's map draws
-    /// face by face, its readers sample, and the test hook copies.
-    /// </summary>
-    private static GpuImage CreateFarLight(VulkanDevice device, DeviceAllocator allocator, int faceSize) =>
-        GpuImage.Create(
-            device: device,
-            allocator: allocator,
-            extent: new((uint)faceSize, (uint)faceSize),
-            format: RadianceFormat,
-            usage: ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit,
-            mipLevels: 1,
-            name: "environment far light",
-            arrayLayers: CubeFaces.Count,
-            cubeArray: true
-        );
-
-    /// <summary>
     /// Fills <paramref name="readbacks"/> with one readback buffer per frame slot. The map's own disposal frees the buffers
     /// made before a failure.
     /// </summary>
@@ -574,10 +532,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     public void Dispose()
     {
         images?.Dispose();
-        foreach (ImageView view in farFaceViews)
-            if (view.Handle != 0)
-                device.Vk.DestroyImageView(device.Device, view, null);
-        FarLight?.Dispose();
         foreach (GpuBuffer? readback in readbacks)
             readback?.Dispose();
         FaceDepth?.Dispose();

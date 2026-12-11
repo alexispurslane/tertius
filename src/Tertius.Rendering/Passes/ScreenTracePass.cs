@@ -162,14 +162,8 @@ internal sealed class ScreenTraceLeavingLightPass(ScreenTraceKernel kernel, Scre
         barriers.Image(context.Targets.DirectDiffuse, ImageUse.StorageCompute);
         barriers.Image(context.Targets.DirectSpecular, ImageUse.StorageCompute);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
-        if (images.LightVolume is { } volume)
-            barriers.Buffer(volume, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
         barriers.Image(images.HitLight, ImageUse.StorageCompute, discard: true);
-        if (images.IndirectCache is { } indirectCache)
-            barriers.Image(indirectCache, ImageUse.StorageCompute, discard: true);
-        if (images.VolumeCorners is { } volumeCorners)
-            barriers.Image(volumeCorners, ImageUse.StorageCompute, discard: true);
     }
 
     public override void Dispose() => kernel.Dispose();
@@ -202,19 +196,14 @@ internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceI
         barriers.Image(images.LightPyramidImages.Image, ImageUse.SampledComputeGeneral);
         barriers.Image(images.LightPyramidImages.Finest, ImageUse.SampledComputeGeneral);
 
-        // A miss reads the exposure, the environment map and the directional light volume when enabled.
+        // A miss reads the exposure and the environment map.
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
-        if (images.LightVolume is { } volume)
-            barriers.Buffer(volume, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
 
         foreach (GpuImage image in (GpuImage[])[images.BlockLight, images.BlockRay, images.OwnLight, images.OwnRay])
             barriers.Image(image, ImageUse.StorageCompute);
         // A hit reads the light that the leaving light pass wrote at its pixel.
         barriers.Image(images.HitLight, ImageUse.StorageCompute);
-        // A miss reads the volume's corners that the leaving light pass wrote at its pixel.
-        if (images.VolumeCorners is { } volumeCorners)
-            barriers.Image(volumeCorners, ImageUse.StorageCompute);
         // A hit reads the age that the leaving light pass wrote at its pixel.
         if (images.LightAge(context.History.Parity) is { } lightAge)
             barriers.Image(lightAge, ImageUse.StorageCompute);

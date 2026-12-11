@@ -1,13 +1,12 @@
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The measurements that the light volume's tests report (issues #42 and #47): each line goes to the test's output and,
-/// if TERTIUS_VOLUME_REPORT names a file, to the end of that file, because the test runner shows no output of a test
-/// that passes.
+/// The measurements that a test reports: each line goes to the test's output and, if TERTIUS_TEST_REPORT names a file, to
+/// the end of that file, because the test runner shows no output of a test that passes.
 /// </summary>
-internal static class VolumeTestReport
+internal static class TestReport
 {
-    private const string ReportVariable = "TERTIUS_VOLUME_REPORT";
+    private const string ReportVariable = "TERTIUS_TEST_REPORT";
 
     private static readonly Lock FileLock = new();
 

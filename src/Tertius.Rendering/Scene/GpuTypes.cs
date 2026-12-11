@@ -601,12 +601,6 @@ internal struct GpuFrameConstants
     public MapBoxArray MapBoxes;
 
     /// <summary>
-    /// The light volume's box, its outer grid's box of this frame: xyz its low corner relative to the eye, in m and world
-    /// axes, w its side in m. A w of 0 marks a frame without the light volume. <see cref="LightVolumePass"/> writes it.
-    /// </summary>
-    public Vector4 VolumeBox;
-
-    /// <summary>
     /// The screen probes (issue #223): X and Y the low and high words of the address of this frame's light per pixel
     /// (ScreenProbePass), Z 1 when the probes run, else 0. <see cref="ScreenProbePass"/> writes it.
     /// </summary>
@@ -709,135 +703,6 @@ internal struct GpuScatterKernel
 internal struct ScatterTapArray
 {
     private Vector4 element;
-}
-
-/// <summary>
-/// One job of the light volume's capture (volume_capture.comp, Job): one run of an instance's triangles on one level, in
-/// the frame's job table. 92 bytes of fields, padded to 96, the struct's alignment of 16.
-/// </summary>
-[StructLayout(LayoutKind.Sequential, Size = 96)]
-internal struct GpuCaptureJob
-{
-    /// <summary>
-    /// The instance's model rows, which place it at its place from the light volume's anchor (LightVolumePass, THE
-    /// ANCHOR; <see cref="GpuInstance.RowsOf"/>).
-    /// </summary>
-    public Vector4 Row0,
-        Row1,
-        Row2;
-
-    /// <summary>
-    /// The device address of the first index, in the global index buffer, of the mesh's level of detail that the job reads
-    /// (<see cref="LightVolumePass.CapturedLevelOf"/>).
-    /// </summary>
-    public ulong Indices;
-
-    /// <summary>The device address of the mesh's first vertex in the global vertex buffer.</summary>
-    public ulong Vertices;
-
-    /// <summary>
-    /// The level, the instance's material and the flags of LightVolumePass: the instance's facts and what the job
-    /// captures on the level, its paint, its bins or both.
-    /// </summary>
-    public uint Level,
-        Material,
-        Flags;
-
-    /// <summary>The triangle after the job's last, in the order of the mesh's indices.</summary>
-    public uint EndTriangle;
-
-    /// <summary>The job's first workgroup of the frame's dispatch: the workgroups of every job before it.</summary>
-    public uint FirstGroup;
-
-    /// <summary>1 when the instance holds a light, so that its surface sends no glow (glowSent in frame.glsl).</summary>
-    public uint HoldsLight;
-
-    /// <summary>
-    /// The job's first triangle. A job takes a run of whole clusters of the mesh (<see cref="MeshClusters"/>), those that
-    /// reach its level's grid.
-    /// </summary>
-    public uint FirstTriangle;
-
-    /// <summary>
-    /// The workgroups that share each cluster's columns, at least 1 (LightVolumePass.WorkgroupsOfCluster; THE SPREAD in
-    /// volume_capture.comp).
-    /// </summary>
-    public uint ClusterWorkgroups;
-}
-
-/// <summary>The push constants of the capture's one dispatch (volume_capture.comp). 96 bytes.</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct CapturePushConstants
-{
-    /// <summary>The device address of the frame's job table.</summary>
-    public ulong Jobs;
-
-    /// <summary>The records of the job table, at least 1.</summary>
-    public uint JobCount;
-
-    /// <summary>The frame's workgroups: those of the grid past them return at once.</summary>
-    public uint Groups;
-
-    /// <summary>Each grid level's place on the lattice of the anchor, finest first.</summary>
-    public GridCellsOfLevels Cells;
-
-    /// <summary>
-    /// The device address where the capture writes the bins: the volume's in a frame's capture, the rest cache's in the
-    /// rest capture (LightVolumeRestCache).
-    /// </summary>
-    public ulong Bins;
-
-    /// <summary>
-    /// The device address where the capture adds the bins' looks (volume.glsl, THE PLANES' LOOK): the volume's, or the rest
-    /// cache's, which hold the group at rest only and no movers' shape.
-    /// </summary>
-    public ulong Look;
-
-    /// <summary>The device address of the rest cache's first word, whose occupancy and dirty bits the passes read.</summary>
-    public ulong Cache;
-
-    /// <summary>0 for a frame's capture, 1 for the rest capture into the cache's dirty slots (volume_rest_cache.glsl).</summary>
-    public uint Mode;
-}
-
-/// <summary>
-/// The push constants of volume_border.comp: the faces of the far store that this draw captured, and the pace at which the
-/// far lobes move to them (volume.glsl, THE FACES' PARTS). 12 bytes, which fit in the capture layout's range of
-/// <see cref="CapturePushConstants"/>.
-/// </summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct VolumeBorderPushConstants
-{
-    /// <summary>The captured faces of the camera's frame's map, a <see cref="FaceMask"/>.</summary>
-    public uint Faces;
-
-    /// <summary>The number of this draw, which wraps.</summary>
-    public uint Draw;
-
-    /// <summary>The draws of the captured faces' move, this draw included (<see cref="EnvironmentMap.BlendFrames"/>).</summary>
-    public uint BlendFrames;
-}
-
-/// <summary>
-/// A grid level's place on the lattice of the light volume's anchor (LightVolumePass, THE ANCHOR), as volume_capture.comp
-/// reads it: the level's low cell, counted in its cells from the anchor, and the first inner cell of the level as the
-/// next coarser level sees it: every cell from <see cref="InnerFrom"/> to the side less 1 less <see cref="InnerFrom"/> along
-/// each axis has a share of 1. 16 bytes, an ivec4.
-/// </summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuGridCells
-{
-    public int X,
-        Y,
-        Z,
-        InnerFrom;
-}
-
-/// <summary>The places of the light volume's three grid levels on the anchor's lattice, finest first.</summary>
-[InlineArray(3)]
-internal struct GridCellsOfLevels
-{
-    private GpuGridCells element;
 }
 
 /// <summary>The push constants of every mesh pass (Shaders/draw.glsl). 80 bytes.</summary>
@@ -1098,8 +963,7 @@ internal struct FaceLightPushConstants
 
     /// <summary>
     /// 1 when the map's irradiance cube holds the light around the eye from an earlier draw
-    /// (<see cref="EnvironmentMap.HoldsCapture"/>), so that the far store can light its surfaces with their
-    /// surroundings (face_light.glsl, THE SURROUNDINGS); 0 otherwise.
+    /// (<see cref="EnvironmentMap.HoldsCapture"/>), 0 otherwise. No shader reads it now.
     /// </summary>
     public uint Surroundings;
 }

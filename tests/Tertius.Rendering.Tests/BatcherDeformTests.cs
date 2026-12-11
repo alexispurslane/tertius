@@ -41,11 +41,10 @@ public sealed class BatcherDeformTests
             VertexCount: (uint)CylinderData.Vertices.Length,
             Radius: GeometryStore.Radius(CylinderData.Vertices),
             Deform: CylinderDeform,
-            Closed: true,
-            Clusters: StagedMesh.Of(CylinderData).Clusters
+            Closed: true
         )
         {
-            Box = MeshClusters.Enclosing(StagedMesh.Of(CylinderData).Clusters),
+            Box = StagedMesh.Of(CylinderData).Box,
         },
         new(
             FirstIndex: 36 + (uint)CylinderData.Indices.Length,
@@ -57,7 +56,7 @@ public sealed class BatcherDeformTests
             Closed: true
         )
         {
-            Box = MeshClusters.Enclosing(StagedMesh.Of(BoxData).Clusters),
+            Box = StagedMesh.Of(BoxData).Box,
         },
     ];
 
@@ -153,8 +152,7 @@ public sealed class BatcherDeformTests
         [.. scene.Commands.AsSpan(0, scene.CommandCount).ToArray().Select(command => command.VertexOffset)];
 
     /// <summary>
-    /// THE REST CLASS (#93): the class chooses which group of a light-volume face an instance's paint joins. A
-    /// deformed mesh can change its shape inside an unchanged pose, so it is a mover, also where its pose and its rig's
+    /// THE REST CLASS (#93): whether an instance is at rest or a mover. A deformed mesh can change its shape inside an unchanged pose, so it is a mover, also where its pose and its rig's
     /// pose equal those of the tick before. A rigid instance with the same pose is at rest.
     /// </summary>
     [Fact]
@@ -278,20 +276,6 @@ public sealed class BatcherDeformTests
             );
         scene.VisibleSpan[0].Mesh.Should().Be(StaticMeshCount);
         VertexOffsets(scene).Should().Equal(RegionBase);
-    }
-
-    [Fact]
-    public void ADeformedCopyLeavesTheLightVolumesCaptureEveryCluster()
-    {
-        // The copy's vertices move with the pose, so the static mesh's cluster boxes need not hold them, and the capture
-        // takes every triangle of the copy (LightVolumePass.NextReachingRun).
-        RenderSnapshot snapshot = Empty();
-        AddPosed(snapshot, Instance(Cylinder, new(0, 0, -10)), CylinderRest);
-
-        PreparedScene scene = Prepare(snapshot, Roomy);
-
-        Meshes[Cylinder].Clusters.Should().NotBeNullOrEmpty();
-        scene.Meshes[StaticMeshCount].Clusters.Should().BeNull();
     }
 
     [Fact]
