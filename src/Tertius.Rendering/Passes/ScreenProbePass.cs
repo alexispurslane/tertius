@@ -187,14 +187,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         this.surfaces = surfaces;
         this.scene = scene;
         set = layouts.AllocateScreenProbeSet();
-        Pipeline Kernel(string name, string shader) =>
+        Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
                 Name = name,
                 Shader = shader,
                 Layout = layouts.ScreenProbeLayout,
-                Constants = constants,
+                Constants = constants with { CacheWarmUp = cacheWarmUp },
             }.Get(device, shaders);
+
         place = Kernel("probe placement", "screen_probe_place.comp");
         trace = Kernel("probe rays", "screen_probe_trace.comp");
         filter = Kernel("probe filter", "screen_probe_filter.comp");
@@ -203,13 +204,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
-        cacheWarmUpdate = new ComputePipelineDesc
-        {
-            Name = "probe cache warm-up update",
-            Shader = "screen_probe_cache.comp",
-            Layout = layouts.ScreenProbeLayout,
-            Constants = constants with { CacheWarmUp = true },
-        }.Get(device, shaders);
+        cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
+
         CacheTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
