@@ -35,7 +35,12 @@ internal static class ResearchLampSwitch
         for (int i = 0; i < snapshot.Lights.Count; i++)
             snapshot.Lights[i] = snapshot.Lights[i] switch
             {
-                PointRenderLight point => Selected(point.Position - eye, point.Radius) ? point with { Power = 0 } : point,
+                PointRenderLight point => Selected(point.Position - eye, point.Radius)
+                    ? point with
+                    {
+                        Power = 0,
+                    }
+                    : point,
                 SpotRenderLight spot => Selected(spot.Position - eye, 0) ? spot with { Power = 0 } : spot,
                 TubeRenderLight tube => Selected(tube.Position - eye, 0) ? tube with { Power = 0 } : tube,
                 RectRenderLight rect => Selected(rect.Position - eye, 0) ? rect with { Power = 0 } : rect,

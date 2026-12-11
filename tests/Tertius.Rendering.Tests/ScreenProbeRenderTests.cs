@@ -85,7 +85,9 @@ public sealed class ScreenProbeRenderTests
         float black = MeanLuminanceInsideAGlowingBox(albedo: 0);
         float gray = MeanLuminanceInsideAGlowingBox(albedo: 0.5f);
         black.Should().BeGreaterThan(0.05f, "the faces glow");
-        (gray / black).Should().BeApproximately(1.5f, 0.03f, "a face of albedo 0.5 adds half of the glow that reaches it");
+        (gray / black)
+            .Should()
+            .BeApproximately(1.5f, 0.03f, "a face of albedo 0.5 adds half of the glow that reaches it");
     }
 
     private static float MeanLuminanceInsideAGlowingBox(float albedo)
@@ -199,8 +201,12 @@ public sealed class ScreenProbeRenderTests
             }
             hits.Count(ratio => Math.Abs(ratio - 1) <= 0.02f)
                 .Should()
-                .BeGreaterThan(200, "many of the floor probes' cells see only the wall, and a hit is lit as a pixel is");
-            hits.Should().AllSatisfy(ratio => ratio.Should().BeLessThan(1.02f, "no ray carries more than the wall's light"));
+                .BeGreaterThan(
+                    200,
+                    "many of the floor probes' cells see only the wall, and a hit is lit as a pixel is"
+                );
+            hits.Should()
+                .AllSatisfy(ratio => ratio.Should().BeLessThan(1.02f, "no ray carries more than the wall's light"));
         }
         finally
         {
