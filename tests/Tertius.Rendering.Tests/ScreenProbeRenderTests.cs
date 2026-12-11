@@ -231,8 +231,8 @@ public sealed class ScreenProbeRenderTests
     [Fact]
     public void UnderTheHemisphereAloneAnOpenFloorTakesTheSkysLightThroughTheProbes()
     {
-        Vector3 closed = OpenFloorColor(up: Vector3.UnitY, screenProbes: false);
-        Vector3 probed = OpenFloorColor(up: Vector3.UnitY, screenProbes: true);
+        Vector3 closed = OpenFloorColor(HemisphereUp.Along(Vector3.UnitY), screenProbes: false);
+        Vector3 probed = OpenFloorColor(HemisphereUp.Along(Vector3.UnitY), screenProbes: true);
         closed.X.Should().BeGreaterThan(5 * closed.Z, "the closed form gives an up-facing floor the red sky");
         ExpectChannelsNear(probed, closed, "the probes' rays read the hemisphere where they leave the ray scene");
     }
@@ -245,10 +245,65 @@ public sealed class ScreenProbeRenderTests
     [Fact]
     public void AnOpenFloorWhoseHemisphereUpPointsDownTakesTheGroundsLightThroughTheProbes()
     {
-        Vector3 closed = OpenFloorColor(up: -Vector3.UnitY, screenProbes: false);
-        Vector3 probed = OpenFloorColor(up: -Vector3.UnitY, screenProbes: true);
+        Vector3 closed = OpenFloorColor(HemisphereUp.Along(-Vector3.UnitY), screenProbes: false);
+        Vector3 probed = OpenFloorColor(HemisphereUp.Along(-Vector3.UnitY), screenProbes: true);
         closed.Z.Should().BeGreaterThan(5 * closed.X, "the closed form gives the floor the blue ground");
         ExpectChannelsNear(probed, closed, "the probes read the hemisphere by the up of the floor's own instance");
+    }
+
+    /// <summary>
+    /// The open floor's hemisphere leads up away from a point 100 m below it, as a planet's does. The probes read the up
+    /// at the probe's point, away from that point, so they give the floor the red sky, as the closed form does.
+    /// </summary>
+    [Fact]
+    public void AnOpenFloorWhoseHemisphereLeadsAwayFromAPointBelowItTakesTheSkysLightThroughTheProbes()
+    {
+        HemisphereUp awayFromBelow = HemisphereUp.AwayFrom(new(0, -100, 0));
+        Vector3 closed = OpenFloorColor(awayFromBelow, screenProbes: false);
+        Vector3 probed = OpenFloorColor(awayFromBelow, screenProbes: true);
+        closed.X.Should().BeGreaterThan(5 * closed.Z, "the closed form gives the floor the red sky");
+        ExpectChannelsNear(probed, closed, "the probes read the up away from the hemisphere's point");
+    }
+
+    /// <summary>
+    /// Two open floors meet under the camera: the left one's hemisphere has its up straight down, and the right one's
+    /// straight up. The left one is the first instance of the ray scene. Each probe reads the hemisphere of the instance
+    /// that it stands on, so the left floor takes the blue ground and the right floor the red sky, as in the closed form.
+    /// The outer thirds of the image lie beyond the reach of the probes' spatial filter from the seam.
+    /// </summary>
+    [Fact]
+    public void TwoFloorsSideBySideTakeEachTheHemisphereOfItsOwnInstanceThroughTheProbes()
+    {
+        (Vector3 Left, Vector3 Right) closed = TwoFloorColors(screenProbes: false);
+        (Vector3 Left, Vector3 Right) probed = TwoFloorColors(screenProbes: true);
+        closed.Left.Z.Should().BeGreaterThan(5 * closed.Left.X, "the closed form gives the left floor the blue ground");
+        closed.Right.X.Should().BeGreaterThan(5 * closed.Right.Z, "the closed form gives the right floor the red sky");
+        ExpectChannelsNear(probed.Left, closed.Left, "the left floor's probes read the left floor's hemisphere");
+        ExpectChannelsNear(probed.Right, closed.Right, "the right floor's probes read the right floor's hemisphere");
+    }
+
+    private static (Vector3 Left, Vector3 Right) TwoFloorColors(bool screenProbes)
+    {
+        VulkanRenderer renderer = Renderer(screenProbes);
+        try
+        {
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Ambient = RedSkyBlueGround;
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            scene.Instances.Add(
+                OpenFloor(box: box, white: white, hemisphere: HemisphereUp.Along(-Vector3.UnitY), minX: -20, maxX: 0)
+            );
+            scene.Instances.Add(
+                OpenFloor(box: box, white: white, hemisphere: HemisphereUp.Along(Vector3.UnitY), minX: 0, maxX: 20)
+            );
+            Render(renderer, scene);
+            return (MeanBottomColor(renderer, fromX: 0, toX: Width / 3), MeanBottomColor(renderer, fromX: 2 * Width / 3, toX: Width));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 
     /// <summary>
@@ -260,10 +315,25 @@ public sealed class ScreenProbeRenderTests
     [Fact]
     public void UnderAPaintedSkyAndTheMapAnOpenFloorTakesTheSkysLightThroughTheProbes()
     {
-        Vector3 closed = SkyLitFloorColor(screenProbes: false);
-        Vector3 probed = SkyLitFloorColor(screenProbes: true);
+        Vector3 closed = SkyLitFloorColor(screenProbes: false, map: true, ambient: default);
+        Vector3 probed = SkyLitFloorColor(screenProbes: true, map: true, ambient: default);
         closed.X.Should().BeGreaterThan(0.05f, "the map's closed form gives the floor the sky");
         ExpectChannelsNear(probed, closed, "the probes' rays read the sky where they leave the ray scene");
+    }
+
+    /// <summary>
+    /// The same floor under the painted sky and the red-and-blue hemisphere, without the map. The hemisphere then stands
+    /// for the whole distant environment, the sky's light included, as in the closed form, which reads the hemisphere
+    /// alone. So a probe ray that leaves the ray scene reads the hemisphere and not the painted sky too, and the probes
+    /// give the floor the closed form's light.
+    /// </summary>
+    [Fact]
+    public void WithoutTheMapAnOpenFloorUnderAPaintedSkyTakesTheHemisphereAloneThroughTheProbes()
+    {
+        Vector3 closed = SkyLitFloorColor(screenProbes: false, map: false, ambient: RedSkyBlueGround);
+        Vector3 probed = SkyLitFloorColor(screenProbes: true, map: false, ambient: RedSkyBlueGround);
+        closed.X.Should().BeGreaterThan(5 * closed.Z, "the closed form gives the floor the red sky of the hemisphere");
+        ExpectChannelsNear(probed, closed, "without the map, a ray that leaves the ray scene reads the hemisphere alone");
     }
 
     private static void ExpectChannelsNear(Vector3 actual, Vector3 expected, string because)
@@ -278,23 +348,32 @@ public sealed class ScreenProbeRenderTests
                 );
     }
 
-    /// <summary>The white open floor, 40 m wide and 0.2 m thick, with its top 1.1 m below the camera.</summary>
-    private static RenderInstance OpenFloor(MeshId box, MaterialId white, HemisphereUp hemisphere) =>
+    /// <summary>
+    /// A white open floor 40 m deep and 0.2 m thick, from <paramref name="minX"/> to <paramref name="maxX"/> m across, with
+    /// its top 1.1 m below the camera.
+    /// </summary>
+    private static RenderInstance OpenFloor(
+        MeshId box,
+        MaterialId white,
+        HemisphereUp hemisphere,
+        float minX = -20,
+        float maxX = 20
+    ) =>
         RenderInstance.Create(
             mesh: box,
             material: white,
-            position: new(0, -1.2f, -10),
+            position: new((minX + maxX) / 2, -1.2f, -10),
             rotation: Quaternion.Identity,
-            scale: new(40, 0.2f, 40),
+            scale: new(maxX - minX, 0.2f, 40),
             boundingRadius: 0,
             hemisphere: hemisphere,
             chainDepth: TestChains.CamerasFrame,
             flags: RenderFlags.CastsShadow | RenderFlags.Visible,
-            entityIndex: 1,
+            entityIndex: minX < 0 ? 1u : 2u,
             part: 0
         );
 
-    private static Vector3 OpenFloorColor(Vector3 up, bool screenProbes)
+    private static Vector3 OpenFloorColor(HemisphereUp hemisphere, bool screenProbes)
     {
         VulkanRenderer renderer = Renderer(screenProbes);
         try
@@ -305,10 +384,11 @@ public sealed class ScreenProbeRenderTests
                 OpenFloor(
                     box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
                     white: renderer.CreateMaterial(White),
-                    hemisphere: HemisphereUp.Along(up)
+                    hemisphere: hemisphere
                 )
             );
-            return MeanBottomColor(renderer, scene);
+            Render(renderer, scene);
+            return MeanBottomColor(renderer);
         }
         finally
         {
@@ -316,23 +396,24 @@ public sealed class ScreenProbeRenderTests
         }
     }
 
-    private static Vector3 SkyLitFloorColor(bool screenProbes)
+    /// <summary>
+    /// The open floor under a painted butterscotch sky and <paramref name="ambient"/>, with the environment map when
+    /// <paramref name="map"/>.
+    /// </summary>
+    private static Vector3 SkyLitFloorColor(bool screenProbes, bool map, AmbientLight ambient)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
-            environmentMap: SceneEnvironmentMap.Default with
-            {
-                FaceSize = 32,
-            },
+            environmentMap: map ? SceneEnvironmentMap.Default with { FaceSize = 32 } : null,
             screenProbes: screenProbes
         );
         try
         {
             // The sun stands high, so that the sky is painted, but sends almost nothing.
             RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)), starIrradiance: 1e-6f);
-            scene.Ambient = default;
+            scene.Ambient = ambient;
             var medium = new PlanetMedium(
                 Radius: 3_389_500,
                 SurfaceDensity: 0.02f,
@@ -349,7 +430,8 @@ public sealed class ScreenProbeRenderTests
                     hemisphere: HemisphereUp.Along(Vector3.UnitY)
                 )
             );
-            return MeanBottomColor(renderer, scene);
+            Render(renderer, scene);
+            return MeanBottomColor(renderer);
         }
         finally
         {
@@ -357,16 +439,24 @@ public sealed class ScreenProbeRenderTests
         }
     }
 
-    /// <summary>The mean HDR color of the bottom quarter of the image, all floor, after three frames of <paramref name="scene"/>.</summary>
-    private static Vector3 MeanBottomColor(VulkanRenderer renderer, RenderSnapshot scene)
+    /// <summary>Three frames of <paramref name="scene"/>.</summary>
+    private static void Render(VulkanRenderer renderer, RenderSnapshot scene)
     {
         for (int frame = 0; frame < 3; frame++)
             renderer.Render(scene, 1f);
+    }
+
+    /// <summary>
+    /// The mean HDR color of the bottom quarter of the last frame, all floor, in the columns from <paramref name="fromX"/>
+    /// up to <paramref name="toX"/>.
+    /// </summary>
+    private static Vector3 MeanBottomColor(VulkanRenderer renderer, int fromX = 0, int toX = Width)
+    {
         float[] hdr = renderer.ReadHdr();
         Vector3 sum = Vector3.Zero;
         int count = 0;
         for (int y = 3 * Height / 4; y < Height; y++)
-        for (int x = 0; x < Width; x++)
+        for (int x = fromX; x < toX; x++)
         {
             int at = 4 * (y * Width + x);
             sum += new Vector3(hdr[at], hdr[at + 1], hdr[at + 2]);
