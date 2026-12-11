@@ -51,6 +51,43 @@ public sealed class DrawCostScaleTests
     }
 
     [Fact]
+    public void AResetDrawFitsNoModelAndMovesNoRequest()
+    {
+        var controller = AfterItsFirstDraw(FrameTimeTarget.Default);
+        float scale = controller.Next(frame: 1, cost: DrawCost.CatchUp, resets: true);
+
+        // A reset draw warms the probes' cache and refreshes every face of the maps: 18 ms against 7 ms on aleph (#234).
+        controller.Measure(Timings(frame: 1, scale: scale, renderCost: 8 * CatchUpCost));
+
+        controller.RequestedScaleFor(DrawCost.Ordinary).Should().Be(1);
+        controller.RequestedScaleFor(DrawCost.CatchUp).Should().Be(1);
+        controller.AssertInvariants();
+    }
+
+    [Fact]
+    public void TheDrawAfterAResetIsAMeasurement()
+    {
+        var controller = AfterItsFirstDraw(FrameTimeTarget.Default);
+        float reset = controller.Next(frame: 1, cost: DrawCost.CatchUp, resets: true);
+        controller.Measure(Timings(frame: 1, scale: reset, renderCost: 8 * CatchUpCost));
+        float next = controller.Next(frame: 2, cost: DrawCost.CatchUp);
+
+        controller.Measure(Timings(frame: 2, scale: next, renderCost: CatchUpCost));
+
+        controller.RequestedScaleFor(DrawCost.CatchUp).Should().BeLessThan(1, "draw 2 is the first catch-up fit");
+        controller.AssertInvariants();
+    }
+
+    [Fact]
+    public void TheOneOffWorkOfAResetDrawChangesTheScaleOfNoLaterDraw()
+    {
+        Run plain = RunWithACut(resetCost: CatchUpCost);
+        Run dear = RunWithACut(resetCost: 10 * CatchUpCost);
+
+        dear.Scales.Should().Equal(plain.Scales, "the cut's reset draw is no measurement of the scene at its area");
+    }
+
+    [Fact]
     public void TheSecondRecordedDrawIsTheFirstFit()
     {
         var controller = new RenderScaleController(FrameTimeTarget.Default);
@@ -222,9 +259,9 @@ public sealed class DrawCostScaleTests
     /// A run as the renderer draws it: 80 draws after the start, a camera cut, then 20 draws. The history derives each
     /// draw's kind, the controller requests that kind's scale, and each draw's timings arrive 2 draws late. A draw costs
     /// <see cref="CatchUpCost"/> while its draw index since the reset is under the catch-up length, as the plan's own
-    /// rays do, and <see cref="OrdinaryCost"/> after.
+    /// rays do, and <see cref="OrdinaryCost"/> after. The reset draw itself costs <paramref name="resetCost"/>.
     /// </summary>
-    private static Run RunWithACut()
+    private static Run RunWithACut(double resetCost = CatchUpCost)
     {
         const int cut = 80;
         const int late = 2;
@@ -266,8 +303,13 @@ public sealed class DrawCostScaleTests
                     RootRotation: Quaternion.Identity
                 )
             );
-            double renderCost = pending.DrawIndex < 8 ? CatchUpCost : OrdinaryCost;
-            controller.Drew(frame: frame, realizedScale: scale, cost: pending.Cost);
+            double renderCost = pending.DrawIndex switch
+            {
+                0 => resetCost,
+                < FrameHistory.CatchUpDraws => CatchUpCost,
+                _ => OrdinaryCost,
+            };
+            controller.Drew(frame: frame, realizedScale: scale, cost: pending.Cost, resets: pending.Reset);
             history.Drew(pending);
             scales.Add(scale);
             inFlight.Enqueue(Timings(frame: frame, scale: scale, renderCost: renderCost));

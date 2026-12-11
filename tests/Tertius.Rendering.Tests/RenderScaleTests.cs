@@ -10,12 +10,13 @@ internal static class RenderScaleTesting
     {
         /// <summary>
         /// Records a draw of <paramref name="frame"/> of the cost kind <paramref name="cost"/> at the scale that the
-        /// controller requests for that kind, and returns that scale.
+        /// controller requests for that kind, and returns that scale. The draw resets every history when
+        /// <paramref name="resets"/>.
         /// </summary>
-        public float Next(long frame, DrawCost cost = DrawCost.Ordinary)
+        public float Next(long frame, DrawCost cost = DrawCost.Ordinary, bool resets = false)
         {
             float scale = controller.RequestedScaleFor(cost);
-            controller.Drew(frame: frame, realizedScale: scale, cost: cost);
+            controller.Drew(frame: frame, realizedScale: scale, cost: cost, resets: resets);
             return scale;
         }
     }
@@ -301,7 +302,7 @@ public sealed class RenderScaleTests
         controller.RequestedScaleFor(DrawCost.Ordinary).Should().Be(0.9f);
 
         // The exact-ratio size realized 0.875 of the requested 0.9: 1680 × 945 of a 1920 × 1080 output.
-        controller.Drew(frame: 1, realizedScale: 0.875f, cost: DrawCost.Ordinary);
+        controller.Drew(frame: 1, realizedScale: 0.875f, cost: DrawCost.Ordinary, resets: false);
         controller.Measure(Timings(frame: 1, scale: 0.875f, renderCost: 40, outputWait: 0));
 
         // The fixed work is 3 ms and the work at the render size 40 ms per unit area, so 14.4 ms wants
@@ -592,7 +593,7 @@ public sealed class RenderScaleTests
     {
         var controller = new RenderScaleController(new(16, 0.5f, 0.9f));
 
-        Action record = () => controller.Drew(frame: 0, realizedScale: realized, cost: DrawCost.Ordinary);
+        Action record = () => controller.Drew(frame: 0, realizedScale: realized, cost: DrawCost.Ordinary, resets: true);
 
         record.Should().Throw<ArgumentOutOfRangeException>();
         controller.AssertInvariants();
