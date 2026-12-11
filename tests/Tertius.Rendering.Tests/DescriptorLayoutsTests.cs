@@ -120,10 +120,18 @@ public sealed class DescriptorLayoutsTests
 
         layouts
             .DescriptorsOf(layouts.SceneLayout)
-            .SampledImages.Most.Should()
+            .SampledImages.Fragment.Should()
             .Be(
                 14,
                 "the fragment stage sees the frame set's three tables, specular map and irradiance cube, and the G-buffer set's nine images"
+            );
+        layouts
+            .DescriptorsOf(layouts.SceneLayout)
+            .SampledImages.Most.Should()
+            .Be(
+                15,
+                "the compute stage sees the frame set's six images with the blue-noise mask, and the G-buffer set's nine with "
+                    + "the shadow maps, which the screen probes' hit lighting reads (issue #223)"
             );
         layouts
             .DescriptorsOf(layouts.ImpostorLayout)
@@ -133,9 +141,10 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .SampledImages.Most.Should()
             .Be(
-                16,
-                "the compute stage sees the frame set's images with the blue-noise mask, the G-buffer set's, the depth "
-                    + "pyramid's two and the light pyramid's two: the spec's least, as the impostor layout's fragment stage"
+                19,
+                "the compute stage sees the frame set's images with the blue-noise mask, the G-buffer set's with the shadow "
+                    + "maps, the depth pyramid's two and the light pyramid's two: three above the spec's least, because the "
+                    + "screen probes' hit lighting reads the G-buffer set's shadow maps in the compute stage (issue #223)"
             );
     }
 
@@ -200,7 +209,7 @@ public sealed class DescriptorLayoutsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersTwentyOneStorageImagesAndSixteenSampledImages(bool lightVolume)
+    public void TheLayoutsNeedOfAStageTenStorageBuffersTwentyOneStorageImagesAndNineteenSampledImages(bool lightVolume)
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(
@@ -229,7 +238,11 @@ public sealed class DescriptorLayoutsTests
             );
         all.Max(counts => counts.SampledImages.Most)
             .Should()
-            .Be(16, "the impostor layout's fragment stage sees sixteen, the spec's least");
+            .Be(
+                19,
+                "the screen tracer's compute stage sees nineteen, with the G-buffer set's shadow maps that the screen probes' "
+                    + "hit lighting reads (issue #223)"
+            );
     }
 
     /// <summary>
