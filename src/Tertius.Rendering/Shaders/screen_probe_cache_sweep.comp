@@ -27,6 +27,8 @@ void main()
         cells.cells[at].head = uvec4(0u);
         cells.cells[at].light[0] = vec4(0.0);
         cells.cells[at].light[1] = vec4(0.0);
+        cells.cells[at].guide = vec4(0.0);
+        cells.cells[at].learn = ivec4(0);
         return;
     }
     if ((head.w & CacheAnchored) == 0u)
@@ -35,6 +37,9 @@ void main()
             return;
         cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
         cells.cells[at].head.w = head.w | CacheAnchored;
+        // A new cell learns its guide from nothing: the lessons of the frame before its anchor may come from another place.
+        cells.cells[at].guide = vec4(0.0);
+        cells.cells[at].learn = ivec4(0);
     }
     CacheHeader header = cacheHeader();
     uint place = atomicAdd(header.dispatch.w, 1u);

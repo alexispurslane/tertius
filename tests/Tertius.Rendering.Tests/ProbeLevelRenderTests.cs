@@ -11,7 +11,7 @@ namespace Tertius.Rendering.Tests;
 /// that the rays bring.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class ProbeLevelRenderTests
+public sealed partial class ProbeLevelRenderTests
 {
     private const int Width = 320;
     private const int Height = 180;
@@ -81,15 +81,16 @@ public sealed class ProbeLevelRenderTests
 
     /// <summary>
     /// The same ceiling under the opening, read in each frame. One probe's 64 rays see the small opening in a few cells,
-    /// so its light changes much from frame to frame. The harmonics also gather the rays of the probes 2 tiles around,
+    /// so its light changes much from frame to frame. With plain rays (the guide of #243 off), the harmonics also gather
+    /// the rays of the probes 2 tiles around,
     /// and the patch's light then changes by about a fifth as much as with each probe's own rays alone (2.9% against
     /// 12.8%). Without the gather the ratio is about a half, so the bound of 0.35 keeps a margin on both sides.
     /// </summary>
     [Fact]
     public void TheNeighborsRaysQuietTheFlickerOfTheCeilingUnderTheOpening()
     {
-        double gathered = CeilingFlicker(reach: 2);
-        double alone = CeilingFlicker(reach: 0);
+        double gathered = CeilingFlicker(reach: 2, guiding: false);
+        double alone = CeilingFlicker(reach: 0, guiding: false);
         gathered
             .Should()
             .BeLessThan(
@@ -102,10 +103,11 @@ public sealed class ProbeLevelRenderTests
     /// The standard deviation of the ceiling patch's mean luminance from frame to frame, over its mean, with the harmonics
     /// gathering the rays of the probes <paramref name="reach"/> tiles around.
     /// </summary>
-    private static double CeilingFlicker(int reach) =>
+    private static double CeilingFlicker(int reach, bool guiding = true) =>
         WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
+            renderer.ScreenProbeGuiding = guiding;
             renderer.ScreenProbeFilterPasses = reach;
             RenderSnapshot scene = RoomWithAnOpening(renderer);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
@@ -127,11 +129,12 @@ public sealed class ProbeLevelRenderTests
         share.Should().BeInRange(0.92, 0.95);
     }
 
-    private static double CeilingUnderTheOpening(bool steering) =>
+    private static double CeilingUnderTheOpening(bool steering, bool guiding = true) =>
         WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
             renderer.ScreenProbeSteering = steering;
+            renderer.ScreenProbeGuiding = guiding;
             RenderSnapshot scene = RoomWithAnOpening(renderer);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             return MeanPatchLuminance(renderer: renderer, scene: scene, settle: 40, frames: 160);

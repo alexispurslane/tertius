@@ -13,6 +13,7 @@
 #include "gbuffer_surface.glsl"
 #include "sky.glsl"
 #include "ray_hit.glsl"
+#include "probe_guide.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -24,6 +25,8 @@ layout(constant_id = 15) const bool cacheWarmUp = false;
 const uint CacheRays = cacheWarmUp ? 4u : 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
+// Mixes the frame into the hash of each ray's choice to aim, apart from the rays' places.
+const uint AimSalt = 0x1b873593u;
 
 // The hemisphere of the anchor's instance, which the update's rays that leave the ray scene read (missRadiance): a short
 // ray from the anchor's origin back into its own surface meets that instance. A ray that meets nothing gives no up.
@@ -41,6 +44,10 @@ void main()
         return;
     uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
+    // Every cell folds its guide's lesson in each frame, so the guide follows the probes' rays of every frame.
+    bool guiding = (probe.flags & ProbeGuiding) != 0u;
+    if (guiding)
+        foldGuide(at);
     // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
     // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts. A frame of a
     // cut's warm-up updates every cell.
@@ -62,19 +69,29 @@ void main()
     uint h = probeHash(cacheKeys().words[at]);
     vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
     vec3 sum = vec3(0.0);
+    // Each ray aims by the guide with the chance lobe.share, and every ray counts by the balance heuristic over the
+    // cosine rays and the aimed rays (probe_guide.glsl).
+    GuideLobe lobe = guideLobe(guiding ? cells.cells[at].guide : vec4(0.0));
     for (uint k = 0u; k < CacheRays; k++)
     {
         vec2 u = fract(shift + float((probe.frameIndex * CacheRays + k) % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
         float r = sqrt(u.x);
         float phi = 2.0 * PI * u.y;
         vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
+        uint chance = probeHash(h ^ probeHash(probe.frameIndex * CacheRays + k + AimSalt));
+        if (float(chance >> 8) / 16777216.0 < lobe.share)
+            direction = guideSample(lobe, u);
         RayHit hit = traceRay(origin, direction, MissDistance);
         vec3 light = hit.hit
             ? hitRadiance(hit, origin, direction, CacheRaySpread, reader)
             : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
-        sum += any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+        light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+        float cosine = max(dot(direction, normal), 0.0);
+        float density = (1.0 - lobe.share) * cosine / PI
+            + (lobe.share > 0.0 ? lobe.share * guideDensity(lobe, direction) : 0.0);
+        sum += density > 0.0 ? light * cosine / density : vec3(0.0);
     }
-    vec3 irradiance = PI * sum / float(CacheRays);
+    vec3 irradiance = sum / float(CacheRays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
     float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);

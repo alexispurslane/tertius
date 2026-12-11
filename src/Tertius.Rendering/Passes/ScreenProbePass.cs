@@ -22,7 +22,7 @@ internal struct ScreenProbePush
     public uint ProbesX;
     public uint ProbesY;
     public uint FrameIndex;
-    public uint Steering;
+    public uint Flags;
     public ulong Cache;
     public ulong Claims;
     public ulong LastCounts;
@@ -104,13 +104,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ? view
         : 0u;
 
-    /// <summary>The cells of the hash grid cache's table: 16 MB of cells, as probe_cache.glsl's CacheCells.</summary>
+    /// <summary>The cells of the hash grid cache's table: 24 MB of cells, as probe_cache.glsl's CacheCells.</summary>
     public const int CacheCells = 262144;
 
     // The bytes of the cache's header, of its keys or its list of active cells, and of one cell (probe_cache.glsl).
     private const ulong CacheHeaderBytes = 32;
     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
-    private const ulong CacheCellBytes = 64;
+    private const ulong CacheCellBytes = 96;
+
+    /// <summary>Where the cells start in the cache's table, in bytes (probe_cache.glsl's cacheCells).</summary>
+    internal const ulong CacheCellsOffset = CacheHeaderBytes + 2 * CacheWordsBytes;
+
+    /// <summary>The 32-bit words of one cache cell (probe_cache.glsl's CacheCell).</summary>
+    internal const int CacheCellWords = (int)(CacheCellBytes / 4);
 
     // How far the eye can stand from the cache's fixed point along each axis before the cache starts over, in m.
     private const double CacheReach = 64;
@@ -126,6 +132,20 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// on, or off with TERTIUS_PROBE_STEERING=0, which traces one ray per cell. A test turns it off to compare the level.
     /// </summary>
     public bool Steering { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_PROBE_STEERING") != "0";
+
+    /// <summary>
+    /// Whether the probe rays and the cache's rays aim part of their count by the guide of the cache cell where they
+    /// start (issue #243, probe_guide.glsl): on, or off with TERTIUS_PROBE_GUIDING=0. A test turns it off to compare.
+    /// </summary>
+    public bool Guiding { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_PROBE_GUIDING") != "0";
+
+    // The cache's cells hold the light of the bounces and the guides, so they live under either.
+    private bool UsesCache => CacheBounces || Guiding;
+
+    // The bits of the push constants' flags (screen_probe.glsl's ProbeSteering, ProbeGuiding and ProbeBounces).
+    private const uint FlagSteering = 1;
+    private const uint FlagGuiding = 2;
+    private const uint FlagBounces = 4;
 
     /// <summary>
     /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
@@ -286,7 +306,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         if (!cleared || context.History.Reset)
             Clear(context);
         cacheCold = context.History.Reset;
-        if (CacheBounces)
+        if (UsesCache)
             StartCache(context);
         DescriptorSet probeSet = set;
         context.Vk.CmdBindDescriptorSets(
@@ -327,8 +347,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesX = probesX,
             ProbesY = probesY,
             FrameIndex = frameIndex,
-            Cache = CacheBounces ? CacheTable.Address : 0,
-            Steering = Steering ? 1u : 0u,
+            Cache = UsesCache ? CacheTable.Address : 0,
+            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
         };
 
@@ -341,7 +361,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
-        if (CacheBounces)
+        if (UsesCache)
             RecordCache(context, ref push);
 
         // The harmonics project the rays of this frame, their own and their neighbors' (screen_probe_harmonics.comp). The
@@ -736,7 +756,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
-        claims = Buffer(probes * Cells * 16, "probe cache claims");
+        // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
+        claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
