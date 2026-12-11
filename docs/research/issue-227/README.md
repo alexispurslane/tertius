@@ -135,7 +135,7 @@ GPU frame span without the capture pass, at 2/3 render scale of 1920 × 1080, 5 
 | Exit cabin (`ter-kh4g-cabin-timing.json`) | 7.42 ms | 8.12 ms | +0.70 ms |
 | Deck (`temporal-upscale-timing.json`) | 7.83 ms | 8.47 ms | +0.65 ms |
 
-Both stay within 8.6 ms. Each new step, by `--step-timestamps on`, median ms:
+Both stay within 8.6 ms. The deck again after #225, #229 and #226 (#231) reached main, 5 interleaved runs, main 587844701 against this branch with 587844701 merged in: 7.93 ms against 8.55 ms, +0.62 ms. Main itself grew by 0.10 ms, so the deck now stays within 8.6 ms by 0.05 ms. The rays grew by 0.34 ms, the update took 0.306 ms and the sweep 0.017 ms. Each new step, by `--step-timestamps on`, median ms:
 
 | Step | Exit cabin | Deck |
 |---|---|---|
