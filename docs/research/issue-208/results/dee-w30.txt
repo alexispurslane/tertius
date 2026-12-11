@@ -1,0 +1,50 @@
+w30: store 128: first surface 0.530 of texels, with a back 0.297, with a second surface 0.523; surroundings 0.006 of the store light
+  thickness of the first surface where it has a back, m: percentiles 10/50/90 [0.329, 3.237, 273692.694]
+  oracle direct vs the study's exact (rad, its first surface): 1.000; lines that end on the second layer: deep 0.0366 with the outline test 0.0168; places behind a surface: today 0.0983 deep 0.0925
+  every border line, today        : read 0.882 | lost 0.431 | misplaced 0.313
+  every border line, today_direct : read 0.877 | lost 0.433 | misplaced 0.309
+  every border line, today_placed : read 1.019 | lost 0.409 | misplaced 0.428
+  every border line, oracle       : read 0.933 | lost 0.072 | misplaced 0.005
+  every border line, oracle_direct: read 0.928 | lost 0.073 | misplaced 0.001
+  every border line, oracle_placed: read 0.982 | lost 0.061 | misplaced 0.043
+  lines on a first surface with no direct light: 0.406 of lines, 0.020 of the exact light; the oracle gives them 0.17, with direct light only 0.00, with the placed term 0.90 of their exact light
+  walk cell 2078: traced 0.2291
+     straight exact 0.834 | today 0.108 | today_direct 0.106 | today_placed 0.121 | oracle 0.827 | oracle_direct 0.824 | oracle_placed 0.837
+     C        exact 0.132 | today 0.039 | today_direct 0.037 | today_placed n/a | oracle n/a | oracle_direct 0.129 | oracle_placed n/a
+     D        exact 0.022 | today 0.080 | today_direct 0.080 | today_placed 0.087 | oracle 0.022 | oracle_direct 0.022 | oracle_placed 0.022
+     DX       exact 0.217 | today 0.072 | today_direct 0.070 | today_placed 0.086 | oracle 0.216 | oracle_direct 0.214 | oracle_placed 0.225
+     C        lost/misplaced: today 0.114/0.021 | today_direct 0.115/0.019 | today_placed n/a/n/a
+     D        lost/misplaced: today 0.022/0.080 | today_direct 0.022/0.080 | today_placed 0.022/0.087
+     DX       lost/misplaced: today 0.176/0.031 | today_direct 0.176/0.029 | today_placed 0.173/0.041
+  walk cell 1754: traced 0.3812
+     straight exact 1.086 | today 0.380 | today_direct 0.377 | today_placed 0.409 | oracle 1.058 | oracle_direct 1.054 | oracle_placed 1.072
+     C        exact 0.208 | today 0.061 | today_direct 0.058 | today_placed n/a | oracle n/a | oracle_direct 0.204 | oracle_placed n/a
+     D        exact 0.059 | today 0.045 | today_direct 0.045 | today_placed 0.057 | oracle 0.059 | oracle_direct 0.058 | oracle_placed 0.060
+     DX       exact 0.341 | today 0.115 | today_direct 0.113 | today_placed 0.135 | oracle 0.339 | oracle_direct 0.336 | oracle_placed 0.353
+     C        lost/misplaced: today 0.180/0.033 | today_direct 0.180/0.031 | today_placed n/a/n/a
+     D        lost/misplaced: today 0.054/0.040 | today_direct 0.054/0.040 | today_placed 0.054/0.052
+     DX       lost/misplaced: today 0.275/0.049 | today_direct 0.275/0.047 | today_placed 0.269/0.063
+  walk cell 1430: traced 0.3498
+     straight exact 1.104 | today 0.147 | today_direct 0.143 | today_placed 0.170 | oracle 1.092 | oracle_direct 1.088 | oracle_placed 1.109
+     C        exact 0.392 | today 0.113 | today_direct 0.108 | today_placed n/a | oracle n/a | oracle_direct 0.384 | oracle_placed n/a
+     D        exact 0.275 | today 0.109 | today_direct 0.107 | today_placed 0.140 | oracle 0.275 | oracle_direct 0.270 | oracle_placed 0.284
+     DX       exact 0.651 | today 0.224 | today_direct 0.219 | today_placed 0.256 | oracle 0.647 | oracle_direct 0.642 | oracle_placed 0.675
+     C        lost/misplaced: today 0.342/0.063 | today_direct 0.342/0.058 | today_placed n/a/n/a
+     D        lost/misplaced: today 0.226/0.060 | today_direct 0.226/0.058 | today_placed 0.221/0.086
+     DX       lost/misplaced: today 0.523/0.096 | today_direct 0.524/0.092 | today_placed 0.513/0.118
+  walk cell 1106: traced 0.4446
+     straight exact 1.016 | today 0.154 | today_direct 0.148 | today_placed 0.187 | oracle 1.007 | oracle_direct 1.001 | oracle_placed 1.021
+     C        exact 0.504 | today 0.139 | today_direct 0.133 | today_placed n/a | oracle n/a | oracle_direct 0.495 | oracle_placed n/a
+     D        exact 0.649 | today 0.241 | today_direct 0.237 | today_placed 0.276 | oracle 0.647 | oracle_direct 0.640 | oracle_placed 0.674
+     DX       exact 0.860 | today 0.299 | today_direct 0.294 | today_placed 0.335 | oracle 0.857 | oracle_direct 0.850 | oracle_placed 0.892
+     C        lost/misplaced: today 0.443/0.079 | today_direct 0.444/0.074 | today_placed n/a/n/a
+     D        lost/misplaced: today 0.513/0.106 | today_direct 0.514/0.102 | today_placed 0.502/0.129
+     DX       lost/misplaced: today 0.689/0.129 | today_direct 0.690/0.124 | today_placed 0.676/0.150
+  housing underside: traced 0.0628
+     straight exact 0.821 | today 1.348 | today_direct 1.335 | today_placed 1.558 | oracle 0.815 | oracle_direct 0.814 | oracle_placed 0.826
+     C        exact 0.326 | today 0.714 | today_direct 0.707 | today_placed n/a | oracle n/a | oracle_direct 0.323 | oracle_placed n/a
+     D        exact 0.433 | today 0.789 | today_direct 0.781 | today_placed 0.870 | oracle 0.426 | oracle_direct 0.425 | oracle_placed 0.435
+     DX       exact 0.433 | today 0.724 | today_direct 0.714 | today_placed 0.806 | oracle 0.429 | oracle_direct 0.428 | oracle_placed 0.433
+     C        lost/misplaced: today 0.054/0.442 | today_direct 0.054/0.435 | today_placed n/a/n/a
+     D        lost/misplaced: today 0.154/0.510 | today_direct 0.154/0.502 | today_placed 0.149/0.586
+     DX       lost/misplaced: today 0.070/0.361 | today_direct 0.071/0.352 | today_placed 0.067/0.440

@@ -460,6 +460,96 @@ There are two causes:
 - **The lamp housing.** Read straight, today gives 1.35 with 0.63 misplaced, and the oracle 0.82 with none: here the misplaced light comes from the lines' geometry. But the sweep with the exact border already gives the housing 3.61 of the traced light, against the engine's 4.0. So the housing's excess comes from the sweep's spread. The read's misplaced light (1.56 swept) is less than its lost light (2.27) there.
 - **The three border places at 21 to 27.** The study of #205 found them in the parts of d14 on the GPU. Over whole cones, today's read misplaces 0.66 of the exact light on d14's border places. At the walk's cells, the misplaced light is only 0.02 to 0.05 of the traced light, because the sweep carries little of it there.
 
+## Design D: the far light read at each cell's own exit place
+
+Design C sweeps the far radiance through the volume: each cone's border light (the border table, read by place) goes inward with the sweep's weights. Design D sweeps only the transmission and reads the far radiance by place, as #197's pixels do:
+
+    far lobe n of cell c = Σ_d T_d(c) · B(exit(c, d), d, n)
+
+- `T_d(c)` is the share of cone d's lines from cell c that reach the box's border: the sweep of a border of ones, which main's field already holds in w (#191).
+- `exit(c, d)` is the point where the line from c's center along cone d's axis leaves the box.
+- `B(p, d, n)` is the border table: the lobe n of cone d's 64 lines at border place p, each line weighted by its own cosine to n. A cell reads it bilinearly between the four border places around the exit point. A place that cone d does not enter through gets weight 0, and the other weights are renormalized.
+
+A third form came out of the halls' result. DX is D, but the sweep also carries T_d times the border place's position (three more channels). Divided by T_d, that gives the mean exit point of the lines that get out. DX reads B where the direction to that mean point leaves the box.
+
+All three run on the CPU with the engine's swept T_d and the dump's weights (`dee/dee.py`, `dee/halls_dee.py`). "Straight" is the read of each place's own lines from the study above. Every value is a ratio to the traced light from outside the box at the same place, and every read uses today's far store unless the table says otherwise. The floor patches read C, D and DX in the up lobe and the traced light along the patch's normal, as above. These swept values weight each line by its own cosine, so they differ a little from the even cone shape of the table above (walk 2.9 m: 0.039 here, 0.055 there).
+
+![C, D and DX at each place, today's far store](dee/dee-places.svg)
+
+![The far light inside the closed hall hall30](dee/dee-halls.svg)
+
+### At the places
+
+| Place | Straight | C | D | DX | C, exact border | D, exact border | DX, exact border |
+|---|---|---|---|---|---|---|---|
+| Walk 2.9 m | 0.108 | 0.039 | 0.080 | 0.072 | 0.132 | 0.022 | 0.217 |
+| Walk 3.9 m | 0.380 | 0.061 | 0.045 | 0.115 | 0.208 | 0.059 | 0.341 |
+| Walk 4.9 m | 0.147 | 0.113 | 0.109 | 0.224 | 0.392 | 0.275 | 0.651 |
+| Walk 5.9 m | 0.154 | 0.139 | 0.241 | 0.299 | 0.504 | 0.649 | 0.860 |
+| Floor, left | 0.956 | 0.217 | 0.268 | 0.209 | 0.292 | 0.322 | 0.222 |
+| Floor, middle | 1.023 | 1.127 | 1.217 | 1.082 | 1.464 | 1.388 | 1.170 |
+| Floor, right of the line | 1.340 | 0.725 | 0.686 | 0.686 | 0.928 | 0.707 | 0.738 |
+| Exit cabin 6.4 m | 1.470 | 1.223 | 2.549 | 1.197 | 2.479 | 2.511 | 2.490 |
+| Lamp housing's underside | 1.348 | 0.714 | 0.789 | 0.724 | 0.326 | 0.433 | 0.433 |
+| Orbit cabin floor, 5 cells | 0.002 to 0.003 | 0.003 to 0.004 | 0.003 to 0.004 | 0.003 to 0.004 | 1.22 to 1.57 | 0.87 to 1.67 | 0.84 to 1.64 |
+
+### In the closed halls
+
+The truth inside a closed hall is 0. The table gives the far lobe over the 1 m cells inside the hall, all six sides.
+
+| Hall | C: mean, largest | D: mean, largest | DX: mean, largest |
+|---|---|---|---|
+| hall17 (inside the box) | 0, 0 | 0, 0 | 0, 0 |
+| hall30 | 0.0043, 0.50 | 1.90, 7.01 | 0.017, 2.84 |
+| hall40 | 0.0042, 0.50 | 1.90, 7.01 | 0.017, 2.84 |
+| hall30, turned 30° | 0.0073, 0.51 | 1.90, 7.01 | 0.019, 2.84 |
+| hall30 with nearest-place reads | 0.0043, 0.50 | 1.87, 8.57 | 0.020, 4.07 |
+
+The brightest lobe of hall30's border table is 6.74, so D's largest cell gets more far light than any border place gives. hall30 and hall40 are the same inside the box, because both halls' walls lie outside it.
+
+The cause is the axis. The hall is 4 m tall inside an 18 m box, so most of the border lies above or below it, where the border places see the lit outside. A cell inside the hall has a T_d of 0.25 on average (the sum over the 32 cones is 8.19), and the cone's near-horizontal lines earn it, because only they stay inside the hall to the box's face. The cone's axis tilts 17° or more off the horizontal, so from most cells it leaves the box under the floor or above the ceiling. Of D's far light inside hall30, 87% comes from axis exits outside the hall's slab (|y| ≥ 2 m). DX moves the read to the mean exit of the lines that get out, and that cuts the mean to 0.017. But the sweep spreads T_d times the position too, so the mean exit still lies outside the slab in places: 63% of DX's light comes from such exits. Nearest-place reads do not help, so the bilinear blend across the slab's edge is not the cause.
+
+### What the numbers show
+
+- **D leaks into a closed room.** Inside hall30 it gives 440 times C's mean far light, and its largest cell exceeds the border's brightest lobe. By the rule that a leak there rules D out, D is out.
+- **DX leaks less, but still more than C.** Its mean is 4 times C's and its largest cell 5.6 times. The sweep's spread of the exit position is the cause, and it is the same spread that carries C's radiance.
+- **D also makes the exit cabin's excess worse.** At 6.4 m, D gives 2.55 of the traced light against C's 1.22. D's misplaced light there is 0.73 against C's 0.43.
+- **No form fixes the walk.** With today's store, C, D and DX give the walk's cells 0.04 to 0.30 of the traced light. The read by place itself gives only 0.11 to 0.38 there (the thin wall above). With the exact border, DX lifts the walk most (0.22 to 0.86, against C's 0.13 to 0.50), but the store, not the spread, holds the walk's loss.
+- **Elsewhere the three agree.** On the near floor and the lamp housing, C, D and DX lie within 0.14 of each other. On the orbit cabin's floor, all three read about 0.003 from today's store. So the window's light is lost there, and nothing floods.
+
+### THE SURROUNDINGS: direct light only
+
+"Direct only" removes THE SURROUNDINGS from the store. Each texel then holds its surface's glow and direct light only. "Lost" and "misplaced" are shares of the exact light over every border line, and of the traced light at a place.
+
+| Over every border line | Today: read / lost / misplaced | Direct only: read / lost / misplaced | Oracle, direct only |
+|---|---|---|---|
+| Walk (w30) | 0.882 / 0.431 / 0.313 | 0.877 / 0.433 / 0.309 | 0.928 / 0.073 / 0.001 |
+| Exit cabin | 0.907 / 0.251 / 0.159 | 0.824 / 0.285 / 0.110 | 0.904 / 0.096 / 0.000 |
+| Orbit cabin | 0.777 / 0.231 / 0.008 | 0.777 / 0.231 / 0.008 | 0.817 / 0.183 / 0.000 |
+
+| Place, swept as C | Today | Direct only | Misplaced, today then direct only |
+|---|---|---|---|
+| Exit cabin 6.4 m | 1.223 | 0.866 | 0.425, 0.078 |
+| Floor, left | 0.217 | 0.203 | 0.025, 0.012 |
+| Floor, middle | 1.127 | 1.075 | 0.110, 0.064 |
+| Floor, right of the line | 0.725 | 0.665 | 0.092, 0.040 |
+| Walk cells | 0.039 to 0.139 | 0.037 to 0.133 | 0.021 to 0.079, 0.019 to 0.074 |
+| Lamp housing | 0.714 | 0.707 | 0.442, 0.435 |
+| Orbit cabin floor | 0.003 to 0.004 | 0.001 to 0.002 | 0 |
+
+- **The misplaced light that goes away.** At 6.4 m in the exit cabin, the misplaced light falls from 0.43 to 0.08 of the traced light, and the read falls from 1.22 to 0.87. Read straight, it falls from 1.47 to 0.80. This is the excess of #208 that the study above traced to THE SURROUNDINGS.
+- **The light that is lost.** The near floor loses 0.01 to 0.06 of its traced light, the walk 0.006 at most, and the housing 0.007. Over every border line, the exit cabin loses 0.08 of the exact light and the walk 0.005. The orbit cabin loses nothing, because its eye map is nearly black (mean luma 0.0006): the eye sits in the dark cabin.
+- **The light that falls on shadowed surfaces.** A line whose first surface has no direct light carries 0.011 of the exact light in the exit cabin, 0.020 in the walk and 0.178 in the orbit cabin. With THE SURROUNDINGS, the oracle gives these lines 2.86, 0.17 and 0.00 of their exact light, and with direct light only it gives 0. In the orbit cabin, that light is the earthshine on the ship's hull beyond the box, and the store loses it with or without THE SURROUNDINGS.
+- **Shadowed outdoor ground lit by the sky is not measured.** The tracer has no sky, so none of these scenes has it. Direct light only would leave such ground black beyond the box, where THE SURROUNDINGS now gives it the sky's light from the eye's place. A scene with sky and a far shadow is the test before this change ships.
+
+**A place-correct term, tried on the CPU.** Each far surface gets its albedo times E/π from 16 cosine lines from its own place, read by place in the store of direct light. It fails. Over every border line it raises the misplaced light: from 0.309 to 0.428 in the walk, from 0.110 to 0.185 in the exit cabin, and from 0.008 to 0.205 in the orbit cabin. On the orbit cabin's floor it gives 10 to 18 times the traced light. One cause shows in the orbit cabin: from points on the Earth, hundreds of kilometres from the eye, the lines end on the Earth's own lit texels. I have not separated that from other causes. Its cost (an estimate): 6 × 128² texels × 16 lines × up to 128 steps is about 0.2 to 0.4 ms. At 64² texels per face and 8 lines, about 0.03 to 0.05 ms. Do not build it in this form.
+
+### Cost of D against C (an estimate, not measured)
+
+- **C** sweeps a half4 far channel beside the field: each tap reads it, and each cell writes it. The filter reads one far value per cone. After #92, these far channels cost about 0.03 ms in the exit cabin on aleph: #208 added 0.102 ms to the light volume pass, mostly in these channels, and #92 cut the sweeps to 0.35 to 0.4 of their time.
+- **D** drops the far channels. T_d is already in the field's w. The filter adds a read of the border table per cone. The exit place of each cell and cone is fixed relative to the box, so it is pure geometry. The table holds 32 cones × about 1,030 entered places × half4, about 260 KB, which stays in the L2 cache. With hardware bilinear filtering (the places that a cone does not enter filled from their entered neighbours), that is 14,024 cells × 6 sides × about 20 cones, about 1.7 million fetches: about 0.005 to 0.01 ms. With four loads by hand for the exact entering rule, about 0.01 to 0.03 ms. So D costs about 0 to 0.025 ms less than C.
+- **DX** keeps three sweep channels (T_d times the position) in place of C's three, and adds D's table reads. It costs about the same as C plus 0.005 to 0.03 ms.
+
 ## Faults found on the way
 
 - The turned closed hall leaks through the taps or the planes (above), and so does near light with the ground 10 cm below the floor (3.5137851 in the base too). Both belong with #200.
@@ -510,5 +600,6 @@ Set `S` to a work folder. The scripts read `$S/pt8/dump/<scene>`, where the scen
 | `read_by_place.py`, `ceiling_by_place.py`, `seen_from_the_eye.py` | The prediction of the first build |
 | `pictures.py` | The pictures |
 | `bound/bound.py <scene>`, `bound/bdiag.py <scene> <cell>`, `bound/chart.py` | How much far light the far store can give a border place: `results/bound-*.txt` and `.json`, `results/bound-diag.txt`, `bound/straight-read.svg`. They run from `$S/pt8` beside the scripts of `build/` and `border/`, and need `bound/cread4.cpp` built there as `cread4` (`g++ -O3 -fopenmp -std=c++20`). The tracer for these numbers was built with `g++ -O3 -std=c++20 -pthread`, and it needs the `lay` and `prgb` modes of `tools/pt.cpp` |
+| `dee/dee.py <scene>`, `dee/halls_dee.py`, `dee/halls_near.py`, `dee/chart2.py` | Design D and DX against C, and THE SURROUNDINGS with direct light only: `results/dee-*.txt` and `.json`, `dee/dee-places.svg`, `dee/dee-halls.svg`. `dee.py` runs beside `bound.py`. The hall scripts read the GPU far stores of the halls' dumps in `$S/pt8/dumpc/i1.0/<hall>` with `turn.py` and `c2.py` |
 
 `results/` holds the output of each script.

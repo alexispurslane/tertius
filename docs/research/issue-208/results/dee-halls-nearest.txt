@@ -1,0 +1,1 @@
+hall30: 1296 cells inside. Far lobes inside (truth 0): C mean 0.00430 largest 0.5049 | D mean 1.86938 largest 8.5664 | DX mean 0.01950 largest 4.0661 | D from axis exits inside the slab 1303.68, outside it 13232.60; DX from exits outside 115.83 | the brightest border lobe 6.737; sum of T_d inside: mean 8.1910 largest 20.5413 (32 for a cell that sees out every way)

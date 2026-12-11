@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 430" width="1000" height="430" font-family="system-ui, sans-serif" font-size="12">
+<style>.s{fill:#ffffff}.t1{fill:#1f1f1f}.t2{fill:#6b6b6b}.g{stroke:#e3e3e3}.ref{stroke:#1f1f1f}.c1{fill:#257de0}.c2{fill:#f47230}.c3{fill:#00b894}.c4{fill:#f2a600}@media (prefers-color-scheme: dark){.s{fill:#191919}.t1{fill:#efefef}.t2{fill:#9c9c9c}.g{stroke:#333333}.ref{stroke:#efefef}.c1{fill:#338ced}.c2{fill:#e76624}.c3{fill:#00a888}.c4{fill:#d28e05}}</style>
+<rect class="s" width="1000" height="430"/>
+<text class="t1" x="56" y="22" font-size="14" font-weight="600">Far light at each place from today's far store, over the traced light from outside the box</text>
+<text class="t2" x="56" y="40">1 = the path tracer. Bars past 2 are cut, with their value above. The straight read is each place's own 16,384 lines.</text>
+<line class="g" x1="56" x2="984" y1="352.0" y2="352.0" stroke-width="1"/>
+<text class="t2" x="48" y="356.0" text-anchor="end">0</text>
+<line class="g" x1="56" x2="984" y1="280.0" y2="280.0" stroke-width="1"/>
+<text class="t2" x="48" y="284.0" text-anchor="end">0.5</text>
+<line class="ref" x1="56" x2="984" y1="208.0" y2="208.0" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text class="t2" x="48" y="212.0" text-anchor="end">1</text>
+<line class="g" x1="56" x2="984" y1="136.0" y2="136.0" stroke-width="1"/>
+<text class="t2" x="48" y="140.0" text-anchor="end">1.5</text>
+<line class="g" x1="56" x2="984" y1="64.0" y2="64.0" stroke-width="1"/>
+<text class="t2" x="48" y="68.0" text-anchor="end">2</text>
+<path class="c1" d="M66.0,352.0 v-12.6 q0,-3 3,-3 h13.3 q3,0 3,3 v12.6 z"><title>Walk 2.9 m, Straight read: 0.11</title></path>
+<path class="c2" d="M87.3,352.0 v-2.6 q0,-3 3,-3 h13.3 q3,0 3,3 v2.6 z"><title>Walk 2.9 m, C: the sweep carries the radiance: 0.04</title></path>
+<path class="c3" d="M108.6,352.0 v-8.5 q0,-3 3,-3 h13.3 q3,0 3,3 v8.5 z"><title>Walk 2.9 m, D: T_d times the table at the axis exit: 0.08</title></path>
+<path class="c4" d="M129.8,352.0 v-7.4 q0,-3 3,-3 h13.3 q3,0 3,3 v7.4 z"><title>Walk 2.9 m, DX: T_d times the table at the mean exit: 0.07</title></path>
+<text class="t1" x="107.6" y="370" text-anchor="middle">Walk 2.9 m</text>
+<path class="c1" d="M169.1,352.0 v-51.8 q0,-3 3,-3 h13.3 q3,0 3,3 v51.8 z"><title>Walk 3.9 m, Straight read: 0.38</title></path>
+<path class="c2" d="M190.4,352.0 v-5.8 q0,-3 3,-3 h13.3 q3,0 3,3 v5.8 z"><title>Walk 3.9 m, C: the sweep carries the radiance: 0.06</title></path>
+<path class="c3" d="M211.7,352.0 v-3.5 q0,-3 3,-3 h13.3 q3,0 3,3 v3.5 z"><title>Walk 3.9 m, D: T_d times the table at the axis exit: 0.05</title></path>
+<path class="c4" d="M232.9,352.0 v-13.6 q0,-3 3,-3 h13.3 q3,0 3,3 v13.6 z"><title>Walk 3.9 m, DX: T_d times the table at the mean exit: 0.12</title></path>
+<text class="t1" x="210.7" y="370" text-anchor="middle">Walk 3.9 m</text>
+<path class="c1" d="M272.2,352.0 v-18.2 q0,-3 3,-3 h13.3 q3,0 3,3 v18.2 z"><title>Walk 4.9 m, Straight read: 0.15</title></path>
+<path class="c2" d="M293.5,352.0 v-13.3 q0,-3 3,-3 h13.3 q3,0 3,3 v13.3 z"><title>Walk 4.9 m, C: the sweep carries the radiance: 0.11</title></path>
+<path class="c3" d="M314.8,352.0 v-12.7 q0,-3 3,-3 h13.3 q3,0 3,3 v12.7 z"><title>Walk 4.9 m, D: T_d times the table at the axis exit: 0.11</title></path>
+<path class="c4" d="M336.1,352.0 v-29.2 q0,-3 3,-3 h13.3 q3,0 3,3 v29.2 z"><title>Walk 4.9 m, DX: T_d times the table at the mean exit: 0.22</title></path>
+<text class="t1" x="313.8" y="370" text-anchor="middle">Walk 4.9 m</text>
+<path class="c1" d="M375.3,352.0 v-19.2 q0,-3 3,-3 h13.3 q3,0 3,3 v19.2 z"><title>Walk 5.9 m, Straight read: 0.15</title></path>
+<path class="c2" d="M396.6,352.0 v-17.1 q0,-3 3,-3 h13.3 q3,0 3,3 v17.1 z"><title>Walk 5.9 m, C: the sweep carries the radiance: 0.14</title></path>
+<path class="c3" d="M417.9,352.0 v-31.7 q0,-3 3,-3 h13.3 q3,0 3,3 v31.7 z"><title>Walk 5.9 m, D: T_d times the table at the axis exit: 0.24</title></path>
+<path class="c4" d="M439.2,352.0 v-40.1 q0,-3 3,-3 h13.3 q3,0 3,3 v40.1 z"><title>Walk 5.9 m, DX: T_d times the table at the mean exit: 0.30</title></path>
+<text class="t1" x="416.9" y="370" text-anchor="middle">Walk 5.9 m</text>
+<path class="c1" d="M478.4,352.0 v-134.7 q0,-3 3,-3 h13.3 q3,0 3,3 v134.7 z"><title>Floor, left, Straight read: 0.96</title></path>
+<path class="c2" d="M499.7,352.0 v-28.2 q0,-3 3,-3 h13.3 q3,0 3,3 v28.2 z"><title>Floor, left, C: the sweep carries the radiance: 0.22</title></path>
+<path class="c3" d="M521.0,352.0 v-35.6 q0,-3 3,-3 h13.3 q3,0 3,3 v35.6 z"><title>Floor, left, D: T_d times the table at the axis exit: 0.27</title></path>
+<path class="c4" d="M542.3,352.0 v-27.1 q0,-3 3,-3 h13.3 q3,0 3,3 v27.1 z"><title>Floor, left, DX: T_d times the table at the mean exit: 0.21</title></path>
+<text class="t1" x="520.0" y="370" text-anchor="middle">Floor, left</text>
+<path class="c1" d="M581.6,352.0 v-144.3 q0,-3 3,-3 h13.3 q3,0 3,3 v144.3 z"><title>Floor, middle, Straight read: 1.02</title></path>
+<path class="c2" d="M602.8,352.0 v-159.3 q0,-3 3,-3 h13.3 q3,0 3,3 v159.3 z"><title>Floor, middle, C: the sweep carries the radiance: 1.13</title></path>
+<path class="c3" d="M624.1,352.0 v-172.3 q0,-3 3,-3 h13.3 q3,0 3,3 v172.3 z"><title>Floor, middle, D: T_d times the table at the axis exit: 1.22</title></path>
+<path class="c4" d="M645.4,352.0 v-152.8 q0,-3 3,-3 h13.3 q3,0 3,3 v152.8 z"><title>Floor, middle, DX: T_d times the table at the mean exit: 1.08</title></path>
+<text class="t1" x="623.1" y="370" text-anchor="middle">Floor, middle</text>
+<path class="c1" d="M684.7,352.0 v-190.0 q0,-3 3,-3 h13.3 q3,0 3,3 v190.0 z"><title>Floor, right, Straight read: 1.34</title></path>
+<path class="c2" d="M705.9,352.0 v-101.4 q0,-3 3,-3 h13.3 q3,0 3,3 v101.4 z"><title>Floor, right, C: the sweep carries the radiance: 0.72</title></path>
+<path class="c3" d="M727.2,352.0 v-95.8 q0,-3 3,-3 h13.3 q3,0 3,3 v95.8 z"><title>Floor, right, D: T_d times the table at the axis exit: 0.69</title></path>
+<path class="c4" d="M748.5,352.0 v-95.8 q0,-3 3,-3 h13.3 q3,0 3,3 v95.8 z"><title>Floor, right, DX: T_d times the table at the mean exit: 0.69</title></path>
+<text class="t1" x="726.2" y="370" text-anchor="middle">Floor, right</text>
+<path class="c1" d="M787.8,352.0 v-208.6 q0,-3 3,-3 h13.3 q3,0 3,3 v208.6 z"><title>Cabin 6.4 m, Straight read: 1.47</title></path>
+<path class="c2" d="M809.1,352.0 v-173.2 q0,-3 3,-3 h13.3 q3,0 3,3 v173.2 z"><title>Cabin 6.4 m, C: the sweep carries the radiance: 1.22</title></path>
+<path class="c3" d="M830.3,352.0 v-285.0 q0,-3 3,-3 h13.3 q3,0 3,3 v285.0 z"><title>Cabin 6.4 m, D: T_d times the table at the axis exit: 2.55</title></path>
+<text class="t1" x="840.0" y="60.0" text-anchor="middle" font-size="10">2.5</text>
+<path class="c4" d="M851.6,352.0 v-169.3 q0,-3 3,-3 h13.3 q3,0 3,3 v169.3 z"><title>Cabin 6.4 m, DX: T_d times the table at the mean exit: 1.20</title></path>
+<text class="t1" x="829.3" y="370" text-anchor="middle">Cabin 6.4 m</text>
+<path class="c1" d="M890.9,352.0 v-191.1 q0,-3 3,-3 h13.3 q3,0 3,3 v191.1 z"><title>Lamp housing, Straight read: 1.35</title></path>
+<path class="c2" d="M912.2,352.0 v-99.9 q0,-3 3,-3 h13.3 q3,0 3,3 v99.9 z"><title>Lamp housing, C: the sweep carries the radiance: 0.71</title></path>
+<path class="c3" d="M933.4,352.0 v-110.6 q0,-3 3,-3 h13.3 q3,0 3,3 v110.6 z"><title>Lamp housing, D: T_d times the table at the axis exit: 0.79</title></path>
+<path class="c4" d="M954.7,352.0 v-101.2 q0,-3 3,-3 h13.3 q3,0 3,3 v101.2 z"><title>Lamp housing, DX: T_d times the table at the mean exit: 0.72</title></path>
+<text class="t1" x="932.4" y="370" text-anchor="middle">Lamp housing</text>
+<rect class="c1" x="56" y="400" width="12" height="12" rx="2"/><text class="t1" x="74" y="410">Straight read</text>
+<rect class="c2" x="171.8" y="400" width="12" height="12" rx="2"/><text class="t1" x="189.8" y="410">C: the sweep carries the radiance</text>
+<rect class="c3" x="419.6" y="400" width="12" height="12" rx="2"/><text class="t1" x="437.6" y="410">D: T_d times the table at the axis exit</text>
+<rect class="c4" x="707.0" y="400" width="12" height="12" rx="2"/><text class="t1" x="725.0" y="410">DX: T_d times the table at the mean exit</text>
+</svg>
