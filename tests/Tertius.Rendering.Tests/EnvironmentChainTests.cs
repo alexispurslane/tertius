@@ -153,6 +153,44 @@ public sealed class EnvironmentChainTests
             .Equal([0, -1, 3], "earth's map left out earth-surface, and the shuttle's map moves to map 2");
 
     [Fact]
+    public void WhenTheCamerasParentHandsOffToTheRootBothMapsBelowItMoveUpAndTheRootsMapRefreshes() =>
+        Sources(drawnFor: [Sun, Earth, EarthSurface, Shuttle], served: [Sun, EarthSurface, Shuttle])
+            .Should()
+            .Equal([-1, 2, 3], "the sun's map left out earth, and the two maps below it move up one place");
+
+    [Fact]
+    public void AMoveInOneImageReadsItsMapBeforeAnotherMoveWritesIt()
+    {
+        var moves = new MapMove[3];
+
+        int count = EnvironmentChain.OrderMoves(sources: [-1, 2, 3], inPlace: true, moves: moves);
+
+        moves[..count]
+            .Should()
+            .Equal([new MapMove(From: 2, To: 1), new MapMove(From: 3, To: 2)], "map 2 is read before map 3 lands on it");
+    }
+
+    [Fact]
+    public void AMapThatKeepsItsPlaceInOneImageCopiesNothing()
+    {
+        var moves = new MapMove[4];
+
+        int count = EnvironmentChain.OrderMoves(sources: [0, 1, 2, 2], inPlace: true, moves: moves);
+
+        moves[..count].Should().Equal([new MapMove(From: 2, To: 3)], "only the child's map takes another map's content");
+    }
+
+    [Fact]
+    public void OutOfOtherImagesEveryMapWithASourceCopies()
+    {
+        var moves = new MapMove[3];
+
+        int count = EnvironmentChain.OrderMoves(sources: [0, -1, 2], inPlace: false, moves: moves);
+
+        moves[..count].Should().Equal([new MapMove(From: 0, To: 0), new MapMove(From: 2, To: 2)]);
+    }
+
+    [Fact]
     public void NoMapIsKeptBeforeTheFirstDrawnFrame() =>
         Sources(drawnFor: [], served: [Sun, Earth, EarthSurface]).Should().AllBeEquivalentTo(-1);
 }

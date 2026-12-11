@@ -334,7 +334,11 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         MapImages from = CopySource;
         bool inPlace = from == images;
         Span<MapMove> moves = stackalloc MapMove[servedLength];
-        int count = OrderedMoves(inPlace: inPlace, moves: moves);
+        int count = EnvironmentChain.OrderMoves(
+            sources: sourcesOfMaps.AsSpan(0, servedLength),
+            inPlace: inPlace,
+            moves: moves
+        );
         if (count == 0)
         {
             barriers.Flush(device.Vk, commandBuffer);
@@ -415,49 +419,6 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             barriers.Buffer(images.SpecularTargets, BufferUse.TransferReadWrite);
         }
     }
-
-    /// <summary>
-    /// Writes the moves of the last <see cref="FacesFor"/> into <paramref name="moves"/> and returns their count: every
-    /// kept map out of other images, and every kept map that changed its place in the same images. In one image, a move
-    /// that reads a map runs before the move that writes it, so each copy reads the map that the last frame drew. The sources
-    /// keep the order of their maps (<see cref="EnvironmentChain.SourceOf"/>), so the moves never form a cycle.
-    /// </summary>
-    private int OrderedMoves(bool inPlace, Span<MapMove> moves)
-    {
-        Span<MapMove> pending = stackalloc MapMove[servedLength];
-        int left = 0;
-        for (int map = 0; map < servedLength; map++)
-            if (sourcesOfMaps[map] >= 0 && (!inPlace || sourcesOfMaps[map] != map))
-                pending[left++] = new(From: sourcesOfMaps[map], To: map);
-        if (!inPlace)
-        {
-            pending[..left].CopyTo(moves);
-            return left;
-        }
-        int count = 0;
-        while (left > 0)
-        {
-            int next = 0;
-            while (next < left && ReadsBeforeWritten(pending[..left], pending[next].To))
-                next++;
-            Contract.Assert(next < left, "the in-place moves of the maps form no cycle");
-            moves[count++] = pending[next];
-            pending[next] = pending[--left];
-        }
-        return count;
-    }
-
-    /// <summary>Whether a move of <paramref name="pending"/> must read map <paramref name="map"/> before it is written.</summary>
-    private static bool ReadsBeforeWritten(ReadOnlySpan<MapMove> pending, int map)
-    {
-        foreach (MapMove move in pending)
-            if (move.From == map)
-                return true;
-        return false;
-    }
-
-    /// <summary>One map's copy: the content of map <paramref name="From"/> of the copy's source into map <paramref name="To"/>.</summary>
-    private readonly record struct MapMove(int From, int To);
 
     /// <summary>Copies the six layers of the move's map at every level of <paramref name="from"/> into <paramref name="to"/>.</summary>
     private void CopyMap(CommandBuffer commandBuffer, GpuImage from, GpuImage to, MapMove move)

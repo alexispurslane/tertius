@@ -69,4 +69,48 @@ internal static class EnvironmentChain
         bool cameraMap = map == served.Length - 1;
         return cameraMap && carriesTheCamera && drawnFor.Length > 0 ? drawnFor.Length - 1 : -1;
     }
+
+    /// <summary>
+    /// Writes the copies that give each map the content of its source into <paramref name="moves"/>, and returns their
+    /// count. <paramref name="sources"/> holds <see cref="SourceOf"/> for each served map, −1 for a map that draws every
+    /// face. Out of other images, every map with a source copies. In the same images, <paramref name="inPlace"/>, a map
+    /// that keeps its place copies nothing, and a move that reads a map runs before the move that writes it, so that each
+    /// copy reads the map that the last frame drew. The sources keep the order of their maps, so the moves form no cycle.
+    /// </summary>
+    public static int OrderMoves(ReadOnlySpan<int> sources, bool inPlace, Span<MapMove> moves)
+    {
+        Span<MapMove> pending = stackalloc MapMove[sources.Length];
+        int left = 0;
+        for (int map = 0; map < sources.Length; map++)
+            if (sources[map] >= 0 && (!inPlace || sources[map] != map))
+                pending[left++] = new(From: sources[map], To: map);
+        if (!inPlace)
+        {
+            pending[..left].CopyTo(moves);
+            return left;
+        }
+        int count = 0;
+        while (left > 0)
+        {
+            int next = 0;
+            while (next < left && ReadsBeforeWritten(pending[..left], pending[next].To))
+                next++;
+            Contract.Assert(next < left, "the in-place moves of the maps form no cycle");
+            moves[count++] = pending[next];
+            pending[next] = pending[--left];
+        }
+        return count;
+    }
+
+    // Whether a move of `pending` must read map `map` before it is written.
+    private static bool ReadsBeforeWritten(ReadOnlySpan<MapMove> pending, int map)
+    {
+        foreach (MapMove move in pending)
+            if (move.From == map)
+                return true;
+        return false;
+    }
 }
+
+/// <summary>One map's copy: the content of map <paramref name="From"/> of the copy's source into map <paramref name="To"/>.</summary>
+internal readonly record struct MapMove(int From, int To);
