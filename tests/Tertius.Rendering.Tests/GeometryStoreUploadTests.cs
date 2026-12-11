@@ -93,13 +93,7 @@ public sealed class GeometryStoreUploadTests
         for (int level = 0; level < sphere.Lods.Length; level++)
         {
             MeshLod lod = sphere.Lods[level];
-            expected.Add(
-                new(
-                    FirstIndex: first,
-                    IndexCount: (uint)lod.Indices.Length,
-                    Error: lod.Error
-                )
-            );
+            expected.Add(new(FirstIndex: first, IndexCount: (uint)lod.Indices.Length, Error: lod.Error));
             first += (uint)lod.Indices.Length;
         }
 

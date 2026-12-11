@@ -127,7 +127,9 @@ public sealed class ScreenProbeRenderTests
         float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -20);
         float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -20);
         lit.Should().BeGreaterThan(0.02f, "the closed forms light the walls and their reflection without the probes");
-        probed.Should().BeLessThan(0.05f * lit, "a reflected wall takes the probes' light, which no ray brings into the box");
+        probed
+            .Should()
+            .BeLessThan(0.05f * lit, "a reflected wall takes the probes' light, which no ray brings into the box");
     }
 
     /// <summary>
@@ -142,7 +144,9 @@ public sealed class ScreenProbeRenderTests
         float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90);
         float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90);
         lit.Should().BeGreaterThan(0.02f, "a miss reads the environment's light without the probes");
-        probed.Should().BeLessThan(0.05f * lit, "a miss takes the probes' share of the environment's light at the floor");
+        probed
+            .Should()
+            .BeLessThan(0.05f * lit, "a miss takes the probes' share of the environment's light at the floor");
     }
 
     /// <summary>
@@ -166,7 +170,7 @@ public sealed class ScreenProbeRenderTests
                 new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
             );
             RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
-            Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch * MathF.PI / 180);
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch * MathF.PI / 180);
             scene.Camera.Rotation = turn;
             scene.Camera.PreviousRotation = turn;
             AddClosedBox(scene: scene, box: box, material: white, floor: mirror);

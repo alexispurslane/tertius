@@ -223,15 +223,7 @@ public sealed class EnvironmentBoxTests
     }
 
     private static MeshInfo Boxed(MeshBox box, float radius) =>
-        new(
-            FirstIndex: 0,
-            IndexCount: 36,
-            VertexOffset: 0,
-            VertexCount: 24,
-            Radius: radius,
-            Deform: null,
-            Closed: true
-        )
+        new(FirstIndex: 0, IndexCount: 36, VertexOffset: 0, VertexCount: 24, Radius: radius, Deform: null, Closed: true)
         {
             Box = box,
         };

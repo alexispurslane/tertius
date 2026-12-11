@@ -6,8 +6,6 @@ using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 using Vector2 = System.Numerics.Vector2;
-using Vector3 = System.Numerics.Vector3;
-using Vector4 = System.Numerics.Vector4;
 
 namespace Tertius.Rendering;
 

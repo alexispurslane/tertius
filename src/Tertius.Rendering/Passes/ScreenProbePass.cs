@@ -68,7 +68,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// eye along every axis.
     /// </summary>
     public static bool KeepsLight(Vector3 center, float radius) =>
-        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z))) <= KeptLightHalfSide + radius;
+        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z)))
+        <= KeptLightHalfSide + radius;
 
     /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. A test sets 0 to read the raw

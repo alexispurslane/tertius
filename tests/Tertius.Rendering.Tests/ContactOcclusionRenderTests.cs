@@ -519,9 +519,7 @@ public sealed class ContactOcclusionRenderTests
             ContactCamera
         );
 
-        TestReport.Write(
-            $"the old foot 24 draws after the box left: {shared:G4} against {main:G4} without the share"
-        );
+        TestReport.Write($"the old foot 24 draws after the box left: {shared:G4} against {main:G4} without the share");
         shared
             .Should()
             .BeApproximately(

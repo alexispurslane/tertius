@@ -601,7 +601,7 @@ internal sealed class SceneBatcher(
         if (mesh.Box is { } own)
         {
             Quaternion turn = toMap * instance.Rotation;
-            Vector3 middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, turn);
+            var middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, turn);
             Vector3 half = (own.Max - own.Min) / 2 * instance.Scale;
             Vector3 reach =
                 Vector3.Abs(Vector3.Transform(half.X * Vector3.UnitX, turn))
