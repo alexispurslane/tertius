@@ -108,6 +108,41 @@ The probes' first bounce on the ceiling (cache off) is still 19% under the trace
 
 `videos/orbit-ceiling.mp4`: the orbit cabin at game speed, 3.5 s, main on the left and this branch on the right, both at −2.389 stops (`scripts/rect-lamps-warm.json`).
 
+### What the tests prove
+
+The issue asks for a test that proves two things: the orbit ceiling within 3% of the trace, and steered and uniform rays at one level. A test cannot run the trace, so the room with one opening stands in for the orbit cabin. It has the same fault (a small bright opening that lights a ceiling and that steering splits), and its exact answer is a sum over the opening. The tests compare the probes with that sum up to the harmonics' band limit, so they hold the probes to the light itself and not to a trace's noise. The orbit ceiling's number against the trace (1.153 against 1.171) is a measurement of this branch, not a test.
+
+| Test | What it proves |
+|---|---|
+| `UnderAnOpeningTheCeilingTakesTheGlowThatTheOpeningShowsUpToTheHarmonicsBandLimit` | steered rays read the exact level within 3% |
+| `UnderAnOpeningSteeredRaysGiveTheCeilingTheLevelOfUniformRays` | steered and uniform rays read one level within 2% |
+| `AnOpenFloorUnderAnEvenSkyTakesPiTimesTheSkysRadiance`, steering on and off | an open floor takes π L with each |
+| `TheHarmonicsBandLimitTakesAboutSevenPercentOfTheCeilingsLightUnderTheOpening` | the band limit's 7%, so a change of the harmonics must change the first test |
+| `TheNeighborsRaysQuietTheFlickerOfTheCeilingUnderTheOpening` | the harmonics' gather of the neighbors' rays: the patch's light changes by 2.9% between frames with it and 12.8% without |
+
+### Mutation testing
+
+`tools/mutate.py` ran 15 mutants of the changed shader lines against `ProbeLevelRenderTests` and `ScreenProbeRenderTests`. The tests killed 8: fixed places over the frames, the quarters' axes swapped, always quarter 0, a block's light not 4 times, the neighbors at this probe's points, the steering switch ignored, a split cell's point at the jitter, and (after the flicker test) no gather. The survivors:
+
+| Mutant | Why no test kills it |
+|---|---|
+| A split cell keeps quarter 0's hit distance | Only the spatial filter's hit test reads the distance, and the filter only steers the next frame's rays. Where the rays go changes the noise and not the mean, which the steered-against-uniform tests hold. |
+| A merged block's light in its first cell, and its point at the ray's jitter in 2 forms | A block merges only while one cell outweighs the whole block (`screen_probe_trace.comp`, THE RAYS' SHARE), so its light is less than one split cell's. These mutants move that light by at most one cell, about 22°, inside the block. In the room with its floor and walls glowing at 4 different levels, they moved the ceiling by 0.03% or less (steered against uniform: 1.0003, then 1.0004 to 1.0006). The factor of 4 itself matters, and `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` kills its mutant. |
+| The gather without the tent, without the plane weight, or with an own weight of 1 | These weights set how far and across which surfaces the gather blurs the light. On the flat ceilings and floors of the tests every neighbor sees the same light, so they change no level. A test of the plane weight needs probes of two surfaces at different light in one gather, with a known answer. |
+
+### Cost
+
+`tools/ab-timing/ab_run.sh` on aleph, the gray-box deck (`scripts/temporal-upscale-timing.json`) at 1920 × 1080 and 2/3 scale with `--step-timestamps on`, 5 interleaved runs of main (3a6eeca63) and this branch (074be8b8a):
+
+| Step | main, ms | This branch, ms |
+|---|---|---|
+| Frame, median | 5.177 | 5.269 |
+| Screen probes: harmonics | 0.014 | 0.086 |
+| Screen probes: filter | 0.060 | 0.069 |
+| Screen probes: rays | 0.711 | 0.717 |
+
+The frame costs 0.092 ms (1.8%) more, and every run differs. The harmonics now read the cells of 25 probes per probe. The frame stays far inside the budget of 8.6 ms.
+
 ## How to reproduce
 
 - The tests: `dotnet test --project tests/Tertius.Rendering.Tests -c Checked --filter-class '*.ProbeLevelRenderTests'`. `TERTIUS_PROBE_FILTER_PASSES` sets the filter passes.

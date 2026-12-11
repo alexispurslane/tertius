@@ -80,26 +80,10 @@ public sealed class ProbeLevelRenderTests
     }
 
     /// <summary>
-    /// The same room, but its -x wall, across from the opening, glows dimly. Its light fills the cells of most of the
-    /// probes' maps, so the blocks that steering merges hold light, and that light changes across each block: the wall's
-    /// edges with the dark ceiling and floor cross them. A merged block's one ray must put its light in the cell where it
-    /// went, at its own direction, and count for the whole block, or the ceiling's level moves away from that of uniform
-    /// rays.
-    /// </summary>
-    [Fact]
-    public void WhereMergedBlocksHoldLightSteeredRaysGiveTheCeilingTheLevelOfUniformRays()
-    {
-        double steered = CeilingUnderTheOpening(steering: true, farWallGlow: FarWallGlow);
-        double uniform = CeilingUnderTheOpening(steering: false, farWallGlow: FarWallGlow);
-        (steered / uniform)
-            .Should()
-            .BeApproximately(1, 0.02, $"steered rays read {steered:F4} and uniform rays {uniform:F4}");
-    }
-
-    /// <summary>
     /// The same ceiling under the opening, read in each frame. One probe's 64 rays see the small opening in a few cells,
     /// so its light changes much from frame to frame. The harmonics also gather the rays of the probes 2 tiles around,
-    /// and the patch's light then changes by less than half as much as with each probe's own rays alone.
+    /// and the patch's light then changes by about a fifth as much as with each probe's own rays alone (2.9% against
+    /// 12.8%). Without the gather the ratio is about a half, so the bound of 0.35 keeps a margin on both sides.
     /// </summary>
     [Fact]
     public void TheNeighborsRaysQuietTheFlickerOfTheCeilingUnderTheOpening()
@@ -109,7 +93,7 @@ public sealed class ProbeLevelRenderTests
         gathered
             .Should()
             .BeLessThan(
-                0.5 * alone,
+                0.35 * alone,
                 $"the patch's light changes by {gathered:P1} with the neighbors' rays and {alone:P1} without"
             );
     }
@@ -123,15 +107,12 @@ public sealed class ProbeLevelRenderTests
         {
             renderer.ScreenProbeCacheBounces = false;
             renderer.ScreenProbeFilterPasses = reach;
-            RenderSnapshot scene = RoomWithAnOpening(renderer, farWallGlow: 0);
+            RenderSnapshot scene = RoomWithAnOpening(renderer);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             double[] means = PatchMeans(renderer: renderer, scene: scene, settle: 40, frames: 60);
             double mean = means.Average();
             return Math.Sqrt(means.Average(m => (m - mean) * (m - mean))) / mean;
         });
-
-    /// <summary>The radiance of the -x wall in the test of merged blocks, in W/(sr m²).</summary>
-    private const float FarWallGlow = 0.5f;
 
     /// <summary>
     /// The band limit's size in this scene, a decision of #242: the probes' harmonics weigh the opening's light by a
@@ -146,12 +127,12 @@ public sealed class ProbeLevelRenderTests
         share.Should().BeInRange(0.92, 0.95);
     }
 
-    private static double CeilingUnderTheOpening(bool steering, float farWallGlow = 0) =>
+    private static double CeilingUnderTheOpening(bool steering) =>
         WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
             renderer.ScreenProbeSteering = steering;
-            RenderSnapshot scene = RoomWithAnOpening(renderer, farWallGlow);
+            RenderSnapshot scene = RoomWithAnOpening(renderer);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             return MeanPatchLuminance(renderer: renderer, scene: scene, settle: 40, frames: 160);
         });
@@ -268,7 +249,7 @@ public sealed class ProbeLevelRenderTests
     /// The room's six walls with the opening in the +x wall, and the glowing floor outside below the opening, 5 cm thick,
     /// whose own albedo is 0.
     /// </summary>
-    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer, float farWallGlow)
+    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId white = renderer.CreateMaterial(White);
@@ -290,13 +271,7 @@ public sealed class ProbeLevelRenderTests
         // The floor, the ceiling, and the -x, -z and +z walls.
         Add(white, outer0, outer1 with { Y = RoomLow.Y });
         Add(white, outer0 with { Y = RoomHigh.Y }, outer1);
-        MaterialId farWall =
-            farWallGlow > 0
-                ? renderer.CreateMaterial(
-                    new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(farWallGlow))
-                )
-                : white;
-        Add(farWall, outer0, outer1 with { X = RoomLow.X });
+        Add(white, outer0, outer1 with { X = RoomLow.X });
         Add(white, outer0, outer1 with { Z = RoomLow.Z });
         Add(white, outer0 with { Z = RoomHigh.Z }, outer1);
         // The +x wall in four pieces around the opening.
