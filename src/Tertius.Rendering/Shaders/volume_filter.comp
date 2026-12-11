@@ -19,13 +19,12 @@ void main()
     int local = cell - firstCellOf(level);
     vec3 n = axisNormal(side);
     vec4 diffuse = vec4(0.0);
-    vec4 specular = vec4(0.0);
+    float open = 0.0;
     vec2 total = vec2(0.0);
     // The far light by direction (THE FAR LOBES in volume.glsl): the far field in the shape that each cone's light has at
     // the eye, so the far light needs no normalization.
     bool carriesFar = volume.borderLight[0].a > 0.0;
     vec3 farDiffuse = vec3(0.0);
-    vec3 farSpecular = vec3(0.0);
     // The field's rgb holds the near light. Each direction holds its cone's mean radiance, so it counts by its cone's
     // solid angle (THE CONES in volume.glsl) times the cosine of its source: a cone's light then counts by its flux,
     // whether the cone is diagonal or tilted.
@@ -44,20 +43,18 @@ void main()
         vec3 far = vec3(0.0);
         vec3 atEye = volume.coneLight[d].rgb;
         bvec3 dark = lessThanEqual(atEye, vec3(0.0));
-        vec2 uniformShare = farUniformShare(d, side / 2);
         if (carriesFar)
             far = unpackHalf4(volume.farField[fieldIndex(level, d, local)]).rgb;
         atEye = mix(atEye, vec3(1.0), dark);
-        farDiffuse += far * mix(volume.borderLight[d * 12 + side].rgb / atEye, vec3(uniformShare.x), dark);
+        farDiffuse += far * mix(volume.borderLight[d * 6 + side].rgb / atEye, vec3(farUniformShare(d, side / 2)), dark);
         if (pass.finalPass != 0u)
         {
             float glossy = weight * cosine * cosine * cosine;
-            specular += glossy * light;
+            open += glossy * light.a;
             total.y += glossy;
-            farSpecular += far * mix(volume.borderLight[d * 12 + 6 + side].rgb / atEye, vec3(uniformShare.y), dark);
         }
     }
-    volume.filtered[cell * 12 + side] = diffuse / total.x + vec4(farDiffuse, 0.0);
+    volume.filtered[cell * 6 + side] = diffuse / total.x + vec4(farDiffuse, 0.0);
     if (pass.finalPass != 0u)
-        volume.filtered[cell * 12 + 6 + side] = specular / total.y + vec4(farSpecular, 0.0);
+        volume.glossyOpen[cell * 6 + side] = open / total.y;
 }

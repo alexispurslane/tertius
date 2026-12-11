@@ -459,8 +459,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSetLayout ExposureSet { get; }
 
     /// <summary>
-    /// Set 0 of <see cref="EnvironmentPrefilterLayout"/>: the radiance map and its sampler, the diffuse contributions and
-    /// the eye-independent light cubes (https://github.com/alexispurslane/tertius/wiki/environment-map, "Images and buffers").
+    /// Set 0 of <see cref="EnvironmentPrefilterLayout"/>: the radiance map and its sampler, the diffuse contributions,
+    /// the eye-independent light cubes and the targets of the specular maps' eased levels (https://github.com/alexispurslane/tertius/wiki/environment-map, "Images and buffers").
     /// </summary>
     public DescriptorSetLayout EnvironmentPrefilterSet { get; }
 
@@ -1116,14 +1116,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // One per frame set, and the scatter set's kernel.
             new(DescriptorType.UniformBuffer, frames + 1),
             // Those of each frame set and each deform set, the two of the exposure set, the two lists of each screen
-            // tracer set, the tile records of key and fill, and the environment irradiance contributions.
+            // tracer set, the tile records of key and fill, the environment irradiance contributions, and the specular
+            // maps' targets.
             new(
                 DescriptorType.StorageBuffer,
                 (FrameSetStorageBuffers + DeformSetStorageBuffers) * frames
                     + 2
                     + (ScreenTraceStorageBuffers + ScreenTraceVolumeBuffers) * ScreenTraceSets
                     + (VolumeSet.Handle == 0 ? 0u : 3u)
-                    + 3
+                    + 4
             ),
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
             // immutable samplers of the G-buffer, atlas, post, prefilter and light volume sets, and one per glow source set.
@@ -1263,6 +1264,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageBuffer(binding: 2, stages: ShaderStageFlags.ComputeBit),
             // The eye-independent light cubes, which the irradiance pass convolves.
             Image(binding: 3, stages: ShaderStageFlags.ComputeBit),
+            // The targets of the specular maps' eased levels.
+            StorageBuffer(binding: 4, stages: ShaderStageFlags.ComputeBit),
         ];
         Span<DescriptorSetLayoutBinding> levels =
         [

@@ -71,9 +71,8 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// Under a uniform sky the far lobes of one lobe's axis, summed over the directions, give the sky (THE FAR LOBES):
-    /// the diffuse entries sum the cosine over π, and the glossy entries the cosine to the fourth power over 2π / 5,
-    /// each over the hemisphere toward the axis. Before the far lobes, each direction carried the sky's radiance itself.
+    /// Under a uniform sky the far lobes of one lobe's axis, summed over the directions, give the sky (THE FAR LOBES): the
+    /// entries sum the cosine over π over the hemisphere toward the axis. Before the far lobes, each direction carried the sky's radiance itself.
     /// </summary>
     [Fact]
     public void UnderAUniformSkyTheFarLobesOfEachAxisSumToTheSkysRadiance()
@@ -84,12 +83,12 @@ public sealed class FarBorderTests
             Settle(renderer, UniformSky());
 
             Vector3[] lobes = renderer.ReadVolumeBorderLobes();
-            lobes.Should().HaveCount(VolumeSweepLayout.Directions * 12);
-            for (int lobe = 0; lobe < 12; lobe++)
+            lobes.Should().HaveCount(VolumeSweepLayout.Directions * 6);
+            for (int lobe = 0; lobe < 6; lobe++)
             {
                 Vector3 sum = Vector3.Zero;
                 for (int d = 0; d < VolumeSweepLayout.Directions; d++)
-                    sum += lobes[d * 12 + lobe];
+                    sum += lobes[d * 6 + lobe];
                 ShouldBeWithin(actual: sum, expected: Sky, relative: 0.01f, because: $"lobe {lobe} sees the sky alone");
             }
         }
@@ -117,12 +116,17 @@ public sealed class FarBorderTests
                 .Should()
                 .OnlyContain(light => light == Vector3.Zero, "the border is dark without a far store");
             Vector4[] lobes = renderer.ReadVolumeFiltered();
+            renderer
+                .ReadVolumeGlossyOpen()
+                .Should()
+                .HaveCount(lobes.Length)
+                .And.OnlyContain(open => MathF.Abs(open - 1) < 1e-5f, "every glossy lobe sees the open sky");
             for (int i = 0; i < lobes.Length; i++)
             {
                 new Vector3(lobes[i].X, lobes[i].Y, lobes[i].Z)
                     .Should()
-                    .Be(Vector3.Zero, $"lobe {i % 12} of cell {i / 12} lies in open space with no near light");
-                lobes[i].W.Should().BeApproximately(1f, 1e-5f, $"lobe {i % 12} of cell {i / 12} sees the open sky");
+                    .Be(Vector3.Zero, $"lobe {i % 6} of cell {i / 6} lies in open space with no near light");
+                lobes[i].W.Should().BeApproximately(1f, 1e-5f, $"lobe {i % 6} of cell {i / 6} sees the open sky");
             }
         }
         finally
@@ -156,7 +160,7 @@ public sealed class FarBorderTests
             for (int lobe = 0; lobe < 6; lobe++)
             {
                 float expected = (float)sums[d, lobe];
-                float read = lobes[d * 12 + lobe].X;
+                float read = lobes[d * 6 + lobe].X;
                 if (expected == 0)
                 {
                     read.Should().Be(0, $"direction {d}'s cone lies behind lobe {lobe}");
@@ -266,7 +270,7 @@ public sealed class FarBorderTests
                     actual: new(lobes[i].X, lobes[i].Y, lobes[i].Z),
                     expected: irradiance,
                     relative: 0.02f,
-                    because: $"lobe {i % 12} of cell {i / 12} lies in open space"
+                    because: $"lobe {i % 6} of cell {i / 6} lies in open space"
                 );
         }
         finally
@@ -330,9 +334,63 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// The largest difference, in shares of the sky, between the GPU's lobes <paramref name="filtered"/> and the
-    /// filter's replica (<see cref="FilterReplica"/>) with the near light's cone weight <paramref name="cone"/>, over
-    /// every lobe of every cell.
+    /// A glossy lobe holds the transmission of the field's directions by their cones' solid angles times the cosine to the
+    /// fourth power (volume.glsl, THE GLOSSY LOBES). A wall 3 m ahead closes some directions' lines, and a replica on the
+    /// CPU from the field gives every glossy lobe of every cell.
+    /// </summary>
+    [Fact]
+    public void AGlossyLobeHoldsTheTransmissionAroundItsAxisByTheCosineToTheFourthPower()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            RenderSnapshot snapshot = UniformSky();
+            snapshot.Instances.Add(
+                EnvironmentScenes.Square(
+                    plane: renderer.CreateMesh(Primitives.Plane(1f)),
+                    material: EnvironmentScenes.Matte(renderer),
+                    center: new(0, 0, 3),
+                    halfSize: 2,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            Settle(renderer, snapshot);
+            Vector4[] field = renderer.ReadVolumeField();
+            float[] open = renderer.ReadVolumeGlossyOpen();
+
+            float worst = 0;
+            for (int level = 0; level < VolumeSweepLayout.Levels; level++)
+            for (int local = 0; local < (int)Math.Pow(VolumeSweepLayout.SideOf(level), 3); local++)
+            for (int lobe = 0; lobe < 6; lobe++)
+            {
+                double sum = 0,
+                    total = 0;
+                for (int d = 0; d < VolumeSweepLayout.Directions; d++)
+                {
+                    (int x, int y, int z) = VolumeSweepLayout.DirectionStep(d);
+                    float along = -Vector3.Normalize(new(x, y, z))[lobe / 2];
+                    double cosine = Math.Max(0, lobe % 2 == 0 ? along : -along);
+                    double weight = VolumeSweepLayout.ConeSolidAngle(d) * Math.Pow(cosine, 4);
+                    sum += weight * field[VolumeSweepLayout.FieldIndex(level, d, local)].W;
+                    total += weight;
+                }
+                float read = open[(VolumeSweepLayout.FirstCellOf(level) + local) * 6 + lobe];
+                worst = MathF.Max(worst, MathF.Abs(read - (float)(sum / total)));
+            }
+
+            open.Min().Should().BeLessThan(0.5f, "the wall closes the lines of the cells in front of it");
+            worst.Should().BeLessThan(1e-4f);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The largest difference, in shares of the sky, between the GPU's lobes <paramref name="filtered"/> and the filter's
+    /// replica (<see cref="FilterReplica"/>) with the near light's cone weight <paramref name="cone"/>, over every lobe of
+    /// every cell.
     /// </summary>
     private static float ReplicaError(Vector4[] field, Vector4[] filtered, Vector3[] far, Func<int, double> cone)
     {
@@ -343,9 +401,9 @@ public sealed class FarBorderTests
             for (int local = 0; local < side * side * side; local++)
             {
                 int cell = VolumeSweepLayout.FirstCellOf(level) + local;
-                for (int lobe = 0; lobe < 12; lobe++)
+                for (int lobe = 0; lobe < 6; lobe++)
                 {
-                    Vector4 gpu = filtered[cell * 12 + lobe];
+                    Vector4 gpu = filtered[cell * 6 + lobe];
                     Vector3 replica = FilterReplica(
                         field: field,
                         far: far,
@@ -363,7 +421,7 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// The filter's lobe <paramref name="lobe"/> (0 to 5 diffuse, 6 to 11 glossy) of one cell on the CPU
+    /// The filter's lobe <paramref name="lobe"/> of one cell on the CPU
     /// (volume_filter.comp): the field's near light by <paramref name="cone"/> times the source's cosine, normalized,
     /// plus the cell's far lobe.
     /// </summary>
@@ -377,7 +435,7 @@ public sealed class FarBorderTests
     )
     {
         var n = new Vector3(0);
-        n[lobe % 6 / 2] = lobe % 2 == 0 ? 1 : -1;
+        n[lobe / 2] = lobe % 2 == 0 ? 1 : -1;
         Vector3 sum = Vector3.Zero;
         double total = 0;
         for (int d = 0; d < VolumeSweepLayout.Directions; d++)
@@ -386,16 +444,16 @@ public sealed class FarBorderTests
             float cosine = Vector3.Dot(-Vector3.Normalize(new(x, y, z)), n);
             if (cosine <= 0)
                 continue;
-            double weight = cone(d) * cosine * (lobe < 6 ? 1 : cosine * cosine * cosine);
+            double weight = cone(d) * cosine;
             Vector4 light = field[VolumeSweepLayout.FieldIndex(level, d, local)];
             sum += (float)weight * new Vector3(light.X, light.Y, light.Z);
             total += weight;
         }
-        return sum / (float)total + far[(VolumeSweepLayout.FirstCellOf(level) + local) * 12 + lobe];
+        return sum / (float)total + far[(VolumeSweepLayout.FirstCellOf(level) + local) * 6 + lobe];
     }
 
     /// <summary>
-    /// The far light of each lobe of each cell on the CPU (volume_filter.comp), at cell × 12 + lobe: each direction's
+    /// The far light of each lobe of each cell on the CPU (volume_filter.comp), at cell × 6 + lobe: each direction's
     /// far field times the far lobe of its cone at the eye, over the cone's mean light at the eye.
     /// </summary>
     private static Vector3[] FarLobesOfEachCell(VulkanRenderer renderer)
@@ -403,7 +461,7 @@ public sealed class FarBorderTests
         Vector4[] field = renderer.ReadVolumeFarField();
         Vector3[] eye = renderer.ReadVolumeBorderLobes();
         Vector3[] mean = renderer.ReadVolumeConeLight();
-        var lobes = new Vector3[VolumeSweepLayout.CellCount * 12];
+        var lobes = new Vector3[VolumeSweepLayout.CellCount * 6];
         for (int cell = 0; cell < VolumeSweepLayout.CellCount; cell++)
         {
             int level = Math.Min(cell / VolumeSweepLayout.FirstCellOf(1), VolumeSweepLayout.Levels - 1);
@@ -411,8 +469,8 @@ public sealed class FarBorderTests
             for (int d = 0; d < VolumeSweepLayout.Directions; d++)
             {
                 Vector3 light = EnvironmentScenes.AsColor(field[VolumeSweepLayout.FieldIndex(level, d, local)]);
-                for (int lobe = 0; lobe < 12; lobe++)
-                    lobes[cell * 12 + lobe] += light * eye[d * 12 + lobe] / mean[d];
+                for (int lobe = 0; lobe < 6; lobe++)
+                    lobes[cell * 6 + lobe] += light * eye[d * 6 + lobe] / mean[d];
             }
         }
         return lobes;
@@ -586,7 +644,7 @@ public sealed class FarBorderTests
                 // transmission. The field alone holds no far light (THE FAR LOBES).
                 int local = VolumeSweepLayout.CellIndex(level, (cx, cy, cz));
                 int cell = VolumeSweepLayout.FirstCellOf(level) + local;
-                float floor = filtered[cell * 12 + 2].X / Sky.X;
+                float floor = filtered[cell * 6 + 2].X / Sky.X;
                 brightest = MathF.Max(brightest, floor);
                 rows.Add((place.Y, $"({place.X:F1}, {place.Y:F1}, {place.Z:F1}) {floor:G3}"));
             }
@@ -604,15 +662,14 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// An open floor <paramref name="below"/> under the eye and the uniform sky, seen at <paramref name="distance"/>
-    /// along the view. With the light volume, the floor's pixel takes the light that it takes from the map alone, within
-    /// 2%: inside the read's reach the field carries the sky through the border and the map lights nothing
-    /// (volume_receive.glsl, THE READ), and beyond it the map lights the weight that no level reads. Before the read,
-    /// the pixel took the field's sky and the map's sky through the transmission, twice the light inside the reach
-    /// (0.956 against 0.491 at 2 m). A glossy floor checks that the broad glossy read counts the sky once too, within
-    /// 3%: its reflected direction rises 14 degrees at 7 m, and the field's cones of about 0.4 sr around it take in some
-    /// of the floor below the horizon (2.5% at 7 m). A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6%
-    /// where that grid reads it, and nothing beyond 4 m.
+    /// An open floor <paramref name="below"/> under the eye and the uniform sky, seen at <paramref name="distance"/> along
+    /// the view. With the light volume, the floor's pixel takes the light that it takes from the map alone, within 2%:
+    /// inside the read's reach the field carries the sky through the border and the map lights nothing
+    /// (volume_receive.glsl, THE READ), and beyond it the map lights the weight that no level reads. Before the read, the
+    /// pixel took the field's sky and the map's sky through the transmission, twice the light inside the reach (0.956
+    /// against 0.491 at 2 m). A glossy floor checks that the local reflection counts the sky once too, within 3%: its
+    /// reflected direction rises 14 degrees at 7 m, so the light around it takes in some of the floor below the horizon. A floor on a line of the 0.5 m grid, 2.5 m below, loses up to 2.6% where that
+    /// grid reads it, and nothing beyond 4 m.
     /// </summary>
     [Theory]
     [InlineData(1.7f, 1f, 0.9f, 0.02f)]

@@ -26,6 +26,36 @@ public sealed class PrefilterLevelsTests
     }
 
     /// <summary>
+    /// A surface at the roughness where the reflection rays begin to hand over reads between two levels. Both move with THE
+    /// EASE OF A REDRAWN FACE (face_ease.glsl), and the mirror's level never does.
+    /// </summary>
+    [Theory]
+    [InlineData(16)]
+    [InlineData(64)]
+    [InlineData(128)]
+    [InlineData(256)]
+    [InlineData(1024)]
+    public void TheFirstEasedLevelIsTheSharpestThatASurfaceWithoutAWholeReflectionRayReads(int faceSize)
+    {
+        int levels = PrefilterLevels.Count(faceSize);
+        float sharpestRead = PrefilterLevels.Lod(ScreenTrace.Default.HandOverStart, levels);
+
+        int first = PrefilterLevels.FirstEased(levels);
+
+        first.Should().BeGreaterThan(0, "the mirror's level takes a capture at once");
+        ((float)first).Should().BeInRange(MathF.Max(1, sharpestRead - 1), MathF.Max(1, sharpestRead) + 1e-3f);
+    }
+
+    [Fact]
+    public void TheTargetsHoldEveryEasedTexelOfEveryMapAfterTheEndDrawOfEachFace()
+    {
+        // A map of 128 texels eases its levels of 32, 16, 8 and 4 texels.
+        const ulong Texels = 6 * (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4);
+
+        PrefilterLevels.TargetBytes(maps: 3, faceSize: 128).Should().Be(6 * 42 * 4 + 3 * Texels * 8);
+    }
+
+    /// <summary>
     /// A level of a quarter of the texels splits each texel's samples among four times the invocations, so that no level
     /// waits on a longer chain of texture reads than it needs (https://github.com/alexispurslane/tertius/wiki/environment-map, "The specular levels").
     /// </summary>

@@ -271,7 +271,7 @@ public sealed class LightVolumeHandDownTests
         // A ball 0.4 m across hovers 0.1 m over the receiver, over the probe's line. A flat plate there would block every
         // line of the 0.25 m grid near x = 0.06 m. In a cell of that grid, the ball's surface curves by tens of degrees, so
         // each of its planes stands centimeters off it, and the read blocks a line at such a plane in part, by its bin's
-        // flatness (volume.glsl, THE CURVED PLANES): the ball's shadow in the read has no hard edge.
+        // flatness (volume.glsl, THE READ'S BLOCK): the ball's shadow in the read has no hard edge.
         Place[] places = Probe(
             kit =>
             {

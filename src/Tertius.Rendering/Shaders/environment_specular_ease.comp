@@ -1,0 +1,63 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "environment_specular_targets.glsl"
+#include "face_ease.glsl"
+
+// Moves THE EASED LEVELS among the levels of one dispatch set, of every served map, to their targets by one draw
+// (environment_specular_targets.glsl).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// The levels of one dispatch of environment_prefilter.comp.
+layout(set = 1, binding = 0, rgba16f) uniform image2DArray specularLevel0;
+layout(set = 1, binding = 1, rgba16f) uniform image2DArray specularLevel1;
+layout(set = 1, binding = 2, rgba16f) uniform image2DArray specularLevel2;
+layout(set = 1, binding = 3, rgba16f) uniform image2DArray specularLevel3;
+
+// EnvironmentSpecularEasePushConstants in GpuTypes.cs.
+layout(push_constant, std430) uniform EasePush
+{
+    uint firstSize; // the width of the faces of the level in binding 0
+    uint levels;    // how many bindings hold a level of their own
+    uint easedSize; // the width of the first eased level's faces
+    uint draw;      // the number of this draw, which wraps
+} ease;
+
+vec4 shownAt(uint binding, ivec3 texel)
+{
+    switch (binding)
+    {
+        case 0u: return imageLoad(specularLevel0, texel);
+        case 1u: return imageLoad(specularLevel1, texel);
+        case 2u: return imageLoad(specularLevel2, texel);
+        default: return imageLoad(specularLevel3, texel);
+    }
+}
+
+void show(uint binding, ivec3 texel, vec4 value)
+{
+    switch (binding)
+    {
+        case 0u: imageStore(specularLevel0, texel, value); break;
+        case 1u: imageStore(specularLevel1, texel, value); break;
+        case 2u: imageStore(specularLevel2, texel, value); break;
+        default: imageStore(specularLevel3, texel, value); break;
+    }
+}
+
+void main()
+{
+    uvec3 texel = gl_GlobalInvocationID;
+    int drawsLeft = easeDrawsLeft(specularTargets.endDraw[texel.z], ease.draw);
+    // A face past its move shows its target already.
+    if (drawsLeft < 0)
+        return;
+    for (uint binding = 0u; binding < ease.levels; binding++)
+    {
+        uint size = ease.firstSize >> binding;
+        if (size > ease.easedSize || any(greaterThanEqual(texel.xy, uvec2(size))))
+            continue;
+        uvec2 packed = specularTargets.texels[specularTargetIndex(ease.easedSize, size, texel.z, texel.xy)];
+        vec4 target = vec4(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y));
+        show(binding, ivec3(texel), easedPart(shownAt(binding, ivec3(texel)), target, drawsLeft));
+    }
+}

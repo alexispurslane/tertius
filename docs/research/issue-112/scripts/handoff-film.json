@@ -1,0 +1,1009 @@
+{
+ "scene": "demo-surface",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "overview"
+  },
+  {
+   "do": "run",
+   "ticks": 90
+  },
+  {
+   "do": "camera",
+   "entity": "sky-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 82
+  },
+  {
+   "do": "camera",
+   "entity": "terminal-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 229
+  },
+  {
+   "do": "camera",
+   "entity": "follow-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 19
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000000"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000001"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000002"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000003"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000004"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000005"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000006"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000007"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000008"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000009"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000010"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000011"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000012"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000013"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000014"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000015"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000016"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000017"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000018"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000019"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000020"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000021"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000022"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000023"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000024"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000025"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000026"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000027"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000028"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000029"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000030"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000031"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000032"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000033"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000034"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000035"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000036"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000037"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000038"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000039"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000040"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000041"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000042"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000043"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000044"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000045"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000046"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000047"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000048"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000049"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000050"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000051"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000052"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000053"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000054"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000055"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000056"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000057"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000058"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000059"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000060"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000061"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000062"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000063"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000064"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000065"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000066"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000067"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000068"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000069"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000070"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000071"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000072"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000073"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000074"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000075"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000076"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000077"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000078"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000079"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000080"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000081"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000082"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000083"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000084"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000085"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000086"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000087"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000088"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000089"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000090"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000091"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000092"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000093"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000094"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000095"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000096"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000097"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000098"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000099"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000100"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000101"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000102"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000103"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000104"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000105"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000106"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000107"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000108"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000109"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000110"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000111"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000112"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000113"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000114"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000115"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000116"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000117"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000118"
+  },
+  {
+   "do": "run",
+   "ticks": 1
+  },
+  {
+   "do": "capture",
+   "name": "handoff-000119"
+  }
+ ]
+}

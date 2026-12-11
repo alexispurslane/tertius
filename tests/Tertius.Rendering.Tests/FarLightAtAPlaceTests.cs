@@ -70,7 +70,7 @@ public sealed class FarLightAtAPlaceTests
             (int)MathF.Floor(place.Y + 9),
             (int)MathF.Floor(place.Z + 9)
         );
-        return lobes[(VolumeSweepLayout.FirstCellOf(level) + VolumeSweepLayout.CellIndex(level, cell)) * 12 + 4].X;
+        return lobes[(VolumeSweepLayout.FirstCellOf(level) + VolumeSweepLayout.CellIndex(level, cell)) * 6 + 4].X;
     }
 
     /// <summary>
@@ -281,8 +281,8 @@ public sealed class FarLightAtAPlaceTests
                     if (!Vector3.LessThanOrEqualAll(reach, inner))
                         continue;
                     inside++;
-                    for (int lobe = 0; lobe < 12; lobe++)
-                        most = MathF.Max(most, lobes[(VolumeSweepLayout.FirstCellOf(level) + local) * 12 + lobe].X);
+                    for (int lobe = 0; lobe < 6; lobe++)
+                        most = MathF.Max(most, lobes[(VolumeSweepLayout.FirstCellOf(level) + local) * 6 + lobe].X);
                 }
             }
 

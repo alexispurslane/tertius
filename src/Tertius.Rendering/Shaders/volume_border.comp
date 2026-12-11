@@ -31,14 +31,13 @@ layout(push_constant, std430) uniform VolumeBorderPush
 }
 border;
 
-// 128 invocations keep the seven sums of each in 14,336 bytes of shared memory, within the 16,384 that Vulkan
-// guarantees.
+// 128 invocations keep the four sums of each in 8,192 bytes of shared memory, within the 16,384 that Vulkan guarantees.
 layout(local_size_x = 128) in;
 
-// The sums of one face for the three lobes that face the cone's octant, one per axis: the diffuse ones in [0, 3), the
-// glossy ones in [3, 6). Then the cone's light with its solid angle in w.
-const int Sums = 7;
-const int ConeSum = 6;
+// The sums of one face for the three lobes that face the cone's octant, one per axis, in [0, 3). Then the cone's light
+// with its solid angle in w.
+const int Sums = 4;
+const int ConeSum = 3;
 shared vec4 sums[Sums][128];
 
 // The source of direction `d`, the unit direction that its light comes from.
@@ -47,7 +46,7 @@ vec3 sourceOf(int d)
     return -normalize(vec3(directionStep(d)));
 }
 
-// Sums the texels of direction d's cone on `face` into sums[0 to 6][0].
+// Sums the texels of direction d's cone on `face` into sums[0 to 3][0].
 void sumFace(int d, uint face)
 {
     vec3 source = sourceOf(d);
@@ -65,7 +64,6 @@ void sumFace(int d, uint face)
     // The axis of each lobe that faces the octant: the side of axis a whose sign is the source's (axisNormal).
     vec3 octant = sign(source);
     vec3 diffuse[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
-    vec3 glossy[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
     vec4 cone = vec4(0.0);
     for (int t = int(gl_LocalInvocationID.x); t < halfSize * halfSize; t += 128)
     {
@@ -82,19 +80,12 @@ void sumFace(int d, uint face)
         // dot(-normalize(step), n) for the texel's own direction.
         vec3 cosine = max(unit * octant, vec3(0.0));
         for (int a = 0; a < 3; a++)
-        {
-            float c2 = cosine[a] * cosine[a];
             diffuse[a] += cosine[a] * radiance;
-            glossy[a] += c2 * c2 * radiance;
-        }
     }
 
     uint i = gl_LocalInvocationID.x;
     for (int a = 0; a < 3; a++)
-    {
         sums[a][i] = vec4(diffuse[a], 0.0);
-        sums[3 + a][i] = vec4(glossy[a], 0.0);
-    }
     sums[ConeSum][i] = cone;
     barrier();
     for (uint span = 64u; span > 0u; span >>= 1u)
@@ -110,7 +101,7 @@ void main()
 {
     int d = int(gl_WorkGroupID.x);
     vec3 source = sourceOf(d);
-    // Invocation s of the first seven owns sum s of every face: it alone writes and reads the sum's three parts.
+    // Invocation s of the first four owns sum s of every face: it alone writes and reads the sum's three parts.
     int s = int(gl_LocalInvocationID.x);
     vec4 light = vec4(0.0);
     for (int axis = 0; axis < 3; axis++)
@@ -140,13 +131,12 @@ void main()
     }
     // Each sum belongs to the lobe of its axis on the cone's side, and the lobe of the other side takes nothing. w 1:
     // the border carries the far light this frame (THE READ). The pass clears the entries to 0 without a far store.
-    if (s < 6)
+    if (s < 3)
     {
-        int a = s % 3;
-        int side = 2 * a + (source[a] > 0.0 ? 0 : 1);
-        int entry = d * 12 + (s < 3 ? 0 : 6);
-        // The integrals of the cosine and of its fourth power over the hemisphere: π and 2π / 5.
-        light.rgb *= s < 3 ? 1.0 / PI : 5.0 / (2.0 * PI);
+        int side = 2 * s + (source[s] > 0.0 ? 0 : 1);
+        int entry = d * 6;
+        // The integral of the cosine over the hemisphere is π.
+        light.rgb *= 1.0 / PI;
         volume.borderLight[entry + side] = vec4(light.rgb, 1.0);
         volume.borderLight[entry + (side ^ 1)] = vec4(0.0, 0.0, 0.0, 1.0);
     }

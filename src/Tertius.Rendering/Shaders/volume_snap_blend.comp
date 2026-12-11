@@ -26,17 +26,20 @@ void main()
     int level = Levels - 1;
     if (local >= cellsOf(level))
         return;
-    int filtered = (firstCellOf(level) + local) * 12 + lobe;
+    int filtered = (firstCellOf(level) + local) * 6 + lobe;
     uint left = (pass.word >> 8u) & 15u;
     if (left == 0u)
     {
-        volume.snapHistory[local * 12 + lobe] = volume.filtered[filtered];
+        volume.snapHistory[local * 6 + lobe] = volume.filtered[filtered];
+        volume.snapOpen[local * 6 + lobe] = volume.glossyOpen[filtered];
         return;
     }
     ivec3 move = ivec3(pass.word & 3u, (pass.word >> 2u) & 3u, (pass.word >> 4u) & 3u) - 1;
     ivec3 last = coordinates(level, local) + move;
     if (!withinGrid(level, last))
         return;
-    vec4 shown = volume.snapHistory[cellIndex(level, last) * 12 + lobe];
-    volume.filtered[filtered] = mix(shown, volume.filtered[filtered], 1.0 / float(left));
+    int shown = cellIndex(level, last) * 6 + lobe;
+    float way = 1.0 / float(left);
+    volume.filtered[filtered] = mix(volume.snapHistory[shown], volume.filtered[filtered], way);
+    volume.glossyOpen[filtered] = mix(volume.snapOpen[shown], volume.glossyOpen[filtered], way);
 }

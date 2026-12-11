@@ -87,10 +87,11 @@ void main()
         vec3 n = vec3(0, 0, 1);
         vec4 grid = volume.grids[2];
         vec3 p = (position - grid.xyz) / grid.w;
-        vec4 diffuse, glossy;
+        vec4 diffuse;
+        float unusedOpen;
         if (first)
         {
-            float seen = volumeSampleLobes(2, p, n, true, n, false, n, diffuse, glossy);
+            float seen = volumeSampleLobes(2, p, n, true, n, false, n, diffuse, unusedOpen);
             imageStore(specularSample, pixel, vec4(position, seen));
         }
         else
@@ -98,7 +99,7 @@ void main()
             float shares[8];
             VolumeCorners corners = volumeCornersOf(2, p, n);
             volumeCornerShares(2, p, n, corners, true, shares);
-            float handedSeen = volumeBlendLobes(2, p, n, corners, shares, true, n, false, n, diffuse, glossy);
+            float handedSeen = volumeBlendLobes(2, p, n, corners, shares, true, n, false, n, diffuse, unusedOpen);
             vec3 open = vec3(1), specular = vec3(0);
             applyLightVolume(white(position, n), normalize(-position), MaterialFactors(vec3(0), vec3(0)), true, open,
                              specular);

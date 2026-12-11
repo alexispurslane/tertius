@@ -4,7 +4,7 @@
 #define VOLUME_ACCESS
 #include "volume.glsl"
 #include "volume_far_places.glsl"
-layout(local_size_x = 9, local_size_y = 9) in;
+layout(local_size_x = MaxSide, local_size_y = MaxSide) in;
 layout(push_constant) uniform Sweep
 {
     int level;
@@ -71,13 +71,15 @@ void main()
     sweepTap(step, 2, off2);
     sweepTap(step, 3, off3);
 
+    // One invocation per cell of a slice. The slices form a chain: each one waits for the last one's light, and each link
+    // costs the latency of a cell's reads. With 9 × 9 invocations that swept four cells each, one after the other, the
+    // sweeps took 2.5 to 3 times as long on aleph (#92, docs/research/issue-92).
+    ivec2 xy = ivec2(gl_LocalInvocationID.xy);
+    bool inGrid = all(lessThan(xy, ivec2(side)));
     for (int slice = 0; slice < side; ++slice)
     {
-        for (int j = 0; j < 4; ++j)
+        if (inGrid)
         {
-            ivec2 xy = ivec2(gl_LocalInvocationID.xy) + 9 * ivec2(j % 2, j / 2);
-            if (any(greaterThanEqual(xy, ivec2(side))))
-                continue;
             ivec3 c;
             c[axis] = step[axis] > 0 ? slice : side - 1 - slice;
             c[u] = xy.x;

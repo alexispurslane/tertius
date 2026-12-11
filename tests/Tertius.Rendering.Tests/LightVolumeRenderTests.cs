@@ -25,18 +25,21 @@ public sealed class LightVolumeRenderTests
         return renderer.ReadHdr()[4 * (32 * 64 + 32)];
     }
 
-    [Theory]
-    [InlineData(1.0f, true)]
-    [InlineData(0.1f, false)]
-    public void AnOffscreenSunlitRedSurfaceAppearsInBroadReflections(float roughness, bool broad)
+    /// <summary>The map at the eye shows the red panel, and the volume's light lets the reflection reach the receiver (#112).</summary>
+    [Fact]
+    public void AnOffscreenSunlitRedSurfaceAppearsInBroadReflections()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: 64, height: 64, warmUpFrames: 0, lightVolume: true);
+        VulkanRenderer renderer = Gpu.Headless(
+            width: 64,
+            height: 64,
+            environmentMap: new SceneEnvironmentMap(FaceSize: EnvironmentScenes.FaceSize, FacesPerFrame: 6),
+            warmUpFrames: 0,
+            lightVolume: true
+        );
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId receiver = renderer.CreateMaterial(
-                new(BaseColor: Vector4.UnitW, Roughness: roughness, Reflectance: 1)
-            );
+            MaterialId receiver = renderer.CreateMaterial(new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 1));
             MaterialId red = renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitX + Vector4.UnitW, 1));
             RenderSnapshot scene = Gpu.Snapshot(-Vector3.UnitZ, starIrradiance: 20);
             scene.Ambient = default;
@@ -48,10 +51,7 @@ public sealed class LightVolumeRenderTests
             // One evaluation per painted plane of every grid: the red panel's two sides and its rims in the 0.25 m grid's cells,
             // and again in the coarser grids, whose planes the restriction fills (#171). The black receiver holds no paint.
             renderer.ReadVolumeLightEvaluations().Should().BeInRange(1u, 300u);
-            if (broad)
-                hdr[center].Should().BeGreaterThan(hdr[center + 1] + 0.005f);
-            else
-                hdr[center].Should().BeLessThan(0.001f);
+            hdr[center].Should().BeGreaterThan(hdr[center + 1] + 0.005f);
         }
         finally
         {
@@ -1089,7 +1089,7 @@ public sealed class LightVolumeRenderTests
             CenterRedFrom(renderer, scene, Vector3.Zero);
             // The far light that the border gives a surface that faces down, lobe 3, summed over the directions.
             Vector3[] far = renderer.ReadVolumeBorderLobes();
-            float open = Enumerable.Range(0, VolumeSweepLayout.Directions).Sum(d => far[d * 12 + 3].X);
+            float open = Enumerable.Range(0, VolumeSweepLayout.Directions).Sum(d => far[d * 6 + 3].X);
             scene.Instances.Add(BoxPanel(box, white, new(new(0, -1.75f, 0), new(6.2f, 0.1f, 40.2f), 1)));
             scene.Instances.Add(BoxPanel(box, black, new(new(0, 2.05f, 0), new(6.2f, 0.1f, 40.2f), 2)));
             foreach (float side in new[] { -3.05f, 3.05f })

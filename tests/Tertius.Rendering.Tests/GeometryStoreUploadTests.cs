@@ -34,6 +34,33 @@ public sealed class GeometryStoreUploadTests
         store.Meshes.ToArray().Select(mesh => mesh.Closed).Should().Equal(true, false);
     }
 
+    // The map's box takes the mesh's box (SceneBatcher.EncloseInMap), so a box of fewer triangles would cut the room.
+    [Fact]
+    public void AnUploadedMeshsBoxHoldsAllOfItsClusters()
+    {
+        using var plumbing = new RecordingPlumbing();
+        using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
+        using var deforms = new DeformStore(plumbing.Device, plumbing.Allocator, maxBytes: 1 << 20);
+        using var staging = new StagingArena(plumbing.Device, plumbing.Allocator, "upload");
+        var sphere = StagedMesh.Of(Primitives.Sphere(2f, segments: 48, rings: 24));
+
+        store.Upload(
+            commandBuffer: plumbing.Commands,
+            pending: [(new MeshId(0), sphere)],
+            deforms: [null],
+            deformStore: deforms,
+            staging: staging,
+            barriers: plumbing.Barriers,
+            releases: plumbing.Releases,
+            frame: 0
+        );
+
+        sphere.Clusters.Length.Should().BeGreaterThan(1);
+        ClusterBox box = store.Meshes[0].Box!.Value;
+        Vector3.Distance(box.Min, new(-2)).Should().BeLessThan(1e-5f, $"{box.Min} is the sphere's low corner");
+        Vector3.Distance(box.Max, new(2)).Should().BeLessThan(1e-5f, $"{box.Max} is the sphere's high corner");
+    }
+
     // The sphere comes in a second upload, after a box, so its indices and its levels follow those already in the buffer.
     [Fact]
     public void AnUploadedMeshsLevelsFollowItsFullDetailIndicesInOrder()

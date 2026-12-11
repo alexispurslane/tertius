@@ -2292,7 +2292,7 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Map))).Should().Be(48);
         ((int)Marshal.OffsetOf<FaceLightPushConstants>(nameof(FaceLightPushConstants.Surroundings))).Should().Be(52);
         Unsafe.SizeOf<EnvironmentPrefilterLevel>().Should().Be(16);
-        Unsafe.SizeOf<EnvironmentPrefilterPushConstants>().Should().Be(88);
+        Unsafe.SizeOf<EnvironmentPrefilterPushConstants>().Should().Be(100);
         ((int)Marshal.OffsetOf<EnvironmentPrefilterPushConstants>(nameof(EnvironmentPrefilterPushConstants.Samples)))
             .Should()
             .Be(64);
@@ -2302,6 +2302,10 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<EnvironmentPrefilterPushConstants>(nameof(EnvironmentPrefilterPushConstants.FirstFace)))
             .Should()
             .Be(80, "the convolution reads the run of faces right after the map");
+        ((int)Marshal.OffsetOf<EnvironmentPrefilterPushConstants>(nameof(EnvironmentPrefilterPushConstants.EasedSize)))
+            .Should()
+            .Be(88, "the specular prefilter reads the ease right after the run of faces");
+        Unsafe.SizeOf<EnvironmentSpecularEasePushConstants>().Should().Be(16);
         Unsafe.SizeOf<EnvironmentDownsamplePushConstants>().Should().Be(12);
         ((int)Marshal.OffsetOf<EnvironmentDownsamplePushConstants>(nameof(EnvironmentDownsamplePushConstants.Map)))
             .Should()

@@ -1,5 +1,5 @@
 #version 460
-// Test tool: observes incoming broad radiance before the receiver's material applies it.
+// Test tool: the light that the 0.25 m grid gives each pixel's surface, before the surface's material applies it.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -9,10 +9,10 @@ void main()
     if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
         return;
     ShadingInput s = materialAt(pixel);
-    vec3 view = normalize(-s.position);
     vec4 grid = volume.grids[0];
     vec3 p = (s.position - grid.xyz) / grid.w;
-    vec4 diffuse, glossy;
-    volumeAt(0, p, s.geometricNormal, s.normal, normalize(reflect(-view, s.normal)), true, diffuse, glossy);
-    imageStore(specularSample, pixel, glossy);
+    vec4 diffuse;
+    float unusedOpen;
+    volumeSampleLobes(0, p, s.geometricNormal, true, s.normal, false, s.normal, diffuse, unusedOpen);
+    imageStore(specularSample, pixel, diffuse);
 }

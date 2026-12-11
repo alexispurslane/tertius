@@ -49,16 +49,17 @@ void main()
         vec3 unusedOpen = vec3(1), glossyOpen = vec3(1);
         applyLightVolume(glossy, view, MaterialFactors(vec3(0), vec3(0)), false, unusedOpen, glossyOpen);
         vec4 grid = volume.grids[0];
-        vec4 unusedDiffuse, unusedGlossy;
+        vec4 unusedDiffuse;
+        float unusedLobes;
         float seen = volumeSampleLobes(
-            0, (position - grid.xyz) / grid.w, n, true, n, false, n, unusedDiffuse, unusedGlossy);
+            0, (position - grid.xyz) / grid.w, n, true, n, false, n, unusedDiffuse, unusedLobes);
         vec4 coarser = volume.grids[1];
         vec3 p1 = (position - coarser.xyz) / coarser.w;
         float shares[8];
         VolumeCorners corners = volumeCornersOf(1, p1, n);
         volumeCornerShares(1, p1, n, corners, true, shares);
         vec4 handedSky;
-        volumeBlendLobes(1, p1, n, corners, shares, true, n, false, n, handedSky, unusedGlossy);
+        volumeBlendLobes(1, p1, n, corners, shares, true, n, false, n, handedSky, unusedLobes);
         imageStore(specularSample, pixel, vec4(open.r, seen, glossyOpen.r, handedSky.a));
     }
 }

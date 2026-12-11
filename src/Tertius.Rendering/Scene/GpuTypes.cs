@@ -1153,7 +1153,7 @@ internal struct EnvironmentPrefilterLevels
 /// The push constants of environment_prefilter.comp, for the run of levels of the specular map that set 1 of
 /// <see cref="DescriptorLayouts.EnvironmentPrefilterLayout"/> holds (<see cref="PrefilterLevels.LevelsOfDispatch"/>), of
 /// map <see cref="Map"/>, of its faces <see cref="FirstFace"/> to <see cref="FirstFace"/> + <see cref="FaceCount"/> − 1.
-/// 88 bytes.
+/// 100 bytes.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct EnvironmentPrefilterPushConstants
@@ -1184,6 +1184,35 @@ internal struct EnvironmentPrefilterPushConstants
 
     /// <summary>The faces of the run, 1 to 6, at most 6 − <see cref="FirstFace"/>.</summary>
     public uint FaceCount;
+
+    /// <summary>The width in texels of the faces of the first eased level (<see cref="PrefilterLevels.FirstEased"/>).</summary>
+    public uint EasedSize;
+
+    /// <summary>The number of this draw, which wraps.</summary>
+    public uint Draw;
+
+    /// <summary>The draws of the faces' move, this draw included (<see cref="EnvironmentMap.BlendFrames"/>).</summary>
+    public uint BlendFrames;
+}
+
+/// <summary>
+/// The push constants of environment_specular_ease.comp, which moves the eased levels of every served map by one draw. 16
+/// bytes, which fit in the prefilter layout's range of <see cref="EnvironmentPrefilterPushConstants"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct EnvironmentSpecularEasePushConstants
+{
+    /// <summary>The width in texels of the faces of the level in binding 0 of set 1.</summary>
+    public uint FirstSize;
+
+    /// <summary>How many bindings of set 1 hold a level of their own, 1 to 4.</summary>
+    public uint Levels;
+
+    /// <summary>The width in texels of the faces of the first eased level.</summary>
+    public uint EasedSize;
+
+    /// <summary>The number of this draw, which wraps.</summary>
+    public uint Draw;
 }
 
 /// <summary>The captured faces and blend end of one irradiance convolution dispatch.</summary>

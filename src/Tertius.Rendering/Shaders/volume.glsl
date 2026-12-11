@@ -1,5 +1,6 @@
 // The directional light volume's buffer (volume_layout.glsl has the grids' shape).
 // A plane's area sums count 4096 units per cell face, 256 per column of the capture.
+#include "meter.glsl"
 #include "volume_layout.glsl"
 const float EmissionScale = 4.0;
 // THE RESTRAINT's share of a gray level (restraintWeight): 1 since #191, so every surface keeps its whole bounce.
@@ -63,22 +64,24 @@ layout(set = VOLUME_SET, binding = VOLUME_BINDING, std430) VOLUME_ACCESS buffer 
     uvec4 sweepPrep[CellCount * Directions];           // packed emit + parent weight + 4 tap weights, offset 16,155,712
     uvec2 field[CellCount * Directions];               // half4 cell-center directional light field, offset 23,336,000
     vec4 bounce[CellCount * PlanesPerCell];            // bounce-1 plane radiance (rad1.rgb, 0), offset 26,926,144
-    vec4 filtered[CellCount * 12];                     // directional diffuse and broad specular integrals, offset 28,272,448
-    uint fieldPoints[CellCount];                       // each cell's field point (THE FIELD POINT), offset 30,965,056
-    uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 31,021,152
-    uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 31,189,440
-    uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 52,393,728
-    vec4 borderLight[Directions * 12];                 // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 57,105,792
-    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 12]; // the outer grid's lobes that the last frame showed (THE SNAP BLEND), offset 57,111,936
-    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 58,231,680
-    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 58,904,832
-    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 60,419,424
-    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 63,448,608
-    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 64,794,912: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
-    FarPart farParts[Directions * 21];                 // 32 B each, 3 faces × 7 sums per direction (THE FACES' PARTS), offset 65,716,608
-    vec4 coneLight[Directions];                        // rgb the mean far light of each direction's cone at the eye (THE FAR LOBES), offset 65,738,112
-    uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 65,738,624
-    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 69,328,768
+    vec4 filtered[CellCount * 6];                      // each cell's diffuse lobes, offset 28,272,448
+    float glossyOpen[CellCount * 6];                   // the transmission of each cell's glossy lobes (THE GLOSSY LOBES), offset 29,618,752
+    uint fieldPoints[CellCount];                       // each cell's field point (THE FIELD POINT), offset 29,955,328
+    uint planeCenters[CellCount * 3];                  // the planes' center masks (THE PLANES), offset 30,011,424
+    uint looks[CellCount * 378];                       // the bins' looks and movers' shapes, 3 blocks × 18 bins × 7 words (THE PLANES' LOOK), offset 30,179,712
+    uint planeLooks[CellCount * 84];                   // the planes' looks, 6 planes × 2 groups × 7 words (THE PLANES' LOOK), offset 51,384,000
+    vec4 borderLight[Directions * 6];                  // rgb the far light of each direction's cone on each lobe, w 1 while the border carries it (THE FAR LOBES), offset 56,096,064
+    vec4 snapHistory[MaxSide * MaxSide * MaxSide * 6]; // the outer grid's diffuse lobes that the last frame showed (THE SNAP BLEND), offset 56,099,136
+    float snapOpen[MaxSide * MaxSide * MaxSide * 6];   // the same of its glossy lobes, offset 56,659,008
+    uvec2 restPlanes[CellCount * PlanesPerCell];       // each slot's plane of its surfaces at rest alone (THE GROUPS' PLANES), offset 56,798,976
+    uint moverPlanes[CellCount * 27];                  // the planes of each cell's movers alone, 8 planes × 3 words, then each cell's 6 center masks of the surfaces at rest, stale in a cell without movers, offset 57,472,128
+    uvec2 moverTaps[CellCount * Taps];                 // what the movers do to each tap, stale in a tap without TapMoversBit, offset 58,986,720
+    uvec2 moversRadiance[CellCount * PlanesPerCell * 2]; // half3 radiance of each slot's movers for bounce 0, then bounce 1, stale without movers, offset 62,015,904
+    uint moverList[8 + CellCount * 13 + ListedBorderTaps]; // the taps near movers (THE MOVERS' BUNDLE in volume_movers.glsl), offset 63,362,208: the dispatch's x, y, z and count of volume_movers.comp, the same of volume_movers_border.comp, then each list's taps
+    FarPart farParts[Directions * 12];                 // 32 B each, 3 faces × 4 sums per direction (THE FACES' PARTS), offset 64,283,904
+    vec4 coneLight[Directions];                        // rgb the mean far light of each direction's cone at the eye (THE FAR LOBES), offset 64,296,192
+    uvec2 farField[CellCount * Directions];            // half4 the far light at each cell, indexed as field (THE FAR FIELD), offset 64,296,704
+    uint borderTaps[];                                 // cell | slot << 16 of each tap of volume_source_border.comp, offset 67,886,848
 }
 volume;
 
@@ -574,16 +577,14 @@ float readShare(int level, vec4 grid, vec3 p)
 // under a band at the horizon the cosine of the cone's source gave an upward surface 3.45 times its true irradiance (#204).
 // The sweeps cannot carry the cone's inner shape, so every cell takes the shape that the far light has at the eye.
 // volume_border.comp sums in each frame, for the cone of each direction d, the far light at the eye that falls on each
-// lobe, in borderLight[d * 12 + lobe]. The far store holds the eye-independent light of the fragments beyond the near ones
-// (EnvironmentMap.FarLight; volume_layout.glsl, THE FAR BOX), and the pass adds the stars' mean on its sky. The entry of a diffuse lobe of axis n (lobe 0 to
-// 5) is
+// lobe, in borderLight[d * 6 + lobe]. The far store holds the eye-independent light of the fragments beyond the near ones
+// (EnvironmentMap.FarLight; volume_layout.glsl, THE FAR BOX), and the pass adds the stars' mean on its sky. The entry of the lobe of
+// axis n is
 //     F[d][n] = Σ L(w) max(0, w · n) dΩ / π,
 // over the texels of d's cone, where w is the direction from which a texel's light arrives and dΩ the texel's exact solid
-// angle: the cone's irradiance over π, in radiance. The entry of a glossy lobe (lobe 6 + the axis) is
-//     G[d][n] = Σ L(w) max(0, w · n)⁴ dΩ / (2π / 5),
-// the filter's glossy weight, the solid angle times the cosine to the fourth power, over its integral on the hemisphere.
-// coneLight[d] is the cone's mean light at the eye, M[d] = Σ L(w) dΩ / Σ dΩ. The filter (volume_filter.comp) adds
-// Σ_d farField_d F[d][n] / M[d] to each diffuse lobe, and the same with G to each glossy lobe. F[d][n] / M[d] depends on
+// angle: the cone's irradiance over π, in radiance. coneLight[d] is the cone's mean light at the eye, M[d] = Σ L(w) dΩ / Σ dΩ. The filter (volume_filter.comp) adds
+// Σ_d farField_d F[d][n] / M[d] to each diffuse lobe. The glossy lobes take the map's light (#112), so they hold only the
+// transmission, as on the near side. F[d][n] / M[d] depends on
 // where in the cone the light lies and not on its strength. It is at most the cone's solid angle over π, so it cannot
 // make light. At the eye in the open, the far field is M[d] and the lobes are exact. A uniform far light of radiance L gives
 // each lobe L. Where a cone is dark at the eye, the light counts as uniform in the cone (farUniformShare). A cone lies in
@@ -591,8 +592,8 @@ float readShare(int level, vec4 grid, vec3 p)
 //
 // THE FACES' PARTS. A draw redraws a few faces of the far store, so each direction keeps its sums per face, and each part
 // moves to its face's latest capture as THE EASE OF A REDRAWN FACE says (face_ease.glsl), at the pace of the map's
-// irradiance. farParts[(d * 3 + a) * 7 + s] holds the sums over the texels of d's cone on its face of axis a: for the
-// diffuse (s = 0 to 2) and the glossy lobe (s = 3 to 5) of axis s % 3 on the cone's side, and the cone's light (s = 6). An
+// irradiance. farParts[(d * 3 + a) * 4 + s] holds the sums over the texels of d's cone on its face of axis a: for the
+// lobe of axis s on the cone's side (s = 0 to 2), and the cone's light (s = 3). An
 // entry of borderLight is the sum of its three parts as this draw shows them. Before the parts, a redrawn face reached every
 // entry whole in one draw, and the near floor of the demo's hand-off rose from 17 to 23 display levels of 255 in one frame.
 // Only a draw that captures a face changes the face's target: the stars' mean goes into it too, with the width of a star
@@ -602,13 +603,12 @@ float readShare(int level, vec4 grid, vec3 p)
 // environment map or before the far store's first face. The far field is then stale, and the filter leaves it out. The read
 // (volume_receive.glsl, THE READ) then lights the rest with the map.
 
-// F[d][n] / M[d] and G[d][n] / M[d] of THE FAR LOBES for a light that is uniform in the cone of `direction`, for a lobe of
-// `axis` on the cone's side: the integrals of the cosine over π and of its fourth power over 2π / 5 on the cone. Over the
-// cones of one hemisphere each sums to 1.
-vec2 farUniformShare(int direction, int axis)
+// F[d][n] / M[d] of THE FAR LOBES for a light that is uniform in the cone of `direction`, for a lobe of `axis` on the
+// cone's side: the integral of the cosine over π on the cone. Over the cones of one hemisphere it sums to 1.
+float farUniformShare(int direction, int axis)
 {
     int major = direction % 4;
-    return major == 3 ? vec2(0.0582855, 0.0344486) : major == axis ? vec2(0.1144036, 0.1954105) : vec2(0.0386556, 0.0100706);
+    return major == 3 ? 0.0582855 : major == axis ? 0.1144036 : 0.0386556;
 }
 
 // The index in both fields of the parent's cell at the cell `c` of a finer `level`. `inParent` is gridInParent(level). A
@@ -629,6 +629,18 @@ vec4 volumeLobes(int first, vec3 n)
            weights.z * volume.filtered[first + 4 + int(n.z < 0.0)];
 }
 
+// THE GLOSSY LOBES hold no light, only the transmission along a reflection: the share of the environment that reaches a
+// cell through a lobe of the cosine to the fourth power around each axis. A read along one sharp direction takes the
+// environment through it (volumeTransmissionAt and applyLightVolumeSplit in volume_receive.glsl). The light of a broad
+// reflection comes from the environment too (THE LOCAL REFLECTION), because 32 directions blur a reflection into a glow.
+float volumeOpen(int first, vec3 n)
+{
+    vec3 weights = n * n;
+    return weights.x * volume.glossyOpen[first + int(n.x < 0.0)] +
+           weights.y * volume.glossyOpen[first + 2 + int(n.y < 0.0)] +
+           weights.z * volume.glossyOpen[first + 4 + int(n.z < 0.0)];
+}
+
 // THE PLANES (#146). Each cell keeps up to PlanesPerCell planes of the surfaces in it, the largest first: the reduce pass
 // (volume_planes.comp) fits one plane to each of the cell's bins with area (THE BINS) and keeps the largest. A plane is
 // n · (x − center) = offset in the cell's own units, with its signed facing, the bin's 2 × 2 axis and sign, and two
@@ -640,17 +652,33 @@ vec4 volumeLobes(int first, vec3 n)
 // The packing: x holds the normal as two octahedral coordinates of 12 bits and the facing in bits 24 to 26; y holds the
 // offset as 16 bits over [-2, 2) cells and the touch mask in bits 16 to 31. Bit 27 of the first slot's x flags a cell
 // that had more bins with area than PlanesPerCell, so it dropped some (THE LINES' OCCLUDERS). Bits 28 to 31 of x hold
-// the bin's bend, 1 − its flatness in steps of 1/PlaneBendSteps (THE CURVED PLANES). The center masks lie in
+// the plane's block in the read in steps of 1/PlaneBlockSteps (THE READ'S BLOCK). The center masks lie in
 // volume.planeCenters, two to a word: slot s of a cell in bits 16 × (s & 1) of the word 3 × cell + s / 2.
 //
-// THE CURVED PLANES (#155). A bin's flatness is the length of its summed area times normal over its area: 1 where its
-// surfaces are flat, less where they curve inside the cell. One plane cannot follow a curved surface, so a curved bin's
-// plane stands off the surface at the ends of its patch, by centimeters on a person's shoulder in a 0.25 m cell, and
-// blocks lines in the open air there. The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
-// planeReadBlock: whole at a flatness of 1, falling linearly to 0 at CurvedPlaneFlatness. A curved surface's shadow in
-// the read then has soft edges, not the hard polygons of its planes' edges, and it lets part of the light through a
-// curved solid. The walks that build the light field block whole at every plane, so no light enters the field
-// through a curved solid.
+// THE READ'S BLOCK (#155, #201, #206). The per-pixel read (THE READER) blocks a line at a plane by the plane's block,
+// planeReadBlock, from 0 to 1. The reduce pass chooses it and stores it in the plane's word. It follows the plane's sheet:
+// the columns of the bins of the same facing in the 27 cells around it whose planes meet the plane. Two planes meet when
+// their heights along the facing's axis, halfway between their places, differ by at most SheetSlack. So the sheet follows
+// a surface around a fold, where the plane, carried on past the cell, would leave it. A bin in front of or behind the
+// plane's own that covers all its columns is another surface, as the wall behind a person, and not of the sheet. The
+// sheet shows what the surface is, which the plane's own masks cannot show where a cell's face cuts it:
+// - The sheet covers the center of every column of the cell: a wall, which closes the cell. It blocks whole, however it
+//   folds in the cell. The Blue Danube's hull folds by 51° at a wall's foot, and while its planes blocked by their
+//   flatness, a floor beside it took a sixth of the light of the sunlit cells outside (#206). A touch is not enough: a
+//   person's shoulder touches every column of a 0.25 m cell and leaves centers open, and while it blocked whole, its plane
+//   drew a dark shard on the seat behind it.
+// - No read column (THE TWO MASKS) lies in a wide part of the sheet: 3 × 3 touched columns, 2 × 2 center columns, or 2 × 2
+//   touched columns with two neighboring centers, in a bin whose area fills its center columns, so that the part is wider
+//   than half a column. The plane is a slender part, such as a railing's post. It blocks SlenderReadBlock of its
+//   flatness's block. A post 5 cm wide closes whole columns of 25 cm on the 1 m grid, so it hid a corner's light over five
+//   times its width, and the floor at its base read black in a lobe with a firm edge (#201).
+// - Any other plane: a body that ends in the cell. It blocks by its bin's flatness, the length of the bin's summed area
+//   times normal over its area, which is 1 where the surfaces are flat and less where they curve in the cell. One plane
+//   cannot follow a curved surface, so it stands off the surface at the ends of its patch, by centimeters on a person's
+//   shoulder in a 0.25 m cell, and blocks lines in the open air there. The block is whole at a flatness of 1 and falls
+//   linearly to 0 at CurvedPlaneFlatness. So the shadow of a curved surface has soft edges in the read, not the hard
+//   polygons of its planes' edges, and the read lets part of the light through a curved solid (#155).
+// The walks that build the light field block whole at every plane, so no light enters the field through a solid.
 //
 // THE TWO MASKS (#156). The touch mask sets every column that the surface crosses. The read mask sets the columns whose
 // centers the surface covers, and the touched columns that no such column borders, so that a part too thin to cover a
@@ -662,9 +690,9 @@ vec4 volumeLobes(int first, vec3 n)
 // blend of eight on three levels. The touch mask stands up to 1.25 columns past a surface's edge, 31 cm on the 1 m grid.
 const float PlaneSeamMargin = 0.125;
 const uint PlaneDroppedBinsBit = 1u << 27u;
-// The steps of a plane's bend in its 4 bits (THE PLANES, the packing): 1/30 each, up to 1/2.
-const float PlaneBendSteps = 30.0;
-// The flatness at which a plane's block in the read falls to 0 (THE CURVED PLANES). A sweep from 0.5 to 0.9 on the
+// The steps of a plane's block in its 4 bits (THE PLANES, the packing), so that a whole block is exactly 1.
+const float PlaneBlockSteps = 15.0;
+// The flatness at which a plane's block in the read falls to 0 (THE READ'S BLOCK). A sweep from 0.5 to 0.9 on the
 // cabin's seat cut the blind pixels around the seated person from 706 to 41 at 0.8. 0.85 and 0.9 took 3 more away but
 // soften the block of more planes.
 const float CurvedPlaneFlatness = 0.8;
@@ -680,10 +708,8 @@ vec3 planeNormalOf(uvec2 packed)
 }
 float planeOffsetOf(uvec2 packed) { return float(packed.y & 0xffffu) / 65535.0 * 4.0 - 2.0; }
 int planeFacingOf(uvec2 packed) { return int((packed.x >> 24u) & 7u); }
-float planeBendOf(uvec2 packed) { return float(packed.x >> 28u) / PlaneBendSteps; }
-// The share of a line that a plane blocks in the read where its mask covers the line whole (THE CURVED PLANES): exactly
-// 1 for a flat plane, whose bend is 0.
-float planeReadBlock(uvec2 packed) { return clamp(1.0 - planeBendOf(packed) / (1.0 - CurvedPlaneFlatness), 0.0, 1.0); }
+// The share of a line that a plane blocks in the read where its mask covers the line whole (THE READ'S BLOCK).
+float planeReadBlock(uvec2 packed) { return float(packed.x >> 28u) / PlaneBlockSteps; }
 uint planeMaskOf(uvec2 packed) { return packed.y >> 16u; }
 // The center mask of slot `s` of the global cell `globalCell` (THE PLANES, the packing).
 uint planeCentersOf(int globalCell, int s)
@@ -755,7 +781,7 @@ const float PlaneCoverBand = 0.05;
 // line (#179). So the per-pixel read (THE READER) gives each plane a slab behind it, PlaneSlab cells of the grid that
 // the start's search reads deep (THE START), 1.6 cm on the 0.25 m grid. A line that crosses the plane blocks there as
 // at a plane. A line that starts in the slab blocks by the part of the slab between its start and the slab's far side,
-// times the mask's cover and the plane's bend, whichever way it runs. So a line's block falls from whole to none as its
+// times the mask's cover and the plane's block, whichever way it runs. So a line's block falls from whole to none as its
 // start moves from the plane to the slab's far side. A line that starts in front of a plane still blocks whole. The
 // slab lies at the start alone: the corner's end of a line meets the plane alone, and so do the pieces of a line that
 // start further on, at a grid's box. The start of a place's lines crosses the slab of the plane that faces the place
@@ -847,7 +873,7 @@ vec3 fieldPointOf(int level, ivec3 c)
 //
 // - volume.restPlanes, one per slot in the slots' order. A slot without surfaces is EmptyRestPlane, and every slot after it
 //   too. A slot of movers alone is MoversOnlyPlane, with an empty mask, and slots may follow it. In a cell without movers
-//   these are the planes of volume.planes without their bend.
+//   these are the planes of volume.planes without their block in the read.
 // - volume.moverPlanes, a list of up to MoverPlanesPerCell planes in each cell that cellHoldsMover. Each also names its slot,
 //   and what its columns block (addMoverPlane in volume_planes.comp). It includes the movers of the bins that the cell
 //   dropped, as NoPlaneSlot: they block, and they send no light. A mover still takes its place among a cell's six
@@ -1488,9 +1514,10 @@ void volumeSharesOfBits(uint bits, out float shares[8])
         shares[i] = float((bits >> uint(i)) & 1u);
 }
 
-// Blends the smooth regularized trilinear diffuse and/or glossy lobes of the corners `corners` of `p` by their shares
-// `shares`
-// (volumeCornerShares), and returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
+// Blends the lobes of the corners `corners` of `p` by their shares `shares` (volumeCornerShares), with regularized
+// trilinear weights, each if it is wanted: the diffuse lobes along `diffuseDir` (`diffuse`), the luminance and the
+// transmission of the diffuse lobes along `reflected` (`around`), and the transmission of the glossy lobes along
+// `reflected` (`open`). Returns the part of the level's weight that its corners see, from 0 to 1 (THE HAND-DOWN in
 // volume_receive.glsl): min(1, wVis / (VisRegularization × wFront)), so 1 where the regularization floor does not act.
 // The lobes are that part times the mean of the seen corners' lobes. Callers pass compile-time booleans so unused lobe
 // lookups fold away.
@@ -1502,14 +1529,17 @@ float volumeBlendLobes(
     float shares[8],
     bool wantDiffuse,
     vec3 diffuseDir,
-    bool wantGlossy,
-    vec3 glossyDir,
+    bool wantAround,
+    bool wantOpen,
+    vec3 reflected,
     out vec4 diffuse,
-    out vec4 glossy
+    out vec2 around,
+    out float open
 )
 {
     diffuse = vec4(0.0);
-    glossy = vec4(0.0);
+    around = vec2(0.0);
+    open = 0.0;
     int last = sideOf(level) - 1;
     int levelFirst = firstCellOf(level);
     float wFront = 0.0;
@@ -1527,11 +1557,16 @@ float volumeBlendLobes(
             continue;
         wVis += seen;
         ivec3 cellCoord = min(corners.base + corner, ivec3(last));
-        int first = (levelFirst + cellIndex(level, cellCoord)) * 12;
+        int first = (levelFirst + cellIndex(level, cellCoord)) * 6;
         if (wantDiffuse)
             diffuse += seen * volumeLobes(first, diffuseDir);
-        if (wantGlossy)
-            glossy += seen * volumeLobes(first + 6, glossyDir);
+        if (wantAround)
+        {
+            vec4 lobes = volumeLobes(first, reflected);
+            around += seen * vec2(luminance(lobes.rgb), lobes.a);
+        }
+        if (wantOpen)
+            open += seen * volumeOpen(first, reflected);
     }
     float denom = max(wVis, VisRegularization * wFront);
     if (denom > 1e-6)
@@ -1539,10 +1574,33 @@ float volumeBlendLobes(
         float invDenom = 1.0 / denom;
         if (wantDiffuse)
             diffuse *= invDenom;
-        if (wantGlossy)
-            glossy *= invDenom;
+        if (wantAround)
+            around *= invDenom;
+        if (wantOpen)
+            open *= invDenom;
     }
     return wFront > 0.0 ? min(1.0, wVis / (VisRegularization * wFront)) : 0.0;
+}
+
+// volumeBlendLobes without the diffuse lobes along a reflection.
+float volumeBlendLobes(
+    int level,
+    vec3 p,
+    vec3 geometricNormal,
+    VolumeCorners corners,
+    float shares[8],
+    bool wantDiffuse,
+    vec3 diffuseDir,
+    bool wantOpen,
+    vec3 openDir,
+    out vec4 diffuse,
+    out float open
+)
+{
+    vec2 unusedAround;
+    return volumeBlendLobes(
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, false, wantOpen, openDir, diffuse, unusedAround,
+        open);
 }
 
 // Reads the lobes at `p` through its own corners' shares (THE READER), and returns the part of the level's weight that
@@ -1553,17 +1611,17 @@ float volumeSampleLobes(
     vec3 geometricNormal,
     bool wantDiffuse,
     vec3 diffuseDir,
-    bool wantGlossy,
-    vec3 glossyDir,
+    bool wantOpen,
+    vec3 openDir,
     out vec4 diffuse,
-    out vec4 glossy
+    out float open
 )
 {
     VolumeCorners corners = volumeCornersOf(level, p, geometricNormal);
     float shares[8];
     volumeCornerShares(level, p, geometricNormal, corners, false, shares);
     return volumeBlendLobes(
-        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, wantGlossy, glossyDir, diffuse, glossy);
+        level, p, geometricNormal, corners, shares, wantDiffuse, diffuseDir, wantOpen, openDir, diffuse, open);
 }
 
 // THE RESTRAINT (issue #42): how much of each surface's bounce light the volume keeps.
