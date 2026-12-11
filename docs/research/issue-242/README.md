@@ -67,9 +67,54 @@ The trace's 0.930 is #227's number, from #208's dump of the orbit cabin. The sce
 
 So on today's scene, main reads 7% under the trace, not 17% over it. Almost all of the ceiling's light comes from the sun. The engine's first bounce is 25% under the trace's, and its later bounces are 9% over.
 
+## The fix
+
+The faults have one cause: light moved away from the direction where its ray found it, or a ray counted by a weight that depended on its light. The fix keeps each ray's light at its own direction, and gives every weight from the place of the probes alone.
+
+1. **The cell's point.** A cell keeps one light and one point, the place of one of its rays (`cellPoint` in `screen_probe.glsl`). A split cell keeps its 4 quarters' mean at one quarter's ray, chosen with a chance equal to that ray's share of the 4 rays' light. Then the light times the chosen direction's harmonics is, on average, the mean of each ray's light times its own direction's harmonics. A merged block puts 4 times its ray's light into the cell where the ray ends, at the ray's place, and none into the other 3.
+2. **Independent places.** The rays' places inside their cells come from a hash of the probe and the frame (`cellJitter`). The R2 sequence over the frames set each place from the last one, so the cells that steering chose depended on where this frame's rays landed.
+3. **The harmonics gather the rays.** Each probe projects its own rays and those of the probes of the 5 × 5 tiles around it, each at its own direction, weighted by the Gaussian of the neighbor's distance from the probe's tangent plane and a tent of 1, 2, 3, 2, 1 over the tiles (`screen_probe_harmonics.comp`). The spatial filter still runs, but only for the light that steers the next frame's rays.
+
+Two forms of step 3 failed, and they show why no weight may depend on a ray's hit:
+
+| Harmonics' form | Steered / exact | Uniform / exact |
+|---|---|---|
+| Filter's averaged cells, at this probe's points (main's form, with the cells' points) | 0.931 | 0.999 |
+| Filter's hit test, each ray at its hit as seen from this probe | 0.927 | 1.108 |
+| Filter's hit test with last frame's distance | 0.929 | 1.113 |
+| No hit test, each ray at its hit as seen from this probe | 0.982 | 0.982 |
+| No hit test, each ray at its own direction (chosen) | 0.986 | 0.987 |
+
+Here "exact" is the exact light under the L2 band limit. The filter's hit test takes a neighbor's ray of the same cell only where its hit, seen from this probe, stays inside the cell. A near hit moves more by parallax than a far one, so the test drops near walls more often than a far opening, and the far light weighs more. The rays of other cells that would move into the cell never count. Main's form happened to give uniform rays the right level in this scene, and steered rays 7% less. The form that reprojects each ray to its hit failed 6 open-floor tests by 13%: a neighbor's ray that hits the floor 1 cm away lies on this probe's horizon, where the band-limited cosine still weighs 0.094.
+
+Without the hit test, a neighbor that saw past a near blocker can lighten this probe's contact shadow. The weight of the tangent plane still keeps out probes on other surfaces. The screen probe tests, which include a thin wall between a lit and a dark room, pass. The deck's gray box keeps its darkening at the base (`pictures/deck-gray-box.jpg`, main left, this branch right).
+
+## Results
+
+| Measure | main | This branch | Bar |
+|---|---|---|---|
+| Opening, steered / band-limited exact | 0.870 | 0.986 | 1 ± 0.03 |
+| Opening, steered / uniform | 0.870 | 0.999 | 1 ± 0.02 |
+| Orbit ceiling, steered | 1.092 ± 0.029 | 1.153 ± 0.033 | trace 1.171 ± 0.013, ± 3% |
+| Orbit ceiling, uniform | 1.091 ± 0.025 | 1.142 ± 0.031 | the steered level within noise |
+| Orbit ceiling, cache off | 0.397 | 0.431 | trace's first bounce 0.531 |
+| Orbit ceiling, change between frames (YDIF) | 0.583 | 0.579 | |
+| Orbit ceiling, slow boil, local | 1.265 | 1.360 | |
+| Orbit ceiling, slow boil, detrended | 1.544 | 1.860 | |
+
+The orbit ceiling now reads 1.5% under the trace. The ceiling's slow boil rises by 7% (local), and the change between frames stays. The boil comes from the independent places: with the R2 places, this branch's boil is 1.245. But R2 brings the bias back where steering follows a probe's own rays: with 0 filter passes, steered rays read 1.10 of uniform. A sequence that spreads the places over the frames, without one place that follows from the last, could give both. Guiding (#243) changes how the rays choose their directions, so it is the place for that.
+
+The probes' first bounce on the ceiling (cache off) is still 19% under the trace's. The later bounces, which the cache carries, make up for it. This branch does not find why.
+
+`videos/orbit-ceiling.mp4`: the orbit cabin at game speed, 3.5 s, main on the left and this branch on the right, both at −2.389 stops (`scripts/rect-lamps-warm.json`).
+
 ## How to reproduce
 
 - The tests: `dotnet test --project tests/Tertius.Rendering.Tests -c Checked --filter-class '*.ProbeLevelRenderTests'`. `TERTIUS_PROBE_FILTER_PASSES` sets the filter passes.
 - The patch takes: the Release demo, headless, `--script docs/research/issue-242/scripts/orbitcabin.json --exposure -1.6 --in-flight 1 --bloom off` with `TERTIUS_PROBE_VIEW=1`, and `TERTIUS_PROBE_CACHE=0` for the cache off. Then `python3 scripts/patches.py -1.6 orbit <name>=<dir>/orbitcabin ...`.
 - The trace: apply `scripts/dump.patch` to main, build the demo in Release, and run the same script with `TERTIUS_DUMP_VOLUME=<S>/pt8/dump/orbitcabin TERTIUS_DUMP_RAW_FRAMES=23 TERTIUS_DUMP_SCENE=1 --exposure 0 --in-flight 1`. Build `pt` in the dev shell with `g++ -O3 -ffast-math -fno-finite-math-only -std=c++20 -pthread -o <S>/pt8/pt scripts/pt.cpp`. Then `S=<S> TOOLS=<#208's tools> python3 scripts/ceil.py 2048`, where `<#208's tools>` is `docs/research/issue-208/tools` at dab9cdc3c (it holds `common.py`). A third argument sets `NOSUN=1`.
 - The model: `python3 scripts/sim.py`.
+- The steering switch: `TERTIUS_PROBE_STEERING=0`, or `VulkanRenderer.ScreenProbeSteering` in a test.
+- The stillness: the take `--script scripts/rect-lamps-warm.json --exposure -2.389354 --video <dir>/w.mkv --fps 60`, then `ffmpeg -i w.mkv -vf "crop=1200:300:360:0,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-" -f null -`, mean from frame 30, and `python3 scripts/boil.py w.mkv 1200:300:360:0`.
+- The video: the two takes' `w.mkv` from 0.5 s, each scaled to 960 px wide, with `hstack`, `libx264 -crf 18`.
+- The deck: `--script scripts/cnt-deck.json --size 1920x1080 --gray-box --exposure -0.04 --video <dir>/deck.mkv --fps 60`, frame 119.
