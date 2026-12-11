@@ -132,7 +132,12 @@ public sealed class ScreenProbeRenderTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
             MaterialId glow = renderer.CreateMaterial(
-                new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(4, 4, 4))
+                new(
+                    BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1),
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Emissive: new(4, 4, 4)
+                )
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
             // The thin wall runs from x 1.03 to 1.05, inside the cells of 1/16 m and 1/8 m that start at x 1.
@@ -166,7 +171,8 @@ public sealed class ScreenProbeRenderTests
             float dark = MeanLuminance(renderer, scene, frames: 20);
 
             lit.Should().BeGreaterThan(0.05f, "the glowing room's floor takes its bounce light into the cache");
-            dark.Should().BeLessThan(1e-3f, "no ray from the dark room meets the glow, and no cache cell spans the wall");
+            dark.Should()
+                .BeLessThan(1e-3f, "no ray from the dark room meets the glow, and no cache cell spans the wall");
         }
         finally
         {
