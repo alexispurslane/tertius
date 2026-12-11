@@ -55,50 +55,97 @@ public sealed class ScreenProbeRenderTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
             RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
-            Vector3 inner0 = new(-1, -1, -2),
-                inner1 = new(1, 1, 0.5f);
-            const float Wall = 0.1f;
-            Vector3 outer0 = inner0 - new Vector3(Wall),
-                outer1 = inner1 + new Vector3(Wall);
             scene.Instances.Add(
                 Slab(
                     box: box,
                     material: white,
-                    min: new(-20, outer0.Y - 0.2f, -20),
-                    max: new(20, outer0.Y, 20),
+                    min: new(-20, BoxLow.Y - BoxWall - 0.2f, -20),
+                    max: new(20, BoxLow.Y - BoxWall, 20),
                     entity: 1
                 )
             );
-            scene.Instances.Add(
-                Slab(box: box, material: white, min: outer0, max: outer1 with { X = inner0.X }, entity: 2)
-            );
-            scene.Instances.Add(
-                Slab(box: box, material: white, min: outer0 with { X = inner1.X }, max: outer1, entity: 3)
-            );
-            scene.Instances.Add(
-                Slab(box: box, material: white, min: outer0, max: outer1 with { Y = inner0.Y }, entity: 4)
-            );
-            scene.Instances.Add(
-                Slab(box: box, material: white, min: outer0 with { Y = inner1.Y }, max: outer1, entity: 5)
-            );
-            scene.Instances.Add(
-                Slab(box: box, material: white, min: outer0, max: outer1 with { Z = inner0.Z }, entity: 6)
-            );
-            scene.Instances.Add(
-                Slab(box: box, material: white, min: outer0 with { Z = inner1.Z }, max: outer1, entity: 7)
-            );
-            for (int frame = 0; frame < 3; frame++)
-                renderer.Render(scene, 1f);
-            float[] hdr = renderer.ReadHdr();
-            double sum = 0;
-            for (int at = 0; at < hdr.Length; at += 4)
-                sum += Luminance(hdr, at);
-            return (float)(sum / (hdr.Length / 4));
+            AddClosedBox(scene: scene, box: box, material: white);
+            return MeanLuminance(renderer, scene);
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// A furnace: the camera stands inside a closed box whose inner faces all glow with one radiance L, and no light. Every
+    /// ray meets a face that sends L, so every surface takes the irradiance π L, and a face of albedo ρ shows L (1 + ρ): its
+    /// glow and the diffuse light ρ L. The ratio of the faces of albedo 0.5 to the faces of albedo 0 is 1.5, which holds the
+    /// scale of the whole chain from the cells' solid angle to the composite.
+    /// </summary>
+    [Fact]
+    public void InsideAGlowingClosedBoxEverySurfaceTakesTheGlowAsItsDiffuseLight()
+    {
+        float black = MeanLuminanceInsideAGlowingBox(albedo: 0);
+        float gray = MeanLuminanceInsideAGlowingBox(albedo: 0.5f);
+        black.Should().BeGreaterThan(0.05f, "the faces glow");
+        (gray / black).Should().BeApproximately(1.5f, 0.03f, "a face of albedo 0.5 adds half of the glow that reaches it");
+    }
+
+    private static float MeanLuminanceInsideAGlowingBox(float albedo)
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(
+                    BaseColor: new(x: albedo, y: albedo, z: albedo, w: 1),
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Emissive: new(0.5f, 0.5f, 0.5f)
+                )
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            AddClosedBox(scene: scene, box: box, material: glow);
+            return MeanLuminance(renderer, scene);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>The inner corners of the closed box around the camera, in m, and the thickness of its walls.</summary>
+    private static readonly Vector3 BoxLow = new(-1, -1, -2),
+        BoxHigh = new(1, 1, 0.5f);
+
+    private const float BoxWall = 0.1f;
+
+    /// <summary>The six walls of the closed box of <paramref name="material"/> around the camera.</summary>
+    private static void AddClosedBox(RenderSnapshot scene, MeshId box, MaterialId material)
+    {
+        Vector3 inner0 = BoxLow,
+            inner1 = BoxHigh;
+        Vector3 outer0 = inner0 - new Vector3(BoxWall),
+            outer1 = inner1 + new Vector3(BoxWall);
+        uint entity = 10;
+        void Wall(Vector3 min, Vector3 max) =>
+            scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
+        Wall(outer0, outer1 with { X = inner0.X });
+        Wall(outer0 with { X = inner1.X }, outer1);
+        Wall(outer0, outer1 with { Y = inner0.Y });
+        Wall(outer0 with { Y = inner1.Y }, outer1);
+        Wall(outer0, outer1 with { Z = inner0.Z });
+        Wall(outer0 with { Z = inner1.Z }, outer1);
+    }
+
+    /// <summary>The mean luminance of the HDR image after three frames of <paramref name="scene"/>.</summary>
+    private static float MeanLuminance(VulkanRenderer renderer, RenderSnapshot scene)
+    {
+        for (int frame = 0; frame < 3; frame++)
+            renderer.Render(scene, 1f);
+        float[] hdr = renderer.ReadHdr();
+        double sum = 0;
+        for (int at = 0; at < hdr.Length; at += 4)
+            sum += Luminance(hdr, at);
+        return (float)(sum / (hdr.Length / 4));
     }
 
     /// <summary>
