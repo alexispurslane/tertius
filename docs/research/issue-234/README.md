@@ -76,7 +76,7 @@ The changed stills and the reasons for their tests' new values:
 | Test | Before | After | Reason |
 |---|---|---|---|
 | `ThrowSliceTests` crate top | (5, 35, 43), against a bound of blue over green + 20 | (15, 68, 82) | The still now holds the settled bounces, as the trace does. The bound now follows the path trace of #208, (14, 64, 73), each channel within 20. |
-| `AirlockSliceTests` shut hatch | orange, red over 32 (passed) | (20, 15, 7) | Earth's blue light through the open inner door is most of the hatch's light. The path trace gives (52, 47, 32) at the same exposure. The test now asks for more red and green than blue. |
+| `AirlockSliceTests` shut hatch | orange, red over 32 (passed) | (20, 15, 7) | Earth's blue light through the open inner door is most of the hatch's light. The path trace gives (52, 47, 32) at the same exposure, so the probes carry less of the light through the doorway onto the shut hatch than the trace does. The test now asks for more red and green than blue, and for at least 3 levels of red, the trace's red in the dimmest view (the next row). |
 | `AirlockSliceTests` hatch through the inner door | orange (passed) | (6, 5, 2) | The same light. The trace gives (3, 3, 1). |
 | `SpacewalkSliceTests` hatch sill | 61 px | 58 px | The settled light gives clean edges. The half-covered edge pixels stay above the test's darkness bound, where the mottle pushed wall pixels under it. Tolerance 2 → 3 px. |
 | `WalkSliceTests` nose window | (3, 3, 4) | (0, 0, 0) | The settled cabin is brighter, so the automatic exposure is lower and the pane shows black. The pane may now be as blue as red. |
