@@ -46,6 +46,18 @@ CPU time of the renderer's draw, from `FrameHistory.Begin` to the submission, in
 
 On main, the environment planning held the growth's wait for the device. On the fix, the boarding frame less the JIT takes 0.5 to 0.9 ms more than its neighbors, in the batch (0.73 to 0.78 ms against 0.33 ms) and the frame graph (0.38 ms against 0.27 ms). That is the hand-off's own work. The JIT runs the boarding's code paths for the first time, the map moves among them, and issue #245 takes that share. The whole CPU frame, 3.2 to 3.6 ms, is shorter than the GPU frame, 7.4 ms, so with two frames in flight the GPU does not idle.
 
+CPU time of the whole tick: the simulation's tick from its start to the snapshot's publication, plus the renderer's draw, without the wait on the frame slot's fence, in ms:
+
+| Run | Ticks 469 to 473 | The boarding draw (tick 474) | JIT in it | The boarding less the JIT | Tick 475 |
+|---|---|---|---|---|---|
+| main, run 1 | 1.78 to 1.84 | 15.48 | 127 methods, 5.62 | 9.86 | 2.29 |
+| main, run 2 | 1.80 to 2.49 | 15.84 | 127 methods, 6.59 | 9.25 | 2.19 |
+| main, run 3 | 1.87 to 2.35 | 15.48 | 127 methods, 5.57 | 9.91 | 1.94 |
+| fix, run 1 | 1.79 to 1.93 | 11.52 | 138 methods, 7.81 | 3.71 | 2.02 |
+| fix, run 2 | 1.70 to 1.79 | 10.31 | 138 methods, 7.15 | 3.16 | 2.20 |
+
+Less the JIT, the boarding takes 1.4 to 2.0 ms more than its neighbors: the physics hand-off, the frame history's carry and the renderer's work above. With the JIT, the boarding still takes 10 to 12 ms, longer than the GPU frame, so the GPU can idle for a few ms in that frame until #245 removes the first-call JIT.
+
 ## The picture
 
 [videos/boarding.mp4](videos/boarding.mp4): main on the left, the fix on the right, at game speed under the automatic exposure. The script [boarding.json](../issue-237/boarding.json) walks the scene to tick 413 and films 180 frames from the `follow-camera`, one per tick. Frame 60 of the film is tick 474, the hand-off.
