@@ -21,7 +21,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 # The tools that the scripts under test source or run from their own folder.
-COPIED = ["demo-timing.sh", "gpu-trace.sh", "test-all.sh", "tree.sh", "gpu-lock.sh", "gpu-clock.sh", "gpu_clock.py"]
+COPIED = ["demo-timing.sh", "demo-publish.sh", "gpu-trace.sh", "test-all.sh", "tree.sh", "gpu-lock.sh", "gpu-clock.sh", "gpu_clock.py"]
 SPAN = "GPU frame span: mean 10.000 ms"
 
 
@@ -59,7 +59,7 @@ class Repository:
         """A Tertius.slnx and a demo stand-in at `root`: the demo writes its report into the run's out folder."""
         root.mkdir(parents=True, exist_ok=True)
         (root / "Tertius.slnx").write_text("<Solution />\n")
-        demo = root / "src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo"
+        demo = root / "src/Tertius.Demo/bin/publish/Tertius.Demo"
         demo.parent.mkdir(parents=True, exist_ok=True)
         demo.write_text(
             "#!/usr/bin/env bash\n"

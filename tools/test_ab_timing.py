@@ -92,9 +92,10 @@ class Report(unittest.TestCase):
 class Runner(unittest.TestCase):
     """ab_run.sh interleaves trees across rounds, warms up with the first tree, and works without nvidia-smi."""
 
-    def make_tree(self, root: Path, name: str, span_ms: float, order_log: Path) -> Path:
+    def make_tree(self, root: Path, name: str, span_ms: float, order_log: Path, at: str = "bin/publish") -> Path:
+        """A tree whose demo stand-in lies at src/Tertius.Demo/<at>: by default where the ReadyToRun publish puts it."""
         tree = root / name
-        demo = tree / "src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo"
+        demo = tree / "src/Tertius.Demo" / at / "Tertius.Demo"
         demo.parent.mkdir(parents=True)
         demo.write_text(
             "#!/usr/bin/env bash\n"
@@ -151,6 +152,43 @@ class Runner(unittest.TestCase):
             change = ab_report.compare(ab_report.read(out_dir), base="main")["cut"]
             self.assertAlmostEqual(change.delta_ms, -1.0)
             self.assertTrue(change.separated)
+
+    def test_each_tree_runs_the_demo_of_its_own_ready_to_run_publish(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            order_log = root / "order.txt"
+            base = self.make_tree(root, "base-dir", 5.0, order_log, at="standin")
+            variant = self.make_tree(root, "var-dir", 4.0, order_log, at="standin")
+            # A plain build of another demo, which a timed run must not take.
+            self.make_tree(root / "stale", "base-dir", 9.0, order_log, at="bin/Release/net11.0")
+            commands = root / "commands"
+            commands.mkdir()
+            dotnet = commands / "dotnet"
+            dotnet.write_text(
+                '#!/usr/bin/env bash\necho "$PWD $*" >> "$AB_TEST_CALLS"\n[[ "$1" == publish ]] || exit 0\n'
+                'while [[ $# -gt 0 ]]; do [[ "$1" == -o ]] && out=$2; shift; done\n'
+                'mkdir -p "$out" && cp src/Tertius.Demo/standin/Tertius.Demo "$out/Tertius.Demo"\n'
+            )
+            dotnet.chmod(0o755)
+            calls = root / "dotnet.calls"
+            env = {
+                **os.environ,
+                "PATH": f"{commands}{os.pathsep}{os.environ['PATH']}",
+                "AB_TEST_CALLS": str(calls),
+                "AB_NO_LOCK": "1",
+                "AB_NO_CLOCKS": "1",
+            }
+            result = subprocess.run(
+                ["bash", str(AB_DIR / "ab_run.sh"), str(root / "results"), "scripts/fake.json", "1",
+                 f"main={base}", f"cut={variant}"],
+                env=env, capture_output=True, text=True, check=False, timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            published = [line.split()[0] for line in calls.read_text().splitlines() if " publish " in line]
+            self.assertEqual(published, [str(base), str(variant)])
+            change = ab_report.compare(ab_report.read(root / "results"), base="main")["cut"]
+            self.assertAlmostEqual(change.delta_ms, -1.0, msg="both trees ran their published demos")
 
 
 if __name__ == "__main__":

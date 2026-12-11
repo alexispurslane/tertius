@@ -201,6 +201,69 @@ The Nix-built Vulkan loader does not search `/usr/share/vulkan/icd.d`, and Nix's
 
 A `VK_ICD_FILENAMES` from outside the shell wins. A host without NVIDIA's manifest, such as aleph on AMD RADV, gets none of the three.
 
+## The ReadyToRun publish of the demo
+
+`tools/demo-publish.sh` makes the demo that timed runs use and that a player gets. It is a self-contained composite ReadyToRun (R2R) publish of the demo, the engine and the .NET libraries, for the runtime of the machine (#245). The .NET compiler compiles all of that code before the run, so a code path that runs for the first time calls no JIT (the just-in-time compiler). The publish goes into `src/Tertius.Demo/bin/publish`, and the binary is `src/Tertius.Demo/bin/publish/Tertius.Demo`. Publish the demo of a tree by hand:
+
+```powershell
+nix develop --command bash tools/demo-publish.sh
+```
+
+The command prints the path of the binary. The flags are on the command line and in no project file. So a tree from before #245, such as the base of an A/B run, publishes the same way. The demo finds its content by walking up from its own folder, so the publish stays inside the tree. On aleph, the self-contained binary starts because nix-ld provides `/lib64/ld-linux-x86-64.so.2`.
+
+These runs use the publish, because the JIT changes the CPU time of the frames that they time:
+
+- `tools/demo-timing.sh`, the timed demo run (see "A timed demo run").
+- `tools/ab-timing/ab_run.sh`, the interleaved A/B timing. Each tree publishes its own demo.
+
+These runs keep `dotnet build`, because their results do not depend on the JIT and a build after an edit costs less:
+
+- The test projects and `tools/test-all.sh`.
+- The visual takes: the stills and films that the demo writes with `--out`.
+- The renderer survey (see "The renderer survey"). Its timing reads GPU spans, and its other measures read pixels.
+- `tools/gpu-trace.sh` and `tools/gpu-calibration`, which run only on the Mac.
+
+### What the publish changes
+
+On 2026-12-11 on aleph, the boarding film `docs/research/issue-237/board.json` ran under the exclusive lock at 1920 × 1080 with `--in-flight 2`, with its film lengthened to 1200 frames. The shuttle's boarding is the frame from tick 473 to tick 474. The CPU time of a frame is the tick and the recording of its draw, without the wait for the GPU. The wall time of a frame is the time from the start of its tick to the start of the next tick. Each cell gives the range of three runs of each build:
+
+| Measure | `dotnet build` | R2R publish |
+|---|---|---|
+| Methods that the JIT compiled in the boarding frame | 51 on the main thread (3.25 to 3.62 ms) and 91 on other threads | 0 on any thread |
+| CPU time of the boarding frame | 10.18 to 11.12 ms | 1.63 to 2.16 ms |
+| CPU time of each of the four frames before it | 1.75 to 2.12 ms | 0.80 to 0.93 ms |
+| Wall time of the boarding frame | 10.41 to 11.37 ms | 7.42 to 7.84 ms |
+| Wall time of the frame before it | 7.15 to 7.25 ms | 7.16 to 7.21 ms |
+| Methods that the JIT compiled in the whole run | 14984 to 14997 | 2239 to 2243 |
+| Median GPU frame span, all 1200 frames | 7.209 to 7.235 ms | 7.224 to 7.242 ms |
+
+The GPU sets the wall time of the published demo's boarding frame, so it is within 0.7 ms of its neighbors. The plain build's boarding frame ran past the GPU, and the next frame was short. The 180 frames of `docs/research/issue-237/boarding.json` are byte-identical in the two builds. So the visual takes keep the plain build.
+
+The publish also turns off tiered PGO (profile-guided optimization). With PGO on, each hot method first runs an instrumented version that counts its branches, and then a version that the counts optimize. The table gives the range of the three runs' median CPU times of a frame, in ms:
+
+| Ticks | `dotnet build` | R2R, PGO on | R2R, PGO off |
+|---|---|---|---|
+| 475 to 600 | 1.67 to 2.02 | 1.01 to 1.05 | 0.62 to 0.82 |
+| 600 to 900 | 0.84 to 1.22 | 1.20 to 1.43 | 0.62 to 0.68 |
+| 900 to 1200 | 0.58 to 0.66 | 1.37 to 1.43 | 0.70 to 0.75 |
+| 1200 to 1500 | 0.57 to 0.63 | 0.62 to 0.75 | 0.64 to 0.74 |
+| 1500 to 1670 | 0.58 to 0.61 | 0.49 to 0.54 | 0.59 to 0.71 |
+| GPU frame span, all 1200 frames | 7.209 to 7.235 | 7.239 to 7.285 | 7.224 to 7.242 |
+
+With PGO on, the instrumented versions raised the median CPU time of ticks 600 to 1200 above that of the plain build. With PGO off, the medians stay between 0.59 and 0.82 ms after the boarding. In the last ticks they are up to 0.1 ms above those of the plain build. The GPU frame span of 7.2 ms sets the frame time of every build.
+
+### What the publish costs
+
+The times of a build and a publish of the demo on aleph, at a load between 13 and 19:
+
+| Step | `dotnet build` | R2R publish |
+|---|---|---|
+| Cold, after `git clean` | 31.8 s | 53.4 s |
+| Warm, with no change | 2.5 s | 2.6 s |
+| After a one-line edit in `Tertius.Rendering` | 5.9 s | 26.2 s |
+
+A publish after an edit compiles all of the code again, because the composite image holds the code of every assembly. That cost is the reason why the visual takes and the tests keep `dotnet build`.
+
 ## Interleaved GPU A/B timing
 
 Use `tools/ab-timing/ab_run.sh` and `tools/ab-timing/ab_report.py` on aleph to compare renderer frame times across two or more trees (such as `main` and a feature branch):
@@ -212,7 +275,7 @@ DEMO_ARGS='--size 1920x1080 --video none --gray-box --step-timestamps on' \
 nix develop --command python3 -I tools/ab-timing/ab_report.py /tmp/ab-out --base main
 ```
 
-Each tree argument takes `<name>=<path>` or a bare `<path>` (whose basename becomes `<name>`). The script builds each tree's Release demo before taking the exclusive GPU lock through `tools/gpu-lock.sh`. It then runs one discarded warm-up pass with the first tree, followed by `<runs>` rounds whose tree order reverses on even rounds (`A B`, `B A`, `A B`, ...) so thermal or clock drift falls on every side alike.
+Each tree argument takes `<name>=<path>` or a bare `<path>` (whose basename becomes `<name>`). The script publishes each tree's demo with `tools/demo-publish.sh` (see "The ReadyToRun publish of the demo") before it takes the exclusive GPU lock through `tools/gpu-lock.sh`. With `AB_SKIP_BUILD=1`, it skips the publish and runs each tree's last published demo. It then runs one discarded warm-up pass with the first tree, followed by `<runs>` rounds whose tree order reverses on even rounds (`A B`, `B A`, `A B`, ...) so thermal or clock drift falls on every side alike.
 
 While the runs execute, `ab_run.sh` logs GPU telemetry every 500 ms to `<out>/out/clocks.csv` from Linux AMD `amdgpu` sysfs (picking the discrete card with the largest VRAM, or `AB_AMD_CARD`) or `nvidia-smi` when available. `ab_report.py` subtracts the headless `capture` readback pass from each run's median GPU frame span (ter-fw73), checks whether the two sides' runs are completely separated, and prints the passes that moved most. `tools/test_ab_timing.py` tests both scripts.
 
@@ -911,7 +974,7 @@ So a difference between two builds' estimates below about 8 % says nothing about
 
 ### A timed demo run
 
-`tools/demo-timing.sh` builds the demo in Release and runs the built binary headless with `--video none`, under the lock and beside `gpu-clock`. It writes the run's output to `<out>/run.log` and the record into `<out>/gpu-timings.json`, and it prints the GPU lines of the run, the clock last:
+`tools/demo-timing.sh` publishes the demo with `tools/demo-publish.sh` (see "The ReadyToRun publish of the demo") and runs the published binary headless with `--video none`, under the lock and beside `gpu-clock`. It writes the run's output to `<out>/run.log` and the record into `<out>/gpu-timings.json`, and it prints the GPU lines of the run, the clock last:
 
 ```bash
 nix develop --command bash tools/demo-timing.sh captures/gpu-branch scripts/demo-exit.json --size 1920x1080
