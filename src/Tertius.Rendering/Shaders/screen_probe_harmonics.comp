@@ -98,7 +98,7 @@ void main()
         window[i] = vec3(0.0);
     // The window count is the same for the whole workgroup, so a frame without windows skips their barriers too.
     uint windows = windowCount();
-    if (windows > 0u)
+    if (windows > 0u && !windowLightsOff())
         gatherWindows(index, cell, windows, readProbe(probe.probeRecords, index), window);
 
     vec3 c[9];

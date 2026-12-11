@@ -17,6 +17,7 @@
 #include "gbuffer_surface.glsl"
 #include "sky.glsl"
 #include "ray_hit.glsl"
+#include "window_light.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -152,6 +153,56 @@ vec4 hemisphereUnder(vec3 position)
     return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
 }
 
+// RESEARCH (ResearchAim): a probe's rays with a share aimed at its windows. The rest spread evenly over the 16 blocks of
+// 2 x 2 cells, the same count in each. Each block's light is the balance-heuristic estimate over every ray that ends in
+// it, uniform or aimed, so the cells' means stay fair.
+shared uint rayBlocks[CellCount];
+
+void aimedTrace(uint index, uint lane, ProbeRecord r, ProbeVectors cells, float total)
+{
+    uint aimed = total > 0.0 ? min(uint(round(probeAimShare() * float(BlockCount))), BlockCount - 1u) * (CellCount / BlockCount) : 0u;
+    uint uniformRays = CellCount - aimed;
+    uint perBlock = uniformRays / BlockCount;
+    float blockAngle = 4.0 * PI / float(BlockCount);
+    vec3 origin = r.position + r.normal * originOffsetAt(r.position);
+    uint seed = probeHash(index * CellCount + lane);
+    vec2 shift = vec2(float(seed & 0xffffu), float(seed >> 16)) / 65536.0;
+    vec2 u = fract(shift + float(probe.frameIndex % 4096u) * vec2(0.7548776662466927, 0.5698402909980532));
+    vec3 direction;
+    if (lane < uniformRays)
+    {
+        uint block = lane / perBlock;
+        vec2 corner = vec2(uvec2(block % (ProbeCells / 2u), block / (ProbeCells / 2u)) * 2u);
+        direction = equalAreaDirection((corner + 2.0 * u) / float(ProbeCells));
+    }
+    else
+    {
+        float pick = float(probeHash(seed ^ probeHash(probe.frameIndex + 0x68e31da4u)) >> 8) / 16777216.0;
+        direction = aimDirection(origin, r.position, r.normal, total, pick, u);
+    }
+    RayHit h = traceRay(origin, direction, MissDistance);
+    vec3 light = h.hit
+        ? hitRadiance(h, origin, direction, CellSpread, index * CellCount + lane)
+        : missRadiance(direction, probeHemisphere, r.position);
+    light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+    float density = float(perBlock) / blockAngle
+        + (aimed > 0u ? float(aimed) * aimDensity(origin, direction, r.position, r.normal, total) : 0.0);
+    results[lane] = vec4(light / density, h.t);
+    rayBlocks[lane] = blockOf(cellOf(direction));
+    barrier();
+
+    uint block = blockOf(lane);
+    vec3 sum = vec3(0.0);
+    float near = 1e30;
+    for (uint j = 0u; j < CellCount; j++)
+        if (rayBlocks[j] == block)
+        {
+            sum += results[j].rgb;
+            near = min(near, results[j].a);
+        }
+    cells.v[index * CellCount + lane] = vec4(sum / blockAngle, near);
+}
+
 void main()
 {
     uint index = gl_WorkGroupID.y * probe.probes.x + gl_WorkGroupID.x;
@@ -167,6 +218,12 @@ void main()
     vec3 last = cells.v[index * CellCount + cell].rgb;
     if (cell == 0u)
         probeHemisphere = hemisphereUnder(r.position);
+    if (probeAimShare() > 0.0 && windowCount() > 0u)
+    {
+        barrier();
+        aimedTrace(index, cell, r, cells, aimTotal(r.position, r.normal));
+        return;
+    }
     vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));

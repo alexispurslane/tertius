@@ -44,6 +44,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastCounts;  // the frames that the last frame's history holds per pixel: a float
     uvec2 counts;      // the frames that this frame's history holds per pixel
     uvec2 windowShares;// the clear shares of the windows per tile and slot, two words each (screen_probe_harmonics.comp)
+    uvec2 aim;         // RESEARCH (ResearchAim): x bit 0 the window lights off, bits 8 to 15 and 16 to 23 the aimed percents
 } probe;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ProbeVectors { vec4 v[]; };

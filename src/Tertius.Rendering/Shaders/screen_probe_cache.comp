@@ -118,21 +118,32 @@ void main()
     uint h = probeHash(cacheKeys().words[at]);
     vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
     vec3 sum = vec3(0.0);
+    // RESEARCH (ResearchAim): each ray aims at a window with the chance `aim`, and every sample takes the balance
+    // heuristic's weight over the cosine rays and the aimed rays.
+    float aimTotalHere = cacheAimShare() > 0.0 && windowCount() > 0u ? aimTotal(position, normal) : 0.0;
+    float aim = aimTotalHere > 0.0 ? cacheAimShare() : 0.0;
     for (uint k = 0u; k < CacheRays; k++)
     {
         vec2 u = fract(shift + float((probe.frameIndex * CacheRays + k) % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
         float r = sqrt(u.x);
         float phi = 2.0 * PI * u.y;
         vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
+        uint chance = probeHash(h ^ probeHash(probe.frameIndex * CacheRays + k + 0x1b873593u));
+        if (aim > 0.0 && float(chance >> 8) / 16777216.0 < aim)
+            direction = aimDirection(origin, position, normal, aimTotalHere, float(probeHash(chance) >> 8) / 16777216.0, u);
         RayHit hit = traceRay(origin, direction, MissDistance);
         vec3 light = hit.hit
             ? hitRadiance(hit, origin, direction, CacheRaySpread, reader)
             : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
-        sum += any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+        light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+        float cosine = max(dot(direction, normal), 0.0);
+        float density = (1.0 - aim) * cosine / PI
+            + (aim > 0.0 ? aim * aimDensity(origin, direction, position, normal, aimTotalHere) : 0.0);
+        sum += aim > 0.0 ? (density > 0.0 ? light * cosine / density : vec3(0.0)) : PI * light;
     }
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
     float cellLight = dot(last.rgb, vec3(0.2126, 0.7152, 0.0722));
-    vec3 irradiance = PI * sum / float(CacheRays) + windowsIrradiance(position, normal, h, at, cellLight);
+    vec3 irradiance = sum / float(CacheRays) + (windowLightsOff() ? vec3(0.0) : windowsIrradiance(position, normal, h, at, cellLight));
     float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);
 }

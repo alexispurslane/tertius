@@ -279,4 +279,99 @@ void keepWindowShare(uint index, uint slot, uint frameIndex, float share)
         (shareStamp(frameIndex) << 16) | uint(clamp(share, 0.0, 1.0) * 65535.0 + 0.5);
 }
 
+// RESEARCH (ResearchAim, issue #219, "Best case of guiding"): the experiment "perfect aim". The windows' table serves as
+// an oracle of where the windows are. A receiver aims a share of its rays at uniform points on the windows that it faces,
+// each window chosen by aimWeight, and weights every sample by the balance heuristic over its ray kinds.
+
+bool windowLightsOff()
+{
+    return (probe.aim.x & 1u) != 0u;
+}
+
+float probeAimShare()
+{
+    return float((probe.aim.x >> 8) & 0xffu) / 100.0;
+}
+
+float cacheAimShare()
+{
+    return float((probe.aim.x >> 16) & 0xffu) / 100.0;
+}
+
+float windowArea(WindowRecord window)
+{
+    vec3 a = window.corners[0].xyz, b = window.corners[1].xyz, c = window.corners[2].xyz, d = window.corners[3].xyz;
+    return 0.5 * (length(cross(b - a, c - a)) + length(cross(c - a, d - a)));
+}
+
+// How strongly a receiver at p with normal n aims at a window: its projected solid angle about its center, with a floor
+// on the receiver's cosine, or 0 for a window that the receiver does not face.
+float aimWeight(WindowRecord window, vec3 p, vec3 n)
+{
+    if (!facesWindow(window, p, n))
+        return 0.0;
+    vec3 c = 0.25 * (window.corners[0].xyz + window.corners[1].xyz + window.corners[2].xyz + window.corners[3].xyz);
+    vec3 v = c - p;
+    float d2 = max(dot(v, v), 1e-6);
+    vec3 direction = v * inversesqrt(d2);
+    return windowArea(window) * max(dot(-direction, window.front.xyz), 0.0) / d2 * max(dot(direction, n), 0.05);
+}
+
+// The sum of aimWeight over the windows.
+float aimTotal(vec3 p, vec3 n)
+{
+    float total = 0.0;
+    for (uint w = 0u; w < windowCount(); w++)
+        total += aimWeight(windowRecord(w), p, n);
+    return total;
+}
+
+// A direction from `origin` to a uniform point (by `st`) on a window, chosen in proportion to aimWeight by `pick` (0 to 1).
+vec3 aimDirection(vec3 origin, vec3 p, vec3 n, float total, float pick, vec2 st)
+{
+    float target = pick * total;
+    float sum = 0.0;
+    uint chosen = 0u;
+    for (uint w = 0u; w < windowCount(); w++)
+    {
+        float weight = aimWeight(windowRecord(w), p, n);
+        if (weight <= 0.0)
+            continue;
+        chosen = w;
+        sum += weight;
+        if (sum >= target)
+            break;
+    }
+    return normalize(windowPoint(windowRecord(chosen), st) - origin);
+}
+
+// The solid-angle density of aimDirection's directions at `direction` from `origin`.
+float aimDensity(vec3 origin, vec3 direction, vec3 p, vec3 n, float total)
+{
+    float density = 0.0;
+    for (uint w = 0u; w < windowCount(); w++)
+    {
+        WindowRecord window = windowRecord(w);
+        float weight = aimWeight(window, p, n);
+        float facing = dot(direction, window.front.xyz);
+        if (weight <= 0.0 || facing >= 0.0)
+            continue;
+        float t = dot(window.corners[0].xyz - origin, window.front.xyz) / facing;
+        if (t <= 0.0)
+            continue;
+        vec3 x = origin + t * direction;
+        int positive = 0, negative = 0;
+        for (int k = 0; k < 4; k++)
+        {
+            vec3 a = window.corners[k].xyz, b = window.corners[(k + 1) & 3].xyz;
+            float side = dot(cross(b - a, x - a), window.front.xyz);
+            positive += side >= 0.0 ? 1 : 0;
+            negative += side <= 0.0 ? 1 : 0;
+        }
+        if (positive == 4 || negative == 4)
+            density += weight / total * t * t / (windowArea(window) * -facing);
+    }
+    return density;
+}
+
 #endif

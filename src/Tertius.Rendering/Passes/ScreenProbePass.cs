@@ -28,6 +28,8 @@ internal struct ScreenProbePush
     public ulong LastCounts;
     public ulong Counts;
     public ulong WindowShares;
+    public uint Aim;
+    public uint AimPadding;
 }
 
 /// <summary>
@@ -355,6 +357,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Claims = claims.Address,
             Windows = windows > 0 ? windowTable.Address : 0,
             WindowShares = windowShares.Address,
+            Aim = ResearchAim.Word,
         };
 
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
@@ -366,14 +369,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // cut's warm-up writes the cells' light and reads the maps, so in a cold frame the maps end before it starts.
         push.Filtered = radiance[0].Address;
         bool warm = CacheBounces && cacheCold;
-        if (windows > 0)
+        if (windows > 0 && !ResearchAim.WindowLightsOff)
             Dispatch(context: context, pipeline: windowMaps, push: ref push, x: (uint)windows, y: 1, barrier: warm);
         if (warm)
             WarmCache(context: context, push: ref push, probesX: probesX, probesY: probesY);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
-        if (windows > 0)
+        if (windows > 0 && !ResearchAim.WindowLightsOff)
         {
             Dispatch(context: context, pipeline: windowShareRays, push: ref push, x: (probesX + 7) / 8, y: probesY);
             context.TimeStep("window shares");

@@ -166,3 +166,34 @@ bash tools/gpu-lock.sh --shared <log> dotnet src/Tertius.Demo/bin/Release/net11.
 | exit patches | `cabin.json` | `--exposure -0.004119873 --in-flight 1 --bloom off`, with `TERTIUS_PROBE_VIEW=1` |
 
 The change between frames: `ffmpeg -i w.mkv -vf "crop=1200:300:360:0,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-" -f null -`, mean from frame 30. The boil: `python3 scripts/boil.py w.mkv 1200:300:360:0`. The patches: `python3 scripts/patches.py -1.6 orbit main=<dir>/orbitcabin mine=<dir>/orbitcabin`, and `-0.004119873 cabin` for the exit cabin. The timing: `tools/ab-timing/ab_run.sh` with `DEMO_ARGS="--size 1920x1080 --video none --step-timestamps on --exposure <stops>"` and the scripts `scripts/temporal-upscale-timing.json` (deck, −0.04), `scripts/ter-kh4g-cabin-timing.json` (exit cabin, −0.19) and `scripts/ter-kh4g-rect-lamps-timing.json` (orbit cabin, −2.3).
+
+## Best case of guiding
+
+Branch `issue-219-aim-best-case`, from 5468a156e. This experiment asks how much of the window lights' gain a learned guide could give at best. Here the windows' table serves only as an oracle of where the windows are, not as a light (`ResearchAim`):
+
+- `TERTIUS_WINDOW_LIGHTS=0` turns the window lights off. The panes leave the ray scene, so a ray through a window reads the Earth beyond it, as on main, and no pass gathers a window's light.
+- `TERTIUS_AIM_PROBES=<percent>` aims that share of each probe's 64 rays at uniform points on the windows that it faces, each window by its projected solid angle. The other rays spread evenly over the 16 blocks of 2 × 2 cells, the same count in each, in place of main's steered rays. Each block's light is the balance-heuristic estimate over every ray that ends in it, so the cells' means stay fair.
+- `TERTIUS_AIM_CACHE=<percent>` aims each cache ray at a window with that chance, else it takes the cosine ray of main. The balance heuristic weights both kinds.
+
+The measures are those of "Stillness" and "Light against the path trace", on the same ceiling crop. Every take without the window lights has main's settled exposure, −2.39 stops. The window lights have their own, −2.18 stops (taken on 19167b27f).
+
+| Variant | Change between frames (YDIF) | Slow boil, local | Ceiling patch (trace 0.930) |
+|---|---|---|---|
+| main a8e4dce50 | 0.583 | 1.265 | 1.092 ± 0.029 |
+| Window lights off, no aim (control) | 0.583 | 1.265 | 1.092 ± 0.029 |
+| Window lights | 0.522 | 0.638 | 0.931 ± 0.012 |
+| Aim in probes, 50% | 0.531 | 0.901 | 1.038 ± 0.041 |
+| Aim in cache, 50% | 0.585 | 1.248 | 1.080 ± 0.017 |
+| Aim in both, 50% | 0.532 | 0.813 | 1.026 ± 0.019 |
+| Aim in both, 75% | 0.598 | 1.607 | 1.034 ± 0.044 |
+
+- The control gives main's numbers exactly, so the switch changes nothing else.
+- With perfect aim in both at 50%, the slow boil falls from 1.265 to 0.813. That closes 72% of the way to the window lights' 0.638. The change between frames comes within 0.01 of the window lights.
+- The probes matter more: their aim alone takes the boil to 0.901, and the cache's aim alone to 1.248.
+- At 75%, only one uniform ray stays in each block, and the light of the lamps and the bounces gets noisier than the aim gains. The boil rises to 1.607, above main.
+- With the probes aimed, the ceiling reads about 5% under main. That is no weighting fault: the same uniform blocks with no aimed ray (`TERTIUS_AIM_PROBES=1`, which rounds to 0 aimed rays) read 1.039, the same as the aimed 1.038. The 5% comes from giving up main's steered rays. The window lights and the trace read 0.93, so main's steered estimate may stand high, but this experiment does not show why.
+- The cost was not measured. A learned guide would cost differently.
+
+Video: `videos/aim-best-case.mp4`, at game speed: main on the left, the window lights in the middle, and aim in both at 50% on the right. Each side shows the ceiling at its fixed exposure, frames 120 to 360 after the start.
+
+To make the takes again, set the switches before `--script rect-lamps-warm.json --exposure -2.389354` and before the patch take of "How to reproduce", for example `TERTIUS_WINDOW_LIGHTS=0 TERTIUS_AIM_PROBES=50 TERTIUS_AIM_CACHE=50`.

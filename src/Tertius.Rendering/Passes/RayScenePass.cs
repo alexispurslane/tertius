@@ -297,7 +297,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         if ((p.Flags & RenderFlags.Visible) == 0)
             return p.Window is null && p.CastsShadow ? CasterMask : 0;
         if (p.Window is not null)
-            return WindowMask;
+            return ResearchAim.WindowLightsOff ? 0 : WindowMask;
         return SeenMask | (p.CastsShadow ? CasterMask : 0);
     }
 
