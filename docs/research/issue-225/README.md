@@ -39,3 +39,11 @@ Both surfaces face up. The ship's +Y points away from Earth, and Earth's limb is
 | `TheCeilingPanelsSendNoLightToTheRoofAroundThem` | roof beside a panel (540, 40) against (300, 100), Δr ≤ 4 | (100, 94, 86) against (99, 92, 85) | (190, 215, 245) against (85, 105, 150) | No glow leaks from a panel's edge: the roof next to each panel is as blue as the rest, with no warm ring. The roof's light is Earth's, blue, in blotches about 1 m across. The sun stands straight above the ship, so Earth below is lit. From the middle of the roof (y = 3.5 m), the side windows (y = −2.45 m to −1.25 m, x = ±9.5 m) lie 26.6 to 32 degrees down, below the 19.8-degree limb. From near a side wall, the far wall's windows lie 15.2 to 18.8 degrees down, so they show black space. This is why the middle of the roof is bright and its sides are dark. The blotches are the noise of 64 rays per probe against windows that fill a small share of the view. |
 
 All four walk tests assume that "the hull keeps its light out: the lamps light the cabin". The probes show that Earth's light enters through the side windows. The light volume never carried it.
+
+The orchestrator decided on 2026-12-11 that the Earth's light in the cabin is wanted (#219), so three of these tests now measure their intent apart from the auto exposure:
+
+- The cabin floor test reads the floor's red over its blue, at least 1.1, and the nose wall's red, above 40. The upper part of the nose wall sees the sunlit Earth through the two nearest side windows, 20 to 28 degrees down, so the wall is no longer lamp-colored.
+- The deck test reads red over blue, at least 1.1, at its four points.
+- The ceiling panel test moved to `ScreenProbeRenderTests.ACeilingPanelThatHoldsItsLightSendsNoGlowToTheRoofBesideIt`, without the Earth. In the cabin's picture, the Earth's light holds white clouds and blue sea, so red minus blue across the roof spans −151 to +3. A leak made on purpose (the probes' hits counting the glow of an entity that holds a light) raised red beside the panel by only 6 to 37. The Rendering test reads the roof in HDR: 0 beside the panel and 0 away from it, and with the same leak 0.493 against 0.014, 360 times its bound.
+
+The port wall test, the airlock floor and the crate top wait for #227's second bounce.

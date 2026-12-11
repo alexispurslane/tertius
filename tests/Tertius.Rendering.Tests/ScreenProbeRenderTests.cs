@@ -374,4 +374,109 @@ public sealed class ScreenProbeRenderTests
         }
         return sum / count;
     }
+
+    /// <summary>
+    /// A cabin lamp under a white roof, over a black floor, with no other light: a black panel 1.2 m square and 0.1 m
+    /// thick against the roof, which glows with the face radiance of the rectangle light on its lower face, and holds that
+    /// light. The light shines down, so the roof lies behind it, and the black floor sends nothing back. An entity sends
+    /// its power once, through its light, so a probe ray that meets the panel's glowing side counts no glow, and the roof
+    /// beside the panel stays as dark as the roof away from it. This is the walk slice's test of the ceiling panels
+    /// (issue #229), without the Earth's light through the cabin's windows, whose blotches of white cloud and blue sea hide
+    /// a warm ring in the cabin's picture.
+    /// </summary>
+    [Fact]
+    public void ACeilingPanelThatHoldsItsLightSendsNoGlowToTheRoofBesideIt()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            const float power = 60,
+                side = 1.2f;
+            float faceRadiance = (float)(LightUnits.RectIntensity(power) / (side * side));
+            MaterialId glow = renderer.CreateMaterial(
+                new(
+                    BaseColor: Vector4.UnitW,
+                    Roughness: 1,
+                    Reflectance: 0,
+                    Emissive: new(faceRadiance, faceRadiance, faceRadiance)
+                )
+            );
+            var panelCenter = new Vector3(0, 1.95f, -3);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            Quaternion camera = Gpu.PitchDown(-35 * MathF.PI / 180);
+            scene.Camera.Rotation = camera;
+            scene.Camera.PreviousRotation = camera;
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: renderer.CreateMaterial(White),
+                    min: new(-20, 2, -20),
+                    max: new(20, 2.2f, 20),
+                    entity: 1
+                )
+            );
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: renderer.CreateMaterial(Black),
+                    min: new(-20, -1.9f, -20),
+                    max: new(20, -1.7f, 20),
+                    entity: 2
+                )
+            );
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: glow,
+                    min: panelCenter - new Vector3(side / 2, 0.05f, side / 2),
+                    max: panelCenter + new Vector3(side / 2, 0.05f, side / 2),
+                    entity: Gpu.LampEntity
+                )
+            );
+            Vector3 lightAt = panelCenter - new Vector3(0, 0.05f, 0);
+            Quaternion down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+            scene.Lights.Add(
+                new RectRenderLight(
+                    EntityIndex: Gpu.LampEntity,
+                    EntityGeneration: 0,
+                    Position: lightAt,
+                    PreviousPosition: lightAt,
+                    Rotation: down,
+                    PreviousRotation: down,
+                    Color: Vector3.One,
+                    Power: power,
+                    Width: side,
+                    Height: side,
+                    CastsShadow: false,
+                    ChainDepth: TestChains.CamerasFrame
+                )
+            );
+            for (int frame = 0; frame < 3; frame++)
+                renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+
+            float MeanAround(Vector3 point)
+            {
+                Vector2 pixel = Gpu.Project(point: point, cameraRotation: camera, width: Width, height: Height);
+                float sum = 0;
+                for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                    sum += Luminance(hdr, 4 * (((int)pixel.Y + dy) * Width + (int)pixel.X + dx));
+                return sum / 25;
+            }
+
+            float panel = MeanAround(panelCenter - new Vector3(0, 0.05f, 0));
+            float beside = MeanAround(panelCenter + new Vector3(side / 2 + 0.25f, 0.05f, 0));
+            float away = MeanAround(panelCenter + new Vector3(-side / 2 - 1.8f, 0.05f, 0));
+            panel.Should().BeGreaterThan(1, "the camera sees the panel's glowing lower face");
+            (beside - away)
+                .Should()
+                .BeLessThan(1e-4f * panel, "the panel holds its light, so its glowing sides send the roof nothing");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }

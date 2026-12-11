@@ -2588,7 +2588,7 @@ The composite takes the probes' diffuse light in place of the environment's, and
 
 On aleph (RX 9060 XT, RADV) at 1920 × 1080 and 2/3 render scale, the two passes take about 2.2 ms. The probes' cost follows the render size, not the scene. The light volume and most of the leaving light pass's work no longer run, so the frame takes 0.71 ms less than with the volume in the exit cabin (7.51 ms) and 0.87 ms more on the deck (7.86 ms).
 
-`ScreenProbeRenderTests` hold the probes' behavior: the inside of a closed box on a lit floor stays dark, every surface inside a glowing closed box takes the glow as its diffuse light, a ray that hits a lit wall carries the light that the direct pass gives the wall, an open floor takes the hemisphere's sky or ground by its instance's up, and an open floor under a painted sky and the map takes the sky as the map's closed form gives it.
+`ScreenProbeRenderTests` hold the probes' behavior: the inside of a closed box on a lit floor stays dark, every surface inside a glowing closed box takes the glow as its diffuse light, a ray that hits a lit wall carries the light that the direct pass gives the wall, an open floor takes the hemisphere's sky or ground by its instance's up, an open floor under a painted sky and the map takes the sky as the map's closed form gives it, and a ceiling panel that holds its rectangle light sends no glow to the roof beside it.
 
 ### Directional light volume
 
