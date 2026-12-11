@@ -258,7 +258,7 @@ public sealed class ScreenProbeRenderTests
     [Fact]
     public void AnOpenFloorWhoseHemisphereLeadsAwayFromAPointBelowItTakesTheSkysLightThroughTheProbes()
     {
-        HemisphereUp awayFromBelow = HemisphereUp.AwayFrom(new(0, -100, 0));
+        var awayFromBelow = HemisphereUp.AwayFrom(new(0, -100, 0));
         Vector3 closed = OpenFloorColor(awayFromBelow, screenProbes: false);
         Vector3 probed = OpenFloorColor(awayFromBelow, screenProbes: true);
         closed.X.Should().BeGreaterThan(5 * closed.Z, "the closed form gives the floor the red sky");
@@ -298,7 +298,10 @@ public sealed class ScreenProbeRenderTests
                 OpenFloor(box: box, white: white, hemisphere: HemisphereUp.Along(Vector3.UnitY), minX: 0, maxX: 20)
             );
             Render(renderer, scene);
-            return (MeanBottomColor(renderer, fromX: 0, toX: Width / 3), MeanBottomColor(renderer, fromX: 2 * Width / 3, toX: Width));
+            return (
+                MeanBottomColor(renderer, fromX: 0, toX: Width / 3),
+                MeanBottomColor(renderer, fromX: 2 * Width / 3, toX: Width)
+            );
         }
         finally
         {
@@ -333,7 +336,11 @@ public sealed class ScreenProbeRenderTests
         Vector3 closed = SkyLitFloorColor(screenProbes: false, map: false, ambient: RedSkyBlueGround);
         Vector3 probed = SkyLitFloorColor(screenProbes: true, map: false, ambient: RedSkyBlueGround);
         closed.X.Should().BeGreaterThan(5 * closed.Z, "the closed form gives the floor the red sky of the hemisphere");
-        ExpectChannelsNear(probed, closed, "without the map, a ray that leaves the ray scene reads the hemisphere alone");
+        ExpectChannelsNear(
+            probed,
+            closed,
+            "without the map, a ray that leaves the ray scene reads the hemisphere alone"
+        );
     }
 
     private static void ExpectChannelsNear(Vector3 actual, Vector3 expected, string because)
