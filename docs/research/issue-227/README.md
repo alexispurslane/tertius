@@ -157,3 +157,18 @@ The guard rays are most of the rays' growth. A build without them (a test of cos
 - The videos: #223's scene scripts at 1920 × 1080, `--video <file>.mkv --fps 60`, then `ffmpeg -filter_complex hstack=inputs=2 -c:v libx264 -crf 18 -pix_fmt yuv420p`.
 - The lamp switch: `TERTIUS_LAMP_SWITCH=160-360` with `TERTIUS_LAMP_SELECT=x:-15:-8` in `lamp-hall-16` (10 ticks, then a film of 460 frames) at `--exposure 4.99`, and `z:-12:4` in the orbit cabin (the person's camera, 60 ticks, then 460 frames).
 - The cost: `tools/ab-timing/ab_run.sh` with `TERTIUS_SCREEN_PROBES=1` for both trees, `--exposure -0.19` for the cabin and `-0.04` for the deck, `--step-timestamps on`.
+
+## Mutation testing
+
+`tools/mutate.py` ran 17 hand-chosen mutants of the changed lines against `ScreenProbeRenderTests` (824 s). 9 were killed: one side for every normal, no guard ray, no ticket, reads that do not keep their cell, no 1/π at the hit, no cell updates, radiance in place of irradiance, an anchor that is never set, and no update dispatch. The 8 survivors:
+
+| Mutant | Why no test kills it |
+|---|---|
+| Slot 0 only | Judgment call. Slot 1 gives a surface its later bounces only in the strip of one cell (1/8 m near the eye) next to a thin wall. The tests' views cannot resolve that strip. No light leaks without it, so the thin-wall test still passes. |
+| The probes read this frame's parity | Judgment call. The probe rays run before the update, so they read the light of two frames ago, one frame more lag. The update's own reads would then race with its writes, which breaks determinism. No determinism test covers the probes yet. |
+| Every read makes a cell | Cost only: the update rays also make cells off screen. The light does not change. |
+| The guard ray not lifted | Cost only (0.06 ms on the deck). |
+| No averaging (1 sample) | Noise only. The tests compare means over frames. |
+| An average of 64 samples | Lag only. The lag is measured on the videos and the lamp switch, not in a test. |
+| A cell freed one frame after its last read | In the tests' still views, every cell is read in every frame. It matters for a moving camera, where the videos show no fault. |
+| The cache restarts after a 1 m move | The reset policy. A restart only loses light for some frames, which no test asks for. |
