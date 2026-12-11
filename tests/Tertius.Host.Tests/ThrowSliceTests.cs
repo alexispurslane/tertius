@@ -277,7 +277,9 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
         (int r, int g, int b) traced = (14, 64, 73);
         (Math.Abs(top.r - traced.r) <= 20 && Math.Abs(top.g - traced.g) <= 20 && Math.Abs(top.b - traced.b) <= 20)
             .Should()
-            .BeTrue($"the copy's top face, green blue in Earth's light through the hatch as the trace's {traced}, shows low on the right, not {top}");
+            .BeTrue(
+                $"the copy's top face, green blue in Earth's light through the hatch as the trace's {traced}, shows low on the right, not {top}"
+            );
         (Math.Abs(after.r - mirrored.r) + Math.Abs(after.g - mirrored.g) + Math.Abs(after.b - mirrored.b))
             .Should()
             .BeLessThan(15, $"the wall shows where the copy's top was, as on the left at {mirrored}, not {after}");

@@ -328,7 +328,9 @@ public sealed class ScreenProbeRenderTests
             float settled = FilmedMeanLuminance(renderer, scene, frames: 240);
 
             settled.Should().BeGreaterThan(1f, "the faces glow at 0.5 and their bounces add about four times that");
-            first.Should().BeGreaterThan(0.9f * settled, "the cut frame gathers the bounces before its probes read them");
+            first
+                .Should()
+                .BeGreaterThan(0.9f * settled, "the cut frame gathers the bounces before its probes read them");
         }
         finally
         {
