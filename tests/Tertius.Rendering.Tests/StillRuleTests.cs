@@ -176,6 +176,7 @@ public sealed class StillRuleTests
                     Exposure = new FixedExposure(0),
                     ScreenTrace = new NoScreenTrace(),
                     Upscaling = new NoUpscaling(),
+                    ScreenProbes = false,
                 },
                 headless: true
             )
@@ -191,6 +192,7 @@ public sealed class StillRuleTests
                     Exposure = AutoExposure.Default,
                     ScreenTrace = new NoScreenTrace(),
                     Upscaling = new NoUpscaling(),
+                    ScreenProbes = false,
                 },
                 headless: true
             )
@@ -214,6 +216,23 @@ public sealed class StillRuleTests
             )
             .WarmUpDraws.Should()
             .Be(5, "the indirect signals hold many frames, and the warm-up draws fill them");
+
+    [Fact]
+    public void AStillUnderTheScreenProbesTakesTheWarmUpCountOfTheOptions() =>
+        StillRule
+            .For(
+                new RendererOptions
+                {
+                    Exposure = new FixedExposure(0),
+                    ScreenTrace = new NoScreenTrace(),
+                    Upscaling = new NoUpscaling(),
+                    ScreenProbes = true,
+                    WarmUpFrames = 5,
+                },
+                headless: true
+            )
+            .WarmUpDraws.Should()
+            .Be(5, "the probes' temporal histories hold many frames, and the warm-up draws fill them");
 
     [Fact]
     public void AStillUnderTheTracerWithNoWarmUpCountStillTakesTheExposuresDraw() =>

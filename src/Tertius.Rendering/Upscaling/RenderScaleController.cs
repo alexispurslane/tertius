@@ -18,6 +18,12 @@ namespace Tertius.Rendering;
 /// the catch-up draws of the next three cuts at 0.54 to 0.65 against 0.77 to 0.81 (t0-ygp1). Left out on purpose: a
 /// draw from rest later in a run, after a hidden window or a pause. No take shows that case. If one does, the same rule
 /// extends to it.
+///
+/// Nor is a draw that resets every history, for the same reason: it does work once that the draws after it do not
+/// repeat. It warms the screen probes' cache with 32 frames of the cache, and after a camera cut it also refreshes every
+/// face of the maps. On aleph the frame of a cut took 18.2 ms with the warm-up, against 7.1 ms without it. As a catch-up
+/// measurement, the controller fitted that one-off work as cost per render area and lowered the scale of the catch-up
+/// draws after each cut (issue #234). The reset draw still asks for the catch-up scale.
 /// </summary>
 /// <remarks>
 /// Invariants, checked on demand by AssertInvariants: each kind's request stays in the target's range, and its fitted
@@ -29,9 +35,7 @@ namespace Tertius.Rendering;
 internal sealed class RenderScaleController
 {
     private readonly FrameTimeTarget target;
-    private readonly (long Frame, float Scale, DrawCost Cost)?[] drawn = new (long Frame, float Scale, DrawCost Cost)?[
-        8
-    ];
+    private readonly DrawnFrame?[] drawn = new DrawnFrame?[8];
 
     // Each cost kind's fitted model and request, at the kind's index; none before the kind's first measurement.
     private readonly Fit?[] fits = new Fit?[Enum.GetValues<DrawCost>().Length];
@@ -73,12 +77,12 @@ internal sealed class RenderScaleController
     /// <summary>
     /// Records that draw <paramref name="frame"/>, of the cost kind <paramref name="cost"/>, realized
     /// <paramref name="realizedScale"/>: its render width over its output width, which the exact-ratio size can put below
-    /// <see cref="RequestedScaleFor"/>.
+    /// <see cref="RequestedScaleFor"/>. <paramref name="resets"/> is true when the draw reset every history.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The frame is negative, or the scale is not a number inside the target's limits.
     /// </exception>
-    public void Drew(long frame, float realizedScale, DrawCost cost)
+    public void Drew(long frame, float realizedScale, DrawCost cost, bool resets)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(frame);
         if (!(realizedScale >= target.MinScale && realizedScale <= target.MaxScale))
@@ -86,7 +90,7 @@ internal sealed class RenderScaleController
                 nameof(realizedScale),
                 $"A draw realized the scale {realizedScale}, outside {target.MinScale} to {target.MaxScale}."
             );
-        drawn[frame % drawn.Length] = (frame, realizedScale, cost);
+        drawn[frame % drawn.Length] = new(Frame: frame, Scale: realizedScale, Cost: cost, Resets: resets);
         if (firstDrawn < 0)
             firstDrawn = frame;
     }
@@ -94,7 +98,8 @@ internal sealed class RenderScaleController
     /// <summary>
     /// Consumes the timings of a finished frame: fits the cost model of the frame's kind, and moves that kind's request
     /// toward the scale that fits the budget under the model. A frame that was not recorded, was measured before, has
-    /// timings without a valid span, or is the first recorded draw, which the GPU began from rest, changes nothing.
+    /// timings without a valid span, is the first recorded draw, which the GPU began from rest, or reset every history,
+    /// changes nothing.
     /// </summary>
     public void Measure(GpuTimings timings)
     {
@@ -102,7 +107,7 @@ internal sealed class RenderScaleController
             return;
         if (drawn[timings.Frame % drawn.Length] is not { } frame || frame.Frame != timings.Frame)
             return;
-        if (timings.Frame == firstDrawn)
+        if (timings.Frame == firstDrawn || frame.Resets)
             return;
         if (Costs(timings.Passes.Span) is not { } costs)
             return;
@@ -212,7 +217,7 @@ internal sealed class RenderScaleController
     }
 
     // A recorded draw: in its frame number's slot, with a scale in range and a defined kind.
-    private void AssertDrawnInvariants(int slot, (long Frame, float Scale, DrawCost Cost) frame)
+    private void AssertDrawnInvariants(int slot, DrawnFrame frame)
     {
         Contract.Invariant(frame.Frame >= 0 && frame.Frame % drawn.Length == slot);
         Contract.Invariant(frame.Scale >= target.MinScale && frame.Scale <= target.MaxScale);
@@ -224,4 +229,9 @@ internal sealed class RenderScaleController
     /// <paramref name="PerArea"/> ms per unit of render area, and the scale that the kind's next draw asks for.
     /// </summary>
     private readonly record struct Fit(double Fixed, double PerArea, float Request);
+
+    /// <summary>
+    /// A recorded draw: its frame number, the scale that it realized, its cost kind, and whether it reset every history.
+    /// </summary>
+    private readonly record struct DrawnFrame(long Frame, float Scale, DrawCost Cost, bool Resets);
 }

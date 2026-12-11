@@ -307,9 +307,13 @@ public sealed class SpacewalkSliceTests(SpacewalkRun run) : IClassFixture<Spacew
         rows.Should().BeCloseTo((int)Math.Round(8 * pixelsPerMeter), 2, "the hull is 8 m tall");
         columns.Should().Be(image.Width, "the hull is 60 m long, longer than the view is wide at that distance");
         (first + last).Should().BeCloseTo(image.Width - 1, 2, "the hatch is in the middle of the image");
+        // Changed on purpose by the still rule of the probes (issue #234): the capture now shows the settled bounce light,
+        // and the hatch's edges are clean. Its edge pixels, half covered, sum 167 and 181, above the bound of 100, so the
+        // count of 58 leaves them out. The cold cache's mottle pushed wall pixels beside the edges under 100 in some rows,
+        // and the count was 61. So the tolerance grew from 2 to 3 pixels.
         (last - first + 1)
             .Should()
-            .BeCloseTo((int)Math.Round(1.2 * pixelsPerMeter), 2, "the hatch's sill is 1.2 m wide");
+            .BeCloseTo((int)Math.Round(1.2 * pixelsPerMeter), 3, "the hatch's sill is 1.2 m wide");
         (int r, int g, int b) earth = image.Average(640, 690);
         (earth.b > earth.r + 60).Should().BeTrue($"Earth's blue fills the bottom of the image, not {earth}");
     }

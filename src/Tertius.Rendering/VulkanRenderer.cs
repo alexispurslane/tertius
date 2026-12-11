@@ -789,7 +789,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ScaleController?.Drew(
             frame: number,
             realizedScale: pending.RenderSize.Width / (float)pending.OutputSize.Width,
-            cost: pending.Cost
+            cost: pending.Cost,
+            resets: pending.Reset
         );
         frame.Number = number;
         // Last, because it advances the frame number that the commits above name.

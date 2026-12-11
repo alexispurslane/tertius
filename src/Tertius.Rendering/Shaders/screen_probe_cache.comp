@@ -16,8 +16,12 @@
 
 layout(local_size_x = 64) in;
 
+// True in the update of a frame of a cut's warm-up (ScreenProbePass.WarmCache, ShaderConstants.CacheWarmUp): every listed
+// cell traces as many rays as the samples of a settled cell (CacheMaxSamples) and replaces its light, so that each such
+// frame adds one whole bounce. A constant, so that the update of every frame keeps its one ray unrolled.
+layout(constant_id = 15) const bool cacheWarmUp = false;
 // The rays of each active cell in each frame.
-const uint CacheRays = 1u;
+const uint CacheRays = cacheWarmUp ? 4u : 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 
@@ -38,8 +42,9 @@ void main()
     uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
     // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
-    // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts.
-    if (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
+    // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts. A frame of a
+    // cut's warm-up updates every cell.
+    if (!cacheWarmUp && ((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
     {
         cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
         return;
@@ -71,6 +76,6 @@ void main()
     }
     vec3 irradiance = PI * sum / float(CacheRays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
-    float samples = min(last.a + 1.0, CacheMaxSamples);
-    cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
+    float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
+    cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);
 }
