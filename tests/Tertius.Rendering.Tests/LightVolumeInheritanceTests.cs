@@ -59,6 +59,7 @@ public sealed class LightVolumeInheritanceTests
                 EnvironmentMap = new NoEnvironmentMap(),
                 ScreenTrace = new NoScreenTrace(),
                 LightVolume = true,
+                ScreenProbes = false,
                 Impostors = false,
             }
         );
