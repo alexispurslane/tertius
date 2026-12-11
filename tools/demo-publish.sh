@@ -33,7 +33,10 @@ publish_demo() {
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     set -uo pipefail
     log=$(realpath -m "${1:-$(mktemp)}")
-    cd "$(git rev-parse --show-toplevel)" || exit 2
+    # tools/tree.sh stops in a nested copy that git does not own, so the enclosing checkout never publishes in its place.
+    source "$(dirname "${BASH_SOURCE[0]}")/tree.sh"
+    root=$(tree_root) || exit 2
+    cd "$root" || exit 2
     if ! publish_demo "$log"; then
         tail -20 "$log" >&2
         exit 1

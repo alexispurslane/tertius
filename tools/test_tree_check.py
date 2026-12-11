@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tool code. The tests of the tree that a tool builds and times or tests (#62): tools/demo-timing.sh names the tree's
 path and commit in its terminal output and in gpu-timings.json, marks uncommitted changes, and fails when the caller
-stands in a nested copy of the repository that git does not own. tools/gpu-trace.sh and tools/test-all.sh fail there
-too.
+stands in a nested copy of the repository that git does not own. tools/gpu-trace.sh, tools/test-all.sh and the command
+mode of tools/demo-publish.sh fail there too.
 
     nix develop --command python3 -I tools/test_tree_check.py
 
@@ -158,6 +158,35 @@ class TreeCheck(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"{export} has no commit", result.stderr)
         self.assertFalse((self.repo.root / "out/gpu-timings.json").exists(), "the demo must not run")
+
+    def record_dotnet_calls(self) -> Path:
+        """Replaces the `dotnet` stand-in with one that appends its working directory and arguments to the returned file."""
+        calls = self.repo.commands.parent / "dotnet.calls"
+        (self.repo.commands / "dotnet").write_text(f'#!/usr/bin/env bash\necho "$PWD $*" >> "{calls}"\n')
+        return calls
+
+    def test_the_publish_command_fails_from_a_nested_export_without_its_own_git_and_publishes_nothing(self):
+        export = self.repo.root / "captures/main-tree"
+        Repository.add_tree(export)
+        calls = self.record_dotnet_calls()
+
+        result = self.repo.run("demo-publish.sh", cwd=export)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(str(export), result.stderr)
+        self.assertIn("git init", result.stderr)
+        self.assertEqual(result.stdout, "", "no binary path of the enclosing tree")
+        self.assertFalse(calls.exists(), "the enclosing tree must not publish")
+
+    def test_the_publish_command_from_a_subfolder_publishes_the_tree_and_prints_its_binary(self):
+        calls = self.record_dotnet_calls()
+
+        result = self.repo.run("demo-publish.sh", cwd=self.repo.root / "src/Tertius.Demo")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{self.repo.root}/src/Tertius.Demo/bin/publish/Tertius.Demo\n")
+        [call] = calls.read_text().splitlines()
+        self.assertTrue(call.startswith(f"{self.repo.root} publish src/Tertius.Demo "), call)
 
     def test_the_trace_and_the_test_runner_fail_from_a_nested_export_too(self):
         export = self.repo.root / "captures/main-tree"
