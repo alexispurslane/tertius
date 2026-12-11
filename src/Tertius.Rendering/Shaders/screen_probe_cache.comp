@@ -21,9 +21,22 @@
 
 layout(local_size_x = 64) in;
 
-// The windows' irradiance at an anchor, with the shadow of one ray to one window. The cell picks that window in
-// proportion to the windows' light in one pass over them (weighted reservoir sampling), by `seed` and the frame.
-vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed)
+// A quiet cell traces its window ray in one of this many updates.
+const uint QuietRays = 8u;
+
+// The share of the last window rays of cell `at` that were clear, from the high 16 bits of its flags word, where 0 stands
+// for open: a new cell's word is 0.
+float cellOpen(uint at)
+{
+    return 1.0 - float(cacheCells().cells[at].head.w >> 16) / 65535.0;
+}
+
+// The windows' irradiance at the anchor of cell `at`, with the shadow of one ray to one window. The cell picks that window
+// in proportion to the windows' light in one pass over them (weighted reservoir sampling), by `seed` and the frame. A
+// quiet cell (window_light.glsl, WindowQuietShare), whose windows send it less than that share of `cellLight` by its
+// last rays, traces its ray in QuietRays of its updates, by the frame's pick, and weights it by QuietRays. The cell keeps a
+// running mean of its rays' clear share in its flags word.
+vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed, uint at, float cellLight)
 {
     uint count = windowCount();
     vec3 total = vec3(0.0);
@@ -41,7 +54,17 @@ vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed)
         if (float(probeHash(pick + w) >> 8) / 16777216.0 * sum < weight)
             chosen = w;
     }
-    return sum > 0.0 ? total * windowVisibility(chosen, position, normal, 1u, pick) : vec3(0.0);
+    if (sum <= 0.0)
+        return vec3(0.0);
+    float open = cellOpen(at);
+    bool quiet = sum * open < WindowQuietShare * cellLight;
+    if (quiet && probeHash(pick ^ 0x27d4eb2du) % QuietRays != 0u)
+        return vec3(0.0);
+    float visibility = windowVisibility(chosen, position, normal, 1u, pick);
+    uint shut = uint((1.0 - mix(open, visibility, 0.25)) * 65535.0 + 0.5);
+    CacheCells_ cells = cacheCells();
+    cells.cells[at].head.w = (cells.cells[at].head.w & 0xffffu) | (shut << 16);
+    return total * visibility * (quiet ? float(QuietRays) : 1.0);
 }
 
 // The rays of each active cell in each frame.
@@ -97,8 +120,9 @@ void main()
             : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
         sum += any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
     }
-    vec3 irradiance = PI * sum / float(CacheRays) + windowsIrradiance(position, normal, h);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
+    float cellLight = dot(last.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 irradiance = PI * sum / float(CacheRays) + windowsIrradiance(position, normal, h, at, cellLight);
     float samples = min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
 }

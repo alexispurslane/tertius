@@ -20,6 +20,9 @@
 // The probes of one workgroup, side by side in a row, and the visibility rays of each probe.
 const uint GroupProbes = 8u;
 const uint ProbeRays = 8u;
+// The least part of a window's light without shadows by which a probe lays its rays out, so that a window that its last
+// share found shut still takes rays now and then, and opens again when its blocker leaves.
+const float LeastOpen = 0.25;
 
 layout(local_size_x = 64) in;
 
@@ -28,6 +31,8 @@ shared uint tiles[GroupProbes];
 shared vec4 places[GroupProbes];
 shared vec4 normals[GroupProbes];
 shared bool sameSurfaces[GroupProbes];
+// Per probe: the luminance of the irradiance that its tile's harmonics gave in the last frame.
+shared float probeLight[GroupProbes];
 // Per probe and window: the window's light without shadows (luminance), 0 where the probe does not face it, the clear
 // ones among its rays, and its share of the last frame, or -1 where it has none.
 shared float weights[GroupProbes][MaxWindows];
@@ -79,6 +84,10 @@ void main()
         places[lane] = vec4(r.position, r.distance);
         normals[lane] = vec4(r.normal, 0.0);
         sameSurfaces[lane] = r.distance > 0.0 && sameSurfaceAsLastFrame(index, r);
+        vec3 c[9];
+        if (r.distance > 0.0)
+            readHarmonics(index, c);
+        probeLight[lane] = r.distance > 0.0 ? PI * dot(harmonicIrradiance(c, r.normal), vec3(0.2126, 0.7152, 0.0722)) : 0.0;
     }
     barrier();
 
@@ -96,14 +105,21 @@ void main()
     }
     barrier();
 
-    // 3. Lane p lays probe p's rays out over its windows by their light: ray k goes to the window whose part of the
-    // light holds (k + u) / ProbeRays, for one u per probe and frame.
+    // 3. Lane p lays probe p's rays out over its windows by their expected light: each window's light without shadows
+    // times its share of the last frame, or times 1 without one, and at least LeastOpen of its light. Ray k goes to the
+    // window whose part of that light holds (k + u) / n, for n rays and one u per probe and frame. A probe whose windows'
+    // expected light is under WindowQuietShare of its own light (window_light.glsl) traces one ray, else ProbeRays.
     if (lane < GroupProbes)
     {
         uint p = lane;
-        float total = 0.0;
+        float expected = 0.0, total = 0.0;
         for (uint w = 0u; w < count; w++)
-            total += weights[p][w];
+        {
+            float open = lastShares[p][w] >= 0.0 ? lastShares[p][w] : 1.0;
+            expected += weights[p][w] * open;
+            total += weights[p][w] * max(open, LeastOpen);
+        }
+        uint n = expected < WindowQuietShare * probeLight[p] ? 1u : ProbeRays;
         float u = float(probeHash(tiles[p] + probeHash(probe.frameIndex ^ 0x5bd1e995u)) >> 8) / 16777216.0;
         float before = 0.0;
         uint rays = 0u;
@@ -112,9 +128,10 @@ void main()
             firstRay[p][w] = rays;
             if (total <= 0.0)
                 continue;
-            float start = floor(before / total * float(ProbeRays) + u);
-            before += weights[p][w];
-            rays = min(rays + uint(floor(before / total * float(ProbeRays) + u) - start), ProbeRays);
+            float open = lastShares[p][w] >= 0.0 ? lastShares[p][w] : 1.0;
+            float start = floor(before / total * float(n) + u);
+            before += weights[p][w] * max(open, LeastOpen);
+            rays = min(rays + uint(floor(before / total * float(n) + u) - start), n);
         }
         firstRay[p][count] = rays;
     }

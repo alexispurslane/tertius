@@ -51,8 +51,9 @@ void gatherWindows(uint index, uint lane, uint count, ProbeRecord r, inout vec3 
     {
         WindowRecord record = windowRecord(lane);
         bool faces = r.distance > 0.0 && facesWindow(record, r.position, r.normal);
-        sides[lane] = faces ? windowPatches(record, r.position) : 0u;
         shares[lane] = faces ? max(windowShare(index, record.info.x, probe.frameIndex), 0.0) : 0.0;
+        // A shut window sends nothing, so it takes no patch.
+        sides[lane] = shares[lane] > 0.0 ? windowPatches(record, r.position) : 0u;
     }
     barrier();
 

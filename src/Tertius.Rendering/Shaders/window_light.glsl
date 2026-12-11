@@ -268,6 +268,11 @@ float windowShare(uint index, uint slot, uint frameIndex)
     return (word >> 16) == shareStamp(frameIndex) ? float(word & 0xffffu) / 65535.0 : -1.0;
 }
 
+// A receiver, a probe or a cache cell, whose windows send it less than WindowQuietShare of its own light, by what its
+// last visibility rays let through, is quiet: it traces fewer visibility rays and weights them so that its windows' light
+// stays unbiased. Only the noise of that small light grows.
+const float WindowQuietShare = 0.02;
+
 void keepWindowShare(uint index, uint slot, uint frameIndex, float share)
 {
     WindowShareWords(probe.windowShares).words[shareAt(index, slot, frameIndex)] =
