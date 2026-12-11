@@ -92,20 +92,25 @@ public sealed class RendererOptions
     public BloomSetting Bloom { get; set; } = Rendering.Bloom.Default;
 
     /// <summary>
-    /// Glossy screen-space reflections. The directional light volume supplies diffuse light.
+    /// Glossy screen-space reflections. The screen probes (<see cref="ScreenProbes"/>) supply diffuse light.
     /// A screen-space miss takes the environment. The default is <see cref="ScreenTrace.Default"/>.
     /// </summary>
     public ScreenTraceSetting ScreenTrace { get; set; } = Rendering.ScreenTrace.Default;
 
-    /// <summary>Local diffuse light from live geometry, which also darkens the environment's broad reflections. Enabled by default.</summary>
+    /// <summary>
+    /// Local diffuse light from live geometry, which also darkens the environment's broad reflections. It runs only with
+    /// <see cref="ScreenProbes"/> off, until its removal (issue #226). The environment variable TERTIUS_LIGHT_VOLUME=0
+    /// turns it off.
+    /// </summary>
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
-    /// The screen probe gather (issue #223): probes on the screen trace hardware rays, and each ray's hit is lit like a
-    /// pixel. It replaces the light volume, which it turns off. It needs a device with ray queries. Off by default; the
-    /// environment variable TERTIUS_SCREEN_PROBES=1 turns it on.
+    /// The screen probe gather (issue #223), the renderer's diffuse light: probes on the screen trace hardware rays, and
+    /// each ray's hit is lit like a pixel. It replaces the light volume, which it turns off. It needs a device with ray
+    /// queries. On by default (issue #225). The environment variable TERTIUS_SCREEN_PROBES=0 turns it off and brings back
+    /// the light volume, for comparisons with the old picture.
     /// </summary>
-    public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") == "1";
+    public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") != "0";
 
     /// <summary>Whether the light volume runs: <see cref="LightVolume"/>, unless <see cref="ScreenProbes"/> replaces it.</summary>
     internal bool VolumeOn => LightVolume && !ScreenProbes;

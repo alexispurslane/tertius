@@ -19,8 +19,8 @@ public sealed class DirectLightRenderTests
 
     /// <summary>
     /// A validating headless renderer with the default direct light, a fixed exposure of <paramref name="stops"/> and no
-    /// screen tracer, map, bloom or impostors, so that the HDR image depends only on the frame's G-buffer and its
-    /// direct light.
+    /// screen tracer, screen probes, map, bloom or impostors, so that the HDR image depends only on the frame's G-buffer
+    /// and its direct light. The screen probes would carry the light of earlier frames in their history.
     /// </summary>
     private static VulkanRenderer DefaultDirectLight(float stops = 0) =>
         Gpu.CreateHeadless(
@@ -35,6 +35,7 @@ public sealed class DirectLightRenderTests
                 Bloom = new NoBloom(),
                 Upscaling = new NoUpscaling(),
                 EnvironmentMap = new NoEnvironmentMap(),
+                ScreenProbes = false,
             }
         );
 

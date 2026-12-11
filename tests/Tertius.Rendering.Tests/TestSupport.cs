@@ -294,6 +294,7 @@ internal static class Gpu
                     : new NoEnvironmentMap(),
                 ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
                 LightVolume = true,
+                ScreenProbes = false,
                 ContactOcclusion = false,
             }
         );
