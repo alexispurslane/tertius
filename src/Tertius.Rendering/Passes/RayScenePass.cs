@@ -7,7 +7,7 @@ using Silk.NET.Vulkan.Extensions.KHR;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// One instance of the ray scene as the probe shaders read it (ray_hit.glsl, RayInstance), 96 bytes: where a ray's hit
+/// One instance of the ray scene as the probe shaders read it (ray_hit.glsl, RayInstance), 112 bytes: where a ray's hit
 /// finds its triangle, its material and its facts. The custom index of the instance's entry in the top level names it.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -25,6 +25,9 @@ internal struct GpuRayInstance
     /// </summary>
     public const uint HemisphereAlongFlag = 8;
     public const uint HemisphereAwayFlag = 16;
+
+    /// <summary>The bit of <see cref="Flags"/> of a window's pane, whose <see cref="WindowFront"/> the shaders read.</summary>
+    public const uint WindowFlag = 32;
 
     /// <summary>The rows of the camera-relative world-from-mesh matrix, as <see cref="GpuInstance"/> holds them.</summary>
     public Vector4 Row0;
@@ -46,6 +49,12 @@ internal struct GpuRayInstance
     /// the hemisphere by the up of the probe's own instance (issue #229).
     /// </summary>
     public Vector3 Hemisphere;
+
+    /// <summary>A window's pane: the front of its window, which faces the room (window_light.glsl).</summary>
+    public Vector3 WindowFront;
+
+    /// <summary>Pads the entry to a multiple of 16 bytes, as the shaders' array of RayInstance strides.</summary>
+    public uint Padding;
 }
 
 /// <summary>An instance of the top level as Vulkan reads it: VkAccelerationStructureInstanceKHR, 64 bytes.</summary>
@@ -68,7 +77,8 @@ internal struct GpuTopInstance
 /// The ray scene of the screen probes (issue #223): the acceleration structures that the probe rays trace. Each static
 /// mesh gets one bottom level, built once when an instance first uses it. Each posed or deformed copy gets one bottom
 /// level in every frame, after the deform pass writes its vertices, so movers keep their bounce light. One top level per
-/// frame holds every placed instance that draws, but glass, with its camera-relative rows, as the G-buffer draws it.
+/// frame holds every placed instance that draws, with its camera-relative rows, as the G-buffer draws it. It leaves out
+/// glass, which lets light through, but keeps a window's pane (window_light.glsl).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -97,6 +107,13 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// shadow maps draw only the casters. The same bit is in ray_hit.glsl.
     /// </summary>
     private const uint CasterMask = 2;
+
+    /// <summary>
+    /// The instance mask's bit of a window's pane (<see cref="PreparedInstance.Window"/>), alone: the probes' and the cache's
+    /// rays meet it from the room's side and count nothing there, and the other rays pass it (window_light.glsl). The same
+    /// bit is in ray_hit.glsl.
+    /// </summary>
+    private const uint WindowMask = 4;
 
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
@@ -139,14 +156,16 @@ internal sealed unsafe class RayScenePass : RenderPass
     private static GpuRayInstance RayInstanceOf(
         in PreparedInstance p,
         (ulong Indices, ulong Vertices) geometry,
-        bool cutout
+        bool cutout,
+        Vector3? windowFront
     )
     {
         (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
         uint flags =
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
-            | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0);
+            | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0)
+            | (windowFront is null ? 0 : GpuRayInstance.WindowFlag);
         Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
         flags |= hemisphere.W switch
         {
@@ -169,6 +188,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             Material = p.Material,
             Flags = flags,
             Hemisphere = new(hemisphere.X, hemisphere.Y, hemisphere.Z),
+            WindowFront = windowFront ?? default,
         };
     }
 
@@ -189,11 +209,18 @@ internal sealed unsafe class RayScenePass : RenderPass
             MeshInfo mesh = meshes[p.Mesh];
             if (mesh.IndexCount == 0)
                 continue;
-            bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
-            GpuRayInstance ray = RayInstanceOf(p, context.Geometry.AddressesOf(mesh: mesh, level: 0), cutout);
+            Vector3? front = p.Window is { } window ? scene.Windows[window].Front : null;
+            bool cutout = front is null && OpaqueRuns.InCutoutRun(p.Alpha);
+            GpuRayInstance ray = RayInstanceOf(
+                p: p,
+                geometry: context.Geometry.AddressesOf(mesh: mesh, level: 0),
+                cutout: cutout,
+                windowFront: front
+            );
             slot.Rays.Add(ray);
-            // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
-            uint instanceFlags = 1u | (cutout ? 8u : 4u);
+            // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black. A cutout and a
+            // pane are not opaque, so that the shaders judge each of their candidates.
+            uint instanceFlags = 1u | (cutout || front is not null ? 8u : 4u);
             int deformed = -1;
             if (scene.IsDeformed(p.Mesh))
             {
@@ -259,11 +286,20 @@ internal sealed unsafe class RayScenePass : RenderPass
         );
     }
 
-    /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
-    private static bool Traces(in PreparedInstance p) => MaskOf(p) != 0 && p.Alpha is not GlassAlpha;
+    /// <summary>
+    /// Whether the rays see an instance: it draws, and it is no glass, which lets light through, or it is a window's pane.
+    /// </summary>
+    private static bool Traces(in PreparedInstance p) =>
+        MaskOf(p) != 0 && (p.Alpha is not GlassAlpha || p.Window is not null);
 
-    private static uint MaskOf(in PreparedInstance p) =>
-        ((p.Flags & RenderFlags.Visible) != 0 ? SeenMask : 0) | (p.CastsShadow ? CasterMask : 0);
+    private static uint MaskOf(in PreparedInstance p)
+    {
+        if ((p.Flags & RenderFlags.Visible) == 0)
+            return p.Window is null && p.CastsShadow ? CasterMask : 0;
+        if (p.Window is not null)
+            return WindowMask;
+        return SeenMask | (p.CastsShadow ? CasterMask : 0);
+    }
 
     private void BuildBottomLevels(FrameContext context, Slot slot, PreparedScene scene)
     {

@@ -990,4 +990,63 @@ public sealed class BatcherLightTests
         Casters(scene).Select(caster => caster.Position).Should().Equal(new Vector3(0, 0, 50));
         scene.VisibleCount.Should().Be(0, "the caster is behind the camera");
     }
+
+    /// <summary>A 2 m by 1 m window of entity 7 at <paramref name="position"/>, turned by <paramref name="rotation"/>.</summary>
+    private static WindowRenderLight Window(Vector3 position, Vector3 previousPosition, Quaternion rotation) =>
+        new(
+            EntityIndex: 7,
+            EntityGeneration: 0,
+            Position: position,
+            PreviousPosition: previousPosition,
+            Rotation: rotation,
+            PreviousRotation: rotation,
+            Corner0: new(-1, -0.5f, 0),
+            Corner1: new(1, -0.5f, 0),
+            Corner2: new(1, 0.5f, 0),
+            Corner3: new(-1, 0.5f, 0),
+            ChainDepth: TestChains.CamerasFrame
+        );
+
+    [Fact]
+    public void AWindowSendsNoLightIntoTheLightListAndReachesTheProbesRelativeToTheEye()
+    {
+        RenderSnapshot snapshot = Dark();
+        snapshot.Camera.PreviousPosition = new(0, 0, 2);
+        Quaternion facingPlusX = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        snapshot.Lights.Add(Window(position: new(-3, 1, -5), previousPosition: new(-3, 1, -3), rotation: facingPlusX));
+
+        PreparedScene scene = Prepare(snapshot: snapshot, alpha: 0.5f);
+
+        // Halfway, the window is at (-3, 1, -4) and the eye at (0, 0, 1). Its local +X turns to world -Z.
+        scene.LightCount.Should().Be(0, "the screen probes gather a window's light, so the light list leaves it out");
+        PreparedWindow window = scene.Windows.Should().ContainSingle().Subject;
+        window.Front.X.Should().BeApproximately(1, 1e-6f);
+        Vector3.Distance(window.Corner0, new(-3, 0.5f, -4)).Should().BeLessThan(1e-5f);
+        Vector3.Distance(window.Corner2, new(-3, 1.5f, -6)).Should().BeLessThan(1e-5f);
+    }
+
+    [Fact]
+    public void AWindowsPaneKnowsItsWindowAndOtherInstancesDoNot()
+    {
+        RenderSnapshot snapshot = Dark();
+        snapshot.Lights.Add(Window(position: new(0, 0, -5), previousPosition: new(0, 0, -5), rotation: Quaternion.Identity));
+        snapshot.Instances.Add(Flagged(entity: 7, position: new(0, 0, -5), flags: RenderFlags.Visible));
+        snapshot.Instances.Add(Flagged(entity: 8, position: new(0, 0, -6), flags: RenderFlags.Visible));
+
+        PreparedScene scene = Prepare(snapshot: snapshot);
+
+        PreparedInstance[] placed = scene.PlacedSpan.ToArray();
+        placed.Should().ContainSingle(instance => instance.Window == 0);
+        placed.Count(instance => instance.Window is null).Should().Be(1);
+    }
+
+    [Fact]
+    public void AWindowWithoutAreaIsLeftOut()
+    {
+        RenderSnapshot snapshot = Dark();
+        WindowRenderLight window = Window(position: new(0, 0, -5), previousPosition: new(0, 0, -5), rotation: Quaternion.Identity);
+        snapshot.Lights.Add(window with { Corner2 = window.Corner1, Corner3 = window.Corner0 });
+
+        Prepare(snapshot: snapshot).Windows.Should().BeEmpty();
+    }
 }

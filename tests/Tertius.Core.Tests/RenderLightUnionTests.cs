@@ -77,6 +77,7 @@ public sealed class RenderLightUnionTests
                 $"spot {direction.Y} {inner} {outer}",
             TubeRenderLight { Axis: var axis, Length: var length } => $"tube {axis.Y} {length}",
             RectRenderLight { Width: var width } => $"rect {width}",
+            WindowRenderLight { Corner1: var corner } => $"window {corner.X}",
             null => "none",
         };
 
@@ -238,6 +239,7 @@ public sealed class RenderLightUnionTests
             SpotRenderLight { Radius: var radius } => radius,
             TubeRenderLight { Radius: var radius } => radius,
             RectRenderLight => 0,
+            WindowRenderLight => 0,
             null => 0,
         };
 
@@ -463,19 +465,26 @@ public sealed class RenderLightUnionTests
             .Select(constructor => constructor.GetParameters().Single().ParameterType)
             .Should()
             .BeEquivalentTo(
-                [typeof(PointRenderLight), typeof(SpotRenderLight), typeof(TubeRenderLight), typeof(RectRenderLight)],
+                [
+                    typeof(PointRenderLight),
+                    typeof(SpotRenderLight),
+                    typeof(TubeRenderLight),
+                    typeof(RectRenderLight),
+                    typeof(WindowRenderLight),
+                ],
                 "a light is made from one case and nothing else"
             );
     }
 
     [Fact]
-    public void ALightTakesTheFieldsOfOneSpotLightAndTheTwoRotationsOfARectangleLight()
+    public void ALightTakesTheFieldsOfOneSpotLightAndWhatAWindowHasBeyondThem()
     {
-        // The cases share their slots by type, so the union holds one spot light's 87 bytes of fields and the 32 bytes of
-        // a rectangle light's two quaternions, the one type that no other case has. The shadow flag, the chain depth and
-        // the kind byte fill 4 bytes, and the union takes 120. Storing each case whole would take 260 bytes.
+        // The cases share their slots by type, so the union holds one spot light's 87 bytes of fields, and a window's two
+        // quaternions (32 bytes) and its sixth vector (12 bytes), which no spot light has. The shadow flag, the chain depth
+        // and the kind byte fill 4 bytes, and the union takes 132. Storing each case whole would take 376 bytes.
         Unsafe.SizeOf<PointRenderLight>().Should().Be(56);
         Unsafe.SizeOf<SpotRenderLight>().Should().Be(92);
-        Unsafe.SizeOf<RenderLight>().Should().Be(120);
+        Unsafe.SizeOf<WindowRenderLight>().Should().Be(116);
+        Unsafe.SizeOf<RenderLight>().Should().Be(132);
     }
 }

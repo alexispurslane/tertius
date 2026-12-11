@@ -429,6 +429,7 @@ public sealed class RenderSnapshotLightingTests
             SpotRenderLight spot => (spot.Position, spot.PreviousPosition),
             TubeRenderLight tube => (tube.Position, tube.PreviousPosition),
             RectRenderLight rect => (rect.Position, rect.PreviousPosition),
+            WindowRenderLight window => (window.Position, window.PreviousPosition),
             null => throw new InvalidOperationException("The lamp's light holds a case."),
         };
         position.Should().Be(new Vector3(12, -1, -5));
@@ -575,6 +576,59 @@ public sealed class RenderSnapshotLightingTests
         rect.Width.Should().Be(1.2f);
         rect.Height.Should().Be(0.6f);
         rect.CastsShadow.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AWindowFollowsItsPaneAndKeepsItsCornersInItsOwnPlane()
+    {
+        using var test = new TestWorld();
+        test.World.Camera = test.SpawnCamera(test.Root, new DPose(new Double3(0, 2, 0), DQuaternion.Identity));
+        // The pane stands 3 m up and 5 m ahead, and moves 1 m along +X in each tick. Its window's offset turns the front, local
+        // +Z, a quarter turn about +Y, to +X. The quad is a trapezoid: its corners stay in the window's own plane.
+        var faceEast = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var window = new WindowLightData(
+            Offset: new(new Vector3(0, 0.5f, 0), faceEast),
+            Corner0: new(-1, -0.5f),
+            Corner1: new(1, -0.5f),
+            Corner2: new(0.4f, 0.5f),
+            Corner3: new(-0.4f, 0.5f)
+        );
+        test.World.Spawn(
+            new()
+            {
+                Frame = test.Root,
+                Render = new RenderData { Light = window },
+                Components =
+                [
+                    Lambda.OnTick(
+                        (self, scoped ref events, scoped ref outbox) =>
+                            self.SetTransform(new DPose(new Double3(self.Tick + 1, 3, -5), DQuaternion.Identity))
+                    ),
+                ],
+            }
+        );
+        test.Run(1);
+        test.World.Latest();
+
+        test.Run(1);
+
+        test.World.Latest().Lights.Single().TryGetValue(out WindowRenderLight light).Should().BeTrue();
+        PoseChecks.AssertNear(light.Position, new(2, 1.5f, -5));
+        PoseChecks.AssertNear(light.PreviousPosition, new(1, 1.5f, -5));
+        PoseChecks.AssertNear(Vector3.Transform(Vector3.UnitZ, light.Rotation), new(1, 0, 0), 1e-6f);
+        light.Corner0.Should().Be(new Vector3(-1, -0.5f, 0));
+        light.Corner1.Should().Be(new Vector3(1, -0.5f, 0));
+        light.Corner2.Should().Be(new Vector3(0.4f, 0.5f, 0));
+        light.Corner3.Should().Be(new Vector3(-0.4f, 0.5f, 0));
+    }
+
+    [Fact]
+    public void ARectangularWindowHasItsCornersCounterclockwiseAroundItsCenter()
+    {
+        WindowLightData window = WindowLightData.Rectangle(Pose.Identity, width: 2, height: 1.2f);
+
+        Vector2[] corners = [window.Corner0, window.Corner1, window.Corner2, window.Corner3];
+        corners.Should().Equal(new(-1, -0.6f), new(1, -0.6f), new(1, 0.6f), new(-1, 0.6f));
     }
 
     [Fact]

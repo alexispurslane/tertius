@@ -44,6 +44,8 @@ internal static class ResearchLampSwitch
                 SpotRenderLight spot => Selected(spot.Position - eye, 0) ? spot with { Power = 0 } : spot,
                 TubeRenderLight tube => Selected(tube.Position - eye, 0) ? tube with { Power = 0 } : tube,
                 RectRenderLight rect => Selected(rect.Position - eye, 0) ? rect with { Power = 0 } : rect,
+                // A window has no power of its own to switch: its light is what lies behind it.
+                WindowRenderLight window => window,
                 null => snapshot.Lights[i],
             };
     }

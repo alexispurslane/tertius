@@ -64,6 +64,7 @@ public sealed class LightDataUnionTests
             SpotLightData { InnerConeAngle: var inner, OuterConeAngle: var outer } => $"spot {inner} {outer}",
             TubeLightData { Length: var length } => $"tube {length}",
             RectLightData { Width: var width } => $"rect {width}",
+            WindowLightData { Corner1: var corner } => $"window {corner.X}",
             null => "none",
         };
 
@@ -221,6 +222,7 @@ public sealed class LightDataUnionTests
             SpotLightData { Radius: var radius } => radius,
             TubeLightData { Radius: var radius } => radius,
             RectLightData => 0,
+            WindowLightData => 0,
             null => 0,
         };
 
@@ -440,7 +442,13 @@ public sealed class LightDataUnionTests
             .Select(constructor => constructor.GetParameters().Single().ParameterType)
             .Should()
             .BeEquivalentTo(
-                [typeof(PointLightData), typeof(SpotLightData), typeof(TubeLightData), typeof(RectLightData)],
+                [
+                    typeof(PointLightData),
+                    typeof(SpotLightData),
+                    typeof(TubeLightData),
+                    typeof(RectLightData),
+                    typeof(WindowLightData),
+                ],
                 "a light is made from one case and nothing else"
             );
     }

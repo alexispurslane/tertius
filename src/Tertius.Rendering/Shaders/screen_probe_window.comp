@@ -1,0 +1,52 @@
+#version 460
+// The windows' maps of the outside (issue #219, window_light.glsl): one workgroup per window, one invocation per texel of
+// its map. Each texel traces one ray in a jittered direction of its square, from a jittered point of the window, lifted
+// off the pane's plane toward the outside. The ray sees the drawn instances but no pane, and its hit is lit as the
+// probes' hits are (ray_hit.glsl). The texel blends the hit's light into its running mean, or starts over in a slot that
+// is new this frame.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+#include "window_light.glsl"
+
+layout(local_size_x = 256) in;
+
+// The cone of one texel's ray, in rad: the side of a square of the texel's solid angle, 2π / 256.
+const float TexelSpread = 0.157;
+
+void main()
+{
+    uint w = gl_WorkGroupID.x;
+    uint texel = gl_LocalInvocationIndex;
+    if (w >= windowCount())
+        return;
+    WindowRecord window = windowRecord(w);
+    vec3 u, v, out_;
+    windowAxes(window, u, v, out_);
+    // Two R2 sequences over the frames, shifted by the texel and the slot: one places the direction in the texel's square,
+    // the other the ray's start on the window.
+    uint h = probeHash(texel + WindowMapTexels * window.info.x);
+    vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
+    float frame = float(probe.frameIndex % 65536u);
+    vec2 jitter = fract(shift + frame * vec2(0.7548776662466927, 0.5698402909980532));
+    vec2 st = fract(shift.yx + frame * vec2(0.5698402909980532, 0.7548776662466927));
+    vec2 square = (vec2(texel % WindowMapSide, texel / WindowMapSide) + jitter) / float(WindowMapSide);
+    vec3 local = windowHemisphereDirection(square);
+    vec3 direction = normalize(u * local.x + v * local.y + out_ * local.z);
+    vec3 point = windowPoint(window, st);
+    vec3 origin = point + out_ * originOffsetAt(point);
+    RayHit hit = traceRayOf(origin, direction, MissDistance, RaySeenMask);
+    vec3 light = hit.hit ? hitRadiance(hit, origin, direction, TexelSpread, CacheNone)
+                         : missRadiance(direction, window.hemisphere, point);
+    light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+
+    WindowTable table = WindowTable(probe.windows);
+    uint at = window.info.x * WindowMapTexels + texel;
+    vec4 last = table.maps[at];
+    float samples = window.info.y != 0u ? 1.0 : min(last.a + 1.0, WindowMapSamples);
+    table.maps[at] = vec4(mix(window.info.y != 0u ? vec3(0.0) : last.rgb, light, 1.0 / samples), samples);
+}

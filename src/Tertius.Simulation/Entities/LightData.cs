@@ -100,15 +100,55 @@ public readonly record struct RectLightData(
 }
 
 /// <summary>
+/// A window that an entity carries: an opening whose light is what lies behind it (ARCHITECTURE.md, "Window lights"). It is
+/// a flat convex quad in the local XY plane of the entity's pose composed with <see cref="Offset"/>, and its front, local
+/// +Z, faces the room that it lights. The renderer measures the light that reaches the quad from behind, in each
+/// direction, and gives it to the surfaces in front of it, with their shadows. The entity's own mesh is the window's pane:
+/// a ray from the front that meets it counts no light there, because the window's light holds what lies beyond it, as a
+/// lamp's panel holds its light. The quad belongs in the outer face of the opening, so that the whole depth of the opening
+/// lies in front of it: the renderer finds the shadows in front of a window exactly, and those behind it only on average.
+/// </summary>
+/// <param name="Offset">The window's pose relative to the entity. A zeroed rotation, as in a defaulted pose, counts as the identity.</param>
+/// <param name="Corner0">The first corner of the quad in the local XY plane, in m.</param>
+/// <param name="Corner1">The second corner, counterclockwise from the first seen from the front.</param>
+/// <param name="Corner2">The third corner.</param>
+/// <param name="Corner3">The fourth corner.</param>
+public readonly record struct WindowLightData(
+    Pose Offset,
+    Vector2 Corner0,
+    Vector2 Corner1,
+    Vector2 Corner2,
+    Vector2 Corner3
+)
+{
+    /// <summary>A rectangular window of <paramref name="width"/> along local X by <paramref name="height"/> along local Y, centered on its pose.</summary>
+    public static WindowLightData Rectangle(Pose offset, float width, float height) =>
+        new(
+            Offset: offset,
+            Corner0: new(-width / 2, -height / 2),
+            Corner1: new(width / 2, -height / 2),
+            Corner2: new(width / 2, height / 2),
+            Corner3: new(-width / 2, height / 2)
+        );
+}
+
+/// <summary>
 /// The dynamic light that an entity carries: a <see cref="PointLightData"/>, a <see cref="SpotLightData"/>, a
-/// <see cref="TubeLightData"/> or a <see cref="RectLightData"/>. The default
+/// <see cref="TubeLightData"/>, a <see cref="RectLightData"/> or a <see cref="WindowLightData"/>. The default
 /// value holds no light, so an entity whose <see cref="RenderData.Light"/> is the default carries none and puts nothing in
 /// the render snapshot. To switch a light off and on again, keep the light value and write the default over it.
 /// </summary>
 /// <remarks>
 /// This is a generated union (https://github.com/alexispurslane/tertius/wiki/union-tooling) of <see cref="PointLightData"/>,
-/// <see cref="SpotLightData"/>, <see cref="TubeLightData"/> and <see cref="RectLightData"/>. Equality needs the same case and the same fields, and counts a NaN as equal to a NaN, as
+/// <see cref="SpotLightData"/>, <see cref="TubeLightData"/>, <see cref="RectLightData"/> and <see cref="WindowLightData"/>.
+/// Equality needs the same case and the same fields, and counts a NaN as equal to a NaN, as
 /// <see cref="Vector3.Equals(Vector3)"/> does.
 /// </remarks>
-[GeneratedUnion(typeof(PointLightData), typeof(SpotLightData), typeof(TubeLightData), typeof(RectLightData))]
+[GeneratedUnion(
+    typeof(PointLightData),
+    typeof(SpotLightData),
+    typeof(TubeLightData),
+    typeof(RectLightData),
+    typeof(WindowLightData)
+)]
 public readonly partial struct LightData;

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
@@ -17,7 +18,7 @@ internal struct ScreenProbePush
     public ulong LastHistory;
     public ulong History;
     public ulong LastRecords;
-    public ulong LastRadiance;
+    public ulong Windows;
     public uint ProbesX;
     public uint ProbesY;
     public uint FrameIndex;
@@ -48,6 +49,11 @@ internal struct ScreenProbePush
 /// docs/research/issue-227/README.md), and two more steps follow the rays: the cache's sweep
 /// (screen_probe_cache_sweep.comp), which frees the cells that no ray read and lists the others, and its update
 /// (screen_probe_cache.comp), whose rays from each listed cell gather the light of one more bounce.
+/// </para>
+/// <para>
+/// A frame with windows (<see cref="PreparedScene.Windows"/>, issue #219, window_light.glsl) uploads their table, and one
+/// more step follows the rays: the windows' maps of the outside (screen_probe_window.comp). The harmonics then add each
+/// window's light, and the cache's update adds it to its cells.
 /// </para>
 /// <para>
 /// Every buffer is a device address in the push constants, sized for the targets' largest extent. The probe records and
@@ -91,6 +97,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // How far the eye can stand from the cache's fixed point along each axis before the cache starts over, in m.
     private const double CacheReach = 64;
 
+    /// <summary>The most windows that a frame gathers, the nearest to the eye: window_light.glsl's MaxWindows.</summary>
+    public const int MaxWindows = 64;
+
+    // The bytes of the windows' table: its header, a record of each window, and a map of 16 × 16 float4 for each slot.
+    private const int WindowRecordBytes = 112;
+    private const ulong WindowMapBytes = 16 * 16 * 16;
+    private const ulong WindowTableBytes = 16 + MaxWindows * WindowRecordBytes + MaxWindows * WindowMapBytes;
+
     /// <summary>
     /// Whether the probes' hits read the hash grid cache of issue #227 for the light of more bounces: on, or off with
     /// TERTIUS_PROBE_CACHE=0, which draws #223's single bounce.
@@ -111,6 +125,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline temporal;
     private readonly Pipeline cacheSweep;
     private readonly Pipeline cacheUpdate;
+    private readonly Pipeline windowMaps;
+    private readonly GpuBuffer windowTable;
+
+    // THE WINDOWS' SLOTS: the slot of each window's map by its entity, kept while the window is among the frame's windows,
+    // so that its map gathers over the frames.
+    private readonly Dictionary<Entity, int> windowSlots = [];
+    private readonly bool[] slotTaken = new bool[MaxWindows];
+    private readonly List<int> nearestWindows = [];
+    private readonly List<Entity> leftWindows = [];
+    private readonly uint[] windowWords = new uint[(16 + MaxWindows * WindowRecordBytes) / 4];
+    private Vector4[] paneHemispheres = [];
     private GpuBuffer claims;
     private bool cacheCleared;
 
@@ -164,6 +189,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
+        windowMaps = Kernel("probe window maps", "screen_probe_window.comp");
+        windowTable = GpuBuffer.Create(
+            device: device,
+            allocator: allocator,
+            size: WindowTableBytes,
+            usage: BufferUsageFlags.StorageBufferBit
+                | BufferUsageFlags.ShaderDeviceAddressBit
+                | BufferUsageFlags.TransferDstBit,
+            memoryUsage: MemoryUsage.GpuOnly,
+            name: "probe windows"
+        );
         CacheTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
@@ -249,6 +285,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Extent2D extent = context.Extent;
         (uint probesX, uint probesY) = ProbesOf(extent);
         Begin(context);
+        int windows = UploadWindows(context);
 
         frameIndex++;
         var push = new ScreenProbePush
@@ -266,6 +303,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             FrameIndex = frameIndex,
             Cache = CacheBounces ? CacheTable.Address : 0,
             Claims = claims.Address,
+            Windows = windows > 0 ? windowTable.Address : 0,
         };
 
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
@@ -274,6 +312,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         push.Filtered = radiance[0].Address;
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
+
+        if (windows > 0)
+        {
+            Dispatch(context: context, pipeline: windowMaps, push: ref push, x: (uint)windows, y: 1);
+            context.TimeStep("window maps");
+        }
 
         if (CacheBounces)
             RecordCache(context, ref push);
@@ -295,6 +339,93 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         RecordPixels(context: context, push: ref push, extent: extent);
     }
+
+    /// <summary>
+    /// Writes the windows' table (window_light.glsl) for this frame: the <see cref="MaxWindows"/> windows nearest the eye,
+    /// each with the slot of its map. A window keeps its slot while it stays among them, and a window that takes a free
+    /// slot marks it new, so that its map starts over. Returns how many windows the table holds.
+    /// </summary>
+    private int UploadWindows(FrameContext context)
+    {
+        List<PreparedWindow> windows = context.Scene.Windows;
+        nearestWindows.Clear();
+        for (int i = 0; i < windows.Count; i++)
+            nearestWindows.Add(i);
+        if (nearestWindows.Count > MaxWindows)
+        {
+            nearestWindows.Sort((a, b) => DistanceOf(windows[a]).CompareTo(DistanceOf(windows[b])));
+            nearestWindows.RemoveRange(MaxWindows, nearestWindows.Count - MaxWindows);
+        }
+
+        // Free the slots of the windows that left, then give the new windows the free slots.
+        leftWindows.Clear();
+        foreach (Entity entity in windowSlots.Keys)
+            if (!nearestWindows.Exists(i => windows[i].Entity == entity))
+                leftWindows.Add(entity);
+        foreach (Entity entity in leftWindows)
+        {
+            slotTaken[windowSlots[entity]] = false;
+            windowSlots.Remove(entity);
+        }
+        if (nearestWindows.Count == 0)
+            return 0;
+
+        // A map's ray that leaves the ray scene reads the hemisphere of the window's pane, as a probe's reads its surface's.
+        if (paneHemispheres.Length < windows.Count)
+            paneHemispheres = new Vector4[windows.Count];
+        Array.Clear(paneHemispheres);
+        foreach (ref readonly PreparedInstance p in context.Scene.PlacedSpan)
+            if (p.Window is { } pane)
+                paneHemispheres[pane] = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
+
+        uint[] table = windowWords;
+        table[0] = (uint)nearestWindows.Count;
+        Span<float> words = MemoryMarshal.Cast<uint, float>(table);
+        for (int k = 0; k < nearestWindows.Count; k++)
+        {
+            PreparedWindow window = windows[nearestWindows[k]];
+            bool fresh = !windowSlots.TryGetValue(window.Entity, out int slot);
+            if (fresh)
+            {
+                slot = Array.IndexOf(slotTaken, false);
+                slotTaken[slot] = true;
+                windowSlots[window.Entity] = slot;
+            }
+            int at = (16 + k * WindowRecordBytes) / 4;
+            Write(words, at, window.Corner0);
+            Write(words, at + 4, window.Corner1);
+            Write(words, at + 8, window.Corner2);
+            Write(words, at + 12, window.Corner3);
+            Write(words, at + 16, window.Front);
+            Vector4 hemisphere = paneHemispheres[nearestWindows[k]];
+            Write(words, at + 20, new(hemisphere.X, hemisphere.Y, hemisphere.Z));
+            words[at + 23] = hemisphere.W;
+            table[at + 24] = (uint)slot;
+            table[at + 25] = fresh ? 1u : 0u;
+        }
+
+        TransferBarrier(context);
+        fixed (uint* data = table)
+            context.Vk.CmdUpdateBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: windowTable.Handle,
+                dstOffset: 0,
+                dataSize: (ulong)(16 + nearestWindows.Count * WindowRecordBytes),
+                pData: data
+            );
+        TransferBarrier(context);
+        return nearestWindows.Count;
+    }
+
+    private static void Write(Span<float> words, int at, Vector3 value)
+    {
+        words[at] = value.X;
+        words[at + 1] = value.Y;
+        words[at + 2] = value.Z;
+    }
+
+    /// <summary>The squared distance of a window's first corner from the eye, by which the nearest windows are kept.</summary>
+    private static float DistanceOf(in PreparedWindow window) => window.Corner0.LengthSquared();
 
     /// <summary>The cache's sweep and update (probe_cache.glsl), after the probes' rays.</summary>
     private void RecordCache(FrameContext context, ref ScreenProbePush push)
@@ -620,5 +751,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     {
         DestroyBuffers();
         CacheTable.Dispose();
+        windowTable.Dispose();
     }
 }

@@ -35,7 +35,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastHistory; // the last frame's history per pixel: 2 vec4 (light, then the count)
     uvec2 history;     // this frame's history per pixel
     uvec2 lastRecords; // the last frame's probes
-    uvec2 lastRadiance;// the last frame's filtered cells
+    uvec2 windows;     // the windows' table (window_light.glsl), or 0 without windows
     uvec2 probes;      // x, y: the probes across and down this frame
     uint frameIndex;   // the draw's index, which turns the jitter
     uint step;         // the dispatch's own number: the filter's pass

@@ -33,6 +33,11 @@ struct RayInstance
     float hemisphereX;
     float hemisphereY;
     float hemisphereZ;
+    // A window's pane (RayWindow): the front of its window (window_light.glsl), which faces the room, and a word of padding.
+    float frontX;
+    float frontY;
+    float frontZ;
+    uint padding;
 };
 
 const uint RayHoldsLight = 1u;
@@ -40,10 +45,14 @@ const uint RayCutout = 2u;
 const uint RayTwoSided = 4u;
 const uint RayHemisphereAlong = 8u;
 const uint RayHemisphereAway = 16u;
+// A window's pane, in the mask RayWindowMask alone.
+const uint RayWindow = 32u;
 // The instance mask's bits (RayScenePass.SeenMask and CasterMask): the probes' rays see the drawn instances, and the shadow
 // rays see the shadow casters, as the shadow maps do.
 const uint RaySeenMask = 1u;
 const uint RayCasterMask = 2u;
+// The panes of the windows (window_light.glsl), which the probes' and the cache's rays meet from the room's side alone.
+const uint RayWindowMask = 4u;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RayInstances { RayInstance items[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayIndices { uint indices[]; };
@@ -109,7 +118,8 @@ bool coversTexel(RayInstance instance, uint primitive, vec2 barycentrics)
     return alpha >= m.alphaCutoff;
 }
 
-// The candidates of a ray query: a cutout instance's triangle counts only where its texel covers the hit.
+// The candidates of a ray query: a cutout instance's triangle counts only where its texel covers the hit, and a
+// window's pane only for a ray that leaves the room through it. A ray from outside passes the pane into the room.
 void proceed(rayQueryEXT q)
 {
     while (rayQueryProceedEXT(q))
@@ -117,7 +127,12 @@ void proceed(rayQueryEXT q)
         if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;
         RayInstance instance = rayInstance(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
-        if (coversTexel(instance, rayQueryGetIntersectionPrimitiveIndexEXT(q, false),
+        if ((instance.flags & RayWindow) != 0u)
+        {
+            if (dot(rayQueryGetWorldRayDirectionEXT(q), vec3(instance.frontX, instance.frontY, instance.frontZ)) < 0.0)
+                rayQueryConfirmIntersectionEXT(q);
+        }
+        else if (coversTexel(instance, rayQueryGetIntersectionPrimitiveIndexEXT(q, false),
                 rayQueryGetIntersectionBarycentricsEXT(q, false)))
             rayQueryConfirmIntersectionEXT(q);
     }
@@ -189,11 +204,12 @@ struct RayHit
     vec2 barycentrics;
 };
 
-RayHit traceRay(vec3 origin, vec3 direction, float reach)
+// The closest hit of a ray among the instances of `mask`.
+RayHit traceRayOf(vec3 origin, vec3 direction, float reach, uint mask)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(probe.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, 0.0,
-        direction, reach);
+    rayQueryInitializeEXT(q, accelerationStructureEXT(probe.topLevel), gl_RayFlagsNoneEXT, mask, origin, 0.0, direction,
+        reach);
     proceed(q);
     RayHit h;
     h.hit = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
@@ -202,6 +218,12 @@ RayHit traceRay(vec3 origin, vec3 direction, float reach)
     h.primitive = h.hit ? rayQueryGetIntersectionPrimitiveIndexEXT(q, true) : 0u;
     h.barycentrics = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
     return h;
+}
+
+// The closest hit of a probe's or the cache's ray: a drawn instance, or a window's pane from the room's side.
+RayHit traceRay(vec3 origin, vec3 direction, float reach)
+{
+    return traceRayOf(origin, direction, reach, RaySeenMask | RayWindowMask);
 }
 
 // The texture level of detail at a hit: the ray's cone of `spread` rad across `t` m, over the triangle's texels per
@@ -242,6 +264,9 @@ vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
 vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
 {
     RayInstance instance = rayInstance(h.instance);
+    // A window's light holds what lies beyond its pane (window_light.glsl).
+    if ((instance.flags & RayWindow) != 0u)
+        return vec3(0.0);
     RayVertexWords mesh = RayVertexWords(instance.vertices);
     uvec3 c = triangleCorners(instance, h.primitive);
     vec3 b = vec3(1.0 - h.barycentrics.x - h.barycentrics.y, h.barycentrics);

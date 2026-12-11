@@ -155,16 +155,56 @@ public readonly record struct RectRenderLight(
 }
 
 /// <summary>
+/// A window of the snapshot: a flat convex quad whose light is what lies behind it (ARCHITECTURE.md, "Window lights"). Its
+/// corners lie in the local XY plane, counterclockwise seen from the front, local +Z, which faces the room. Its places and
+/// rotations follow the rules of a <see cref="RectRenderLight"/>. The entity that carries it is the window's pane.
+/// </summary>
+/// <param name="EntityIndex">As for <see cref="PointRenderLight"/>: the slot names the window within one snapshot.</param>
+/// <param name="EntityGeneration">As for <see cref="PointRenderLight"/>.</param>
+/// <param name="Position">The origin of the quad's plane, relative to the render origin, in the axes of the camera's frame, in meters.</param>
+/// <param name="PreviousPosition">The origin at the tick before, relative to the same origin, as an instance's.</param>
+/// <param name="Rotation">Takes local X and Y to the quad's plane and +Z to its front, in the camera frame's axes.</param>
+/// <param name="PreviousRotation">The rotation at the tick before.</param>
+/// <param name="Corner0">The first corner in the local XY plane, in m. Its z is 0.</param>
+/// <param name="Corner1">The second corner, counterclockwise from the first seen from the front.</param>
+/// <param name="Corner2">The third corner.</param>
+/// <param name="Corner3">The fourth corner.</param>
+/// <param name="ChainDepth">As for <see cref="PointRenderLight"/>.</param>
+public readonly record struct WindowRenderLight(
+    uint EntityIndex,
+    uint EntityGeneration,
+    Vector3 Position,
+    Vector3 PreviousPosition,
+    Quaternion Rotation,
+    Quaternion PreviousRotation,
+    Vector3 Corner0,
+    Vector3 Corner1,
+    Vector3 Corner2,
+    Vector3 Corner3,
+    ushort ChainDepth
+)
+{
+    /// <summary>As for <see cref="PointRenderLight.Entity"/>.</summary>
+    public Entity Entity => new(Index: EntityIndex, Generation: EntityGeneration);
+}
+
+/// <summary>
 /// One light of a <see cref="RenderSnapshot"/>: a <see cref="PointRenderLight"/>, a <see cref="SpotRenderLight"/>, a
-/// <see cref="TubeRenderLight"/> or a <see cref="RectRenderLight"/>.
+/// <see cref="TubeRenderLight"/>, a <see cref="RectRenderLight"/> or a <see cref="WindowRenderLight"/>.
 /// The default value holds no light. The renderer skips it.
 /// </summary>
 /// <remarks>
 /// The union generator writes its union members (https://github.com/alexispurslane/tertius/wiki/union-tooling). A light reads only the values of its own
-/// case. The cases share their slots by type, so the union takes the fields of one spot light, a rectangle light's two
-/// rotations and its kind byte, 120 bytes: a tube light's fields fit in a spot light's.
+/// case. The cases share their slots by type, so the union takes the fields of one window (six vectors and two
+/// rotations), a spot light's four floats and its kind byte: a tube light's and a rectangle light's fields fit in those.
 /// Equality needs the same case and the same values, and counts a NaN as equal to a NaN, as
 /// <see cref="Vector3.Equals(Vector3)"/> does.
 /// </remarks>
-[GeneratedUnion(typeof(PointRenderLight), typeof(SpotRenderLight), typeof(TubeRenderLight), typeof(RectRenderLight))]
+[GeneratedUnion(
+    typeof(PointRenderLight),
+    typeof(SpotRenderLight),
+    typeof(TubeRenderLight),
+    typeof(RectRenderLight),
+    typeof(WindowRenderLight)
+)]
 public readonly partial struct RenderLight;

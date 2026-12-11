@@ -6,6 +6,10 @@
 // irradiance that the rays carry back holds one bounce more than the cache held before, and the frames add the bounces
 // one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and
 // writes it to this frame's parity.
+//
+// The windows' light (issue #219, window_light.glsl) adds by one visibility ray: the cell picks one window by its light
+// without shadows, and the ray scales the light of all the windows that the anchor faces. A ray that meets a pane counts
+// nothing, as for the probes.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -13,8 +17,37 @@
 #include "gbuffer_surface.glsl"
 #include "sky.glsl"
 #include "ray_hit.glsl"
+#include "window_light.glsl"
 
 layout(local_size_x = 64) in;
+
+// The windows' irradiance at an anchor, with the shadow of one ray to a window that the cell picks in proportion to the
+// windows' light, by `seed` and the frame.
+vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed)
+{
+    uint count = windowCount();
+    if (count == 0u)
+        return vec3(0.0);
+    vec3 total = vec3(0.0);
+    for (uint w = 0u; w < count; w++)
+        total += windowIrradiance(w, position, normal);
+    float sum = dot(total, vec3(0.2126, 0.7152, 0.0722));
+    if (sum <= 0.0)
+        return vec3(0.0);
+    uint pick = probeHash(seed ^ probeHash(probe.frameIndex));
+    float target = float(pick >> 8) / 16777216.0 * sum;
+    uint chosen = count - 1u;
+    for (uint w = 0u; w < count; w++)
+    {
+        target -= dot(windowIrradiance(w, position, normal), vec3(0.2126, 0.7152, 0.0722));
+        if (target < 0.0)
+        {
+            chosen = w;
+            break;
+        }
+    }
+    return total * windowVisibility(chosen, position, normal, 1u, pick);
+}
 
 // The rays of each active cell in each frame.
 const uint CacheRays = 1u;
@@ -25,7 +58,7 @@ const float CacheRaySpread = 0.8;
 // ray from the anchor's origin back into its own surface meets that instance. A ray that meets nothing gives no up.
 vec4 anchorHemisphere(vec3 origin, vec3 normal, vec3 position)
 {
-    RayHit h = traceRay(origin, -normal, 2.0 * originOffsetAt(position));
+    RayHit h = traceRayOf(origin, -normal, 2.0 * originOffsetAt(position), RaySeenMask);
     return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
 }
 
@@ -69,7 +102,7 @@ void main()
             : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
         sum += any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
     }
-    vec3 irradiance = PI * sum / float(CacheRays);
+    vec3 irradiance = PI * sum / float(CacheRays) + windowsIrradiance(position, normal, h);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
     float samples = min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);

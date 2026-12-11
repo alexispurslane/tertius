@@ -127,6 +127,9 @@ internal sealed class SceneBatcher(
     // The entities of this frame's snapshot that hold a light, which the lights carry. Refilled each frame.
     private readonly HashSet<Entity> lightHolders = [];
 
+    // The place in PreparedScene.Windows of the window that each entity carries. Refilled each frame.
+    private readonly Dictionary<Entity, int> windowOf = [];
+
     // The snapshot's instances with each model expanded into its parts: what every collector of the frame reads.
     private readonly ModelExpansion expansion = new();
 
@@ -527,6 +530,7 @@ internal sealed class SceneBatcher(
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
         FrameMeshCursor frameMeshes = FrameMeshes(scene);
         CollectLightHolders(snapshot);
+        CollectWindows(snapshot: snapshot, alpha: alpha, scene: scene);
         bool fitsMaps = scene.Ambient.TryGetValue(out MapAmbient _);
         var join = new MotionJoin(frame: frame, previousEye: scene.PreviousView.Eye);
         for (int index = 0; index < instances.Length; index++)
@@ -548,7 +552,8 @@ internal sealed class SceneBatcher(
                 placement: placement,
                 materials: materials,
                 maps: scene.MapCount,
-                holdsLight: lightHolders.Contains(instance.Entity)
+                holdsLight: lightHolders.Contains(instance.Entity),
+                window: windowOf.TryGetValue(instance.Entity, out int window) ? window : null
             ) with
             {
                 PlacedIndex = scene.PlacedCount - 1,
@@ -709,7 +714,8 @@ internal sealed class SceneBatcher(
         Placement placement,
         ReadOnlySpan<MaterialInfo> materials,
         int maps,
-        bool holdsLight
+        bool holdsLight,
+        int? window
     )
     {
         uint material = MaterialStore.Resolve(instance.Material, materials.Length);
@@ -730,6 +736,7 @@ internal sealed class SceneBatcher(
             Hemisphere = instance.Hemisphere,
             Map = EnvironmentChain.MapOf(instance.ChainDepth, maps),
             HoldsLight = holdsLight,
+            Window = window,
         };
     }
 
@@ -748,12 +755,74 @@ internal sealed class SceneBatcher(
                 SpotRenderLight spot => spot.Entity,
                 TubeRenderLight tube => tube.Entity,
                 RectRenderLight rect => rect.Entity,
+                WindowRenderLight window => window.Entity,
                 // A light that holds no case is no light, and the renderer skips it.
                 null => null,
             };
             if (holder is { } entity)
                 lightHolders.Add(entity);
         }
+    }
+
+    /// <summary>
+    /// The smallest area of a window that the frame keeps, in m²: a quad below it lets no light through that a probe could
+    /// see, and its plane's normal would round to noise.
+    /// </summary>
+    internal const float MinWindowArea = 1e-6f;
+
+    /// <summary>
+    /// Fills <see cref="PreparedScene.Windows"/> with each window of <paramref name="snapshot"/> at alpha, camera-relative,
+    /// and <see cref="windowOf"/> with the place of each one by its entity (ARCHITECTURE.md, "Window lights"). A window
+    /// whose places or rotations are not finite, or whose area is below <see cref="MinWindowArea"/>, is left out.
+    /// </summary>
+    private void CollectWindows(RenderSnapshot snapshot, float alpha, PreparedScene scene)
+    {
+        windowOf.Clear();
+        Vector3 eye = scene.Camera.Offset;
+        foreach (ref readonly RenderLight light in CollectionsMarshal.AsSpan(snapshot.Lights))
+        {
+            if (!light.TryGetValue(out WindowRenderLight window) || WindowOf(window, alpha, eye) is not { } prepared)
+                continue;
+            windowOf[window.Entity] = scene.Windows.Count;
+            scene.Windows.Add(prepared);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="window"/> at alpha, relative to <paramref name="eye"/>: its rotation by <see cref="Interpolate"/> and
+    /// its place by a lerp, or null for a window that is not finite or too small.
+    /// </summary>
+    private static PreparedWindow? WindowOf(in WindowRenderLight window, float alpha, Vector3 eye)
+    {
+        if (
+            !ShaderInput.IsFinite(window.Position)
+            || !ShaderInput.IsFinite(window.PreviousPosition)
+            || !IsFinite(window.Rotation)
+            || !IsFinite(window.PreviousRotation)
+        )
+            return null;
+        Quaternion rotation = Interpolate(window.PreviousRotation, window.Rotation, alpha);
+        Vector3 origin = Vector3.Lerp(window.PreviousPosition, window.Position, alpha) - eye;
+        Vector3 Corner(Vector3 local) => origin + Vector3.Transform(local with { Z = 0 }, rotation);
+        var prepared = new PreparedWindow(
+            Entity: window.Entity,
+            Corner0: Corner(window.Corner0),
+            Corner1: Corner(window.Corner1),
+            Corner2: Corner(window.Corner2),
+            Corner3: Corner(window.Corner3),
+            Front: Vector3.Transform(Vector3.UnitZ, rotation)
+        );
+        Vector3 doubled =
+            Vector3.Cross(prepared.Corner1 - prepared.Corner0, prepared.Corner2 - prepared.Corner0)
+            + Vector3.Cross(prepared.Corner2 - prepared.Corner0, prepared.Corner3 - prepared.Corner0);
+        float area = Vector3.Dot(doubled, prepared.Front) / 2;
+        return ShaderInput.IsFinite(prepared.Corner0)
+            && ShaderInput.IsFinite(prepared.Corner1)
+            && ShaderInput.IsFinite(prepared.Corner2)
+            && ShaderInput.IsFinite(prepared.Corner3)
+            && area >= MinWindowArea
+            ? prepared
+            : null;
     }
 
     /// <summary>
@@ -1396,6 +1465,7 @@ internal sealed class SceneBatcher(
                 Spread: new LightSpread(FaceOf(rect, alpha)),
                 ChainDepth: rect.ChainDepth
             ),
+            WindowRenderLight => throw new UnreachableException("A window does not shine into the light list."),
             null => throw new UnreachableException("A light that shines holds a case."),
         };
 
@@ -1459,6 +1529,8 @@ internal sealed class SceneBatcher(
             SpotRenderLight spot => Shines(spot),
             TubeRenderLight tube => Shines(tube),
             RectRenderLight rect => Shines(rect),
+            // A window sends no light of its own into the light list: the screen probes gather what lies behind it.
+            WindowRenderLight => false,
             null => false,
         };
 

@@ -92,5 +92,6 @@ public sealed class AttachedEntityMapTests
             SpotRenderLight spot => (spot.Entity, spot.ChainDepth),
             TubeRenderLight tube => (tube.Entity, tube.ChainDepth),
             RectRenderLight rect => (rect.Entity, rect.ChainDepth),
+            WindowRenderLight window => (window.Entity, window.ChainDepth),
         };
 }

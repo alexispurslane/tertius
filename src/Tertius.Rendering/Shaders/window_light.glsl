@@ -1,0 +1,223 @@
+// The window lights (issue #219, docs/research/issue-219/README.md): the light that comes into a room through a window,
+// gathered as an area light instead of by the chance that a probe's ray finds the window. A shader that includes this
+// file includes screen_probe.glsl and ray_hit.glsl first.
+//
+// A WINDOW is a convex quad in the plane of its pane, camera-relative in world axes, whose front faces the room
+// (WindowRenderLight, PreparedWindow). A ray of the probes or of the cache that meets a pane from the room's side counts
+// nothing (ray_hit.glsl, RayWindowMask), because the window's light holds what lies beyond it.
+//
+// THE MAP. Each window keeps the radiance of the outside over its outward hemisphere in WindowMapSide² texels of equal
+// solid angle (windowHemisphereDirection), in the window's own axes, so that the map turns with its ship. In every frame
+// one ray per texel starts at a jittered point of the quad (screen_probe_window.comp) and blends its hit's light into the
+// texel's running mean of up to WindowMapSamples samples. The map assumes that the outside is far compared with the
+// window: every point of the window sees the same radiance along one direction.
+//
+// THE GATHER. A probe in front of a window splits the quad into n × n patches by its size in the probe's view. Each patch
+// sends the map's radiance along the direction to its center, over its solid angle (Van Oosterom and Strackee 1983).
+// The sum over the patches above the probe's horizon is the window's light without shadows. A few visibility rays to
+// jittered points of the window give the share of the window that the probe sees, and that share scales the window's
+// light. The rays are shared between the windows by their light without shadows (screen_probe_harmonics.comp).
+#ifndef TERTIUS_WINDOW_LIGHT_GLSL
+#define TERTIUS_WINDOW_LIGHT_GLSL
+
+// The most windows that a frame gathers (ScreenProbePass.MaxWindows).
+const uint MaxWindows = 64u;
+const uint WindowMapSide = 16u;
+const uint WindowMapTexels = WindowMapSide * WindowMapSide;
+// The most samples that a texel of a map averages: the map follows a change of the outside over about as many frames.
+const float WindowMapSamples = 16.0;
+// The most patches along each side of a window, and the angle of a patch's side in the probe's view, in rad.
+const uint WindowMaxPatches = 4u;
+const float WindowPatchAngle = 0.25;
+
+// One window: its four corners (xyz) in order around its front, its front (xyz), the hemisphere of its pane as
+// rayHemisphere gives it, which a map's ray that leaves the ray scene reads, and its map's slot (x) and whether the slot
+// is new this frame (y, 1), so that its first rays replace what the slot held.
+struct WindowRecord
+{
+    vec4 corners[4];
+    vec4 front;
+    vec4 hemisphere;
+    uvec4 info;
+};
+
+// The windows' table (ScreenProbePass.WindowTableBytes): the header (x the windows of this frame), the records, then the
+// maps of the MaxWindows slots, WindowMapTexels texels each, rgb the radiance and a the samples.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer WindowTable
+{
+    uvec4 header;
+    WindowRecord windows[MaxWindows];
+    vec4 maps[];
+};
+
+uint windowCount()
+{
+    return probe.windows == uvec2(0u) ? 0u : min(WindowTable(probe.windows).header.x, MaxWindows);
+}
+
+WindowRecord windowRecord(uint w)
+{
+    return WindowTable(probe.windows).windows[w];
+}
+
+// The window's axes: u along its first edge, v across it, and out, the normal that leaves the room.
+void windowAxes(WindowRecord window, out vec3 u, out vec3 v, out vec3 out_)
+{
+    out_ = -window.front.xyz;
+    u = normalize(window.corners[1].xyz - window.corners[0].xyz);
+    u = normalize(u - out_ * dot(u, out_));
+    v = cross(out_, u);
+}
+
+// The point of the window at (s, t) of its quad, bilinear between its corners.
+vec3 windowPoint(WindowRecord window, vec2 st)
+{
+    vec3 bottom = mix(window.corners[0].xyz, window.corners[1].xyz, st.x);
+    vec3 top = mix(window.corners[3].xyz, window.corners[2].xyz, st.x);
+    return mix(bottom, top, st.y);
+}
+
+// The hemisphere of the map: Clarberg's equal-area octahedral map holds the upper hemisphere in the diamond
+// |x| + |y| <= 1 of its square, and a turn by 45° with a scale of 1 / √2 spreads that diamond over the whole square.
+// Both keep areas in proportion, so every texel of the map covers the same solid angle, 2π / WindowMapTexels.
+vec3 windowHemisphereDirection(vec2 square)
+{
+    vec2 p = square * 2.0 - 1.0;
+    vec2 q = vec2(p.x + p.y, p.y - p.x) * 0.5;
+    return equalAreaDirection(q * 0.5 + 0.5);
+}
+
+vec2 windowHemisphereSquare(vec3 local)
+{
+    vec2 q = equalAreaSquare(vec3(local.xy, max(local.z, 0.0))) * 2.0 - 1.0;
+    return clamp(vec2(q.x - q.y, q.x + q.y) * 0.5 + 0.5, 0.0, 1.0);
+}
+
+// The map's radiance along a direction in the window's axes, bilinear between the texels' centers.
+vec3 windowRadiance(uint slot, vec3 local)
+{
+    vec2 at = windowHemisphereSquare(local) * float(WindowMapSide) - 0.5;
+    vec2 base = floor(at);
+    vec2 f = at - base;
+    ivec2 b = ivec2(base);
+    uint first = slot * WindowMapTexels;
+    WindowTable table = WindowTable(probe.windows);
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < 4; k++)
+    {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 t = clamp(b + o, ivec2(0), ivec2(int(WindowMapSide) - 1));
+        float weight = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        sum += weight * table.maps[first + uint(t.y) * WindowMapSide + uint(t.x)].rgb;
+    }
+    return sum;
+}
+
+// The solid angle of the triangle a b c seen from the origin (Van Oosterom and Strackee 1983).
+float triangleSolidAngle(vec3 a, vec3 b, vec3 c)
+{
+    float la = length(a), lb = length(b), lc = length(c);
+    float numerator = abs(dot(a, cross(b, c)));
+    float denominator = la * lb * lc + dot(a, b) * lc + dot(a, c) * lb + dot(b, c) * la;
+    return 2.0 * atan(numerator, denominator);
+}
+
+// Whether a surface point of unit normal n faces the window: the point lies in front of the window's plane, and some
+// corner lies above the point's horizon.
+bool facesWindow(WindowRecord window, vec3 p, vec3 n)
+{
+    if (dot(p - window.corners[0].xyz, window.front.xyz) <= 0.0)
+        return false;
+    for (int k = 0; k < 4; k++)
+        if (dot(window.corners[k].xyz - p, n) > 0.0)
+            return true;
+    return false;
+}
+
+// The patches along each side of a window seen from p.
+uint windowPatches(WindowRecord window, vec3 p)
+{
+    vec3 a = window.corners[0].xyz - p, b = window.corners[1].xyz - p, c = window.corners[2].xyz - p,
+         d = window.corners[3].xyz - p;
+    float omega = triangleSolidAngle(a, b, c) + triangleSolidAngle(a, c, d);
+    return clamp(uint(ceil(sqrt(omega) / WindowPatchAngle)), 1u, WindowMaxPatches);
+}
+
+// One patch (i, j) of n × n of a window seen from p: the direction to its center, and its solid angle.
+float windowPatch(WindowRecord window, vec3 p, uint n, uint i, uint j, out vec3 direction)
+{
+    float step = 1.0 / float(n);
+    vec2 low = vec2(i, j) * step;
+    vec3 a = windowPoint(window, low) - p;
+    vec3 b = windowPoint(window, low + vec2(step, 0.0)) - p;
+    vec3 c = windowPoint(window, low + vec2(step)) - p;
+    vec3 d = windowPoint(window, low + vec2(0.0, step)) - p;
+    direction = normalize(windowPoint(window, low + 0.5 * step) - p);
+    return triangleSolidAngle(a, b, c) + triangleSolidAngle(a, c, d);
+}
+
+// The window's light at p, of unit normal n, with no shadows: the radiance of each patch above the horizon times its
+// solid angle, projected on the 9 harmonics into c[], which it adds to. Returns the irradiance's luminance, the weight
+// by which the window takes its share of the visibility rays.
+float windowHarmonics(uint w, vec3 p, vec3 n, inout vec3 c[9])
+{
+    WindowRecord window = windowRecord(w);
+    if (!facesWindow(window, p, n))
+        return 0.0;
+    vec3 u, v, out_;
+    windowAxes(window, u, v, out_);
+    uint patches = windowPatches(window, p);
+    float weight = 0.0;
+    for (uint j = 0u; j < patches; j++)
+        for (uint i = 0u; i < patches; i++)
+        {
+            vec3 d;
+            float omega = windowPatch(window, p, patches, i, j, d);
+            float cosine = dot(d, n);
+            if (cosine <= 0.0)
+                continue;
+            vec3 light = windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_))) * omega;
+            float y[9];
+            harmonicsAt(d, y);
+            for (int k = 0; k < 9; k++)
+                c[k] += light * y[k];
+            weight += dot(light, vec3(0.2126, 0.7152, 0.0722)) * cosine;
+        }
+    return weight;
+}
+
+// The irradiance that the window gives p, of unit normal n, with no shadows, from one patch: what the cache weighs the
+// windows by.
+vec3 windowIrradiance(uint w, vec3 p, vec3 n)
+{
+    WindowRecord window = windowRecord(w);
+    if (!facesWindow(window, p, n))
+        return vec3(0.0);
+    vec3 u, v, out_;
+    windowAxes(window, u, v, out_);
+    vec3 d;
+    float omega = windowPatch(window, p, 1u, 0u, 0u, d);
+    return windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_))) * omega * max(dot(d, n), 0.0);
+}
+
+// The share of `rays` visibility rays from p, of unit normal n, to jittered points of window w that no drawn instance
+// blocks. The points spread over the window by the R2 sequence, shifted by `seed`. A ray stops at the window's plane, and
+// the panes are not in its mask.
+float windowVisibility(uint w, vec3 p, vec3 n, uint rays, uint seed)
+{
+    WindowRecord window = windowRecord(w);
+    vec3 origin = p + n * originOffsetAt(p);
+    vec2 shift = vec2(float(seed & 0xffffu), float(seed >> 16)) / 65536.0;
+    uint clear = 0u;
+    for (uint k = 0u; k < rays; k++)
+    {
+        vec2 st = fract(shift + float(k + 1u) * vec2(0.7548776662466927, 0.5698402909980532));
+        vec3 to = windowPoint(window, st) - origin;
+        float reach = length(to);
+        if (reach <= RayOriginOffset || rayIsClearOf(origin, to / reach, reach - RayOriginOffset, RaySeenMask))
+            clear++;
+    }
+    return float(clear) / float(max(rays, 1u));
+}
+
+#endif

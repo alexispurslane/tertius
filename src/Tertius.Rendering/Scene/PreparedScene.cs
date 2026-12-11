@@ -306,6 +306,12 @@ internal struct PreparedInstance
     public bool HoldsLight;
 
     /// <summary>
+    /// The place in <see cref="PreparedScene.Windows"/> of the window that the instance's entity carries, or null. Such an
+    /// instance is the window's pane, which a ray from the room crosses with no light (ARCHITECTURE.md, "Window lights").
+    /// </summary>
+    public int? Window;
+
+    /// <summary>
     /// The instance's place among the frame's placed instances: the number that tells its hair cards from another
     /// instance's, the same in every view and depth range that draws it (<see cref="CardCode.Of"/>).
     /// </summary>
@@ -565,6 +571,12 @@ internal sealed class PreparedScene
     public PreparedLight[] Lights = new PreparedLight[16];
 
     public int LightCount;
+
+    /// <summary>
+    /// The windows of the frame, in the order of the snapshot (ARCHITECTURE.md, "Window lights"). They are no lights of
+    /// <see cref="Lights"/>: the screen probes and their cache gather their light.
+    /// </summary>
+    public readonly List<PreparedWindow> Windows = [];
 
     /// <summary>
     /// The place in <see cref="Lights"/> of the sun of the snapshot's atmosphere (<see cref="RenderAtmosphere.Sun"/>), whose
@@ -867,6 +879,7 @@ internal sealed class PreparedScene
         CommandCount = 0;
         LightCount = 0;
         AirSunLight = null;
+        Windows.Clear();
         PlacedCount = 0;
         OutlineCount = 0;
         OccluderCount = 0;

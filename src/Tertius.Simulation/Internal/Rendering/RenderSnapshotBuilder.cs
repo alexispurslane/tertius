@@ -821,6 +821,32 @@ internal sealed partial class RenderSnapshotBuilder
                 );
                 break;
             }
+            case WindowLightData
+            {
+                Offset: var offset,
+                Corner0: var corner0,
+                Corner1: var corner1,
+                Corner2: var corner2,
+                Corner3: var corner3
+            }:
+            {
+                DPose pose = LightPose(current, offset);
+                DPose previousPose = LightPose(previous, offset);
+                lights.AddRef() = new WindowRenderLight(
+                    EntityIndex: entity.Index,
+                    EntityGeneration: entity.Generation,
+                    Position: (pose.Position - origin).ToVector3(),
+                    PreviousPosition: (previousPose.Position - origin).ToVector3(),
+                    Rotation: pose.Rotation.ToQuaternion(),
+                    PreviousRotation: previousPose.Rotation.ToQuaternion(),
+                    Corner0: new(corner0, 0),
+                    Corner1: new(corner1, 0),
+                    Corner2: new(corner2, 0),
+                    Corner3: new(corner3, 0),
+                    ChainDepth: chainDepth
+                );
+                break;
+            }
             case null:
                 break;
             default:

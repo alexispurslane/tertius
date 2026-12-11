@@ -57,7 +57,7 @@ public sealed class RenderSnapshotKeyTests
         uint generation = light switch
         {
             PointRenderLight { EntityGeneration: var g } => g,
-            SpotRenderLight or TubeRenderLight or RectRenderLight => throw new InvalidOperationException(
+            SpotRenderLight or TubeRenderLight or RectRenderLight or WindowRenderLight => throw new InvalidOperationException(
                 "The lamp is a point light."
             ),
             null => throw new InvalidOperationException("The lamp has no light."),
@@ -83,7 +83,7 @@ public sealed class RenderSnapshotKeyTests
         uint generation = light switch
         {
             SpotRenderLight { EntityGeneration: var g } => g,
-            PointRenderLight or TubeRenderLight or RectRenderLight => throw new InvalidOperationException(
+            PointRenderLight or TubeRenderLight or RectRenderLight or WindowRenderLight => throw new InvalidOperationException(
                 "The lamp is a spot light."
             ),
             null => throw new InvalidOperationException("The lamp has no light."),

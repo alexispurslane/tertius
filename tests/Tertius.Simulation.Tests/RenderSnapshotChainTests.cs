@@ -174,6 +174,7 @@ public sealed class RenderSnapshotChainTests
             SpotRenderLight { ChainDepth: var depth } => depth,
             TubeRenderLight { ChainDepth: var depth } => depth,
             RectRenderLight { ChainDepth: var depth } => depth,
+            WindowRenderLight { ChainDepth: var depth } => depth,
             null => ushort.MaxValue,
         };
 

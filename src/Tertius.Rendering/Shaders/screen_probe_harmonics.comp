@@ -2,13 +2,26 @@
 // The screen probes' spherical harmonics (issue #223): one workgroup per probe projects its 64 filtered cells onto the 9
 // harmonics of bands 0 to 2. Each cell is one sample of the equal-area map, of solid angle 4π / 64, along its direction
 // of this frame. A tile without a probe gets zeros.
+//
+// The windows' light (issue #219, window_light.glsl) adds here, past the spatial filter, which its few rays do not need:
+// invocation w gathers window w. The probe's WindowRays visibility rays go to the windows by their light without
+// shadows, and every window that the probe faces takes at least one.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+#include "window_light.glsl"
 
 layout(local_size_x = 64) in;
 
+// The visibility rays of one probe that the windows share by their light, past the one that each window takes.
+const float WindowRays = 8.0;
+
 shared vec3 parts[64];
+shared float weights[64];
 
 void main()
 {
@@ -17,10 +30,40 @@ void main()
     vec3 light = ProbeVectors(probe.radiance).v[index * CellCount + cell].rgb * CellSolidAngle;
     float y[9];
     harmonicsAt(cellDirection(cell, probe.frameIndex, index), y);
+
+    vec3 window[9];
+    for (int i = 0; i < 9; i++)
+        window[i] = vec3(0.0);
+    // The window count is the same for the whole workgroup, so a frame without windows skips their barriers too.
+    uint windows = windowCount();
+    ProbeRecord r = readProbe(probe.probeRecords, index);
+    float weight = 0.0;
+    float total = 0.0;
+    if (windows > 0u)
+    {
+        weight = r.distance > 0.0 && cell < windows ? windowHarmonics(cell, r.position, r.normal, window) : 0.0;
+        weights[cell] = weight;
+        barrier();
+        for (uint stride = 32u; stride > 0u; stride >>= 1)
+        {
+            if (cell < stride)
+                weights[cell] += weights[cell + stride];
+            barrier();
+        }
+        total = weights[0];
+    }
+    if (weight > 0.0)
+    {
+        uint rays = 1u + uint(WindowRays * weight / total + 0.5);
+        float seen = windowVisibility(cell, r.position, r.normal, rays, probeHash(index * MaxWindows + cell + probeHash(probe.frameIndex)));
+        for (int i = 0; i < 9; i++)
+            window[i] *= seen;
+    }
+
     vec3 c[9];
     for (int i = 0; i < 9; i++)
     {
-        parts[cell] = light * y[i];
+        parts[cell] = light * y[i] + window[i];
         barrier();
         for (uint stride = 32u; stride > 0u; stride >>= 1)
         {

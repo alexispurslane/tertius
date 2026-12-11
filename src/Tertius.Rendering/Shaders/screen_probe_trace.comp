@@ -148,7 +148,7 @@ vec3 rayDirection(uint ray, uint index)
 vec4 hemisphereUnder(vec3 position)
 {
     float distance = length(position);
-    RayHit h = traceRay(vec3(0.0), position / distance, distance + originOffsetAt(position));
+    RayHit h = traceRayOf(vec3(0.0), position / distance, distance + originOffsetAt(position), RaySeenMask);
     return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
 }
 
