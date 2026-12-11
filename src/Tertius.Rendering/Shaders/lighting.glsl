@@ -36,6 +36,18 @@
 const uint ShadowMapsNone = 0u;       // far shadows only: the impostor capture
 const uint ShadowMapsMainView = 1u;   // the cascades by view depth with their blend bands, and the tiles: direct, transparent, lit puffs
 const uint ShadowMapsHolding = 2u;    // the finest cascade whose box holds the point, and the tiles: the environment faces
+// The screen probes' hits (issue #223, ray_hit.glsl): the maps of ShadowMapsHolding where they hold the point, else one
+// shadow ray. Only a shader that defines TERTIUS_RAY_SHADOWS compiles it.
+const uint ShadowMapsRays = 3u;
+
+// The view of directLight that keeps every light of the list: the screen probes' hits, which lie outside the main view
+// too (issue #223).
+const uint EveryLightView = 0xFFFFFFFEu;
+
+#ifdef TERTIUS_RAY_SHADOWS
+// Defined in ray_hit.glsl: the visibility of a light at a hit, with the arguments of lightVisibility.
+float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal, float sinTheta);
+#endif
 
 // LightUnits.NearestDistance: the floor of the distance, in m, by which a light of radius 0 divides its irradiance.
 const float NearestDistance = 0.01;
@@ -499,6 +511,10 @@ float lightSineAt(GpuLight light, float d)
 float lightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal, float sinTheta,
     uint shadowMaps)
 {
+#ifdef TERTIUS_RAY_SHADOWS
+    if (shadowMaps == ShadowMapsRays)
+        return rayLightVisibility(light, position, L, d, geometricNormal, sinTheta);
+#endif
     uint slot = light.shadow.x;
     if (slot == NoSlot)
         return 1.0;

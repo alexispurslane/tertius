@@ -28,7 +28,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
         PhysicalDevice physicalDevice,
         uint queueFamily,
         KhrSwapchain? swapchainApi,
-        bool validation
+        bool validation,
+        bool rayQuery
     )
     {
         Vk vk = handles.Vk;
@@ -66,7 +67,21 @@ internal sealed unsafe class VulkanDevice : IDisposable
             properties.Limits.TimestampPeriod
         );
         Objects = new(this);
+        if (
+            rayQuery
+            && vk.TryGetDeviceExtension(instance: Instance, device: device, ext: out KhrAccelerationStructure api)
+        )
+            AccelerationStructures = api;
     }
+
+    /// <summary>
+    /// The acceleration structure functions, or null where the device lacks VK_KHR_acceleration_structure or
+    /// VK_KHR_ray_query (issue #223). The device enables both, with their features, wherever it offers them.
+    /// </summary>
+    public KhrAccelerationStructure? AccelerationStructures { get; }
+
+    /// <summary>Whether shaders can trace rays with ray queries against acceleration structures (issue #223).</summary>
+    public bool RayQuery => AccelerationStructures is not null;
 
     public Vk Vk { get; }
     public Instance Instance { get; }
@@ -135,7 +150,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 surfaceApi: handles.SurfaceApi,
                 surface: handles.Surface
             );
-            handles.Device = CreateLogicalDevice(
+            (handles.Device, bool rayQuery) = CreateLogicalDevice(
                 vk: vk,
                 physicalDevice: physicalDevice,
                 queueFamily: queueFamily,
@@ -148,7 +163,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 physicalDevice: physicalDevice,
                 queueFamily: queueFamily,
                 swapchainApi: SwapchainApiOf(handles),
-                validation: validation
+                validation: validation,
+                rayQuery: rayQuery
             );
         }
         catch
@@ -544,7 +560,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             ImageCubeArray = true,
         };
 
-    private static Device CreateLogicalDevice(
+    private static (Device Device, bool RayQuery) CreateLogicalDevice(
         Vk vk,
         PhysicalDevice physicalDevice,
         uint queueFamily,
@@ -577,7 +593,30 @@ internal sealed unsafe class VulkanDevice : IDisposable
             f13.PNext = &portabilityFeatures;
         }
 
-        return CreateDevice(
+        // Hardware ray queries (issue #223), wherever the device offers them. They change nothing for a renderer that
+        // builds no acceleration structure.
+        var accelerationFeatures = new PhysicalDeviceAccelerationStructureFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceAccelerationStructureFeaturesKhr,
+            AccelerationStructure = true,
+        };
+        var rayQueryFeatures = new PhysicalDeviceRayQueryFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceRayQueryFeaturesKhr,
+            RayQuery = true,
+            PNext = &accelerationFeatures,
+        };
+        bool rayQuery = OffersRayQuery(vk, physicalDevice, available);
+        if (rayQuery)
+        {
+            extensions.Add(KhrAccelerationStructure.ExtensionName);
+            extensions.Add("VK_KHR_ray_query");
+            extensions.Add("VK_KHR_deferred_host_operations");
+            accelerationFeatures.PNext = features.PNext;
+            features.PNext = &rayQueryFeatures;
+        }
+
+        Device device = CreateDevice(
             vk: vk,
             physicalDevice: physicalDevice,
             queueFamily: queueFamily,
@@ -585,6 +624,35 @@ internal sealed unsafe class VulkanDevice : IDisposable
             extensions: extensions,
             strings: strings
         );
+        return (device, rayQuery);
+    }
+
+    /// <summary>
+    /// Whether the device offers the extensions and the features of ray queries against acceleration structures. The
+    /// environment variable TERTIUS_RAY_QUERY=0 hides them, to test a device without them.
+    /// </summary>
+    private static bool OffersRayQuery(Vk vk, PhysicalDevice physicalDevice, HashSet<string> available)
+    {
+        if (Environment.GetEnvironmentVariable("TERTIUS_RAY_QUERY") == "0")
+            return false;
+        if (
+            !available.Contains(KhrAccelerationStructure.ExtensionName)
+            || !available.Contains("VK_KHR_ray_query")
+            || !available.Contains("VK_KHR_deferred_host_operations")
+        )
+            return false;
+        var acceleration = new PhysicalDeviceAccelerationStructureFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceAccelerationStructureFeaturesKhr,
+        };
+        var query = new PhysicalDeviceRayQueryFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceRayQueryFeaturesKhr,
+            PNext = &acceleration,
+        };
+        var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &query };
+        vk.GetPhysicalDeviceFeatures2(physicalDevice, &features);
+        return query.RayQuery && acceleration.AccelerationStructure;
     }
 
     /// <summary>The portability subset features that the device reports, unlinked from any chain.</summary>

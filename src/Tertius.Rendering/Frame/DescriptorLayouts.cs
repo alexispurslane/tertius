@@ -103,6 +103,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     private const uint ContactOcclusionStorageImages = 5;
 
+    /// <summary>The screen probe sets (issue #223): one, whose images do not alternate (<see cref="ScreenProbePass"/>).</summary>
+    private const uint ScreenProbeSets = 1;
+
+    /// <summary>The storage images of the screen probe set: the surface test image and the motion target.</summary>
+    private const uint ScreenProbeStorageImages = 2;
+
     /// <summary>The binding of the directional light volume buffer in the light set (<see cref="LightVolumePass.Buffer"/>).</summary>
     public const uint LightSetVolumeBinding = LightSetImages;
 
@@ -342,6 +348,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
+        ScreenProbeSet = CreateLayout(
+            bindings: [StorageImage(binding: 0), StorageImage(binding: 1)],
+            name: "screen probe set"
+        );
         (VolumeSet, VolumeShadeLayout, VolumeSweepLayout, VolumeCaptureLayout) = CreateVolumeLayouts(lightVolume);
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
@@ -370,6 +380,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         ContactOcclusionLayout = ComputeLayout<uint>(
             sets: [FrameSet, TextureSet, GBufferSet, ContactOcclusionSet],
             name: "contact occlusion layout"
+        );
+
+        ScreenProbeLayout = ComputeLayout<ScreenProbePush>(
+            sets: [FrameSet, TextureSet, GBufferSet, ScreenProbeSet],
+            name: "screen probe layout"
         );
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
@@ -707,6 +722,17 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     public DescriptorSet AllocateContactOcclusionSet() => Allocate(pool, ContactOcclusionSet, null);
 
+    /// <summary>
+    /// Set 3 of <see cref="ScreenProbeLayout"/> (issue #223): the surface test image (binding 0) and the motion target
+    /// (binding 1), as storage images, by which the probes' per-pixel history reprojects.
+    /// </summary>
+    public DescriptorSetLayout ScreenProbeSet { get; }
+
+    /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/>, <see cref="ScreenProbeSet"/> and a <see cref="ScreenProbePush"/>.</summary>
+    public PipelineLayout ScreenProbeLayout { get; }
+
+    public DescriptorSet AllocateScreenProbeSet() => Allocate(pool, ScreenProbeSet, null);
+
     public DescriptorSet AllocateSignalSet() => Allocate(pool, SignalSet, null);
 
     public DescriptorSet AllocateLightSet() => Allocate(pool, LightSet, null);
@@ -956,6 +982,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         // Compute shaders read the G-buffer: the depth pyramid's builds, the screen tracer and the accumulator.
         const ShaderStageFlags shading = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;
+        // The screen probes' hit lighting (issue #223) reads the cascades and the tiles in a compute shader.
+        const ShaderStageFlags shadows = graphics | ShaderStageFlags.ComputeBit;
         Span<DescriptorSetLayoutBinding> gbuffer =
         [
             Image(binding: 0, stages: shading),
@@ -964,16 +992,16 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: 3, stages: shading),
             Image(binding: 4, stages: shading),
             // The vertex shader of the lit puffs samples the cascades once per puff, at its center.
-            Image(binding: 5, stages: graphics),
-            ImmutableSampler(binding: 6, stages: graphics, sampler: &shadowSampler),
+            Image(binding: 5, stages: shadows),
+            ImmutableSampler(binding: 6, stages: shadows, sampler: &shadowSampler),
             // The lit puffs sample the tiles in the vertex stage, as they do the cascades. The compute shaders that include
             // the lighting declare the atlas but never use it.
-            Image(binding: ShadowAtlas.AtlasBinding, stages: graphics),
+            Image(binding: ShadowAtlas.AtlasBinding, stages: shadows),
             // The screen tracer reads each pixel's surface, its model and its light mark included, and a hair receiver's
             // own card, which its rays pass through.
             Image(binding: RenderTargets.ShadingBinding, stages: shading),
             // Every stage that samples the tiles reads their bounds first.
-            Image(binding: ShadowAtlas.BoundsBinding, stages: graphics),
+            Image(binding: ShadowAtlas.BoundsBinding, stages: shadows),
             // The direct pass under key and fill reads its pixel's tile record.
             StorageBuffer(binding: KeyFillImages.TilesBinding, stages: ShaderStageFlags.FragmentBit),
         ];
@@ -1157,6 +1185,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         + 1
         + 4 * SurfaceTestSets
         + ContactOcclusionStorageImages * ContactOcclusionSets
+        + ScreenProbeStorageImages * ScreenProbeSets
         + SignalSetImages * SignalSets
         + LightSetImages
         + 1
@@ -1189,6 +1218,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 + EnvironmentLevelsSets
                 + SurfaceTestSets
                 + ContactOcclusionSets
+                + ScreenProbeSets
                 + SignalSets
                 + ScreenTraceSets,
             flags: 0,
@@ -1526,8 +1556,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             ),
             StorageBuffer(binding: 1, stages: graphics),
             StorageBuffer(binding: 2, stages: graphicsAndCompute),
-            StorageBuffer(binding: 3, stages: graphics),
-            StorageBuffer(binding: 4, stages: graphics),
+            // The lights and their occluders, which the screen probes' hit lighting also reads (issue #223).
+            StorageBuffer(binding: 3, stages: graphicsAndCompute),
+            StorageBuffer(binding: 4, stages: graphicsAndCompute),
             new(binding: 5, descriptorType: DescriptorType.Sampler, descriptorCount: 1, stageFlags: graphicsAndCompute),
             StorageBuffer(binding: 6, stages: graphics),
             // Only the puff vertex shader fetches a particle's record.
@@ -1549,7 +1580,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: 14, stages: graphicsAndCompute),
             // The lit puffs sample the tiles in the vertex stage. The reflections' compute shaders declare the views but
             // never use them.
-            StorageBuffer(binding: ShadowAtlas.TileViewsBinding, stages: graphics),
+            StorageBuffer(binding: ShadowAtlas.TileViewsBinding, stages: graphicsAndCompute),
             // The motion rows, which the G-buffer's vertex stage and the billboards' fragment stage read.
             StorageBuffer(binding: MotionsBinding, stages: graphics),
             // The last drawn frame's kept positions, which the G-buffer's vertex stage reads.

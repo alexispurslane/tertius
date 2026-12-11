@@ -1,0 +1,40 @@
+#version 460
+// The screen probes' placement (issue #223): one probe per tile of ProbeTile × ProbeTile render pixels, on the pixel
+// that the frame's jitter picks in the tile. Where that pixel shows sky or an impostor, the probe tries a few more of the
+// tile's pixels in an order that the hash gives, and takes none where all show no lit surface.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "gbuffer_inputs.glsl"
+#include "octahedral.glsl"
+#include "screen.glsl"
+#include "screen_probe.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// The pixels that a tile tries before it gives up.
+const uint Tries = 8u;
+
+void main()
+{
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(tile), probe.probes)))
+        return;
+    ivec2 viewport = ivec2(frame.viewport.xy);
+    ProbeRecord r = ProbeRecord(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), ivec2(0));
+    uint seed = probeHash(probeHash(uint(tile.x) + 65536u * uint(tile.y)) ^ probe.frameIndex);
+    for (uint t = 0u; t < Tries; t++)
+    {
+        uint h = probeHash(seed + t);
+        ivec2 pixel = tile * int(ProbeTile) + ivec2(h % ProbeTile, (h >> 8) % ProbeTile);
+        pixel = min(pixel, viewport - 1);
+        float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+        if (distanceToEye <= 0.0 || texelFetch(gbufferBaseColor, pixel, 0).a == 0.0)
+            continue;
+        r.position = normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
+        r.distance = distanceToEye;
+        r.normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+        r.pixel = pixel;
+        break;
+    }
+    writeProbe(probeIndex(tile), r);
+}

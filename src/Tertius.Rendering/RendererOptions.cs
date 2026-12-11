@@ -101,6 +101,16 @@ public sealed class RendererOptions
     public bool LightVolume { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_LIGHT_VOLUME") != "0";
 
     /// <summary>
+    /// The screen probe gather (issue #223): probes on the screen trace hardware rays, and each ray's hit is lit like a
+    /// pixel. It replaces the light volume, which it turns off. It needs a device with ray queries. Off by default; the
+    /// environment variable TERTIUS_SCREEN_PROBES=1 turns it on.
+    /// </summary>
+    public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") == "1";
+
+    /// <summary>Whether the light volume runs: <see cref="LightVolume"/>, unless <see cref="ScreenProbes"/> replaces it.</summary>
+    internal bool VolumeOn => LightVolume && !ScreenProbes;
+
+    /// <summary>
     /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
     /// that geometry within 0.25 m lets through. Without the screen tracer it does nothing. On by default.
     /// </summary>
