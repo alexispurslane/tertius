@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 120 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 144 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -18,15 +18,17 @@ internal struct ScreenProbePush
     public ulong LastHistory;
     public ulong History;
     public ulong LastRecords;
-    public ulong LastRadiance;
+    public ulong Points;
     public uint ProbesX;
     public uint ProbesY;
     public uint FrameIndex;
-    public uint Step;
+    public uint Steering;
     public ulong Cache;
     public ulong Claims;
     public ulong LastCounts;
     public ulong Counts;
+    public uint Reach;
+    public uint Unused;
 }
 
 /// <summary>
@@ -40,8 +42,10 @@ internal struct ScreenProbePush
 /// <item>placement (screen_probe_place.comp): a probe on one pixel of each tile of 16 × 16 render pixels;</item>
 /// <item>rays (screen_probe_trace.comp): 64 rays per probe, one per cell of its octahedral map, each hit lit like a pixel
 /// (ray_hit.glsl);</item>
-/// <item>the spatial filter (screen_probe_filter.comp), <see cref="FilterPasses"/> passes over the probes;</item>
-/// <item>the spherical harmonics (screen_probe_harmonics.comp);</item>
+/// <item>the spherical harmonics (screen_probe_harmonics.comp), from each probe's rays and those of the probes of the
+/// tiles up to <see cref="FilterPasses"/> tiles around it, each ray at its own direction;</item>
+/// <item>the spatial filter (screen_probe_filter.comp), <see cref="FilterPasses"/> passes over the probes' cells, which
+/// only the next frame's share of the rays reads;</item>
 /// <item>the integration per pixel (screen_probe_integrate.comp);</item>
 /// <item>the temporal filter per pixel (screen_probe_temporal.comp), whose history the composite reads through
 /// <see cref="GpuFrameConstants.ScreenProbes"/>.</item>
@@ -82,8 +86,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         <= KeptLightHalfSide + radius;
 
     /// <summary>
-    /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. A test sets 0 to read the raw
-    /// rays in <see cref="RawCells"/>.
+    /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. The harmonics gather the rays of
+    /// the probes as many tiles around, with a tent of weights that equals those of the filter's passes at 2. A test sets 0 to read the raw rays in
+    /// <see cref="RawCells"/>.
     /// </summary>
     public int FilterPasses { get; set; } =
         int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_PROBE_FILTER_PASSES"), out int passes) ? passes : 2;
@@ -115,6 +120,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// TERTIUS_PROBE_CACHE=0, which draws #223's single bounce.
     /// </summary>
     public bool CacheBounces { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_PROBE_CACHE") != "0";
+
+    /// <summary>
+    /// Whether each probe steers its rays toward the cells of the most light (THE RAYS' SHARE in screen_probe_trace.comp):
+    /// on, or off with TERTIUS_PROBE_STEERING=0, which traces one ray per cell. A test turns it off to compare the level.
+    /// </summary>
+    public bool Steering { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_PROBE_STEERING") != "0";
 
     /// <summary>
     /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
@@ -165,6 +176,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
     private readonly GpuBuffer[] counts = new GpuBuffer[2];
     private GpuBuffer harmonicsBuffer;
+
+    // Each cell's point of this frame (THE CELL'S POINT in screen_probe.glsl): a uint per cell, which the trace writes and
+    // the filter and the harmonics read.
+    private GpuBuffer points;
     private GpuBuffer pixelLight;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
@@ -303,6 +318,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbeRecords = records[parity].Address,
             LastRecords = records[1 - parity].Address,
             Harmonics = harmonicsBuffer.Address,
+            Points = points.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
             LastHistory = histories[1 - parity].Address,
@@ -312,6 +328,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesY = probesY,
             FrameIndex = frameIndex,
             Cache = CacheBounces ? CacheTable.Address : 0,
+            Steering = Steering ? 1u : 0u,
             Claims = claims.Address,
         };
 
@@ -327,20 +344,22 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         if (CacheBounces)
             RecordCache(context, ref push);
 
+        // The harmonics project the rays of this frame, their own and their neighbors' (screen_probe_harmonics.comp). The
+        // filter then smooths the cells only for the next frame's share of the rays, which reads them.
+        push.Radiance = radiance[0].Address;
+        push.Reach = (uint)Math.Max(FilterPasses, 0);
+        Dispatch(context: context, pipeline: harmonics, push: ref push, x: probesX, y: probesY);
+        context.TimeStep("harmonics");
+
         int current = 0;
         for (int pass = 0; pass < FilterPasses; pass++)
         {
             push.Radiance = radiance[current].Address;
             push.Filtered = radiance[1 - current].Address;
-            push.Step = (uint)pass;
             Dispatch(context: context, pipeline: filter, push: ref push, x: probesX, y: probesY);
             current = 1 - current;
         }
         context.TimeStep("filter");
-
-        push.Radiance = radiance[current].Address;
-        Dispatch(context: context, pipeline: harmonics, push: ref push, x: probesX, y: probesY);
-        context.TimeStep("harmonics");
 
         RecordPixels(context: context, push: ref push, extent: extent);
     }
@@ -420,7 +439,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The cells that the last frame's rays filled, 64 float4 per probe (light, hit distance), while
-    /// <see cref="FilterPasses"/> is 0. With filter passes the buffer holds a filtered pass.
+    /// <see cref="FilterPasses"/> is 0. With steering on, a merged block holds 4 times its ray's light in one cell and
+    /// none in the other 3, so a test that reads single cells turns steering off. With filter passes the buffer holds a filtered pass.
     /// </summary>
     internal GpuBuffer RawCells => radiance[0];
 
@@ -694,7 +714,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Create();
     }
 
-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(pixelLight), nameof(claims))]
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(
+        nameof(harmonicsBuffer),
+        nameof(points),
+        nameof(pixelLight),
+        nameof(claims)
+    )]
     private void Create()
     {
         Extent2D extent = targets.Extent;
@@ -710,6 +735,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
+        points = Buffer(probes * Cells * 4, "probe cell points");
         claims = Buffer(probes * Cells * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
@@ -734,6 +760,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories).Concat(counts))
             buffer.Dispose();
         harmonicsBuffer.Dispose();
+        points.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
     }

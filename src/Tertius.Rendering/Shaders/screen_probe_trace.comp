@@ -1,15 +1,16 @@
 #version 460
-// The screen probes' rays (issue #223): one workgroup per probe, 64 rays per probe, and each cell's light is the mean light
-// of the rays that this frame traces into its directions. Each ray starts at the probe's surface point, runs at full
+// The screen probes' rays (issue #223): one workgroup per probe, 64 rays per probe, and each cell holds one light at one point
+// (THE CELL'S POINT in screen_probe.glsl): what this frame's rays found in its directions. Each ray starts at the probe's surface point, runs at full
 // length, and stores the light that leaves the hit toward the probe (ray_hit.glsl), or the distant environment's light
 // where it leaves the ray scene, and the hit's distance. A tile without a probe stores nothing.
 //
 // The rays go where the light is likely to be (THE RAYS' SHARE). Each cell's importance is the light that the cell held
 // at the end of the last frame, in this tile's probe, times the cosine of the cell's center to this probe's normal. A
 // 2 × 2 block of cells with the least importance shares one ray, in a direction of the whole block, and the 3 rays that
-// this saves split a cell of the most importance into 4 quarters with one ray each. A cell's light stays the plain mean of
-// its rays, so a poor choice of cells adds noise and no bias. The blocks below the probe's surface hold no importance,
-// and their rays would only meet the surface itself.
+// this saves split a cell of the most importance into 4 quarters with one ray each. Each cell keeps its light where its
+// rays found it (THE CELL'S POINT in screen_probe.glsl), and the rays' places change independently from frame to frame
+// (cellJitter), so a poor choice of cells adds noise and no bias. The blocks below the probe's surface hold no
+// importance, and their rays would only meet the surface itself.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -29,6 +30,8 @@ const float ImportanceFloor = 0.1;
 const uint MaxSplits = 12u;
 const uint BlockCount = CellCount / 4u;
 const uint None = 0xffffffffu;
+// Mixes the frame into the hash of a split cell's pick of a quarter, apart from the hash of the rays' places.
+const uint PickSalt = 0x5bd1e995u;
 
 shared float importance[CellCount];
 shared float blockImportance[BlockCount];
@@ -161,6 +164,7 @@ void main()
     if (r.distance <= 0.0)
     {
         cells.v[index * CellCount + cell] = vec4(0.0);
+        ProbeUints(probe.points).u[index * CellCount + cell] = PointJitter;
         return;
     }
     // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes.
@@ -178,7 +182,15 @@ void main()
     barrier();
     importance[cell] += facing * ImportanceFloor * mean;
     barrier();
-    shareRays(cell);
+    if (probe.steering != 0u)
+        shareRays(cell);
+    else
+    {
+        kinds[cell] = 0u;
+        rayCounts[cell] = 1u;
+        rays[cell] = cell << 4;
+        barrier();
+    }
 
     uint ray = rays[cell];
     vec3 direction = rayDirection(ray, index);
@@ -191,18 +203,51 @@ void main()
     results[cell] = vec4(any(isnan(light)) ? vec3(0.0) : light, h.t);
     barrier();
 
-    // Each cell gathers its rays: its own, its 4 quarters (the nearest hit stands for the cell's distance), or its block's.
+    // Each cell gathers its rays and takes its point (THE CELL'S POINT in screen_probe.glsl): its own ray; its 4 quarters'
+    // mean, at one quarter's ray chosen by its share of their light, with that ray's distance; or its
+    // block's ray. The block's ray stands for 4 cells, so the cell where it ends holds 4 times its light and the 3 others
+    // none: each cell's light is then, on average, the light of its own directions.
     uint kind = kinds[cell];
     uint owner = kind == 2u ? blockFirstCell(blockOf(cell)) : cell;
     uint at = 0u;
     for (uint c = 0u; c < owner; c++)
         at += rayCounts[c];
     vec4 value = results[at];
+    uint point = PointJitter;
     if (kind == 1u)
     {
+        float shares[4];
+        float total = 0.0;
+        for (uint q = 0u; q < 4u; q++)
+        {
+            shares[q] = dot(results[at + q].rgb, vec3(0.2126, 0.7152, 0.0722));
+            total += shares[q];
+        }
+        // A number from 0 to 1 of this cell in this frame, independent of the rays' places (cellJitter).
+        float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probe.frameIndex ^ PickSalt)) >> 8) / 16777216.0;
+        uint chosen = min(uint(pick * 4.0), 3u);
+        if (total > 0.0)
+        {
+            float below = 0.0;
+            for (chosen = 0u; chosen < 3u; chosen++)
+            {
+                below += shares[chosen];
+                if (pick * total < below)
+                    break;
+            }
+        }
         for (uint q = 1u; q < 4u; q++)
-            value = vec4(value.rgb + results[at + q].rgb, min(value.a, results[at + q].a));
-        value.rgb *= 0.25;
+            value.rgb += results[at + q].rgb;
+        value = vec4(value.rgb * 0.25, results[at + chosen].a);
+        point = PointQuarter + chosen;
+    }
+    else if (kind == 2u)
+    {
+        uvec2 end = min(uvec2(cellJitter(probe.frameIndex, index) * 2.0), uvec2(1u));
+        bool holds = cell == owner + end.y * ProbeCells + end.x;
+        value.rgb = holds ? value.rgb * 4.0 : vec3(0.0);
+        point = holds ? PointBlock : PointJitter;
     }
     cells.v[index * CellCount + cell] = value;
+    ProbeUints(probe.points).u[index * CellCount + cell] = point;
 }

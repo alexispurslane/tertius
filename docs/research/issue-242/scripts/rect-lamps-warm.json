@@ -1,0 +1,9 @@
+{
+  "scene": "orbit",
+  "window": { "width": 1920, "height": 1080 },
+  "steps": [
+    { "do": "camera", "entity": "person" },
+    { "do": "run", "ticks": 120 },
+    { "do": "film", "name": "w", "frames": 240, "every": 1 }
+  ]
+}
