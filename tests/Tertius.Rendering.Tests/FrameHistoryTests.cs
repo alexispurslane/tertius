@@ -48,7 +48,11 @@ public sealed class FrameHistoryTests
 
     /// <summary>The surface's frame as the chain of a camera in the shuttle with its eye at <see cref="EyeInShuttle"/> holds it.</summary>
     private static DrawnChainFrame SurfaceAboveTheShuttle(Quaternion axes) =>
-        new(FrameId: Surface, Axes: axes, Origin: -DQuaternion.FromQuaternion(axes).Rotate(new Double3(9.95, 6_371_002.45, 0)));
+        new(
+            FrameId: Surface,
+            Axes: axes,
+            Origin: -DQuaternion.FromQuaternion(axes).Rotate(new Double3(9.95, 6_371_002.45, 0))
+        );
 
     /// <summary>The camera that a batch would write for <paramref name="snapshot"/>, with its eye at <paramref name="offset"/> from the origin.</summary>
     private static DrawnCamera CameraOf(RenderSnapshot snapshot, Vector3 offset = default) =>
@@ -259,7 +263,10 @@ public sealed class FrameHistoryTests
     public void AcrossAHandOffTheLastEyeComesThroughTheFrameThatBothChainsHold(bool boarding)
     {
         var history = new FrameHistory(StillRule.Window);
-        RenderSnapshot inSurface = Snapshot(origin: boarding ? EyeInSurface : EyeInSurface - new Double3(0.1, 0, 0), frameId: Surface);
+        RenderSnapshot inSurface = Snapshot(
+            origin: boarding ? EyeInSurface : EyeInSurface - new Double3(0.1, 0, 0),
+            frameId: Surface
+        );
         RenderSnapshot inShuttle = Snapshot(
             origin: EyeInShuttle,
             frameId: Shuttle,
@@ -281,7 +288,7 @@ public sealed class FrameHistoryTests
     public void AcrossAHandOffIntoTurnedAxesTheLastCameraAndPlacementsTurnIntoTheNewAxes()
     {
         var history = new FrameHistory(StillRule.Window);
-        Quaternion quarterTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var quarterTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
         RenderSnapshot inSurface = Snapshot(origin: EyeInSurface, frameId: Surface);
         FrameHistory.PendingFrame first = BeginThroughTheBatch(history, inSurface);
         first.Place(Placement(slot: 3) with { Row0 = new(x: 1, y: 0, z: 0, w: 2) });
@@ -299,7 +306,10 @@ public sealed class FrameHistoryTests
         previous.Turn.Should().Be(quarterTurn);
         previous.Rotation.Should().Be(quarterTurn, "the last camera looked along the surface's axes");
         previous.RootRotation.Should().Be(quarterTurn);
-        Vector3.Distance(previous.Eye, Vector3.Transform(new Vector3(0.05f, 0, 0), quarterTurn)).Should().BeLessThan(1e-6f);
+        Vector3
+            .Distance(previous.Eye, Vector3.Transform(new Vector3(0.05f, 0, 0), quarterTurn))
+            .Should()
+            .BeLessThan(1e-6f);
         // The placement stood 2 m along the surface's x from the last eye, which is along the shuttle's -z.
         KeptPlacement turned = pending.PreviousPlacements[0];
         new Vector3(turned.Row0.W, turned.Row1.W, turned.Row2.W)

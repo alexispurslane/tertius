@@ -210,7 +210,9 @@ public sealed class RenderSnapshotChainTests
         // shuttle on the spinning earth, moved.
         for (int i = 0; i < before.Length; i++)
             ExpectSame(after.Chain[i].PreviousOrigin, before[i], $"chain frame {i}'s last origin");
-        (after.Chain[^1].Origin - before[^1]).Length.Should().BeGreaterThan(1, "earth turned by 1 rad/s under the shuttle");
+        (after.Chain[^1].Origin - before[^1])
+            .Length.Should()
+            .BeGreaterThan(1, "earth turned by 1 rad/s under the shuttle");
     }
 
     /// <summary>An entity at <paramref name="pose"/> in <paramref name="frame"/> that carries <paramref name="light"/> and draws nothing.</summary>
