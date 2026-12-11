@@ -32,7 +32,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 filtered;    // the dispatch's output cells
     uvec2 harmonics;   // 7 vec4 per probe: the irradiance's SH, 9 rgb coefficients
     uvec2 pixelLight;  // this frame's light per pixel: vec4, rgb irradiance / π, a the reflection's share
-    uvec2 lastHistory; // the last frame's history per pixel: 2 vec4 (light, then the count)
+    uvec2 lastHistory; // the last frame's history per pixel: a vec4, the light
     uvec2 history;     // this frame's history per pixel
     uvec2 lastRecords; // the last frame's probes
     uvec2 windows;     // the windows' table (window_light.glsl), or 0 without windows
@@ -41,9 +41,12 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uint step;         // the dispatch's own number: the filter's pass
     uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
+    uvec2 lastCounts;  // the frames that the last frame's history holds per pixel: a float
+    uvec2 counts;      // the frames that this frame's history holds per pixel
 } probe;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ProbeVectors { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer ProbeFloats { float f[]; };
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its
 // geometric normal with its pixel.

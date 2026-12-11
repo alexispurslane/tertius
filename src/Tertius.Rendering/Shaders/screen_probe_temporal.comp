@@ -32,6 +32,7 @@ void main()
         surfacePassBits(imageLoad(surfaceTest, pixel).r));
     ivec2 last = ivec2(frame.previousViewport.xy);
     ProbeVectors lastHistory = ProbeVectors(probe.lastHistory);
+    ProbeFloats lastCounts = ProbeFloats(probe.lastCounts);
     vec4 light = vec4(0.0);
     float count = 0.0;
     if (holdsHistory(r))
@@ -43,8 +44,8 @@ void main()
                 continue;
             ivec2 texel = clamp(tapTexel(r, tap), ivec2(0), last - 1);
             uint t = uint(texel.y * last.x + texel.x);
-            light += r.weights[tap] * lastHistory.v[2u * t];
-            count += r.weights[tap] * lastHistory.v[2u * t + 1u].x;
+            light += r.weights[tap] * lastHistory.v[t];
+            count += r.weights[tap] * lastCounts.f[t];
             weights += r.weights[tap];
         }
         light /= weights;
@@ -53,6 +54,6 @@ void main()
     float frames = min(count + 1.0, HistoryCap);
     vec4 blended = mix(light, fresh, 1.0 / frames);
     ProbeVectors history = ProbeVectors(probe.history);
-    history.v[2u * at] = blended;
-    history.v[2u * at + 1u] = vec4(frames, 0.0, 0.0, 0.0);
+    history.v[at] = blended;
+    ProbeFloats(probe.counts).f[at] = frames;
 }

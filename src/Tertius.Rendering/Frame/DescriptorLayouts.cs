@@ -109,14 +109,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The storage images of the screen probe set: the surface test image and the motion target.</summary>
     private const uint ScreenProbeStorageImages = 2;
 
-    /// <summary>The binding of the directional light volume buffer in the light set (<see cref="LightVolumePass.Buffer"/>).</summary>
-    public const uint LightSetVolumeBinding = LightSetImages;
-
-    /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after the volume's buffer.</summary>
-    public const uint LightSetOpenShareBinding = LightSetVolumeBinding + 1;
-
-    /// <summary>The binding of the screen tracer's packed indirect cache in the light set (<see cref="ScreenTraceImages.IndirectCache"/>).</summary>
-    public const uint LightSetIndirectCacheBinding = LightSetOpenShareBinding + 1;
+    /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after its images.</summary>
+    public const uint LightSetOpenShareBinding = LightSetImages;
 
     /// <summary>The sampled images of a screen tracer set: the depth pyramid's finest level and its bounds.</summary>
     private const uint ScreenTraceSampledImages = 2;
@@ -159,24 +153,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The binding of the block guide, a storage image after the reflection share.</summary>
     public const uint ScreenTraceBlockGuideBinding = ScreenTraceShareBinding + 1;
-
-    /// <summary>The binding of the directional light volume buffer in a screen tracer set.</summary>
-    public const uint ScreenTraceVolumeBinding = ScreenTraceBlockGuideBinding + 1;
-
-    private const uint ScreenTraceVolumeBuffers = 1;
-
-    /// <summary>The binding of the packed indirect cache in a screen tracer set (<see cref="ScreenTraceImages.IndirectCache"/>).</summary>
-    public const uint ScreenTraceIndirectCacheBinding = ScreenTraceVolumeBinding + 1;
-
-    private const uint ScreenTraceIndirectCacheImages = 1;
-
-    /// <summary>
-    /// The binding of the light volume's corners at each traced pixel in a screen tracer set
-    /// (<see cref="ScreenTraceImages.VolumeCorners"/>), after the indirect cache.
-    /// </summary>
-    public const uint ScreenTraceVolumeCornersBinding = ScreenTraceIndirectCacheBinding + 1;
-
-    private const uint ScreenTraceVolumeCornersImages = 1;
 
     /// <summary>
     /// The storage images that the light-change age of a precise specular history adds to a screen tracer set after its
@@ -244,12 +220,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public const uint BlueNoiseBinding = 20;
 
     /// <summary>
-    /// The binding of the light volume set that holds the far store (EnvironmentMap.FarLight) for the compute stage:
-    /// volume_border.comp reads it as farLight.
-    /// </summary>
-    public const uint VolumeFarLightBinding = 1;
-
-    /// <summary>
     /// The binding of the post set that holds the blue-noise mask for the output's dither (tonemap.glsl, blueNoiseMask). The
     /// frame set's binding of the mask is for the compute stage only, because the fragment stages of the scene layouts
     /// already see 16 sampled images, the spec's least.
@@ -311,8 +281,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         int framesInFlight,
         int glowLevels,
         SpecularHistoryMode historyMode = SpecularHistoryMode.PreciseUncapped,
-        HistoryInstrumentation instrumentation = HistoryInstrumentation.None,
-        bool lightVolume = false
+        HistoryInstrumentation instrumentation = HistoryInstrumentation.None
     )
     {
         if (instrumentation != HistoryInstrumentation.None && !historyMode.KeepsLightAge)
@@ -352,7 +321,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             bindings: [StorageImage(binding: 0), StorageImage(binding: 1)],
             name: "screen probe set"
         );
-        (VolumeSet, VolumeShadeLayout, VolumeSweepLayout, VolumeCaptureLayout) = CreateVolumeLayouts(lightVolume);
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
 
@@ -388,42 +356,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         );
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
-    }
-
-    /// <summary>
-    /// The directional light volume's descriptor set layout and pipeline layouts, or default handles when the volume is off.
-    /// </summary>
-    private (
-        DescriptorSetLayout Set,
-        PipelineLayout Shade,
-        PipelineLayout Sweep,
-        PipelineLayout Capture
-    ) CreateVolumeLayouts(bool lightVolume)
-    {
-        if (!lightVolume)
-            return default;
-        DescriptorSetLayout volumeSet = CreateLayout(
-            bindings:
-            [
-                StorageBuffer(0, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit),
-                // The far store (EnvironmentMap.FarLight), which only the border light reads (volume_border.comp). The
-                // set holds it, not the frame set, so that the screen tracer's compute stage keeps the spec's least of 16
-                // sampled images. Without the environment map it stays unwritten, and no dispatch reads it.
-                Image(binding: VolumeFarLightBinding, stages: ShaderStageFlags.ComputeBit),
-            ],
-            name: "light volume set"
-        );
-        PipelineLayout shadeLayout = CreatePipelineLayout(
-            sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
-            push: null,
-            name: "light volume shading layout"
-        );
-        PipelineLayout sweepLayout = ComputeLayout<uint>(sets: [volumeSet], name: "light volume sweep layout");
-        PipelineLayout captureLayout = ComputeLayout<CapturePushConstants>(
-            sets: [FrameSet, TextureSet, GBufferSet, volumeSet],
-            name: "light volume capture layout"
-        );
-        return (volumeSet, shadeLayout, sweepLayout, captureLayout);
     }
 
     /// <summary>
@@ -666,25 +598,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The descriptors of <paramref name="type"/> that the shared pool holds.</summary>
     internal uint SharedPoolSizeOf(DescriptorType type) => pool.SizeOf(type);
-
-    public DescriptorSetLayout VolumeSet { get; }
-
-    /// <summary>
-    /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and no push range: the layout
-    /// of the cell faces' shading raster (volume_shade.frag). Its push ranges differ from <see cref="SceneLayout"/>, so
-    /// the two are incompatible for sets 0 to 2: callers must rebind them.
-    /// </summary>
-    public PipelineLayout VolumeShadeLayout { get; }
-    public PipelineLayout VolumeSweepLayout { get; }
-
-    /// <summary>
-    /// Sets 0 to 2, as in <see cref="SceneLayout"/>, plus <see cref="VolumeSet"/> as set 3 and
-    /// <see cref="CapturePushConstants"/> for the compute stage: the capture's layout (volume_capture.comp), which reads
-    /// the materials and textures for the paint and for cutout alpha.
-    /// </summary>
-    public PipelineLayout VolumeCaptureLayout { get; }
-
-    public DescriptorSet AllocateVolumeSet() => Allocate(pool, VolumeSet, null);
 
     public DescriptorSet AllocateFrameSet() => Allocate(pool, FrameSet, null);
 
@@ -953,7 +866,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: 0,
                 descriptorType: DescriptorType.SampledImage,
                 descriptorCount: TextureStore.Capacity,
-                // The light volume's capture of the bins samples base color maps for cutout alpha.
+                // The screen probes' ray hits sample the base color maps (ray_hit.glsl).
                 stageFlags: ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit
             ),
         ];
@@ -1136,8 +1049,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 DescriptorType.StorageBuffer,
                 (FrameSetStorageBuffers + DeformSetStorageBuffers) * frames
                     + 2
-                    + (ScreenTraceStorageBuffers + ScreenTraceVolumeBuffers) * ScreenTraceSets
-                    + (VolumeSet.Handle == 0 ? 0u : 2u)
+                    + ScreenTraceStorageBuffers * ScreenTraceSets
                     + 4
             ),
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
@@ -1147,12 +1059,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
             // set, one for each pyramid's tail set, two for the prefilter set (the radiance map and the eye-independent
             // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, four for
-            // each screen tracer set, one for the face surface set, four for the key fill tiles set and one for the light
-            // volume set's far store.
+            // each screen tracer set, one for the face surface set and four for the key fill tiles set.
             new(
                 DescriptorType.SampledImage,
                 21
-                    + (VolumeSet.Handle == 0 ? 0u : 1u)
                     + 1
                     + 4
                     + 6 * frames
@@ -1170,9 +1080,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // Two for the meter set, three per pyramid level set, each tail set's mips, four per environment levels
             // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
             // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
-            // plus open share (and indirect cache when the light volume is on) for the light set, and the screen
-            // tracer's storage images (including age, hit light, share/guide, indirect cache and the light volume's
-            // corners) per tracer set.
+            // plus the open share for the light set, and the screen tracer's storage images (including age, hit light
+            // and share/guide) per tracer set.
             new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
 
@@ -1189,15 +1098,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         + SignalSetImages * SignalSets
         + LightSetImages
         + 1
-        + (VolumeSet.Handle == 0 ? 0u : 1u)
-        + (
-            ScreenTraceStorageImages
-            + ScreenTraceAgeImages
-            + ScreenTraceHitLightImages
-            + ScreenTraceShareImages
-            + ScreenTraceIndirectCacheImages
-            + ScreenTraceVolumeCornersImages
-        ) * ScreenTraceSets;
+        + (ScreenTraceStorageImages + ScreenTraceAgeImages + ScreenTraceHitLightImages + ScreenTraceShareImages)
+            * ScreenTraceSets;
 
     /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
     private (SetPool Shared, SetPool Textures) CreatePools(uint framesInFlight, uint glowSourceSets)
@@ -1210,7 +1112,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SetPool shared = CreatePool(
             sizes: SharedPoolSizes(frames, glowSourceSets),
             maxSets: 2 * frames
-                + (VolumeSet.Handle == 0 ? 0u : 1u)
                 + 12
                 + Pyramids
                 + glowSourceSets
@@ -1427,15 +1328,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         int beforeLight = (int)(lists + ScreenTraceStorageBuffers + ScreenTraceAgeImages);
         Span<DescriptorSetLayoutBinding> bindings =
             stackalloc DescriptorSetLayoutBinding[
-                beforeLight
-                    + (int)(
-                        ScreenTraceLightImages
-                        + ScreenTraceHitLightImages
-                        + ScreenTraceShareImages
-                        + ScreenTraceVolumeBuffers
-                        + ScreenTraceIndirectCacheImages
-                        + ScreenTraceVolumeCornersImages
-                    )
+                beforeLight + (int)(ScreenTraceLightImages + ScreenTraceHitLightImages + ScreenTraceShareImages)
             ];
         for (uint binding = 0; binding < ScreenTraceSampledImages; binding++)
             bindings[(int)binding] = Image(binding: binding, stages: ShaderStageFlags.ComputeBit);
@@ -1455,17 +1348,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: ScreenTraceLightBinding + image,
                 stages: ShaderStageFlags.ComputeBit
             );
-        bindings[^6] = StorageImage(ScreenTraceHitLightBinding);
-        bindings[^5] = StorageImage(ScreenTraceShareBinding);
-        bindings[^4] = StorageImage(ScreenTraceBlockGuideBinding);
-        bindings[^3] = StorageBuffer(ScreenTraceVolumeBinding, ShaderStageFlags.ComputeBit);
-        bindings[^2] = StorageImage(ScreenTraceIndirectCacheBinding);
-        bindings[^1] = StorageImage(ScreenTraceVolumeCornersBinding);
-        Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[bindings.Length];
-        flags[^3] = DescriptorBindingFlags.PartiallyBoundBit;
-        flags[^2] = DescriptorBindingFlags.PartiallyBoundBit;
-        flags[^1] = DescriptorBindingFlags.PartiallyBoundBit;
-        return CreateLayout(bindings: bindings, name: "screen trace set", bindingFlags: flags);
+        bindings[^3] = StorageImage(ScreenTraceHitLightBinding);
+        bindings[^2] = StorageImage(ScreenTraceShareBinding);
+        bindings[^1] = StorageImage(ScreenTraceBlockGuideBinding);
+        return CreateLayout(bindings: bindings, name: "screen trace set");
     }
 
     /// <summary>The layouts of the signal set (<see cref="SignalSet"/>) and the light set (<see cref="LightSet"/>).</summary>
@@ -1479,19 +1365,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 signal[count++] = binding is 7 or 8
                     ? Image(binding: binding, stages: ShaderStageFlags.ComputeBit)
                     : StorageImage(binding);
-        Span<DescriptorSetLayoutBinding> light =
-            stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 1 + (VolumeSet.Handle == 0 ? 0 : 2)];
+        Span<DescriptorSetLayoutBinding> light = stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 1];
         for (uint binding = 0; binding < LightSetImages; binding++)
             light[(int)binding] = StorageImage(binding: binding, stages: ShaderStageFlags.FragmentBit);
         light[(int)LightSetImages] = StorageImage(
             binding: LightSetOpenShareBinding,
             stages: ShaderStageFlags.FragmentBit
         );
-        if (VolumeSet.Handle != 0)
-        {
-            light[^2] = StorageBuffer(LightSetVolumeBinding, ShaderStageFlags.FragmentBit);
-            light[^1] = StorageImage(LightSetIndirectCacheBinding, ShaderStageFlags.FragmentBit);
-        }
         return (CreateLayout(bindings: signal, name: "signal set"), CreateLayout(bindings: light, name: "light set"));
     }
 
@@ -1542,8 +1422,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     {
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         // Compute shaders read these bindings: the depth pyramid's builds, the screen tracer and the accumulator read the
-        // frame constants, the tables and the exposure, and the light volume's capture of the bins reads the materials and
-        // the material sampler for cutout alpha.
+        // frame constants, the tables and the exposure, and the screen probes' ray hits read the materials and the
+        // material sampler (ray_hit.glsl).
         const ShaderStageFlags graphicsAndCompute = graphics | ShaderStageFlags.ComputeBit;
         const ShaderStageFlags shading = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;
         Span<DescriptorSetLayoutBinding> frame =

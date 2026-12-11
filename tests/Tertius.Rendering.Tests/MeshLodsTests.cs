@@ -280,7 +280,7 @@ public sealed class MeshLodsTests
     /// How many times its error a level's surface may lie from the full mesh's, in either direction (<see cref="Deviation"/>).
     /// meshoptimizer's error is an estimate, not a bound. The dense sphere's coarsest level lies 2.01 times its error from the
     /// full mesh, the most of any level that these tests build, and the points sampled on each triangle can miss a farther
-    /// one. The light volume's bound on its planes uses the same factor (LightVolumePlanesTests).
+    /// one.
     /// </summary>
     internal const float ErrorFactor = 2.5f;
 

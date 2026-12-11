@@ -6,8 +6,8 @@
 // hold no probe of its plane, the pixel takes the probe of the 5 × 5 tiles nearest its plane.
 //
 // The pixel also takes the share of the environment's reflection that its broad specular light keeps: the probes'
-// irradiance over π around the reflection's direction over the environment's, as the light volume's local reflection
-// does (volume_receive.glsl, THE LOCAL REFLECTION), and 1 where the probes see more light than the environment.
+// irradiance over π around the reflection's direction over the environment's, and 1 where the probes see more light than
+// the environment.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"

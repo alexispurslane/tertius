@@ -44,7 +44,7 @@ namespace Tertius.Host;
 /// <item><c>--pass-timestamps on|off</c> keeps a GPU timestamp after every pass, the headless default, or stamps only the
 /// render scale's cost groups, as the window does, so that a timed run measures the window's frame span.</item>
 /// <item><c>--step-timestamps on|off</c> also stamps after each step inside a pass that marks its steps, such as the
-/// light volume's capture and sweeps (<see cref="RendererOptions.StepTimestamps"/>), or keeps one stamp per pass, the
+/// screen probes' rays and filters (<see cref="RendererOptions.StepTimestamps"/>), or keeps one stamp per pass, the
 /// default.</item>
 /// <item><c>--exposure STOPS</c> gives the headless renderer a <see cref="FixedExposure"/> of that many stops, from −64 to
 /// 64, so that two timed runs whose images differ light their pixels alike (ticket t2-bne2). Without it the exposure

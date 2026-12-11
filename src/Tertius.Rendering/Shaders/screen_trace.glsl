@@ -55,21 +55,10 @@ layout(set = 3, binding = 23, r32f) uniform image2D reflectionShare;
 // guided: x its guided density along its direction, y and z its evidence for its tile's share (shareEvidenceOf), and w
 // the share at which it was drawn. The resolve weighs the ray at each pixel of the block by that share's mixture.
 layout(set = 3, binding = 24, rgba32f) uniform image2D blockGuide;
-// ShaderConstants.LightVolumeOn, at ShaderConstants.LightVolumeOnId.
-layout(constant_id = 12) const bool lightVolumeOn = false;
-#define VOLUME_BINDING 25
-#include "volume_receive.glsl"
-// Packed indirect diffuse and broad specular from screen_trace_leaving_light.comp, reused by composite_pass.glsl when
-// the light volume and screen tracer are both on (DescriptorLayouts.ScreenTraceIndirectCacheBinding).
-layout(set = 3, binding = 26, rgba32ui) uniform writeonly uimage2D indirectCache;
-// The corners of the light volume of share 1/2 or more at each traced pixel's place (applyLightVolumeSplit,
-// CornersPerLevel bits per level), which the leaving light pass writes with the indirect cache and a miss of the
-// pixel's rays reads (missLightOf), so that the miss's transmission tests no line again
-// (DescriptorLayouts.ScreenTraceVolumeCornersBinding, #137).
-layout(set = 3, binding = 27, r32ui) uniform uimage2D volumeCorners;
 // The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).
 const int TileBlocks = 8;
 #include "sent_light.glsl"
+#include "screen_probe_light.glsl"
 
 // A record's w: bit 0 whether its ray traced. A ray below its pixel's geometric plane, and a block that no pixel starts,
 // trace nothing. With a precise specular history, bits 1 to 14 hold the hit's light code (RecordCodeBits) and bit 15 its
@@ -416,7 +405,9 @@ vec3 reflectionDirection(TracingPixel p, vec2 u)
     return reflect(-p.V, h.x * tangent + h.y * bitangent + h.z * p.normal);
 }
 
-// On a miss, use the receiver’s environment along the sampled reflection direction, occluded by the light volume when active.
+// On a miss, the environment's light along the sampled reflection direction. The environment holds the light at the eye, so
+// under the screen probes a miss takes their share of it at the pixel, as the composite's broad reflection does
+// (sceneIndirectLight).
 vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
 {
     vec3 light;
@@ -426,9 +417,8 @@ vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
     else
         light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb,
             p.s.lobeSkyFraction);
-    if (lightVolumeOn)
-        light *= volumeTransmissionAt(
-            p.s.position, p.s.geometricNormal, direction, imageLoad(volumeCorners, pixel).r);
+    if (screenProbesOn())
+        light *= screenProbeLightAt(pixel).a;
     return min(light, vec3(GlossyRadianceLimit));
 }
 
@@ -464,24 +454,14 @@ SignalReprojections reprojectionsAt(ivec2 pixel)
         reprojectionOf(lastPlaceAt(pixel), specularPassBits(imageLoad(surfaceTest, pixel).r)));
 }
 
-// Radiance available at a screen-space hit, including its reprojected glossy reflection. When the light volume is on,
-// also stores the composite's indirect diffuse and broad specular in indirectCache so composite_pass.glsl skips a
-// second volume evaluation.
+// Radiance available at a screen-space hit, including its reprojected glossy reflection. Its indirect light is the
+// composite's (sceneIndirectLight), so a reflected surface shows the light that the surface itself shows.
 vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
 {
     MaterialFactors factors = materialFactors(s, lobesOf(s, V));
-    IndirectLight closedLight = closedFormScene(withAmbientFootprint(s, q), V);
-    vec3 indirectDiffuse = factors.diffuse * closedLight.diffuse;
-    vec3 indirectSpecular = factors.specular * closedLight.specular;
-    if (lightVolumeOn)
-    {
-        vec3 broadSpecular;
-        uint corners;
-        applyLightVolumeSplit(
-            s, V, factors, holdsHistory(r.specular), indirectDiffuse, indirectSpecular, broadSpecular, corners);
-        imageStore(indirectCache, q, packIndirectCache(indirectDiffuse, broadSpecular));
-        imageStore(volumeCorners, q, uvec4(corners));
-    }
+    IndirectLight indirect = sceneIndirectLight(s, q, V);
+    vec3 indirectDiffuse = factors.diffuse * indirect.diffuse;
+    vec3 indirectSpecular = factors.specular * indirect.specular;
     vec3 light = sentDiffuseLight(q, imageLoad(directDiffuseLight, q).rgb, r.diffuse)
         + indirectDiffuse;
     float share = glossyShare(s.roughness);

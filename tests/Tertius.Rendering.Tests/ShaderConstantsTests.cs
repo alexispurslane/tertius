@@ -30,7 +30,6 @@ public sealed class ShaderConstantsTests
         {
             [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.5f)),
             [ShaderConstants.EnvironmentMapId] = False,
-            [ShaderConstants.LightVolumeOnId] = False,
         },
         // A face's surfaces only sample their material: the light pass of the face holds the lights' constants.
         ["environment_face.frag"] = new()
@@ -40,11 +39,6 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.MainViewId] = False,
         },
         ["environment_face_light.frag"] = new()
-        {
-            [ShaderConstants.DropsFibersId] = False,
-            [ShaderConstants.TileCornerMeansId] = False,
-        },
-        ["environment_face_light_far.frag"] = new()
         {
             [ShaderConstants.DropsFibersId] = False,
             [ShaderConstants.TileCornerMeansId] = False,

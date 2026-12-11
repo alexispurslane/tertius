@@ -22,8 +22,7 @@ public sealed class GlossySceneRadianceTests
             framesInFlight: 1,
             exposure: new FixedExposure(stops),
             screenTrace: ScreenTrace.Default,
-            warmUpFrames: 0,
-            lightVolume: false
+            warmUpFrames: 0
         );
         try
         {
@@ -126,7 +125,6 @@ public sealed class GlossySceneRadianceTests
             },
             screenTrace: ScreenTrace.Default,
             warmUpFrames: 0,
-            lightVolume: false,
             upscaling: fsr ? new Fsr3Upscaling(new FixedRenderScale(1), 0) : new NoUpscaling()
         );
 

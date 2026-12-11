@@ -9,23 +9,15 @@ namespace Tertius.Rendering.Tests;
 public sealed class AmbientCutSourceTests
 {
     [Theory]
-    [InlineData(-64f, false, false)]
-    [InlineData(64f, false, false)]
-    [InlineData(-64f, true, false)]
-    [InlineData(64f, true, false)]
-    [InlineData(-64f, false, true)]
-    [InlineData(64f, false, true)]
-    [InlineData(-64f, true, true)]
-    [InlineData(64f, true, true)]
-    public void ACutKeepsTheSameAmbientSceneRadianceAtBothProducingExposureEndpoints(
-        float incoming,
-        bool trace,
-        bool volume
-    )
+    [InlineData(-64f, false)]
+    [InlineData(64f, false)]
+    [InlineData(-64f, true)]
+    [InlineData(64f, true)]
+    public void ACutKeepsTheSameAmbientSceneRadianceAtBothProducingExposureEndpoints(float incoming, bool trace)
     {
-        float expected = CutRadiance(0, trace, volume);
+        float expected = CutRadiance(0, trace);
 
-        float actual = CutRadiance(incoming, trace, volume);
+        float actual = CutRadiance(incoming, trace);
 
         actual
             .Should()
@@ -281,7 +273,7 @@ public sealed class AmbientCutSourceTests
         }
     }
 
-    private static float CutRadiance(float stops, bool trace, bool volume)
+    private static float CutRadiance(float stops, bool trace)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -290,8 +282,7 @@ public sealed class AmbientCutSourceTests
             exposure: new FixedExposure(stops),
             screenTrace: trace ? ScreenTrace.Default : new NoScreenTrace(),
             warmUpFrames: 0,
-            outputDither: false,
-            lightVolume: volume
+            outputDither: false
         );
         try
         {
