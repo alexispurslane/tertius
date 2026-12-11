@@ -131,7 +131,6 @@ internal sealed class ShadowTiles
         in CameraView camera,
         ReadOnlySpan<PreparedInstance> placed,
         DeformedMeshes deformed,
-        long originFrameId,
         List<TileView> views,
         List<TileDraw> draws
     )
@@ -159,7 +158,6 @@ internal sealed class ShadowTiles
                 lights: lights,
                 placed: placed,
                 deformed: deformed,
-                originFrameId: originFrameId,
                 views: views,
                 draws: draws
             );
@@ -447,7 +445,6 @@ internal sealed class ShadowTiles
         ReadOnlySpan<PreparedLight> lights,
         ReadOnlySpan<PreparedInstance> placed,
         DeformedMeshes deformed,
-        long originFrameId,
         List<TileView> views,
         List<TileDraw> draws
     )
@@ -474,8 +471,7 @@ internal sealed class ShadowTiles
                     placed: placed,
                     deformed: deformed,
                     seen: seen,
-                    tileSize: TileSize,
-                    originFrameId: originFrameId
+                    tileSize: TileSize
                 );
             if (cached)
                 continue;
@@ -485,8 +481,7 @@ internal sealed class ShadowTiles
                 light: lights[light],
                 placed: placed,
                 deformed: deformed,
-                seen: seen,
-                originFrameId: originFrameId
+                seen: seen
             );
             draws.Add(new(View: views.Count - 1, First: casterIndices.Count, Count: seen.Length));
             AppendInMeshOrder(placed: placed, seen: seen);
@@ -504,9 +499,11 @@ internal sealed class ShadowTiles
 
     /// <summary>
     /// True when the record no longer matches the tile (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, decision 34, "The cache"):
-    /// another light or aim, another camera frame, another projection, a turn of the aim, other casters or materials, or a
-    /// caster that moved by a quarter of a texel where it shows, or by more than float rounding of its pose, or a caster of
-    /// another static mesh or other pose rows (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, fork 1).
+    /// another light or aim, another projection, a turn of the aim, other casters or materials, or a caster that moved by
+    /// a quarter of a texel where it shows, or by more than float rounding of its pose, or a caster of another static mesh
+    /// or other pose rows (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, fork 1). The record names no camera frame: the aim and
+    /// the casters relative to the light decide every texel, so a hand-off of the camera that keeps them keeps the tile
+    /// (#240), and one into turned axes turns the casters, which the record finds.
     /// </summary>
     private static bool IsStale(
         TileRecord record,
@@ -515,13 +512,12 @@ internal sealed class ShadowTiles
         ReadOnlySpan<PreparedInstance> placed,
         DeformedMeshes deformed,
         ReadOnlySpan<int> seen,
-        int tileSize,
-        long originFrameId
+        int tileSize
     )
     {
         bool sameTile = record.LightEntity == light.Entity && record.Frustum.Aim == frustum.Aim;
         bool sameProjection = record.Frustum.Near == frustum.Near && record.Frustum.TanHalf == frustum.TanHalf;
-        if (!sameTile || record.OriginFrameId != originFrameId || !sameProjection)
+        if (!sameTile || !sameProjection)
             return true;
 
         // A quarter of a texel at 1 m from the light along the axis, which is also a quarter of a texel's angle there.
@@ -577,13 +573,11 @@ internal sealed class ShadowTiles
         in PreparedLight light,
         ReadOnlySpan<PreparedInstance> placed,
         DeformedMeshes deformed,
-        ReadOnlySpan<int> seen,
-        long originFrameId
+        ReadOnlySpan<int> seen
     )
     {
         TileRecord record = spareRecords.TryPop(out TileRecord? spare) ? spare : new();
         record.LightEntity = light.Entity;
-        record.OriginFrameId = originFrameId;
         record.Frustum = frustum;
         record.Casters.Clear();
         record.Poses.Clear();
@@ -789,7 +783,6 @@ internal sealed class ShadowTiles
         /// <summary>The tier of the light of <see cref="LightEntity"/> in the last submitted frame, which Drew sets.</summary>
         public MainViewTier Tier;
 
-        public long OriginFrameId;
         public TileFrustum Frustum;
         public readonly List<RecordedCaster> Casters = [];
 

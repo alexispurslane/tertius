@@ -93,36 +93,26 @@ public sealed class ShadowTilesTests
             Entity = new(Index: entity, Generation: 1),
         };
 
-    /// <summary>One submitted frame of the tiles with the camera in the frame of id 1, with the invariants checked after it.</summary>
-    private static (List<TileView> Views, List<TileDraw> Draws) Frame(
-        ShadowTiles tiles,
-        PreparedLight[] lights,
-        PreparedInstance[]? casters = null
-    ) => FrameInOrigin(tiles: tiles, lights: lights, casters: casters ?? [], originFrameId: 1);
-
     /// <summary>
     /// The draws of one submitted frame of the tiles with the test spot light, whose casters' meshes are
     /// <paramref name="meshes"/>, with the invariants checked after it.
     /// </summary>
     private static List<TileDraw> PosedFrame(ShadowTiles tiles, PreparedInstance[] casters, FrameMeshes meshes) =>
-        FrameInOrigin(
-            tiles: tiles,
-            lights: [Spot(entity: 1)],
-            casters: casters,
-            originFrameId: 1,
-            meshes: meshes
-        ).Draws;
+        Submit(tiles: tiles, lights: [Spot(entity: 1)], casters: casters, meshes: meshes).Draws;
 
-    /// <summary>
-    /// One submitted frame of the tiles with the camera in the frame <paramref name="originFrameId"/>, with the invariants
-    /// checked after it.
-    /// </summary>
-    private static (List<TileView> Views, List<TileDraw> Draws) FrameInOrigin(
+    /// <summary>One submitted frame of the tiles, with the invariants checked after it.</summary>
+    private static (List<TileView> Views, List<TileDraw> Draws) Frame(
         ShadowTiles tiles,
         PreparedLight[] lights,
-        PreparedInstance[] casters,
-        long originFrameId,
-        FrameMeshes? meshes = null
+        PreparedInstance[]? casters = null
+    ) => Submit(tiles: tiles, lights: lights, casters: casters, meshes: null);
+
+    /// <summary>One submitted frame of the tiles whose casters' meshes are <paramref name="meshes"/>, with the invariants checked after it.</summary>
+    private static (List<TileView> Views, List<TileDraw> Draws) Submit(
+        ShadowTiles tiles,
+        PreparedLight[] lights,
+        PreparedInstance[]? casters,
+        FrameMeshes? meshes
     )
     {
         List<TileView> views = [];
@@ -130,9 +120,8 @@ public sealed class ShadowTilesTests
         tiles.Update(
             lights: lights,
             camera: Eye,
-            placed: casters,
+            placed: casters ?? [],
             deformed: (meshes ?? FrameMeshes.Static).Deformed,
-            originFrameId: originFrameId,
             views: views,
             draws: draws
         );
@@ -266,7 +255,6 @@ public sealed class ShadowTilesTests
                     camera: Eye,
                     placed: [],
                     deformed: FrameMeshes.Static.Deformed,
-                    originFrameId: 1,
                     views: views,
                     draws: draws
                 );
@@ -563,7 +551,6 @@ public sealed class ShadowTilesTests
             camera: Eye,
             placed: [],
             deformed: FrameMeshes.Static.Deformed,
-            originFrameId: 1,
             views: [],
             draws: []
         );
@@ -662,7 +649,6 @@ public sealed class ShadowTilesTests
             camera: Eye,
             placed: [],
             deformed: FrameMeshes.Static.Deformed,
-            originFrameId: 1,
             views: [],
             draws: []
         );
@@ -1166,7 +1152,6 @@ public sealed class ShadowTilesTests
             camera: Eye,
             placed: [],
             deformed: FrameMeshes.Static.Deformed,
-            originFrameId: 1,
             views: views,
             draws: []
         );
@@ -1267,15 +1252,41 @@ public sealed class ShadowTilesTests
     }
 
     [Fact]
-    public void ACameraThatChangesFrameDrawsEveryTileAgain()
+    public void AHandOffThatKeepsTheCastersPlacesFromTheLightsKeepsEveryTile()
     {
+        // A hand-off of the camera into a frame with the same axes moves the render origin, so every light and caster
+        // moves by the same offset, and nothing moves relative to the lights.
         var tiles = new ShadowTiles(layers: 7, tileSize: TileSize);
-        PreparedLight[] lights = [Point(entity: 1), Spot(entity: 2)];
-        FrameInOrigin(tiles: tiles, lights: lights, casters: [], originFrameId: 1);
+        Vector3 shift = new(-3.5f, 1.25f, 12f);
+        PreparedLight[] Lights(Vector3 by) => [Point(entity: 1, position: by), Spot(entity: 2, position: by)];
+        PreparedInstance[] Casters(Vector3 by) =>
+            [Caster(entity: 7, position: new Vector3(6, 0, 0) + by), Caster(entity: 8, position: new Vector3(0, 0, -5) + by)];
+        Frame(tiles: tiles, lights: Lights(Vector3.Zero), casters: Casters(Vector3.Zero));
 
-        List<TileDraw> draws = FrameInOrigin(tiles: tiles, lights: lights, casters: [], originFrameId: 2).Draws;
+        List<TileDraw> draws = Frame(tiles: tiles, lights: Lights(shift), casters: Casters(shift))
+            .Draws;
 
-        draws.Select(draw => draw.View).Should().Equal(0, 1, 2, 3, 4, 5, 6);
+        draws.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AHandOffIntoTurnedAxesDrawsTheTilesOfTheCastersThatTurnedWithThemAgain()
+    {
+        // In axes turned a quarter about +Y, the caster on +X lies on −Z, and its own axes turn with it.
+        var tiles = new ShadowTiles(layers: 6, tileSize: TileSize);
+        PreparedLight[] lights = [Point(entity: 1)];
+        var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        PreparedInstance before = Caster(entity: 7, position: new(6, 0, 0));
+        PreparedInstance after = Caster(entity: 7, position: Vector3.Transform(before.Position, quarter)) with
+        {
+            Rotation = quarter,
+        };
+        Frame(tiles: tiles, lights: lights, casters: [before]);
+
+        List<TileDraw> draws = Frame(tiles: tiles, lights: lights, casters: [after]).Draws;
+
+        // The +X face loses the caster and the −Z face gains it.
+        draws.Should().HaveCount(2);
     }
 
     [Fact]
@@ -1289,7 +1300,6 @@ public sealed class ShadowTilesTests
             camera: Eye,
             placed: [],
             deformed: FrameMeshes.Static.Deformed,
-            originFrameId: 1,
             views: [],
             draws: []
         );
