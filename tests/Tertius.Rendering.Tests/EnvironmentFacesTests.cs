@@ -112,7 +112,10 @@ public sealed class EnvironmentFacesTests
 
     [Fact]
     public void AMapThatIsNotKeptRefreshesEveryFace() =>
-        EnvironmentFaces.RefreshesAll(drawnFor: [10, 11], served: [10, 12], map: 1, everyFace: false).Should().BeTrue();
+        EnvironmentFaces
+            .SourceOf(drawnFor: [10, 11], served: [10, 12], map: 1, everyFace: false, carriesTheCamera: false)
+            .Should()
+            .Be(-1);
 
     [Fact]
     public void ADrawThatRefreshesEveryFaceRefreshesEveryMap()
@@ -124,7 +127,13 @@ public sealed class EnvironmentFacesTests
             .. Enumerable
                 .Range(0, chain.Length)
                 .Select(map =>
-                    EnvironmentFaces.RefreshesAll(drawnFor: chain, served: chain, map: map, everyFace: true)
+                    EnvironmentFaces.SourceOf(
+                        drawnFor: chain,
+                        served: chain,
+                        map: map,
+                        everyFace: true,
+                        carriesTheCamera: true
+                    ) < 0
                 ),
         ];
 
@@ -141,7 +150,13 @@ public sealed class EnvironmentFacesTests
             .. Enumerable
                 .Range(0, chain.Length)
                 .Select(map =>
-                    EnvironmentFaces.RefreshesAll(drawnFor: chain, served: chain, map: map, everyFace: false)
+                    EnvironmentFaces.SourceOf(
+                        drawnFor: chain,
+                        served: chain,
+                        map: map,
+                        everyFace: false,
+                        carriesTheCamera: false
+                    ) < 0
                 ),
         ];
 

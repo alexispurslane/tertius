@@ -239,14 +239,20 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public const uint PyramidLevelSets = Pyramids * (DepthPyramid.MaxLevels + 1);
 
     /// <summary>
-    /// The levels sets of the largest map: one per dispatch of the downsample of its radiance map and of its eye-independent light cube,
-    /// one per dispatch of its specular map, and one for its irradiance cube.
+    /// The levels sets of the largest map in each generation of its images (<see cref="EnvironmentChain.Capacities"/>):
+    /// one per dispatch of the downsample of its radiance map and of its eye-independent light cube, one per dispatch of
+    /// its specular map, and one for its irradiance cube.
     /// </summary>
     private static readonly uint EnvironmentLevelsSets = (uint)(
-        2 * PrefilterLevels.DownsampleDispatches(PrefilterLevels.RadianceLevels(EnvironmentMapSetting.MaxFaceSize))
-        + PrefilterLevels.Dispatches(PrefilterLevels.Count(EnvironmentMapSetting.MaxFaceSize))
-        + 1
+        (
+            2 * PrefilterLevels.DownsampleDispatches(PrefilterLevels.RadianceLevels(EnvironmentMapSetting.MaxFaceSize))
+            + PrefilterLevels.Dispatches(PrefilterLevels.Count(EnvironmentMapSetting.MaxFaceSize))
+            + 1
+        ) * EnvironmentChain.Capacities
     );
+
+    /// <summary>The environment prefilter sets: one for each generation of the maps' images.</summary>
+    private static readonly uint EnvironmentPrefilterSets = (uint)EnvironmentChain.Capacities;
 
     private readonly VulkanDevice device;
 
@@ -1043,21 +1049,22 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // One per frame set, and the scatter set's kernel.
             new(DescriptorType.UniformBuffer, frames + 1),
             // Those of each frame set and each deform set, the two of the exposure set, the two lists of each screen
-            // tracer set, the tile records of key and fill, the environment irradiance contributions, and the specular
-            // maps' targets.
+            // tracer set, the tile records of key and fill, and the irradiance contributions and the specular
+            // maps' targets of each environment prefilter set.
             new(
                 DescriptorType.StorageBuffer,
                 (FrameSetStorageBuffers + DeformSetStorageBuffers) * frames
                     + 2
                     + ScreenTraceStorageBuffers * ScreenTraceSets
-                    + 4
+                    + 2
+                    + 2 * EnvironmentPrefilterSets
             ),
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
             // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
-            new(DescriptorType.Sampler, 3 * frames + 4 + glowSourceSets),
+            new(DescriptorType.Sampler, 3 * frames + 3 + EnvironmentPrefilterSets + glowSourceSets),
             // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
             // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
-            // set, one for each pyramid's tail set, two for the prefilter set (the radiance map and the eye-independent
+            // set, one for each pyramid's tail set, two for each prefilter set (the radiance map and the eye-independent
             // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, four for
             // each screen tracer set, one for the face surface set and four for the key fill tiles set.
             new(
@@ -1070,7 +1077,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 2
                     + PyramidLevelSets
                     + Pyramids
-                    + 2
+                    + 2 * EnvironmentPrefilterSets
                     + 1
                     + 2 * SurfaceTestSets
                     + ContactOcclusionSets
@@ -1112,7 +1119,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SetPool shared = CreatePool(
             sizes: SharedPoolSizes(frames, glowSourceSets),
             maxSets: 2 * frames
-                + 12
+                + 11
+                + EnvironmentPrefilterSets
                 + Pyramids
                 + glowSourceSets
                 + PyramidLevelSets

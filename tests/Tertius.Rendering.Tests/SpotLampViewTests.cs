@@ -104,7 +104,6 @@ public sealed class SpotLampViewTests
             camera: scene.Camera,
             placed: scene.PlacedSpan,
             deformed: scene.Deformed,
-            originFrameId: 1,
             views: [],
             draws: []
         );
@@ -337,7 +336,6 @@ public sealed class SpotLampViewTests
             camera: scene.Camera,
             placed: scene.PlacedSpan,
             deformed: scene.Deformed,
-            originFrameId: 1,
             views: [],
             draws: []
         );
@@ -401,7 +399,6 @@ public sealed class SpotLampViewTests
             camera: first.Camera,
             placed: first.PlacedSpan,
             deformed: first.Deformed,
-            originFrameId: 1,
             views: [],
             draws: []
         );
@@ -424,7 +421,6 @@ public sealed class SpotLampViewTests
             camera: scene.Camera,
             placed: scene.PlacedSpan,
             deformed: scene.Deformed,
-            originFrameId: 2,
             views: [],
             draws: []
         );
