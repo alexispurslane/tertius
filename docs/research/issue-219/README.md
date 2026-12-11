@@ -59,7 +59,7 @@ Why not per pixel, as design A says: a pixel's own sum would need a shadow for e
 
 Why not design B: its noise falls, but it does not go away. Each probe would have to find the windows again in every frame, with a share of its rays. With design A's measurement, the probe only checks whether each window is blocked, and an open window gives the same light in every frame.
 
-The cost falls only on the scenes with windows. A probe or a cell behind every window, as on the deck outside the shuttle, skips each window after one test of its side. The maps cost 256 rays per window per frame: 5,376 rays for the shuttle's 21 panes, against the probes' 230 thousand.
+The cost falls only on the scenes with windows. A probe or a cell behind a window skips it after one test of its side. (Commit 667cba707 said that the deck then has no windows. That is wrong: the eye on the deck stands in front of the 10 windows of the shuttle's far side. "Design" below gives the deck's real cost.) The maps cost 256 rays per window per frame: 5,376 rays for the shuttle's 21 panes, against the probes' 230 thousand.
 
 ### The situation check
 

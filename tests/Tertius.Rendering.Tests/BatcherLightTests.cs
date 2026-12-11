@@ -1089,11 +1089,11 @@ public sealed class BatcherLightTests
     }
 
     /// <summary>
-    /// A window lights only the side that its front faces. An eye behind it, as on the deck outside the shuttle, sees the
-    /// room only through the glass, so the frame leaves the window out, and its pane is plain glass, which the rays pass.
+    /// An eye behind a window, as in a shot from outside the shuttle, sees the room that the window lights through its
+    /// glass. So the frame keeps the window on whichever side of it the eye stands, and its pane still holds its light.
     /// </summary>
     [Fact]
-    public void AWindowThatTheEyeStandsBehindIsLeftOutAndItsPaneIsPlainGlass()
+    public void AWindowThatTheEyeStandsBehindStillLightsTheRoomSeenThroughIt()
     {
         RenderSnapshot snapshot = Dark();
         var facingAway = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
@@ -1102,7 +1102,7 @@ public sealed class BatcherLightTests
 
         PreparedScene scene = Prepare(snapshot: snapshot);
 
-        scene.Windows.Should().BeEmpty("the window's front faces away from the eye");
-        scene.PlacedSpan.ToArray().Should().OnlyContain(instance => instance.Window == null);
+        scene.Windows.Should().ContainSingle("the room in front of the window shows through its glass");
+        scene.PlacedSpan.ToArray().Should().ContainSingle(instance => instance.Window == 0);
     }
 }
