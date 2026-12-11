@@ -3,7 +3,8 @@
 // its map. Each texel traces one ray in a jittered direction of its square, from a jittered point of the window, lifted
 // off the pane's plane toward the outside. The ray sees the drawn instances but no pane, and its hit is lit as the
 // probes' hits are (ray_hit.glsl). The texel blends the hit's light into its running mean, or starts over in a slot that
-// is new this frame.
+// is new this frame. Then the workgroup builds the map's coarser levels from the new means (window_light.glsl, "The
+// levels").
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -17,6 +18,9 @@ layout(local_size_x = 256) in;
 
 // The cone of one texel's ray, in rad: the side of a square of the texel's solid angle, 2π / 256.
 const float TexelSpread = 0.157;
+
+// The texels of every level of this workgroup's map, at their places in a slot (windowLevelStart).
+shared vec3 levels[WindowMapStride];
 
 void main()
 {
@@ -45,8 +49,27 @@ void main()
     light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
 
     WindowTable table = WindowTable(probe.windows);
-    uint at = window.info.x * WindowMapTexels + texel;
-    vec4 last = table.maps[at];
+    uint first = window.info.x * WindowMapStride;
+    vec4 last = table.maps[first + texel];
     float samples = window.info.y != 0u ? 1.0 : min(last.a + 1.0, WindowMapSamples);
-    table.maps[at] = vec4(mix(window.info.y != 0u ? vec3(0.0) : last.rgb, light, 1.0 / samples), samples);
+    vec3 mean = mix(window.info.y != 0u ? vec3(0.0) : last.rgb, light, 1.0 / samples);
+    table.maps[first + texel] = vec4(mean, samples);
+
+    levels[texel] = mean;
+    barrier();
+    for (uint level = 1u; level < WindowMapLevels; level++)
+    {
+        uint side = WindowMapSide >> level;
+        if (texel < side * side)
+        {
+            uvec2 at = uvec2(texel % side, texel / side) * 2u;
+            uint below = windowLevelStart(level - 1u);
+            uint row = side * 2u;
+            vec3 sum = levels[below + at.y * row + at.x] + levels[below + at.y * row + at.x + 1u]
+                     + levels[below + (at.y + 1u) * row + at.x] + levels[below + (at.y + 1u) * row + at.x + 1u];
+            levels[windowLevelStart(level) + texel] = 0.25 * sum;
+            table.maps[first + windowLevelStart(level) + texel] = vec4(0.25 * sum, 0.0);
+        }
+        barrier();
+    }
 }

@@ -118,9 +118,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>The most windows that a frame gathers, the nearest to the eye: window_light.glsl's MaxWindows.</summary>
     public const int MaxWindows = 64;
 
-    // The bytes of the windows' table: its header, a record of each window, and a map of 16 × 16 float4 for each slot.
+    // The bytes of the windows' table: its header, a record of each window, and a map for each slot: the float4 texels of
+    // its mip chain, 16 × 16 down to 1 × 1 (window_light.glsl's WindowMapStride).
     private const int WindowRecordBytes = 112;
-    private const ulong WindowMapBytes = 16 * 16 * 16;
+    private const ulong WindowMapBytes = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 16;
     private const ulong WindowTableBytes = 16 + MaxWindows * WindowRecordBytes + MaxWindows * WindowMapBytes;
 
     /// <summary>

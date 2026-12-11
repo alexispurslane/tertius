@@ -12,6 +12,12 @@
 // texel's running mean of up to WindowMapSamples samples. The map assumes that the outside is far compared with the
 // window: every point of the window sees the same radiance along one direction.
 //
+// THE LEVELS. Each map keeps a mip chain of WindowMapLevels levels: a texel of level L is the mean of 2 × 2 texels of
+// level L - 1, so it covers 4^L texels of level 0. A patch of the gather reads the level whose texel covers as much solid
+// angle as the patch, between the two nearest levels. Near a large window a patch spans many texels of level 0, and a
+// read of level 0 at its center took one texel for all of them: as a probe moved, its patches' centers crossed the
+// texels of a detailed outside, and the light mottled from probe to probe.
+//
 // THE GATHER. A probe in front of a window splits the quad into n × n patches by its size in the probe's view. Each patch
 // sends the map's radiance along the direction to its center, over its solid angle (Van Oosterom and Strackee 1983).
 // The sum over the patches above the probe's horizon is the window's light without shadows. A few visibility rays to
@@ -24,6 +30,11 @@
 const uint MaxWindows = 64u;
 const uint WindowMapSide = 16u;
 const uint WindowMapTexels = WindowMapSide * WindowMapSide;
+// The levels of a map's mip chain, from WindowMapSide² texels down to 1, and the texels of all of them: a slot's stride.
+const uint WindowMapLevels = 5u;
+const uint WindowMapStride = 16u * 16u + 8u * 8u + 4u * 4u + 2u * 2u + 1u;
+// The solid angle of a texel of level 0, in sr.
+const float WindowTexelSolidAngle = 2.0 * PI / float(WindowMapTexels);
 // The most samples that a texel of a map averages: the map follows a change of the outside over about as many frames.
 const float WindowMapSamples = 16.0;
 // The most patches along each side of a window, and the angle of a patch's side in the probe's view, in rad.
@@ -42,7 +53,8 @@ struct WindowRecord
 };
 
 // The windows' table (ScreenProbePass.WindowTableBytes): the header (x the windows of this frame), the records, then the
-// maps of the MaxWindows slots, WindowMapTexels texels each, rgb the radiance and a the samples.
+// maps of the MaxWindows slots, WindowMapStride texels each: the levels from 0 up, each row by row, rgb the radiance and
+// a, in level 0, the samples.
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer WindowTable
 {
     uvec4 header;
@@ -93,24 +105,47 @@ vec2 windowHemisphereSquare(vec3 local)
     return clamp(vec2(q.x - q.y, q.x + q.y) * 0.5 + 0.5, 0.0, 1.0);
 }
 
-// The map's radiance along a direction in the window's axes, bilinear between the texels' centers.
-vec3 windowRadiance(uint slot, vec3 local)
+// The first texel of level `level` in a slot's part of the maps.
+uint windowLevelStart(uint level)
 {
-    vec2 at = windowHemisphereSquare(local) * float(WindowMapSide) - 0.5;
+    uint start = 0u;
+    for (uint k = 0u; k < level; k++)
+        start += (WindowMapSide >> k) * (WindowMapSide >> k);
+    return start;
+}
+
+// The radiance of level `level` of the map that starts at `first`, at `square` of the map's square, bilinear between the
+// level's texel centers.
+vec3 windowLevelRadiance(uint first, uint level, vec2 square)
+{
+    int side = int(WindowMapSide >> level);
+    vec2 at = square * float(side) - 0.5;
     vec2 base = floor(at);
     vec2 f = at - base;
     ivec2 b = ivec2(base);
-    uint first = slot * WindowMapTexels;
+    first += windowLevelStart(level);
     WindowTable table = WindowTable(probe.windows);
     vec3 sum = vec3(0.0);
     for (int k = 0; k < 4; k++)
     {
         ivec2 o = ivec2(k & 1, k >> 1);
-        ivec2 t = clamp(b + o, ivec2(0), ivec2(int(WindowMapSide) - 1));
+        ivec2 t = clamp(b + o, ivec2(0), ivec2(side - 1));
         float weight = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
-        sum += weight * table.maps[first + uint(t.y) * WindowMapSide + uint(t.x)].rgb;
+        sum += weight * table.maps[first + uint(t.y * side + t.x)].rgb;
     }
     return sum;
+}
+
+// The map's mean radiance over `solidAngle` sr around a direction in the window's axes: the level whose texel covers that
+// solid angle, blended between the two nearest levels.
+vec3 windowRadiance(uint slot, vec3 local, float solidAngle)
+{
+    float level = clamp(0.5 * log2(max(solidAngle, 1e-12) / WindowTexelSolidAngle), 0.0, float(WindowMapLevels - 1u));
+    uint low = uint(level);
+    uint high = min(low + 1u, WindowMapLevels - 1u);
+    vec2 square = windowHemisphereSquare(local);
+    uint first = slot * WindowMapStride;
+    return mix(windowLevelRadiance(first, low, square), windowLevelRadiance(first, high, square), level - float(low));
 }
 
 // The solid angle of the triangle a b c seen from the origin (Van Oosterom and Strackee 1983).
@@ -176,7 +211,7 @@ float windowHarmonics(uint w, vec3 p, vec3 n, inout vec3 c[9])
             float cosine = dot(d, n);
             if (cosine <= 0.0)
                 continue;
-            vec3 light = windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_))) * omega;
+            vec3 light = windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_)), omega) * omega;
             float y[9];
             harmonicsAt(d, y);
             for (int k = 0; k < 9; k++)
@@ -197,7 +232,7 @@ vec3 windowIrradiance(uint w, vec3 p, vec3 n)
     windowAxes(window, u, v, out_);
     vec3 d;
     float omega = windowPatch(window, p, 1u, 0u, 0u, d);
-    return windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_))) * omega * max(dot(d, n), 0.0);
+    return windowRadiance(window.info.x, vec3(dot(d, u), dot(d, v), dot(d, out_)), omega) * omega * max(dot(d, n), 0.0);
 }
 
 // The share of `rays` visibility rays from p, of unit normal n, to jittered points of window w that no drawn instance

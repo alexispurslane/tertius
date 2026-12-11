@@ -44,6 +44,7 @@ public sealed class WindowLightRenderTests
     /// <summary>Where the pane stands along x: in the middle of the wall.</summary>
     private static readonly float PaneX = RoomHigh.X + Wall / 2;
 
+    /// <summary>The half sides of the window at a window scale of 1, in m: 0.5 m by 0.3 m.</summary>
     private const float HalfWidth = 0.25f;
     private const float HalfHeight = 0.15f;
 
@@ -65,7 +66,14 @@ public sealed class WindowLightRenderTests
         );
 
     /// <summary>What a test room holds besides its walls, its window opening and the glowing floor outside.</summary>
-    private sealed record Room(bool WindowLight = true, bool Blocker = false, bool Neighbor = false, bool Lamp = false);
+    private sealed record Room(
+        bool WindowLight = true,
+        bool Blocker = false,
+        bool Neighbor = false,
+        bool Lamp = false,
+        bool Stripes = false,
+        float WindowScale = 1
+    );
 
     /// <summary>
     /// The scene of <paramref name="room"/>: the room's six walls with the window's opening in the +x wall, the pane in the
@@ -73,12 +81,14 @@ public sealed class WindowLightRenderTests
     /// one. A blocker is a black wall inside the room, a little in front of the window, that hides the window from the
     /// whole ceiling. A neighbor is a second closed room behind the room's -x wall, with no window. A room with a lamp has
     /// no glow outside: a rectangle lamp of the window's size lies on the floor below the window and shines up, so the
-    /// direct pass lights the ceiling where the window's light would land.
+    /// direct pass lights the ceiling where the window's light would land. With stripes, the glow outside stands instead as a wall
+    /// 40 m away, below the window's height, in stripes 20 m wide across z with dark stripes as wide between them, far
+    /// enough that every point of the window sees it alike.
     /// </summary>
     private static RenderSnapshot Scene(VulkanRenderer renderer, Room room)
     {
-        var parts = new Parts(renderer);
-        parts.AddRoom(glowOutside: !room.Lamp);
+        var parts = new Parts(renderer: renderer, windowScale: room.WindowScale);
+        parts.AddRoom(glowOutside: !room.Lamp, stripes: room.Stripes);
         parts.AddPane(windowLight: room.WindowLight);
         if (room.Lamp)
             parts.AddLamp();
@@ -90,7 +100,7 @@ public sealed class WindowLightRenderTests
     }
 
     /// <summary>The scene of a test room as it grows, with the mesh, the materials and the next entity that its parts use.</summary>
-    private sealed class Parts(VulkanRenderer renderer)
+    private sealed class Parts(VulkanRenderer renderer, float windowScale)
     {
         private readonly MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         private readonly MaterialId white = renderer.CreateMaterial(White);
@@ -106,19 +116,21 @@ public sealed class WindowLightRenderTests
         private static readonly Vector3 Outer0 = RoomLow - new Vector3(Wall),
             Outer1 = RoomHigh + new Vector3(Wall);
 
-        // The opening of the window through the +x wall.
+        // The half sides of the window, and its opening through the +x wall.
+        private readonly float halfWidth = HalfWidth * windowScale,
+            halfHeight = HalfHeight * windowScale;
         private static readonly float X0 = RoomHigh.X,
-            X1 = RoomHigh.X + Wall,
-            Z0 = WindowCenter.Z - HalfWidth,
-            Z1 = WindowCenter.Z + HalfWidth,
-            Y0 = WindowCenter.Y - HalfHeight,
-            Y1 = WindowCenter.Y + HalfHeight;
+            X1 = RoomHigh.X + Wall;
+        private float Z0 => WindowCenter.Z - halfWidth;
+        private float Z1 => WindowCenter.Z + halfWidth;
+        private float Y0 => WindowCenter.Y - halfHeight;
+        private float Y1 => WindowCenter.Y + halfHeight;
 
         private void Add(MaterialId material, Vector3 min, Vector3 max) =>
             Scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
 
         /// <summary>The room's walls, with the window's opening in the +x wall, and the glowing floor outside.</summary>
-        public void AddRoom(bool glowOutside)
+        public void AddRoom(bool glowOutside, bool stripes)
         {
             // The floor, the ceiling, and the -x, -z and +z walls.
             Add(white, Outer0, Outer1 with { Y = RoomLow.Y });
@@ -131,9 +143,11 @@ public sealed class WindowLightRenderTests
             Add(white, new(X0, Outer0.Y, Z1), new(X1, Outer1.Y, Outer1.Z));
             Add(white, new(X0, Outer0.Y, Z0), new(X1, Y0, Z1));
             Add(white, new(X0, Y1, Z0), new(X1, Outer1.Y, Z1));
-            // The glowing floor outside, 3 m below the window.
-            if (glowOutside)
+            // The glowing floor outside, 3 m below the window, whole or in stripes.
+            if (glowOutside && !stripes)
                 Add(glow, new(X1 + 0.5f, -3.1f, -15), new(X1 + 20, -3, 15));
+            for (float z = -100; glowOutside && stripes && z < 100; z += 40)
+                Add(glow, new(40, -60, z), new(41, 0, z + 20));
         }
 
         /// <summary>
@@ -162,10 +176,10 @@ public sealed class WindowLightRenderTests
                     PreviousPosition: WindowCenter,
                     Rotation: facingMinusX,
                     PreviousRotation: facingMinusX,
-                    Corner0: new(-HalfWidth, -HalfHeight, 0),
-                    Corner1: new(HalfWidth, -HalfHeight, 0),
-                    Corner2: new(HalfWidth, HalfHeight, 0),
-                    Corner3: new(-HalfWidth, HalfHeight, 0),
+                    Corner0: new(-halfWidth, -halfHeight, 0),
+                    Corner1: new(halfWidth, -halfHeight, 0),
+                    Corner2: new(halfWidth, halfHeight, 0),
+                    Corner3: new(-halfWidth, halfHeight, 0),
                     ChainDepth: TestChains.CamerasFrame
                 )
             );
@@ -186,8 +200,8 @@ public sealed class WindowLightRenderTests
                     PreviousRotation: up,
                     Color: Vector3.One,
                     Power: 20,
-                    Width: 2 * HalfWidth,
-                    Height: 2 * HalfHeight,
+                    Width: 2 * halfWidth,
+                    Height: 2 * halfHeight,
                     CastsShadow: true,
                     ChainDepth: TestChains.CamerasFrame
                 )
@@ -282,6 +296,30 @@ public sealed class WindowLightRenderTests
         }
         return sum / count;
     }
+
+    /// <summary>
+    /// The mean luminance of each block of <see cref="Block"/> × <see cref="Block"/> pixels of the HDR image, over
+    /// <paramref name="frames"/> frames after <paramref name="settle"/>, row by row.
+    /// </summary>
+    private static double[] BlockMeans(VulkanRenderer renderer, RenderSnapshot scene, int settle, int frames)
+    {
+        for (int frame = 0; frame < settle; frame++)
+            renderer.Render(scene, 1f);
+        int across = Width / Block;
+        var blocks = new double[across * (Height / Block)];
+        for (int frame = 0; frame < frames; frame++)
+        {
+            renderer.Render(scene, 1f);
+            float[] luminances = Luminances(renderer.ReadHdr());
+            for (int y = 0; y < Height / Block * Block; y++)
+            for (int x = 0; x < across * Block; x++)
+                blocks[y / Block * across + x / Block] += luminances[y * Width + x] / (frames * Block * Block);
+        }
+        return blocks;
+    }
+
+    /// <summary>The side of a block of <see cref="BlockMeans"/>, in pixels.</summary>
+    private const int Block = 20;
 
     private static T WithRenderer<T>(Func<VulkanRenderer, T> run)
     {
@@ -390,5 +428,39 @@ public sealed class WindowLightRenderTests
             return MeanLuminance(renderer: renderer, scene: scene, settle: 40, frames: 5);
         });
         dark.Should().BeLessThan(1e-3, "no ray from the second room reaches the window or the glow");
+    }
+
+    /// <summary>
+    /// Near a large window, a probe splits the window into patches far wider than a texel of its map. A patch that read the
+    /// map at its center alone took one texel's light for its whole width. Where the outside had detail, the light of a
+    /// surface beside the window then followed the texels under the patches' centers and mottled from probe to probe (issue
+    /// #219, the exit cabin's panels beside its windows). A patch now reads the level of the map's mip chain whose texel
+    /// covers as much solid angle as the patch. So under far stripes of glow, the ceiling's light keeps an even ratio to the
+    /// light that the probes' rays through the opening find: the standard deviation of the ratio's logarithm over the
+    /// ceiling's blocks was 0.10 with one texel per patch, and is 0.05 with the levels. The blocks are those of the upper
+    /// 100 pixels, on the ceiling away from its corner with the window's wall, where the rays' light also passes the
+    /// probes' spatial filter between the ceiling and the wall. The cache is off, so both sides give the first bounce alone.
+    /// </summary>
+    [Fact]
+    public void BesideALargeWindowUnderStripesOfGlowTheCeilingTakesTheLightOfTheRaysThroughTheWindowEvenly()
+    {
+        double[] BlocksOf(bool windowLight) =>
+            WithRenderer(renderer =>
+            {
+                renderer.ScreenProbeCacheBounces = false;
+                RenderSnapshot scene = Scene(renderer, new Room(WindowLight: windowLight, Stripes: true, WindowScale: 5));
+                Look(scene: scene, position: new(0.2f, 0, -1), yaw: -90, pitchUp: 60);
+                return BlockMeans(renderer: renderer, scene: scene, settle: 40, frames: 120);
+            });
+        double[] gathered = BlocksOf(windowLight: true);
+        double[] traced = BlocksOf(windowLight: false);
+        double[] logRatios = Enumerable
+            .Range(0, 100 / Block * (Width / Block))
+            .Select(block => Math.Log(gathered[block] / traced[block]))
+            .ToArray();
+        double mean = logRatios.Average();
+        double spread = Math.Sqrt(logRatios.Average(r => (r - mean) * (r - mean)));
+        traced.Take(logRatios.Length).Min().Should().BeGreaterThan(0.01, "the light through the window reaches the ceiling");
+        spread.Should().BeLessThan(0.07, "each patch reads the mean of the map over its own solid angle");
     }
 }
