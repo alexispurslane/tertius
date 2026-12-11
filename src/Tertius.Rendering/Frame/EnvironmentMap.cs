@@ -200,7 +200,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
 
     /// <summary>
     /// The served chain, frame ids root first, that the stored faces were drawn for: the chain of the last submitted frame.
-    /// Empty before the first submitted frame and after a growth.
+    /// Empty before the first submitted frame. A growth keeps it, because the frame that grows the images copies the kept
+    /// maps out of the old ones.
     /// </summary>
     public ReadOnlySpan<long> DrawnFor => drawnFor.AsSpan(0, drawnForLength);
 
