@@ -713,7 +713,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Create();
     }
 
-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(points), nameof(pixelLight), nameof(claims))]
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(
+        nameof(harmonicsBuffer),
+        nameof(points),
+        nameof(pixelLight),
+        nameof(claims)
+    )]
     private void Create()
     {
         Extent2D extent = targets.Extent;

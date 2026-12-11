@@ -60,7 +60,9 @@ public sealed class ProbeLevelRenderTests
         double exact = ExactCeilingRadiance(BandLimitedCosine);
         double probes = CeilingUnderTheOpening(steering: true);
         exact.Should().BeGreaterThan(0.01, "the glow reaches the ceiling through the opening");
-        (probes / exact).Should().BeApproximately(1, 0.03, $"the probes read {probes:F4} where the light is {exact:F4}");
+        (probes / exact)
+            .Should()
+            .BeApproximately(1, 0.03, $"the probes read {probes:F4} where the light is {exact:F4}");
     }
 
     /// <summary>
@@ -72,7 +74,9 @@ public sealed class ProbeLevelRenderTests
     {
         double steered = CeilingUnderTheOpening(steering: true);
         double uniform = CeilingUnderTheOpening(steering: false);
-        (steered / uniform).Should().BeApproximately(1, 0.02, $"steered rays read {steered:F4} and uniform rays {uniform:F4}");
+        (steered / uniform)
+            .Should()
+            .BeApproximately(1, 0.02, $"steered rays read {steered:F4} and uniform rays {uniform:F4}");
     }
 
     /// <summary>
@@ -127,7 +131,9 @@ public sealed class ProbeLevelRenderTests
                 GroundColor = new(sky),
                 Intensity = 1,
             };
-            scene.Instances.Add(Slab(box: box, material: white, min: new(-40, -1.1f, -40), max: new(40, -1, 40), entity: 1));
+            scene.Instances.Add(
+                Slab(box: box, material: white, min: new(-40, -1.1f, -40), max: new(40, -1, 40), entity: 1)
+            );
             Look(scene: scene, position: new(0, 0.5f, 0), yaw: 0, pitchUp: -90);
             return MeanPatchLuminance(renderer: renderer, scene: scene, settle: 20, frames: 60);
         });
@@ -151,7 +157,9 @@ public sealed class ProbeLevelRenderTests
         for (int i = -2; i <= 2; i++)
         for (int j = -2; j <= 2; j++)
         {
-            sum += ExactIrradiance(p: CeilingPoint + new Vector3(i * halfWidth / 2, 0, j * halfWidth / 2), weight: weight) / Math.PI;
+            sum +=
+                ExactIrradiance(p: CeilingPoint + new Vector3(i * halfWidth / 2, 0, j * halfWidth / 2), weight: weight)
+                / Math.PI;
             points++;
         }
         return sum / points;
@@ -248,7 +256,8 @@ public sealed class ProbeLevelRenderTests
         );
 
     /// <summary>Stands the camera at <paramref name="at"/> and turns it to look straight up.</summary>
-    private static void LookUp(RenderSnapshot scene, Vector3 at) => Look(scene: scene, position: at, yaw: 0, pitchUp: 90);
+    private static void LookUp(RenderSnapshot scene, Vector3 at) =>
+        Look(scene: scene, position: at, yaw: 0, pitchUp: 90);
 
     private static void Look(RenderSnapshot scene, Vector3 position, float yaw, float pitchUp)
     {
