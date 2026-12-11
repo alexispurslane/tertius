@@ -45,11 +45,12 @@ A hand-off changes the frame of the coordinates and leaves the world where it is
 - The frame history keeps the last camera's chain. At a hand-off, it finds the nearest frame that both chains hold, and takes the last eye through it: the turn of that frame's axes, and the last eye's place from this eye. The last camera and the placement rows turn with it. The motion vectors, the surface test and every history then continue.
 - The probes' cache names its cells by places from a fixed point in the camera's physics home. The point keeps its place in the world: its new coordinates are the last eye's place in them plus the point's place from the last eye. The cells keep their names and their light. A shift of the home's origin is the same change of coordinates, so it also keeps the cache now.
 
-The cells lie along the home's axes, so a hand-off whose axes turn by more than 10 µrad still starts the cache over. The shuttle's frame has the surface frame's axes.
+The histories keep directions in the axes of the last camera's frame, such as each pixel's normal in the surface history and the lattice of the probes' cache, and none of them turns. So a hand-off keeps the histories only while the axes turn by no more than 10 µrad. A hand-off into turned axes, such as into a shuttle parked at a yaw to the surface, resets every history and warms the cache, as before. The shuttle's frame has the surface frame's axes. Turning the kept directions is left for later work.
 
 ## The tests
 
 - `AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt` (boarding and home shift): the probe pass at the change takes less than twice the most of the 6 frames before it. Without the carry it took 1.6 ms against 0.12 ms, because the warm-up ran.
 - `AChangeOfTheCoordinatesAroundAStillCameraKeepsTheLightOfItsView` (boarding and home shift): the light of the view stays within 1% across the change. A carry with a sign error, which names the cells 1 m off, lost 5%.
-- `FrameHistoryTests`: a hand-off into a frame under the last one resets no history, the last eye comes through the shared frame in both directions, turned axes turn the last camera and the placements, and two chains that share no frame reset every history.
+- `FrameHistoryTests`: a hand-off into a frame under the last one resets no history, the last eye comes through the shared frame in both directions, a turn of 8 µrad about x across a lever of 6,371 km gives the last eye to 1 mm and turns the last camera and the placements, a quarter turn resets every history, and two chains that share no frame reset every history.
+- `ScreenProbeCacheCarryTests`: the carried fixed point names the same place in the world while the eye moves 0.32 m in the draw of the change.
 - `RenderSnapshotChainTests`: the builder gives each chain frame its origin from the render origin, and a frame that moved carries its last origin.

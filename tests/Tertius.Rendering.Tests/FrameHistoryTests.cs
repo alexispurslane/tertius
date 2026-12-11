@@ -284,40 +284,72 @@ public sealed class FrameHistoryTests
         previous.Turn.Should().Be(Quaternion.Identity, "the shuttle has the surface's axes");
     }
 
+    /// <summary>
+    /// A hand-off into a shuttle turned a quarter about y in the surface. The histories keep directions in the axes of the
+    /// last camera's frame, such as each pixel's normal in the surface history and the cells of the probes' cache, so a
+    /// turn of the axes resets every history, as a cut does.
+    /// </summary>
     [Fact]
-    public void AcrossAHandOffIntoTurnedAxesTheLastCameraAndPlacementsTurnIntoTheNewAxes()
+    public void AHandOffIntoTurnedAxesResetsEveryHistory()
     {
         var history = new FrameHistory(StillRule.Window);
+        DrawThroughTheBatch(history, Snapshot(origin: EyeInSurface, frameId: Surface));
         var quarterTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+
+        FrameHistory.PendingFrame pending = BeginThroughTheBatch(
+            history,
+            Snapshot(origin: EyeInShuttle, frameId: Shuttle, parents: [SurfaceAboveTheShuttle(quarterTurn)])
+        );
+
+        pending.Reset.Should().BeTrue("the kept directions lie in the surface's axes, a quarter turn from the shuttle's");
+        pending.PreviousPlacements.Length.Should().Be(0, "no motion relates the two frames' placements");
+    }
+
+    /// <summary>
+    /// A hand-off into a shuttle turned 8 µrad about x in the surface, under <see cref="FrameHistory.HandOffTurnSine"/>.
+    /// The surface's origin lies 6,371 km from the eye, so the turn moves it by 51 m, and the last eye comes through it to
+    /// 1 mm. The surface's origin is turned in doubles, as the snapshot builder turns it, and the history turns it by the
+    /// float axes of the chain. The last camera and the placements turn with the axes.
+    /// </summary>
+    [Fact]
+    public void AcrossAHandOffIntoAxesTurnedUnderTheToleranceTheLastEyeComesToAMillimeter()
+    {
+        var history = new FrameHistory(StillRule.Window);
         RenderSnapshot inSurface = Snapshot(origin: EyeInSurface, frameId: Surface);
         FrameHistory.PendingFrame first = BeginThroughTheBatch(history, inSurface);
-        first.Place(Placement(slot: 3) with { Row0 = new(x: 1, y: 0, z: 0, w: 2) });
+        first.Place(Placement(slot: 3) with { Row0 = new(x: 1, y: 0, z: 0, w: 2), Row1 = new(x: 0, y: 1, z: 0, w: 1e4f) });
         history.Drew(first);
-        // The shuttle is turned a quarter about y in the surface, so the surface's axes are turned back in the shuttle's.
+        DQuaternion exact = DQuaternion.FromAxisAngle(new Double3(1, 0, 0), 8e-6);
+        Quaternion axes = exact.ToQuaternion();
         RenderSnapshot inShuttle = Snapshot(
             origin: EyeInShuttle,
             frameId: Shuttle,
-            parents: [SurfaceAboveTheShuttle(quarterTurn)]
+            parents:
+            [
+                new DrawnChainFrame(
+                    FrameId: Surface,
+                    Axes: axes,
+                    Origin: -exact.Rotate(new Double3(9.95, 6_371_002.45, 0))
+                ),
+            ]
         );
         FrameHistory.PendingFrame pending = BeginThroughTheBatch(history, inShuttle);
 
         PreviousView previous = pending.PreviousViewOf(CameraOf(inShuttle));
 
-        previous.Turn.Should().Be(quarterTurn);
-        previous.Rotation.Should().Be(quarterTurn, "the last camera looked along the surface's axes");
-        previous.RootRotation.Should().Be(quarterTurn);
-        Vector3
-            .Distance(previous.Eye, Vector3.Transform(new Vector3(0.05f, 0, 0), quarterTurn))
-            .Should()
-            .BeLessThan(1e-6f);
-        // The placement stood 2 m along the surface's x from the last eye, which is along the shuttle's -z.
+        pending.Reset.Should().BeFalse("the turn lies under the tolerance");
+        Vector3 expected = exact.Rotate(new Double3(0.05, 0, 0)).ToVector3();
+        Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-3f, $"the last eye is {previous.Eye}");
+        previous.Turn.Should().Be(axes);
+        previous.Rotation.Should().Be(axes, "the last camera looked along the surface's axes");
+        // The placement stood 10 km along the surface's y from the last eye: the turn about x moves it 8 cm along z.
         KeptPlacement turned = pending.PreviousPlacements[0];
         new Vector3(turned.Row0.W, turned.Row1.W, turned.Row2.W)
             .Should()
-            .Match<Vector3>(v => Vector3.Distance(v, new(0, 0, -2)) < 1e-6f, "its place turns with the axes");
-        new Vector3(turned.Row0.X, turned.Row1.X, turned.Row2.X)
-            .Should()
-            .Match<Vector3>(v => Vector3.Distance(v, new(0, 0, -1)) < 1e-6f, "its x axis turns with the axes");
+            .Match<Vector3>(
+                v => Vector3.Distance(v, exact.Rotate(new Double3(2, 1e4, 0)).ToVector3()) < 1e-3f,
+                "its place turns with the axes"
+            );
     }
 
     /// <summary>

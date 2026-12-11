@@ -110,10 +110,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // How far the eye can stand from the cache's fixed point along each axis before the cache starts over, in m.
     private const double CacheReach = 64;
 
-    // The largest sine of half the turn of the camera's axes at a change of coordinates by which the cache carries its fixed
-    // point (CarryCacheOrigin): a turn of 1e-5 rad moves a cell at CacheReach by 0.64 mm.
-    private const double CarryTurnSine = 5e-6;
-
     /// <summary>
     /// Whether the probes' hits read the hash grid cache of issue #227 for the light of more bounces: on, or off with
     /// TERTIUS_PROBE_CACHE=0, which draws #223's single bounce.
@@ -564,21 +560,25 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // not the world. The fixed point keeps its place in the world, so its new coordinates are the last eye's place in the
     // new coordinates, from the frame history's previous view, plus the fixed point's place from the last eye. The cells
     // keep their names, and the table its light. The frame history gives the last eye only while the camera's frame
-    // continues, without a reset. The cells lie along the home's axes, so a turn of the axes leaves the point to start over.
+    // continues without a reset, and a hand-off whose axes turn by more than FrameHistory.HandOffTurnSine resets, so the
+    // cells' lattice along the home's axes holds within 0.64 mm.
     private void CarryCacheOrigin(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
     {
-        Quaternion turn = previous.Turn;
-        bool carries =
-            cacheOriginSet
-            && (home.Id != cacheHome || home.Shifts != cacheShifts)
-            && !reset
-            && turn.X * turn.X + turn.Y * turn.Y + turn.Z * turn.Z <= CarryTurnSine * CarryTurnSine;
+        bool carries = cacheOriginSet && (home.Id != cacheHome || home.Shifts != cacheShifts) && !reset;
         if (!carries)
             return;
-        cacheOrigin = eye + (Double3)previous.Eye + (cacheOrigin - cacheEye);
+        cacheOrigin = CarriedCacheOrigin(origin: cacheOrigin, lastEye: cacheEye, eye: eye, lastEyeFromEye: previous.Eye);
         cacheHome = home.Id;
         cacheShifts = home.Shifts;
     }
+
+    /// <summary>
+    /// The fixed point at <paramref name="origin"/> in the last frame's coordinates, carried into this frame's: the eye at
+    /// <paramref name="eye"/>, plus the last eye's place from it, plus the point's place from the last eye at
+    /// <paramref name="lastEye"/>. Both coordinates have the same axes.
+    /// </summary>
+    internal static Double3 CarriedCacheOrigin(Double3 origin, Double3 lastEye, Double3 eye, Vector3 lastEyeFromEye) =>
+        eye + (Double3)lastEyeFromEye + (origin - lastEye);
 
     /// <summary>
     /// A barrier between every use of the cache: its clear and its header's write, the shaders that read and write it, and
