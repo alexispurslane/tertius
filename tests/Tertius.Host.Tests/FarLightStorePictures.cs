@@ -11,10 +11,10 @@ namespace Tertius.Host.Tests;
 /// <summary>
 /// Tool code: pictures of the two stores of the camera's frame's environment map (#190,
 /// https://github.com/alexispurslane/tertius/wiki/environment-map, "The capture"). It runs the script that
-/// <see cref="ScriptVariable"/> names to its end, with the light volume on, and writes one PNG into the folder that
-/// <see cref="FolderVariable"/> names: the far store's six faces on the left and the full store's eye-independent light
-/// on the right, each as a cross of faces, under one exposure. It is an explicit test, so a normal run reports it as not
-/// run:
+/// <see cref="ScriptVariable"/> names to its end, with the screen probes off and the light volume on, and writes one PNG
+/// into the folder that <see cref="FolderVariable"/> names: the far store's six faces on the left and the full store's
+/// eye-independent light on the right, each as a cross of faces, under one exposure. It is an explicit test, so a normal
+/// run reports it as not run:
 /// <c>TERTIUS_FAR_PICTURES_SCRIPT=scripts/x.json TERTIUS_FAR_PICTURES=out dotnet test --project tests/Tertius.Host.Tests -- --filter-class "*FarLightStorePictures" --explicit only</c>
 /// .
 /// </summary>
@@ -47,6 +47,7 @@ public sealed class FarLightStorePictures
                 Impostors = false,
                 Validation = false,
                 LightVolume = true,
+                ScreenProbes = false,
             }
         );
         SceneInstance scene = DemoScenes.All.Single(candidate => candidate.Name == script.Scene).Build(world, vulkan);

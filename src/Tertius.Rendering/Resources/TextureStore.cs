@@ -276,11 +276,11 @@ internal sealed unsafe class TextureStore : IDisposable
             newLayout: ImageLayout.ShaderReadOnlyOptimal,
             srcStages: PipelineStageFlags2.AllTransferBit,
             srcAccess: AccessFlags2.TransferWriteBit,
-            dstStages: PipelineStageFlags2.FragmentShaderBit,
+            dstStages: PipelineStageFlags2.FragmentShaderBit | PipelineStageFlags2.ComputeShaderBit,
             dstAccess: AccessFlags2.ShaderSampledReadBit
         );
         barriers.Flush(device.Vk, commandBuffer);
-        image.State = ResourceUses.Describe(ImageUse.SampledFragment);
+        image.State = ResourceUses.Describe(ImageUse.SampledFragmentCompute);
     }
 
     public void Dispose()

@@ -269,11 +269,13 @@ internal static class Gpu
     /// impostors, at the fixed exposure <paramref name="exposureStops"/>, with the screen tracer only when
     /// <paramref name="screenTrace"/> asks for it. No environment map, unless <paramref name="environmentMap"/> asks for
     /// one of 32 texels a face that draws every face in each frame: then the volume's border takes the far store's light.
+    /// Contact occlusion stays off, unless <paramref name="contactOcclusion"/> asks for it.
     /// </summary>
     public static VulkanRenderer VolumeRenderer(
         bool screenTrace = false,
         float exposureStops = 0,
-        bool environmentMap = false
+        bool environmentMap = false,
+        bool contactOcclusion = false
     ) =>
         CreateHeadless(
             new RendererOptions
@@ -294,7 +296,8 @@ internal static class Gpu
                     : new NoEnvironmentMap(),
                 ScreenTrace = screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
                 LightVolume = true,
-                ContactOcclusion = false,
+                ScreenProbes = false,
+                ContactOcclusion = contactOcclusion,
             }
         );
 

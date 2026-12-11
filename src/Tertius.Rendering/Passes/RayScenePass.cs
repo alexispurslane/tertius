@@ -18,6 +18,14 @@ internal struct GpuRayInstance
     public const uint CutoutFlag = 2;
     public const uint TwoSidedFlag = 4;
 
+    /// <summary>
+    /// The bits of <see cref="Flags"/> that give the mode of <see cref="Hemisphere"/>, as w of
+    /// <see cref="GpuInstance.Hemisphere"/> does: up along it, or away from it. Neither bit mixes the sky and the ground
+    /// evenly.
+    /// </summary>
+    public const uint HemisphereAlongFlag = 8;
+    public const uint HemisphereAwayFlag = 16;
+
     /// <summary>The rows of the camera-relative world-from-mesh matrix, as <see cref="GpuInstance"/> holds them.</summary>
     public Vector4 Row0;
     public Vector4 Row1;
@@ -31,9 +39,13 @@ internal struct GpuRayInstance
     public Vector3 InverseScaleSquared;
     public uint Material;
     public uint Flags;
-    public uint Unused0;
-    public uint Unused1;
-    public uint Unused2;
+
+    /// <summary>
+    /// The hemisphere ambient light's up, as xyz of <see cref="GpuInstance.Hemisphere"/>: a direction, or the
+    /// camera-relative point that up leads away from. The flags give which. A probe's ray that leaves the ray scene reads
+    /// the hemisphere by the up of the probe's own instance (issue #229).
+    /// </summary>
+    public Vector3 Hemisphere;
 }
 
 /// <summary>An instance of the top level as Vulkan reads it: VkAccelerationStructureInstanceKHR, 64 bytes.</summary>
@@ -119,6 +131,47 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>The bottom levels of the static meshes that the pass has built.</summary>
     public int StaticLevels => statics.Count;
 
+    /// <summary>
+    /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
+    /// <paramref name="geometry"/>: its rows, its geometry, its material, its flags and its hemisphere.
+    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run.
+    /// </summary>
+    private static GpuRayInstance RayInstanceOf(
+        in PreparedInstance p,
+        (ulong Indices, ulong Vertices) geometry,
+        bool cutout
+    )
+    {
+        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        uint flags =
+            (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
+            | (cutout ? GpuRayInstance.CutoutFlag : 0)
+            | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0);
+        Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
+        flags |= hemisphere.W switch
+        {
+            1 => GpuRayInstance.HemisphereAlongFlag,
+            2 => GpuRayInstance.HemisphereAwayFlag,
+            _ => 0,
+        };
+        return new GpuRayInstance
+        {
+            Row0 = row0,
+            Row1 = row1,
+            Row2 = row2,
+            Indices = geometry.Indices,
+            Vertices = geometry.Vertices,
+            InverseScaleSquared = new(
+                1f / (p.Scale.X * p.Scale.X),
+                1f / (p.Scale.Y * p.Scale.Y),
+                1f / (p.Scale.Z * p.Scale.Z)
+            ),
+            Material = p.Material,
+            Flags = flags,
+            Hemisphere = new(hemisphere.X, hemisphere.Y, hemisphere.Z),
+        };
+    }
+
     public override void Prepare(FrameContext context)
     {
         Slot slot = slots[context.Frame.Index];
@@ -136,30 +189,9 @@ internal sealed unsafe class RayScenePass : RenderPass
             MeshInfo mesh = meshes[p.Mesh];
             if (mesh.IndexCount == 0)
                 continue;
-            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: mesh, level: 0);
-            (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
-            uint flags =
-                (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
-                | (cutout ? GpuRayInstance.CutoutFlag : 0)
-                | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0);
-            slot.Rays.Add(
-                new GpuRayInstance
-                {
-                    Row0 = row0,
-                    Row1 = row1,
-                    Row2 = row2,
-                    Indices = indices,
-                    Vertices = vertices,
-                    InverseScaleSquared = new(
-                        1f / (p.Scale.X * p.Scale.X),
-                        1f / (p.Scale.Y * p.Scale.Y),
-                        1f / (p.Scale.Z * p.Scale.Z)
-                    ),
-                    Material = p.Material,
-                    Flags = flags,
-                }
-            );
+            GpuRayInstance ray = RayInstanceOf(p, context.Geometry.AddressesOf(mesh: mesh, level: 0), cutout);
+            slot.Rays.Add(ray);
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
             uint instanceFlags = 1u | (cutout ? 8u : 4u);
             int deformed = -1;
@@ -174,9 +206,9 @@ internal sealed unsafe class RayScenePass : RenderPass
                 (
                     new GpuTopInstance
                     {
-                        Row0 = row0,
-                        Row1 = row1,
-                        Row2 = row2,
+                        Row0 = ray.Row0,
+                        Row1 = ray.Row1,
+                        Row2 = ray.Row2,
                         CustomIndexAndMask = (uint)(slot.Rays.Count - 1) | (MaskOf(p) << 24),
                         OffsetAndFlags = instanceFlags << 24,
                     },

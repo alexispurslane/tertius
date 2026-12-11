@@ -2,9 +2,10 @@
 // The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
 // that the sweep counted. Each cell traces CacheRays rays from its anchor, spread by the cosine around the anchor's
 // normal, and lights each hit as the probes' rays do (ray_hit.glsl): its direct light, its glow, and the cache's own
-// light at the hit from the last frame. So the irradiance that the rays carry back holds one bounce more than the cache
-// held before, and the frames add the bounces one by one. The cell blends the new irradiance into its last one, at
-// 1 / the samples, up to CacheMaxSamples, and writes it to this frame's parity.
+// light at the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
+// irradiance that the rays carry back holds one bounce more than the cache held before, and the frames add the bounces
+// one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and
+// writes it to this frame's parity.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -20,6 +21,14 @@ const uint CacheRays = 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 
+// The hemisphere of the anchor's instance, which the update's rays that leave the ray scene read (missRadiance): a short
+// ray from the anchor's origin back into its own surface meets that instance. A ray that meets nothing gives no up.
+vec4 anchorHemisphere(vec3 origin, vec3 normal, vec3 position)
+{
+    RayHit h = traceRay(origin, -normal, 2.0 * originOffsetAt(position));
+    return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
+}
+
 void main()
 {
     CacheHeader header = cacheHeader();
@@ -28,8 +37,9 @@ void main()
         return;
     uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
-    // Half of the cells update in each frame, by the parity of their index; the others carry their light over.
-    if (((at ^ probe.frameIndex) & 1u) != 0u)
+    // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
+    // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts.
+    if (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
     {
         cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
         return;
@@ -40,6 +50,8 @@ void main()
     vec3 tangent = normalize(abs(normal.y) < 0.9 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
     vec3 bitangent = cross(normal, tangent);
     vec3 origin = position + normal * originOffsetAt(position);
+    // The update's rays keep the cells that they read alive only while a probe ray reads this cell (THE LIFE OF A CELL).
+    uint reader = probe.frameIndex - cells.cells[at].head.x <= CacheDecay ? CacheKeep : CacheNone;
     // The R2 sequence over the frames and the rays, shifted by the cell's key, so that a cell's rays cover its
     // hemisphere evenly over the frames and neighbors do not repeat each other.
     uint h = probeHash(cacheKeys().words[at]);
@@ -52,7 +64,9 @@ void main()
         float phi = 2.0 * PI * u.y;
         vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
         RayHit hit = traceRay(origin, direction, MissDistance);
-        vec3 light = hitRadiance(hit, origin, direction, CacheRaySpread, CacheNone);
+        vec3 light = hit.hit
+            ? hitRadiance(hit, origin, direction, CacheRaySpread, reader)
+            : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
         sum += any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
     }
     vec3 irradiance = PI * sum / float(CacheRays);

@@ -37,6 +37,7 @@ public sealed class LightVolumeWallSceneTests
                 EnvironmentMap = new NoEnvironmentMap(),
                 ScreenTrace = new NoScreenTrace(),
                 LightVolume = lightVolume,
+                ScreenProbes = false,
             }
         );
 

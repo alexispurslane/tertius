@@ -38,22 +38,7 @@ public sealed class LightVolumeRestraintTests
     /// <summary>The reflector: 0.48 m wide and 0.98 m tall, inside the 0.25 m grid, in one 0.5 m column.</summary>
     private static Panel Reflector(Vector4 color) => new(new(0.75f, -1, -1.1f), new(0.48f, 0.98f, 0.02f), color);
 
-    private static VulkanRenderer CreateRenderer() =>
-        Gpu.CreateHeadless(
-            new RendererOptions
-            {
-                Width = 64,
-                Height = 64,
-                WarmUpFrames = 0,
-                Validation = true,
-                Upscaling = new NoUpscaling(),
-                Exposure = new FixedExposure(0),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenTrace = new NoScreenTrace(),
-                LightVolume = true,
-                Impostors = false,
-            }
-        );
+    private static VulkanRenderer CreateRenderer() => Gpu.VolumeRenderer(contactOcclusion: true);
 
     /// <summary>Gray paint of reflectance <paramref name="level"/>.</summary>
     private static Vector4 GrayPaint(float level) => new(x: level, y: level, z: level, w: 1);

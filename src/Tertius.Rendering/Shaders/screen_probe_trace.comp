@@ -1,8 +1,8 @@
 #version 460
 // The screen probes' rays (issue #223): one workgroup per probe, 64 rays per probe, and each cell's light is the mean light
 // of the rays that this frame traces into its directions. Each ray starts at the probe's surface point, runs at full
-// length, and stores the light that leaves the hit toward the probe (ray_hit.glsl) and the hit's distance. A tile
-// without a probe stores nothing.
+// length, and stores the light that leaves the hit toward the probe (ray_hit.glsl), or the distant environment's light
+// where it leaves the ray scene, and the hit's distance. A tile without a probe stores nothing.
 //
 // The rays go where the light is likely to be (THE RAYS' SHARE). Each cell's importance is the light that the cell held
 // at the end of the last frame, in this tile's probe, times the cosine of the cell's center to this probe's normal. A
@@ -43,6 +43,8 @@ shared uint rayCounts[CellCount];
 // the quarter in bits 2 and 3, and the cell, or the block's first cell, from bit 4.
 shared uint rays[CellCount];
 shared vec4 results[CellCount];
+// The hemisphere of the probe's own instance, which the rays that leave the ray scene read.
+shared vec4 probeHemisphere;
 
 uvec2 cellPlace(uint cell)
 {
@@ -140,6 +142,16 @@ vec3 rayDirection(uint ray, uint index)
     return equalAreaDirection(square / float(ProbeCells));
 }
 
+// The hemisphere of the instance under the probe at `position`: the first instance that the eye's ray through the point
+// meets, which is the probe's own surface, as the probe stands on a visible pixel. A ray that meets nothing, where the
+// pixel's instance is not in the ray scene, gives no up.
+vec4 hemisphereUnder(vec3 position)
+{
+    float distance = length(position);
+    RayHit h = traceRay(vec3(0.0), position / distance, distance + originOffsetAt(position));
+    return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
+}
+
 void main()
 {
     uint index = gl_WorkGroupID.y * probe.probes.x + gl_WorkGroupID.x;
@@ -153,6 +165,8 @@ void main()
     }
     // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes.
     vec3 last = cells.v[index * CellCount + cell].rgb;
+    if (cell == 0u)
+        probeHemisphere = hemisphereUnder(r.position);
     vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
@@ -170,7 +184,9 @@ void main()
     vec3 direction = rayDirection(ray, index);
     vec3 origin = r.position + r.normal * originOffsetAt(r.position);
     RayHit h = traceRay(origin, direction, MissDistance);
-    vec3 light = hitRadiance(h, origin, direction, CellSpread, index * CellCount + cell);
+    vec3 light = h.hit
+        ? hitRadiance(h, origin, direction, CellSpread, index * CellCount + cell)
+        : missRadiance(direction, probeHemisphere, r.position);
     // A NaN from a broken mesh would spread through the filters: it counts as black.
     results[cell] = vec4(any(isnan(light)) ? vec3(0.0) : light, h.t);
     barrier();

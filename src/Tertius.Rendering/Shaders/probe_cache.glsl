@@ -18,7 +18,14 @@
 // THE TICKET. The anchor must not depend on the order in which the GPU runs its invocations, so that the same machine
 // draws the same frames. Every ray of the probe pass that meets a cell without an anchor proposes its own hit. The
 // cell keeps the proposal of the lowest ray index (atomicMax of the inverted index), and the sweep (the next dispatch)
-// takes that ray's hit from the claims as the anchor. A cell without an anchor gives no light yet.
+// takes that ray's hit from the claims as the anchor. A cell without an anchor gives no light yet. One order dependence
+// remains: when more new keys than free cells meet in one bucket in one dispatch, the order decides which keys get a
+// cell. A bucket holds 16 of 262,144 cells, and the scenes measured fill a small share of the table.
+//
+// THE LIFE OF A CELL. A probe ray's read keeps a cell alive, and so does the read of the update ray of a cell that a
+// probe ray read in the last CacheDecay frames. So the cells that light the view, and the cells one bounce behind them,
+// stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
+// update rays keep them alive for CacheDecay frames, and the sweep frees them CacheDecay frames later.
 //
 // Every position here is camera-relative in world axes, as in frame.glsl, and the cache stores places relative to its
 // own fixed point in the camera's physics home (ScreenProbePass.MoveCacheOrigin): cacheHeader's offset adds to a
@@ -47,7 +54,8 @@ const float CacheGuardLift = 0.25;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
 
-// One cell: head (x unused, y the last frame that read it, z the ticket, w the flags), the anchor (xyz its place from
+// One cell: head (x the last frame that a probe ray read it, y the last frame that a read kept it alive, z the ticket,
+// w the flags), the anchor (xyz its place from
 // the cache's fixed point, w its normal by packCacheNormal), and its irradiance in the two parities of the frames (rgb,
 // a the samples).
 struct CacheCell
@@ -138,7 +146,11 @@ uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
     return uvec2(v, max(w, 1u));
 }
 
+// The reader of a read that is not a probe ray: CacheKeep for the update ray of a cell that a probe ray read lately,
+// which keeps the cell that it reads alive, and CacheNone for any other, which makes and keeps nothing. Any value below
+// CacheKeep is a probe ray's index.
 const uint CacheNone = 0xffffffffu;
+const uint CacheKeep = 0xfffffffeu;
 
 // The cell of a key in the table, or CacheNone. With `insert`, a key that the table lacks takes the first free cell of
 // its bucket. A full bucket gives CacheNone. Both scan the whole bucket, so a freed cell does not hide the cells after it.
@@ -179,8 +191,8 @@ bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
 }
 
 // The irradiance that the cache gives a surface point of unit normal `normal`, gathered in the frames before this one.
-// With `claimRay` other than CacheNone, the point may make the cell and proposes itself as its anchor, as the probes'
-// ray of that index; claims holds the proposals. The update's own rays read without claims.
+// A `claimRay` below CacheKeep is the index of a probe ray: the point may make the cell and proposes itself as its
+// anchor, and claims holds the proposals. The update's own rays read as CacheKeep or CacheNone (THE LIFE OF A CELL).
 vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
 {
     if (probe.cache == uvec2(0u))
@@ -189,13 +201,17 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
     uint lastParity = 1u - cacheWriteParity();
     for (uint slot = 0u; slot < 2u; slot++)
     {
-        uint at = cacheFind(cacheKey(position, normal, slot), claimRay != CacheNone);
+        bool probeRay = claimRay < CacheKeep;
+        uint at = cacheFind(cacheKey(position, normal, slot), probeRay);
         if (at == CacheNone)
             return vec3(0.0);
-        cells.cells[at].head.y = probe.frameIndex;
+        if (probeRay)
+            cells.cells[at].head.x = probe.frameIndex;
+        if (claimRay != CacheNone)
+            cells.cells[at].head.y = probe.frameIndex;
         if ((cells.cells[at].head.w & CacheAnchored) == 0u)
         {
-            if (claimRay != CacheNone)
+            if (probeRay)
             {
                 ProbeVectors claims = ProbeVectors(probe.claims);
                 claims.v[claimRay] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
