@@ -39,7 +39,7 @@ const uint CacheDecay = 30u;
 const float CacheCellPerMeter = 1.0 / 16.0;
 const float CacheMinCell = 1.0 / 8.0;
 // The most samples that a cell's light averages; each later frame blends in at 1 / CacheMaxSamples.
-const float CacheMaxSamples = 32.0;
+const float CacheMaxSamples = 8.0;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
 
