@@ -2579,7 +2579,7 @@ The screen probes are the renderer's diffuse indirect light (`RendererOptions.Sc
 
 Two passes run each frame in the screen tracer's stage, after the G-buffer and the shadow maps. They come before the screen tracer's own passes, because the tracer's leaving light and its misses read this frame's probe light (`VulkanRenderer.RegisterPasses`):
 
-1. The ray scene pass (`RayScenePass`) builds the acceleration structures: one bottom level per static mesh, built once, one per deformed mesh, built each frame, and one top level per frame from the placed instances. Mask bit 1 holds the drawn instances, for the probes' rays. Mask bit 2 holds the shadow casters, for the shadow rays. Glass is left out.
+1. The ray scene pass (`RayScenePass`) builds the acceleration structures: one bottom level per static mesh, built once, one per deformed mesh, built each frame, and one top level per frame from the placed instances. Mask bit 1 holds the drawn instances, for the probes' rays. Mask bit 2 holds the shadow casters, for the shadow rays. Mask bit 4 holds the panes of the windows (see "Window lights"). Other glass is left out.
 2. The screen probe pass (`ScreenProbePass`, shaders `screen_probe*.comp` and `ray_hit.glsl`) places one probe on a pixel of each tile of 16 × 16 render pixels, and traces 64 rays per probe, one per cell of an 8 × 8 equal-area octahedral map in world axes. The last frame's light of the cells steers the rays toward the bright cells. Each hit is lit by `directLight`, the direct pass's light loop, with the shadow maps where they hold the hit and one shadow ray where they do not. A back face returns black. A ray that leaves the ray scene has passed every surface that it could meet, so it reads the distant environment in its direction, as the ambient light's closed form gives it (`missRadiance`, issue #229). With the map, that is the sky, because the map holds the ray scene's surfaces and, where none lies, the sky. Without the map, the hemisphere ambient light stands for the whole distant environment, so a miss reads its sky or its ground by the ray's side of the hemisphere's up, and not the painted sky too. The up is that of the probe's own instance, which the eye's ray through the probe's point finds, and each ray instance holds its instance's hemisphere. The cosine-weighted mean of the hemisphere's light is its closed form, `skyFraction`. A hit adds the light of the bounces before its own from the hash grid cache (see "The screen probes' cache"). Then a spatial filter averages each cell over the probes of the 3 × 3 tiles around it, the cells project onto spherical harmonics of bands 0 to 2, each pixel integrates the probes around it against its own normal, and a temporal filter blends each pixel into its reprojected history of at most 12 frames. A frame that resets every history, such as a camera cut, clears the probes' buffers as the first frame does, so the last view's cells do not steer its rays.
 
 One function gives a surface's indirect light before the material factors, `sceneIndirectLight` in `screen_probe_light.glsl`:
@@ -2683,6 +2683,61 @@ A hit adds `diffuseColor / π` times the cache's irradiance at its point to its 
 A cell lives while it lights the view. A probe ray's read keeps it alive, and so does the read of the update ray of a cell that a probe ray read in the last 30 frames. So the cells one bounce behind the view stay too. The cells of a room that the camera left are freed at most 60 frames after the last probe ray's read. Without that limit, the cells of a closed room kept each other alive through their update rays, and their update cost stayed.
 
 The tests `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` (all bounces in a closed box) and `ALitRoomLeavesTheDarkRoomBehindAThinWallDark` (a wall 2 cm thick, off the grid of the cells) hold the two rules. `TheSameFramesDrawTheSameImageTwiceWithTheCacheOn` holds the determinism, and `TheCellsOfARoomThatTheCameraLeftAreFreed` the life of a cell.
+
+#### Window lights
+
+A window is an opening in a wall with a glass pane. In the orbit cabin almost all the light is the sunlit Earth, seen through windows smaller than one of a probe's 64 cells. A probe ray found such a window only by chance, so the ceiling mottled and the mottle changed in every frame. Issue #219 makes each window a light of the probes (`window_light.glsl`, `docs/research/issue-219/README.md`). No estimate then depends on a rare ray through a window.
+
+The model has one rule: a source sends its light once. The window's light holds what lies beyond the window. So a probe ray or a cache ray that meets a pane from the room's side counts nothing there, as a lamp's panel that holds its rect light sends no glow (`glowSent`).
+
+The parts:
+
+- The data. `WindowLightData` on a pane's entity gives a flat convex quad in the entity's frame, whose front faces the room. The quad belongs in the outer face of the opening, so the whole depth of the opening lies in front of it. The renderer finds the shadows in front of a window exactly, and those behind it only on average. With the quad in the middle of the wall, the room took 7% more light than the rays through the opening found, because a map averages the shadow of the opening's outer half over the whole window. The snapshot carries it as a `WindowRenderLight`, and the batch turns it into a `PreparedWindow` relative to the eye (`SceneBatcher.CollectWindows`). A window is no light of the light list, and its pane is a light holder.
+- The ray scene. A pane is in the mask `RayWindowMask` (4) alone, as a non-opaque instance with the flag `RayWindow`, which holds the front of its window. `proceed` confirms a pane only for a ray that leaves the room through it. A ray from outside passes through, as through any glass. The probes' rays and the cache's rays trace with the masks of the drawn instances and the panes. A pane that a ray meets returns black (`hitRadiance`). The rays of the maps, the visibility rays and the rays that find a surface's hemisphere trace with the drawn instances alone.
+- The map. Each window keeps the radiance of the outside over its outward hemisphere in 16 × 16 texels of equal solid angle, in the window's own axes. In every frame, "window maps" (`screen_probe_window.comp`, one workgroup per window) runs beside the probes' rays, with no barrier between the two dispatches, and traces one ray per texel from a jittered point of the quad, lights its hit as a probe's hit, and blends it into the texel's running mean of up to 16 samples. Then the workgroup builds the map's mip chain, 16 × 16 texels down to 1. The map assumes that the outside is far compared with the window: every point of the window sees the same radiance along one direction. A ray that leaves the ray scene reads the hemisphere of the pane's instance.
+- The slots. `WindowSlots` gives each window entity a slot of the maps while the window is among the 64 windows nearest the eye (`ScreenProbePass.MaxWindows`), and frees it when the window leaves. A slot that is new this frame starts its means again. `ScreenProbePass.UploadWindows` writes the table of the frame's windows with `CmdUpdateBuffer`. A frame without windows writes nothing and skips the pass.
+- The shares. "window shares" (`screen_probe_window_shares.comp`) gives each probe 8 visibility rays to jittered points of its windows. It lays them out over the windows by their light without shadows, so ray k goes to the window whose part of the light holds (k + u) / 8, for one random u per probe and frame. A window's clear share is the part of its rays that reach it. A window that takes no ray in a frame keeps its share of the last frame, where the tile's probe stood on the same surface, or else takes the part of all the probe's rays that were clear. One workgroup of 64 lanes holds 8 probes of a row, one ray per lane. A wave that traces takes about as long with 8 rays as with 18, so a workgroup per probe cost 0.33 ms in the exit cabin, and the packed probes cost 0.14 ms.
+- The gather. The harmonics pass (`screen_probe_harmonics.comp`) shares a probe's windows out over its 64 lanes. It splits each quad into n × n patches, n from 1 to 4 by the window's size in the probe's view. Each patch above the probe's horizon sends the map's radiance along the direction to its center over its solid angle (Van Oosterom and Strackee 1983), times the window's clear share, projected onto the probe's spherical harmonics. The harmonics trace no ray: a ray query in their shader lowered its occupancy, and the pass took 0.42 ms instead of 0.04 ms. The probes' spatial filter does not run over the windows' light.
+- The cache. Each cache cell adds the windows' irradiance at its anchor, one patch per window, scaled by one visibility ray to a window that the cell picks in proportion to the windows' light (`windowsIrradiance` in `screen_probe_cache.comp`). So the floor takes the ceiling's window light as a bounce.
+
+A patch reads the map at the level whose texel covers as much solid angle as the patch:
+
+```glsl
+vec3 windowRadiance(uint slot, vec3 local, float solidAngle)
+{
+    float level = clamp(0.5 * log2(max(solidAngle, 1e-12) / WindowTexelSolidAngle), 0.0, float(WindowMapLevels - 1u));
+    uint low = uint(level);
+    uint high = min(low + 1u, WindowMapLevels - 1u);
+    vec2 square = windowHemisphereSquare(local);
+    uint first = slot * WindowMapStride;
+    return mix(windowLevelRadiance(first, low, square), windowLevelRadiance(first, high, square), level - float(low));
+}
+```
+
+where
+
+- `slot` = the window's slot of the maps.
+- `local` = the unit direction from the receiver to the patch's center, in the window's axes, with z out of the room.
+- `solidAngle` = the patch's solid angle in the receiver's view, in sr.
+- `WindowTexelSolidAngle` = the solid angle of a texel of level 0, 2π / 256 sr. A texel of level L covers 4^L of them.
+- `WindowMapLevels` = the 5 levels of the chain.
+- `windowHemisphereSquare(local)` = the place of the direction in the map's square, from 0 to 1 on each axis.
+- `WindowMapStride` = the texels of all the levels of one slot, 341.
+- `windowLevelRadiance(first, level, square)` = the radiance of one level at the place, bilinear between its texels' centers.
+
+Near a large window a patch spans many texels of level 0. A read of level 0 at its center took one texel for all of them. As a probe moved, its patches' centers crossed the texels of a detailed outside, and the light mottled from probe to probe: the exit cabin's panels beside the cockpit's windows did so.
+
+The cost falls on the scenes with windows. The batch leaves out a window that the eye stands behind, whose front faces away from the eye. A frame without windows skips the window steps, barriers included. On the deck, the eye stands outside the shuttle but in front of the 10 windows of its far side, so those windows stay. The probes there see them through the near panes, and the light changes no pixel. On aleph at 2/3 render scale the window steps add 0.22 ms in the exit cabin (8.49 ms), 0.13 ms in the orbit cabin (4.96 ms), and 0.12 to 0.19 ms on the deck (8.73 ms).
+
+`WindowLightRenderTests` hold the behavior:
+
+- The light through a small window stays as still as the light of a lamp of the direct pass.
+- A window's light is counted once: with the cache off, the room takes 0.9 to 1.15 times the light that the rays through the opening find.
+- An object between the window and the ceiling shadows the window's light.
+- A room without a sight of the window takes none of its light.
+- Beside a large window under far stripes of glow, the ceiling takes the light of the rays through the window evenly.
+
+`WindowSlotsTests` hold the slots, `BatcherLightTests` the batch's windows, and `ShuttleTests` the shuttle's 21 windows.
 
 ### Contact occlusion
 

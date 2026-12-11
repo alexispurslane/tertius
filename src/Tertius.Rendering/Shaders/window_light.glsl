@@ -22,7 +22,8 @@
 // sends the map's radiance along the direction to its center, over its solid angle (Van Oosterom and Strackee 1983).
 // The sum over the patches above the probe's horizon is the window's light without shadows. A few visibility rays to
 // jittered points of the window give the share of the window that the probe sees, and that share scales the window's
-// light. The rays are shared between the windows by their light without shadows (screen_probe_harmonics.comp).
+// light. A probe's rays are shared between its windows by their light without shadows
+// (screen_probe_window_shares.comp).
 #ifndef TERTIUS_WINDOW_LIGHT_GLSL
 #define TERTIUS_WINDOW_LIGHT_GLSL
 
@@ -240,6 +241,37 @@ float windowVisibility(uint w, vec3 p, vec3 n, uint rays, uint seed)
         if (windowRayClear(window, p, n, k, seed))
             clear++;
     return float(clear) / float(max(rays, 1u));
+}
+
+// THE SHARES. A probe's clear share of each window comes from "window shares" (screen_probe_window_shares.comp), a
+// dispatch of its own: a ray query in the harmonics' shader lowered its occupancy, and the harmonics took 0.42 ms in the
+// exit cabin with the rays and 0.037 ms without them. The words keep each tile's share per slot in two halves by the
+// frame's parity: the low 16 bits the share from 0 to 1, the high 16 bits the frame's stamp.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer WindowShareWords { uint words[]; };
+
+// The word of slot `slot` in tile `index` for frame `frameIndex`.
+uint shareAt(uint index, uint slot, uint frameIndex)
+{
+    return (index * MaxWindows + slot) * 2u + (frameIndex & 1u);
+}
+
+// The stamp of a frame in the high half of a share's word: never 0, so a cleared word matches no frame.
+uint shareStamp(uint frameIndex)
+{
+    return (frameIndex & 0x7fffu) | 0x8000u;
+}
+
+// The share of slot `slot` that tile `index` measured or kept in frame `frameIndex`, or -1 if it has none.
+float windowShare(uint index, uint slot, uint frameIndex)
+{
+    uint word = WindowShareWords(probe.windowShares).words[shareAt(index, slot, frameIndex)];
+    return (word >> 16) == shareStamp(frameIndex) ? float(word & 0xffffu) / 65535.0 : -1.0;
+}
+
+void keepWindowShare(uint index, uint slot, uint frameIndex, float share)
+{
+    WindowShareWords(probe.windowShares).words[shareAt(index, slot, frameIndex)] =
+        (shareStamp(frameIndex) << 16) | uint(clamp(share, 0.0, 1.0) * 65535.0 + 0.5);
 }
 
 #endif

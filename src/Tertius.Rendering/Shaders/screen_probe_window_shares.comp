@@ -1,0 +1,157 @@
+#version 460
+// The windows' clear shares (issue #219, window_light.glsl, "The shares"): after the windows' maps and before the
+// harmonics, one workgroup per GroupProbes probes of a row, and ProbeRays lanes per probe. Each probe lays its ProbeRays
+// visibility rays out over the windows that it faces, by their light without shadows, and each lane traces one ray. The
+// share of a window is the part of its rays that reach it, and the harmonics scale the window's light by it. A window
+// that takes no ray in a frame keeps its share of the last frame, where the tile's probe of the last frame stood on the
+// same surface, or else takes the part of all the probe's rays that reach their windows.
+//
+// The rays of a probe fill only a few lanes, and a wave that traces takes about as long with 8 rays as with 18, so the
+// probes share their waves: a wave per probe cost 0.33 ms in the exit cabin.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+#include "window_light.glsl"
+
+// The probes of one workgroup, side by side in a row, and the visibility rays of each probe.
+const uint GroupProbes = 8u;
+const uint ProbeRays = 8u;
+
+layout(local_size_x = 64) in;
+
+// Per probe of the workgroup: its tile, its record, and whether its tile's probe of the last frame stood on its surface.
+shared uint tiles[GroupProbes];
+shared vec4 places[GroupProbes];
+shared vec4 normals[GroupProbes];
+shared bool sameSurfaces[GroupProbes];
+// Per probe and window: the window's light without shadows (luminance), 0 where the probe does not face it, the clear
+// ones among its rays, and its share of the last frame, or -1 where it has none.
+shared float weights[GroupProbes][MaxWindows];
+shared uint clear[GroupProbes][MaxWindows];
+shared float lastShares[GroupProbes][MaxWindows];
+// Per probe: the first ray of each window among the probe's, and at [count] the total.
+shared uint firstRay[GroupProbes][MaxWindows + 1u];
+
+// The window that ray k of probe p belongs to: the last w < count whose first ray is at most k. A window without rays has
+// the same first ray as the next window, so the search passes over it.
+uint windowOfRay(uint p, uint k, uint count)
+{
+    uint low = 0u, high = count;
+    while (high - low > 1u)
+    {
+        uint middle = (low + high) / 2u;
+        if (firstRay[p][middle] <= k)
+            low = middle;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// Whether the last frame's probe of tile `index` stood on the surface of r: a normal within about 25° and a place within
+// 5% of r's view distance.
+bool sameSurfaceAsLastFrame(uint index, ProbeRecord r)
+{
+    ProbeRecord last = readProbe(probe.lastRecords, index);
+    vec3 moved = last.position + frame.previousEye.xyz - r.position;
+    return last.distance > 0.0 && dot(last.normal, r.normal) > 0.9 && length(moved) < 0.05 * r.distance;
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    uint count = windowCount();
+
+    // 1. Lane p reads probe p. A probe outside the row, or a tile without a probe, has no rays.
+    if (lane < GroupProbes)
+    {
+        uint x = gl_WorkGroupID.x * GroupProbes + lane;
+        uint index = gl_WorkGroupID.y * probe.probes.x + x;
+        ProbeRecord r;
+        r.distance = 0.0;
+        if (x < probe.probes.x)
+            r = readProbe(probe.probeRecords, index);
+        tiles[lane] = r.distance > 0.0 ? index : 0xffffffffu;
+        places[lane] = vec4(r.position, r.distance);
+        normals[lane] = vec4(r.normal, 0.0);
+        sameSurfaces[lane] = r.distance > 0.0 && sameSurfaceAsLastFrame(index, r);
+    }
+    barrier();
+
+    // 2. The lanes measure each window for each probe, one pair per lane at a time.
+    for (uint item = lane; item < GroupProbes * count; item += 64u)
+    {
+        uint p = item / count, w = item % count;
+        WindowRecord record = windowRecord(w);
+        vec3 position = places[p].xyz, normal = normals[p].xyz;
+        bool faces = tiles[p] != 0xffffffffu && facesWindow(record, position, normal);
+        weights[p][w] = faces ? dot(windowIrradiance(w, position, normal), vec3(0.2126, 0.7152, 0.0722)) : 0.0;
+        clear[p][w] = 0u;
+        lastShares[p][w] = faces && sameSurfaces[p] && record.info.y == 0u
+            ? windowShare(tiles[p], record.info.x, probe.frameIndex - 1u) : -1.0;
+    }
+    barrier();
+
+    // 3. Lane p lays probe p's rays out over its windows by their light: ray k goes to the window whose part of the
+    // light holds (k + u) / ProbeRays, for one u per probe and frame.
+    if (lane < GroupProbes)
+    {
+        uint p = lane;
+        float total = 0.0;
+        for (uint w = 0u; w < count; w++)
+            total += weights[p][w];
+        float u = float(probeHash(tiles[p] + probeHash(probe.frameIndex ^ 0x5bd1e995u)) >> 8) / 16777216.0;
+        float before = 0.0;
+        uint rays = 0u;
+        for (uint w = 0u; w < count; w++)
+        {
+            firstRay[p][w] = rays;
+            if (total <= 0.0)
+                continue;
+            float start = floor(before / total * float(ProbeRays) + u);
+            before += weights[p][w];
+            rays = min(rays + uint(floor(before / total * float(ProbeRays) + u) - start), ProbeRays);
+        }
+        firstRay[p][count] = rays;
+    }
+    barrier();
+
+    // 4. Lane p * ProbeRays + k traces ray k of probe p.
+    uint p = lane / ProbeRays, k = lane % ProbeRays;
+    if (k < firstRay[p][count])
+    {
+        uint w = windowOfRay(p, k, count);
+        uint seed = probeHash(tiles[p] * MaxWindows + w + probeHash(probe.frameIndex));
+        if (windowRayClear(windowRecord(w), places[p].xyz, normals[p].xyz, k - firstRay[p][w], seed))
+            atomicAdd(clear[p][w], 1u);
+    }
+    barrier();
+
+    // 5. The lanes keep each window's share for the harmonics and the next frame. A dark window keeps 1: its light is 0.
+    for (uint item = lane; item < GroupProbes * count; item += 64u)
+    {
+        uint q = item / count, w = item % count;
+        if (tiles[q] == 0xffffffffu || !facesWindow(windowRecord(w), places[q].xyz, normals[q].xyz))
+            continue;
+        uint rays = firstRay[q][w + 1u] - firstRay[q][w];
+        float share;
+        if (rays > 0u)
+            share = float(clear[q][w]) / float(rays);
+        else if (weights[q][w] <= 0.0)
+            share = 1.0;
+        else if (lastShares[q][w] >= 0.0)
+            share = lastShares[q][w];
+        else
+        {
+            uint clearRays = 0u;
+            for (uint v = 0u; v < count; v++)
+                clearRays += clear[q][v];
+            share = float(clearRays) / float(max(firstRay[q][count], 1u));
+        }
+        keepWindowShare(tiles[q], windowRecord(w).info.x, probe.frameIndex, share);
+    }
+}

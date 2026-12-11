@@ -43,6 +43,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
     uvec2 lastCounts;  // the frames that the last frame's history holds per pixel: a float
     uvec2 counts;      // the frames that this frame's history holds per pixel
+    uvec2 windowShares;// the clear shares of the windows per tile and slot, two words each (screen_probe_harmonics.comp)
 } probe;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ProbeVectors { vec4 v[]; };

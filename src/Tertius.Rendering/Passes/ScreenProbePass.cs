@@ -27,6 +27,7 @@ internal struct ScreenProbePush
     public ulong Claims;
     public ulong LastCounts;
     public ulong Counts;
+    public ulong WindowShares;
 }
 
 /// <summary>
@@ -53,9 +54,10 @@ internal struct ScreenProbePush
 /// (screen_probe_cache.comp), whose rays from each listed cell gather the light of one more bounce.
 /// </para>
 /// <para>
-/// A frame with windows (<see cref="PreparedScene.Windows"/>, issue #219, window_light.glsl) uploads their table, and one
-/// more step follows the rays: the windows' maps of the outside (screen_probe_window.comp). The harmonics then add each
-/// window's light, and the cache's update adds it to its cells.
+/// A frame with windows (<see cref="PreparedScene.Windows"/>, issue #219, window_light.glsl) uploads their table. The
+/// windows' maps of the outside (screen_probe_window.comp) run beside the rays, and the probes' clear shares of the
+/// windows (screen_probe_window_shares.comp) follow them. The harmonics then add each window's light, and the cache's
+/// update adds it to its cells.
 /// </para>
 /// <para>
 /// Every buffer is a device address in the push constants, sized for the targets' largest extent. The probe records and
@@ -145,6 +147,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline cacheSweep;
     private readonly Pipeline cacheUpdate;
     private readonly Pipeline windowMaps;
+    private readonly Pipeline windowShareRays;
     private readonly GpuBuffer windowTable;
 
     // The windows of this frame: the slot of each one's map, the places of the ones that the table holds, their entities,
@@ -155,6 +158,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly uint[] windowWords = new uint[(16 + MaxWindows * WindowRecordBytes) / 4];
     private Vector4[] paneHemispheres = [];
     private GpuBuffer claims;
+    // The clear share of each window slot per tile, in two words by the frame's parity (window_light.glsl, "The shares").
+    private GpuBuffer windowShares;
     private bool cacheCleared;
 
     // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the home's id and
@@ -209,6 +214,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
         windowMaps = Kernel("probe window maps", "screen_probe_window.comp");
+        windowShareRays = Kernel("probe window shares", "screen_probe_window_shares.comp");
         windowTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
@@ -325,19 +331,25 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Cache = CacheBounces ? CacheTable.Address : 0,
             Claims = claims.Address,
             Windows = windows > 0 ? windowTable.Address : 0,
+            WindowShares = windowShares.Address,
         };
 
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
         context.TimeStep("placement");
 
+        // The windows' maps are few long chains of rays, so they run beside the probes' rays, with no barrier between
+        // them, and the GPU fills its idle lanes with the probes' work. Neither writes what the other reads: a map's ray
+        // reads the cache and makes no cell, and a cell that a probe ray makes has no anchor and gives no light yet.
         push.Filtered = radiance[0].Address;
+        if (windows > 0)
+            Dispatch(context: context, pipeline: windowMaps, push: ref push, x: (uint)windows, y: 1, barrier: false);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
         if (windows > 0)
         {
-            Dispatch(context: context, pipeline: windowMaps, push: ref push, x: (uint)windows, y: 1);
-            context.TimeStep("window maps");
+            Dispatch(context: context, pipeline: windowShareRays, push: ref push, x: (probesX + 7) / 8, y: probesY);
+            context.TimeStep("window shares");
         }
 
         if (CacheBounces)
@@ -700,8 +712,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
-    /// <summary>Records one dispatch of <paramref name="pipeline"/>, then a barrier before the next reads its writes.</summary>
-    private void Dispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, uint x, uint y)
+    /// <summary>
+    /// Records one dispatch of <paramref name="pipeline"/>, then a barrier before the next reads its writes. Without
+    /// <paramref name="barrier"/>, the next dispatch runs beside this one and must neither read nor write what it writes.
+    /// </summary>
+    private void Dispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, uint x, uint y, bool barrier = true)
     {
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
         fixed (ScreenProbePush* p = &push)
@@ -714,7 +729,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 pValues: p
             );
         context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
-        MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
+        if (barrier)
+            MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
     private static void MemoryBarrier(FrameContext context, PipelineStageFlags2 targetStages) =>
@@ -740,7 +756,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Create();
     }
 
-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(pixelLight), nameof(claims))]
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(pixelLight), nameof(claims), nameof(windowShares))]
     private void Create()
     {
         Extent2D extent = targets.Extent;
@@ -757,6 +773,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         claims = Buffer(probes * Cells * 16, "probe cache claims");
+        windowShares = Buffer(probes * MaxWindows * 2 * 4, "probe window shares");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
@@ -782,6 +799,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         harmonicsBuffer.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
+        windowShares.Dispose();
     }
 
     public override void Dispose()
