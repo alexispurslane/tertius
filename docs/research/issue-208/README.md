@@ -1,5 +1,7 @@
 # Where the light volume loses its light (#208)
 
+Status, 2026-12-10: paused at 9bde4027f before the gate. Main (with #92 and #112) is merged, C stays, and the far store no longer holds THE SURROUNDINGS. The CPU far-light tests pass. No GPU evidence for the gate was taken.
+
 The light volume carries light correctly inside its box. It lost light at the box's border, because the border gave every cell the far light that the eye sees. Now the far light enters at the box's faces, each place on a face reads it for itself, and the sweeps carry it inward.
 
 The first half of this report is the diagnosis, measured on c2fd558e8. The second half starts at "The first build" and covers the fix.
