@@ -159,8 +159,10 @@ class Runner(unittest.TestCase):
             order_log = root / "order.txt"
             base = self.make_tree(root, "base-dir", 5.0, order_log, at="standin")
             variant = self.make_tree(root, "var-dir", 4.0, order_log, at="standin")
-            # A plain build of another demo, which a timed run must not take.
-            self.make_tree(root / "stale", "base-dir", 9.0, order_log, at="bin/Release/net11.0")
+            # Each tree also holds a stale plain build at the old path, with one span for both. A run of the plain builds
+            # gives no difference between the trees.
+            for tree in [base, variant]:
+                self.make_tree(tree.parent, tree.name, 9.0, order_log, at="bin/Release/net11.0")
             commands = root / "commands"
             commands.mkdir()
             dotnet = commands / "dotnet"
