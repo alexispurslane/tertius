@@ -158,6 +158,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly uint[] windowWords = new uint[(16 + MaxWindows * WindowRecordBytes) / 4];
     private Vector4[] paneHemispheres = [];
     private GpuBuffer claims;
+
     // The clear share of each window slot per tile, in two words by the frame's parity (window_light.glsl, "The shares").
     private GpuBuffer windowShares;
     private bool cacheCleared;
@@ -716,7 +717,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// Records one dispatch of <paramref name="pipeline"/>, then a barrier before the next reads its writes. Without
     /// <paramref name="barrier"/>, the next dispatch runs beside this one and must neither read nor write what it writes.
     /// </summary>
-    private void Dispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, uint x, uint y, bool barrier = true)
+    private void Dispatch(
+        FrameContext context,
+        Pipeline pipeline,
+        ref ScreenProbePush push,
+        uint x,
+        uint y,
+        bool barrier = true
+    )
     {
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
         fixed (ScreenProbePush* p = &push)
@@ -756,7 +764,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Create();
     }
 
-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(pixelLight), nameof(claims), nameof(windowShares))]
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(
+        nameof(harmonicsBuffer),
+        nameof(pixelLight),
+        nameof(claims),
+        nameof(windowShares)
+    )]
     private void Create()
     {
         Extent2D extent = targets.Extent;

@@ -625,7 +625,7 @@ public sealed class RenderSnapshotLightingTests
     [Fact]
     public void ARectangularWindowHasItsCornersCounterclockwiseAroundItsCenter()
     {
-        WindowLightData window = WindowLightData.Rectangle(Pose.Identity, width: 2, height: 1.2f);
+        var window = WindowLightData.Rectangle(Pose.Identity, width: 2, height: 1.2f);
 
         Vector2[] corners = [window.Corner0, window.Corner1, window.Corner2, window.Corner3];
         corners.Should().Equal(new(-1, -0.6f), new(1, -0.6f), new(1, 0.6f), new(-1, 0.6f));

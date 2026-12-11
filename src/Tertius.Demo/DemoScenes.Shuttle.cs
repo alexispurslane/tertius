@@ -765,10 +765,11 @@ public static partial class DemoScenes
                 newell += Vector3.Cross(outer[i], outer[(i + 1) % outer.Length]);
             Vector3 front = -Vector3.Normalize(newell);
             Vector3 middle = (outer[0] + outer[1] + outer[2] + outer[3]) / 4;
-            Vector3 across = Vector3.Normalize(outer[1] - outer[0]);
+            var across = Vector3.Normalize(outer[1] - outer[0]);
             across = Vector3.Normalize(across - front * Vector3.Dot(across, front));
-            Vector3 up = Vector3.Cross(front, across);
-            Vector2 Local(Vector3 corner) => new(Vector3.Dot(corner - middle, across), Vector3.Dot(corner - middle, up));
+            var up = Vector3.Cross(front, across);
+            Vector2 Local(Vector3 corner) =>
+                new(Vector3.Dot(corner - middle, across), Vector3.Dot(corner - middle, up));
             // The outer corners go counterclockwise seen from outside, so the window takes them in the other order.
             return new(
                 Offset: new(middle - pane.Center, Turn(front: front, across: across)),

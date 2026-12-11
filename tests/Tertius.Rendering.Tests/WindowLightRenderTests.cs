@@ -167,7 +167,7 @@ public sealed class WindowLightRenderTests
             );
             if (!windowLight)
                 return;
-            Quaternion facingMinusX = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
+            var facingMinusX = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
             Scene.Lights.Add(
                 new WindowRenderLight(
                     EntityIndex: PaneEntity,
@@ -189,7 +189,7 @@ public sealed class WindowLightRenderTests
         public void AddLamp()
         {
             Vector3 place = new(RoomHigh.X - 0.5f, RoomLow.Y + 0.05f, WindowCenter.Z);
-            Quaternion up = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+            var up = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
             Scene.Lights.Add(
                 new RectRenderLight(
                     EntityIndex: 500,
@@ -246,7 +246,7 @@ public sealed class WindowLightRenderTests
 
     private static float[] Luminances(float[] rgba)
     {
-        var luminances = new float[rgba.Length / 4];
+        float[] luminances = new float[rgba.Length / 4];
         for (int pixel = 0; pixel < luminances.Length; pixel++)
             luminances[pixel] =
                 0.2126f * rgba[4 * pixel] + 0.7152f * rgba[4 * pixel + 1] + 0.0722f * rgba[4 * pixel + 2];
@@ -306,7 +306,7 @@ public sealed class WindowLightRenderTests
         for (int frame = 0; frame < settle; frame++)
             renderer.Render(scene, 1f);
         int across = Width / Block;
-        var blocks = new double[across * (Height / Block)];
+        double[] blocks = new double[across * (Height / Block)];
         for (int frame = 0; frame < frames; frame++)
         {
             renderer.Render(scene, 1f);
@@ -356,9 +356,7 @@ public sealed class WindowLightRenderTests
             return ChangeBetweenFrames(renderer: renderer, scene: scene, settle: 40, pairs: 10);
         });
         lamp.Should().BeGreaterThan(0, "the frames' jitter moves the lamp's image a little");
-        window
-            .Should()
-            .BeLessThan(1.3 * lamp, "the probes gather the window's light in every frame, not by chance");
+        window.Should().BeLessThan(1.3 * lamp, "the probes gather the window's light in every frame, not by chance");
     }
 
     /// <summary>
@@ -448,19 +446,28 @@ public sealed class WindowLightRenderTests
             WithRenderer(renderer =>
             {
                 renderer.ScreenProbeCacheBounces = false;
-                RenderSnapshot scene = Scene(renderer, new Room(WindowLight: windowLight, Stripes: true, WindowScale: 5));
+                RenderSnapshot scene = Scene(
+                    renderer,
+                    new Room(WindowLight: windowLight, Stripes: true, WindowScale: 5)
+                );
                 Look(scene: scene, position: new(0.2f, 0, -1), yaw: -90, pitchUp: 60);
                 return BlockMeans(renderer: renderer, scene: scene, settle: 40, frames: 120);
             });
         double[] gathered = BlocksOf(windowLight: true);
         double[] traced = BlocksOf(windowLight: false);
-        double[] logRatios = Enumerable
-            .Range(0, 100 / Block * (Width / Block))
-            .Select(block => Math.Log(gathered[block] / traced[block]))
-            .ToArray();
+        double[] logRatios =
+        [
+            .. Enumerable
+                .Range(0, 100 / Block * (Width / Block))
+                .Select(block => Math.Log(gathered[block] / traced[block])),
+        ];
         double mean = logRatios.Average();
         double spread = Math.Sqrt(logRatios.Average(r => (r - mean) * (r - mean)));
-        traced.Take(logRatios.Length).Min().Should().BeGreaterThan(0.01, "the light through the window reaches the ceiling");
+        traced
+            .Take(logRatios.Length)
+            .Min()
+            .Should()
+            .BeGreaterThan(0.01, "the light through the window reaches the ceiling");
         spread.Should().BeLessThan(0.07, "each patch reads the mean of the map over its own solid angle");
     }
 }

@@ -1098,7 +1098,7 @@ public static partial class DemoScenes
     private static WindowLightData WindowOf(Opening window)
     {
         Vector3 front = Vector3.Dot(window.Bounds.Center, window.Through) > 0 ? -window.Through : window.Through;
-        Vector3 across = Vector3.Cross(Vector3.UnitY, front);
+        var across = Vector3.Cross(Vector3.UnitY, front);
         Vector3 extents = window.Bounds.Extents;
         float halfWall = MathF.Abs(Vector3.Dot(extents, window.Through));
         return WindowLightData.Rectangle(

@@ -41,11 +41,14 @@ public sealed class ShuttleTests : IDisposable
                     .Should()
                     .BePositive($"{pane.Id} turns left at each corner, seen from its front");
             }
-            Vector3 front = Vector3.Transform(Vector3.UnitZ, window.Offset.Rotation);
+            var front = Vector3.Transform(Vector3.UnitZ, window.Offset.Rotation);
             Vector3.Dot(front, pane.Inner[0] - pane.Outer[0]).Should().BePositive($"{pane.Id} faces into the cabin");
             Vector3 middle = pane.Center + window.Offset.Position;
             foreach (Vector3 corner in pane.Outer)
-                Vector3.Dot(corner - middle, front).Should().BeApproximately(0, 1e-4f, $"{pane.Id} lies in the outer skin");
+                Vector3
+                    .Dot(corner - middle, front)
+                    .Should()
+                    .BeApproximately(0, 1e-4f, $"{pane.Id} lies in the outer skin");
         }
     }
 

@@ -1044,7 +1044,7 @@ public sealed class BatcherLightTests
     {
         RenderSnapshot snapshot = Dark();
         snapshot.Camera.PreviousPosition = new(0, 0, 2);
-        Quaternion facingPlusX = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var facingPlusX = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
         snapshot.Lights.Add(Window(position: new(-3, 1, -5), previousPosition: new(-3, 1, -3), rotation: facingPlusX));
 
         PreparedScene scene = Prepare(snapshot: snapshot, alpha: 0.5f);
@@ -1061,7 +1061,9 @@ public sealed class BatcherLightTests
     public void AWindowsPaneKnowsItsWindowAndOtherInstancesDoNot()
     {
         RenderSnapshot snapshot = Dark();
-        snapshot.Lights.Add(Window(position: new(0, 0, -5), previousPosition: new(0, 0, -5), rotation: Quaternion.Identity));
+        snapshot.Lights.Add(
+            Window(position: new(0, 0, -5), previousPosition: new(0, 0, -5), rotation: Quaternion.Identity)
+        );
         snapshot.Instances.Add(Flagged(entity: 7, position: new(0, 0, -5), flags: RenderFlags.Visible));
         snapshot.Instances.Add(Flagged(entity: 8, position: new(0, 0, -6), flags: RenderFlags.Visible));
 
@@ -1076,7 +1078,11 @@ public sealed class BatcherLightTests
     public void AWindowWithoutAreaIsLeftOut()
     {
         RenderSnapshot snapshot = Dark();
-        WindowRenderLight window = Window(position: new(0, 0, -5), previousPosition: new(0, 0, -5), rotation: Quaternion.Identity);
+        WindowRenderLight window = Window(
+            position: new(0, 0, -5),
+            previousPosition: new(0, 0, -5),
+            rotation: Quaternion.Identity
+        );
         snapshot.Lights.Add(window with { Corner2 = window.Corner1, Corner3 = window.Corner0 });
 
         Prepare(snapshot: snapshot).Windows.Should().BeEmpty();
@@ -1090,7 +1096,7 @@ public sealed class BatcherLightTests
     public void AWindowThatTheEyeStandsBehindIsLeftOutAndItsPaneIsPlainGlass()
     {
         RenderSnapshot snapshot = Dark();
-        Quaternion facingAway = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        var facingAway = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
         snapshot.Lights.Add(Window(position: new(0, 0, -5), previousPosition: new(0, 0, -5), rotation: facingAway));
         snapshot.Instances.Add(Flagged(entity: 7, position: new(0, 0, -5), flags: RenderFlags.Visible));
 

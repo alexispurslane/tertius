@@ -791,7 +791,8 @@ internal sealed class SceneBatcher(
             Vector3.Cross(prepared.Corner1 - prepared.Corner0, prepared.Corner2 - prepared.Corner0)
             + Vector3.Cross(prepared.Corner2 - prepared.Corner0, prepared.Corner3 - prepared.Corner0);
         float area = Vector3.Dot(doubled, prepared.Front) / 2;
-        return ShaderInput.IsFinite(prepared.Corner0)
+        return
+            ShaderInput.IsFinite(prepared.Corner0)
             && ShaderInput.IsFinite(prepared.Corner1)
             && ShaderInput.IsFinite(prepared.Corner2)
             && ShaderInput.IsFinite(prepared.Corner3)
