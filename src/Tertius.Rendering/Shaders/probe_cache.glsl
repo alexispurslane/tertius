@@ -36,14 +36,14 @@ const uint CacheBucket = 16u;
 const uint CacheDecay = 30u;
 // A cell's side is the power of two at or below its distance from the eye times CacheCellPerMeter, but at least
 // CacheMinCell m.
-const float CacheCellPerMeter = 1.0 / 32.0;
-const float CacheMinCell = 1.0 / 16.0;
+const float CacheCellPerMeter = 1.0 / 16.0;
+const float CacheMinCell = 1.0 / 8.0;
 // The most samples that a cell's light averages; each later frame blends in at 1 / CacheMaxSamples.
-const float CacheMaxSamples = 24.0;
+const float CacheMaxSamples = 32.0;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
 
-// One cell: head (x the key, y the last frame that read it, z the ticket, w the flags), the anchor (xyz its place from
+// One cell: head (x unused, y the last frame that read it, z the ticket, w the flags), the anchor (xyz its place from
 // the cache's fixed point, w its normal by packCacheNormal), and its irradiance in the two parities of the frames (rgb,
 // a the samples).
 struct CacheCell
@@ -54,30 +54,40 @@ struct CacheCell
 };
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the offset
-// from a camera-relative place to the cache's place, w unused), the list of active cells, then the cells.
+// from a camera-relative place to the cache's place, w unused), the cells' keys (0 for a free cell), the list of active
+// cells, then the cells. The keys of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; };
-layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheList { uint cells[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
 const uint CacheHeaderBytes = 32u;
-const uint CacheListBytes = 4u * CacheCells;
+const uint CacheWordsBytes = 4u * CacheCells;
 
 CacheHeader cacheHeader()
 {
     return CacheHeader(probe.cache);
 }
 
-CacheList cacheList()
+// The address `bytes` past the start of the table.
+uvec2 cacheAt(uint bytes)
 {
     uvec2 a = probe.cache;
-    uint low = a.x + CacheHeaderBytes;
-    return CacheList(uvec2(low, a.y + (low < a.x ? 1u : 0u)));
+    uint low = a.x + bytes;
+    return uvec2(low, a.y + (low < a.x ? 1u : 0u));
+}
+
+CacheWords cacheKeys()
+{
+    return CacheWords(cacheAt(CacheHeaderBytes));
+}
+
+CacheWords cacheList()
+{
+    return CacheWords(cacheAt(CacheHeaderBytes + CacheWordsBytes));
 }
 
 CacheCells_ cacheCells()
 {
-    uvec2 a = probe.cache;
-    uint low = a.x + CacheHeaderBytes + CacheListBytes;
-    return CacheCells_(uvec2(low, a.y + (low < a.x ? 1u : 0u)));
+    return CacheCells_(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes));
 }
 
 float packCacheNormal(vec3 n)
@@ -130,12 +140,12 @@ const uint CacheNone = 0xffffffffu;
 // its bucket. A full bucket gives CacheNone. Both scan the whole bucket, so a freed cell does not hide the cells after it.
 uint cacheFind(uvec2 key, bool insert)
 {
-    CacheCells_ cells = cacheCells();
+    CacheWords keys = cacheKeys();
     uint first = (key.x & (CacheCells - 1u)) & ~(CacheBucket - 1u);
     uint free = CacheNone;
     for (uint i = 0u; i < CacheBucket; i++)
     {
-        uint k = cells.cells[first + i].head.x;
+        uint k = keys.words[first + i];
         if (k == key.y)
             return first + i;
         if (k == 0u && free == CacheNone)
@@ -145,7 +155,7 @@ uint cacheFind(uvec2 key, bool insert)
         return CacheNone;
     for (uint i = free; i < CacheBucket; i++)
     {
-        uint previous = atomicCompSwap(cells.cells[first + i].head.x, 0u, key.y);
+        uint previous = atomicCompSwap(keys.words[first + i], 0u, key.y);
         if (previous == 0u || previous == key.y)
             return first + i;
     }

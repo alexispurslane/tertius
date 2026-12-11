@@ -83,9 +83,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>The cells of the hash grid cache's table: 16 MB of cells, as probe_cache.glsl's CacheCells.</summary>
     public const int CacheCells = 262144;
 
-    // The bytes of the cache's header, of its list of active cells and of one cell (probe_cache.glsl).
+    // The bytes of the cache's header, of its keys or its list of active cells, and of one cell (probe_cache.glsl).
     private const ulong CacheHeaderBytes = 32;
-    private const ulong CacheListBytes = 4 * (ulong)CacheCells;
+    private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
     private const ulong CacheCellBytes = 64;
 
     // How far the eye can stand from the cache's fixed point along each axis before the cache starts over, in m.
@@ -168,7 +168,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cache = GpuBuffer.Create(
             device: device,
             allocator: allocator,
-            size: CacheHeaderBytes + CacheListBytes + CacheCellBytes * CacheCells,
+            size: CacheHeaderBytes + 2 * CacheWordsBytes + CacheCellBytes * CacheCells,
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit

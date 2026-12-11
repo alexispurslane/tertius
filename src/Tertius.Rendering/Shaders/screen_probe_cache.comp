@@ -16,7 +16,7 @@
 layout(local_size_x = 64) in;
 
 // The rays of each active cell in each frame.
-const uint CacheRays = 2u;
+const uint CacheRays = 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 
@@ -26,9 +26,8 @@ void main()
     uint i = gl_GlobalInvocationID.x;
     if (i >= header.dispatch.w)
         return;
-    uint at = cacheList().cells[i];
+    uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
-    uvec4 head = cells.cells[at].head;
     vec4 anchor = cells.cells[at].anchor;
     vec3 position = anchor.xyz - header.offset.xyz;
     vec3 normal = unpackCacheNormal(anchor.w);
@@ -37,7 +36,7 @@ void main()
     vec3 origin = position + normal * originOffsetAt(position);
     // The R2 sequence over the frames and the rays, shifted by the cell's key, so that a cell's rays cover its
     // hemisphere evenly over the frames and neighbors do not repeat each other.
-    uint h = probeHash(head.x);
+    uint h = probeHash(cacheKeys().words[at]);
     vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
     vec3 sum = vec3(0.0);
     for (uint k = 0u; k < CacheRays; k++)

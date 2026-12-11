@@ -17,11 +17,13 @@ void main()
 {
     uint at = gl_GlobalInvocationID.x;
     CacheCells_ cells = cacheCells();
-    uvec4 head = cells.cells[at].head;
-    if (head.x == 0u)
+    CacheWords keys = cacheKeys();
+    if (keys.words[at] == 0u)
         return;
+    uvec4 head = cells.cells[at].head;
     if (probe.frameIndex - head.y > CacheDecay)
     {
+        keys.words[at] = 0u;
         cells.cells[at].head = uvec4(0u);
         cells.cells[at].light[0] = vec4(0.0);
         cells.cells[at].light[1] = vec4(0.0);
@@ -36,6 +38,6 @@ void main()
     }
     CacheHeader header = cacheHeader();
     uint place = atomicAdd(header.dispatch.w, 1u);
-    cacheList().cells[place] = at;
+    cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
 }
