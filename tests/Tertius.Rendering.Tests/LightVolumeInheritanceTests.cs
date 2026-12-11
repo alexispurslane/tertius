@@ -47,22 +47,7 @@ public sealed class LightVolumeInheritanceTests
         bool star = true
     )
     {
-        VulkanRenderer renderer = Gpu.CreateHeadless(
-            new RendererOptions
-            {
-                Width = 64,
-                Height = 64,
-                WarmUpFrames = 0,
-                Validation = true,
-                Upscaling = new NoUpscaling(),
-                Exposure = new FixedExposure(0),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenTrace = new NoScreenTrace(),
-                LightVolume = true,
-                ScreenProbes = false,
-                Impostors = false,
-            }
-        );
+        VulkanRenderer renderer = Gpu.VolumeRenderer(contactOcclusion: true);
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));

@@ -60,23 +60,7 @@ public sealed class LightVolumeEstimatePlaceTests
         new(x: 0, y: 0, z: 0, w: 1)
     );
 
-    private static VulkanRenderer CreateRenderer() =>
-        Gpu.CreateHeadless(
-            new RendererOptions
-            {
-                Width = 64,
-                Height = 64,
-                WarmUpFrames = 0,
-                Validation = true,
-                Upscaling = new NoUpscaling(),
-                Exposure = new FixedExposure(0),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenTrace = new NoScreenTrace(),
-                LightVolume = true,
-                ScreenProbes = false,
-                Impostors = false,
-            }
-        );
+    private static VulkanRenderer CreateRenderer() => Gpu.VolumeRenderer(contactOcclusion: true);
 
     /// <summary>
     /// The receiver's red minus its green at its center pixel, with the receiver at <paramref name="receiverZ"/> and
