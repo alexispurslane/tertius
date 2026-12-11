@@ -222,7 +222,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         barriers.Image(targets.Motion, ImageUse.StorageCompute);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
         barriers.Flush(context.Vk, context.CommandBuffer);
-        if (!cleared)
+        // A frame that resets every history starts the probes from nothing, as the first frame does: the cells of the last
+        // frame, which steer this frame's rays, show the view before a camera cut.
+        if (!cleared || context.History.Reset)
             Clear(context);
         if (CacheBounces)
             StartCache(context);
@@ -336,11 +338,30 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     internal GpuBuffer RawCells => radiance[0];
 
     /// <summary>
-    /// Fills every probe record and pixel history with zeros, once after the buffers are made, so that no reader meets the
-    /// garbage of fresh memory: a record of distance 0 holds no probe, and a history of count 0 holds nothing.
+    /// Fills every probe record, pixel history and cell with zeros: after the buffers are made, so that no reader meets the
+    /// garbage of fresh memory, and in a frame that resets every history. A record of distance 0 holds no probe, a history
+    /// of count 0 holds nothing, and a cell of no light steers no ray.
     /// </summary>
     private void Clear(FrameContext context)
     {
+        // The fills wait for the earlier frames' work on the buffers: the passes' shaders, the composite's reads and a
+        // reset's fills.
+        Barrier(
+            context: context,
+            new MemoryBarrier2
+            {
+                SType = StructureType.MemoryBarrier2,
+                SrcStageMask =
+                    PipelineStageFlags2.ComputeShaderBit
+                    | PipelineStageFlags2.FragmentShaderBit
+                    | PipelineStageFlags2.ClearBit
+                    | PipelineStageFlags2.TransferBit,
+                SrcAccessMask =
+                    AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit | AccessFlags2.TransferWriteBit,
+                DstStageMask = PipelineStageFlags2.ClearBit | PipelineStageFlags2.TransferBit,
+                DstAccessMask = AccessFlags2.TransferWriteBit,
+            }
+        );
         foreach (GpuBuffer buffer in records.Concat(histories).Concat(radiance))
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
@@ -349,14 +370,22 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 size: Vk.WholeSize,
                 data: 0
             );
-        var barrier = new MemoryBarrier2
-        {
-            SType = StructureType.MemoryBarrier2,
-            SrcStageMask = PipelineStageFlags2.ClearBit | PipelineStageFlags2.TransferBit,
-            SrcAccessMask = AccessFlags2.TransferWriteBit,
-            DstStageMask = PipelineStageFlags2.ComputeShaderBit,
-            DstAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
-        };
+        Barrier(
+            context: context,
+            new MemoryBarrier2
+            {
+                SType = StructureType.MemoryBarrier2,
+                SrcStageMask = PipelineStageFlags2.ClearBit | PipelineStageFlags2.TransferBit,
+                SrcAccessMask = AccessFlags2.TransferWriteBit,
+                DstStageMask = PipelineStageFlags2.ComputeShaderBit,
+                DstAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
+            }
+        );
+        cleared = true;
+    }
+
+    private static void Barrier(FrameContext context, MemoryBarrier2 barrier)
+    {
         var dependency = new DependencyInfo
         {
             SType = StructureType.DependencyInfo,
@@ -364,7 +393,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             PMemoryBarriers = &barrier,
         };
         context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
-        cleared = true;
     }
 
     /// <summary>
@@ -519,24 +547,18 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
-    private static void MemoryBarrier(FrameContext context, PipelineStageFlags2 targetStages)
-    {
-        var barrier = new MemoryBarrier2
-        {
-            SType = StructureType.MemoryBarrier2,
-            SrcStageMask = PipelineStageFlags2.ComputeShaderBit,
-            SrcAccessMask = AccessFlags2.ShaderWriteBit,
-            DstStageMask = targetStages,
-            DstAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
-        };
-        var dependency = new DependencyInfo
-        {
-            SType = StructureType.DependencyInfo,
-            MemoryBarrierCount = 1,
-            PMemoryBarriers = &barrier,
-        };
-        context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
-    }
+    private static void MemoryBarrier(FrameContext context, PipelineStageFlags2 targetStages) =>
+        Barrier(
+            context: context,
+            new MemoryBarrier2
+            {
+                SType = StructureType.MemoryBarrier2,
+                SrcStageMask = PipelineStageFlags2.ComputeShaderBit,
+                SrcAccessMask = AccessFlags2.ShaderWriteBit,
+                DstStageMask = targetStages,
+                DstAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
+            }
+        );
 
     /// <summary>Recreates the buffers at the size of <paramref name="resized"/>, and rewrites the set. The device must be idle.</summary>
     public void Resize(RenderTargets resized, SurfaceHistory resizedSurfaces)

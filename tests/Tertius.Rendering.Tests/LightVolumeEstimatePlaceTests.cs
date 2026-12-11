@@ -73,6 +73,7 @@ public sealed class LightVolumeEstimatePlaceTests
                 EnvironmentMap = new NoEnvironmentMap(),
                 ScreenTrace = new NoScreenTrace(),
                 LightVolume = true,
+                ScreenProbes = false,
                 Impostors = false,
             }
         );

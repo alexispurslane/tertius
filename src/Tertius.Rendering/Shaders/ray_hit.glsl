@@ -8,7 +8,7 @@
 // light, but where the pixels' shadow maps do not hold the hit: there rayLightVisibility traces one shadow ray. The hit
 // adds its glow, by the rule of glowSent. A ray that meets the back of a one-sided surface returns black: a mesh is
 // closed on its front faces, and a back face means the ray started inside it or passed through a gap, so its light would
-// leak. A ray that leaves the scene reads the sky.
+// leak. A ray that leaves the ray scene reads the distant environment in its direction (missRadiance).
 #ifndef TERTIUS_RAY_HIT_GLSL
 #define TERTIUS_RAY_HIT_GLSL
 
@@ -27,14 +27,18 @@ struct RayInstance
     vec3 inverseScaleSq;
     uint material;
     uint flags;
-    uint unused0;
-    uint unused1;
-    uint unused2;
+    // The hemisphere's up, a direction or a point (GpuRayInstance.Hemisphere): three floats, as a vec3 here would align
+    // to 16 bytes.
+    float hemisphereX;
+    float hemisphereY;
+    float hemisphereZ;
 };
 
 const uint RayHoldsLight = 1u;
 const uint RayCutout = 2u;
 const uint RayTwoSided = 4u;
+const uint RayHemisphereAlong = 8u;
+const uint RayHemisphereAway = 16u;
 // The instance mask's bits (RayScenePass.SeenMask and CasterMask): the probes' rays see the drawn instances, and the shadow
 // rays see the shadow casters, as the shadow maps do.
 const uint RaySeenMask = 1u;
@@ -57,6 +61,14 @@ const float FarShadowReach = 2000.0;
 RayInstance rayInstance(uint index)
 {
     return RayInstances(probe.instances).items[index];
+}
+
+// The hemisphere of an instance as GpuInstance.Hemisphere holds it (frame.glsl): w 1 up along xyz, w 2 away from the
+// point xyz, w 0 no up.
+vec4 rayHemisphere(RayInstance instance)
+{
+    float w = (instance.flags & RayHemisphereAlong) != 0u ? 1.0 : (instance.flags & RayHemisphereAway) != 0u ? 2.0 : 0.0;
+    return vec4(instance.hemisphereX, instance.hemisphereY, instance.hemisphereZ, w);
 }
 
 // The corners of triangle `primitive` of an instance: their vertex word offsets.
@@ -206,14 +218,28 @@ vec4 hitTexture(uint index, vec2 uv, float spread, float t, float uvArea, float 
     return textureLod(sampler2D(textures[nonuniformEXT(index)], materialSampler), uv, lod);
 }
 
+// The light that reaches a ray from beyond the ray scene, in scene radiance (issue #229). A ray that leaves the ray scene
+// has passed every surface that it could meet, so only the distant environment lies ahead of it, as the closed form of
+// the ambient light (closedFormScene) gives it. With the map, that is the sky: the map holds the ray scene's surfaces
+// and, where none lies, the sky. Without the map, the hemisphere ambient light stands for the whole distant
+// environment, the sky's light included, so the ray reads its sky or its ground by the ray's side of the up, and not
+// the painted sky too. `hemisphere` and `position` are those of the surface that the ray leaves, as for skyFraction,
+// which is the cosine-weighted mean of this light.
+vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
+{
+    if (environmentMapOn)
+        return skyRadiance(direction);
+    float sky = hemisphere.w < 0.5 ? 0.5 : step(0.0, dot(direction, hemisphereUp(hemisphere, position)));
+    return mix(frame.ambientGround.rgb, frame.ambientSky.rgb, sky);
+}
+
 // The diffuse light and the glow that leave a hit toward the ray's origin, in scene radiance: what a pixel there would
 // show without its ambient and specular light, with the indirect light of the hash grid cache (probe_cache.glsl) in
 // place of the ambient. `spread` is the ray's cone, in rad, which picks the texture's level. `claimRay` is the index of
-// a probe ray, which may make the hit's cell and propose the hit as its anchor, or CacheNone.
+// a probe ray, which may make the hit's cell and propose the hit as its anchor, or CacheKeep or CacheNone for the cache's
+// update rays (probe_cache.glsl, THE LIFE OF A CELL). Needs h.hit: a miss reads missRadiance.
 vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
 {
-    if (!h.hit)
-        return skyRadiance(direction);
     RayInstance instance = rayInstance(h.instance);
     RayVertexWords mesh = RayVertexWords(instance.vertices);
     uvec3 c = triangleCorners(instance, h.primitive);

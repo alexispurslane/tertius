@@ -210,7 +210,7 @@ internal struct GpuInstance
     /// The hemisphere of an instance at <paramref name="position"/> as the shaders read it. One that holds a number that is
     /// not finite mixes the sky and the ground evenly, as no hemisphere does.
     /// </summary>
-    private static Vector4 HemisphereOf(Vector3 position, HemisphereUp hemisphere)
+    internal static Vector4 HemisphereOf(Vector3 position, HemisphereUp hemisphere)
     {
         Vector4 gpu = hemisphere switch
         {
