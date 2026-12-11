@@ -29,25 +29,34 @@ layout(constant_id = 15) const bool cacheWarmUp = false;
 // A quiet cell traces its window ray in one of this many updates.
 const uint QuietRays = 8u;
 
-// The share of the last window rays of cell `at` that were clear, from the high 16 bits of its flags word, where 0 stands
+// The bit of a cell's flags word that marks it quiet: by its last window ray, its windows send it less than
+// WindowQuietShare (window_light.glsl) of its light.
+const uint CellQuiet = 0x10000u;
+
+// The share of the last window rays of cell `at` that were clear, from the high 15 bits of its flags word, where 0 stands
 // for open: a new cell's word is 0.
 float cellOpen(uint at)
 {
-    return 1.0 - float(cacheCells().cells[at].head.w >> 16) / 65535.0;
+    return 1.0 - float(cacheCells().cells[at].head.w >> 17) / 32767.0;
 }
 
 // The windows' irradiance at the anchor of cell `at`, with the shadow of one ray to one window. The cell picks that window
-// in proportion to the windows' light in one pass over them (weighted reservoir sampling), by `seed` and the frame. A
-// quiet cell (window_light.glsl, WindowQuietShare), whose windows send it less than that share of `cellLight` by its
-// last rays, traces its ray in QuietRays of its updates, by the frame's pick, and weights it by QuietRays. The cell keeps a
-// running mean of its rays' clear share in its flags word.
+// in proportion to the windows' light in one pass over them (weighted reservoir sampling), by `seed` and the frame. A cell
+// that its last window ray marked quiet (CellQuiet) does all this in one of QuietRays updates, by the frame's pick, and
+// weights its light by QuietRays, so its mean stays the same. Because the mark comes from an earlier update, the pick does
+// not depend on this update's light. A frame of a cut's warm-up replaces the cells' light, so there every cell traces its
+// ray. The cell keeps a running mean of its rays' clear share and its mark in its flags word.
 vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed, uint at, float cellLight)
 {
+    CacheCells_ cells = cacheCells();
+    uint pick = probeHash(seed ^ probeHash(probe.frameIndex));
+    bool wasQuiet = !cacheWarmUp && (cells.cells[at].head.w & CellQuiet) != 0u;
+    if (wasQuiet && probeHash(pick ^ 0x27d4eb2du) % QuietRays != 0u)
+        return vec3(0.0);
     uint count = windowCount();
     vec3 total = vec3(0.0);
     float sum = 0.0;
     uint chosen = 0u;
-    uint pick = probeHash(seed ^ probeHash(probe.frameIndex));
     for (uint w = 0u; w < count; w++)
     {
         vec3 light = windowIrradiance(w, position, normal);
@@ -59,18 +68,14 @@ vec3 windowsIrradiance(vec3 position, vec3 normal, uint seed, uint at, float cel
         if (float(probeHash(pick + w) >> 8) / 16777216.0 * sum < weight)
             chosen = w;
     }
-    if (sum <= 0.0)
-        return vec3(0.0);
     float open = cellOpen(at);
+    float visibility = sum > 0.0 ? windowVisibility(chosen, position, normal, 1u, pick) : open;
+    uint shut = uint((1.0 - mix(open, visibility, 0.25)) * 32767.0 + 0.5);
     bool quiet = sum * open < WindowQuietShare * cellLight;
-    if (quiet && probeHash(pick ^ 0x27d4eb2du) % QuietRays != 0u)
-        return vec3(0.0);
-    float visibility = windowVisibility(chosen, position, normal, 1u, pick);
-    uint shut = uint((1.0 - mix(open, visibility, 0.25)) * 65535.0 + 0.5);
-    CacheCells_ cells = cacheCells();
-    cells.cells[at].head.w = (cells.cells[at].head.w & 0xffffu) | (shut << 16);
-    return total * visibility * (quiet ? float(QuietRays) : 1.0);
+    cells.cells[at].head.w = (cells.cells[at].head.w & 0xffffu) | (quiet ? CellQuiet : 0u) | (shut << 17);
+    return total * visibility * (wasQuiet ? float(QuietRays) : 1.0);
 }
+
 // The rays of each active cell in each frame.
 const uint CacheRays = cacheWarmUp ? 4u : 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.

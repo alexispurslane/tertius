@@ -55,7 +55,8 @@ const float CacheGuardLift = 0.25;
 const uint CacheAnchored = 1u;
 
 // One cell: head (x the last frame that a probe ray read it, y the last frame that a read kept it alive, z the ticket,
-// w the flags in its low 16 bits, and in its high 16 bits how shut its windows were to its last window rays
+// w the flags in its low 16 bits, in bit 16 whether its windows are quiet, and in its high 15 bits how shut its windows
+// were to its last window rays
 // (screen_probe_cache.comp, cellOpen)), the anchor (xyz its place from
 // the cache's fixed point, w its normal by packCacheNormal), and its irradiance in the two parities of the frames (rgb,
 // a the samples).
