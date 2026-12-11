@@ -3,7 +3,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 104 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 120 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -22,6 +22,8 @@ internal struct ScreenProbePush
     public uint ProbesY;
     public uint FrameIndex;
     public uint Step;
+    public ulong Cache;
+    public ulong Claims;
 }
 
 /// <summary>
@@ -41,6 +43,12 @@ internal struct ScreenProbePush
 /// <item>the temporal filter per pixel (screen_probe_temporal.comp), whose history the composite reads through
 /// <see cref="GpuFrameConstants.ScreenProbes"/>.</item>
 /// </list>
+/// <para>
+/// Under <see cref="CacheBounces"/>, the rays' hits also read the hash grid cache of issue #227 (probe_cache.glsl,
+/// docs/research/issue-227/README.md), and two more steps follow the rays: the cache's sweep
+/// (screen_probe_cache_sweep.comp), which frees the cells that no ray read and lists the others, and its update
+/// (screen_probe_cache.comp), whose rays from each listed cell gather the light of one more bounce.
+/// </para>
 /// <para>
 /// Every buffer is a device address in the push constants, sized for the targets' largest extent. The probe records and
 /// the pixel histories alternate by the parity of the drawn frames.
@@ -72,6 +80,23 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ? view
         : 0u;
 
+    /// <summary>The cells of the hash grid cache's table: 16 MB of cells, as probe_cache.glsl's CacheCells.</summary>
+    public const int CacheCells = 262144;
+
+    // The bytes of the cache's header, of its list of active cells and of one cell (probe_cache.glsl).
+    private const ulong CacheHeaderBytes = 32;
+    private const ulong CacheListBytes = 4 * (ulong)CacheCells;
+    private const ulong CacheCellBytes = 64;
+
+    // How far the eye can stand from the cache's fixed point along each axis before the cache starts over, in m.
+    private const double CacheReach = 64;
+
+    /// <summary>
+    /// Whether the probes' hits read the hash grid cache of issue #227 for the light of more bounces: on, or off with
+    /// TERTIUS_PROBE_CACHE=0, which draws #223's single bounce.
+    /// </summary>
+    public bool CacheBounces { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_PROBE_CACHE") != "0";
+
     private int placedParity;
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
@@ -84,6 +109,18 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline harmonics;
     private readonly Pipeline integrate;
     private readonly Pipeline temporal;
+    private readonly Pipeline cacheSweep;
+    private readonly Pipeline cacheUpdate;
+    private readonly GpuBuffer cache;
+    private GpuBuffer claims;
+    private bool cacheCleared;
+
+    // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the home's id and
+    // the count of its origin's shifts, and whether a frame placed it yet.
+    private Double3 cacheOrigin;
+    private long cacheHome;
+    private long cacheShifts;
+    private bool cacheOriginSet;
     private readonly GpuBuffer[] records = new GpuBuffer[2];
     private readonly GpuBuffer[] radiance = new GpuBuffer[2];
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
@@ -126,6 +163,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         harmonics = Kernel("probe harmonics", "screen_probe_harmonics.comp");
         integrate = Kernel("probe integration", "screen_probe_integrate.comp");
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
+        cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
+        cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
+        cache = GpuBuffer.Create(
+            device: device,
+            allocator: allocator,
+            size: CacheHeaderBytes + CacheListBytes + CacheCellBytes * CacheCells,
+            usage: BufferUsageFlags.StorageBufferBit
+                | BufferUsageFlags.ShaderDeviceAddressBit
+                | BufferUsageFlags.TransferDstBit
+                | BufferUsageFlags.IndirectBufferBit,
+            memoryUsage: MemoryUsage.GpuOnly,
+            name: "probe cache"
+        );
         Create();
     }
 
@@ -146,12 +196,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         );
     }
 
-    public override void Record(FrameContext context)
+    /// <summary>
+    /// Declares the images and buffers that the steps read, clears the buffers once and readies the cache, then binds the
+    /// pass's sets.
+    /// </summary>
+    private void Begin(FrameContext context)
     {
-        int parity = context.History.Parity;
-        placedParity = parity;
-        Extent2D extent = context.Extent;
-        (uint probesX, uint probesY) = ProbesOf(extent);
         BarrierBatch barriers = context.Barriers;
         foreach (
             GpuImage image in (GpuImage[])
@@ -174,6 +224,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         barriers.Flush(context.Vk, context.CommandBuffer);
         if (!cleared)
             Clear(context);
+        if (CacheBounces)
+            StartCache(context);
         DescriptorSet probeSet = set;
         context.Vk.CmdBindDescriptorSets(
             commandBuffer: context.CommandBuffer,
@@ -186,6 +238,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             pDynamicOffsets: null
         );
         context.BindSceneSets(PipelineBindPoint.Compute, layouts.ScreenProbeLayout);
+    }
+
+    public override void Record(FrameContext context)
+    {
+        int parity = context.History.Parity;
+        placedParity = parity;
+        Extent2D extent = context.Extent;
+        (uint probesX, uint probesY) = ProbesOf(extent);
+        Begin(context);
 
         frameIndex++;
         var push = new ScreenProbePush
@@ -201,6 +262,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesX = probesX,
             ProbesY = probesY,
             FrameIndex = frameIndex,
+            Cache = CacheBounces ? cache.Address : 0,
+            Claims = claims.Address,
         };
 
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
@@ -209,6 +272,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         push.Filtered = radiance[0].Address;
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
+
+        if (CacheBounces)
+            RecordCache(context, ref push);
 
         int current = 0;
         for (int pass = 0; pass < FilterPasses; pass++)
@@ -225,6 +291,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Dispatch(context: context, pipeline: harmonics, push: ref push, x: probesX, y: probesY);
         context.TimeStep("harmonics");
 
+        RecordPixels(context: context, push: ref push, extent: extent);
+    }
+
+    /// <summary>The cache's sweep and update (probe_cache.glsl), after the probes' rays.</summary>
+    private void RecordCache(FrameContext context, ref ScreenProbePush push)
+    {
+        Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
+        context.TimeStep("cache sweep");
+        DispatchIndirect(context: context, pipeline: cacheUpdate, push: ref push);
+        context.TimeStep("cache update");
+    }
+
+    /// <summary>The steps per pixel: the integration and the temporal filter, whose history the composite reads.</summary>
+    private void RecordPixels(FrameContext context, ref ScreenProbePush push, Extent2D extent)
+    {
         Dispatch(
             context: context,
             pipeline: integrate,
@@ -286,6 +367,141 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cleared = true;
     }
 
+    /// <summary>
+    /// Readies the hash grid cache for this frame: clears the whole table when it is new or when its fixed point started
+    /// over (<see cref="MoveCacheOrigin"/>), then writes its header: an empty list of active cells, and the offset from a
+    /// camera-relative place to a place from the fixed point.
+    /// </summary>
+    private void StartCache(FrameContext context)
+    {
+        RenderHome home = context.Snapshot.Home;
+        Double3 eye = home.Origin + (Double3)context.Scene.Camera.Offset;
+        TransferBarrier(context);
+        if (MoveCacheOrigin(eye: eye, home: home) || !cacheCleared)
+        {
+            context.Vk.CmdFillBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: cache.Handle,
+                dstOffset: 0,
+                size: Vk.WholeSize,
+                data: 0
+            );
+            TransferBarrier(context);
+            cacheCleared = true;
+        }
+
+        Double3 offset = eye - cacheOrigin;
+        uint* header = stackalloc uint[8];
+        header[0] = 0;
+        header[1] = 1;
+        header[2] = 1;
+        header[3] = 0;
+        ((float*)header)[4] = (float)offset.X;
+        ((float*)header)[5] = (float)offset.Y;
+        ((float*)header)[6] = (float)offset.Z;
+        header[7] = 0;
+        context.Vk.CmdUpdateBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: cache.Handle,
+            dstOffset: 0,
+            dataSize: CacheHeaderBytes,
+            pData: header
+        );
+        TransferBarrier(context);
+    }
+
+    // THE CACHE'S FIXED POINT: the point of the home's 1 m lattice nearest the eye, held in the home's coordinates. The
+    // cells' names are places from it, so they stay while the camera moves. It starts over, and the table with it, on the
+    // first frame, when the camera changes home, when the home's origin shifts, and when the eye leaves the box of
+    // CacheReach around it, so that a place in the cache keeps a float step of a few µm. Returns whether it started over.
+    private bool MoveCacheOrigin(Double3 eye, in RenderHome home)
+    {
+        Double3 off = eye - cacheOrigin;
+        bool stays =
+            cacheOriginSet
+            && home.Id == cacheHome
+            && home.Shifts == cacheShifts
+            && Math.Abs(off.X) <= CacheReach
+            && Math.Abs(off.Y) <= CacheReach
+            && Math.Abs(off.Z) <= CacheReach;
+        if (stays)
+            return false;
+        cacheOrigin = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+        cacheHome = home.Id;
+        cacheShifts = home.Shifts;
+        cacheOriginSet = true;
+        return true;
+    }
+
+    /// <summary>
+    /// A barrier between every use of the cache: its clear and its header's write, the shaders that read and write it, and
+    /// the indirect dispatch that reads its header, in the frame and across frames.
+    /// </summary>
+    private static void TransferBarrier(FrameContext context)
+    {
+        const PipelineStageFlags2 stages =
+            PipelineStageFlags2.ClearBit
+            | PipelineStageFlags2.TransferBit
+            | PipelineStageFlags2.ComputeShaderBit
+            | PipelineStageFlags2.DrawIndirectBit;
+        const AccessFlags2 access =
+            AccessFlags2.TransferWriteBit
+            | AccessFlags2.ShaderReadBit
+            | AccessFlags2.ShaderWriteBit
+            | AccessFlags2.IndirectCommandReadBit;
+        var barrier = new MemoryBarrier2
+        {
+            SType = StructureType.MemoryBarrier2,
+            SrcStageMask = stages,
+            SrcAccessMask = access,
+            DstStageMask = stages,
+            DstAccessMask = access,
+        };
+        var dependency = new DependencyInfo
+        {
+            SType = StructureType.DependencyInfo,
+            MemoryBarrierCount = 1,
+            PMemoryBarriers = &barrier,
+        };
+        context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
+    }
+
+    /// <summary>
+    /// Records the cache's update by the indirect dispatch whose arguments the sweep counted in the cache's header, after a
+    /// barrier that makes the sweep's writes visible to the dispatch's command, then a barrier before the next reads.
+    /// </summary>
+    private void DispatchIndirect(FrameContext context, Pipeline pipeline, ref ScreenProbePush push)
+    {
+        var barrier = new MemoryBarrier2
+        {
+            SType = StructureType.MemoryBarrier2,
+            SrcStageMask = PipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = AccessFlags2.ShaderWriteBit,
+            DstStageMask = PipelineStageFlags2.DrawIndirectBit | PipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask =
+                AccessFlags2.IndirectCommandReadBit | AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
+        };
+        var dependency = new DependencyInfo
+        {
+            SType = StructureType.DependencyInfo,
+            MemoryBarrierCount = 1,
+            PMemoryBarriers = &barrier,
+        };
+        context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
+        fixed (ScreenProbePush* p = &push)
+            context.Vk.CmdPushConstants(
+                commandBuffer: context.CommandBuffer,
+                layout: layouts.ScreenProbeLayout,
+                stageFlags: ShaderStageFlags.ComputeBit,
+                offset: 0,
+                size: (uint)sizeof(ScreenProbePush),
+                pValues: p
+            );
+        context.Vk.CmdDispatchIndirect(commandBuffer: context.CommandBuffer, buffer: cache.Handle, offset: 0);
+        MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
+    }
+
     /// <summary>Records one dispatch of <paramref name="pipeline"/>, then a barrier before the next reads its writes.</summary>
     private void Dispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, uint x, uint y)
     {
@@ -332,7 +548,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Create();
     }
 
-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(pixelLight))]
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(harmonicsBuffer), nameof(pixelLight), nameof(claims))]
     private void Create()
     {
         Extent2D extent = targets.Extent;
@@ -347,6 +563,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
+        claims = Buffer(probes * Cells * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
@@ -371,7 +588,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             buffer.Dispose();
         harmonicsBuffer.Dispose();
         pixelLight.Dispose();
+        claims.Dispose();
     }
 
-    public override void Dispose() => DestroyBuffers();
+    public override void Dispose()
+    {
+        DestroyBuffers();
+        cache.Dispose();
+    }
 }

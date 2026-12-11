@@ -39,6 +39,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 probes;      // x, y: the probes across and down this frame
     uint frameIndex;   // the draw's index, which turns the jitter
     uint step;         // the dispatch's own number: the filter's pass
+    uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
+    uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
 } probe;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ProbeVectors { vec4 v[]; };

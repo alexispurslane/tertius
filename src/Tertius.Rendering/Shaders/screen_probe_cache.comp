@@ -1,0 +1,57 @@
+#version 460
+// The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
+// that the sweep counted. Each cell traces CacheRays rays from its anchor, spread by the cosine around the anchor's
+// normal, and lights each hit as the probes' rays do (ray_hit.glsl): its direct light, its glow, and the cache's own
+// light at the hit from the last frame. So the irradiance that the rays carry back holds one bounce more than the cache
+// held before, and the frames add the bounces one by one. The cell blends the new irradiance into its last one, at
+// 1 / the samples, up to CacheMaxSamples, and writes it to this frame's parity.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+
+layout(local_size_x = 64) in;
+
+// The rays of each active cell in each frame.
+const uint CacheRays = 2u;
+// The cone of one update ray, in rad, which picks the texture's level at the hit.
+const float CacheRaySpread = 0.8;
+
+void main()
+{
+    CacheHeader header = cacheHeader();
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= header.dispatch.w)
+        return;
+    uint at = cacheList().cells[i];
+    CacheCells_ cells = cacheCells();
+    uvec4 head = cells.cells[at].head;
+    vec4 anchor = cells.cells[at].anchor;
+    vec3 position = anchor.xyz - header.offset.xyz;
+    vec3 normal = unpackCacheNormal(anchor.w);
+    vec3 tangent = normalize(abs(normal.y) < 0.9 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
+    vec3 bitangent = cross(normal, tangent);
+    vec3 origin = position + normal * originOffsetAt(position);
+    // The R2 sequence over the frames and the rays, shifted by the cell's key, so that a cell's rays cover its
+    // hemisphere evenly over the frames and neighbors do not repeat each other.
+    uint h = probeHash(head.x);
+    vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
+    vec3 sum = vec3(0.0);
+    for (uint k = 0u; k < CacheRays; k++)
+    {
+        vec2 u = fract(shift + float((probe.frameIndex * CacheRays + k) % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
+        float r = sqrt(u.x);
+        float phi = 2.0 * PI * u.y;
+        vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
+        RayHit hit = traceRay(origin, direction, MissDistance);
+        vec3 light = hitRadiance(hit, origin, direction, CacheRaySpread, CacheNone);
+        sum += any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+    }
+    vec3 irradiance = PI * sum / float(CacheRays);
+    vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
+    float samples = min(last.a + 1.0, CacheMaxSamples);
+    cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
+}

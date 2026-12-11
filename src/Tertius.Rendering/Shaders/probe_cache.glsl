@@ -1,0 +1,197 @@
+// The screen probes' hash grid cache (issue #227, docs/research/issue-227/README.md): the indirect light that reaches the
+// surfaces which the probes' rays meet, held in world space over the frames, so that a ray's hit adds the light of the
+// bounces before its own. The store follows AMD's GI-1.0 (Boissé and others 2022) and its code in Capsaicin
+// (gi1/hash_grid_cache.hlsl, MIT, Copyright (c) 2025 Advanced Micro Devices, Inc.): a hash table of cells whose size grows
+// with their distance from the eye in steps of powers of two, made when a ray first needs one and freed when no ray reads
+// it for CacheDecay frames. The key, the fill and the guard on every read are this work's own.
+//
+// THE KEY. A cell is a cube of the grid of its size, one side of a surface in it, and a slot. The side is the surface's
+// normal rounded to one of 26 directions (cacheSide), so the two faces of a wall never share a cell. The slot keeps the
+// cell apart for two surfaces that face the same way and cannot see each other, such as the floor on the two sides of a
+// thin wall: a read tries slot 0, then slot 1.
+//
+// THE ANCHOR. Each cell holds one point of its surface, its anchor, with the anchor's normal. The cell's light is the
+// irradiance that reaches the anchor, gathered by rays from the anchor (screen_probe_cache.comp). A read takes the light
+// only when a short ray from the reading point to the anchor is clear, so no light reaches a point through a wall, and a
+// reading point that cannot see the anchor of slot 0 reads slot 1 with an anchor of its own.
+//
+// THE TICKET. The anchor must not depend on the order in which the GPU runs its invocations, so that the same machine
+// draws the same frames. Every ray of the probe pass that meets a cell without an anchor proposes its own hit. The
+// cell keeps the proposal of the lowest ray index (atomicMax of the inverted index), and the sweep (the next dispatch)
+// takes that ray's hit from the claims as the anchor. A cell without an anchor gives no light yet.
+//
+// Every position here is camera-relative in world axes, as in frame.glsl, and the cache stores places relative to its
+// own fixed point in the camera's physics home (ScreenProbePass.MoveCacheOrigin): cacheHeader's offset adds to a
+// camera-relative place to give that.
+#ifndef TERTIUS_PROBE_CACHE_GLSL
+#define TERTIUS_PROBE_CACHE_GLSL
+
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// The cells of the table (ScreenProbePass.CacheCells), a power of two, and the cells of one bucket that a key may take.
+const uint CacheCells = 262144u;
+const uint CacheBucket = 16u;
+// The frames after which a cell that no ray read is freed.
+const uint CacheDecay = 30u;
+// A cell's side is the power of two at or below its distance from the eye times CacheCellPerMeter, but at least
+// CacheMinCell m.
+const float CacheCellPerMeter = 1.0 / 32.0;
+const float CacheMinCell = 1.0 / 16.0;
+// The most samples that a cell's light averages; each later frame blends in at 1 / CacheMaxSamples.
+const float CacheMaxSamples = 24.0;
+// The flag of a cell whose anchor is set.
+const uint CacheAnchored = 1u;
+
+// One cell: head (x the key, y the last frame that read it, z the ticket, w the flags), the anchor (xyz its place from
+// the cache's fixed point, w its normal by packCacheNormal), and its irradiance in the two parities of the frames (rgb,
+// a the samples).
+struct CacheCell
+{
+    uvec4 head;
+    vec4 anchor;
+    vec4 light[2];
+};
+
+// The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the offset
+// from a camera-relative place to the cache's place, w unused), the list of active cells, then the cells.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheList { uint cells[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
+const uint CacheHeaderBytes = 32u;
+const uint CacheListBytes = 4u * CacheCells;
+
+CacheHeader cacheHeader()
+{
+    return CacheHeader(probe.cache);
+}
+
+CacheList cacheList()
+{
+    uvec2 a = probe.cache;
+    uint low = a.x + CacheHeaderBytes;
+    return CacheList(uvec2(low, a.y + (low < a.x ? 1u : 0u)));
+}
+
+CacheCells_ cacheCells()
+{
+    uvec2 a = probe.cache;
+    uint low = a.x + CacheHeaderBytes + CacheListBytes;
+    return CacheCells_(uvec2(low, a.y + (low < a.x ? 1u : 0u)));
+}
+
+float packCacheNormal(vec3 n)
+{
+    return uintBitsToFloat(packUnorm2x16(equalAreaSquare(n)));
+}
+
+vec3 unpackCacheNormal(float packed)
+{
+    return equalAreaDirection(unpackUnorm2x16(floatBitsToUint(packed)));
+}
+
+// The parity of the light that this frame writes; the other one holds the last frame's.
+uint cacheWriteParity()
+{
+    return probe.frameIndex & 1u;
+}
+
+// The side of a surface: its normal rounded to the lattice of 3 steps per axis, 0 to 26 (13, the zero vector, never
+// occurs for a unit normal).
+uint cacheSide(vec3 n)
+{
+    uvec3 s = uvec3(clamp(floor(n * 1.5 + 1.5), 0.0, 2.0));
+    return s.x + 3u * s.y + 9u * s.z;
+}
+
+// The side of a cell at a camera-relative place, in m.
+float cacheCellSize(vec3 position)
+{
+    float wanted = max(length(position) * CacheCellPerMeter, CacheMinCell);
+    return exp2(floor(log2(wanted)));
+}
+
+// The key's two hashes: x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
+uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
+{
+    float size = cacheCellSize(position);
+    vec3 place = position + cacheHeader().offset.xyz;
+    uvec3 c = uvec3(ivec3(floor(place / size)));
+    uint level = uint(int(log2(size)) + 64);
+    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(cacheSide(normal) * 2u + slot)))));
+    uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
+        ^ ((cacheSide(normal) * 2u + slot) << 24) ^ (level << 16);
+    return uvec2(v, max(w, 1u));
+}
+
+const uint CacheNone = 0xffffffffu;
+
+// The cell of a key in the table, or CacheNone. With `insert`, a key that the table lacks takes the first free cell of
+// its bucket. A full bucket gives CacheNone. Both scan the whole bucket, so a freed cell does not hide the cells after it.
+uint cacheFind(uvec2 key, bool insert)
+{
+    CacheCells_ cells = cacheCells();
+    uint first = (key.x & (CacheCells - 1u)) & ~(CacheBucket - 1u);
+    uint free = CacheNone;
+    for (uint i = 0u; i < CacheBucket; i++)
+    {
+        uint k = cells.cells[first + i].head.x;
+        if (k == key.y)
+            return first + i;
+        if (k == 0u && free == CacheNone)
+            free = i;
+    }
+    if (!insert || free == CacheNone)
+        return CacheNone;
+    for (uint i = free; i < CacheBucket; i++)
+    {
+        uint previous = atomicCompSwap(cells.cells[first + i].head.x, 0u, key.y);
+        if (previous == 0u || previous == key.y)
+            return first + i;
+    }
+    return CacheNone;
+}
+
+// Whether the segment between two surface points is clear, each lifted off its surface by the rays' origin offset.
+bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
+{
+    vec3 from = position + normal * originOffsetAt(position);
+    vec3 to = anchor + anchorNormal * originOffsetAt(anchor);
+    vec3 d = to - from;
+    float reach = length(d);
+    return reach < 1.0e-4 || rayIsClearOf(from, d / reach, reach, RaySeenMask);
+}
+
+// The irradiance that the cache gives a surface point of unit normal `normal`, gathered in the frames before this one.
+// With `claimRay` other than CacheNone, the point may make the cell and proposes itself as its anchor, as the probes'
+// ray of that index; claims holds the proposals. The update's own rays read without claims.
+vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
+{
+    if (probe.cache == uvec2(0u))
+        return vec3(0.0);
+    CacheCells_ cells = cacheCells();
+    uint lastParity = 1u - cacheWriteParity();
+    for (uint slot = 0u; slot < 2u; slot++)
+    {
+        uint at = cacheFind(cacheKey(position, normal, slot), claimRay != CacheNone);
+        if (at == CacheNone)
+            return vec3(0.0);
+        cells.cells[at].head.y = probe.frameIndex;
+        if ((cells.cells[at].head.w & CacheAnchored) == 0u)
+        {
+            if (claimRay != CacheNone)
+            {
+                ProbeVectors claims = ProbeVectors(probe.claims);
+                claims.v[claimRay] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
+                atomicMax(cells.cells[at].head.z, ~claimRay);
+            }
+            return vec3(0.0);
+        }
+        vec4 anchor = cells.cells[at].anchor;
+        if (cacheSees(position, normal, anchor.xyz - cacheHeader().offset.xyz, unpackCacheNormal(anchor.w)))
+            return cells.cells[at].light[lastParity].rgb;
+    }
+    return vec3(0.0);
+}
+
+#endif
