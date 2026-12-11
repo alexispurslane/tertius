@@ -24,31 +24,23 @@
 #include "sky.glsl"
 #include "face_surface.glsl"
 
-// FaceLightPushConstants in GpuTypes.cs: the face's basis, forward.w the inverse of the drawn store's face size, the
-// face's map, and whether the map's irradiance holds an earlier capture of it.
+// FaceLightPushConstants in GpuTypes.cs: the face's basis, forward.w the inverse of the drawn store's face size, and the
+// face's map.
 layout(push_constant, std430) uniform FaceLightPush
 {
     vec4 forward;
     vec4 right;
     vec4 up;
     uint map;
-    uint surroundings;
 } face;
 
 // The light of the record's texel `texel`, whose direction from the eye is at `st` on the face (0 to 1, from the top
-// left): the full light and the eye-independent light, each in plain radiance with the open-sky share in alpha.
-//
-// THE SURROUNDINGS (#191): with `surroundings`, a surface's eye-independent light also takes the diffuse reflection of
-// the map's irradiance at its normal, from the map's last capture (environmentDiffuse): the light that the eye's own
-// surroundings send. The light volume lights a surface inside its box with the sky and the other surfaces around it,
-// and the far store must light a surface outside the box alike, or the surface loses that light when it leaves the box.
-// The map knows no occluder at the surface, so it lights the surface as if it stood at the eye. A surface in the eye's
-// enclosure takes that enclosure's light. A surface seen through an opening, outdoors from inside, takes the darker
-// light of the inside, and loses light. The rule never adds the outside's light to the walls of a closed room around the
-// eye, because the eye inside sees no outside. After a camera cut, the last capture shows the place that the camera left,
-// so the draw of a cut leaves the term out (EnvironmentMap.HoldsCapture). Only the far store takes it: the irradiance sums the full store, so the
-// surroundings never feed back into the irradiance that they read.
-void faceTexelLight(ivec2 texel, vec2 st, bool surroundings, out vec4 full, out vec4 eyeIndependent)
+// left): the full light and the eye-independent light, each in plain radiance with the open-sky share in alpha. Both hold
+// only the light that reaches the surface straight from a light, and its glow: the far store holds no light from the
+// eye's surroundings (#208). The map's irradiance at the eye is the light near the camera, and a far surface lit by it
+// took that light to a far place: in the exit cabin, 2.06 of light on a dark far end whose own light is 0.03
+// (docs/research/issue-208, "Design D").
+void faceTexelLight(ivec2 texel, vec2 st, out vec4 full, out vec4 eyeIndependent)
 {
     ShadingInput s;
     vec3 glow;
@@ -67,12 +59,9 @@ void faceTexelLight(ivec2 texel, vec2 st, bool surroundings, out vec4 full, out 
     vec3 V = normalizedOr(vec3(0.0) - s.position, -frame.cameraForward.xyz);
     SurfaceLobes lobes = lobesOf(s, V);
     DirectTerms terms = directLight(s, lobes, V, ShadowMapsHolding, face.map);
-    vec3 around = surroundings && face.surroundings != 0u
-        ? lobes.diffuseColor * environmentDiffuse(face.map, s.normal)
-        : vec3(0.0);
     // Each result is capped at MaxRadiance (exposure.glsl), as directRadiance caps the full light.
     vec3 radiance = min(directSum(terms) + glow, vec3(MaxRadiance));
-    vec3 diffuse = min(terms.diffuse + around + glow, vec3(MaxRadiance));
+    vec3 diffuse = min(terms.diffuse + glow, vec3(MaxRadiance));
     // The face sees the surface through the same haze as the main view, from the same eye (https://github.com/alexispurslane/tertius/wiki/atmosphere,
     // "The haze"). Both parts are at most MaxRadiance, and so is their convex sum.
     full = vec4(throughAir(radiance, vec3(1.0), s.position, frame.atmosphere.haze.rgb), 0.0);

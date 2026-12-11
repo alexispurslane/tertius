@@ -488,14 +488,14 @@ public sealed class FarBorderTests
     }
 
     /// <summary>
-    /// A white matte wall 12 m ahead, outside the light volume's box, under the uniform sky and no lamp. The capture
-    /// lights a surface with the lamps alone, so the wall would be black in the far store, and the volume would lose the
-    /// sky's light on it, which it gives the same wall inside its box. The far store lights the wall with its
-    /// surroundings (face_light.glsl, THE SURROUNDINGS): the diffuse reflection of the map's irradiance at the wall's
-    /// normal, from the map's last capture. The first frame of a chain has no capture to read, and the wall stays black.
+    /// A white matte wall 12 m ahead, outside the light volume's box, under the uniform sky and no lamp. The far store holds
+    /// each far surface's glow and direct light only (face_light.glsl), so the wall is black there, although the map's
+    /// irradiance toward it is bright. Until #208 the far store lit such a wall with the map's irradiance at the eye, THE
+    /// SURROUNDINGS of #191: the light near the camera, carried to a far place. In the exit cabin that term gave the dark far
+    /// end 2.06 of light beside its own 0.03 (docs/research/issue-208, "Design D").
     /// </summary>
     [Fact]
-    public void ASkyLitWallBeyondTheBoxTakesTheLightOfTheEyesSurroundingsInTheFarStore()
+    public void AWallBeyondTheBoxThatNoLampLightsIsBlackInTheFarStoreUnderABrightSky()
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -511,22 +511,12 @@ public sealed class FarBorderTests
                     chainDepth: TestChains.CamerasFrame
                 )
             );
-            EnvironmentScenes.Still(renderer, snapshot, time: 1);
-            Vector3 first = EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.PositiveZ));
             Settle(renderer, snapshot);
             Vector3 settled = EnvironmentScenes.Center(renderer.ReadFarLightFace(CubeFace.PositiveZ));
             Vector3 toward = IrradianceAt(renderer, CubeFace.NegativeZ);
 
-            first.Should().Be(Vector3.Zero, "the first frame's map holds no capture to light the wall with");
-            // The wall's white matte paint (0.8) reflects most of the light that arrives on it, and its highlight is no
-            // part of the eye-independent light.
-            (settled.X / toward.X)
-                .Should()
-                .BeInRange(
-                    0.5f,
-                    0.85f,
-                    $"the wall reflects its surroundings' light (read {settled}, irradiance {toward})"
-                );
+            toward.X.Should().BeGreaterThan(0.1f, "the sky lights the eye, and so the map's irradiance toward the wall");
+            settled.Should().Be(Vector3.Zero, $"no lamp lights the wall and it does not glow (read {settled})");
         }
         finally
         {
@@ -536,9 +526,8 @@ public sealed class FarBorderTests
 
     /// <summary>
     /// A closed hall of white matte walls 12 m from the eye on every side, all outside the light volume's box, under a
-    /// bright sky and no lamp. The eye sees no sky, so the map's irradiance is dark, and the surroundings give the walls
-    /// no light (face_light.glsl, THE SURROUNDINGS): the far store adds no sky to a closed room around the eye. A flat
-    /// sky term would light the walls through the roof.
+    /// bright sky and no lamp. The far store holds each surface's glow and direct light only (face_light.glsl), so it adds
+    /// no sky to a closed room around the eye. A flat sky term would light the walls through the roof.
     /// </summary>
     [Fact]
     public void TheWallsOfAClosedHallAroundTheEyeTakeNoSkyLightInTheFarStore()
@@ -591,13 +580,14 @@ public sealed class FarBorderTests
     /// the lines from the border's places in the room end on its walls outside the box. Until #208 those places took the sky
     /// that the eye sees past the room.
     /// <para>
-    /// The room at 7 m has black walls. White walls there still take the light of the eye's surroundings (face_light.glsl,
-    /// THE SURROUNDINGS), though the near wall hides them from the eye, and they send 0.43 of the sky's light to the floor.
-    /// Before #208 the floor took 0.61.
+    /// The walls are white or black. While the far store took the light of the eye's surroundings (THE SURROUNDINGS of
+    /// #191), the white walls at 7 m sent 0.43 of the sky's light to the floor, though the near wall hides them from the eye.
+    /// Before the border's places, the floor took 0.61.
     /// </para>
     /// </summary>
     [Theory]
     [InlineData(2f, true)]
+    [InlineData(7f, true)]
     [InlineData(7f, false)]
     public void AClosedRoomTakesNoSkyLightOnItsFloorInsideTheBox(float near, bool white)
     {

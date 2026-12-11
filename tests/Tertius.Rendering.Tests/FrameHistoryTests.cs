@@ -182,7 +182,6 @@ public sealed class FrameHistoryTests
         pending
             .RefreshesEveryFace.Should()
             .BeTrue("the eye jumped inside the camera's frame, and every map is captured at the eye");
-        pending.CutsTheCamera.Should().BeTrue("the maps' last captures show the place that the camera left");
     }
 
     [Fact]

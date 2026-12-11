@@ -268,10 +268,9 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
     }
 
     /// <summary>
-    /// Prepares what both light pipelines read: the surface record, and the irradiance of the map's last capture
-    /// (face_light.glsl, THE SURROUNDINGS). Both pipelines bind the irradiance, and the near light never reads it, but
-    /// the use is recorded on every draw so that the prefilter's later writes wait for the draw. From the undefined
-    /// layout of a new image the use discards nothing that a reader needs.
+    /// Prepares what both light pipelines read: the surface record. Both pipelines also bind the irradiance of the map's
+    /// last capture through the frame set, so the use is recorded on every draw, and the prefilter's later writes wait for
+    /// the draw. From the undefined layout of a new image the use discards nothing that a reader needs.
     /// </summary>
     private void PrepareLightReads(BarrierBatch barriers)
     {
@@ -394,7 +393,6 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
             Right = new(draw.Basis.Right, 0),
             Up = new(draw.Basis.Up, 0),
             Map = (uint)draw.Map,
-            Surroundings = map.HoldsCapture(draw.Map) ? 1u : 0u,
         };
         vk.CmdPushConstants(
             commandBuffer: commandBuffer,

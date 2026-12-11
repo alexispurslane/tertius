@@ -316,8 +316,8 @@ public sealed class FarLightEaseTests
 
     /// <summary>
     /// After a camera cut, the border's places show what a new renderer shows at the new place: neither the light that
-    /// they read at the old place, nor the far store's surfaces lit by the old place's surroundings (face_light.glsl, THE
-    /// SURROUNDINGS). The old place lies in front of a glowing panel. The new place has no light, only a white surface that
+    /// they read at the old place, nor the far store's surfaces lit by the old place's surroundings (THE SURROUNDINGS of
+    /// #191, which #208 took out of the far store). The old place lies in front of a glowing panel. The new place has no light, only a white surface that
     /// the far store keeps: a wall 12 m ahead, beyond the box, or a floor 0.3 m below the eye, which the store keeps inside
     /// the box too, where it is a thin strip.
     /// </summary>

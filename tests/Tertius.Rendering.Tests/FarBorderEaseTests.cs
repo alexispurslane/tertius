@@ -253,8 +253,8 @@ public sealed class FarBorderEaseTests
     }
 
     /// <summary>
-    /// The far store lights its surfaces with the map's last irradiance, the light of the eye's surroundings
-    /// (face_light.glsl, THE SURROUNDINGS). After a camera cut inside the camera's frame, that irradiance is the old
+    /// Until #208 the far store lit its surfaces with the map's last irradiance, the light of the eye's surroundings (THE
+    /// SURROUNDINGS of #191). After a camera cut inside the camera's frame, that irradiance is the old
     /// place's. Here the old place lies in front of a glowing panel, and the new place holds only an unlit white wall, so
     /// no draw after the cut may show any far light.
     /// </summary>
