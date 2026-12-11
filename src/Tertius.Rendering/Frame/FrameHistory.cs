@@ -68,14 +68,16 @@ internal readonly record struct StillRule(bool Headless, int WarmUpDraws)
 
     /// <summary>
     /// The rule of a renderer of <paramref name="options"/> (section 10, "The still rule"): <see
-    /// cref="RendererOptions.WarmUpFrames"/> warm-up draws under <see cref="ScreenTrace"/> or <see cref="Fsr3Upscaling"/>,
-    /// whose histories hold more than one frame. Without both, no history holds more than one frame, so a still takes 1 warm-up draw under <see
-    /// cref="AutoExposure"/>, so that the exposure has a draw to adapt in, and else 0. Under both, at least 1.
+    /// cref="RendererOptions.WarmUpFrames"/> warm-up draws under <see cref="ScreenTrace"/>, <see cref="Fsr3Upscaling"/> or
+    /// <see cref="RendererOptions.ScreenProbes"/>, whose histories hold more than one frame. Without all three, no history
+    /// holds more than one frame, so a still takes 1 warm-up draw under <see cref="AutoExposure"/>, so that the exposure
+    /// has a draw to adapt in, and else 0. Under both kinds, at least 1.
     /// </summary>
     public static StillRule For(RendererOptions options, bool headless)
     {
-        int histories =
-            options.ScreenTrace is ScreenTrace || options.Upscaling is Fsr3Upscaling ? options.WarmUpFrames : 0;
+        bool manyFrames =
+            options.ScreenTrace is ScreenTrace || options.Upscaling is Fsr3Upscaling || options.ScreenProbes;
+        int histories = manyFrames ? options.WarmUpFrames : 0;
         int exposure = options.Exposure is AutoExposure ? 1 : 0;
         return new(Headless: headless, WarmUpDraws: Math.Max(histories, exposure));
     }

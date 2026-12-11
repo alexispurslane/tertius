@@ -269,9 +269,15 @@ public sealed class ThrowSliceTests(ThrowRun run) : IClassFixture<ThrowRun>
 
         // The chamber's ceiling and walls occlude the glossy reflections inside it, so they keep only the share of Earth's
         // blue environment light that comes through the open hatch.
-        (top.b > 40 && top.b > top.g + 20 && top.g > top.r)
+        //
+        // Changed on purpose by the cut's warm-up and the still rule of the probes (issue #234): the still now captures the
+        // settled bounce light of the probes' cache, and the chamber's gray floor and walls add green to Earth's blue. The
+        // path trace of this view (issue #208) gives the top face (14, 64, 73), green blue, where the old bound wanted blue
+        // 20 above green. The probes give (15, 68, 82). Each channel stays within 20 of the trace's.
+        (int r, int g, int b) traced = (14, 64, 73);
+        (Math.Abs(top.r - traced.r) <= 20 && Math.Abs(top.g - traced.g) <= 20 && Math.Abs(top.b - traced.b) <= 20)
             .Should()
-            .BeTrue($"the copy's top face, blue in Earth's light through the hatch, shows low on the right, not {top}");
+            .BeTrue($"the copy's top face, green blue in Earth's light through the hatch as the trace's {traced}, shows low on the right, not {top}");
         (Math.Abs(after.r - mirrored.r) + Math.Abs(after.g - mirrored.g) + Math.Abs(after.b - mirrored.b))
             .Should()
             .BeLessThan(15, $"the wall shows where the copy's top was, as on the left at {mirrored}, not {after}");

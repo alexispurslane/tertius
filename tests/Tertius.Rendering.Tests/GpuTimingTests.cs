@@ -677,10 +677,11 @@ public sealed class GpuTimingTests
                 Bloom = new NoBloom(),
                 Height = Height,
                 Impostors = false,
-                // A fixed exposure and no tracer draw no warm-up draw, so each Render draws one frame.
+                // A fixed exposure, no tracer and no screen probes draw no warm-up draw, so each Render draws one frame.
                 Exposure = new FixedExposure(0),
                 ScreenTrace = new NoScreenTrace(),
                 Upscaling = new NoUpscaling(),
+                ScreenProbes = false,
             },
             createOutput: (device, allocator, extent) =>
                 made = new(device: device, allocator: allocator, extent: extent, bgra: false)

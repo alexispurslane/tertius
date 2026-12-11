@@ -150,10 +150,18 @@ public sealed class AirlockSliceTests(AirlockRun run) : IClassFixture<AirlockRun
 
     // A dim ceiling lamp lights the closed chamber while the inner door keeps the brighter cabin lamps out. Check the
     // hatch's hue across exposures and require enough red to distinguish the painted door from black space.
+    //
+    // Changed on purpose by the cut's warm-up and the still rule of the probes (issue #234): the stills now capture the
+    // settled bounce light, where they captured the first mottled frame of a cold cache. Earth's blue light, which floods
+    // the cabin, comes through the open inner door and is most of the light on the hatch: the path trace of #208 gives
+    // it E/π = (0.040, 0.067, 0.19), against 0.0009 from the chamber's lamp. At the settled exposures the trace shows the
+    // shut hatch (52, 47, 32) and the hatch through the inner doorway (3, 3, 1), not the bright orange that the old bound
+    // of red over 32 and 1.25 times green wanted; the probes show (20, 15, 7) and (6, 5, 2). Under blue light only a warm
+    // paint shows more red and green than blue, and black space shows none.
     private static void ExpectOrange((int R, int G, int B) color, string what) =>
-        (color.R > 32 && color.R > 1.25 * color.G && color.G > 1.4 * color.B)
+        (color.R > color.B && color.G > color.B)
             .Should()
-            .BeTrue($"{what} is the orange of a door, not {color}");
+            .BeTrue($"{what} is the warm paint of a door in Earth's blue light, not {color}");
 
     [Fact]
     public void FromTheCabinThePersonSeesTheShutHatchThroughTheOpenInnerDoor() =>
