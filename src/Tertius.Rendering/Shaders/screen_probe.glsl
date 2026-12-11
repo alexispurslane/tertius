@@ -18,8 +18,9 @@ const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
 const uint CellCount = ProbeCells * ProbeCells;
 const float CellSolidAngle = 4.0 * 3.14159265358979 / float(CellCount);
-// The hit distance of a ray that leaves the scene, in m.
-const float MissDistance = 1.0e5;
+// The reach of a ray and the hit distance of a ray that leaves the scene, in m: past the Moon's orbit, so that a ray
+// through a window in orbit meets the Earth 400 km away and takes its sunlit color (issue #219).
+const float MissDistance = 1.0e9;
 
 // ScreenProbePush in C#.
 layout(push_constant, std430) uniform ScreenProbePushBlock
