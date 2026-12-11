@@ -275,7 +275,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                     | PipelineStageFlags2.FragmentShaderBit
                     | PipelineStageFlags2.ClearBit
                     | PipelineStageFlags2.TransferBit,
-                SrcAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit | AccessFlags2.TransferWriteBit,
+                SrcAccessMask =
+                    AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit | AccessFlags2.TransferWriteBit,
                 DstStageMask = PipelineStageFlags2.ClearBit | PipelineStageFlags2.TransferBit,
                 DstAccessMask = AccessFlags2.TransferWriteBit,
             }

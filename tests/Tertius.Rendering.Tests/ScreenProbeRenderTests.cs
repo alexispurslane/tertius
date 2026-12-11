@@ -271,7 +271,11 @@ public sealed class ScreenProbeRenderTests
         for (int channel = 0; channel < 3; channel++)
             actual[channel]
                 .Should()
-                .BeApproximately(expected[channel], 0.1f * expected[channel] + 0.002f, $"{because}: {actual} against {expected}");
+                .BeApproximately(
+                    expected[channel],
+                    0.1f * expected[channel] + 0.002f,
+                    $"{because}: {actual} against {expected}"
+                );
     }
 
     /// <summary>The white open floor, 40 m wide and 0.2 m thick, with its top 1.1 m below the camera.</summary>
@@ -318,7 +322,10 @@ public sealed class ScreenProbeRenderTests
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
-            environmentMap: SceneEnvironmentMap.Default with { FaceSize = 32 },
+            environmentMap: SceneEnvironmentMap.Default with
+            {
+                FaceSize = 32,
+            },
             screenProbes: screenProbes
         );
         try
