@@ -746,7 +746,9 @@ internal sealed class SceneBatcher(
     /// <summary>
     /// Fills <see cref="PreparedScene.Windows"/> with each window of <paramref name="snapshot"/> at alpha, camera-relative,
     /// and <see cref="windowOf"/> with the place of each one by its entity (ARCHITECTURE.md, "Window lights"). A window
-    /// whose places or rotations are not finite, or whose area is below <see cref="MinWindowArea"/>, is left out.
+    /// whose places or rotations are not finite, or whose area is below <see cref="MinWindowArea"/>, is left out. So is a
+    /// window that the eye stands behind: it lights only the side that its front faces, and the eye sees that side only
+    /// through the glass. Its pane is then plain glass, which the rays pass, as on the deck outside the shuttle.
     /// </summary>
     private void CollectWindows(RenderSnapshot snapshot, float alpha, PreparedScene scene)
     {
@@ -763,7 +765,7 @@ internal sealed class SceneBatcher(
 
     /// <summary>
     /// <paramref name="window"/> at alpha, relative to <paramref name="eye"/>: its rotation by <see cref="Interpolate"/> and
-    /// its place by a lerp, or null for a window that is not finite or too small.
+    /// its place by a lerp, or null for a window that is not finite, too small, or turned away from the eye.
     /// </summary>
     private static PreparedWindow? WindowOf(in WindowRenderLight window, float alpha, Vector3 eye)
     {
@@ -794,6 +796,7 @@ internal sealed class SceneBatcher(
             && ShaderInput.IsFinite(prepared.Corner2)
             && ShaderInput.IsFinite(prepared.Corner3)
             && area >= MinWindowArea
+            && Vector3.Dot(prepared.Corner0, prepared.Front) < 0
             ? prepared
             : null;
     }
