@@ -86,16 +86,16 @@ Taken on the branch's head, with main at 9b2bdf1ca.
 |---|---|---:|---:|---:|
 | 1 | Grain at 0.38 (walk) | 0.0067 | 0.0075 | 0.0081, the fix at 0.6 |
 | 1 | Mottle at 0.38 (walk) | 0.175 | 0.059 | 0.065, the fix at 0.6 |
-| 2 | Lag of the moving block's reflection at 0.38, frames | 7.9 | 0.13 | 2 |
-| 2 | The same under FSR 3, frames | 8.3 | 0.13 | 2 |
-| 3 | Level under the hull, frame 75, over the trace's mean (band p10 0 to p90 0.556) | 0.472 | 0.197 | inside the band |
-| 3 | Level under the hull, frame 125 (band 0 to 0.129) | 0.334 | 0.108 | inside the band |
-| 3 | Level on the terminal, frame 75 (band 0.561 to 4.344) | 2.683 | 1.618 | inside the band |
-| 3 | Level on the terminal, frame 125 (band 0.055 to 2.323) | 0.837 | 0.589 | inside the band |
+| 2 | Lag of the moving block's reflection at 0.38, frames | 7.9 | 0.15 | 2 |
+| 2 | The same under FSR 3, frames | 8.3 | 0.40 | 2 |
+| 3 | Level under the hull, frame 75, over the trace's mean (band p10 0 to p90 0.556) | 0.472 | 0.208 | inside the band |
+| 3 | Level under the hull, frame 125 (band 0 to 0.129) | 0.334 | 0.116 | inside the band |
+| 3 | Level on the terminal, frame 75 (band 0.561 to 4.344) | 2.683 | 1.589 | inside the band |
+| 3 | Level on the terminal, frame 125 (band 0.055 to 2.323) | 0.837 | 0.555 | inside the band |
 | 4 | #219's orbit ceiling, 7-window boil | 1.148 | 0.491 | 0.940 |
 | | #243's airlock, frames to stay under 2% | 164 | 160 | |
 
-Main's grain, mottle and lag are those of "The measures on main with #253". The fix grains a little more than main at 0.38, 0.0075 against 0.0067, and at 0.6, 0.0081 against 0.0065. This record does not measure why. The fix mottles a third as much as main. Main's level is #253's P at 0.38 (`p` of #253's `lvlH.py`), which main holds. The terminal's level falls to 0.70 of the trace's mean: the sparkle weight takes some of the mean of bright cells that differ. It stays inside the band.
+Main's grain, mottle and lag are those of "The measures on main with #253". The fix grains a little more than main at 0.38, 0.0075 against 0.0067, and at 0.6, 0.0081 against 0.0065. This record does not measure why. The fix mottles a third as much as main. Main's level is #253's P at 0.38 (`p` of #253's `lvlH.py`), which main holds. The terminal's level falls to 0.67 to 0.68 of the trace's mean: the sparkle weight takes some of the mean of bright cells that differ. It stays inside the band. The review found the two moved marks swapped between the diffuse light and the reflection. Every number in the table was measured after that fix, except the grain and mottle, which the swap did not change (the tests read 0.0075 and 0.0585 on both sides of it).
 
 ![The floor crop at frame 75: main on the left, the fix on the right](pictures/floor-crop-frame75-main-left-fix-right.jpg)
 
@@ -103,7 +103,7 @@ Main's grain, mottle and lag are those of "The measures on main with #253". The 
 
 ### Cost
 
-`tools/ab-timing` on aleph's RX 9060 XT, 4 runs per tree, the deck take at 1920 × 1080: the fix takes about 0.48 ms more than main, 5%. The probes' temporal filter takes 0.21 ms more, for its two histories, and the integration 0.06 ms, for the diffuse light's moved mark. The trace first tested its hits after their light, which held the test's values live through the hit's light and cost the rays 0.29 ms. Tested before the light, it costs 0.03 ms. A record of 16 bytes per pixel instead of 32, with the short diffuse history in a shared-exponent word, failed the stars test: that word's least step is 6 · 10⁻⁸, about a tenth of the stars' light in physical units.
+`tools/ab-timing` on aleph's RX 9060 XT, 5 runs per tree, the deck take at 1920 × 1080, against main 70ed31b74: the fix takes 9.041 ms against 8.687 ms, 0.354 ms or 4% more, and every run differs. The probes' temporal filter takes 0.21 ms more, for its two histories, the integration 0.06 ms, for the diffuse light's moved mark, and the rays 0.03 ms. The trace first tested its hits after their light, which held the test's values live through the hit's light and cost the rays 0.29 ms. Tested before the light, it costs 0.03 ms. A record of 16 bytes per pixel instead of 32, with the short diffuse history in a shared-exponent word, failed the stars test: that word's least step is 6 · 10⁻⁸, about a tenth of the stars' light in physical units.
 
 ## The ray band
 
