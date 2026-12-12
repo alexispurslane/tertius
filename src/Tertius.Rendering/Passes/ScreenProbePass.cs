@@ -376,7 +376,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesY = probesY,
             FrameIndex = frameIndex,
             Cache = UsesCache ? CacheTable.Address : 0,
-            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0)
+            Flags =
+                (Steering ? FlagSteering : 0)
+                | (Guiding ? FlagGuiding : 0)
+                | (CacheBounces ? FlagBounces : 0)
                 | (frameIndex > CacheFreezeFrame ? FlagCacheFrozen : 0),
             Claims = claims.Address,
         };
