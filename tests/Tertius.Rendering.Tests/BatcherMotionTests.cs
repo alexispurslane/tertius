@@ -489,60 +489,108 @@ public sealed class BatcherMotionTests
         history.Invoking(h => h.AssertInvariants()).Should().NotThrow();
     }
 
-    /// <summary>Whether the first placed instance of <paramref name="scene"/> moved in the world since the last frame (#258).</summary>
-    private static bool MovedSinceLastFrame(PreparedScene scene)
+    // ---------------------------------------------------------------------------------------------------------------
+    // The step back (#258): where each point of an instance lay in the last frame, relative to this frame's eye.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A snapshot of one instance per place in <paramref name="places"/>, each of its own entity and turned by <paramref name="turn"/>.</summary>
+    private static RenderSnapshot WithInstances(Quaternion turn, params Vector3[] places)
     {
-        PreparedInstance placed = scene.Placed[0];
-        return scene
-            .Motions[placed.PlacedIndex]
-            .MovedSinceLastFrame(
-                GpuInstance.RowsOf(position: placed.Position, rotation: placed.Rotation, scale: placed.Scale),
-                scene.PreviousView.Eye
+        RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitY);
+        for (int i = 0; i < places.Length; i++)
+        {
+            RenderInstance instance = Gpu.Instance(
+                mesh: new(0),
+                material: new(0),
+                position: places[i],
+                scale: Vector3.One,
+                chainDepth: TestChains.CamerasFrame,
+                entity: (uint)(3 + i)
             );
+            instance.Rotation = turn;
+            instance.PreviousRotation = turn;
+            instance.EntityGeneration = 1;
+            snapshot.Instances.Add(instance);
+        }
+        return snapshot;
+    }
+
+    /// <summary>The step back of each placed instance of <paramref name="scene"/>, by the x of its place, from left to right.</summary>
+    private static StepBack?[] StepsBackOf(PreparedScene scene) =>
+        scene
+            .PlacedSpan.ToArray()
+            .OrderBy(p => p.Position.X)
+            .Select(p =>
+                scene
+                    .Motions[p.PlacedIndex]
+                    .StepBackSinceLastFrame(
+                        GpuInstance.RowsOf(position: p.Position, rotation: p.Rotation, scale: p.Scale),
+                        scene.PreviousView.Eye
+                    )
+            )
+            .ToArray();
+
+    /// <summary>The camera-relative places of <paramref name="scene"/>'s placed instances, by their x, from left to right.</summary>
+    private static Vector3[] PlacesOf(PreparedScene scene) =>
+        scene.PlacedSpan.ToArray().OrderBy(p => p.Position.X).Select(p => p.Position).ToArray();
+
+    [Fact]
+    public void AnObjectThatSlidStepsItsPointsBackToTheirLastPlaces()
+    {
+        Draw(WithInstances(Quaternion.Identity, new(-1, 0, -10), new(1, 0, -10)));
+
+        PreparedScene scene = Draw(WithInstances(Quaternion.Identity, new(-1, 0, -10), new(1.01f, 0, -10)));
+        StepBack?[] steps = StepsBackOf(scene);
+        Vector3 point = PlacesOf(scene)[1] + new Vector3(0.2f, 0.3f, 0);
+
+        Vector3.Distance(steps[1]!.Value.LastPlaceOf(point), point - new Vector3(0.01f, 0, 0)).Should().BeLessThan(1e-4f, "the object slid 1 cm");
+        Vector3.Distance(steps[0]!.Value.LastPlaceOf(point), point).Should().BeLessThan(1e-4f, "the left object stood still");
     }
 
     [Fact]
-    public void AStillObjectSeenByAMovingEyeHasNotMovedSinceTheLastFrame()
+    public void TwoObjectsThatTurnedTogetherAboutAPointStepAPointBackToOnePlace()
+    {
+        Vector3 pivot = new(0, 0, -10);
+        Vector3[] places = [new(-1, 0, -10), new(1, 0, -10), new(5, 0, -20)];
+        Draw(WithInstances(Quaternion.Identity, places));
+        Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.01f);
+        Vector3 Turned(Vector3 place) => pivot + Vector3.Transform(place - pivot, turn);
+
+        RenderSnapshot turned = WithInstances(turn, Turned(places[0]), Turned(places[1]), places[2]);
+        RenderInstance still = turned.Instances[2];
+        still.Rotation = Quaternion.Identity;
+        still.PreviousRotation = Quaternion.Identity;
+        turned.Instances[2] = still;
+        PreparedScene scene = Draw(turned);
+        StepBack?[] steps = StepsBackOf(scene);
+        Vector3 point = PlacesOf(scene)[2] + new Vector3(0, 1, 0);
+
+        Vector3.Distance(steps[0]!.Value.LastPlaceOf(point), steps[1]!.Value.LastPlaceOf(point)).Should().BeLessThan(1e-4f,
+            "the two objects turned by 0.01 rad together, as the parts of a ship do");
+        Vector3.Distance(steps[0]!.Value.LastPlaceOf(point), point).Should().BeGreaterThan(0.05f,
+            "a point 11 m from the pivot moved about 11 cm by the turn");
+        Vector3.Distance(steps[2]!.Value.LastPlaceOf(point), point).Should().BeLessThan(1e-4f, "the third object stood still");
+    }
+
+    [Fact]
+    public void AStillObjectSeenByAMovingEyeStepsItsPointsBackToThemselves()
     {
         Draw(WithInstance(position: new(0, 0, -10)));
 
         PreparedScene scene = Draw(WithInstance(position: new(0, -1, -10), origin: new(0, 1, 0)));
+        Vector3 point = PlacesOf(scene)[0] + new Vector3(0.5f, 0, 0);
 
-        MovedSinceLastFrame(scene).Should().BeFalse("only the eye rose, by 1 m");
+        Vector3.Distance(StepsBackOf(scene)[0]!.Value.LastPlaceOf(point), point).Should().BeLessThan(1e-4f, "only the eye rose, by 1 m");
     }
 
     [Fact]
-    public void AnObjectThatTheLastFrameDrewElsewhereHasMovedSinceTheLastFrame()
+    public void ANewObjectHasNoStepBack()
     {
-        Draw(WithInstance(position: new(0, 0, -10)));
+        Draw(WithInstances(Quaternion.Identity, new Vector3(-1, 0, -10)));
 
-        PreparedScene scene = Draw(WithInstance(position: new(0.01f, 0, -10)));
+        StepBack?[] steps = StepsBackOf(Draw(WithInstances(Quaternion.Identity, new(-1, 0, -10), new(1, 0, -10))));
 
-        MovedSinceLastFrame(scene).Should().BeTrue("the object slid 1 cm under a still eye");
-    }
-
-    [Fact]
-    public void AnObjectThatTheLastFrameDrewTurnedHasMovedSinceTheLastFrame()
-    {
-        Draw(WithInstance(position: new(0, 0, -10)));
-        RenderSnapshot turned = WithInstance(position: new(0, 0, -10));
-        RenderInstance instance = turned.Instances[0];
-        instance.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.01f);
-        instance.PreviousRotation = instance.Rotation;
-        turned.Instances[0] = instance;
-
-        PreparedScene scene = Draw(turned);
-
-        MovedSinceLastFrame(scene).Should().BeTrue("the object turned by 0.01 rad in place");
-    }
-
-    [Fact]
-    public void ANewObjectHasMovedSinceTheLastFrame()
-    {
-        Draw(WithInstance(position: new(0, 0, -10), slot: 3));
-
-        PreparedScene scene = Draw(WithInstance(position: new(0, 0, -10), slot: 4));
-
-        MovedSinceLastFrame(scene).Should().BeTrue("the last frame held none of its light");
+        steps[1].Should().BeNull("the last frame held none of the new object's light");
+        steps[0].Should().NotBeNull("the left object stood in the last frame too");
     }
 }

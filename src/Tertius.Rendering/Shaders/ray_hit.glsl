@@ -35,6 +35,11 @@ struct RayInstance
     float hemisphereX;
     float hemisphereY;
     float hemisphereZ;
+    // The rows of the instance's step back (GpuRayInstance.BackRow0 to BackRow2): from a point's place of this frame to its
+    // place of the last frame, both relative to this frame's eye.
+    vec4 back0;
+    vec4 back1;
+    vec4 back2;
 };
 
 const uint RayHoldsLight = 1u;

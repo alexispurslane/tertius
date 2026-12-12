@@ -7,7 +7,7 @@ using Silk.NET.Vulkan.Extensions.KHR;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// One instance of the ray scene as the probe shaders read it (ray_hit.glsl, RayInstance), 96 bytes: where a ray's hit
+/// One instance of the ray scene as the probe shaders read it (ray_hit.glsl, RayInstance), 144 bytes: where a ray's hit
 /// finds its triangle, its material and its facts. The custom index of the instance's entry in the top level names it.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -27,8 +27,8 @@ internal struct GpuRayInstance
     public const uint HemisphereAwayFlag = 16;
 
     /// <summary>
-    /// The instance moved in the world since the last frame, or its mesh deforms (#258): the light that a ray finds on it
-    /// is new, so a history that holds it must follow it quickly (screen_probe_temporal.comp, THE REFLECTION'S MOTION).
+    /// The instance is new, or its mesh deforms (#258): the light that any ray finds on it is new, so a history that holds
+    /// it must follow it quickly (screen_probe_temporal.comp, THE MOTION).
     /// </summary>
     public const uint MovedFlag = 32;
 
@@ -52,6 +52,15 @@ internal struct GpuRayInstance
     /// the hemisphere by the up of the probe's own instance (issue #229).
     /// </summary>
     public Vector3 Hemisphere;
+
+    /// <summary>
+    /// The rows of the instance's step back (<see cref="StepBack"/>): the map from a point's camera-relative place of this
+    /// frame to its place of the last frame. A probe's ray finds new light where its hit stepped back apart from its own
+    /// surface (#258, THE MOVED HITS in screen_probe_trace.comp). A moved instance holds <see cref="StepBack.None"/>.
+    /// </summary>
+    public Vector4 BackRow0;
+    public Vector4 BackRow1;
+    public Vector4 BackRow2;
 }
 
 /// <summary>An instance of the top level as Vulkan reads it: VkAccelerationStructureInstanceKHR, 64 bytes.</summary>
@@ -140,13 +149,13 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>
     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
     /// <paramref name="geometry"/>: its rows, its geometry, its material, its flags and its hemisphere.
-    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run.
+    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run. A null <paramref name="back"/> marks it moved.
     /// </summary>
     private static GpuRayInstance RayInstanceOf(
         in PreparedInstance p,
         (ulong Indices, ulong Vertices) geometry,
         bool cutout,
-        bool moved
+        StepBack? back
     )
     {
         (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
@@ -154,7 +163,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
             | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0)
-            | (moved ? GpuRayInstance.MovedFlag : 0);
+            | (back is null ? GpuRayInstance.MovedFlag : 0);
         Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
         flags |= hemisphere.W switch
         {
@@ -177,8 +186,22 @@ internal sealed unsafe class RayScenePass : RenderPass
             Material = p.Material,
             Flags = flags,
             Hemisphere = new(hemisphere.X, hemisphere.Y, hemisphere.Z),
+            BackRow0 = (back ?? StepBack.None).Row0,
+            BackRow1 = (back ?? StepBack.None).Row1,
+            BackRow2 = (back ?? StepBack.None).Row2,
         };
     }
+
+    /// <summary>
+    /// The step back of <paramref name="p"/> since the last frame, or null for a new instance or a deformed mesh, whose light
+    /// any ray finds new (#258, <see cref="StepBack"/>).
+    /// </summary>
+    private static StepBack? StepBackOf(in PreparedInstance p, PreparedScene scene) =>
+        scene.IsDeformed(p.Mesh)
+            ? null
+            : scene
+                .Motions[p.PlacedIndex]
+                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale), scene.PreviousView.Eye);
 
     public override void Prepare(FrameContext context)
     {
@@ -198,16 +221,11 @@ internal sealed unsafe class RayScenePass : RenderPass
             if (mesh.IndexCount == 0)
                 continue;
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
-            bool moved =
-                scene.IsDeformed(p.Mesh)
-                || scene
-                    .Motions[p.PlacedIndex]
-                    .MovedSinceLastFrame(GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale), scene.PreviousView.Eye);
             GpuRayInstance ray = RayInstanceOf(
                 p: p,
                 geometry: context.Geometry.AddressesOf(mesh: mesh, level: 0),
                 cutout: cutout,
-                moved: moved
+                back: StepBackOf(p, scene)
             );
             slot.Rays.Add(ray);
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.

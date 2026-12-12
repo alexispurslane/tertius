@@ -1,0 +1,317 @@
+using System.Numerics;
+using Tertius.Testing;
+using static Tertius.Rendering.Tests.ReflectionTesting;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// The screen probes' history per pixel (screen_probe_temporal.comp, #258): it holds the probes' light long where that
+/// light holds, so a still view does not boil, and follows a change of the light within a few frames. A still eye looks
+/// at a floor that a glowing doorway and two small lamps light through the probes alone, as the orbit cabin's ceiling
+/// takes the Earth's light through its windows (#219). A matte floor shows the probes' diffuse light, and a metal floor of
+/// roughness 0.6 shows their reflection.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
+{
+    /// <summary>The doorway's foot, on the floor 8 m ahead of the eye.</summary>
+    private static readonly Vector3 DoorFoot = new(0, FloorHeight, -8);
+
+    /// <summary>The eye pitched 15° down, toward the floor ahead.</summary>
+    private static readonly Quaternion Look = Gpu.PitchDown(15 * MathF.PI / 180);
+
+    /// <summary>The frames before any measure: the probes' cache and every history settle.</summary>
+    private const int SettlingFrames = 120;
+
+    /// <summary>The still frames whose light the boil reads.</summary>
+    private const int BoilFrames = 60;
+
+    /// <summary>The frames after the doorway goes dark that the response reads, and those after them that give the dark level.</summary>
+    private const int ResponseFrames = 90,
+        DarkSettlingFrames = 120;
+
+    /// <summary>The share of the fall that the light may still hold above the dark level, as #243's airlock take reads it.</summary>
+    private const float FallShare = 0.02f;
+
+    private static VulkanRenderer Demo() =>
+        Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+
+    private static MaterialDesc FloorMaterial(bool metal) =>
+        metal ? Mirror(0.6f) : MaterialDesc.Color(Vector4.One, roughness: 1);
+
+    /// <summary>
+    /// A dark scene: the floor, a doorway 2.4 m wide and 2.5 m tall that glows on it 8 m ahead, and with
+    /// <paramref name="lamps"/> two lamps of 15 cm beside it, whose few rays give the probes sparkles. The doorway is the
+    /// scene's second instance. Each instance has an entity of its own, so the frame history follows its motion.
+    /// </summary>
+    private static RenderSnapshot DoorwayOverAFloor(VulkanRenderer renderer, bool metal, bool lamps)
+    {
+        RenderSnapshot scene = Dark();
+        scene.Instances.Add(Floor(renderer, FloorMaterial(metal)));
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        scene.Instances.Add(
+            Block(
+                box: box,
+                material: Glow(renderer, new(3, 2.8f, 2.4f)),
+                center: DoorFoot + new Vector3(0, 1.25f, -0.1f),
+                size: new(2.4f, 2.5f, 0.2f)
+            )
+        );
+        MaterialId lamp = Glow(renderer, new(40, 40, 40));
+        foreach (float x in lamps ? new[] { -2.5f, 2.2f } : [])
+            scene.Instances.Add(
+                Block(box: box, material: lamp, center: DoorFoot + new Vector3(x, 0.075f, 0), size: new(0.15f))
+            );
+        for (int i = 0; i < scene.Instances.Count; i++)
+        {
+            RenderInstance instance = scene.Instances[i];
+            instance.EntityIndex = (uint)(2 + i);
+            instance.EntityGeneration = 1;
+            scene.Instances[i] = instance;
+        }
+        scene.Camera.Rotation = Look;
+        scene.Camera.PreviousRotation = Look;
+        return scene;
+    }
+
+    /// <summary>
+    /// Turns the whole of <paramref name="scene"/>, its instances as <paramref name="start"/> placed them and the eye, by
+    /// <paramref name="angle"/> rad about the vertical through the eye, from <paramref name="angle"/> − <paramref name="step"/>
+    /// in the last frame: a ship that turns with its cabin's eye, as the orbit's ship turns along its orbit.
+    /// </summary>
+    private static void Turn(RenderSnapshot scene, IReadOnlyList<RenderInstance> start, float angle, float step)
+    {
+        Quaternion now = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
+        Quaternion last = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle - step);
+        for (int i = 0; i < start.Count; i++)
+        {
+            RenderInstance instance = start[i];
+            instance.Position = Vector3.Transform(start[i].Position, now);
+            instance.PositionInHome = instance.Position;
+            instance.Rotation = now * start[i].Rotation;
+            instance.PreviousPosition = Vector3.Transform(start[i].Position, last);
+            instance.PreviousRotation = last * start[i].Rotation;
+            scene.Instances[i] = instance;
+        }
+        scene.Camera.Rotation = now * Look;
+        scene.Camera.PreviousRotation = last * Look;
+    }
+
+    /// <summary>The floor's rows nearer than the doorway's foot.</summary>
+    private static (int Top, int Bottom) FloorRows()
+    {
+        Vector2 foot = Gpu.Project(point: DoorFoot, cameraRotation: Look, width: Width, height: Height);
+        return ((int)MathF.Ceiling(foot.Y) + 3, Height - 1);
+    }
+
+    private static float[,] LuminanceOf(float[] rgba)
+    {
+        float[,] luminance = new float[Height, Width];
+        for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+        {
+            int at = 4 * (y * Width + x);
+            luminance[y, x] = 0.2126f * rgba[at] + 0.7152f * rgba[at + 1] + 0.0722f * rgba[at + 2];
+        }
+        return luminance;
+    }
+
+    /// <summary>The mean of the floor's rows of <paramref name="luminance"/> over the blocks of 16 × 16 pixels that they hold whole, block by block.</summary>
+    private static float[] BlockMeans(float[,] luminance)
+    {
+        const int side = 16;
+        (int top, int bottom) = FloorRows();
+        int rows = (bottom - top + 1) / side;
+        int columns = Width / side;
+        float[] means = new float[rows * columns];
+        for (int by = 0; by < rows; by++)
+        for (int bx = 0; bx < columns; bx++)
+        {
+            float sum = 0;
+            for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+                sum += luminance[top + by * side + y, bx * side + x];
+            means[by * columns + bx] = sum / (side * side);
+        }
+        return means;
+    }
+
+    private static void Step(VulkanRenderer renderer, RenderSnapshot scene)
+    {
+        scene.Time += FrameHistoryTesting.FilmStep;
+        renderer.Render(scene, 1f);
+    }
+
+    /// <summary>
+    /// The boil of the floor under a still eye: the spread over <see cref="BoilFrames"/> frames of each block's mean light,
+    /// averaged over the blocks, as a share of the floor's mean light. #243's 7-window measure reads the same spread of
+    /// blocks over time on the orbit ceiling. With <paramref name="turn"/>, the whole scene turns with the eye by that
+    /// many rad per frame (<see cref="Turn"/>), so the eye sees the same view. With <paramref name="stillDoorway"/>, the
+    /// doorway stands still in the world while the rest turns.
+    /// </summary>
+    private static float StillBoil(bool metal, float turn = 0, bool stillDoorway = false)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            RenderSnapshot scene = DoorwayOverAFloor(renderer, metal, lamps: true);
+            RenderInstance[] start = [.. scene.Instances];
+            int drawn = 0;
+            void Next()
+            {
+                if (turn != 0)
+                    Turn(scene: scene, start: start, angle: turn * drawn, step: drawn == 0 ? 0 : turn);
+                if (stillDoorway)
+                    scene.Instances[1] = start[1];
+                drawn++;
+                Step(renderer, scene);
+            }
+            for (int frame = 0; frame < SettlingFrames; frame++)
+                Next();
+            var frames = new List<float[]>();
+            for (int frame = 0; frame < BoilFrames; frame++)
+            {
+                Next();
+                frames.Add(BlockMeans(LuminanceOf(renderer.ReadHdr())));
+            }
+            int blocks = frames[0].Length;
+            float spread = 0,
+                light = 0;
+            for (int b = 0; b < blocks; b++)
+            {
+                float mean = frames.Average(f => f[b]);
+                spread += MathF.Sqrt(frames.Average(f => (f[b] - mean) * (f[b] - mean)));
+                light += mean;
+            }
+            return spread / light;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The frames after the doorway goes dark until the floor's mean light stays within <see cref="FallShare"/> of the
+    /// fall above its dark level. The doorway is the scene's only light, as the airlock's chamber has only the light
+    /// through its door in #243's take, and it goes dark by its material alone: no instance moves.
+    /// </summary>
+    private static int FramesToFollowTheDark(bool metal)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            RenderSnapshot scene = DoorwayOverAFloor(renderer, metal, lamps: false);
+            for (int frame = 0; frame < SettlingFrames; frame++)
+                Step(renderer, scene);
+            float lit = BlockMeans(LuminanceOf(renderer.ReadHdr())).Average();
+            RenderInstance doorway = scene.Instances[1];
+            doorway.Material = Glow(renderer, Vector3.Zero);
+            scene.Instances[1] = doorway;
+            var levels = new List<float>();
+            for (int frame = 0; frame < ResponseFrames; frame++)
+            {
+                Step(renderer, scene);
+                levels.Add(BlockMeans(LuminanceOf(renderer.ReadHdr())).Average());
+            }
+            for (int frame = 0; frame < DarkSettlingFrames; frame++)
+                Step(renderer, scene);
+            float dark = BlockMeans(LuminanceOf(renderer.ReadHdr())).Average();
+            float allowed = FallShare * (lit - dark);
+            int last = levels.FindLastIndex(level => MathF.Abs(level - dark) > allowed);
+            return last + 1;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Under a still eye, the floor that the probes light boils at most <see cref="StillBoilBound"/> of its mean light:
+    /// the history holds about 48 frames where the light holds (#258, criterion 4).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStillFloorThatTheProbesLightBoilsLittle(bool metal)
+    {
+        float boil = StillBoil(metal);
+        output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor");
+        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the history runs long where the light holds");
+    }
+
+    /// <summary>
+    /// The whole scene turns with the eye by <see cref="ShipTurn"/> per frame, as the orbit's ship turns with its cabin, and
+    /// the floor that the probes light boils at most <see cref="StillBoilBound"/>, as under a still eye: the parts of one
+    /// ship move together, so their light is no news to each other's probes (#258, MOVED CELLS in screen_probe.glsl).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFloorThatTurnsWithTheEyeAndItsLightsBoilsLittle(bool metal)
+    {
+        float boil = StillBoil(metal, turn: ShipTurn);
+        output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye");
+        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the turning scene shows the eye a still view");
+    }
+
+    /// <summary>The turn of the ship per frame, in rad: 0.06 rad/s, far faster than an orbit's turn and far above the rounding of a step.</summary>
+    private const float ShipTurn = 0.001f;
+
+    /// <summary>
+    /// The floor, its lamps and the eye turn by <see cref="SlowTurn"/> per frame past the glowing doorway, which stands still
+    /// in the world, as the orbit's ship turns past the Earth, and the floor boils at most <see cref="StillBoilBound"/>, as
+    /// under a still eye: the doorway's light moves far less than a probe cell over the long history, so the box follows it
+    /// (#258, THE MOVED HITS in screen_probe_trace.comp). The doorway moves at most 0.4 mm per frame apart from the floor,
+    /// which the eye, 7 m and more away, sees as at most about 6 · 10⁻⁵ rad per frame.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFloorThatTurnsSlowlyPastAStillDoorwayBoilsLittle(bool metal)
+    {
+        float boil = StillBoil(metal, turn: SlowTurn, stillDoorway: true);
+        output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway");
+        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the doorway's light changes slowly");
+    }
+
+    /// <summary>
+    /// The slow turn per frame, in rad: 2.5 times the orbit's ship's turn against the Earth, 1.9 · 10⁻⁵. Where any motion
+    /// apart marked the light as new, this turn boiled the matte floor at 0.23 and the metal one at 0.31.
+    /// </summary>
+    private const float SlowTurn = 5e-5f;
+
+    /// <summary>
+    /// When the doorway goes dark, the floor that the probes light falls to within 2% of its dark level in at most
+    /// <see cref="FollowBound"/> frames: the history leaves its long run where the new light leaves its box (#258).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhenTheDoorwayGoesDarkTheFloorThatTheProbesLightFollowsWithinAFewFrames(bool metal)
+    {
+        int frames = FramesToFollowTheDark(metal);
+        output.WriteLine($"follows in {frames} frames, {(metal ? "metal 0.6" : "matte")} floor");
+        frames.Should().BeLessThanOrEqualTo(FollowBound, "the history follows a change of the light");
+    }
+
+    /// <summary>
+    /// The most boil of a still view, as a share of the mean light. A history of 12 frames, main's before #258, boiled at
+    /// 0.071 on the matte floor and 0.092 on the metal one, and a short history without its limit of rise boiled at 0.078
+    /// on the metal one: the lamps' sparkles cut the long history. #258's histories boil at 0.036 and 0.033.
+    /// </summary>
+    private const float StillBoilBound = 0.05f;
+
+    /// <summary>
+    /// The most frames to follow the dark. A history of 12 frames took 45, and #258's histories take 16 to 17, which
+    /// the short history of ShortCap frames and the hash grid cache's own history give.
+    /// </summary>
+    private const int FollowBound = 24;
+}

@@ -76,35 +76,74 @@ internal struct GpuMotion
     /// <summary>The first vertex of this frame's frame mesh in the vertex buffer, from which a vertex finds its place in its copy.</summary>
     public uint FirstVertex;
 
-    /// <summary>How far, in m, a place may differ from the last frame's and still count as still: float rounding of camera-relative places.</summary>
-    private const float PlaceTolerance = 1e-3f;
-
-    /// <summary>How far, as a share of the entry, a turn or scale entry may differ from the last frame's and still count as still.</summary>
-    private const float AxisTolerance = 1e-5f;
-
     /// <summary>
-    /// Whether the instance moved in the world since the last frame (#258): it is new, or its rows of this frame,
-    /// <paramref name="rows"/>, differ from the last frame's rows moved by the eye's step, as an instance without an
-    /// identity's do (<see cref="MotionJoin"/>). <paramref name="previousEye"/> is the last frame's eye relative to this
-    /// frame's. The camera's own motion moves no instance.
+    /// The step back of the instance (#258, <see cref="StepBack"/>): the map from its places of this frame, where
+    /// <paramref name="rows"/> put it, to the same points' places of the last frame. <paramref name="previousEye"/> is the
+    /// last frame's eye relative to this frame's, so both places are relative to this frame's eye and the camera's own
+    /// motion moves no point. An instance without an identity stands still, as <see cref="MotionJoin"/> holds it, and a new
+    /// instance, or one whose rows do not invert, has no last places: null.
     /// </summary>
-    public readonly bool MovedSinceLastFrame((Vector4 Row0, Vector4 Row1, Vector4 Row2) rows, Vector3 previousEye) =>
-        Kind == (uint)MotionKind.New
-        || Kind == (uint)MotionKind.Moved
-            && (
-                RowMoved(PreviousRow0, rows.Row0, previousEye.X)
-                || RowMoved(PreviousRow1, rows.Row1, previousEye.Y)
-                || RowMoved(PreviousRow2, rows.Row2, previousEye.Z)
-            );
+    public readonly StepBack? StepBackSinceLastFrame((Vector4 Row0, Vector4 Row1, Vector4 Row2) rows, Vector3 previousEye)
+    {
+        if (Kind == (uint)MotionKind.Still)
+            return StepBack.None;
+        if (Kind == (uint)MotionKind.New || !Matrix4x4.Invert(MatrixOf(rows.Row0, rows.Row1, rows.Row2), out Matrix4x4 inverse))
+            return null;
+        Matrix4x4 last = MatrixOf(
+            PreviousRow0 + Vector4.UnitW * previousEye.X,
+            PreviousRow1 + Vector4.UnitW * previousEye.Y,
+            PreviousRow2 + Vector4.UnitW * previousEye.Z
+        );
+        Matrix4x4 back = Matrix4x4.Multiply(last, inverse);
+        return new StepBack(
+            new(x: back.M11, y: back.M12, z: back.M13, w: back.M14),
+            new(x: back.M21, y: back.M22, z: back.M23, w: back.M24),
+            new(x: back.M31, y: back.M32, z: back.M33, w: back.M34)
+        );
+    }
 
-    private static bool RowMoved(Vector4 previous, Vector4 row, float eyeStep) =>
-        MathF.Abs(previous.W - (row.W - eyeStep)) > PlaceTolerance
-        || AxisMoved(previous.X, row.X)
-        || AxisMoved(previous.Y, row.Y)
-        || AxisMoved(previous.Z, row.Z);
+    /// <summary>The matrix whose first three rows are <paramref name="row0"/> to <paramref name="row2"/>, for column vectors.</summary>
+    private static Matrix4x4 MatrixOf(Vector4 row0, Vector4 row1, Vector4 row2) =>
+        new()
+        {
+            M11 = row0.X,
+            M12 = row0.Y,
+            M13 = row0.Z,
+            M14 = row0.W,
+            M21 = row1.X,
+            M22 = row1.Y,
+            M23 = row1.Z,
+            M24 = row1.W,
+            M31 = row2.X,
+            M32 = row2.Y,
+            M33 = row2.Z,
+            M34 = row2.W,
+            M44 = 1,
+        };
+}
 
-    private static bool AxisMoved(float previous, float entry) =>
-        MathF.Abs(previous - entry) > AxisTolerance * MathF.Max(MathF.Abs(entry), 1);
+/// <summary>
+/// The step back of a placed instance since the last frame (#258): the rows of the matrix that maps a point of the instance
+/// at its place of this frame to the same point's place of the last frame, both relative to this frame's eye. Two instances
+/// that moved together, as the parts of a turning ship do, step each point back to one place, so each shows the other as
+/// the last frame did. A probe's ray compares the step back of its hit with that of its own surface (screen_probe_trace.comp,
+/// THE MOVED HITS).
+/// </summary>
+internal readonly struct StepBack(Vector4 row0, Vector4 row1, Vector4 row2)
+{
+    /// <summary>The step back of an instance that stood still in the world.</summary>
+    public static readonly StepBack None = new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ);
+
+    public readonly Vector4 Row0 = row0;
+    public readonly Vector4 Row1 = row1;
+    public readonly Vector4 Row2 = row2;
+
+    /// <summary>The last frame's place of the point at camera-relative <paramref name="point"/>.</summary>
+    public Vector3 LastPlaceOf(Vector3 point)
+    {
+        var p = new Vector4(point, 1);
+        return new(Vector4.Dot(Row0, p), Vector4.Dot(Row1, p), Vector4.Dot(Row2, p));
+    }
 }
 
 /// <summary>One drawn instance in the instance storage buffer. 92 bytes of fields, padded to 96, the struct's alignment of 16.</summary>

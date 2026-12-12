@@ -54,14 +54,16 @@ shared vec4 results[CellCount];
 shared uint rayCells[CellCount];
 shared vec4 rayDirections[CellCount];
 shared float teachWeights[CellCount];
-// Each ray: whether it met a moved instance (MOVED CELLS in screen_probe.glsl). The probe's mask of moved cells.
+// Each ray: whether the light that it found is new (MOVED CELLS in screen_probe.glsl). The probe's mask of moved cells.
 shared bool rayMoved[CellCount];
 shared uint movedWords[2];
 // The probe's cell in the cache and its guide, or CacheNone and no guide.
 shared uint guideAt;
 shared vec4 probeGuide[GuideLobes];
-// The hemisphere of the probe's own instance, which the rays that leave the ray scene read.
+// The hemisphere of the probe's own instance, which the rays that leave the ray scene read, and the rows of the instance's
+// step back (THE MOVED HITS), those of a still instance where the ray scene does not hold it.
 shared vec4 probeHemisphere;
+shared vec4 probeBack[3];
 
 uvec2 cellPlace(uint cell)
 {
@@ -165,14 +167,50 @@ vec3 rayDirection(uint ray, uint index)
     return equalAreaDirection(square / float(ProbeCells));
 }
 
-// The hemisphere of the instance under the probe at `position`: the first instance that the eye's ray through the point
-// meets, which is the probe's own surface, as the probe stands on a visible pixel. A ray that meets nothing, where the
-// pixel's instance is not in the ray scene, gives no up.
-vec4 hemisphereUnder(vec3 position)
+// The instance under the probe at `position`: the first instance that the eye's ray through the point meets, which is
+// the probe's own surface, as the probe stands on a visible pixel. Its hemisphere and its step back go to the shared
+// probeHemisphere and probeBack. A ray that meets nothing, where the pixel's instance is not in the ray scene, gives no
+// up and the step back of a still instance.
+void readInstanceUnder(vec3 position)
 {
     float distance = length(position);
     RayHit h = traceRay(vec3(0.0), position / distance, distance + originOffsetAt(position));
-    return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
+    probeHemisphere = vec4(0.0);
+    probeBack[0] = vec4(1.0, 0.0, 0.0, 0.0);
+    probeBack[1] = vec4(0.0, 1.0, 0.0, 0.0);
+    probeBack[2] = vec4(0.0, 0.0, 1.0, 0.0);
+    if (!h.hit)
+        return;
+    RayInstance instance = rayInstance(h.instance);
+    probeHemisphere = rayHemisphere(instance);
+    probeBack[0] = instance.back0;
+    probeBack[1] = instance.back1;
+    probeBack[2] = instance.back2;
+}
+
+// THE MOVED HITS (#258). A ray's light is new where its hit moved apart from the probe's own surface since the last frame
+// faster than the eye sees the box follow. The two step the hit's point back (RayInstance.back0 to back2) to last places
+// d apart. The light that the hit gives the probe's surface moves on it at most d, which the eye sees turn by d over the
+// probe's distance from the eye, and a far hit moves it by the hit's own angle from the probe, d over the ray's length.
+// So the eye sees the light move by d over the larger of the two distances, and where that is more than MovedAngle rad
+// per frame, a history that reads the light must follow it within the moved cap's frames (screen_probe_temporal.comp,
+// THE MOTION). Slower motion stays with the box, which follows a change of the light within its noise: over the long
+// history's 48 frames, such light moves less than 0.05 rad. Instances that moved together, as the parts of a turning ship
+// do, step each point back to one place, so their light is no news to each other's probes. A block that slides at 2 m/s
+// a few m from the eye moves its light about 0.01 rad per frame, and the Earth turns at most about 3 · 10⁻⁴ rad per
+// frame as the orbit's cabin sees it. When any motion apart counted, the cabin's ceiling, which reads the Earth's light,
+// boiled at 1.85 on #219's measure, and at 0.49 when none did.
+const float MovedAngle = 1.0e-3;
+
+// Whether the light at `hit`, `t` m along the ray of the probe at `position`, on `instance`, is new (THE MOVED HITS).
+bool movedHit(RayInstance instance, vec3 hit, float t, vec3 position)
+{
+    if ((instance.flags & RayMoved) != 0u)
+        return true;
+    vec4 q = vec4(hit, 1.0);
+    vec3 own = vec3(dot(probeBack[0], q), dot(probeBack[1], q), dot(probeBack[2], q));
+    vec3 its = vec3(dot(instance.back0, q), dot(instance.back1, q), dot(instance.back2, q));
+    return distance(own, its) > MovedAngle * max(t, length(position));
 }
 
 void main()
@@ -199,7 +237,7 @@ void main()
         movedWords[cell] = 0u;
     if (cell == 0u)
     {
-        probeHemisphere = hemisphereUnder(r.position);
+        readInstanceUnder(r.position);
         // The probe's own slot in the claims follows the slots of all the probes' rays.
         uint claimSlot = probe.probes.x * probe.probes.y * CellCount + index;
         guideAt = (probe.flags & ProbeGuiding) != 0u && probe.cache != uvec2(0u)
@@ -250,7 +288,7 @@ void main()
         + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
     results[cell] = vec4(light / density, h.t);
     rayCells[cell] = ends;
-    rayMoved[cell] = h.hit && (rayInstance(h.instance).flags & RayMoved) != 0u;
+    rayMoved[cell] = h.hit && movedHit(rayInstance(h.instance), origin + direction * h.t, h.t, r.position);
     rayDirections[cell] = vec4(direction, 0.0);
     // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
     float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);

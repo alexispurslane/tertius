@@ -41,11 +41,29 @@ const float MovedCellWeight = 0.05;
 
 // THE MOVED MARK (#258). The pixel's reflection is marked moved where one of the cells that it reads holds a moved mark
 // in one of the probes of the 5 × 5 tiles around it: the spatial filter's 2 passes bring each probe the cells of the
-// probes 2 tiles away, so the filtered cells that the pixel reads may hold light of any of them. The mark rides in the
-// sign bit of the irradiance's red channel, which is never negative (harmonicIrradiance), so pixelLight keeps its size.
-vec4 markedMoved(vec4 light, bool moved)
+// probes 2 tiles away, so the filtered cells that the pixel reads may hold light of any of them. Its diffuse light is
+// marked where a marked cell of those probes lies in the hemisphere around its normal: the harmonics gather the rays of
+// the same 5 × 5 probes over that hemisphere. A boot that leaves a floor so gives back the floor's light within the
+// moved cap's frames. The marks ride in the sign bits of the irradiance's red channel, the reflection's, and green
+// channel, the diffuse light's, which are never negative (harmonicIrradiance), so pixelLight keeps its size.
+vec4 markedMoved(vec4 light, bool reflectionMoved, bool diffuseMoved)
 {
-    return moved ? vec4(uintBitsToFloat(floatBitsToUint(light.r) | 0x80000000u), light.gba) : light;
+    uvec2 rg = floatBitsToUint(light.rg) | uvec2(reflectionMoved ? 0x80000000u : 0u, diffuseMoved ? 0x80000000u : 0u);
+    return vec4(uintBitsToFloat(rg), light.ba);
+}
+
+// Whether a cell of `mask` lies in the hemisphere around `direction`.
+bool movedAround(uvec2 mask, vec3 direction)
+{
+    for (uint word = 0u; word < 2u; word++)
+        for (uint bits = mask[word]; bits != 0u; bits &= bits - 1u)
+        {
+            uint cell = 32u * word + uint(findLSB(bits));
+            vec2 middle = (vec2(cell % ProbeCells, cell / ProbeCells) + 0.5) / float(ProbeCells);
+            if (dot(equalAreaDirection(middle), direction) > 0.0)
+                return true;
+        }
+    return false;
 }
 
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
@@ -176,12 +194,7 @@ void main()
     for (int k = 0; k < 9; k++)
         moved = moved || cellWeights[k] >= MovedCellWeight && cellMoved(movedCells, cells[k]);
     // A wide lobe also takes the harmonics' light around the dominant direction, which every cell of that hemisphere lights.
-    for (uint word = 0u; word < 2u && wide > 0.0; word++)
-        for (uint bits = movedCells[word]; bits != 0u; bits &= bits - 1u)
-        {
-            uint cell = 32u * word + uint(findLSB(bits));
-            vec2 middle = (vec2(cell % ProbeCells, cell / ProbeCells) + 0.5) / float(ProbeCells);
-            moved = moved || dot(equalAreaDirection(middle), dominant) > 0.0;
-        }
-    out_.v[at] = markedMoved(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))), moved);
+    moved = moved || wide > 0.0 && movedAround(movedCells, dominant);
+    out_.v[at] = markedMoved(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))), moved,
+        movedAround(movedCells, s.normal));
 }
