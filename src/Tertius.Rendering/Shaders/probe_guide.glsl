@@ -12,8 +12,8 @@
 // samples, each weighed by its share (guide[k]): xyz the weighed directions R and w the weights W. The mean resultant
 // vector is m = R / W, whose length r grows from 0 to 1 as the samples gather in a narrower cone. μ = m / r, κ follows
 // from r (Banerjee and others 2005), and an aimed ray takes lobe k with the chance W_k / ΣW. The sums lie in the cache's
-// axes, as the anchors do (probe_cache.glsl), so a hand-off into turned axes keeps them (#241): a lesson turns its
-// directions into those axes, and guideOf turns the lobes back. This is the store of MCPG
+// axes, as the anchors do (probe_cache.glsl), so a hand-off into turned axes keeps them (#241): teachGuide turns a
+// lesson into those axes, and guideOf turns the lobes back. This is the store of MCPG
 // (Alber, Hanika and Dachsbacher 2025) without its Markov chains, which serve 2 to 4 paths per pixel (README, "The
 // situation check").
 //
@@ -113,16 +113,21 @@ vec3 guideSample(Guide g, vec3 u)
     return normalize(m * w + (t * cos(phi) + b * sin(phi)) * s);
 }
 
-// The quarter of the hemisphere above a cell's side in which the unit direction d lies, 0 to 3. `normal` is any normal
-// of the side: the quarters follow the side's rounded normal, so every probe and ray of a cell agrees on them. Both lie
-// in the cache's axes, as the key's side does.
-uint guideQuarter(vec3 normal, vec3 d)
+// The two tangents that split the hemisphere above a cell's side into its quarters, in world axes. `normal` is any normal
+// of the side, in world axes: the quarters follow the side's rounded normal in the cache's axes, as the key's side does,
+// so every probe and ray of a cell agrees on them.
+mat2x3 guideQuarters(vec3 normal)
 {
-    uint side = cacheSide(normal);
+    uint side = cacheSide(cacheDirection(normal));
     vec3 n = normalize(vec3(side % 3u, (side / 3u) % 3u, side / 9u) - 1.0);
     vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
-    vec3 b = cross(n, t);
-    return (dot(d, t) >= 0.0 ? 1u : 0u) + (dot(d, b) >= 0.0 ? 2u : 0u);
+    return mat2x3(directionOfCache(t), directionOfCache(cross(n, t)));
+}
+
+// The quarter, 0 to 3, in which the unit direction d in world axes lies.
+uint guideQuarter(mat2x3 quarters, vec3 d)
+{
+    return (dot(d, quarters[0]) >= 0.0 ? 1u : 0u) + (dot(d, quarters[1]) >= 0.0 ? 2u : 0u);
 }
 
 // The cell of the guide at a probe's surface point: slot 0 of its key, made if the table lacks it. `claimSlot` is the
@@ -146,14 +151,16 @@ uint guideCell(vec3 position, vec3 normal, uint claimSlot)
     return at;
 }
 
-// Adds a probe's lessons to the sums of the cell at `at` for this frame: for each quarter, its weighed directions and its
-// weight, both over the probe's total weight.
+// Adds a probe's lessons to the sums of the cell at `at` for this frame: for each quarter, its weighed directions in world
+// axes and its weight, both over the probe's total weight. The sums take the directions in the cache's axes: a turn is
+// linear, so it turns each quarter's sum once in place of each ray.
 void teachGuide(uint at, vec4 lessons[GuideLobes])
 {
     CacheCells_ cells = cacheCells();
     for (uint k = 0u; k < GuideLobes; k++)
     {
-        ivec4 fixedPoint = ivec4(round(clamp(lessons[k], vec4(-1.0), vec4(1.0)) * GuideFixedPoint));
+        vec4 lesson = vec4(cacheDirection(lessons[k].xyz), lessons[k].w);
+        ivec4 fixedPoint = ivec4(round(clamp(lesson, vec4(-1.0), vec4(1.0)) * GuideFixedPoint));
         atomicAdd(cells.cells[at].learn[k].x, fixedPoint.x);
         atomicAdd(cells.cells[at].learn[k].y, fixedPoint.y);
         atomicAdd(cells.cells[at].learn[k].z, fixedPoint.z);
