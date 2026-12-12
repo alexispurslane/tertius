@@ -1125,6 +1125,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ShadowInstances = scene.ShadowInstances,
             ShadowTilesInUse = scene.ShadowTileCount,
             ShadowTilesDrawn = scene.DrawnTiles.Count,
+            StaticShadowTilesDrawn = StaticTilesDrawnOf(scene),
             Impostors = impostors?.Draws.Length ?? 0,
             ImpostorCaptures = impostors?.Captures.Length ?? 0,
             ImpostorsWaiting = impostors?.Waiting ?? 0,
@@ -1147,6 +1148,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
         int count = 0;
         for (int layer = 0; layer < scene.CascadeSetCount * ShadowCascades.Count; layer++)
             count += scene.ShadowCommands[layer].Count;
+        return count;
+    }
+
+    /// <summary>The tiles whose static depth the frame draws again.</summary>
+    private static int StaticTilesDrawnOf(PreparedScene scene)
+    {
+        int count = 0;
+        foreach (TileCommands drawn in scene.DrawnTiles)
+            if (drawn.Static is not null)
+                count++;
         return count;
     }
 

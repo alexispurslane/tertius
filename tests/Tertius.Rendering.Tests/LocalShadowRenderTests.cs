@@ -10,7 +10,7 @@ namespace Tertius.Rendering.Tests;
 /// shadowed surface is black. The camera is at the origin and looks down −Z unless a test turns it.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class LocalShadowRenderTests
+public sealed partial class LocalShadowRenderTests
 {
     private const int Width = 640,
         Height = 360;
