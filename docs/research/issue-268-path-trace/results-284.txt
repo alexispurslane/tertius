@@ -171,3 +171,48 @@ every run differs; spreads 0.040 and 0.109; memory clock 1258 MHz in every busy 
 -0.038. Two earlier clean rounds gave +0.168 (against d702b4210) and +0.183 ms (against 98ff98af5). Two rounds under
 other sessions' load (1-minute load 24 to 40) are left out: runs of 11.4 to 11.9 ms on both sides, shader clocks down
 to 1460 MHz, memory clock 1258 MHz.
+
+The review of PR #287 (production 5e0b16776 with the review's changes; the same 252 still frames of the walk).
+
+Finding 1, the lamps' reflected light. Each lamp window's halo is the floor pixels above 10 % of the path trace's peak in
+that window (the path trace's mask, used for every variant); the tail is the rest of the window. Sums over both
+windows of the mean resolved sample, display-linear. "Own-ray mean" is the mean of the pixels' own rays alone (the
+OwnLight image), which the one-ray-per-pixel variant matches within 0.3 %.
+                          r10 halo           r10 tail   r20 halo           r20 tail
+  path trace              7101.1             145.2      6717.9             594.0
+  main d702b4210          5830.6 (-17.9 %)   696.6      5868.6 (-12.6 %)   824.8
+  production (ratio)      5135.4 (-27.7 %)    75.7      5007.2 (-25.5 %)   441.8
+  own-ray mean            6427.6 (-9.5 %)     84.1      6224.2 (-7.3 %)    516.9
+  N1 expected weight sum 50433.6 (+610 %)    763.1     36608.2 (+445 %)   2213.3
+  N2 sum, cap 4/n         6296.4 (-11.3 %)   225.1      9207.1 (+37.1 %)  1617.5
+  N3 own ray alone        6126.7 (-13.7 %)    82.5      5907.3 (-12.1 %)   492.7
+  N4 ratio, cap 1         5217.0 (-26.5 %)    73.4      4843.1 (-27.9 %)   414.9
+  N5 ratio, cap 4         5128.0 (-27.8 %)    74.1      4960.8 (-26.2 %)   438.7
+  G1 guiding from 0.1     5782.5 (-18.6 %)    88.1      5944.0 (-11.5 %)   462.5
+The ratio caps of 1, 4 and 2^64 (production) lie within 1.3 % of each other, so the cap does not cause the loss: the
+normalization does. Dividing by the expected weight sum (N1) floods the halos, and the unnormalized sum capped at 4/n
+(N2) keeps r10 near but puts r20 37 % above. The 19 tests (the #268 set, the sharpness test and the panel test):
+production, N4 and N5 pass all; N1 fails 11, N2 8, N3 9 (grain and shards), G1 7. No option holds the halos within 10 %
+and passes the tests; the loss stays open (#284, criterion 6). A variant meant as main's rule (N6) did not reproduce
+main and is left out.
+
+Finding 2, the edge error (GlossyFloorRenderTests.EdgeErrorOf, frames 48, 52 and 56), against the path trace and
+against the one-ray-per-pixel ray mean:
+                          r10 path trace   r10 ray mean   r20 path trace   r20 ray mean
+  main d702b4210          0.6548           0.4918         0.7819           0.6625
+  production              0.6033           0.3938         0.8669           0.7221
+  no own rays             0.6401                          0.8537
+  main's radius (R5)      1.0008                          1.5212
+  no still fall (SF1)     0.5963                          0.8694
+  N4 / N5                                                 0.8817 / 0.8798
+  G1                                                      0.9222
+  N3                                                      1.1314
+Against the own-ray mean, production gives 0.5512 (r10) and 0.9264 (r20). At frame 100: main 0.6859 / 0.7906,
+production 0.6383 / 0.8644. Production beats main at r10 and lies 11 % above it at r20. Neither the own rays, the
+radius 1, the still fall, the cap nor the guiding raises it; the ratio estimate's loss of the lamps' light on the
+steepest edges does. The test's bound is unchanged.
+
+Finding 3, ter-fe63's specks. Its orbit corridor (nose-film.json) is now every surface at 0.38: no pixel lies at 0.10 to
+0.25, and the cone [0:500, 480:1880] holds 6 specks on both. With a research switch that sets every surface below 0.6
+to 0.2 (98.1 % of the frame then lies at 0.10 to 0.25), specks (luma above its 7 x 7 median by more than 12, outside
+the lamps) over frames 120 to 359: main e0cf1a686 median 76 (mean 74.3), production median 76 (mean 72.3).
