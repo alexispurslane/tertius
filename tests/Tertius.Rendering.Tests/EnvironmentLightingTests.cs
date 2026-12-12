@@ -1466,8 +1466,10 @@ public sealed class EnvironmentLightingTests
             // the sky and the stars' mean M (#253). At roughness 0.45 the lobe is about one cell wide, so the reflection
             // is the cells' light around its direction. The center reflects the diagonal of the root axes, where
             // M = 450 |ω|₁ ... has its top and no crease, so the mean of M over a cell lies within a few percent of M
-            // there. The probes' temporal filter settles over 16 frames.
-            float stops = PhysicalStars + 10;
+            // there. The probes' temporal filter settles over 16 frames. 7 stops more show M at a display level of about
+            // 0.09: the probes' spatial filter weighs each cell by 1 / (1 + its level) against sparkles (#258), and at 10
+            // stops more, a level of 0.75, it took 16% of the stars' mean, whose cells differ from probe to probe.
+            float stops = PhysicalStars + 7;
             var diagonal = Vector3.Normalize(Vector3.One);
             Vector3[,] rough = Sphere(
                 roughness: 0.45f,

@@ -1,10 +1,30 @@
 #version 460
-// The screen probes' temporal filter per pixel (issue #223): each pixel blends its light of this frame into its history,
-// reprojected through the surface test's taps (signals.glsl), as the contact occlusion's history does. The surface test
-// rejects a tap of another surface by its depth and its normal, so a pixel that newly shows a surface starts from this
-// frame's light alone. No neighborhood clamp. The history holds at most HistoryCap frames, a choice by eye between the
-// probes' noise and the lag behind a change of light. The record's rgb holds the diffuse irradiance over π, and its alpha
-// the probes' reflection in a shared-exponent word (screen_probe_integrate.comp), which the filter blends as light.
+// The screen probes' temporal filter per pixel (issues #223, #258): each pixel blends its light of this frame into its
+// history, reprojected through the surface test's taps (signals.glsl), as the contact occlusion's history does. The surface
+// test rejects a tap of another surface by its depth and its normal, so a pixel that newly shows a surface starts from this
+// frame's light alone. The record's rgb holds the diffuse irradiance over π, and its alpha the probes' reflection in a
+// shared-exponent word (screen_probe_integrate.comp), which the filter blends as light. The filter keeps each of the two
+// lights as two histories (THE BOX), and cuts both near a moving object (THE MOTION).
+//
+// THE BOX (#258). A long history keeps a still view still: on the orbit cabin's ceiling, which the Earth lights through
+// the windows, a cap of 12 frames boiled at 1.148 on #219's measure, and a cap of 48 at 0.459. A long history alone also
+// lags behind a change of the light. So each pixel keeps beside its long history, of at most LongCap frames, a short one,
+// of at most ShortCap frames, and the noise of its fresh light around the short one. The box works on display levels
+// (levelOf) and on shares of the short history's level, so a dim pixel and a bright one change their histories alike:
+//  - The noise is the running mean of the square of the fresh level's step from the short history's level, as a share of
+//    that level.
+//  - The box spans the short history's level ± BoxWidth times the short history's own noise. Where the long history's
+//    level leaves it, the light has changed: the long history moves to the box's edge and holds at most ShortCap frames,
+//    so it follows the change as fast as the short one, and grows long again where the new light holds.
+//  - One frame raises the short history's level at most by RiseShare times itself and LeastRise. A ray that met a small
+//    bright light, a sparkle, raises the short history no more than that, so it does not cut the long one, and a light
+//    that turns on reaches the short history a few frames later. A fall has no limit.
+// A box from the pixels around it, as the screen tracer's histories use, does not serve here: the probes' light is smooth
+// across pixels and noisy across frames, so such a box is too narrow to hold the noise.
+//
+// The record of the counts holds the frames of each long history, and in two halves of a word each, the frames since each
+// light's last marked frame and the noise of the two lights. The record after it holds the short histories, as the
+// history holds the long ones.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -13,13 +33,97 @@
 #include "octahedral.glsl"
 #include "signals.glsl"
 #include "shared_exponent.glsl"
+#include "meter.glsl"
+#include "exposure.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 3, binding = 0, r16ui) uniform readonly uimage2D surfaceTest;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 
-const float HistoryCap = 12.0;
+// The most frames of a long history and of a short one.
+const float LongCap = 48.0;
+const float ShortCap = 4.0;
+
+// The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend, the
+// fresh light's noise times sqrt(1 / (2 ShortCap - 1)).
+const float BoxWidth = 3.0;
+
+// The most frames of the running mean of the noise. The fewest share of the short history's level that the box's half
+// width spans, so that rounding cannot cut a history of a light without noise.
+const float NoiseCap = 48.0;
+const float LeastBoxShare = 0.01;
+
+// The most that one frame raises the short history's level: RiseShare times its level plus LeastRise (THE BOX). The rise
+// stops below a level of 1, which no finite light reaches.
+const float RiseShare = 2.0;
+const float LeastRise = 0.02;
+const float HighestLevel = 0.999;
+
+// The largest noise, as a variance relative to the short history's level, that its half-float word holds.
+const float MostNoise = 60000.0;
+
+// THE MOTION (#258). A reflection of a moving object changes at once, and a history of 12 frames showed it 8 to 9 frames
+// late, as a trail behind the object. A light of a pixel that THE MOVED MARK in screen_probe_integrate.comp marks, its
+// reflection where it reads a cell of new light, its diffuse light where such a cell lies over its surface,
+// holds at most MovedCap frames, so it lags the object by about MovedCap − 1 frames. Such a light blends alone, with no
+// box. The short cap holds on the last marked frame and the MovedHold − 1 frames after it, so that the light of an object
+// that has left the pixel's view fades about as fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
+const float MovedCap = 2.0;
+const float MovedHold = 4.0;
+
+// The frames since the last marked frame of a history without one.
+const float NeverMoved = 1.0e4;
+
+// One light's histories and noise, and the frames of its long history.
+struct Light
+{
+    vec3 long_;
+    vec3 short_;
+    float noise;
+    float frames;
+};
+
+// The display level of a light: its luminance at the frame's exposure, compressed to 0 to 1 as x / (1 + x), about as
+// the eye sees it on the screen.
+float levelOf(vec3 light)
+{
+    float x = luminance(light) * exposureScale();
+    return x / (1.0 + x);
+}
+
+// The light of `fresh` blended into `last`, whose long history holds at most `cap` frames: the short history follows at
+// most ShortCap frames, and the long one moves into the short one's box. A new history, of 0 frames, starts from the fresh
+// light in both, and a cap of ShortCap frames or fewer, the moved cap's, blends both alike.
+Light blended(Light last, vec3 fresh, float cap)
+{
+    float frames = min(last.frames + 1.0, cap);
+    if (last.frames <= 0.0 || cap <= ShortCap)
+    {
+        vec3 light = mix(last.long_, fresh, 1.0 / frames);
+        return Light(light, light, last.noise, frames);
+    }
+    float shortFrames = min(frames, ShortCap);
+    Light l;
+    float lastLevel = levelOf(last.short_);
+    float freshLevel = levelOf(fresh);
+    float risen = min(freshLevel, min(RiseShare * lastLevel + LeastRise, HighestLevel));
+    vec3 limited = freshLevel > risen ? fresh * (risen / (1.0 - risen)) / (freshLevel / (1.0 - freshLevel)) : fresh;
+    l.short_ = mix(last.short_, limited, 1.0 / shortFrames);
+    float shortLevel = levelOf(l.short_);
+    float share = (risen - lastLevel) / max(shortLevel, 1.0e-6);
+    l.noise = min(mix(last.noise, share * share, 1.0 / min(frames, NoiseCap)), MostNoise);
+    l.long_ = mix(last.long_, fresh, 1.0 / frames);
+    float half_ = shortLevel * max(BoxWidth * sqrt(l.noise / (2.0 * ShortCap - 1.0)), LeastBoxShare);
+    float apart = levelOf(l.long_) - shortLevel;
+    l.frames = frames;
+    if (abs(apart) > half_)
+    {
+        l.long_ = mix(l.short_, l.long_, half_ / abs(apart));
+        l.frames = min(frames, ShortCap);
+    }
+    return l;
+}
 
 void main()
 {
@@ -29,39 +133,54 @@ void main()
         return;
     uint at = uint(pixel.y * viewport.x + pixel.x);
     vec4 fresh = ProbeVectors(probe.pixelLight).v[at];
+    bvec2 moved = notEqual(floatBitsToUint(fresh.rg) & 0x80000000u, uvec2(0u));
+    fresh.rg = abs(fresh.rg);
     vec3 freshReflection = unpackSharedExponent(floatBitsToUint(fresh.a));
     vec2 center = vec2(pixel) + 0.5;
     Reprojection r = reprojectionOf(readPlace(center, imageLoad(motionTarget, pixel)),
         surfacePassBits(imageLoad(surfaceTest, pixel).r));
     ivec2 last = ivec2(frame.previousViewport.xy);
     ProbeVectors lastHistory = ProbeVectors(probe.lastHistory);
-    ProbeFloats lastCounts = ProbeFloats(probe.lastCounts);
-    vec3 light = vec3(0.0);
-    vec3 reflection = vec3(0.0);
-    float count = 0.0;
+    ProbeVectors lastCounts = ProbeVectors(probe.lastCounts);
+    Light light = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
+    Light reflection = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
+    // The frames since the last marked frame of the diffuse light and of the reflection.
+    vec2 sinceMoved = vec2(NeverMoved);
     if (holdsHistory(r))
     {
         float weights = 0.0;
         for (uint tap = 0u; tap < 4u; tap++)
         {
-            if (r.weights[tap] <= 0.0)
+            float w = r.weights[tap];
+            if (w <= 0.0)
                 continue;
             ivec2 texel = clamp(tapTexel(r, tap), ivec2(0), last - 1);
             uint t = uint(texel.y * last.x + texel.x);
             vec4 record = lastHistory.v[t];
-            light += r.weights[tap] * record.rgb;
-            reflection += r.weights[tap] * unpackSharedExponent(floatBitsToUint(record.a));
-            count += r.weights[tap] * lastCounts.f[t];
-            weights += r.weights[tap];
+            vec4 counts = lastCounts.v[2u * t];
+            vec4 short_ = lastCounts.v[2u * t + 1u];
+            vec2 noise = unpackHalf2x16(floatBitsToUint(counts.w));
+            light.long_ += w * record.rgb;
+            light.short_ += w * short_.rgb;
+            light.noise += w * noise.x;
+            light.frames += w * counts.x;
+            reflection.long_ += w * unpackSharedExponent(floatBitsToUint(record.a));
+            reflection.short_ += w * unpackSharedExponent(floatBitsToUint(short_.a));
+            reflection.noise += w * noise.y;
+            reflection.frames += w * counts.y;
+            sinceMoved = min(sinceMoved, unpackHalf2x16(floatBitsToUint(counts.z)) + 1.0);
+            weights += w;
         }
-        light /= weights;
-        reflection /= weights;
-        count /= weights;
+        light = Light(light.long_ / weights, light.short_ / weights, light.noise / weights, light.frames / weights);
+        reflection = Light(reflection.long_ / weights, reflection.short_ / weights, reflection.noise / weights,
+            reflection.frames / weights);
     }
-    float frames = min(count + 1.0, HistoryCap);
-    vec3 blended = mix(light, fresh.rgb, 1.0 / frames);
-    vec3 blendedReflection = mix(reflection, freshReflection, 1.0 / frames);
-    ProbeVectors history = ProbeVectors(probe.history);
-    history.v[at] = vec4(blended, uintBitsToFloat(packSharedExponent(blendedReflection)));
-    ProbeFloats(probe.counts).f[at] = frames;
+    sinceMoved = min(mix(sinceMoved, vec2(0.0), moved), vec2(NeverMoved));
+    light = blended(light, fresh.rgb, sinceMoved.x < MovedHold ? MovedCap : LongCap);
+    reflection = blended(reflection, freshReflection, sinceMoved.y < MovedHold ? MovedCap : LongCap);
+    ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
+    ProbeVectors counts = ProbeVectors(probe.counts);
+    counts.v[2u * at] = vec4(light.frames, reflection.frames, uintBitsToFloat(packHalf2x16(sinceMoved)),
+        uintBitsToFloat(packHalf2x16(vec2(light.noise, reflection.noise))));
+    counts.v[2u * at + 1u] = vec4(light.short_, uintBitsToFloat(packSharedExponent(reflection.short_)));
 }

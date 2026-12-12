@@ -48,6 +48,9 @@ public readonly record struct RenderStats
     /// <summary>Tiles of the local shadow atlas that the frame draws again, because their records are stale. The others are cached.</summary>
     public int ShadowTilesDrawn { get; init; }
 
+    /// <summary>Tiles of the local shadow atlas whose static depth the frame draws again, of <see cref="ShadowTilesDrawn"/>.</summary>
+    public int StaticShadowTilesDrawn { get; init; }
+
     /// <summary>Objects drawn as impostor billboards instead of geometry.</summary>
     public int Impostors { get; init; }
 

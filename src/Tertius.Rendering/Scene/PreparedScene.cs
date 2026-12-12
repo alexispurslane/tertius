@@ -449,8 +449,12 @@ internal readonly record struct RangeRuns(int First, FaceCounts Solid, FaceCount
     private static CommandRange Run(int first, int count) => count == 0 ? default : new(first, count);
 }
 
-/// <summary>The caster commands of a tile view that the frame draws: <see cref="PreparedScene.ShadowTiles"/>[View].</summary>
-internal readonly record struct TileCommands(int View, OpaqueRuns Commands);
+/// <summary>
+/// The caster commands of a tile view that the frame draws, <see cref="PreparedScene.ShadowTiles"/>[View]: those of its
+/// static depth when the frame draws that again, and those of its moving casters, which it draws over a copy of the
+/// static depth (<see cref="TileDraw"/>).
+/// </summary>
+internal readonly record struct TileCommands(int View, OpaqueRuns? Static, OpaqueRuns Moving);
 
 /// <summary>A run of GPU instances for one instanced draw.</summary>
 internal readonly record struct InstanceRange(int First, int Count);
