@@ -209,7 +209,9 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
         {
             float share = AreaMean(rgba: rgba, top: top, bottom: top + 4, x0: left, x1: right) / above;
             shares.Add(share);
-            output.WriteLine($"wall on a black floor, rows {top}-{top + 3}: {share:F4} of its light at row {reference}");
+            output.WriteLine(
+                $"wall on a black floor, rows {top}-{top + 3}: {share:F4} of its light at row {reference}"
+            );
         }
         shares
             .Should()
@@ -286,7 +288,9 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
                 AreaMean(rgba: probes, top: top, bottom: top + CornerBand, x0: x0, x1: x1)
                 / AreaMean(rgba: model, top: top, bottom: top + CornerBand, x0: x0, x1: x1);
             shares.Add(share);
-            output.WriteLine($"pillar on a white floor, rows {top}-{top + CornerBand - 1}: {share:F4} of the closed form");
+            output.WriteLine(
+                $"pillar on a white floor, rows {top}-{top + CornerBand - 1}: {share:F4} of the closed form"
+            );
         }
         shares
             .Should()
