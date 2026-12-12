@@ -93,7 +93,10 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                     chainDepth: TestChains.CamerasFrame
                 )
             );
-            (int top, int bottom) blockRows = RowsBetween(MoverStart.Y + MoverSize.Y / 2, MoverStart.Y - MoverSize.Y / 2);
+            (int top, int bottom) blockRows = RowsBetween(
+                MoverStart.Y + MoverSize.Y / 2,
+                MoverStart.Y - MoverSize.Y / 2
+            );
             (int top, int bottom) mirrorRows = (RowsBetween(FloorHeight, FloorHeight).top + 2, Height - 1);
             float behind = 0;
             float? lastMiddle = null;
