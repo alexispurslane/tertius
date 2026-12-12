@@ -1,6 +1,8 @@
 #version 460
+// The blocks' rays, of light 1, were drawn at the guided share 1/8 with a guided density of 24 times the lobe density.
 #extension GL_GOOGLE_include_directive : require
 #define OwnRays 0
 #define RecordedDensityScale 1.0
 #define GuideShare 0.125
+const float GuidedDensityScale = 24.0;
 #include "shared_reflection_setup.glsl"

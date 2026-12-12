@@ -22,11 +22,17 @@ public sealed class GuidedSharesTests
     [Theory]
     [InlineData(0.05f)]
     [InlineData(0.1f)]
+    [InlineData(0.2f)]
+    [InlineData(0.25f)]
     public void ASurfaceAtOrBelowTheRampsStartRoughnessTakesNoGuidedReflectionRay(float roughness) =>
         GuidedShares
             .ReflectionShareOf(roughness, tileShare: GuidedShares.ReflectionCeiling)
             .Should()
-            .Be(0, "a guided draw lands where a sharp lobe gives almost no density, so it would waste the ray");
+            .Be(
+                0,
+                "below the ramp's start the resolve's ratio estimate would drift toward a guided draw's light, and a "
+                    + "sharp lobe gives a guided direction almost no density"
+            );
 
     [Fact]
     public void TheReflectionShareRisesLinearlyOverTheRamp()

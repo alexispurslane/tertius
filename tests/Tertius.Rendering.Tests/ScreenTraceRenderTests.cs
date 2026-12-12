@@ -488,8 +488,44 @@ public sealed class ScreenTraceRenderTests
         }
     }
 
+    /// <summary>
+    /// Below the roughness of 0.25, every pixel of a converged glossy floor but each block's chosen pixel traces its own
+    /// reflection ray, beside its blocks' rays (#284): the rays of its neighbors hold too little of so narrow a lobe. At
+    /// 0.3 the same floor shares its blocks' rays once converged
+    /// (<see cref="AConvergedPixelOfAFlatFloorTracesItsOwnReflectionRayOnlyWhereOnePixelsTurnOfTheViewLeavesItsLobe"/>).
+    /// </summary>
+    [Fact]
+    public void BelowARoughnessOfAQuarterEveryConvergedPixelOfAFlatFloorButEachBlocksChosenPixelTracesItsOwnReflectionRay()
+    {
+        VulkanRenderer renderer = Tracing();
+        try
+        {
+            RenderSnapshot scene = Gray(0.3f);
+            scene.Instances.Add(Floor(renderer, WhiteFloor(roughness: 0.24f)));
+
+            Draw(renderer, scene, frames: 13);
+
+            float[] distance = renderer.ReadDistance();
+            int lit = 0;
+            var blocks = new HashSet<(int X, int Y)>();
+            for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                if (distance[y * Width + x] > 0)
+                {
+                    lit++;
+                    blocks.Add((x / 2, y / 2));
+                }
+
+            renderer.ReadReflectionRayCount().Should().Be(lit - blocks.Count);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Theory]
-    [InlineData(0.2f, false)]
+    [InlineData(0.3f, false)]
     [InlineData(0f, true)]
     public void AConvergedPixelOfAFlatFloorTracesItsOwnReflectionRayOnlyWhereOnePixelsTurnOfTheViewLeavesItsLobe(
         float roughness,
@@ -497,7 +533,7 @@ public sealed class ScreenTraceRenderTests
     )
     {
         // One pixel of the view turns the mirror direction by about 0.003 rad near the middle of 640 × 360. The share of a
-        // lobe at roughness 0.2 is about 0.04 rad, so the block's ray lies inside it. The share of the roughness floor's
+        // lobe at roughness 0.3 is about 0.09 rad, so the block's ray lies inside it. The share of the roughness floor's
         // lobe is about 0.002 rad, so a neighbor's mirror direction lies outside it, though the floor's normal is the
         // same. Toward the image's sides the view turns less, and there the side neighbors share: about a tenth of the
         // floor's pixels.

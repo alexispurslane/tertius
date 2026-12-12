@@ -1,0 +1,7 @@
+#version 460
+// Every pixel traces its own ray of light 1, and the shared rays of no light are recorded at 4 times the density.
+#extension GL_GOOGLE_include_directive : require
+#define OwnRays 1
+#define RecordedDensityScale 4.0
+#define BlockLight 0.0
+#include "shared_reflection_setup.glsl"

@@ -181,7 +181,7 @@ public sealed class SurfaceShareTests
                 VulkanRenderer renderer = Gpu.Headless(
                     width: Width,
                     height: Height,
-                    screenTrace: ScreenTrace.Default,
+                    screenTrace: RaysToHalf,
                     warmUpFrames: 0
                 );
                 try
@@ -432,12 +432,7 @@ public sealed class SurfaceShareTests
 
     private static (VulkanRenderer Renderer, RenderSnapshot Scene) WallBehindAPanel()
     {
-        VulkanRenderer renderer = Gpu.Headless(
-            width: Width,
-            height: Height,
-            screenTrace: ScreenTrace.Default,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: RaysToHalf, warmUpFrames: 0);
         RenderSnapshot scene = Dark();
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         scene.Instances.Add(

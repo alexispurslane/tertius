@@ -248,8 +248,8 @@ internal sealed class ScreenTraceResolvePass(ScreenTraceKernel kernel, ScreenTra
         ScreenTraceKernel.DeclareSurfaces(context);
         foreach (GpuImage image in images.Records)
             context.Barriers.Image(image, ImageUse.StorageCompute);
-        // A block's reflection ray counts with each pixel's own mixture density at the share that drew it, from the block's
-        // guide.
+        // Where guiding acts, each pixel weighs a block's reflection ray by every sender's mixture density at the share
+        // that drew it, from the blocks' guides.
         context.Barriers.Image(images.BlockGuide, ImageUse.StorageCompute);
         context.Barriers.Image(images.Specular.Sample(0), ImageUse.StorageCompute, discard: true);
         if (images.Specular.SampleAge(0) is { } age)

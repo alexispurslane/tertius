@@ -1,6 +1,6 @@
 #version 460
 // The evidence of a reflection sample for its tile's share (shareEvidenceOf in screen_trace.glsl) at each block's first
-// pixel, into the block guide: x the slope, y the moment, z the sample's weight w before the cap, 0 where the pixel's
+// pixel, into the block guide: x the slope, y the moment, z the sample's weight w, 0 where the pixel's
 // reflection rays take no part in the guiding, and w the ray's lobe density l. The ray runs along the pixel's mirror
 // direction with a light of 1 in even block rows and 10^14 in odd ones, a guided density of 0, 1/2 or 4 times l by the
 // block's column modulo 3, and a share of 0, 1/32, 1/8 or 1/4 by its column divided by 3, modulo 4
@@ -40,7 +40,7 @@ void main()
     if (guidesReflectionsOf(p))
     {
         SurfaceLobes lobes = lobesOf(p.s, p.V);
-        vec3 weight = uncappedSpecularWeightOf(p, lobes, materialFactors(p.s, lobes), direction, density);
+        vec3 weight = specularWeightOf(p, lobes, materialFactors(p.s, lobes), direction, density);
         w = luminance(glossyShare(sqrt(p.alpha)) * light * weight);
     }
     imageStore(blockGuide, block, vec4(shareEvidenceOf(p, ray), w, lobe));
