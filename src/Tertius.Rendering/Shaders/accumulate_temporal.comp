@@ -69,6 +69,18 @@ const float NoiseFloorSpreads = 4.0;
 // The frames over which the noise history smooths the filtered sample's standard deviation.
 const float NoiseFrames = 32.0;
 
+// The least weight of this frame's spread in the noise history when the spread falls below the history: the history
+// then falls within a few frames, though it rises over NoiseFrames. A history that fell as slowly as it rose kept the
+// width of a lamp's noise long after the lamp's reflection had slid past a pixel on a walk, and the box then kept the
+// lamp's light in streaks behind it (#268). The width still holds over the frame or two in which a sparkle's square
+// holds no ray of the sparkle, so the box keeps its light and leaves no dark shard.
+const float NoiseFallWeight = 0.25;
+
+// The standard deviation of the filter's Gaussian footprint, as a share of its radius. A sparkle's ray widens the
+// spread of every tap in its square, so the edge stop passes it everywhere there: under equal weights it made a square
+// of uniform light with hard edges, and the footprint makes it a round bump that fades smoothly (#268).
+const float FootprintShare = 0.75;
+
 // The frames after a ray of the pixel's sample hit a moved surface in which the noise history restarts from this frame's
 // spread. The box then follows a moved reflection, such as a block's, without the width of the noise that the motion
 // made. A camera's motion moves no surface, so a walk keeps the smoothed spread.
@@ -259,6 +271,7 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
     vec2 squaredOffsets = vec2(0.0);
     vec2 offsetSteps = vec2(0.0);
     float luminanceSteps = 0.0;
+    float footprint = FootprintShare * float(radius);
     for (int tap = 0; tap < filterTapCount(radius); tap++)
     {
         ivec2 offset = filterTapOf(tap, radius);
@@ -268,7 +281,8 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
         vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
         if (!finiteSample(sampled))
             continue;
-        float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6));
+        float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6)
+            - dot(vec2(offset), vec2(offset)) / (2.0 * footprint * footprint));
         steps += weight * (sampled - own);
         weights += weight;
         squaredWeights += weight * weight;
@@ -566,10 +580,11 @@ void main()
 
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     // The spread box's noise history and clamp (ARCHITECTURE.md, "The reflections' spread box"). The filtered sample's
-    // standard deviation, smoothed over up to NoiseFrames frames, restarts from this frame's for HoldFrames frames after a
-    // ray of the pixel's sample hit a moved surface. The clamp holds the reprojected slow history within spreadSigmas standard deviations of the
-    // filtered sample, over the square root of its independent samples, and the anti-lag shortens the length by the
-    // clamp's move as the spatial clamp does.
+    // standard deviation, smoothed over up to NoiseFrames frames as it rises and with at least NoiseFallWeight as it
+    // falls, restarts from this frame's for HoldFrames frames after a ray of the pixel's sample hit a moved surface. The
+    // clamp holds the reprojected slow history within spreadSigmas standard deviations of the filtered sample, over the
+    // square root of its independent samples, and the anti-lag shortens the length by the clamp's move as the spatial
+    // clamp does.
     vec2 noise = vec2(0.0);
     if (keepsSpreadBox() && parameters.light == SpecularLight)
     {
@@ -586,6 +601,7 @@ void main()
         if (filters)
         {
             float weight = 1.0 / clamp(sinceMotion - HoldFrames + 1.0, 1.0, NoiseFrames);
+            weight = filtered.spread < lastNoise2.r ? max(weight, NoiseFallWeight) : weight;
             // Squared over the larger of the two, so that no square overflows.
             float noiseScale = max(lastNoise2.r, filtered.spread);
             float lastShare = noiseScale > 0.0 ? lastNoise2.r / noiseScale : 0.0;

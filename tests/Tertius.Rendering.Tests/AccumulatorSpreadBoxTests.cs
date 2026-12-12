@@ -125,6 +125,58 @@ public sealed partial class AccumulatorRenderTests
                 }
             );
 
+        [Fact]
+        public void TheNoiseHistoryFallsWithinAFewFramesWhenTheRaysSpreadFalls() =>
+            WithSpreadBox(
+                (renderer, sample, scene) =>
+                {
+                    // A lamp's reflection slides past the pixel: the rays' spread was wide for 40 frames, then falls. A
+                    // history that fell over NoiseFrames frames still held 0.88 of the wide spread 8 frames later, and the
+                    // box kept the lamp's light in a streak behind it.
+                    sample.Spread = 1;
+                    sample.Value = Vector4.One;
+                    renderer.Render(scene, 1);
+                    Continue(renderer, scene, frames: 39);
+                    sample.Spread = 0.01f;
+
+                    Continue(renderer, scene, frames: 8);
+
+                    NoiseAtCenter(renderer, sample).Should().BeLessThan(0.5f, "the noise history falls within a few frames");
+                }
+            );
+
+        [Fact]
+        public void TheFilteredLightOfALoneBrightRayFadesWithDistanceFromIt() =>
+            WithSpreadBox(
+                (renderer, sample, scene) =>
+                {
+                    // A sparkle: one pixel's ray hit a lamp, so its rays' spread is wide, and the edge stop passes it in
+                    // every tap of the square. Under equal weights the filter copied it at the same strength to every
+                    // pixel whose taps reach it, and made a square with hard edges.
+                    sample.Spread = 100;
+                    sample.Samples = (column, row) =>
+                        new Vector4(new Vector3(column == Width / 2 && row == Height / 2 ? 81 : 0), 1);
+
+                    renderer.Render(scene, 1);
+
+                    float[] history = HistoryOf(renderer, sample, part: 0);
+                    float LightAt(int offset) => history[4 * (Height / 2 * Width + Width / 2 - offset)];
+                    LightAt(3).Should().BeGreaterThan(1.5f * LightAt(5), "the sparkle's light fades with distance");
+                    LightAt(5).Should().BeGreaterThan(0, "the filter still reaches 5 pixels at this roughness");
+                }
+            );
+
+        /// <summary>The noise history of the center pixel after the last draw.</summary>
+        private static float NoiseAtCenter(VulkanRenderer renderer, SamplePass sample)
+        {
+            int parity = (int)((renderer.DrawnFrames - 1) & 1);
+            float[] noise = renderer.ReadImage(
+                sample.Signal.NoiseHistory(part: 0, parity: parity)
+                    ?? throw new InvalidOperationException("The reflections keep the spread box.")
+            );
+            return noise[2 * (Height / 2 * Width + Width / 2)];
+        }
+
         [Theory]
         [InlineData(1e-30f)]
         [InlineData(1e30f)]
@@ -142,12 +194,7 @@ public sealed partial class AccumulatorRenderTests
                     float[] slow = HistoryOf(renderer, sample, part: 0);
                     slow.Should().OnlyContain(value => float.IsFinite(value));
                     CenterOf(renderer, sample, 0).Light.X.Should().BeInRange(radiance * 0.99f, radiance * 2.01f);
-                    int parity = (int)((renderer.DrawnFrames - 1) & 1);
-                    float[] noise = renderer.ReadImage(
-                        sample.Signal.NoiseHistory(part: 0, parity: parity)
-                            ?? throw new InvalidOperationException("The reflections keep the spread box.")
-                    );
-                    noise[2 * (Height / 2 * Width + Width / 2)].Should().BeApproximately(radiance, radiance * 1e-4f);
+                    NoiseAtCenter(renderer, sample).Should().BeApproximately(radiance, radiance * 1e-4f);
                 }
             );
 

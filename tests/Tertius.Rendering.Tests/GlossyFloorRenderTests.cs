@@ -70,6 +70,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <summary>The frames of the walk whose pose the measures read: 4 frames apart, after the history runs under motion.</summary>
     private static readonly int[] MeasuredFrames = [48, 52, 56];
 
+    /// <summary>
+    /// The late frame of the walk that the trail measure reads: by then the lamps' reflections have slid across the floor
+    /// for more than a second, and a history that a wide box keeps leaves streaks behind them.
+    /// </summary>
+    private static readonly int[] LateFrames = [100];
+
     /// <summary>How many still frames give the settled reference of one pose.</summary>
     private const int SettlingFrames = 64;
 
@@ -113,12 +119,15 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     private static Vector3 EyeAt(int frame) => new(0, 0, -WalkStep * frame);
 
-    /// <summary>The floor's rows nearer than the doorway's foot: floor alone, the reflection that the measures read.</summary>
-    private static (int Top, int Bottom) FloorRows()
+    /// <summary>
+    /// The floor's rows nearer than the doorway's foot at <paramref name="lastFrame"/>: floor alone, the reflection that the
+    /// measures read.
+    /// </summary>
+    private static (int Top, int Bottom) FloorRows(int lastFrame)
     {
-        // The eye moves less than 1.2 m, so the row of the doorway's foot at the last measured frame bounds them all.
+        // The eye walks toward the doorway, so the row of its foot at the last frame read bounds the earlier frames' too.
         Vector2 foot = Gpu.Project(
-            point: DoorFoot - EyeAt(MeasuredFrames[^1]),
+            point: DoorFoot - EyeAt(lastFrame),
             cameraRotation: WalkerLook,
             width: Width,
             height: Height
@@ -149,22 +158,26 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <summary>The settling frame from which the truth averages the samples: the history's start no longer matters there.</summary>
     private const int TruthFrom = 4;
 
-    /// <summary>The walk over the floor of <paramref name="roughness"/>, and the settled poses (<see cref="WalkFrames"/>).</summary>
-    private static WalkFrames Walk(float roughness, bool readsReflection)
+    /// <summary>
+    /// The walk over the floor of <paramref name="roughness"/>, and the settled poses (<see cref="WalkFrames"/>) of the
+    /// <paramref name="measured"/> frames, by default <see cref="MeasuredFrames"/>.
+    /// </summary>
+    private static WalkFrames Walk(float roughness, bool readsReflection, int[]? measured = null)
     {
+        measured ??= MeasuredFrames;
         VulkanRenderer renderer = Demo();
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
             var frames = new WalkFrames(Walked: [], Settled: [], WalkedReflection: [], TrueReflection: []);
             Vector3 previous = EyeAt(0);
-            for (int frame = 0; frame <= MeasuredFrames[^1]; frame++)
+            for (int frame = 0; frame <= measured[^1]; frame++)
             {
                 Place(scene, EyeAt(frame), previous);
                 previous = EyeAt(frame);
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);
-                if (!MeasuredFrames.Contains(frame))
+                if (!measured.Contains(frame))
                     continue;
                 frames.Walked[frame] = LuminanceOf(renderer.ReadHdr());
                 if (readsReflection)
@@ -172,7 +185,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                         renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))
                     );
             }
-            foreach (int frame in MeasuredFrames)
+            foreach (int frame in measured)
             {
                 float[,] truth = new float[Height, Width];
                 for (int still = 0; still < SettlingFrames; still++)
@@ -211,7 +224,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         Dictionary<int, float[,]> settled
     )
     {
-        (int top, int bottom) = FloorRows();
+        (int top, int bottom) = FloorRows(MeasuredFrames[^1]);
         var errors = new Dictionary<int, float[,]>();
         float light = 0;
         foreach (int frame in MeasuredFrames)
@@ -264,10 +277,16 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     private const float FringeLeast = 0.02f,
         FringeMost = 0.4f;
 
-    /// <summary>The floor's pixels in a fixed order: rows from <see cref="FloorRows"/>, then columns.</summary>
+    /// <summary>The floor's pixels of the measured frames in a fixed order: rows, then columns.</summary>
     private static IEnumerable<(int X, int Y)> FloorPixels()
     {
-        (int top, int bottom) = FloorRows();
+        return FloorPixels(MeasuredFrames[^1]);
+    }
+
+    /// <summary>The floor's pixels nearer than the doorway's foot at <paramref name="lastFrame"/>, rows, then columns.</summary>
+    private static IEnumerable<(int X, int Y)> FloorPixels(int lastFrame)
+    {
+        (int top, int bottom) = FloorRows(lastFrame);
         for (int y = top; y <= bottom; y++)
         for (int x = 0; x < Width; x++)
             yield return (x, y);
@@ -546,6 +565,53 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         TestReport.Write($"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main {main}");
         output.WriteLine($"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}, main {main}");
         shards.Should().BeLessThanOrEqualTo(main / 4, $"main held {main} dark shard pixels, on its sparkles' rims");
+    }
+
+    /// <summary>
+    /// On the same walk at roughness 0.1, the lamps' reflections leave no trails on the dark floor in the late frame
+    /// (<see cref="LateFrames"/>): the walked reflection's light above the truth on the dark floor (<see cref="TrailOf"/>)
+    /// stays under <see cref="TrailMost"/> of the floor's true mean light. The spread box's noise history once fell as
+    /// slowly as it rose, so it kept the width of the lamps' noise long after their reflections had moved on, and the box
+    /// kept their light in streaks behind them: 0.43 % at frame 100. A history that falls within a few frames leaves
+    /// 0.10 %. The measured frames of the other tests end at frame 56, before the streaks grow. The
+    /// truth holds no history, so a settled pose that still holds the walk's streaks does not hide them.
+    /// </summary>
+    [Fact]
+    public void ASmoothFloorsWalkedReflectionLeavesNoTrailsOnTheDarkFloor()
+    {
+        float trail = TrailOf(Walk(26 / 255f, readsReflection: true, measured: LateFrames));
+        TestReport.Write($"trail on the dark floor {trail:F4} at roughness 0.10; at most {TrailMost:F4}");
+        output.WriteLine($"trail on the dark floor {trail:F4} at roughness 0.10, at most {TrailMost:F4}");
+        trail.Should().BeLessThanOrEqualTo(TrailMost, "a history that the box keeps after its light moved on is a trail");
+    }
+
+    /// <summary>The most light that the walked dark floor may hold above the truth, as a share of the floor's true mean light.</summary>
+    private const float TrailMost = 0.0015f;
+
+    /// <summary>
+    /// The trail of the walk's <see cref="LateFrames"/>. Both the walked reflection and the truth are averaged over 15 × 15
+    /// pixels, which keeps the streaks and drops the truth's sampling noise. On the dark floor, the pixels whose averaged
+    /// truth lies below <see cref="FringeLeast"/> of the floor's brightest (its 99th percentile), the trail is the mean of
+    /// the averaged walked light above the averaged truth, as a share of the floor's mean true light, averaged over the frames.
+    /// </summary>
+    private static float TrailOf(WalkFrames frames)
+    {
+        List<(int X, int Y)> floor = [.. FloorPixels(LateFrames[^1])];
+        return LateFrames.Average(frame =>
+        {
+            float[,] truth = frames.TrueReflection[frame];
+            float[,] walked = frames.WalkedReflection[frame];
+            Dictionary<(int X, int Y), float> trueMeans = floor.ToDictionary(
+                p => p,
+                p => BoxMean(image: truth, x: p.X, y: p.Y, radius: 7)
+            );
+            float brightest = Percentile([.. trueMeans.Values], 0.99f);
+            float light = floor.Average(p => truth[p.Y, p.X]);
+            float excess = floor
+                .Where(p => trueMeans[p] < FringeLeast * brightest)
+                .Average(p => MathF.Max(BoxMean(image: walked, x: p.X, y: p.Y, radius: 7) - trueMeans[p], 0));
+            return excess / light;
+        });
     }
 
     /// <summary>Main's grain off the edges at d5d57e2e3, before #268, at roughness 0.2.</summary>
