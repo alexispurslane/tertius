@@ -84,10 +84,21 @@ const float StillFallShare = 0.5;
 // of uniform light with hard edges, and the footprint makes it a round bump that fades smoothly (#268).
 const float FootprintShare = 0.75;
 
-// The frames after a ray of the pixel's sample hit a moved surface in which the noise history restarts from this frame's
-// spread. The box then follows a moved reflection, such as a block's, without the width of the noise that the motion
-// made. A camera's motion moves no surface, so a walk keeps the smoothed spread.
+// The frames after a ray of the pixel's sample hit a moved surface in which the history is held: the noise history
+// restarts from this frame's spread, the slow history keeps at most HeldLength frames, and the clamp moves it all the way
+// into the box. So the history follows a moved reflection, such as a block's, without the width of the noise that the
+// motion made, as the probes' hold does (#270, #300). A camera's motion moves no surface, so a walk keeps its history.
 const float HoldFrames = 4.0;
+
+// The most frames that a held slow history keeps. At its full length the box kept a sliding block's old light within
+// its width, and the reflection lagged the block by 0.82 frames at roughness 0.2, against the probes' 0.6 (#300).
+const float HeldLength = 2.0;
+
+// The share of the way into the box that the clamp moves a history outside the hold. The box's centre, the 3 x 3
+// filtered sample, is about as noisy as one sample, so a clamp on its noise alone moved a long history to a noisy value
+// that stayed for the history's length: a fine speckle on the doorway's fade and flecks along reflected edges. Half of
+// the way halves each such move, and a lasting change still closes within a few frames (#300).
+const float ClampPull = 0.5;
 
 // The most frames since motion that the noise history counts, far more than HoldFrames + NoiseFrames, after which the
 // count no longer changes the weight.
@@ -101,10 +112,6 @@ const float MostFramesSinceMotion = 255.0;
 // radius of 0 left a lamp's reflection at 0.2 grainy and with dark shards (#284). The place rule measures each place
 // against the mean sample over the same square (historyPlaceOf).
 const int FilterRadius = 1;
-
-// The roughness at which the reflected place's share in a spread box's history reaches 0 (historyPlaceOf). Below
-// SmoothRoughness it takes its full share.
-const float ReflectedShareTop = 0.3;
 
 // Whether the signal keeps the spread box (HistoryConfidence.SpreadBox): its place rule, filter and clamp.
 bool keepsSpreadBox()
@@ -335,11 +342,13 @@ HistoryPlaces onlyPlace(Reprojection r)
 // The places whose history the pixel reprojects: the surface place, or below reflectedPlaceBelow also the reflected
 // point's place, where it passes. Where both pass, the narrow box takes the one whose fast history lies nearer this
 // frame's samples, and the spread box blends both (keepsSpreadBox). There the reflected place takes the share
-// surfaceOff / (surfaceOff + reflectedOff) of the history, times a share that falls from 1 at SmoothRoughness to 0 at
-// ReflectedShareTop, where surfaceOff and reflectedOff are how far each place's fast history lies from the mean sample
-// luminance over the filter's square (meanSampleLuminance). A choice per pixel left jagged dark shards in a lamp's
-// glossy tail, where neighbors took different places (#268). The spread box tests no hit distance: its blend already
-// weighs a place by how well it fits.
+// surfaceOff / (surfaceOff + reflectedOff) of the history, where surfaceOff and reflectedOff are how far each place's
+// slow history lies from the mean sample luminance over the filter's square (meanSampleLuminance). A choice per pixel
+// left jagged dark shards in a lamp's glossy tail, where neighbors took different places (#268). The settled slow
+// histories differ only where the reflection moved, so the share follows the moving edge and does not flicker with the
+// fast histories' noise: a share capped at 1/2 at roughness 0.2 let the surface place trail the doorway's edge, and
+// shares from the fast histories brought the shards back (#300). The spread box tests no hit distance: its blend
+// already weighs a place by how well it fits.
 // A pixel without a sample has no hit distance to test, so it takes the surface place.
 HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float hitDistance)
 {
@@ -391,17 +400,18 @@ HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float
         return onlyPlace(reflected);
     }
     float mean = meanSampleLuminance(pixel);
-    float surfaceOff = abs(luminance(lastFastAt(surface).rgb) - mean);
-    float reflectedOff = abs(luminance(lastFastAt(reflected).rgb) - mean);
     if (keepsSpreadBox())
     {
+        float surfaceOff = abs(luminance(lastSlowAt(surface).rgb) - mean);
+        float reflectedOff = abs(luminance(lastSlowAt(reflected).rgb) - mean);
         HistoryPlaces places;
         places.first = surface;
         places.second = reflected;
-        places.secondShare = surfaceOff / max(surfaceOff + reflectedOff, 1e-12)
-            * clamp((ReflectedShareTop - roughness) / (ReflectedShareTop - SmoothRoughness), 0.0, 1.0);
+        places.secondShare = surfaceOff / max(surfaceOff + reflectedOff, 1e-12);
         return places;
     }
+    float surfaceOff = abs(luminance(lastFastAt(surface).rgb) - mean);
+    float reflectedOff = abs(luminance(lastFastAt(reflected).rgb) - mean);
 #ifdef TERTIUS_ACCUMULATION_TRACE
     if (reflectedOff < surfaceOff)
     {
@@ -564,9 +574,10 @@ void main()
     // The spread box's noise history and clamp (ARCHITECTURE.md, "The reflections' spread box"). The filtered sample's
     // standard deviation, smoothed over up to NoiseFrames frames as it rises and with at least NoiseFallWeight, or
     // StillFallShare of it in a still view, as it falls, restarts from this frame's for HoldFrames frames after a ray of
-    // the pixel's sample hit a moved surface. The clamp holds the reprojected slow history within spreadSigmas standard
-    // deviations of the filtered sample, and the anti-lag shortens the length by the clamp's move as the spatial clamp
-    // does. The filter's 9 taps count as one independent sample, because neighboring pixels share most of their rays.
+    // the pixel's sample hit a moved surface, while the hold also keeps the slow history short. The clamp moves the
+    // reprojected slow history ClampPull of the way, or in the hold all the way, into spreadSigmas standard deviations of
+    // the filtered sample, and the anti-lag shortens the length by the whole clamp's move as the spatial clamp does. The
+    // filter's 9 taps count as one independent sample, because neighboring pixels share most of their rays.
     vec2 noise = vec2(0.0);
     if (keepsSpreadBox() && parameters.light == SpecularLight)
     {
@@ -580,6 +591,8 @@ void main()
         bool hitMoved = imageLoad(sampleSpread, pixel).g > 0.0;
         float sinceMotion = historyLength > 0.0 && !hitMoved ? min(lastNoise2.g + 1.0, MostFramesSinceMotion) : 0.0;
         noise = vec2(lastNoise2.r, sinceMotion);
+        bool held = sinceMotion < HoldFrames;
+        historyLength = held ? min(historyLength, HeldLength) : historyLength;
         if (filters)
         {
             float weight = 1.0 / clamp(sinceMotion - HoldFrames + 1.0, 1.0, NoiseFrames);
@@ -614,7 +627,7 @@ void main()
                 // As under the narrow box, the anti-lag shortens a history to the fast cap at most.
                 historyLength = max(min(historyLength, fastCapOf(cap)),
                     historyLength * (1.0 - min(1.0, move / parameters.antiLagShare)));
-                slow.rgb = clamped;
+                slow.rgb = mix(slow.rgb, clamped, held ? 1.0 : ClampPull);
             }
         }
     }
