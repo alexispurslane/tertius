@@ -20,11 +20,16 @@ public sealed class ContactOcclusionRenderTests
 
     /// <summary>
     /// The bound of the mean change, from one draw to the next, of the open share of a still contact shadow's pixels:
-    /// 1.5 times the 0.0060 that 2 slices per draw with a history of 8 draws gave on aleph (#271). The default of 1 slice
-    /// with a history of 24 draws gives 0.0066. One slice with 16 draws gave 0.0097 and with 8 draws 0.019: one slice has
-    /// twice the variance of two, and the history divides the change by its length.
+    /// twice the 0.0058 measured with the history of 8 draws on the development Mac (2026-11-29). Each draw blends its new
+    /// slices in at 1/8, so a pass without the history changes several times as much.
     /// </summary>
-    private const float MeanChangeOfAStillShadow = 0.009f;
+    private const float MeanChangeOfAStillShadow = 0.012f;
+
+    /// <summary>
+    /// The least share of the change of a contact shadow's light that the history makes in 4 draws after its blocker
+    /// arrives or moves within the radius (<see cref="AContactShadowFollowsItsBlockerWithinFourDraws"/>).
+    /// </summary>
+    private const float LeastShareOfAChangeInFourDraws = 0.7f;
 
     /// <summary>The step of a filmed draw, in s: 60 frames a second.</summary>
     private const double FrameSeconds = 1.0 / 60;
@@ -526,6 +531,78 @@ public sealed class ContactOcclusionRenderTests
             );
     }
 
+    /// <summary>
+    /// Films the contact scene under the ambient light at 60 frames a second, one draw per frame: 40 draws with the box
+    /// moved by <paramref name="from"/> from its place, then <paramref name="drawsAfter"/> draws with it moved by
+    /// <paramref name="to"/>, the same entity. Returns the red light around <see cref="FootPoint"/> in the last draw.
+    /// </summary>
+    private static float FilmTheBoxJumping(int slices, Vector3 from, Vector3 to, int drawsAfter)
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: true, slices: slices, warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderInstance At(Vector3 offset) =>
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new Vector3(-0.25f, FloorTop, -BoxFront - 0.5f) + offset,
+                    max: new Vector3(0.25f, FloorTop + 0.5f, -BoxFront) + offset,
+                    entity: 2
+                );
+            for (int draw = 0; draw < 40 + drawsAfter; draw++)
+            {
+                RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+                scene.Instances.Add(ContactFloor(box, white));
+                scene.Instances.Add(At(draw < 40 ? from : to));
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
+            }
+
+            return RedAround(renderer.ReadHdr(), FootPoint, ContactCamera);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A blocker that arrives beside a surface, or moves within the radius, leaves the surface's history in place, and
+    /// the clamp into this draw's shares around the pixel (issue #260) cuts it only as far as those shares reach. So 4
+    /// draws after the move, the foot's light must have made at least <see cref="LeastShareOfAChangeInFourDraws"/> of its
+    /// change, from the light of a box that stayed where it was to the light of a box that stood at its new place all
+    /// along. 2 slices with a history of 8 draws make 77 % of the change on the arrival, 92 % on the move away and 101 %
+    /// on the move toward the foot. 1 slice with a history of 24 draws, which flickers as little as they do on a still
+    /// shadow, made 16 %, 69 % and 94 %: the one slice's shares around the pixel span too wide a range for the clamp, so
+    /// an arriving box's contact shadow faded in over about 24 draws (#271).
+    /// </summary>
+    [Theory]
+    [InlineData("arrives from 1 m to the side", 1.0f, 0f, 0f)]
+    [InlineData("moves 0.1 m away from the foot", 0f, 0f, -0.1f)]
+    [InlineData("moves 0.1 m toward the foot", 0f, 0f, 0.1f)]
+    public void AContactShadowFollowsItsBlockerWithinFourDraws(string move, float fromX, float toX, float toZ)
+    {
+        var from = new Vector3(fromX, 0, 0);
+        var to = new Vector3(toX, 0, toZ);
+        int slices = RendererOptions.DefaultContactOcclusionSlices;
+        float moved = FilmTheBoxJumping(slices: slices, from: from, to: to, drawsAfter: 4);
+        float still = FilmTheBoxJumping(slices: slices, from: to, to: to, drawsAfter: 4);
+        float before = FilmTheBoxJumping(slices: slices, from: from, to: from, drawsAfter: 4);
+
+        TestReport.Write(
+            $"the foot 4 draws after the box {move}, {slices} slices per draw: {moved:G4} against {still:G4} still there, {before:G4} where it was"
+                + $", {(before - moved) / (before - still):P0} of the change"
+        );
+        float done = (before - moved) / (before - still);
+        done.Should()
+            .BeGreaterThanOrEqualTo(
+                LeastShareOfAChangeInFourDraws,
+                "the clamp into this draw's shares around the pixel cuts the history where the box changed the share"
+            );
+    }
+
     [Fact]
     public void AStillContactShadowChangesLittleFromOneDrawToTheNext()
     {
@@ -569,7 +646,7 @@ public sealed class ContactOcclusionRenderTests
                 .Should()
                 .BeLessThan(
                     MeanChangeOfAStillShadow,
-                    "the history of 24 draws blends each draw's new slice in at 1/24, so a still share moves as little as with 2 slices"
+                    "the history of 8 draws blends each draw's new slices in at 1/8, so a still share moves little"
                 );
         }
         finally

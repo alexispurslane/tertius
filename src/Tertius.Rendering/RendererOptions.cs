@@ -124,17 +124,13 @@ public sealed class RendererOptions
 
     /// <summary>
     /// The slices that the contact occlusion pass walks for each pixel in each draw, 1 to
-    /// <see cref="MaxContactOcclusionSlices"/>. The pass turns them by the blue noise in every draw, and its history of 24
+    /// <see cref="MaxContactOcclusionSlices"/>. The pass turns them by the blue noise in every draw, and its history of 8
     /// draws averages them. The default is <see cref="DefaultContactOcclusionSlices"/>.
     /// </summary>
     public int ContactOcclusionSlices { get; set; } = DefaultContactOcclusionSlices;
 
-    /// <summary>
-    /// The slices per draw unless the options give another count. One slice with a history of 24 draws flickers as
-    /// little as two slices with 8, and on the deck at 2/3 scale on aleph the pass takes 0.17 ms in place of 0.29 ms
-    /// (#271).
-    /// </summary>
-    public const int DefaultContactOcclusionSlices = 1;
+    /// <summary>The slices per draw unless the options give another count.</summary>
+    public const int DefaultContactOcclusionSlices = 2;
 
     /// <summary>The most slices per draw.</summary>
     public const int MaxContactOcclusionSlices = 4;
