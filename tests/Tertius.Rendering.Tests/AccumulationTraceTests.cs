@@ -231,8 +231,7 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                     .OnlyContain(
                         pixel =>
                             MathF.Abs(Luminance(slow, pixel) - Luminance(mean, pixel))
-                            <= Luminance(deviation, pixel)
-                                + 1e-4f * (1 + Luminance(mean, pixel)),
+                            <= Luminance(deviation, pixel) + 1e-4f * (1 + Luminance(mean, pixel)),
                         "the box is the mean plus and minus its half width in every channel"
                     );
             }
@@ -306,7 +305,8 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                     .Should()
                     .OnlyContain(pixel =>
                         mean[4 * pixel + 3] * MathF.Max(Luminance(mean, pixel), 1e-4f)
-                            <= Move(unclamped: unclamped, mean: mean, halfWidth: halfWidth, pixel: pixel) + 1e-4f * (1 + Luminance(mean, pixel))
+                        <= Move(unclamped: unclamped, mean: mean, halfWidth: halfWidth, pixel: pixel)
+                            + 1e-4f * (1 + Luminance(mean, pixel))
                     );
             }
         );

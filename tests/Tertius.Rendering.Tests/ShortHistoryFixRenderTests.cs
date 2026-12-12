@@ -26,7 +26,10 @@ public sealed class ShortHistoryFixRenderTests
     /// The reflections' parameters under the narrow box: the short-history fix runs only there. The spread box of the
     /// reflections (<see cref="SpreadBox"/>) skips the fix, and the test samples carry no ray spread for it.
     /// </summary>
-    private static readonly SignalParameters Specular = SignalParameters.Specular(0.4f) with { Confidence = new NarrowBox() };
+    private static readonly SignalParameters Specular = SignalParameters.Specular(0.4f) with
+    {
+        Confidence = new NarrowBox(),
+    };
 
     /// <summary>A pixel's offset from a bright sample, in render pixels.</summary>
     private readonly record struct Tap(int X, int Y);

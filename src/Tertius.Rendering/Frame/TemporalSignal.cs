@@ -543,13 +543,31 @@ internal sealed unsafe class TemporalSignal : IDisposable
                 Ages: CreateAges(extent, part),
                 Traces: Instrumentation == HistoryInstrumentation.ControlTrace ? [CreateTrace(extent, part)] : [],
                 Spread: HoldsSpreadBox
-                    ? [CreateImage(extent: extent, imageName: $"{Name} sample spread {part}", extraUsage: ImageUsageFlags.TransferDstBit, format: SpreadFormat)]
+                    ?
+                    [
+                        CreateImage(
+                            extent: extent,
+                            imageName: $"{Name} sample spread {part}",
+                            extraUsage: ImageUsageFlags.TransferDstBit,
+                            format: SpreadFormat
+                        ),
+                    ]
                     : [],
                 Noises: HoldsSpreadBox
                     ?
                     [
-                        CreateImage(extent: extent, imageName: $"{Name} noise history {part}.0", extraUsage: 0, format: NoiseFormat),
-                        CreateImage(extent: extent, imageName: $"{Name} noise history {part}.1", extraUsage: 0, format: NoiseFormat),
+                        CreateImage(
+                            extent: extent,
+                            imageName: $"{Name} noise history {part}.0",
+                            extraUsage: 0,
+                            format: NoiseFormat
+                        ),
+                        CreateImage(
+                            extent: extent,
+                            imageName: $"{Name} noise history {part}.1",
+                            extraUsage: 0,
+                            format: NoiseFormat
+                        ),
                     ]
                     : []
             );
@@ -586,9 +604,21 @@ internal sealed unsafe class TemporalSignal : IDisposable
         // never declare there.
         if (KeepsLightAge)
         {
-            layouts.WriteStorageImage(set: set, binding: 13, image: images.Spread is [var spread] ? spread : images.Sample);
-            layouts.WriteStorageImage(set: set, binding: 14, image: images.Noises.Length == 2 ? images.LastNoise(parity) : images.Sample);
-            layouts.WriteStorageImage(set: set, binding: 15, image: images.Noises.Length == 2 ? images.Noise(parity) : images.Sample);
+            layouts.WriteStorageImage(
+                set: set,
+                binding: 13,
+                image: images.Spread is [var spread] ? spread : images.Sample
+            );
+            layouts.WriteStorageImage(
+                set: set,
+                binding: 14,
+                image: images.Noises.Length == 2 ? images.LastNoise(parity) : images.Sample
+            );
+            layouts.WriteStorageImage(
+                set: set,
+                binding: 15,
+                image: images.Noises.Length == 2 ? images.Noise(parity) : images.Sample
+            );
         }
         // The diagnostic of uncovered surfaces, which only the specular signal's temporal dispatch writes.
         if (scratch.Instrumentation == HistoryInstrumentation.LightAgeDiagnostic)
@@ -716,7 +746,8 @@ internal sealed unsafe class TemporalSignal : IDisposable
         /// <summary>The noise history that the last drawn frame wrote.</summary>
         public GpuImage LastNoise(int parity) => Noises[1 - parity];
 
-        public IEnumerable<GpuImage> All => [Sample, Slow, .. Fasts, .. Guides, .. Ages, .. Traces, .. Spread, .. Noises];
+        public IEnumerable<GpuImage> All =>
+            [Sample, Slow, .. Fasts, .. Guides, .. Ages, .. Traces, .. Spread, .. Noises];
 
         /// <summary>Whether every image has <paramref name="extent"/>.</summary>
         public bool Fit(Extent2D extent) =>

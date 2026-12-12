@@ -287,10 +287,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         float[,] steepness = new float[Height, Width];
         foreach ((int x, int y) in FloorPixels())
         {
-            float across = At(x + 1, y - 1) + 2 * At(x + 1, y) + At(x + 1, y + 1)
-                - At(x - 1, y - 1) - 2 * At(x - 1, y) - At(x - 1, y + 1);
-            float down = At(x - 1, y + 1) + 2 * At(x, y + 1) + At(x + 1, y + 1)
-                - At(x - 1, y - 1) - 2 * At(x, y - 1) - At(x + 1, y - 1);
+            float across =
+                At(x + 1, y - 1)
+                + 2 * At(x + 1, y)
+                + At(x + 1, y + 1)
+                - At(x - 1, y - 1)
+                - 2 * At(x - 1, y)
+                - At(x - 1, y + 1);
+            float down =
+                At(x - 1, y + 1)
+                + 2 * At(x, y + 1)
+                + At(x + 1, y + 1)
+                - At(x - 1, y - 1)
+                - 2 * At(x, y - 1)
+                - At(x + 1, y - 1);
             steepness[y, x] = MathF.Sqrt(across * across + down * down);
         }
         float least = Percentile([.. FloorPixels().Select(p => steepness[p.Y, p.X])], 1 - EdgeShare);
@@ -474,9 +484,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     public void AGlossyFloorOfRoughness02UnderAWalkingEyeShowsAtMostHalfOfMainsGrainOffItsEdges()
     {
         float grain = GrainOffEdgesOf(Walk(51 / 255f, readsReflection: false));
-        TestReport.Write($"grain off the edges {grain:F4} at roughness 0.20; half of main's: {MainGrainOffEdges20 / 2:F4}");
+        TestReport.Write(
+            $"grain off the edges {grain:F4} at roughness 0.20; half of main's: {MainGrainOffEdges20 / 2:F4}"
+        );
         output.WriteLine($"grain off the edges {grain:F4} at roughness 0.20, main {MainGrainOffEdges20:F4}");
-        grain.Should().BeLessThanOrEqualTo(MainGrainOffEdges20 / 2, $"main's grain off the edges was {MainGrainOffEdges20:F4}");
+        grain
+            .Should()
+            .BeLessThanOrEqualTo(MainGrainOffEdges20 / 2, $"main's grain off the edges was {MainGrainOffEdges20:F4}");
     }
 
     /// <summary>
@@ -491,8 +505,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     public void ASmoothFloorsWalkedReflectionStaysAsNearTheTruthOnItsEdgesAsMainsDid(int roughness255, float main)
     {
         float error = EdgeErrorOf(Walk(roughness255 / 255f, readsReflection: true));
-        TestReport.Write($"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}");
-        output.WriteLine($"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}");
+        TestReport.Write(
+            $"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}"
+        );
+        output.WriteLine(
+            $"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}"
+        );
         error.Should().BeLessThanOrEqualTo(main, $"main's error on the edges was {main:F4} of the true mean light");
     }
 

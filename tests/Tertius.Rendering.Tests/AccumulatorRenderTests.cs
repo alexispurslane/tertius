@@ -52,7 +52,10 @@ public sealed partial class AccumulatorRenderTests
     /// </summary>
     /// <param name="reflectedPlaceBelow">The roughness below which reprojection also tests the reflected point.</param>
     internal static SignalParameters NarrowSpecular(float reflectedPlaceBelow) =>
-        SignalParameters.Specular(reflectedPlaceBelow) with { Confidence = new NarrowBox() };
+        SignalParameters.Specular(reflectedPlaceBelow) with
+        {
+            Confidence = new NarrowBox(),
+        };
 
     /// <summary>The ambient light of the scenes, the same from the sky and from the ground, so that the environment's
     /// closed form is this light in every direction.</summary>

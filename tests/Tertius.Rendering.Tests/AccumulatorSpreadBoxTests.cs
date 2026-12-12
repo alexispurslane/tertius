@@ -49,7 +49,9 @@ public sealed partial class AccumulatorRenderTests
                     Continue(renderer, scene, frames: 1);
 
                     (Vector3 light, float length) = CenterOf(renderer, sample, part: 0);
-                    length.Should().Be(SignalParameters.Specular(0).FastCap + 1, "the cut keeps the fast cap, then blends");
+                    length
+                        .Should()
+                        .Be(SignalParameters.Specular(0).FastCap + 1, "the cut keeps the fast cap, then blends");
                     light.X.Should().BeInRange(1.99f, 2, "the clamp moved the history to the step's edge of the box");
                 }
             );
@@ -97,7 +99,10 @@ public sealed partial class AccumulatorRenderTests
                         .Where(pixel => !Witness(pixel))
                         .Select(pixel => lengths[pixel])
                         .Should()
-                        .OnlyContain(length => length == FullRateFrames, "light evidence cuts every reflection of its block");
+                        .OnlyContain(
+                            length => length == FullRateFrames,
+                            "light evidence cuts every reflection of its block"
+                        );
                 }
             );
 
