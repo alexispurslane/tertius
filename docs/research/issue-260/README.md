@@ -4,7 +4,7 @@
 
 - On the boarding walk, the walker's boots left dark boot-shaped copies on the floor for about 8 frames.
 - The trail was in the contact occlusion's history, not in the screen probes' temporal filter, as the issue first supposed.
-- The fix clamps the contact occlusion's history into the range of its neighbors' new shares. The copies are gone, and the deck's frame span grows by 0.018 ms.
+- The fix clamps the contact occlusion's history into the range of its neighbors' new shares. The copies are gone. The pass costs 0.019 ms more than on main, and the deck's frame span stays within its noise.
 
 ## Terms
 
@@ -27,7 +27,9 @@ The surface test keeps a pixel's history while its surface stays. A blocker that
 
 ## The fix
 
-Before its blend, each pixel clamps its last share into the range of this draw's shares of the 3 × 3 pixels around it (THE CLAMP in `contact_occlusion.comp`). The neighbors' shares come through shared memory inside the 8 × 8 group, so no share is computed twice. A pixel on a group's edge clamps to the neighbors that the group holds.
+Before its blend, each pixel clamps its last share into the range of this draw's shares of the 3 × 3 pixels around it (THE CLAMP in `contact_occlusion.comp`). The pass runs in two dispatches. The first writes each pixel's fresh share, the share of this draw alone, into an image. The second clamps and blends, so every pixel sees its whole 3 × 3.
+
+The first version clamped inside one dispatch, through the shared memory of each 8 × 8 group, and computed no share twice. But a pixel on a group's edge then clamped against 4 or 6 shares instead of 9. A narrower range pulls a still history to one draw's noise more often, and the groups' edge columns and rows flickered 15% more than the ones beside them (see "Measurements"). The pictures and the video below come from that first version. The two versions clamp the same trail, and they differ only in that flicker.
 
 Columns: main, the clamp, contact occlusion off.
 
@@ -52,14 +54,22 @@ The probes' 2.5% is not their pixel filter: with that history cut to 1 frame, 1.
 Other tests:
 
 - `AContactShadowFadesWithinTwoDrawsAfterItsBlockerMovesAway` (24 draws before): 2 draws after a box moved 1 m, its old foot reads 0.0900 against 0.0901 without contact occlusion. Without the clamp it reads 0.0711.
-- `AStillContactShadowChangesLittleFromOneDrawToTheNext`: a still shadow changes 0.0067 per draw, against 0.0058 without the clamp. The bound is 0.012.
+- `AStillContactShadowChangesLittleFromOneDrawToTheNext`: a still shadow changes 0.0060 per draw with the two dispatches, 0.0067 with the one, and 0.0058 without the clamp. The bound is 0.012.
+- `AStillContactShadowChangesAsLittleOnTheEdgesOfThePassesGroupsAsBesideThem`: over 32 draws of a still shadow, the mean change per draw in the groups' edge columns and rows (x or y modulo 8 of 0 or 7), against the columns and rows beside them (1 or 6). The bound is 1.05 times.
 
-The cost on aleph's RX 9060 XT, the deck (`scripts/temporal-upscale-timing.json`, 1920 × 1080), 5 runs per tree against main 5406484f0, medians of the run means:
+| Clamp | Edge columns and rows | Beside them | Ratio |
+|---|---|---|---|
+| One dispatch, the window cut at the groups' edges | 0.00748 | 0.00652 | 1.15 |
+| Two dispatches, the whole 3 × 3 | 0.00647 | 0.00636 | 1.02 |
 
-| Measure | main | The clamp |
-|---|---|---|
-| Frame span | 9.621 ms | 9.639 ms |
-| Contact occlusion pass | 0.265 ms | 0.277 ms |
+The cost on aleph's RX 9060 XT, the deck (`scripts/temporal-upscale-timing.json`, 1920 × 1080), 5 runs per tree against main 5406484f0, medians of the run means (`tools/ab-timing/ab_report.py`):
+
+| Measure | main | One dispatch | Two dispatches |
+|---|---|---|---|
+| Frame span without the capture pass, against main | 9.343 ms | +0.014 ms | −0.045 ms |
+| Contact occlusion pass | 0.266 ms | 0.275 ms | 0.285 ms |
+
+Both frame-span changes are within the runs' spread of 0.174 ms. The second dispatch costs 0.010 ms.
 
 ## Reproduction
 

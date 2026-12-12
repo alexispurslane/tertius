@@ -5,9 +5,10 @@
 // pyramid's finest level, keeps the steepest horizon on each side of each slice from the slabs that the line from the
 // point passes through within Radius, and integrates the cosine over the arc between the horizons in closed form
 // (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"). It divides by the same
-// integral without any blocker, so a pixel with no blocker gets exactly 1. Then it blends the share into its history,
-// reprojected through the surface test's taps and clamped to the range of its neighbors' shares (THE CLAMP), and writes
-// the result for the composite.
+// integral without any blocker, so a pixel with no blocker gets exactly 1, and writes it to the fresh-share image. A
+// second dispatch of the same shader (contactOcclusionBlend) blends each pixel's share into its history, reprojected
+// through the surface test's taps and clamped to the range of its neighbors' shares (THE CLAMP), and writes the result
+// for the composite.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -26,6 +27,7 @@ layout(set = 3, binding = 2, rgba16f) uniform readonly image2D motionTarget;   /
 layout(set = 3, binding = 3, rg16f) uniform readonly image2D lastHistory;      // the last frame's: share, length
 layout(set = 3, binding = 4, rg16f) uniform writeonly image2D history;         // this frame's
 layout(set = 3, binding = 5, rg16f) uniform writeonly image2D openShare;       // the composite's: share, length
+layout(set = 3, binding = 6, rg16f) uniform image2D freshShare;                // this draw's share, before the history
 
 #include "signals.glsl"
 
@@ -47,6 +49,8 @@ const float FalloffShare = 0.2;
 // The slices of each pixel in each draw, spread evenly over half a turn from the blue noise's angle
 // (RendererOptions.ContactOcclusionSlices).
 layout(constant_id = 14) const int contactOcclusionSlices = 2;
+// True in the pipeline of the second dispatch, which blends the fresh shares into the history (ContactOcclusionPass).
+layout(constant_id = 12) const bool contactOcclusionBlend = false;
 // The steps on each side of a slice, at the squares of evenly spaced fractions of the radius on the screen.
 const int Steps = 4;
 // The height above a point's tangent plane up to which a blocker counts as that plane, as a share of the point's view
@@ -168,17 +172,14 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
 // The last frame's share and length at a reprojection, or 0 and 0 without history.
 HISTORY_READER(lastShareAt, lastHistory)
 
-// Each invocation's share of this draw, for its neighbors' clamp: NoShare for a pixel without a surface.
+// Each pixel's share of this draw, in the fresh-share image: NoShare for a pixel without a surface.
 const float NoShare = -1.0;
-shared float freshShares[8][8];
 
-void main()
+// The first dispatch: each pixel's share of this draw alone.
+void writeFreshShare(ivec2 pixel)
 {
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 local = ivec2(gl_LocalInvocationID.xy);
     vec2 center = vec2(pixel) + 0.5;
-    bool inside = all(lessThan(pixel, ivec2(frame.viewport.xy)));
-    float eyeDistance = inside ? texelFetch(gbufferDistance, pixel, 0).r : 0.0;
+    float eyeDistance = texelFetch(gbufferDistance, pixel, 0).r;
     float fresh = NoShare;
     if (eyeDistance > 0.0)
     {
@@ -188,10 +189,13 @@ void main()
         vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
         fresh = openShareAt(center, point, normal, noise.y, noise.x);
     }
-    freshShares[local.y][local.x] = fresh;
-    barrier();
-    if (!inside)
-        return;
+    imageStore(freshShare, pixel, vec4(fresh, 0.0, 0.0, 0.0));
+}
+
+// The second dispatch: the history, clamped and blended with this draw's share, for the next draw and the composite.
+void blendShare(ivec2 pixel)
+{
+    float fresh = imageLoad(freshShare, pixel).r;
     if (fresh == NoShare)
     {
         imageStore(history, pixel, vec4(1.0, 0.0, 0.0, 0.0));
@@ -202,24 +206,40 @@ void main()
     // THE CLAMP. The history keeps the share of the surface point, but a blocker that moves changes the share without
     // changing the surface, so the surface test keeps a history that no longer holds: the dark trail of a walking boot
     // (issue #260). So the history first moves into the range of this draw's shares of the pixel and its neighbors in
-    // the 3 x 3 around it, inside the invocation's group of 8 x 8. Each draw turns the slices by the blue noise, so the
-    // neighbors sample other directions, and their range holds the share of a still blocker.
+    // the 3 x 3 around it, within the viewport. Each draw turns the slices by the blue noise, so the neighbors sample
+    // other directions, and their range holds the share of a still blocker. The shares come from the first dispatch, so
+    // every pixel sees its whole 3 x 3: a clamp inside one dispatch's groups of 8 x 8 cut the window on the groups'
+    // edges, and the edge pixels flickered 15% more than the rest, in a lattice of 8 px.
+    ivec2 first = max(pixel - 1, ivec2(0));
+    ivec2 last = min(pixel + 1, ivec2(frame.viewport.xy) - 1);
     float low = fresh, high = fresh;
-    for (int y = max(local.y - 1, 0); y <= min(local.y + 1, 7); y++)
-        for (int x = max(local.x - 1, 0); x <= min(local.x + 1, 7); x++)
+    for (int y = first.y; y <= last.y; y++)
+        for (int x = first.x; x <= last.x; x++)
         {
-            float neighbor = freshShares[y][x];
+            float neighbor = imageLoad(freshShare, ivec2(x, y)).r;
             if (neighbor != NoShare)
             {
                 low = min(low, neighbor);
                 high = max(high, neighbor);
             }
         }
+    vec2 center = vec2(pixel) + 0.5;
     vec4 motion = imageLoad(motionTarget, pixel);
     Reprojection r = reprojectionOf(readPlace(center, motion), surfacePassBits(imageLoad(surfaceTest, pixel).r));
-    vec2 last = lastShareAt(r).rg;
-    float frames = min(last.y + 1.0, Cap);
-    float share = mix(clamp(last.x, low, high), fresh, 1.0 / frames);
+    vec2 lastShare = lastShareAt(r).rg;
+    float frames = min(lastShare.y + 1.0, Cap);
+    float share = mix(clamp(lastShare.x, low, high), fresh, 1.0 / frames);
     imageStore(history, pixel, vec4(share, frames, 0.0, 0.0));
     imageStore(openShare, pixel, vec4(share, frames, 0.0, 0.0));
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy))))
+        return;
+    if (contactOcclusionBlend)
+        blendShare(pixel);
+    else
+        writeFreshShare(pixel);
 }

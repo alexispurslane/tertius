@@ -47,6 +47,7 @@ public sealed class ShaderConstantsTests
         ["contact_occlusion.comp"] = new()
         {
             [ShaderConstants.ContactOcclusionSlicesId] = new(Type: "int", Default: 2),
+            [ShaderConstants.ContactOcclusionBlendId] = False,
         },
         // The cache's update lights its rays' hits as the probes' rays do (ray_hit.glsl).
         ["screen_probe_cache.comp"] = new()
