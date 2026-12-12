@@ -152,7 +152,9 @@ public sealed partial class ProbeLevelRenderTests
     {
         double guided = CeilingCacheLight(guiding: true);
         double plain = CeilingCacheLight(guiding: false);
-        (guided / plain).Should().BeApproximately(1, 0.03, $"guided cache rays read {guided:F4} and plain rays {plain:F4}");
+        (guided / plain)
+            .Should()
+            .BeApproximately(1, 0.03, $"guided cache rays read {guided:F4} and plain rays {plain:F4}");
     }
 
     /// <summary>

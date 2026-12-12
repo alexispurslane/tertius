@@ -1406,7 +1406,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// for the device to be idle and submits its own copy.
     /// </summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
-    internal (System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes, System.Numerics.Vector3 Light)[] ReadScreenProbeCacheCells()
+    internal (
+        System.Numerics.Vector3 Place,
+        System.Numerics.Vector4[] Lobes,
+        System.Numerics.Vector3 Light
+    )[] ReadScreenProbeCacheCells()
     {
         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
         float[] header =
@@ -1420,7 +1424,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
         const int Words = ScreenProbePass.CacheCellWords;
-        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes, System.Numerics.Vector3 Light)> guides = [];
+        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes, System.Numerics.Vector3 Light)> guides =
+        [];
         for (int at = 0; at + Words <= cells.Length; at += Words)
         {
             // head.w holds the flags as bits, and bit 0 marks a cell with an anchor (probe_cache.glsl's CacheAnchored).
@@ -1436,7 +1441,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ];
             // The two lights follow the head and the anchor: rgb, then the samples.
             System.Numerics.Vector3 light =
-                (new System.Numerics.Vector3(cells.AsSpan(at + 8, 3)) + new System.Numerics.Vector3(cells.AsSpan(at + 12, 3))) / 2;
+                (
+                    new System.Numerics.Vector3(cells.AsSpan(at + 8, 3))
+                    + new System.Numerics.Vector3(cells.AsSpan(at + 12, 3))
+                ) / 2;
             guides.Add((Place: anchor - offset, Lobes: lobes, Light: light));
         }
         return [.. guides];
