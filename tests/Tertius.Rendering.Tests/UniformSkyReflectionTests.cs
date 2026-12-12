@@ -128,6 +128,313 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Under a uniform sky of 1, a white non-metal wall that stands on a white non-metal floor of roughness
+    /// <paramref name="roughness255"/>/255, and a low box on that floor, read within <see cref="SkyShare"/> of the
+    /// shading model's closed form in every band near the corner and near the box's top edge. Under a uniform sky every
+    /// white surface sends about the sky's light, so the closed form is the exact answer there too. A probe knows the
+    /// light only above its own plane, so a pixel on another plane, as the wall's foot beside the floor's probes, must
+    /// not read the probe's cells below that plane as dark (#292). When it did, the wall read 0.855 of main's light just
+    /// above the floor, and the box's top 0.726 of it just behind the edge.
+    /// </summary>
+    [Theory]
+    [InlineData(128)]
+    [InlineData(255)]
+    public void AWhiteNonMetalCornerAndEdgeUnderAUniformSkyReadTheShadingModelsLight(int roughness255)
+    {
+        var material = new MaterialDesc(
+            BaseColor: Vector4.One,
+            Roughness: roughness255 / 255f,
+            Model: new StandardShading(Metallic: 0)
+        );
+        float[] probes = CornerUnderAUniformSky(material: material, probes: true);
+        float[] model = CornerUnderAUniformSky(material: material, probes: false);
+        int corner = PixelOf(CornerPoint).Y;
+        int left = PixelOf(CornerPoint + new Vector3(-1.5f, 0, 0)).X,
+            right = PixelOf(CornerPoint + new Vector3(1.5f, 0, 0)).X;
+        (int edgeLeft, int edge) = PixelOf(EdgePoint + new Vector3(-0.3f, 0, 0));
+        int edgeRight = PixelOf(EdgePoint + new Vector3(0.3f, 0, 0)).X;
+        var shares = new List<float>();
+        void Band(string place, int top, int bottom, int x0, int x1)
+        {
+            float share =
+                AreaMean(rgba: probes, top: top, bottom: bottom, x0: x0, x1: x1)
+                / AreaMean(rgba: model, top: top, bottom: bottom, x0: x0, x1: x1);
+            shares.Add(share);
+            output.WriteLine(
+                $"roughness {roughness255 / 255f:F2}, {place}, rows {top}-{bottom - 1}: {share:F4} of the closed form"
+            );
+        }
+        for (int top = corner - CornerRows; top < corner; top += CornerBand)
+            Band(place: "wall", top: top, bottom: top + CornerBand, x0: left, x1: right);
+        for (int top = corner; top < corner + CornerRows; top += CornerBand)
+            Band(place: "floor", top: top, bottom: top + CornerBand, x0: left, x1: right);
+        for (int top = edge - EdgeRows; top < edge + EdgeRows; top += EdgeBand)
+            Band(place: "box", top: top, bottom: top + EdgeBand, x0: edgeLeft, x1: edgeRight);
+        shares
+            .Should()
+            .OnlyContain(
+                s => s >= 1 - SkyShare && s <= 1 + SkyShare,
+                "a probe's cells below its own plane are unknown to a pixel on another plane, not dark"
+            );
+    }
+
+    /// <summary>
+    /// Under a uniform sky of 1, a white non-metal wall of roughness 1 stands on a black floor that sends no light. The
+    /// floor runs 14 m out from the wall, so the wall sees the sky in its upper half and the black floor in its lower
+    /// half at every height up to <see cref="WallReferenceHeight"/>, and its foot reads within <see cref="SkyShare"/> of
+    /// its light at that height. A probe on the floor knows only the sky above the floor, so a pixel at the wall's foot
+    /// takes the light below the floor's plane from the wall's probes, whose rays meet the floor (THE KNOWN SHARE in
+    /// screen_probe.glsl). Had that pixel taken the floor probes' light below their plane to be like their light above
+    /// it, the foot would read up to a third more (#292).
+    /// </summary>
+    [Fact]
+    public void AWhiteWallOnABlackFloorReadsAtItsFootTheLightThatItReadsAboveIt()
+    {
+        var wall = new MaterialDesc(BaseColor: Vector4.One, Roughness: 1, Model: new StandardShading(Metallic: 0));
+        var black = new MaterialDesc(
+            BaseColor: Vector4.UnitW,
+            Roughness: 1,
+            Reflectance: 0,
+            Model: new StandardShading(Metallic: 0)
+        );
+        float[] rgba = CornerUnderAUniformSky(material: wall, probes: true, floor: black);
+        int corner = PixelOf(CornerPoint).Y;
+        int left = PixelOf(CornerPoint + new Vector3(-1.5f, 0, 0)).X,
+            right = PixelOf(CornerPoint + new Vector3(1.5f, 0, 0)).X;
+        int reference = PixelOf(CornerPoint + new Vector3(0, WallReferenceHeight, 0)).Y;
+        int foot = PixelOf(CornerPoint + new Vector3(0, WallFootHeight, 0)).Y;
+        float above = AreaMean(rgba: rgba, top: reference - 4, bottom: reference + 4, x0: left, x1: right);
+        var shares = new List<float>();
+        for (int top = foot; top + 4 <= corner; top += 4)
+        {
+            float share = AreaMean(rgba: rgba, top: top, bottom: top + 4, x0: left, x1: right) / above;
+            shares.Add(share);
+            output.WriteLine($"wall on a black floor, rows {top}-{top + 3}: {share:F4} of its light at row {reference}");
+        }
+        shares
+            .Should()
+            .OnlyContain(
+                s => s >= 1 - SkyShare && s <= 1 + SkyShare,
+                "below the floor's plane a floor probe sees the black floor, not more sky"
+            );
+    }
+
+    /// <summary>
+    /// Under a uniform sky of 1, a white non-metal box of roughness 1 stands on a black floor that sends no light. Its
+    /// top sees only the sky, so within two probe tiles behind its front edge the top reads within
+    /// <see cref="SkyShare"/> of the shading model's closed form. Its front face sees the sky above and the black floor
+    /// below, as the face of a tall pillar does at the same height, so within two probe tiles below the edge the face
+    /// reads within <see cref="SkyShare"/> of the pillar's face. A front-face probe does not know the sky past the edge
+    /// above the top, and a top probe does not know the black floor below the face, so each pixel takes those
+    /// directions from the probes on its own plane, which outweigh the others (KnownSharePower in
+    /// screen_probe_integrate.comp, #292). Counted by its known share alone, a top probe took the floor below the face
+    /// to hold sky, and the face read 1.148 times the pillar's just below the edge.
+    /// </summary>
+    [Fact]
+    public void AWhiteBoxOnABlackFloorReadsAtItsTopEdgeTheLightOfFacesWithoutAnEdge()
+    {
+        float boxHeight = EdgePoint.Y - FloorHeight;
+        float[] box = BoxOnAFloor(height: boxHeight, probes: true);
+        float[] model = BoxOnAFloor(height: boxHeight, probes: false);
+        float[] pillar = BoxOnAFloor(height: PillarHeight, probes: true);
+        (int x0, int edge) = PixelOf(EdgePoint + new Vector3(-0.3f, 0, 0));
+        int x1 = PixelOf(EdgePoint + new Vector3(0.3f, 0, 0)).X;
+        int back = PixelOf(EdgePoint + new Vector3(0, 0, -1)).Y;
+        int reach = 2 * (int)ProbeTile;
+        var shares = new List<float>();
+        void Band(string place, float[] reference, int top)
+        {
+            float share =
+                AreaMean(rgba: box, top: top, bottom: top + EdgeBand, x0: x0, x1: x1)
+                / AreaMean(rgba: reference, top: top, bottom: top + EdgeBand, x0: x0, x1: x1);
+            shares.Add(share);
+            output.WriteLine($"box on a black floor, {place}, rows {top}-{top + EdgeBand - 1}: {share:F4}");
+        }
+        for (int top = edge - EdgeBand; top > back + 1 && top >= edge - reach; top -= EdgeBand)
+            Band(place: "top against the closed form", reference: model, top: top);
+        for (int top = edge + 1; top + EdgeBand <= edge + 1 + reach; top += EdgeBand)
+            Band(place: "front face against the pillar's face", reference: pillar, top: top);
+        shares
+            .Should()
+            .OnlyContain(
+                s => s >= 1 - SkyShare && s <= 1 + SkyShare,
+                "behind a probe's plane the probe's own surface does not extend"
+            );
+    }
+
+    /// <summary>
+    /// Under a uniform sky of 1, the face of a white non-metal pillar of roughness 1 that stands on a white floor reads
+    /// within <see cref="SkyShare"/> of the shading model's closed form, from the box's height of
+    /// <see cref="EdgePoint"/> down to the frame's bottom. The frame shows no floor in front of the pillar, so no
+    /// probe's ray but those of the face's own probes meets the face. Those probes read the cache at their own point,
+    /// which makes and keeps the cache's cell of the face (THE OWN CELL in screen_probe_trace.comp). Without that read,
+    /// the face had no cell, the cache's rays from the floor read no bounce from it, and the face read 0.93 of the
+    /// closed form, against 0.995 on main (#292).
+    /// </summary>
+    [Fact]
+    public void AWhitePillarOnAWhiteFloorReadsTheShadingModelsLightOnItsFace()
+    {
+        var white = new MaterialDesc(BaseColor: Vector4.One, Roughness: 1, Model: new StandardShading(Metallic: 0));
+        float[] probes = BoxOnAFloor(height: PillarHeight, probes: true, floor: white);
+        float[] model = BoxOnAFloor(height: PillarHeight, probes: false, floor: white);
+        (int x0, int top) = PixelOf(EdgePoint + new Vector3(-0.3f, 0, 0));
+        int x1 = PixelOf(EdgePoint + new Vector3(0.3f, 0, 0)).X;
+        var shares = new List<float>();
+        for (; top + CornerBand <= Height; top += CornerBand)
+        {
+            float share =
+                AreaMean(rgba: probes, top: top, bottom: top + CornerBand, x0: x0, x1: x1)
+                / AreaMean(rgba: model, top: top, bottom: top + CornerBand, x0: x0, x1: x1);
+            shares.Add(share);
+            output.WriteLine($"pillar on a white floor, rows {top}-{top + CornerBand - 1}: {share:F4} of the closed form");
+        }
+        shares
+            .Should()
+            .OnlyContain(
+                s => s >= 1 - SkyShare && s <= 1 + SkyShare,
+                "the face's probes keep the cache's cell of the face, whose bounce lights the floor before it"
+            );
+    }
+
+    /// <summary>
+    /// The height in m of the pillar of <see cref="AWhiteBoxOnABlackFloorReadsAtItsTopEdgeTheLightOfFacesWithoutAnEdge"/>,
+    /// whose top lies above the eye, far from the rows read.
+    /// </summary>
+    private const float PillarHeight = 3;
+
+    /// <summary>The render pixels on a side of a screen probe's tile.</summary>
+    private const uint ProbeTile = 16;
+
+    /// <summary>
+    /// The height in m of the wall's band of <see cref="AWhiteWallOnABlackFloorReadsAtItsFootTheLightThatItReadsAboveIt"/>
+    /// that the foot reads against, and the top of the foot. From 0.4 m up the floor's far edge, 14 m out, lies 1.6°
+    /// below the horizon, so the sky below the horizon adds about 1.8% there.
+    /// </summary>
+    private const float WallReferenceHeight = 0.4f,
+        WallFootHeight = 0.25f;
+
+    /// <summary>The middle of the wall's foot: the wall's face stands at z = −4 on the floor.</summary>
+    private static readonly Vector3 CornerPoint = new(-2, FloorHeight, -4);
+
+    /// <summary>The middle of the low box's top front edge, 0.5 m above the floor.</summary>
+    private static readonly Vector3 EdgePoint = new(1.5f, FloorHeight + 0.5f, -2.5f);
+
+    /// <summary>The rows read on each side of the corner's line, in bands of <see cref="CornerBand"/> rows.</summary>
+    private const int CornerRows = 48,
+        CornerBand = 8;
+
+    /// <summary>The rows read on each side of the box's edge, in bands of <see cref="EdgeBand"/> rows.</summary>
+    private const int EdgeRows = 12,
+        EdgeBand = 4;
+
+    /// <summary>
+    /// The floor of <see cref="FloorUnderAUniformSky"/> with a wall 20 m wide, 4 m tall and 0.2 m thick whose face
+    /// stands at <see cref="CornerPoint"/>, and a box of 1 m by 0.5 m by 1 m whose top front edge runs through
+    /// <see cref="EdgePoint"/>, all of <paramref name="material"/> except the floor, of <paramref name="floor"/> where
+    /// given, seen by a level eye.
+    /// </summary>
+    private static float[] CornerUnderAUniformSky(MaterialDesc material, bool probes, MaterialDesc? floor = null) =>
+        UnderAUniformSky(
+            probes: probes,
+            build: (renderer, scene) =>
+            {
+                scene.Instances.Add(Floor(renderer, floor ?? material));
+                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+                MaterialId white = renderer.CreateMaterial(material with { NormalMap = FlatNormalMap(renderer) });
+                scene.Instances.Add(
+                    Block(
+                        box: box,
+                        material: white,
+                        center: new(0, FloorHeight + 2, CornerPoint.Z - 0.1f),
+                        size: new(20, 4, 0.2f)
+                    )
+                );
+                scene.Instances.Add(
+                    Block(
+                        box: box,
+                        material: white,
+                        center: new(EdgePoint.X, FloorHeight + 0.25f, EdgePoint.Z - 0.5f),
+                        size: new(1, 0.5f, 1)
+                    )
+                );
+            }
+        );
+
+    /// <summary>A black floor of roughness 1 and no reflectance.</summary>
+    private static readonly MaterialDesc BlackFloor = new(
+        BaseColor: Vector4.UnitW,
+        Roughness: 1,
+        Reflectance: 0,
+        Model: new StandardShading(Metallic: 0)
+    );
+
+    /// <summary>
+    /// A white non-metal box of roughness 1, 1 m wide and deep and <paramref name="height"/> m tall, whose front face
+    /// stands under <see cref="EdgePoint"/>, on a floor of <paramref name="floor"/>, black where not given, seen by a
+    /// level eye.
+    /// </summary>
+    private static float[] BoxOnAFloor(float height, bool probes, MaterialDesc? floor = null) =>
+        UnderAUniformSky(
+            probes: probes,
+            build: (renderer, scene) =>
+            {
+                scene.Instances.Add(Floor(renderer, floor ?? BlackFloor));
+                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+                MaterialId white = renderer.CreateMaterial(
+                    new MaterialDesc(BaseColor: Vector4.One, Roughness: 1, NormalMap: FlatNormalMap(renderer))
+                );
+                scene.Instances.Add(
+                    Block(
+                        box: box,
+                        material: white,
+                        center: new(EdgePoint.X, FloorHeight + height / 2, EdgePoint.Z - 0.5f),
+                        size: new(1, height, 1)
+                    )
+                );
+            }
+        );
+
+    /// <summary>
+    /// The scene that <paramref name="build"/> adds under a uniform sky of 1, settled and read, with the screen probes
+    /// where <paramref name="probes"/> holds and with the shading model's sky light alone where it does not.
+    /// </summary>
+    private static float[] UnderAUniformSky(bool probes, Action<VulkanRenderer, RenderSnapshot> build)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: probes ? ScreenTrace.Default : new NoScreenTrace(),
+            screenProbes: probes,
+            upscaling: new NoUpscaling()
+        );
+        try
+        {
+            RenderSnapshot scene = Gray(1);
+            build(renderer, scene);
+            for (int frame = 0; frame < SettlingFrames; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            return renderer.ReadHdr();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float AreaMean(float[] rgba, int top, int bottom, int x0, int x1)
+    {
+        float sum = 0;
+        for (int y = top; y < bottom; y++)
+        for (int x = x0; x < x1; x++)
+            sum += At(rgba, (x, y)).Y;
+        return sum / ((bottom - top) * (x1 - x0));
+    }
+
+    /// <summary>
     /// The most that a band of the floor with <see cref="LeaningNormalMap"/> may read above the same band with a flat
     /// map, as a share of the flat one's. Main d702b4210 reads at most 0.050 above, and the division by the share above
     /// the plane, with the least share of 0.5, at most 0.196 above (rows 190 to 209 at roughness 0.25). With a least

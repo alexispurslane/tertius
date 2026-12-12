@@ -25,7 +25,9 @@
 // plane bring no light (THE SURFACE BELOW in screen_probe_trace.comp). So the read of the cells divides by the share
 // of the cells' weights above the plane (shareAbove in screen_probe.glsl), and the harmonics' light around the
 // dominant direction divides by the share of its cosine lobe above the plane, (1 + cos θ) / 2, with θ the angle
-// between that direction and the normal. Without the division, a white metal floor of roughness 0.25 under a uniform
+// between that direction and the normal. A probe on another plane counts by its own shares instead (THE KNOWN SHARE
+// in screen_probe.glsl, addProbe). The diffuse light divides by the same shares over those of the pixel's own plane, so
+// a probe on that plane counts as before. Without the division, a white metal floor of roughness 0.25 under a uniform
 // sky reflected 0.75 of the sky's light near the horizon (UniformSkyReflectionTests), where the dominant direction
 // grazes the floor and half of its cells lie below.
 // Before #292 the cells held the surface's own light below the plane. On a non-metal that light is not dark, and the
@@ -68,6 +70,16 @@ const float MovedCellWeight = 0.05;
 // light, against 1.05 times before #286. Since #292 those cells hold no light below the plane, and no band reads more
 // than 1.13 times the flat map's light.
 const float LeastShareAbove = 0.5;
+
+// The power of a probe's known share of the pixel's diffuse lobe, over the pixel's own share, that its weight takes
+// (THE KNOWN SHARE in screen_probe.glsl). A probe on the pixel's plane keeps its weight. A probe at right angles to
+// the pixel, at a corner or an edge, keeps 1/16 of it, so that the probes on the pixel's own plane, which know the
+// directions past the corner or the edge, outweigh it. Counted by its known share alone, such a probe takes the
+// directions that it does not know to hold the light that it knows. Where only such probes stand, the factor is common
+// to them and cancels. A white box's front face on a black floor under a uniform sky read 1.148 times a tall pillar's
+// face just below the box's top edge with a power of 1, 1.016 with 4 and 0.998 with 8. A neighbor on a curved surface
+// turned 30° away keeps 0.76 of its weight with 4.
+const float KnownSharePower = 4.0;
 
 // THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
 // moved mark in the probe, and its diffuse light where a marked cell lies in the hemisphere around its normal. The
@@ -157,7 +169,8 @@ vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
 // octahedron's lower faces meet there, and a corner's onto the opposite corner. Near a border's middle a fold can land
 // on a cell that the 3 × 3 cells already hold, and that copy takes no weight, so each cell counts once. above is the
 // share of the weights above the plane of the unit normal (THE HORIZON).
-void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weights[9], out float above)
+void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weights[9], out vec3 middles[9],
+    out float above)
 {
     ivec2 base = min(ivec2(equalAreaSquare(direction) * float(ProbeCells)), ivec2(ProbeCells - 1u));
     float total = 0.0;
@@ -169,10 +182,10 @@ void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weigh
         bool counted = false;
         for (int j = 0; j < k; j++)
             counted = counted || cells[j] == cells[k];
-        vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
-        weights[k] = counted ? 0.0 : exp((dot(middle, direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
+        middles[k] = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
+        weights[k] = counted ? 0.0 : exp((dot(middles[k], direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
         total += weights[k];
-        above += weights[k] * shareAbove(middle, normal);
+        above += weights[k] * shareAbove(middles[k], normal);
     }
     for (int k = 0; k < 9; k++)
         weights[k] /= total;
@@ -187,6 +200,41 @@ vec3 cellLight(uint n, uint cells[9], float weights[9])
     for (int k = 0; k < 9; k++)
         light += weights[k] * filtered.v[n * CellCount + cells[k]].rgb;
     return light;
+}
+
+// The light of the pixel's probes, summed at their weights: their harmonics and their reflection cells, and the shares
+// of the diffuse lobe, of the read cells and of the dominant direction's lobe that they know (THE KNOWN SHARE in
+// screen_probe.glsl).
+struct Gathered
+{
+    vec3 c[9];
+    vec3 reflection;
+    vec3 known;
+    float total;
+};
+
+// Adds probe n, of record q, to g at `weight`, for the pixel's shading s, its reflection's dominant direction and the
+// cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane.
+void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
+    float cellWeights[9], vec3 middles[9], float above, float diffuseOwn)
+{
+    float diffuse = lobeShare(s.normal, q.normal);
+    weight *= pow(min(diffuse / max(diffuseOwn, 1e-3), 1.0), KnownSharePower);
+    // On the pixel's own plane each cell's share is the pixel's, and their sum is the share above the plane.
+    float cell = above;
+    if (dot(q.normal, s.geometricNormal) < 0.9999)
+    {
+        cell = 0.0;
+        for (int k = 0; k < 9; k++)
+            cell += cellWeights[k] * shareAbove(middles[k], q.normal);
+    }
+    vec3 h[9];
+    readHarmonics(n, h);
+    for (int i = 0; i < 9; i++)
+        g.c[i] += weight * h[i];
+    g.reflection += weight * cellLight(n, cells, cellWeights);
+    g.known += weight * vec3(diffuse, cell, lobeShare(dominant, q.normal));
+    g.total += weight;
 }
 
 void main()
@@ -208,18 +256,21 @@ void main()
     vec3 dominant = ambientSpecularDirection(s, V);
     uint cells[9];
     float cellWeights[9];
+    vec3 middles[9];
     float above;
-    cellsAround(dominant, s.geometricNormal, cells, cellWeights, above);
+    cellsAround(dominant, s.geometricNormal, cells, cellWeights, middles, above);
+    float diffuseOwn = lobeShare(s.normal, s.geometricNormal);
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
-    vec3 reflection = vec3(0.0);
     vec2 center = vec2(pixel) + 0.5;
     ivec2 tile = ivec2(center / float(ProbeTile));
-    vec3 c[9];
+    Gathered g;
     for (int i = 0; i < 9; i++)
-        c[i] = vec3(0.0);
-    float total = 0.0;
+        g.c[i] = vec3(0.0);
+    g.reflection = vec3(0.0);
+    g.known = vec3(0.0);
+    g.total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
     uvec2 anyMoved = uvec2(0u);
@@ -273,35 +324,26 @@ void main()
             float weight = place * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
             if (weight <= 1e-4)
                 continue;
-            vec3 h[9];
-            readHarmonics(n, h);
-            for (int i = 0; i < 9; i++)
-                c[i] += weight * h[i];
-            reflection += weight * cellLight(n, cells, cellWeights);
-            total += weight;
+            addProbe(g, n, q, weight, s, dominant, cells, cellWeights, middles, above, diffuseOwn);
         }
-    if (total <= 1e-4)
+    if (g.total <= 1e-4)
     {
         if (best == 0xFFFFFFFFu)
         {
             out_.v[at] = vec4(0.0);
             return;
         }
-        readHarmonics(best, c);
-        reflection = cellLight(best, cells, cellWeights);
-        total = 1.0;
+        addProbe(g, best, readProbe(probe.probeRecords, best), 1.0, s, dominant, cells, cellWeights, middles, above,
+            diffuseOwn);
         uvec2 mask = movedMaskOf(best);
         marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
         changes = marked * changesOf(best, diffuseMarks, reflectionMarks);
         markTotal = 1.0;
     }
-    for (int i = 0; i < 9; i++)
-        c[i] /= total;
-    vec3 irradiance = harmonicIrradiance(c, s.normal);
-    // THE HORIZON.
-    float lobeAbove = 0.5 + 0.5 * dot(dominant, s.geometricNormal);
-    reflection = mix(reflection / (total * max(above, LeastShareAbove)),
-        harmonicIrradiance(c, dominant) / max(lobeAbove, LeastShareAbove), wide);
+    // THE KNOWN SHARE and THE HORIZON. On the pixel's own plane, the diffuse light's known share is diffuseOwn.
+    vec3 known = max(g.known * vec3(1.0 / max(diffuseOwn, LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
+    vec3 irradiance = harmonicIrradiance(g.c, s.normal) / known.x;
+    vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, wide);
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));

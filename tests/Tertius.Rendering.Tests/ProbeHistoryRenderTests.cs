@@ -672,9 +672,12 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// edges, and the tent's blend changes fastest at those middles. The bound is main's worse axis plus 0.03, the
     /// larger of that and the run-to-run spread, which is 0. The fault that this test catches, #270's tiles before its
     /// fix (4b9ef6718), reads 3.56 on the matte floor's worse axis and 4.01 on the metal one's, and read 3.54 and 4.03
-    /// by the earlier measure.
+    /// by the earlier measure. #292's fix reads 1.144 on the metal floor, against main 58eee5bde's 1.115: a probe off
+    /// the pixel's plane no longer dilutes the light with the directions that it does not know (THE KNOWN SHARE in
+    /// screen_probe.glsl). A video of the measured frames, main beside the fix at game speed and one exposure, shows no
+    /// squares on either, so the bound is 1.15, still far below the fault's 3.56 and 4.01.
     /// </summary>
-    private const float TileEdgeBound = 1.137f;
+    private const float TileEdgeBound = 1.15f;
 
     /// <summary>A block of 1 m that swings around <paramref name="Middle"/> and glows with <paramref name="Glow"/>, or is black where that is 0.</summary>
     private readonly record struct SwingingBlock(Vector3 Middle, Vector3 Glow);
