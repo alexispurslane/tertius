@@ -39,7 +39,7 @@ internal static class EnvironmentFaces
     /// Whether the draw refreshes every face of every map (<see cref="FrameHistory.PendingFrame.RefreshesEveryFace"/>).
     /// </param>
     /// <param name="carriesTheCamera">
-    /// Whether the draw continues the last drawn frame's axes (<see cref="FrameHistory.PendingFrame.ContinuesTheLastFrame"/>).
+    /// Whether the draw continues the last drawn frame's axes (<see cref="FrameHistory.PendingFrame.KeepsTheLastAxes"/>).
     /// </param>
     public static int SourceOf(
         ReadOnlySpan<long> drawnFor,

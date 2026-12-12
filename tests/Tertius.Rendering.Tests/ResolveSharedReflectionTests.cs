@@ -32,19 +32,19 @@ public sealed class ResolveSharedReflectionTests
         int compared = 0;
         for (int at = 0; at < own.Length; at += 4)
         {
-            if (own[at] <= 0)
+            if (!InsideAGroupOnTheFloor(own, at / 4))
                 continue;
             for (int channel = 0; channel < 3; channel++)
                 shared[at + channel]
                     .Should()
                     .BeApproximately(
-                        own[at + channel],
-                        RecordedDensityShare * own[at + channel],
+                        OwnRayAlone(own[at + channel], shared[at + channel]),
+                        RecordedDensityShare * OwnRayAlone(own[at + channel], shared[at + channel]),
                         "the shared ray counts with the pixel's own density, which the own ray records to 1/128 stop"
                     );
             compared++;
         }
-        compared.Should().BeGreaterThan(50_000, "the floor fills the lower half of the image");
+        compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
     }
 
     [Fact]
@@ -56,23 +56,70 @@ public sealed class ResolveSharedReflectionTests
         int compared = 0;
         for (int at = 0; at < own.Length; at += 4)
         {
-            if (own[at] <= 0)
+            if (!InsideAGroupOnTheFloor(own, at / 4))
                 continue;
             shared[at]
                 .Should()
                 .BeApproximately(
-                    own[at],
-                    RecordedDensityShare * own[at],
+                    OwnRayAlone(own[at], shared[at]),
+                    RecordedDensityShare * OwnRayAlone(own[at], shared[at]),
                     "the block's ray was drawn at a share of 1/8, which the pixel's mixture takes from the block guide, "
                         + "though the pixel's own share is 0 in this unlit scene"
                 );
             compared++;
         }
-        compared.Should().BeGreaterThan(50_000, "the floor fills the lower half of the image");
+        compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
     }
 
-    /// <summary>The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes.</summary>
-    private static float[] SpecularSamples(string setup)
+    /// <summary>
+    /// The resolve takes a block's ray only where the block's chosen pixel is the pixel or fits it (#255). Every block's
+    /// ray runs along the floor's mirror direction, so a floor pixel would weigh a wall block's ray as its own. Only the
+    /// rule keeps the wall's rays out of the floor's samples along the crease.
+    /// </summary>
+    [Fact]
+    public void AFloorPixelTakesNoRayOfABlockWhoseChosenPixelLiesOnTheWallBesideIt()
+    {
+        float[] dim = SpecularSamples("fitting_rays_setup_dim_wall.comp", wall: true);
+        float[] bright = SpecularSamples("fitting_rays_setup_bright_wall.comp", wall: true);
+
+        int lit = Enumerable.Range(0, dim.Length / 4).Count(pixel => dim[4 * pixel] > 0);
+        lit.Should().BeGreaterThan(Width * Height / 4, "the floor's pixels take the floor blocks' rays");
+        bright.Should().Equal(dim, "no floor pixel takes the light of a ray whose chosen pixel lies on the wall");
+    }
+
+    /// <summary>
+    /// The own ray's weighed light alone, from the own setup's sample <paramref name="own"/> and the shared setup's
+    /// <paramref name="shared"/>. Inside a group on the floor, the own setup's sample is the mean of the pixel's own ray
+    /// and its four nearest blocks' rays, and each block's ray weighs as in the shared setup, whose sample is that ray
+    /// alone. So own = (ownRay + 4 shared) / 5, and a difference between the two rays' weights keeps its full size here
+    /// instead of a fifth of it.
+    /// </summary>
+    private static float OwnRayAlone(float own, float shared) => 5 * own - 4 * shared;
+
+    /// <summary>
+    /// Whether the four nearest blocks of <paramref name="pixel"/>, whose rays its sample takes where they fit it, all lie
+    /// in its group of 2 x 2 blocks, which hold one ray (shared_reflection_setup.glsl): its column and its row are 1 or 2
+    /// modulo 4. The whole group must lie on the floor, where every pixel's own ray brings light in
+    /// <paramref name="own"/>: the setup writes no ray for a group whose first pixel lies off the floor.
+    /// </summary>
+    private static bool InsideAGroupOnTheFloor(float[] own, int pixel)
+    {
+        int x = pixel % Width,
+            y = pixel / Width;
+        if (x % 4 is not (1 or 2) || y % 4 is not (1 or 2))
+            return false;
+        for (int row = y - y % 4; row < y - y % 4 + 4; row++)
+        for (int column = x - x % 4; column < x - x % 4 + 4; column++)
+            if (own[4 * (row * Width + column)] <= 0)
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes,
+    /// with a mirror wall of the same roughness standing on the floor 7 m ahead where <paramref name="wall"/> holds.
+    /// </summary>
+    private static float[] SpecularSamples(string setup, bool wall = false)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -84,6 +131,15 @@ public sealed class ResolveSharedReflectionTests
         {
             RenderSnapshot scene = Dark();
             scene.Instances.Add(Floor(renderer, Mirror(Roughness)));
+            if (wall)
+                scene.Instances.Add(
+                    Block(
+                        box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                        material: renderer.CreateMaterial(Mirror(Roughness)),
+                        center: new(0, 2, -7.5f),
+                        size: new(30, 7, 1)
+                    )
+                );
             ScreenTraceProbe.On(renderer, setup);
             var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp");
             renderer.Render(scene, 1f);

@@ -1,0 +1,4 @@
+gmain  within 12 m  mean  1.512  step  0.433 (0.286)  grain  0.298 (0.197)
+gmain  beyond 12 m  mean  3.509  step  0.205 (0.058)  grain  0.215 (0.061)
+gU     within 12 m  mean  2.010  step  0.731 (0.364)  grain  0.504 (0.251)
+gU     beyond 12 m  mean  0.171  step  0.038 (0.221)  grain  0.060 (0.348)

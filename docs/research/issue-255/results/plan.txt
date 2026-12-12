@@ -1,0 +1,2 @@
+main  pixels with their own reflection ray  0.17   history under 8 frames  0.24
+U     pixels with their own reflection ray  0.22   history under 8 frames  0.29

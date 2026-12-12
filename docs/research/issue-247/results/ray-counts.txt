@@ -1,0 +1,6 @@
+deck frame 30: block rays traced    4400, left the screen    2373 (54%) | own rays traced    3654, left    1167 (32%) | all misses    3540 of    8054
+deck frame 60: block rays traced    4401, left the screen    2349 (53%) | own rays traced    3654, left    1145 (31%) | all misses    3494 of    8055
+deck frame 90: block rays traced    4356, left the screen    2306 (53%) | own rays traced    3555, left    1069 (30%) | all misses    3375 of    7911
+cabin frame 30: block rays traced    3909, left the screen    1487 (38%) | own rays traced     838, left     335 (40%) | all misses    1822 of    4747
+cabin frame 60: block rays traced    3928, left the screen    1497 (38%) | own rays traced     801, left     305 (38%) | all misses    1802 of    4729
+cabin frame 90: block rays traced    3915, left the screen    1474 (38%) | own rays traced     778, left     278 (36%) | all misses    1752 of    4693

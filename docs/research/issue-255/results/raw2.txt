@@ -1,0 +1,11 @@
+gmain  traced 1017901 mean  17.695 median   3.067 cv  2.02 zero 0.02 top1% 0.10 top5% 0.37 p99/mean   8.8 max/mean   20.2
+    distance      0 to  0.001 m: rays 0.63  mean    2.958  share of light 0.11  cv  1.41
+    distance  0.001 to      5 m: rays 0.09  mean    6.581  share of light 0.03  cv  2.62
+    distance      5 to     15 m: rays 0.26  mean   53.301  share of light 0.79  cv  0.91
+    distance     15 to     40 m: rays 0.01  mean   94.493  share of light 0.07  cv  0.76
+gU     traced 1019431 mean  22.284 median   0.000 cv  2.05 zero 0.58 top1% 0.09 top5% 0.36 p99/mean   8.0 max/mean  144.5
+    distance      0 to  0.001 m: rays 0.57  mean    0.000  share of light 0.00  cv 335.50
+    distance  0.001 to      5 m: rays 0.10  mean    8.644  share of light 0.04  cv  2.48
+    distance      5 to     15 m: rays 0.30  mean   58.587  share of light 0.80  cv  0.93
+    distance     15 to     40 m: rays 0.03  mean  118.798  share of light 0.16  cv  0.61
+    distance     40 to  1e+09 m: rays 0.00  mean  154.194  share of light 0.01  cv  0.07

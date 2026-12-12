@@ -424,8 +424,8 @@ internal sealed partial class RenderSnapshotBuilder
             snapshot.Chain.Add(
                 new(
                     FrameId: frame.Id,
-                    Rotation: relCurrent[dense].Rotation.ToQuaternion(),
-                    PreviousRotation: relPrevious[dense].Rotation.ToQuaternion()
+                    Rotation: relCurrent[dense].Rotation,
+                    PreviousRotation: relPrevious[dense].Rotation
                 )
                 {
                     Origin = relCurrent[dense].Position - renderOrigin,

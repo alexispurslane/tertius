@@ -89,7 +89,7 @@ uint surfaceTaps(texture2D lastSurfaceHistory, texture2D lastDeviceDepth, vec2 p
         float lastDepth = DeviceDepthNear / lastDevice;
         vec4 last = texelFetch(lastSurfaceHistory, texel, 0);
         vec3 point = lastViewRayThrough((vec2(texel) + 0.5) * frame.previousViewport.zw) * lastDepth;
-        bool surface = abs(dot(point - lastPoint, normal)) <= bound && dot(octDecode(last.yz), normal) >= NormalCosine;
+        bool surface = abs(dot(point - lastPoint, normal)) <= bound && dot(fromLastAxes(octDecode(last.yz)), normal) >= NormalCosine;
         if (!surface)
             continue;
         bits |= 1u << tap;

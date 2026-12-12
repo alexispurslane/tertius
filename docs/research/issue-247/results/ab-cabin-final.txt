@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  fix: median 8.427, runs 8.455, 8.433, 8.410, 8.425, 8.427, spread 0.045
+  main: median 8.329, runs 8.329, 8.323, 8.325, 8.370, 8.333, spread 0.047
+
+fix against main: +0.098 ms (+1.2%), every run differs.
+  reflection rays: 0.153 -> 0.245 ms (+0.092)
+  composite: 0.203 -> 0.184 ms (-0.018)
+  screen probes: rays: 1.896 -> 1.899 ms (+0.004)
+  transparent: 0.133 -> 0.130 ms (-0.003)
+  contact occlusion: 0.381 -> 0.382 ms (+0.001)
+  screen probes: cache update: 0.285 -> 0.285 ms (-0.001)
+  screen probes: integration: 0.270 -> 0.271 ms (+0.001)
+  accumulate indirect specular: 0.285 -> 0.285 ms (+0.000)

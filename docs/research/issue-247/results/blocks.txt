@@ -1,0 +1,69 @@
+ 55 blocks 80 mean kept 1.690 settled 1.974 trace 1.927 | error kept 0.881 settled 1.015
+     block (320,256) pixels 1845 kept 1.380 settled 2.610 trace 0.019
+     block (384,256) pixels 1825 kept 1.726 settled 3.100 trace 0.040
+     block (448,256) pixels 2448 kept 2.540 settled 4.311 trace 0.058
+     block (512,256) pixels 2539 kept 2.989 settled 4.662 trace 0.166
+     block (576,256) pixels 2114 kept 1.647 settled 2.398 trace 1.034
+     block (640,256) pixels 2509 kept 3.133 settled 4.568 trace 0.259
+     block (704,256) pixels 2695 kept 3.315 settled 4.790 trace 0.029
+     block (768,256) pixels 1684 kept 3.131 settled 4.375 trace 0.007
+     block (832,256) pixels 1866 kept 2.653 settled 3.719 trace 0.012
+     block (896,256) pixels 1622 kept 2.099 settled 3.026 trace 0.007
+     block (320,320) pixels 2909 kept 1.109 settled 2.003 trace 0.167
+     block (384,320) pixels 3239 kept 1.253 settled 2.208 trace 0.251
+     block (448,320) pixels 2688 kept 1.643 settled 2.697 trace 0.210
+     block (512,320) pixels 1990 kept 2.292 settled 3.595 trace 0.097
+     block (576,320) pixels 1304 kept 2.246 settled 3.417 trace 0.698
+     block (256,384) pixels 1313 kept 0.897 settled 1.209 trace 0.731
+     block (320,384) pixels 3308 kept 1.225 settled 1.706 trace 1.041
+     block (384,384) pixels 2996 kept 1.568 settled 2.015 trace 1.734
+     block (640,576) pixels 3345 kept 0.392 settled 0.531 trace 1.655
+     block (960,576) pixels 2088 kept 0.399 settled 0.502 trace 0.664
+     block (576,640) pixels 3378 kept 0.162 settled 0.231 trace 0.903
+     block (640,640) pixels 4096 kept 0.205 settled 0.286 trace 0.785
+     block (896,640) pixels 4096 kept 0.171 settled 0.223 trace 0.498
+     block (384,704) pixels 1024 kept 0.186 settled 0.236 trace 0.877
+     block (448,704) pixels 1024 kept 0.140 settled 0.187 trace 0.874
+     block (512,704) pixels 1024 kept 0.139 settled 0.188 trace 0.867
+     block (576,704) pixels 1024 kept 0.101 settled 0.151 trace 0.535
+     block (640,704) pixels 1024 kept 0.132 settled 0.189 trace 0.521
+     block (704,704) pixels 1024 kept 0.132 settled 0.182 trace 0.611
+     block (768,704) pixels 1024 kept 0.145 settled 0.186 trace 0.544
+     block (832,704) pixels 1024 kept 0.120 settled 0.157 trace 0.454
+     block (896,704) pixels 1024 kept 0.124 settled 0.168 trace 0.366
+ 61 blocks 88 mean kept 1.706 settled 1.849 trace 1.845 | error kept 0.874 settled 0.962
+     block (320,256) pixels 1792 kept 1.779 settled 2.455 trace 0.019
+     block (384,256) pixels 1754 kept 2.216 settled 2.980 trace 0.049
+     block (448,256) pixels 2404 kept 3.248 settled 4.304 trace 0.052
+     block (512,256) pixels 2496 kept 3.697 settled 4.711 trace 0.180
+     block (640,256) pixels 2466 kept 3.623 settled 4.551 trace 0.343
+     block (320,320) pixels 2893 kept 1.370 settled 1.903 trace 0.165
+     block (384,320) pixels 3251 kept 1.575 settled 2.191 trace 0.167
+     block (448,320) pixels 2887 kept 2.016 settled 2.699 trace 0.118
+     block (512,320) pixels 2186 kept 2.767 settled 3.543 trace 0.083
+     block (576,320) pixels 1523 kept 2.785 settled 3.649 trace 0.325
+     block (576,704) pixels 1024 kept 0.130 settled 0.165 trace 0.602
+ 65 blocks 97 mean kept 1.737 settled 1.612 trace 1.835 | error kept 0.864 settled 0.780
+     block (320,256) pixels 1807 kept 1.994 settled 1.378 trace 0.028
+     block (384,256) pixels 1739 kept 2.495 settled 1.648 trace 0.030
+     block (448,256) pixels 2409 kept 3.717 settled 2.350 trace 0.061
+     block (512,256) pixels 2496 kept 4.172 settled 2.824 trace 0.164
+     block (576,256) pixels 2096 kept 2.332 settled 1.818 trace 1.039
+     block (640,256) pixels 2448 kept 3.934 settled 2.950 trace 0.570
+     block (704,256) pixels 2804 kept 4.380 settled 2.994 trace 0.044
+     block (768,256) pixels 1961 kept 3.979 settled 2.561 trace 0.016
+     block (832,256) pixels 1831 kept 3.420 settled 2.398 trace 0.016
+     block (896,256) pixels 1886 kept 2.604 settled 1.979 trace 0.004
+     block (384,320) pixels 3248 kept 1.770 settled 1.323 trace 0.163
+     block (448,320) pixels 2988 kept 2.328 settled 1.690 trace 0.172
+     block (512,320) pixels 2261 kept 3.080 settled 2.169 trace 0.073
+     block (1024,576) pixels 4096 kept 0.374 settled 0.295 trace 0.995
+     block (1024,640) pixels 4090 kept 0.270 settled 0.212 trace 0.592
+     block (640,704) pixels 1024 kept 0.152 settled 0.120 trace 0.518
+Traceback (most recent call last):
+  File "/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-eff86720-ca298ed8d3cea4f2/b1e1390a-9a11-48b1-a434-956459dd91af/scratchpad/h247/blocks.py", line 13, in <module>
+    shade, g = shaded(f); rk, re = comp('dump', f), comp('dumpe', f); ray = rays(f); rng = np.random.default_rng(f + 1)
+               ~~~~~~^^^
+  File "<string>", line 8, in shaded
+  File "<string>", line 2, in rd
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-eff86720-ca298ed8d3cea4f2/b1e1390a-9a11-48b1-a434-956459dd91af/scratchpad/h247/dump/full/dd-070.bin'

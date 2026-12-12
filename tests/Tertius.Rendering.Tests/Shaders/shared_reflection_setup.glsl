@@ -1,10 +1,11 @@
-// The setup of ResolveSharedReflectionTests: every pixel of a block takes one reflection ray along the mirror direction of
-// the block's first pixel, with a light of 1 and a hit 1 m away. The includer defines OwnRays and RecordedDensityScale, and
-// may define GuideShare, the guided share at which the block's ray was drawn, 0 by default. The ray's guided density is
-// GuidedDensityScale times its first pixel's lobe density. With OwnRays, every pixel traces that ray as its own, recorded
-// with the pixel's own mixture density at GuideShare. Without it, the block holds the ray, recorded with its first
-// pixel's density times RecordedDensityScale, and its guide holds the guided density and GuideShare, and every pixel
-// shares it.
+// The setup of ResolveSharedReflectionTests: every block of a group of 2 x 2 blocks holds one reflection ray along the
+// mirror direction of the group's first pixel, with a light of 1 and a hit 1 m away, recorded with that pixel's density
+// times RecordedDensityScale, and its guide holds the guided density and GuideShare. A pixel's sample is the mean of the
+// rays that fit it (#255), so where its four nearest blocks lie in its group, the sample is that one ray's light as the
+// pixel weighs it. The includer defines OwnRays and RecordedDensityScale, and may define GuideShare, the guided share at
+// which the ray was drawn, 0 by default. The ray's guided density is GuidedDensityScale times the group's first pixel's
+// lobe density. With OwnRays, every pixel also traces the ray as its own, recorded with the pixel's own mixture density
+// at GuideShare.
 #include "screen_trace.glsl"
 
 #ifndef GuideShare
@@ -28,7 +29,7 @@ void main()
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
         return;
-    ivec2 first = 2 * (pixel / 2);
+    ivec2 first = 4 * (pixel / 4);
     if (!tracedSurface(pixel) || !tracedSurface(first))
     {
         imageStore(rayPlan, pixel, uvec4(0u));
@@ -37,6 +38,13 @@ void main()
     TracingPixel c = tracingPixelAt(first);
     vec3 direction = directionOfCode(directionCodeOf(reflect(-c.V, c.normal)));
     float guided = GuidedDensityScale * reflectionDensity(c, direction);
+    if (all(equal(pixel, 2 * (pixel / 2))))
+    {
+        RayRecord record = sharedReflection(direction, reflectionDensity(c, direction) * RecordedDensityScale);
+        imageStore(blockLight, pixel / 2, record.light);
+        imageStore(blockRay, pixel / 2, record.ray);
+        imageStore(blockGuide, pixel / 2, vec4(guided, 0.0, 0.0, GuideShare));
+    }
 #if OwnRays
     float own = reflectionDensity(tracingPixelAt(pixel), direction);
     RayRecord record = sharedReflection(direction, mixtureDensity(GuideShare, own, guided));
@@ -44,13 +52,6 @@ void main()
     imageStore(ownRay, pixel, record.ray);
     imageStore(rayPlan, pixel, uvec4(PlanOwnReflection));
 #else
-    if (all(equal(pixel, first)))
-    {
-        RayRecord record = sharedReflection(direction, reflectionDensity(c, direction) * RecordedDensityScale);
-        imageStore(blockLight, pixel / 2, record.light);
-        imageStore(blockRay, pixel / 2, record.ray);
-        imageStore(blockGuide, pixel / 2, vec4(guided, 0.0, 0.0, GuideShare));
-    }
     imageStore(rayPlan, pixel, uvec4(0u));
 #endif
 }

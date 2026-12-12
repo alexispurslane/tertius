@@ -267,9 +267,12 @@ public struct RenderInstance
 /// frame that both chains hold.
 /// </summary>
 /// <param name="FrameId">The frame's generation in the high 32 bits and its index in the low 32 bits.</param>
-/// <param name="Rotation">The frame's axes in the axes of the camera's frame: it turns a direction in the frame's axes into world axes.</param>
+/// <param name="Rotation">
+/// The frame's axes in the axes of the camera's frame: it turns a direction in the frame's axes into world axes. In doubles,
+/// because the renderer turns the frame's origin by it, and a far frame's origin lies millions of meters away.
+/// </param>
 /// <param name="PreviousRotation"><paramref name="Rotation"/> at the tick before, or the same rotation when the build does not interpolate.</param>
-public readonly record struct RenderChainFrame(long FrameId, Quaternion Rotation, Quaternion PreviousRotation)
+public readonly record struct RenderChainFrame(long FrameId, DQuaternion Rotation, DQuaternion PreviousRotation)
 {
     /// <summary>
     /// The frame's origin relative to the render origin, in the axes of the camera's frame, in m, in doubles: a far frame's
@@ -388,10 +391,11 @@ public sealed class RenderSnapshot
     /// The axes of the root frame of the camera's frame tree, the last of <see cref="Chain"/>, in the axes of the camera's
     /// frame. The star field is fixed to the root's axes. Identity without a camera.
     /// </summary>
-    public Quaternion RootRotation => Chain.Count > 0 ? Chain[^1].Rotation : Quaternion.Identity;
+    public Quaternion RootRotation => Chain.Count > 0 ? (Quaternion)Chain[^1].Rotation : Quaternion.Identity;
 
     /// <summary><see cref="RootRotation"/> at the tick before, by the rule of <see cref="RenderChainFrame.PreviousRotation"/>.</summary>
-    public Quaternion PreviousRootRotation => Chain.Count > 0 ? Chain[^1].PreviousRotation : Quaternion.Identity;
+    public Quaternion PreviousRootRotation =>
+        Chain.Count > 0 ? (Quaternion)Chain[^1].PreviousRotation : Quaternion.Identity;
 
     public readonly List<RenderInstance> Instances = [];
     public readonly List<RenderLight> Lights = [];

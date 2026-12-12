@@ -1,0 +1,14 @@
+ 40 ground beyond 12 m (under the hull): cells  393 kept 1.644 settled 2.592 trace 0.208
+ 40 ground within 12 m (in the terminal): cells 2380 kept 1.455 settled 1.546 trace 2.526
+ 55 ground beyond 12 m (under the hull): cells  530 kept 2.200 settled 3.437 trace 0.171
+ 55 ground within 12 m (in the terminal): cells 3213 kept 1.595 settled 1.730 trace 2.198
+ 59 ground beyond 12 m (under the hull): cells  540 kept 2.508 settled 3.821 trace 0.172
+ 59 ground within 12 m (in the terminal): cells 3574 kept 1.602 settled 1.749 trace 2.115
+ 61 ground beyond 12 m (under the hull): cells  546 kept 2.663 settled 3.405 trace 0.172
+ 61 ground within 12 m (in the terminal): cells 3759 kept 1.585 settled 1.642 trace 2.081
+ 65 ground beyond 12 m (under the hull): cells  552 kept 2.980 settled 2.106 trace 0.171
+ 65 ground within 12 m (in the terminal): cells 4220 kept 1.585 settled 1.554 trace 2.045
+ 80 ground beyond 12 m (under the hull): cells  588 kept 3.515 settled 1.760 trace 0.167
+ 80 ground within 12 m (in the terminal): cells 5713 kept 1.407 settled 1.457 trace 2.225
+100 ground beyond 12 m (under the hull): cells  659 kept 2.099 settled 1.697 trace 0.183
+100 ground within 12 m (in the terminal): cells 5506 kept 1.493 settled 1.561 trace 1.673

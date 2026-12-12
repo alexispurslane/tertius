@@ -1,0 +1,2 @@
+80 under the hull, beyond 12 m: trace 0.167 (cells p10 0.000 p90 0.392) #252 (#247 take) 0.126 (0.76) R1 0.156 (0.93) R2 0.166 (0.99)
+80 terminal, within 12 m: trace 2.225 (cells p10 0.545 p90 4.180) #252 (#247 take) 1.899 (0.85) R1 2.234 (1.00) R2 2.304 (1.04)

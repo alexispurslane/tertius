@@ -1,0 +1,39 @@
+{
+  "scene": "demo-surface",
+  "window": {
+    "width": 1920,
+    "height": 1080
+  },
+  "steps": [
+    {
+      "do": "camera",
+      "entity": "overview"
+    },
+    {
+      "do": "run",
+      "ticks": 90
+    },
+    {
+      "do": "camera",
+      "entity": "sky-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 60
+    },
+    {
+      "do": "camera",
+      "entity": "follow-camera"
+    },
+    {
+      "do": "run",
+      "ticks": 410
+    },
+    {
+      "do": "film",
+      "name": "turned",
+      "frames": 120,
+      "every": 1
+    }
+  ]
+}

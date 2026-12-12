@@ -28,14 +28,23 @@
 // bounce behind them, stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
 // update rays keep them alive for CacheDecay frames, and the sweep frees them CacheDecay frames later.
 //
-// Every position here is camera-relative in world axes, as in frame.glsl, and the cache stores places relative to its
-// own fixed point in the camera's physics home (ScreenProbePass.MoveCacheOrigin): cacheHeader's offset adds to a
-// camera-relative place to give that.
+// Every position here is camera-relative in world axes, as in frame.glsl. The cache stores places and normals in its own
+// frame (ScreenProbePass.MoveCacheOrigin): its axes, which a hand-off into turned axes turns against the world axes, and
+// its fixed point in the camera's physics home. cachePlace and cacheDirection give a place and a direction in that
+// frame, and placeOfCache and directionOfCache take them back. The lattice and the 26 sides lie along the cache's axes,
+// so a cell keeps its key across a hand-off at any turn (#241).
 #ifndef TERTIUS_PROBE_CACHE_GLSL
 #define TERTIUS_PROBE_CACHE_GLSL
 
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+
+// Whether a hit adds the light of the bounces. The probes' cells also live for the guides alone (probe_guide.glsl), so the
+// probes define it from their flags (screen_probe.glsl). Another reader gets the cache's address only with the bounces on
+// (RaySceneReads.Cache), so it reads them whenever it has the cache.
+#ifndef RAY_SCENE_BOUNCES
+#define RAY_SCENE_BOUNCES true
+#endif
 
 // The cells of the table (ScreenProbePass.CacheCells), a power of two, and the cells of one bucket that a key may take.
 const uint CacheCells = 262144u;
@@ -74,24 +83,25 @@ struct CacheCell
     ivec4 learn[GuideLobes];
 };
 
-// The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the offset
-// from a camera-relative place to the cache's place, w unused), the cells' keys (0 for a free cell), the list of active
-// cells, then the cells. The keys of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; };
+// The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
+// place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
+// axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The keys
+// of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; vec4 unused; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
-const uint CacheHeaderBytes = 32u;
+const uint CacheHeaderBytes = 64u;
 const uint CacheWordsBytes = 4u * CacheCells;
 
 CacheHeader cacheHeader()
 {
-    return CacheHeader(probe.cache);
+    return CacheHeader(RAY_SCENE_PUSH.cache);
 }
 
 // The address `bytes` past the start of the table.
 uvec2 cacheAt(uint bytes)
 {
-    uvec2 a = probe.cache;
+    uvec2 a = RAY_SCENE_PUSH.cache;
     uint low = a.x + bytes;
     return uvec2(low, a.y + (low < a.x ? 1u : 0u));
 }
@@ -111,6 +121,31 @@ CacheCells_ cacheCells()
     return CacheCells_(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes));
 }
 
+// A direction in world axes, in the cache's axes.
+vec3 cacheDirection(vec3 direction)
+{
+    return turnedBy(cacheHeader().axes, direction);
+}
+
+// A direction in the cache's axes, in world axes.
+vec3 directionOfCache(vec3 direction)
+{
+    vec4 axes = cacheHeader().axes;
+    return turnedBy(vec4(-axes.xyz, axes.w), direction);
+}
+
+// A camera-relative place, as a place in the cache: from its fixed point, in its axes.
+vec3 cachePlace(vec3 position)
+{
+    return cacheDirection(position) + cacheHeader().offset.xyz;
+}
+
+// A place in the cache, as a camera-relative place.
+vec3 placeOfCache(vec3 place)
+{
+    return directionOfCache(place - cacheHeader().offset.xyz);
+}
+
 float packCacheNormal(vec3 n)
 {
     return uintBitsToFloat(packUnorm2x16(equalAreaSquare(n)));
@@ -124,7 +159,7 @@ vec3 unpackCacheNormal(float packed)
 // The parity of the light that this frame writes; the other one holds the last frame's.
 uint cacheWriteParity()
 {
-    return probe.frameIndex & 1u;
+    return RAY_SCENE_PUSH.frameIndex & 1u;
 }
 
 // The side of a surface: its normal rounded to the lattice of 3 steps per axis, 0 to 26 (13, the zero vector, never
@@ -146,12 +181,13 @@ float cacheCellSize(vec3 position)
 uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
 {
     float size = cacheCellSize(position);
-    vec3 place = position + cacheHeader().offset.xyz;
+    vec3 place = cachePlace(position);
     uvec3 c = uvec3(ivec3(floor(place / size)));
     uint level = uint(int(log2(size)) + 64);
-    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(cacheSide(normal) * 2u + slot)))));
+    uint side = cacheSide(cacheDirection(normal));
+    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(side * 2u + slot)))));
     uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
-        ^ ((cacheSide(normal) * 2u + slot) << 24) ^ (level << 16);
+        ^ ((side * 2u + slot) << 24) ^ (level << 16);
     return uvec2(v, max(w, 1u));
 }
 
@@ -204,7 +240,7 @@ bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
 // anchor, and claims holds the proposals. The update's own rays read as CacheKeep or CacheNone (THE LIFE OF A CELL).
 vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
 {
-    if (probe.cache == uvec2(0u))
+    if (RAY_SCENE_PUSH.cache == uvec2(0u))
         return vec3(0.0);
     CacheCells_ cells = cacheCells();
     uint lastParity = 1u - cacheWriteParity();
@@ -215,24 +251,24 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
         if (at == CacheNone)
             return vec3(0.0);
         if (probeRay)
-            cells.cells[at].head.x = probe.frameIndex;
+            cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
         if (claimRay != CacheNone)
-            cells.cells[at].head.y = probe.frameIndex;
+            cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
         if ((cells.cells[at].head.w & CacheAnchored) == 0u)
         {
             if (probeRay)
             {
-                ProbeVectors claims = ProbeVectors(probe.claims);
-                claims.v[claimRay] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
+                ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
+                claims.v[claimRay] = vec4(cachePlace(position), packCacheNormal(cacheDirection(normal)));
                 atomicMax(cells.cells[at].head.z, ~claimRay);
             }
             return vec3(0.0);
         }
         // Without the bounces, the probe rays still make and keep the cells, which hold the guides (ProbeGuiding).
-        if ((probe.flags & ProbeBounces) == 0u)
+        if (!(RAY_SCENE_BOUNCES))
             return vec3(0.0);
         vec4 anchor = cells.cells[at].anchor;
-        if (cacheSees(position, normal, anchor.xyz - cacheHeader().offset.xyz, unpackCacheNormal(anchor.w)))
+        if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w))))
             return cells.cells[at].light[lastParity].rgb;
     }
     return vec3(0.0);

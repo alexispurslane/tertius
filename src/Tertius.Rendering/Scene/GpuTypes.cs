@@ -605,6 +605,13 @@ internal struct GpuFrameConstants
     /// (ScreenProbePass), Z 1 when the probes run, else 0. <see cref="ScreenProbePass"/> writes it.
     /// </summary>
     public UInt4 ScreenProbes;
+
+    /// <summary>
+    /// The turn from the axes of the last drawn frame's camera frame into this frame's, as a quaternion (x, y, z, w):
+    /// <see cref="PreviousView.Turn"/>. The surface test and the probes' steering turn the directions that the last frame
+    /// kept by it (#241).
+    /// </summary>
+    public Vector4 PreviousTurn;
 }
 
 /// <summary>A projection enclosure. Minimum.w is 1 for a populated box and 0 for no geometry.</summary>
@@ -912,14 +919,41 @@ internal struct ScreenTracePushConstants
     /// <summary>1 when every tile's reflection share restarts at the ceiling before this draw (<see cref="ScreenTraceImages.SharesRestart"/>), else 0.</summary>
     public uint SharesRestart;
 
+    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the hardware reflections read, else 0.</summary>
+    public ulong TopLevel;
+
+    /// <summary>The ray scene's instance table (<see cref="RaySceneReads.Instances"/>), or 0.</summary>
+    public ulong Instances;
+
+    /// <summary>The probes' hash grid cache (<see cref="RaySceneReads.Cache"/>), or 0 without it.</summary>
+    public ulong Cache;
+
+    /// <summary>Always 0: a reflection ray's read of the cache proposes no anchor, so it needs no claims.</summary>
+    public ulong Claims;
+
+    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
+    public uint FrameIndex;
+
+    /// <summary>Pads the block to 8 bytes.</summary>
+    public uint Unused;
+
     /// <summary>
     /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the guided rays when
-    /// <paramref name="guided"/>. The draw index wraps at 2^32 draws, more than two years at 60 frames per second, which
-    /// changes only the random numbers.
+    /// <paramref name="guided"/> and the ray scene of <paramref name="rays"/>. The draw index wraps at 2^32 draws, more
+    /// than two years at 60 frames per second, which changes only the random numbers.
     /// </summary>
-    public static ScreenTracePushConstants Of(ScreenTrace trace, FrameHistory.PendingFrame frame, bool guided) =>
+    public static ScreenTracePushConstants Of(
+        ScreenTrace trace,
+        FrameHistory.PendingFrame frame,
+        bool guided,
+        RaySceneReads rays
+    ) =>
         new()
         {
+            TopLevel = rays.TopLevel,
+            Instances = rays.Instances,
+            Cache = rays.Cache,
+            FrameIndex = rays.FrameIndex,
             DrawIndex = unchecked((uint)frame.DrawIndex),
             ReflectionSteps = (uint)trace.ReflectionSteps,
             ReflectionCeiling = guided ? GuidedShares.ReflectionCeiling : 0,

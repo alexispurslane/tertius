@@ -184,8 +184,12 @@ void main()
         ProbeUints(probe.points).u[index * CellCount + cell] = packPoint(vec3(0.0, 0.0, 1.0));
         return;
     }
-    // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes.
-    vec3 last = cells.v[index * CellCount + cell].rgb;
+    // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes. The last
+    // frame binned its light by directions in its own axes, so a hand-off that turned the axes reads the cell that held
+    // this cell's direction (#241).
+    vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
+    uint lastCell = frame.previousTurn.xyz == vec3(0.0) ? cell : cellOf(inLastAxes(equalAreaDirection(center)));
+    vec3 last = cells.v[index * CellCount + lastCell].rgb;
     if (cell == 0u)
     {
         probeHemisphere = hemisphereUnder(r.position);
@@ -196,7 +200,6 @@ void main()
         for (uint k = 0u; k < GuideLobes; k++)
             probeGuide[k] = guideAt != CacheNone ? cacheCells().cells[guideAt].guide[k] : vec4(0.0);
     }
-    vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
     barrier();
@@ -246,17 +249,19 @@ void main()
     teachWeights[cell] = f * f / (plan * density);
     barrier();
 
-    // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order.
+    // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order, in
+    // the cache's axes (probe_guide.glsl).
     if (cell == 0u && guideAt != CacheNone)
     {
         vec4 lessons[GuideLobes];
         for (uint k = 0u; k < GuideLobes; k++)
             lessons[k] = vec4(0.0);
+        vec3 side = cacheDirection(r.normal);
         float weight = 0.0;
         for (uint j = 0u; j < CellCount; j++)
         {
-            vec3 d = rayDirections[j].xyz;
-            lessons[guideQuarter(r.normal, d)] += teachWeights[j] * vec4(d, 1.0);
+            vec3 d = cacheDirection(rayDirections[j].xyz);
+            lessons[guideQuarter(side, d)] += teachWeights[j] * vec4(d, 1.0);
             weight += teachWeights[j];
         }
         if (weight > 0.0 && !isinf(weight))

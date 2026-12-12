@@ -1,0 +1,81 @@
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+index 76e69b6a5..f8f38d63b 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+@@ -52,6 +52,17 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
+     return min(uncappedSpecularWeightOf(p, lobes, factors, ray.direction, ray.density), vec3(MostRayWeight));
+ }
+ 
++// PROTOTYPE #255: the plan's fit test (screen_trace_leaving_light.comp, fits).
++bool fitsPrototype(TracingPixel p, TracingPixel c)
++{
++    bool fit = abs(dot(p.point - c.point, c.s.geometricNormal)) <= 0.1 * p.viewDepth
++        && dot(p.s.geometricNormal, c.s.geometricNormal) >= SameNormalCosine;
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++    fit = fit && distance(reflect(-p.V, p.normal), reflect(-c.V, c.normal)) <= 2.0 * 0.5 * atan(p.alpha);
++#endif
++    return fit;
++}
++
+ void main()
+ {
+     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+@@ -95,7 +106,57 @@ void main()
+         // The block guide holds the share that drew the block's ray while the reflection rays are guided.
+         vec4 guide = trace.reflectionCeiling > 0.0 ? imageLoad(blockGuide, pixel / 2) : vec4(0.0);
+         WeighedRay reflectionRay = weighedRayOf(p, reflection, guide, plan);
+-        if (reflectionRay.brings)
++        {
++            // PROTOTYPE #255: the mean of the rays that fit the pixel: its own ray, and the rays of its four nearest blocks
++            // whose chosen pixel is the pixel or fits it, each weighed at this pixel.
++            ivec2 block = pixel / 2;
++            ivec2 side = ivec2(pixel.x % 2 == 0 ? -1 : 1, pixel.y % 2 == 0 ? -1 : 1);
++            ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
++            vec3 sum = vec3(0.0);
++            float count = 0.0;
++            for (int k = 0; k < 4; k++)
++            {
++                ivec2 nblock = block + ivec2(k & 1, k >> 1) * side;
++                if (any(lessThan(nblock, ivec2(0))) || any(greaterThanEqual(nblock, blocks)))
++                    continue;
++                ivec2 chosen;
++                TracingPixel c;
++                if (!chosenPixelOf(nblock, chosen, c) || (any(notEqual(chosen, pixel)) && !fitsPrototype(p, c)))
++                    continue;
++                RayRecord r = RayRecord(imageLoad(blockLight, nblock), imageLoad(blockRay, nblock));
++                if ((r.ray.w & RayTraced) == 0u)
++                    continue;
++                vec4 g = trace.reflectionCeiling > 0.0 ? imageLoad(blockGuide, nblock) : vec4(0.0);
++                WeighedRay w = weighedRayOf(p, r, g, plan);
++                count += 1.0;
++                if (w.brings)
++                {
++                    sum += r.light.rgb * specularWeightOf(p, lobes, factors, w);
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++                    uint code = ageCodeOfRecord(r.ray);
++                    if (code != 0u && (ageCode == 0u || code < ageCode))
++                        ageCode = code;
++                    moved = moved || movedHitOfRecord(r.ray);
++#endif
++                }
++            }
++            if ((plan & PlanOwnReflection) != 0u)
++            {
++                count += 1.0;
++                if (reflectionRay.brings)
++                {
++                    sum += reflection.light.rgb * specularWeightOf(p, lobes, factors, reflectionRay);
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++                    uint code = ageCodeOfRecord(reflection.ray);
++                    if (code != 0u && (ageCode == 0u || code < ageCode))
++                        ageCode = code;
++                    moved = moved || movedHitOfRecord(reflection.ray);
++#endif
++                }
++            }
++            specularLight = count > 0.0 ? sum / count : vec3(0.0);
++        }
++        if (false)
+         {
+             specularLight = reflection.light.rgb * specularWeightOf(p, lobes, factors, reflectionRay);
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY

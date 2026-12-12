@@ -11,7 +11,9 @@
 // pointed between them, at the floor (README, "One lobe per quarter"). The cell keeps each lobe as two sums over its
 // samples, each weighed by its share (guide[k]): xyz the weighed directions R and w the weights W. The mean resultant
 // vector is m = R / W, whose length r grows from 0 to 1 as the samples gather in a narrower cone. μ = m / r, κ follows
-// from r (Banerjee and others 2005), and an aimed ray takes lobe k with the chance W_k / ΣW. This is the store of MCPG
+// from r (Banerjee and others 2005), and an aimed ray takes lobe k with the chance W_k / ΣW. The sums lie in the cache's
+// axes, as the anchors do (probe_cache.glsl), so a hand-off into turned axes keeps them (#241): a lesson turns its
+// directions into those axes, and guideOf turns the lobes back. This is the store of MCPG
 // (Alber, Hanika and Dachsbacher 2025) without its Markov chains, which serve 2 to 4 paths per pixel (README, "The
 // situation check").
 //
@@ -49,6 +51,7 @@ struct Guide
     float share;
 };
 
+// The lobes of a cell's guide, from its sums in the cache's axes, with their directions in world axes.
 Guide guideOf(vec4 lobes[GuideLobes])
 {
     Guide g;
@@ -57,7 +60,7 @@ Guide guideOf(vec4 lobes[GuideLobes])
     {
         float weight = lobes[k].w;
         float r = weight > 0.0 ? length(lobes[k].xyz) / weight : 0.0;
-        g.mean[k] = r > 0.0 ? lobes[k].xyz / (r * weight) : vec3(0.0, 0.0, 1.0);
+        g.mean[k] = r > 0.0 ? directionOfCache(lobes[k].xyz / (r * weight)) : vec3(0.0, 0.0, 1.0);
         g.chance[k] = r >= GuideMinLength ? weight : 0.0;
         r = min(r, GuideMaxLength);
         g.kappa[k] = r * (3.0 - r * r) / (1.0 - r * r);
@@ -111,7 +114,8 @@ vec3 guideSample(Guide g, vec3 u)
 }
 
 // The quarter of the hemisphere above a cell's side in which the unit direction d lies, 0 to 3. `normal` is any normal
-// of the side: the quarters follow the side's rounded normal, so every probe and ray of a cell agrees on them.
+// of the side: the quarters follow the side's rounded normal, so every probe and ray of a cell agrees on them. Both lie
+// in the cache's axes, as the key's side does.
 uint guideQuarter(vec3 normal, vec3 d)
 {
     uint side = cacheSide(normal);
@@ -136,7 +140,7 @@ uint guideCell(vec3 position, vec3 normal, uint claimSlot)
     cells.cells[at].head.y = probe.frameIndex;
     if ((cells.cells[at].head.w & CacheAnchored) == 0u)
     {
-        ProbeVectors(probe.claims).v[claimSlot] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
+        ProbeVectors(probe.claims).v[claimSlot] = vec4(cachePlace(position), packCacheNormal(cacheDirection(normal)));
         atomicMax(cells.cells[at].head.z, ~claimSlot);
     }
     return at;

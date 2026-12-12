@@ -351,6 +351,7 @@ public sealed class ScreenProbeRenderTests
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
+    [InlineData(CoordinateChange.TurnedBoarding)]
     public void AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(
         CoordinateChange change
     )
@@ -406,6 +407,7 @@ public sealed class ScreenProbeRenderTests
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
+    [InlineData(CoordinateChange.TurnedBoarding)]
     public void AChangeOfTheCoordinatesAroundAStillCameraKeepsTheLightOfItsView(CoordinateChange change)
     {
         VulkanRenderer renderer = Renderer(screenProbes: true);
@@ -425,6 +427,75 @@ public sealed class ScreenProbeRenderTests
         }
     }
 
+    /// <summary>
+    /// A glowing panel of radiance 1 stands to the camera's right, over a black floor, in the dark. Steering splits the
+    /// floor probes' cells that found light in the last frame into 4 rays each, and joins dark cells in blocks of 4 under
+    /// one ray. A cell of one ray holds 0 or the panel's light, and a block's cell 0 or 4 times it. Only a split cell whose
+    /// rays straddle the panel's edge holds a part of it: 1/4, 1/2 or 3/4. Then the camera boards a frame whose axes turn a
+    /// quarter about y (#241). Each cell reads its last light from the cell that held its direction in the last axes. The
+    /// cells along the panel's edge do not line up across the turn, so the frame of the hand-off splits about half as many
+    /// of them as the frames after it settle to (183 against 355 on aleph). A cell that read its own place in the last
+    /// frame, or turned the wrong way, would read darkness at the panel: the frame would split 29 or 19 of them.
+    /// </summary>
+    [Fact]
+    public void AHandOffIntoTurnedAxesSteersTheProbesRaysToWhereTheLastFrameFoundLight()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            renderer.ScreenProbeFilterPasses = 0;
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId black = renderer.CreateMaterial(Black);
+            MaterialId panel = renderer.CreateMaterial(Black with { Emissive = new(1f) });
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-50, -1.2f, -50), max: new(50, -1, 50), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: panel, min: new(2.5f, -1, -3), max: new(2.7f, 1, -1), entity: 2)
+            );
+            Look(scene: scene, position: Vector3.Zero, yaw: 0);
+            StandIn(scene: scene, frame: SurfaceFrame, eye: EyeInTheSurfaceFrame);
+            FilmedMeanLuminance(renderer, scene, frames: 6);
+
+            Change(scene, CoordinateChange.TurnedBoarding);
+            FilmedMeanLuminance(renderer, scene, frames: 1);
+            int atTheHandOff = CellsThatHoldAPartOfThePanelsLight(renderer);
+            FilmedMeanLuminance(renderer, scene, frames: 20);
+            int settled = CellsThatHoldAPartOfThePanelsLight(renderer);
+
+            settled.Should().BeGreaterThan(100, "the panel's edge crosses many cells of the floor's probes");
+            atTheHandOff
+                .Should()
+                .BeGreaterThan(settled / 3, "the cells that saw the panel in the last axes still split their rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // The floor probes' cells whose light lies strictly between none and the panel's radiance of 1: split cells whose rays
+    // straddle the panel's edge.
+    private static int CellsThatHoldAPartOfThePanelsLight(VulkanRenderer renderer)
+    {
+        (float[] records, float[] cells) = renderer.ReadScreenProbes();
+        int part = 0;
+        for (int probe = 0; probe < records.Length / 8; probe++)
+        {
+            bool onTheFloor = records[8 * probe + 3] > 0 && records[8 * probe + 5] > 0.99f;
+            if (!onTheFloor)
+                continue;
+            for (int cell = 0; cell < 64; cell++)
+            {
+                float light = Luminance(cells, 4 * (64 * probe + cell));
+                if (light is > 0.01f and < 0.9f)
+                    part++;
+            }
+        }
+        return part;
+    }
+
     public enum CoordinateChange
     {
         /// <summary>The camera boards a frame under its frame: its frame, its home and its place in them change.</summary>
@@ -432,6 +503,12 @@ public sealed class ScreenProbeRenderTests
 
         /// <summary>The camera's home moves its origin: its place in the home changes, and the home's count of shifts.</summary>
         HomeShift,
+
+        /// <summary>
+        /// The camera boards a frame under its frame whose axes are turned a quarter about y in it (#241): its axes change
+        /// too, so every place and direction relative to the eye turns.
+        /// </summary>
+        TurnedBoarding,
     }
 
     // THE SURFACE FRAME: the camera's frame and home before the change, of id 1, with the eye 1 km above its origin and off
@@ -466,12 +543,18 @@ public sealed class ScreenProbeRenderTests
             PlaceInTheHome(scene);
             return;
         }
+        // The surface's axes in the shuttle's: the identity, or a quarter turn about y.
+        DQuaternion axes =
+            change == CoordinateChange.TurnedBoarding
+                ? DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2)
+                : DQuaternion.Identity;
+        TestChains.TurnTheView(scene, axes.ToQuaternion());
         StandIn(scene: scene, frame: ShuttleFrame, eye: EyeInTheShuttleFrame);
         scene.Chain.Add(
-            new(FrameId: SurfaceFrame, Rotation: Quaternion.Identity, PreviousRotation: Quaternion.Identity)
+            new(FrameId: SurfaceFrame, Rotation: axes, PreviousRotation: axes)
             {
-                Origin = -EyeInTheSurfaceFrame,
-                PreviousOrigin = -EyeInTheSurfaceFrame,
+                Origin = -axes.Rotate(EyeInTheSurfaceFrame),
+                PreviousOrigin = -axes.Rotate(EyeInTheSurfaceFrame),
             }
         );
     }
@@ -540,15 +623,16 @@ public sealed class ScreenProbeRenderTests
 
     /// <summary>
     /// The camera inside the closed box looks straight down at the mirror floor, so every ray of the mirror leaves the
-    /// screen toward the ceiling behind the camera. A miss reads the environment, which holds the light at the eye, and
-    /// takes the probes' share of it at the floor, as the composite's broad reflection does: the probes see no light where
-    /// the environment sees the sky, so the share is near 0.
+    /// screen toward the ceiling behind the camera. Without the hardware reflections, the rays walk the screen. A miss
+    /// reads the environment, which holds the light at the eye, and takes the probes' share of it at the floor, as the
+    /// composite's broad reflection does: the probes see no light where the environment sees the sky, so the share is
+    /// near 0.
     /// </summary>
     [Fact]
     public void InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesShareOfTheEnvironment()
     {
-        float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90);
-        float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90);
+        float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90, hardwareReflections: false);
+        float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90, hardwareReflections: false);
         lit.Should().BeGreaterThan(0.02f, "a miss reads the environment's light without the probes");
         probed
             .Should()
@@ -559,14 +643,15 @@ public sealed class ScreenProbeRenderTests
     /// The mean luminance of the image of the closed box with a mirror floor, under the screen tracer, with the camera
     /// turned <paramref name="pitch"/> degrees about the x axis, negative down.
     /// </summary>
-    private static float MeanLuminanceOverAMirrorFloor(bool screenProbes, float pitch)
+    private static float MeanLuminanceOverAMirrorFloor(bool screenProbes, float pitch, bool hardwareReflections = true)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
-            screenProbes: screenProbes
+            screenProbes: screenProbes,
+            hardwareReflections: hardwareReflections
         );
         try
         {
@@ -647,9 +732,10 @@ public sealed class ScreenProbeRenderTests
     /// <summary>
     /// A mirror floor under the open sky of the hemisphere, seen straight down: every ray of the mirror leaves the screen
     /// toward the sky. The scene has no star, so the sky alone lights the mirror: a star's highlight would outshine the
-    /// sky's reflection. The probes on the floor see the same sky as the environment, so their share is near 1 and a
-    /// miss keeps the environment's reflection whole, as it does without the probes. A miss that read no probe share
-    /// would be black.
+    /// sky's reflection. Without the hardware reflections, the rays walk the screen, and a miss takes the probes' share of
+    /// the environment. The probes on the floor see the same sky as the environment, so their share is near 1 and a miss
+    /// keeps the environment's reflection whole, as it does without the probes. A miss that read no probe share would be
+    /// black.
     /// </summary>
     [Fact]
     public void UnderAnOpenSkyAMirrorFloorWhoseRaysLeaveTheScreenKeepsTheEnvironmentsReflection()
@@ -660,6 +746,236 @@ public sealed class ScreenProbeRenderTests
         (probed / lit).Should().BeInRange(0.8f, 1.05f, "the probes see the sky that the environment holds");
     }
 
+    /// <summary>
+    /// A reflection takes the light at its own surface's place (#247). The camera looks 45° down at a mirror floor 1 m
+    /// below it, in a dark scene. A panel that glows hangs 1 m above the eye and 6 to 11 m ahead, above the top of the
+    /// screen. The mirror point 20° below the eye's horizon reflects a ray 20° up, which leaves the screen and meets the
+    /// panel's underside 8.2 m ahead. So that point shows the panel. The light at the eye has nothing in that direction:
+    /// the scene's ambient light is 0. A miss that read the light at the eye would leave the point black.
+    /// </summary>
+    [Fact]
+    public void AMirrorPointWhoseRayLeavesTheScreenShowsTheGlowingPanelThatItsRayMeets()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(0.5f, 0.5f, 0.5f))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
+            );
+            scene.Instances.Add(Slab(box: box, material: glow, min: new(-3, 1, -11), max: new(3, 1.2f, -6), entity: 2));
+            var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 4);
+            float reflection = MeanLuminanceAfterFrames(
+                renderer: renderer,
+                scene: scene,
+                turn: down,
+                world: new(0, -1, -1 / MathF.Tan(MathF.PI / 9))
+            );
+            // The panel itself, seen straight from the eye: its underside's middle.
+            var up = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.Atan(1 / 8.5f));
+            float panel = MeanLuminanceAfterFrames(renderer: renderer, scene: scene, turn: up, world: new(0, 1, -8.5f));
+            panel.Should().BeGreaterThan(0.05f, "the panel glows");
+            (reflection / panel)
+                .Should()
+                .BeInRange(0.8f, 1.1f, "the mirror's ray leaves the screen and meets the panel, whose glow it carries");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A reflection ray reads the light that the screen already computed for a hit that the screen shows (#247). A rough
+    /// metal wall 6 m ahead stands on a mirror floor, under the test star behind the camera. The wall's light on the
+    /// screen is the star's broad highlight, a specular term. A hit that the ray scene lit on its own would be black,
+    /// because the lit hit takes only diffuse light and glow, and metal has no diffuse color. The wall's mirror image,
+    /// 1 m lower than the wall point below the floor, shows the wall point's own light.
+    /// </summary>
+    [Fact]
+    public void AMirrorRayThatMeetsASurfaceTheScreenShowsCarriesTheScreensLightOfIt()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            MaterialId metal = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0.6f, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0, 0.5f, 1)));
+            scene.Ambient = default;
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: metal, min: new(-4, -1, -6.2f), max: new(4, 3, -6), entity: 2)
+            );
+            float wall = MeanLuminanceAfterFrames(
+                renderer: renderer,
+                scene: scene,
+                turn: Quaternion.Identity,
+                world: new(0, -0.5f, -6)
+            );
+            float reflection = MeanLuminanceAround(renderer.ReadHdr(), Quaternion.Identity, new(0, -1.5f, -6));
+            wall.Should().BeGreaterThan(0.05f, "the star's highlight lights the metal wall");
+            (reflection / wall)
+                .Should()
+                .BeInRange(0.8f, 1.2f, "the mirror's ray reads the light that the screen shows at the wall point");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A reflection ray whose hit projects inside the screen, where the screen shows a nearer surface, lights the hit
+    /// itself (#247). The eye looks straight ahead over a mirror floor 1 m below it, in a dark scene. The mirror point 3 m
+    /// ahead reflects a ray that meets a glowing panel's face 10 m ahead and 1.33 m up, 7.6° above the view's center. A
+    /// black slab 5 m ahead, 0.2 to 0.9 m up, hides that point of the panel from the eye, and the ray passes 0.33 m below
+    /// the slab. So the screen at the hit's pixel shows the slab, 5 m nearer than the hit. A ray that took the screen's
+    /// light there would show the black slab, and a ray that lights its hit shows the panel's glow.
+    /// </summary>
+    [Fact]
+    public void AMirrorRayWhoseHitANearerSurfaceHidesFromTheEyeShowsTheHitAndNotTheNearerSurface()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(0.5f, 0.5f, 0.5f))
+            );
+            MaterialId black = renderer.CreateMaterial(Black);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-3, 0.5f, -10.2f), max: new(3, 2.5f, -10), entity: 2)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-3, 0.2f, -5.2f), max: new(3, 0.9f, -5), entity: 3)
+            );
+            float reflection = MeanLuminanceAfterFrames(
+                renderer: renderer,
+                scene: scene,
+                turn: Quaternion.Identity,
+                world: new(0, -1, -3)
+            );
+            float hidden = MeanLuminanceAround(renderer.ReadHdr(), Quaternion.Identity, new(0, 4f / 3, -10));
+            // The panel where the eye sees it above the slab.
+            float panel = MeanLuminanceAround(renderer.ReadHdr(), Quaternion.Identity, new(0, 2.2f, -10));
+            panel.Should().BeGreaterThan(0.05f, "the panel glows");
+            hidden.Should().BeLessThan(0.05f * panel, "the black slab hides the hit from the eye");
+            (reflection / panel)
+                .Should()
+                .BeInRange(
+                    0.8f,
+                    1.1f,
+                    "the screen shows the slab at the hit's pixel, so the ray lights the panel itself"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A smooth mirror that fills the view in open space reflects the stars under the probes as it does without them
+    /// (#247). Every ray of the mirror leaves the scene behind the camera. The sky there is black apart from the stars,
+    /// so the stars are the mirror's whole light. A miss that read the painted sky alone would leave the mirror black.
+    /// </summary>
+    [Fact]
+    public void AMirrorInOpenSpaceReflectsTheStarsUnderTheProbesAsItDoesWithoutThem()
+    {
+        float lit = MirrorInOpenSpaceLuminance(screenProbes: false);
+        float probed = MirrorInOpenSpaceLuminance(screenProbes: true);
+        lit.Should().BeGreaterThan(0, "the mirror reflects the stars");
+        (probed / lit).Should().BeInRange(0.9f, 1.1f, "a ray that leaves the ray scene reads the reflected stars");
+    }
+
+    private static float MirrorInOpenSpaceLuminance(bool screenProbes)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            environmentMap: SceneEnvironmentMap.Default with
+            {
+                FaceSize = 32,
+            },
+            screenTrace: ScreenTrace.Default,
+            screenProbes: screenProbes
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -20, -3.2f), max: new(20, 20, -3), entity: 1)
+            );
+            return MeanLuminance(renderer, scene, frames: 5);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The mean luminance around the pixel of <paramref name="world"/> after 8 frames of <paramref name="scene"/> with the
+    /// camera turned by <paramref name="turn"/> (<see cref="MeanLuminanceAround"/>).
+    /// </summary>
+    private static float MeanLuminanceAfterFrames(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        Quaternion turn,
+        Vector3 world
+    )
+    {
+        scene.Camera.Rotation = turn;
+        scene.Camera.PreviousRotation = turn;
+        for (int frame = 0; frame < 8; frame++)
+            renderer.Render(scene, 1f);
+        return MeanLuminanceAround(renderer.ReadHdr(), turn, world);
+    }
+
     private static float MirrorUnderTheSkyLuminance(bool screenProbes)
     {
         VulkanRenderer renderer = Gpu.Headless(
@@ -667,7 +983,8 @@ public sealed class ScreenProbeRenderTests
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
-            screenProbes: screenProbes
+            screenProbes: screenProbes,
+            hardwareReflections: false
         );
         try
         {

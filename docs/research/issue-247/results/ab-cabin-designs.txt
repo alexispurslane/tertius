@@ -1,0 +1,35 @@
+GPU frame span without the capture pass, ms, per run:
+  A: median 8.579, runs 8.754, 8.581, 8.578, 8.555, spread 0.199
+  U: median 8.420, runs 8.413, 8.427, 8.451, 8.399, spread 0.052
+  Uunlit: median 8.301, runs 8.317, 8.306, 8.296, 8.292, spread 0.026
+  main: median 8.324, runs 8.328, 8.321, 8.317, 8.328, spread 0.011
+
+A against main: +0.255 ms (+3.1%), every run differs.
+  reflection rays: 0.153 -> 0.386 ms (+0.232)
+  screen probes: rays: 1.891 -> 1.901 ms (+0.010)
+  composite: 0.203 -> 0.194 ms (-0.009)
+  direct light: 0.617 -> 0.626 ms (+0.009)
+  transparent: 0.133 -> 0.130 ms (-0.003)
+  contact occlusion: 0.381 -> 0.383 ms (+0.002)
+  FSR 3.1: 0.560 -> 0.561 ms (+0.001)
+  screen probes: integration: 0.270 -> 0.271 ms (+0.001)
+
+U against main: +0.096 ms (+1.2%), every run differs.
+  reflection rays: 0.153 -> 0.245 ms (+0.092)
+  composite: 0.203 -> 0.185 ms (-0.019)
+  screen probes: rays: 1.891 -> 1.894 ms (+0.003)
+  transparent: 0.133 -> 0.130 ms (-0.003)
+  G-buffer: 0.727 -> 0.725 ms (-0.001)
+  FSR 3.1: 0.560 -> 0.561 ms (+0.001)
+  contact occlusion: 0.381 -> 0.382 ms (+0.001)
+  direct light: 0.617 -> 0.618 ms (+0.001)
+
+Uunlit against main: -0.023 ms (-0.3%), the runs overlap: within the noise.
+  reflection rays: 0.153 -> 0.127 ms (-0.026)
+  composite: 0.203 -> 0.194 ms (-0.009)
+  screen probes: rays: 1.891 -> 1.895 ms (+0.004)
+  contact occlusion: 0.381 -> 0.380 ms (-0.001)
+  direct light: 0.617 -> 0.618 ms (+0.001)
+  screen probes: cache update: 0.285 -> 0.286 ms (+0.001)
+  G-buffer: 0.727 -> 0.726 ms (-0.001)
+  environment faces: 0.150 -> 0.150 ms (-0.001)
