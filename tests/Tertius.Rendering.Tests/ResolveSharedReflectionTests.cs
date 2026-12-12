@@ -72,6 +72,22 @@ public sealed class ResolveSharedReflectionTests
     }
 
     /// <summary>
+    /// The resolve takes a block's ray only where the block's chosen pixel is the pixel or fits it (#255). Every block's
+    /// ray runs along the floor's mirror direction, so a floor pixel would weigh a wall block's ray as its own. Only the
+    /// rule keeps the wall's rays out of the floor's samples along the crease.
+    /// </summary>
+    [Fact]
+    public void AFloorPixelTakesNoRayOfABlockWhoseChosenPixelLiesOnTheWallBesideIt()
+    {
+        float[] dim = SpecularSamples("fitting_rays_setup_dim_wall.comp", wall: true);
+        float[] bright = SpecularSamples("fitting_rays_setup_bright_wall.comp", wall: true);
+
+        int lit = Enumerable.Range(0, dim.Length / 4).Count(pixel => dim[4 * pixel] > 0);
+        lit.Should().BeGreaterThan(Width * Height / 4, "the floor's pixels take the floor blocks' rays");
+        bright.Should().Equal(dim, "no floor pixel takes the light of a ray whose chosen pixel lies on the wall");
+    }
+
+    /// <summary>
     /// The own ray's weighed light alone, from the own setup's sample <paramref name="own"/> and the shared setup's
     /// <paramref name="shared"/>. Inside a group on the floor, the own setup's sample is the mean of the pixel's own ray
     /// and its four nearest blocks' rays, and each block's ray weighs as in the shared setup, whose sample is that ray
@@ -99,8 +115,11 @@ public sealed class ResolveSharedReflectionTests
         return true;
     }
 
-    /// <summary>The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes.</summary>
-    private static float[] SpecularSamples(string setup)
+    /// <summary>
+    /// The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes,
+    /// with a mirror wall of the same roughness standing on the floor 7 m ahead where <paramref name="wall"/> holds.
+    /// </summary>
+    private static float[] SpecularSamples(string setup, bool wall = false)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -112,6 +131,15 @@ public sealed class ResolveSharedReflectionTests
         {
             RenderSnapshot scene = Dark();
             scene.Instances.Add(Floor(renderer, Mirror(Roughness)));
+            if (wall)
+                scene.Instances.Add(
+                    Block(
+                        box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                        material: renderer.CreateMaterial(Mirror(Roughness)),
+                        center: new(0, 2, -7.5f),
+                        size: new(30, 7, 1)
+                    )
+                );
             ScreenTraceProbe.On(renderer, setup);
             var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp");
             renderer.Render(scene, 1f);

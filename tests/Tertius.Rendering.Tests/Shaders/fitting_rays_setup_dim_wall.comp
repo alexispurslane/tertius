@@ -1,0 +1,4 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define WallLight 1.0
+#include "fitting_rays_setup.glsl"
