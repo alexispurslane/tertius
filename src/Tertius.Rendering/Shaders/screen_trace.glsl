@@ -401,7 +401,7 @@ bool insideLobe(TracingPixel p, TracingPixel c)
 }
 #endif
 
-// How far a neighbor's point can lie off a pixel's plane and still fit it, as a share of the neighbor's view depth.
+// How far a pixel's point can lie off a neighbor's plane and still fit it, as a share of the pixel's view depth.
 const float PlaneFitShare = 0.1;
 
 // Whether the block's ray of the kind from its chosen pixel c fits the pixel p, so that p may take its light (the leaving
