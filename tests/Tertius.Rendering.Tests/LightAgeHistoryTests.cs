@@ -963,9 +963,17 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 Draw(renderer, scene, LightChangeDraws);
 
                 float[] sample = renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0));
+                float[] blocks = renderer.ReadImage(renderer.ScreenTraceImages.BlockLight);
                 float[] ages = SampleAges(renderer);
                 int[] receivers = [.. Enumerable.Range(Height / 2 * Width, Width * Height / 2)];
-                int[] misses = [.. receivers.Where(pixel => sample[4 * pixel + 3] == 0)];
+                // A pixel's sample takes the rays that fit it (#255): its own or its block's ray, whose hit distance the
+                // sample keeps, and the rays of its four nearest blocks. The pixels where all of those rays missed.
+                int[] misses =
+                [
+                    .. receivers.Where(pixel =>
+                        sample[4 * pixel + 3] == 0 && NearestBlocks(pixel).All(block => blocks[4 * block + 3] == 0)
+                    ),
+                ];
                 misses.Length.Should().BeGreaterThan(50, "the plate must reflect the sky somewhere");
                 misses.Should().OnlyContain(pixel => ages[pixel] == 0, "the environment's light has no age");
                 receivers
@@ -984,9 +992,10 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 SetGlow(renderer, scene, new(0.4f));
                 Draw(renderer, scene, 64);
                 float[] warm = Slow(renderer);
-                // Half the glow: a shared ray weighs about as the receiver's own ray does (ter-xo83), so only a large step
-                // gives more than 20 rays below a fifth of a history that the sky lights.
-                SetGlow(renderer, scene, new(0.2f));
+                // A quarter of the glow: a shared ray weighs about as the receiver's own ray does (ter-xo83), and a sample
+                // is the mean of the rays that fit its pixel (#255), so only a large step gives more than 20 samples below
+                // a fifth of a history that the sky lights.
+                SetGlow(renderer, scene, new(0.1f));
 
                 Draw(renderer, scene, LightChangeDraws);
 
@@ -1798,6 +1807,27 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
         renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0));
 
     /// <summary>The specular sample's light age per pixel: 0 for no evidence, else the age plus 1.</summary>
+    /// <summary>
+    /// The blocks whose rays the resolve weighs for <paramref name="pixel"/> where they fit it: its own block and the three
+    /// beside its corner of it, inside the image.
+    /// </summary>
+    private static IEnumerable<int> NearestBlocks(int pixel)
+    {
+        int x = pixel % Width,
+            y = pixel / Width;
+        int sideX = x % 2 == 0 ? -1 : 1,
+            sideY = y % 2 == 0 ? -1 : 1;
+        const int blocksWide = (Width + 1) / 2,
+            blocksHigh = (Height + 1) / 2;
+        for (int k = 0; k < 4; k++)
+        {
+            int blockX = x / 2 + (k & 1) * sideX,
+                blockY = y / 2 + (k >> 1) * sideY;
+            if (blockX >= 0 && blockX < blocksWide && blockY >= 0 && blockY < blocksHigh)
+                yield return blockY * blocksWide + blockX;
+        }
+    }
+
     private static float[] SampleAges(VulkanRenderer renderer) =>
         renderer.ReadImage(
             renderer.ScreenTraceImages.Specular.SampleAge(0)

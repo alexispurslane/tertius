@@ -32,7 +32,7 @@ public sealed class ResolveSharedReflectionTests
         int compared = 0;
         for (int at = 0; at < own.Length; at += 4)
         {
-            if (own[at] <= 0)
+            if (!InsideAGroupOnTheFloor(own, at / 4))
                 continue;
             for (int channel = 0; channel < 3; channel++)
                 shared[at + channel]
@@ -44,7 +44,7 @@ public sealed class ResolveSharedReflectionTests
                     );
             compared++;
         }
-        compared.Should().BeGreaterThan(50_000, "the floor fills the lower half of the image");
+        compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class ResolveSharedReflectionTests
         int compared = 0;
         for (int at = 0; at < own.Length; at += 4)
         {
-            if (own[at] <= 0)
+            if (!InsideAGroupOnTheFloor(own, at / 4))
                 continue;
             shared[at]
                 .Should()
@@ -68,7 +68,26 @@ public sealed class ResolveSharedReflectionTests
                 );
             compared++;
         }
-        compared.Should().BeGreaterThan(50_000, "the floor fills the lower half of the image");
+        compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
+    }
+
+    /// <summary>
+    /// Whether the four nearest blocks of <paramref name="pixel"/>, whose rays its sample takes where they fit it, all lie
+    /// in its group of 2 x 2 blocks, which hold one ray (shared_reflection_setup.glsl): its column and its row are 1 or 2
+    /// modulo 4. The whole group must lie on the floor, where every pixel's own ray brings light in
+    /// <paramref name="own"/>: the setup writes no ray for a group whose first pixel lies off the floor.
+    /// </summary>
+    private static bool InsideAGroupOnTheFloor(float[] own, int pixel)
+    {
+        int x = pixel % Width,
+            y = pixel / Width;
+        if (x % 4 is not (1 or 2) || y % 4 is not (1 or 2))
+            return false;
+        for (int row = y - y % 4; row < y - y % 4 + 4; row++)
+        for (int column = x - x % 4; column < x - x % 4 + 4; column++)
+            if (own[4 * (row * Width + column)] <= 0)
+                return false;
+        return true;
     }
 
     /// <summary>The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes.</summary>
