@@ -6,12 +6,13 @@
 #include "frame.glsl"
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
+#include "shared_exponent.glsl"
 
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 // The screen probes' history per pixel (screen_probe_temporal.comp): one vec4 per pixel, rgb the diffuse irradiance
-// over π and a the reflection's share. The frames that it holds lie in a buffer of their own, so a reader streams
-// 16 bytes per pixel.
+// over π and a the probes' reflection in a shared-exponent word. The frames that it holds lie in a buffer of their own,
+// so a reader streams 16 bytes per pixel.
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ScreenProbeLight { vec4 v[]; };
 
 // Whether the screen probes run this frame (RendererOptions.ScreenProbes).
@@ -20,27 +21,29 @@ bool screenProbesOn()
     return frame.screenProbes.z != 0u;
 }
 
-// The probes' light at the pixel: rgb the diffuse irradiance over π, and a the share of the environment's reflection that
-// the pixel keeps (screen_probe_integrate.comp). Only while screenProbesOn.
-vec4 screenProbeLightAt(ivec2 pixel)
+// The probes' light at the pixel (screen_probe_integrate.comp), before the material factors: the diffuse irradiance over
+// π, and the reflection, the mean light of the probes' cells over the pixel's specular lobe. Only while screenProbesOn.
+IndirectLight screenProbeLightAt(ivec2 pixel)
 {
     uint at = uint(pixel.y) * uint(frame.viewport.x) + uint(pixel.x);
-    return ScreenProbeLight(frame.screenProbes.xy).v[at];
+    vec4 record = ScreenProbeLight(frame.screenProbes.xy).v[at];
+    IndirectLight light;
+    light.diffuse = record.rgb;
+    light.specular = unpackSharedExponent(floatBitsToUint(record.a));
+    return light;
 }
 
 // The indirect light of the surface s at the pixel, seen along V, before the material factors: under the probes, their
-// diffuse light and the environment's reflection times their share, and without them the environment's closed form.
-// The composite and the screen tracer's leaving light both read it, so a reflected surface shows the light that the
-// surface itself shows.
+// diffuse light and their reflection, both found at the surface's own place (#253), and without them the environment's
+// closed form. The composite and the screen tracer's leaving light both read it, so a reflected surface shows the light
+// that the surface itself shows. A hair pixel's term holds the hair's W itself, as closedFormScene's does.
 IndirectLight sceneIndirectLight(ShadingInput s, ivec2 pixel, vec3 V)
 {
-    IndirectLight light = closedFormScene(withAmbientFootprint(s, pixel), V);
-    if (screenProbesOn())
-    {
-        vec4 probes = screenProbeLightAt(pixel);
-        light.diffuse = probes.rgb;
-        light.specular *= probes.a;
-    }
+    if (!screenProbesOn())
+        return closedFormScene(withAmbientFootprint(s, pixel), V);
+    IndirectLight light = screenProbeLightAt(pixel);
+    if (s.model == ShadingHair)
+        light.specular *= specularWeight(lobesOf(s, V));
     return light;
 }
 

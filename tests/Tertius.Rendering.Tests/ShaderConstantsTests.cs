@@ -22,13 +22,13 @@ public sealed class ShaderConstantsTests
         {
             [ShaderConstants.EnvironmentMapId] = False,
             [ShaderConstants.ScreenTraceOnId] = False,
-            [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.5f)),
+            [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.25f)),
             [ShaderConstants.ReflectionSharingPrototypeId] = False,
             [ShaderConstants.ContactOcclusionOnId] = False,
         },
         ["screen_trace_block_rays.comp"] = new()
         {
-            [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.5f)),
+            [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.25f)),
             [ShaderConstants.EnvironmentMapId] = False,
         },
         // A face's surfaces only sample their material: the light pass of the face holds the lights' constants.

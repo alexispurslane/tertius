@@ -1,6 +1,7 @@
 #version 460
 // One pass of the screen probes' spatial filter (issues #223, #242): each cell of a probe averages the same cell of the
-// probes of the 3 × 3 tiles around it. Only the next frame's share of the rays reads the filtered cells (THE RAYS' SHARE in
+// probes of the 3 × 3 tiles around it. The integration reads this frame's filtered cells for the probes' reflection
+// (#253, screen_probe_integrate.comp), and the next frame's share of the rays reads them (THE RAYS' SHARE in
 // screen_probe_trace.comp). The harmonics gather the neighbors' rays themselves, each at its own direction, with the same
 // weights (screen_probe_harmonics.comp). Every probe's cell c covers the same directions, so a neighbor's cell is a second ray
 // into this cell's directions from a point nearby, at its own place inside the cell (THE CELL'S POINT).

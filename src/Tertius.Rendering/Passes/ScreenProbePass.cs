@@ -380,7 +380,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             RecordCache(context, ref push);
 
         // The harmonics project the rays of this frame, their own and their neighbors' (screen_probe_harmonics.comp). The
-        // filter then smooths the cells only for the next frame's share of the rays, which reads them.
+        // filter then smooths the cells for this frame's reflection in the integration (#253) and for the next frame's
+        // share of the rays, which both read them.
         push.Radiance = radiance[0].Address;
         push.Reach = (uint)Math.Max(FilterPasses, 0);
         Dispatch(context: context, pipeline: harmonics, push: ref push, x: probesX, y: probesY);

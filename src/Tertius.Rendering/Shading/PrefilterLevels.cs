@@ -87,7 +87,7 @@ internal static class PrefilterLevels
     /// The least roughness of a surface that reads the specular map beside its reflection rays: a ray gives the whole
     /// reflection below it (<see cref="ScreenTrace.HandOverStart"/> of <see cref="ScreenTrace.Default"/>).
     /// </summary>
-    public const float LeastEasedRoughness = 0.4f;
+    public const float LeastEasedRoughness = 0.15f;
 
     /// <summary>
     /// The first of the <paramref name="levels"/> levels that moves to a redrawn face over one turn of the faces: the

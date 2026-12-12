@@ -1012,11 +1012,16 @@ public sealed class EnvironmentLightingTests
         /// <summary>p, the angle of one pixel in rad, as PreparedScene.PixelAngle gives it.</summary>
         private static readonly float PixelAngle = 2 * MathF.Tan(Fov / 2) / Height;
 
-        private static VulkanRenderer StarRenderer(float exposureStops, int width = Width) =>
+        /// <summary>
+        /// The star tests' renderer. The map's closed form shows only without the screen probes, so they are off unless
+        /// <paramref name="screenProbes"/> asks for them: under the probes a rough reflection comes from the probes' cells.
+        /// </summary>
+        private static VulkanRenderer StarRenderer(float exposureStops, int width = Width, bool screenProbes = false) =>
             Gpu.CreateHeadless(
                 new()
                 {
                     Validation = true,
+                    ScreenProbes = screenProbes,
                     Width = width,
                     Height = Height,
                     Impostors = false,
@@ -1379,10 +1384,12 @@ public sealed class EnvironmentLightingTests
             float exposureStops,
             string name,
             float radius = 2,
-            Quaternion? root = null
+            Quaternion? root = null,
+            bool screenProbes = false,
+            int frames = 1
         )
         {
-            VulkanRenderer renderer = StarRenderer(exposureStops);
+            VulkanRenderer renderer = StarRenderer(exposureStops, screenProbes: screenProbes);
             try
             {
                 RenderSnapshot snapshot = OpenSky(root ?? Quaternion.Identity);
@@ -1393,6 +1400,8 @@ public sealed class EnvironmentLightingTests
                     position: new(0, 0, -4),
                     radius: radius
                 );
+                for (int frame = 1; frame < frames; frame++)
+                    renderer.Render(snapshot, 1f);
                 Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: name);
                 var radiance = new Vector3[Height, Width];
                 for (int y = 0; y < Height; y++)
@@ -1448,6 +1457,33 @@ public sealed class EnvironmentLightingTests
             LargestLocalDeviation(mirror)
                 .Should()
                 .BeGreaterThan(0.02f, "the mirror shows single stars, so the rule can fail");
+        }
+
+        [Fact]
+        public void UnderTheProbesARoughSurfaceReflectsTheStarsMean()
+        {
+            // Under the probes, a rough reflection reads the probes' cells, and a probe ray that leaves the ray scene reads
+            // the sky and the stars' mean M (#253). At roughness 0.45 the lobe is about one cell wide, so the reflection
+            // is the cells' light around its direction. The center reflects the diagonal of the root axes, where
+            // M = 450 |ω|₁ ... has its top and no crease, so the mean of M over a cell lies within a few percent of M
+            // there. The probes' temporal filter settles over 16 frames.
+            float stops = PhysicalStars + 10;
+            var diagonal = Vector3.Normalize(Vector3.One);
+            Vector3[,] rough = Sphere(
+                roughness: 0.45f,
+                exposureStops: stops,
+                name: "environment-probes-rough-stars",
+                root: Toward(diagonal),
+                screenProbes: true,
+                frames: 16
+            );
+
+            float center = 0;
+            for (int y = -10; y <= 10; y++)
+            for (int x = -10; x <= 10; x++)
+                center += Luma(rough[Height / 2 + y, Width / 2 + x]) / (21 * 21);
+            float expected = Luma(StarField.MeanRadiance(diagonal, PixelAngle));
+            center.Should().BeInRange(0.9f * expected, 1.1f * expected, "a probe ray that leaves the scene reads M");
         }
 
         [Fact]

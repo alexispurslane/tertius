@@ -1,0 +1,4 @@
+H25  75 under the hull, beyond 12 m: cells  575 trace 0.196 (p10 0.000 p90 0.440)  m 0.189 (0.96)  p 1.858 (9.47)  p#r 1.396 (7.12)
+H25  75 terminal, within 12 m: cells 5750 trace 3.018 (p10 0.318 p90 6.472)  m 3.123 (1.03)  p 3.471 (1.15)  p#r 3.485 (1.15)
+H25 125 under the hull, beyond 12 m: cells  392 trace 0.040 (p10 0.000 p90 0.058)  m 0.092 (2.28)  p 1.284 (31.72)  p#r 0.894 (22.07)
+H25 125 terminal, within 12 m: cells 5235 trace 1.092 (p10 0.002 p90 3.566)  m 1.288 (1.18)  p 0.876 (0.80)  p#r 0.884 (0.81)
