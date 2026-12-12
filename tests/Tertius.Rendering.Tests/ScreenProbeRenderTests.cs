@@ -848,6 +848,65 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
+    /// A reflection ray whose hit projects inside the screen, where the screen shows a nearer surface, lights the hit
+    /// itself (#247). The eye looks straight ahead over a mirror floor 1 m below it, in a dark scene. The mirror point 3 m
+    /// ahead reflects a ray that meets a glowing panel's face 10 m ahead and 1.33 m up, 7.6° above the view's center. A
+    /// black slab 5 m ahead, 0.2 to 0.9 m up, hides that point of the panel from the eye, and the ray passes 0.33 m below
+    /// the slab. So the screen at the hit's pixel shows the slab, 5 m nearer than the hit. A ray that took the screen's
+    /// light there would show the black slab, and a ray that lights its hit shows the panel's glow.
+    /// </summary>
+    [Fact]
+    public void AMirrorRayWhoseHitANearerSurfaceHidesFromTheEyeShowsTheHitAndNotTheNearerSurface()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(0.5f, 0.5f, 0.5f))
+            );
+            MaterialId black = renderer.CreateMaterial(Black);
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-3, 0.5f, -10.2f), max: new(3, 2.5f, -10), entity: 2)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-3, 0.2f, -5.2f), max: new(3, 0.9f, -5), entity: 3)
+            );
+            float reflection = MeanLuminanceAfterFrames(
+                renderer: renderer,
+                scene: scene,
+                turn: Quaternion.Identity,
+                world: new(0, -1, -3)
+            );
+            float hidden = MeanLuminanceAround(renderer.ReadHdr(), Quaternion.Identity, new(0, 4f / 3, -10));
+            // The panel where the eye sees it above the slab.
+            float panel = MeanLuminanceAround(renderer.ReadHdr(), Quaternion.Identity, new(0, 2.2f, -10));
+            panel.Should().BeGreaterThan(0.05f, "the panel glows");
+            hidden.Should().BeLessThan(0.05f * panel, "the black slab hides the hit from the eye");
+            (reflection / panel)
+                .Should()
+                .BeInRange(0.8f, 1.1f, "the screen shows the slab at the hit's pixel, so the ray lights the panel itself");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// A smooth mirror that fills the view in open space reflects the stars under the probes as it does without them
     /// (#247). Every ray of the mirror leaves the scene behind the camera. The sky there is black apart from the stars,
     /// so the stars are the mirror's whole light. A miss that read the painted sky alone would leave the mirror black.
