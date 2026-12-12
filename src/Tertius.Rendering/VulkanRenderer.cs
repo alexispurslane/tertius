@@ -1121,7 +1121,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             TransparentCommands = scene.TransparentCommandCount,
             ShadowCommands = ShadowCommandsOf(scene),
             ShadowCascades =
-                scene.CascadeSetCount * ShadowCascades.Count - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
+                scene.CascadeSetCount * ShadowCascades.Count
+                - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
             CascadeSets = scene.CascadeSetCount,
             ShadowCasters = scene.ShadowCasters,
             ShadowInstances = scene.ShadowInstances,

@@ -65,7 +65,9 @@ public sealed partial class ShadowTests
 
             snapshot.Instances.Add(caster);
             renderer.Render(snapshot, 1f);
-            renderer.LastFrameStats.ShadowCascades.Should().Be(4, "the frame before drew no layer that this one could hold");
+            renderer
+                .LastFrameStats.ShadowCascades.Should()
+                .Be(4, "the frame before drew no layer that this one could hold");
         }
         finally
         {
@@ -97,7 +99,8 @@ public sealed partial class ShadowTests
             float side = height / 18f;
             float step = 2.5f * side;
             Vector3 Box(int tick) => new(step * (tick - 4), ground + side / 2, 0f);
-            Vector3 Shadow(int tick) => ShadowOnGround(Box(tick) + new Vector3(0, side / 2, 0), sun, ground) - new Vector3(0.3f * side, 0, 0);
+            Vector3 Shadow(int tick) =>
+                ShadowOnGround(Box(tick) + new Vector3(0, side / 2, 0), sun, ground) - new Vector3(0.3f * side, 0, 0);
             Vector2 Pixel(Vector3 p) => Gpu.Project(point: p, cameraRotation: down, width: width, height: heightPixels);
             int lagging = 0;
             for (int tick = 1; tick <= 7; tick++)
@@ -124,7 +127,11 @@ public sealed partial class ShadowTests
                         chainDepth: TestChains.CamerasFrame
                     )
                 );
-                Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: $"held-lag-{height}-{tick}");
+                Capture image = Gpu.RenderAndCapture(
+                    renderer: renderer,
+                    snapshot: snapshot,
+                    name: $"held-lag-{height}-{tick}"
+                );
                 if (tick < 3)
                     continue;
                 float lit = image.MeanLuma(Pixel(new(Shadow(tick).X, ground, side * 3)), 1);
@@ -132,10 +139,17 @@ public sealed partial class ShadowTests
                 float before = image.MeanLuma(Pixel(Shadow(tick - 1)), 1);
                 float older = image.MeanLuma(Pixel(Shadow(tick - 2)), 1);
                 lit.Should().BeGreaterThan(0.2f, "tick {0}: the ground beside the shadows is in the sun", tick);
-                MathF.Min(now, before)
+                MathF
+                    .Min(now, before)
                     .Should()
-                    .BeLessThan(0.5f * lit, "tick {0}: the shadow falls where this frame or the one before puts it", tick);
-                older.Should().BeGreaterThan(0.8f * lit, "tick {0}: no shadow stays where the frame before last put it", tick);
+                    .BeLessThan(
+                        0.5f * lit,
+                        "tick {0}: the shadow falls where this frame or the one before puts it",
+                        tick
+                    );
+                older
+                    .Should()
+                    .BeGreaterThan(0.8f * lit, "tick {0}: no shadow stays where the frame before last put it", tick);
                 if (now > 0.8f * lit)
                     lagging++;
             }

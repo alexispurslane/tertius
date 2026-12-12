@@ -76,7 +76,8 @@ public sealed class HeldCascadeTests
         for (long tick = 2; tick <= 9; tick++)
         {
             int held = run.Frame(tick: tick).HeldCascades;
-            held.Should().BeOneOf([Second, Third], "on tick {0} one far cascade is held and the others are drawn", tick);
+            held.Should()
+                .BeOneOf([Second, Third], "on tick {0} one far cascade is held and the others are drawn", tick);
             held.Should().NotBe(last, "on tick {0} the far cascade that the frame before held is drawn", tick);
             last = held;
         }
@@ -88,7 +89,7 @@ public sealed class HeldCascadeTests
         // The matrices take positions relative to the eye. The eye walks a few centimeters a frame, so a matrix kept as
         // it was would move every shadow of the held layer by the eye's step.
         var run = new Run();
-        Double3 Eye(long tick) => new(0.031 * tick, 0.004 * tick, -0.027 * tick);
+        static Double3 Eye(long tick) => new(0.031 * tick, 0.004 * tick, -0.027 * tick);
         Double3[] points = [new(37.1, -3.2, -120.4), new(-80.6, -1.5, -201.3), new(300.2, -2, -900.7)];
         var drawn = new (ShadowCascade Cascade, Double3 Eye, Vector3 Offset)[ShadowCascades.Count];
         int holds = 0;
@@ -108,10 +109,19 @@ public sealed class HeldCascadeTests
                 foreach (Double3 point in points)
                 {
                     Vector4 now = Clip(cascade: cascade, point: point, eye: Eye(tick), offset: scene.Camera.Offset);
-                    Vector4 then = Clip(cascade: drawn[c].Cascade, point: point, eye: drawn[c].Eye, offset: drawn[c].Offset);
-                    float texels = 0.5f * ShadowMap.DefaultSize * MathF.Max(MathF.Abs(now.X - then.X), MathF.Abs(now.Y - then.Y));
-                    texels.Should().BeLessThan(0.01f, "tick {0}: cascade {1} holds the point where it drew it", tick, c);
-                    now.Z.Should().BeApproximately(then.Z, 1e-5f, "tick {0}: cascade {1} keeps the point's depth", tick, c);
+                    Vector4 then = Clip(
+                        cascade: drawn[c].Cascade,
+                        point: point,
+                        eye: drawn[c].Eye,
+                        offset: drawn[c].Offset
+                    );
+                    float texels =
+                        0.5f * ShadowMap.DefaultSize * MathF.Max(MathF.Abs(now.X - then.X), MathF.Abs(now.Y - then.Y));
+                    texels
+                        .Should()
+                        .BeLessThan(0.01f, "tick {0}: cascade {1} holds the point where it drew it", tick, c);
+                    now.Z.Should()
+                        .BeApproximately(then.Z, 1e-5f, "tick {0}: cascade {1} keeps the point's depth", tick, c);
                 }
             }
         }
@@ -151,14 +161,21 @@ public sealed class HeldCascadeTests
                 1 => 0.05,
                 _ => 1.5,
             };
-            eye += new Double3(random.NextDouble() - 0.5, 0.1 * (random.NextDouble() - 0.5), random.NextDouble() - 0.5) * step;
-            yaw += random.Next(3) switch
-            {
-                0 => 0f,
-                1 => 0.0005f,
-                _ => 0.01f,
-            } * (random.Next(2) * 2 - 1);
-            PreparedScene scene = run.Frame(tick: tick, eye: eye, rotation: Quaternion.CreateFromYawPitchRoll(yaw, -0.1f, 0f));
+            eye +=
+                new Double3(random.NextDouble() - 0.5, 0.1 * (random.NextDouble() - 0.5), random.NextDouble() - 0.5)
+                * step;
+            yaw +=
+                random.Next(3) switch
+                {
+                    0 => 0f,
+                    1 => 0.0005f,
+                    _ => 0.01f,
+                } * (random.Next(2) * 2 - 1);
+            PreparedScene scene = run.Frame(
+                tick: tick,
+                eye: eye,
+                rotation: Quaternion.CreateFromYawPitchRoll(yaw, -0.1f, 0f)
+            );
             for (int c = 2; c < ShadowCascades.Count; c++)
             {
                 if ((scene.HeldCascades & (1 << c)) == 0)
@@ -176,7 +193,8 @@ public sealed class HeldCascadeTests
                     tanHalfY: scene.Camera.TanHalfY
                 );
                 Vector3 slice = scene.CascadeBases[0].ToLight(scene.Camera.Forward * centerDepth);
-                float clearance = (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * cascade.TexelSize;
+                float clearance =
+                    (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * cascade.TexelSize;
                 float across = MathF.Max(MathF.Abs(slice.X - cascade.Center.X), MathF.Abs(slice.Y - cascade.Center.Y));
                 (across + radius)
                     .Should()
@@ -234,7 +252,7 @@ public sealed class HeldCascadeTests
         for (long tick = 1; tick <= 6; tick++)
         {
             float angle = 0.0004f * tick;
-            Vector3 direction = Vector3.Transform(Sun, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle));
+            var direction = Vector3.Transform(Sun, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle));
             PointRenderLight star = Gpu.Star(Gpu.Snapshot(direction));
             PreparedScene scene = run.Frame(tick: tick, star: star);
             for (int c = 2; c < ShadowCascades.Count; c++)
@@ -243,7 +261,10 @@ public sealed class HeldCascadeTests
                 else
                 {
                     holds++;
-                    scene.CascadeSets[0][c].ViewProjection.Should().Be(drawn[c], "tick {0}: cascade {1} is held", tick, c);
+                    scene
+                        .CascadeSets[0][c]
+                        .ViewProjection.Should()
+                        .Be(drawn[c], "tick {0}: cascade {1} is held", tick, c);
                 }
         }
 

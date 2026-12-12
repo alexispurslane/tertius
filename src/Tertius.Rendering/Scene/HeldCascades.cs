@@ -39,7 +39,13 @@ internal sealed class HeldCascades
     private readonly Draw?[] drawing = new Draw?[Layers];
 
     /// <summary>One draw of a far layer: the light and the reference frame that it was drawn in, the eye's place, and the cascade.</summary>
-    private readonly record struct Draw(Entity Light, long FrameId, Double3 Anchor, LightBasis Basis, ShadowCascade Cascade);
+    private readonly record struct Draw(
+        Entity Light,
+        long FrameId,
+        Double3 Anchor,
+        LightBasis Basis,
+        ShadowCascade Cascade
+    );
 
     /// <summary>Starts a frame: no layer is drawn in it yet.</summary>
     public void Begin() => Array.Clear(drawing);
@@ -55,7 +61,14 @@ internal sealed class HeldCascades
     /// <param name="anchor">The origin of that frame relative to the eye (<see cref="ShadowCascades.Anchor"/>).</param>
     /// <param name="basis">The light space of this frame's fit.</param>
     /// <param name="cascades">This frame's fit of the set.</param>
-    public int Hold(int set, Entity light, long frameId, Double3 anchor, in LightBasis basis, ref ShadowCascadeArray cascades)
+    public int Hold(
+        int set,
+        Entity light,
+        long frameId,
+        Double3 anchor,
+        in LightBasis basis,
+        ref ShadowCascadeArray cascades
+    )
     {
         int held = 0;
         for (int cascade = ShadowCascades.Count - 1; cascade >= FirstFar; cascade--)
@@ -102,7 +115,7 @@ internal sealed class HeldCascades
     private static ShadowCascade Carried(in Draw before, Double3 anchor)
     {
         // A point fixed in the frame is at p now and was at p + step when the layer was drawn.
-        Vector3 step = (before.Anchor - anchor).ToVector3();
+        var step = (before.Anchor - anchor).ToVector3();
         ShadowCascade carried = before.Cascade;
         carried.ViewProjection = Matrix4x4.CreateTranslation(step) * carried.ViewProjection;
         carried.Center -= before.Basis.ToLight(step);
