@@ -4,7 +4,8 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The resolve's weight of a reflection ray at a pixel that takes it (#284): the pixel's own lobe toward the ray's hit
-/// over the density with which the tracing pixel drew it, in the ratio estimate Σ w L / Σ w.
+/// over the density with which the tracing pixel drew it, in the ratio estimate Σ w L / Σ w, and where guiding acts over
+/// the sum of every sender's mixture density, in the sum Σ w L.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ResolveSharedReflectionTests
@@ -81,6 +82,51 @@ public sealed class ResolveSharedReflectionTests
         apart.Should().BeGreaterThan(compared / 2, "the shared rays count far more at a quarter of the density");
     }
 
+    /// <summary>A roughness of 0.4 that 8 bits hold, above the guided ramp's end: guiding acts on every pixel there.</summary>
+    private const float GuidedRoughness = 102 / 255f;
+
+    /// <summary>The trace up to roughness 0.6, so that the floor of <see cref="GuidedRoughness"/> traces its rays.</summary>
+    private static readonly ScreenTrace GuidedTrace = ScreenTrace.Default with { MaxRoughness = 0.6f };
+
+    /// <summary>
+    /// Where guiding acts, a ray counts over the sum of every sender's mixture density toward its hit, each at its own
+    /// guided share (#284). Each floor pixel inside a group takes the four blocks' rays of light 1, each drawn at the
+    /// share 1/8 with a guided density of 24 times the lobe density l of the group's first pixel. A ray's sum holds its
+    /// own record, (7/8 + 3) l, and the other three senders' mixture densities, each of 7/8 of its own lobe density and
+    /// 3 l. Records of (7/8 + 12) l with no guided density give the same sums, whatever the other senders' lobe
+    /// densities, and so the same sample. Without the other senders' guided densities, the sums would lie 9 l lower.
+    /// </summary>
+    [Fact]
+    public void WhereGuidingActsAPixelWeighsEachRayOverEverySendersMixtureDensityAtItsShare()
+    {
+        float[] guided = SpecularSamples(
+            setup: "shared_reflection_setup_share_guided.comp",
+            roughness: GuidedRoughness,
+            trace: GuidedTrace
+        );
+        float[] recorded = SpecularSamples(
+            setup: "shared_reflection_setup_share_recorded.comp",
+            roughness: GuidedRoughness,
+            trace: GuidedTrace
+        );
+
+        int compared = 0;
+        for (int at = 0; at < guided.Length; at += 4)
+        {
+            if (!InsideAGroupOnTheFloor(guided, at / 4))
+                continue;
+            guided[at]
+                .Should()
+                .BeApproximately(
+                    recorded[at],
+                    RecordedDensityShare * recorded[at],
+                    "each ray's sum holds the guided density 24 l / 8 of each of the other three senders, 9 l"
+                );
+            compared++;
+        }
+        compared.Should().BeGreaterThan(5_000, "the floor fills most of the lower half of the image");
+    }
+
     /// <summary>
     /// The resolve takes a block's ray only where the block's chosen pixel is the pixel or fits it (#255). Every block's
     /// ray runs along the floor's mirror direction, so a floor pixel would weigh a wall block's ray as its own. Only the
@@ -120,18 +166,31 @@ public sealed class ResolveSharedReflectionTests
     /// The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes,
     /// with a mirror wall of the same roughness standing on the floor 7 m ahead where <paramref name="wall"/> holds.
     /// </summary>
-    private static float[] SpecularSamples(string setup, bool wall = false)
+    private static float[] SpecularSamples(string setup, bool wall = false) =>
+        SpecularSamples(setup: setup, roughness: Roughness, trace: ScreenTrace.Default, wall: wall);
+
+    /// <summary>
+    /// The specular sample of every pixel of a floor of <paramref name="roughness"/> under <paramref name="trace"/> after
+    /// the resolve of the rays that <paramref name="setup"/> writes. Above the guided ramp's start, a glowing block 20 m
+    /// ahead lights the guide, so that guiding acts, and the third frame's sample is read.
+    /// </summary>
+    private static float[] SpecularSamples(string setup, float roughness, ScreenTrace trace, bool wall = false)
     {
-        VulkanRenderer renderer = Gpu.Headless(
-            width: Width,
-            height: Height,
-            screenTrace: ScreenTrace.Default,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: trace, warmUpFrames: 0);
         try
         {
             RenderSnapshot scene = Dark();
-            scene.Instances.Add(Floor(renderer, Mirror(Roughness)));
+            scene.Instances.Add(Floor(renderer, Mirror(roughness)));
+            bool guides = roughness > GuidedShares.RampStart;
+            if (guides)
+                scene.Instances.Add(
+                    Block(
+                        box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                        material: Glow(renderer, new(4)),
+                        center: new(0, 3, -20),
+                        size: new(4, 1, 1)
+                    )
+                );
             if (wall)
                 scene.Instances.Add(
                     Block(
@@ -141,9 +200,10 @@ public sealed class ResolveSharedReflectionTests
                         size: new(30, 7, 1)
                     )
                 );
-            ScreenTraceProbe.On(renderer, setup);
-            var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp");
-            renderer.Render(scene, 1f);
+            ScreenTraceProbe.On(renderer, setup, trace);
+            var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp", trace);
+            for (int frame = 0; frame < (guides ? 3 : 1); frame++)
+                renderer.Render(scene, 1f);
             return resolve.Read();
         }
         finally

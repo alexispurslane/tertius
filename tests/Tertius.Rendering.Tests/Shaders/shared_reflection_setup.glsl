@@ -4,7 +4,10 @@
 // direction (borrowedRayWeight). A pixel's sample is the ratio estimate of the rays that fit it (#284), so where its
 // four nearest blocks lie in its group, it takes that one ray four times. The includer defines OwnRays and
 // RecordedDensityScale, and may define BlockLight, 1 by default. With OwnRays, every pixel also traces the same
-// direction as its own ray, with a light of 1, recorded with the pixel's own density.
+// direction as its own ray, with a light of 1, recorded with the pixel's own density. With GuideShare, the block's ray
+// was drawn from the mixture at that guided share, with a guided density of GuidedDensityScale times the lobe density:
+// the record holds the mixture's density, and the block guide the guided density and the share. With
+// RecordedGuidedScale, the record also holds that many lobe densities more.
 #include "screen_trace.glsl"
 
 // The hit distance of every ray, in m.
@@ -12,6 +15,17 @@ const float HitDistance = 1000.0;
 
 #ifndef BlockLight
 #define BlockLight 1.0
+#endif
+
+#ifndef RecordedGuidedScale
+#define RecordedGuidedScale 0.0
+#endif
+
+#ifdef GuideShare
+const float BlockShare = GuideShare;
+#else
+const float BlockShare = 0.0;
+const float GuidedDensityScale = 0.0;
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -40,9 +54,15 @@ void main()
     vec3 direction = directionOfCode(directionCodeOf(reflect(-c.V, c.normal)));
     if (all(equal(pixel, 2 * (pixel / 2))))
     {
-        RayRecord record = sharedReflection(direction, reflectionDensity(c, direction) * RecordedDensityScale, BlockLight);
+        float lobe = reflectionDensity(c, direction) * RecordedDensityScale;
+        float guided = GuidedDensityScale * lobe;
+        float density = mixtureDensity(BlockShare, lobe, guided) + RecordedGuidedScale * lobe;
+        RayRecord record = sharedReflection(direction, density, BlockLight);
         imageStore(blockLight, pixel / 2, record.light);
         imageStore(blockRay, pixel / 2, record.ray);
+#ifdef GuideShare
+        imageStore(blockGuide, pixel / 2, vec4(guided, 0.0, 0.0, BlockShare));
+#endif
     }
 #if OwnRays
     RayRecord record = sharedReflection(direction, reflectionDensity(tracingPixelAt(pixel), direction), 1.0);
