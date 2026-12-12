@@ -780,30 +780,30 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>The screen column of the floor point below the doorway's foot at <paramref name="x"/> m across, at <paramref name="frame"/>.</summary>
     private static int DoorwayColumn(float x, int frame) =>
-        (int)MathF.Round(
-            Gpu.Project(
+        (int)
+            MathF.Round(
+                Gpu.Project(
                     point: DoorFoot + new Vector3(x, 0, 0) - EyeAt(frame),
                     cameraRotation: WalkerLook,
                     width: Width,
                     height: Height
-                )
-                .X
-        );
+                ).X
+            );
 
     /// <summary>
     /// The screen column of a lamp's reflection at <paramref name="frame"/>: the mirror image of the lamp's front face's
     /// middle, <paramref name="x"/> m across.
     /// </summary>
     private static int LampColumn(float x, int frame) =>
-        (int)MathF.Round(
-            Gpu.Project(
+        (int)
+            MathF.Round(
+                Gpu.Project(
                     point: DoorFoot + new Vector3(x, -0.075f, 0.075f) - EyeAt(frame),
                     cameraRotation: WalkerLook,
                     width: Width,
                     height: Height
-                )
-                .X
-        );
+                ).X
+            );
 
     /// <summary>
     /// Whether column <paramref name="x"/> at <paramref name="frame"/> lies on the doorway's reflection and its side edges,
