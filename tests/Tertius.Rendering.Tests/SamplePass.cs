@@ -4,8 +4,8 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>The producer of <paramref name="signal"/>: it clears each part to <see cref="Value"/> or uploads
-/// <see cref="Samples"/> per pixel, and clears each part's sample age to <see cref="AgeCode"/> or uploads
-/// <see cref="AgeCodes"/>. Uploads stay alive until the
+/// <see cref="Samples"/> per pixel, clears each part's sample age to <see cref="AgeCode"/> or uploads
+/// <see cref="AgeCodes"/>, and clears each part's sample spread to <see cref="Spread"/>. Uploads stay alive until the
 /// pass is disposed.</summary>
 internal sealed unsafe class SamplePass(TemporalSignal signal, DeviceAllocator allocator) : RenderPass
 {
@@ -28,6 +28,12 @@ internal sealed unsafe class SamplePass(TemporalSignal signal, DeviceAllocator a
     /// </summary>
     public Func<int, int, ushort>? AgeCodes { get; set; }
 
+    /// <summary>
+    /// The spread of every sample (TemporalSignal.SampleSpread): the standard deviation of its luminance, which the spread
+    /// box reads. 0, the default, says that the sample holds no noise, as the resolve writes it where all rays agree.
+    /// </summary>
+    public float Spread { get; set; }
+
     /// <summary>The signal whose samples the pass writes.</summary>
     public TemporalSignal Signal => signal;
 
@@ -40,12 +46,15 @@ internal sealed unsafe class SamplePass(TemporalSignal signal, DeviceAllocator a
             context.Barriers.Image(signal.Sample(part), ImageUse.TransferDestination, discard: true);
             if (signal.SampleAge(part) is { } age)
                 context.Barriers.Image(age, ImageUse.TransferDestination, discard: true);
+            if (signal.SampleSpread(part) is { } spread)
+                context.Barriers.Image(spread, ImageUse.TransferDestination, discard: true);
         }
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
         if (AgeCodes is { } codes)
             UploadAges(context, codes);
         else
             ClearAges(context);
+        ClearSpreads(context);
         if (Samples is { } samples)
         {
             Upload(context, samples);
@@ -88,6 +97,29 @@ internal sealed unsafe class SamplePass(TemporalSignal signal, DeviceAllocator a
                     image: age.Handle,
                     imageLayout: ImageLayout.TransferDstOptimal,
                     pColor: &code,
+                    rangeCount: 1,
+                    pRanges: &whole
+                );
+    }
+
+    /// <summary>Clears each part's sample spread to <see cref="Spread"/>.</summary>
+    private void ClearSpreads(FrameContext context)
+    {
+        var spread = new ClearColorValue(float32_0: Spread);
+        var whole = new ImageSubresourceRange(
+            aspectMask: ImageAspectFlags.ColorBit,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1
+        );
+        for (int part = 0; part < signal.Parts; part++)
+            if (signal.SampleSpread(part) is { } image)
+                context.Vk.CmdClearColorImage(
+                    commandBuffer: context.CommandBuffer,
+                    image: image.Handle,
+                    imageLayout: ImageLayout.TransferDstOptimal,
+                    pColor: &spread,
                     rangeCount: 1,
                     pRanges: &whole
                 );

@@ -48,7 +48,11 @@ internal readonly record struct SignalParameters(
     /// <summary>The roughness from which a pixel takes <see cref="Cap"/>.</summary>
     public const float RoughRoughness = 0.7f;
 
-    /// <summary>The specular history settings. The capped mode ranges from 4 frames for mirrors to 32 for rough lobes.</summary>
+    /// <summary>
+    /// The specular history settings. The capped mode ranges from 4 frames for mirrors to 32 for rough lobes. Beside a
+    /// light age the spread box sets the clamp (<see cref="SpreadBox"/>), and the fix and the clamp's
+    /// <see cref="ClampSigmas"/> act only under the narrow box of a history without one.
+    /// </summary>
     /// <param name="reflectedPlaceBelow">The roughness below which reprojection also tests the reflected point.</param>
     public static SignalParameters Specular(float reflectedPlaceBelow) =>
         new(
@@ -60,6 +64,6 @@ internal readonly record struct SignalParameters(
             AntiLagShare: 0.25f,
             Light: SignalLight.Specular,
             ReflectedPlaceBelow: reflectedPlaceBelow,
-            Confidence: new NarrowBox()
+            Confidence: new SpreadBox(SpreadSigmas: 1.5f)
         );
 }

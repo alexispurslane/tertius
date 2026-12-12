@@ -22,7 +22,11 @@ public sealed class ShortHistoryFixRenderTests
     /// <summary>The light of a bright sample: 9 × 9, so that the square gives each of its 9 receivers 9 / (n + 1).</summary>
     private const float Bright = 81f;
 
-    private static readonly SignalParameters Specular = SignalParameters.Specular(0.4f);
+    /// <summary>
+    /// The reflections' parameters under the narrow box: the short-history fix runs only there. The spread box of the
+    /// reflections (<see cref="SpreadBox"/>) skips the fix, and the test samples carry no ray spread for it.
+    /// </summary>
+    private static readonly SignalParameters Specular = SignalParameters.Specular(0.4f) with { Confidence = new NarrowBox() };
 
     /// <summary>A pixel's offset from a bright sample, in render pixels.</summary>
     private readonly record struct Tap(int X, int Y);

@@ -2687,7 +2687,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         TemporalSignal specular = CreateSignal(
             shaders: shaders,
             parameters: SignalParameters.Specular(
-                DebugReflectedPlace.Selected() == DebugReflectedPlace.Off ? 0 : trace.HandOverStart
+                DebugReflectedPlace.Selected() == DebugReflectedPlace.Off ? 0 : trace.MaxRoughness
             ),
             name: "indirect specular",
             parts: 1

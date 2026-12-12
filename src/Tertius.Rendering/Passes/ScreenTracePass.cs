@@ -254,6 +254,8 @@ internal sealed class ScreenTraceResolvePass(ScreenTraceKernel kernel, ScreenTra
         context.Barriers.Image(images.Specular.Sample(0), ImageUse.StorageCompute, discard: true);
         if (images.Specular.SampleAge(0) is { } age)
             context.Barriers.Image(age, ImageUse.StorageCompute, discard: true);
+        if (images.Specular.SampleSpread(0) is { } spread)
+            context.Barriers.Image(spread, ImageUse.StorageCompute, discard: true);
         if (images.Specular.UncoveredDiagnostic(0) is { } diagnostic)
             context.Barriers.Image(diagnostic, ImageUse.StorageCompute, discard: true);
         // FSR's mask reads the records that the leaving light pass wrote around each pixel.

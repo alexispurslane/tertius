@@ -59,6 +59,20 @@ internal sealed unsafe class TemporalSignal : IDisposable
     public const Format UncoveredDiagnosticFormat = Format.R32G32B32A32Sfloat;
 
     /// <summary>
+    /// The format of the specular sample's spread (<see cref="SampleSpread(int)"/>): r the standard deviation of the
+    /// luminance of the sample, the mean of its rays, in scene radiance; g 1 where one of those rays hit a moved surface,
+    /// else 0.
+    /// </summary>
+    public const Format SpreadFormat = Format.R32G32Sfloat;
+
+    /// <summary>
+    /// The format of the spread box's noise history, which the temporal dispatch reprojects and writes in each frame: r the
+    /// filtered sample's standard deviation, smoothed over time; g the frames since a ray of the pixel's sample last hit a
+    /// moved surface, up to 255.
+    /// </summary>
+    public const Format NoiseFormat = Format.R32G32Sfloat;
+
+    /// <summary>
     /// The width and the height of a workgroup of both dispatches, the shaders' local size, and so of a block, whose
     /// evidence the spatial dispatch shares among its pixels.
     /// </summary>
@@ -101,7 +115,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
         ArgumentOutOfRangeException.ThrowIfGreaterThan(parts, MostParts);
         if (!ConfidenceFitsLight(parameters))
             throw new ArgumentException(
-                "The widened box keeps the deviation of the diffuse light in its fast alpha, where the reflections keep the hit distance.",
+                "The widened box keeps the deviation of the diffuse light in its fast alpha, where the reflections keep the hit distance, and only the reflections' resolve writes the spread of a sample's rays for the spread box.",
                 nameof(parameters)
             );
         CheckDevice(device, parameters.Light == SignalLight.Specular ? SceneSignalFormat : SignalFormat);
@@ -140,14 +154,16 @@ internal sealed unsafe class TemporalSignal : IDisposable
     }
 
     /// <summary>
-    /// Whether the confidence rules of <paramref name="parameters"/> keep their deviation where its signal's shaders look
-    /// for it: only the diffuse light's fast history keeps a deviation in its alpha.
+    /// Whether the confidence rules of <paramref name="parameters"/> find their data where its signal's shaders look for
+    /// it: only the diffuse light's fast history keeps a deviation in its alpha, and only the specular light's resolve
+    /// writes the spread of a sample's rays.
     /// </summary>
     private static bool ConfidenceFitsLight(SignalParameters parameters) =>
         parameters.Confidence switch
         {
             WidenedBox => parameters.Light == SignalLight.Diffuse,
             NarrowBox => true,
+            SpreadBox => parameters.Light == SignalLight.Specular,
             null => throw new ArgumentException("A signal's parameters need confidence rules.", nameof(parameters)),
         };
 
@@ -192,6 +208,12 @@ internal sealed unsafe class TemporalSignal : IDisposable
     /// of each pixel.
     /// </summary>
     public bool KeepsLightAge => scratch.HistoryMode.KeepsLightAge;
+
+    /// <summary>
+    /// Whether the signal holds the spread box's images (<see cref="SampleSpread(int)"/> and the noise histories): a
+    /// specular signal beside a precise history, whose resolve writes the spread of its rays.
+    /// </summary>
+    private bool HoldsSpreadBox => Parameters.Light == SignalLight.Specular && HistoryMode.KeepsLightAge;
 
     /// <summary>
     /// The shader variant whose declared slow-history format matches this signal's storage (<see cref="HistoryShader(string,
@@ -267,6 +289,19 @@ internal sealed unsafe class TemporalSignal : IDisposable
     public GpuImage? SampleAge(int part) => parts[part].SampleAge;
 
     /// <summary>
+    /// The spread of the sample of <paramref name="part"/>, which the resolve writes beside a precise specular history
+    /// (<see cref="SpreadFormat"/>), or null for another signal. The spread box (<see cref="SpreadBox"/>) reads it.
+    /// </summary>
+    public GpuImage? SampleSpread(int part) => parts[part].Spread is [var spread] ? spread : null;
+
+    /// <summary>
+    /// The spread box's noise history of <paramref name="part"/> that the draw of <paramref name="parity"/> wrote
+    /// (<see cref="NoiseFormat"/>), or null without the spread box. Only the tests read it.
+    /// </summary>
+    public GpuImage? NoiseHistory(int part, int parity) =>
+        parts[part].Noises.Length == 2 ? parts[part].Noise(parity) : null;
+
+    /// <summary>
     /// The diagnostic of uncovered surfaces of <paramref name="part"/> under <see cref="HistoryInstrumentation.LightAgeDiagnostic"/>
     /// (<see cref="UncoveredDiagnosticFormat"/>), or null without it. Only the capture tool and the tests read it.
     /// </summary>
@@ -274,8 +309,9 @@ internal sealed unsafe class TemporalSignal : IDisposable
 
     /// <summary>
     /// The layers of the accumulation trace (<see cref="AccumulationTrace(int)"/>), each RGBA32F at the targets' size. The
-    /// temporal dispatch writes layers 0 to 3 and 8 and the spatial dispatch layers 4 to 7, for every pixel, 0 for sky. The
-    /// spatial dispatch stores only values that it computes anyway, because an arithmetic of the trace's own changed the
+    /// temporal dispatch writes layers 0 to 3 and 8 and the spatial dispatch layers 4 to 7, for every pixel, 0 for sky.
+    /// Under the spread box (<see cref="SpreadBox"/>) the temporal dispatch runs the clamp and writes layers 5 to 7 too.
+    /// The dispatches store only values that they compute anyway, because an arithmetic of the trace's own changed the
     /// driver's rounding of the slow history:
     /// <list type="number">
     /// <item>The length that the last draw accepted at the pixel's own texel, the length after the reprojection and
@@ -288,10 +324,12 @@ internal sealed unsafe class TemporalSignal : IDisposable
     /// floor; the sample's hit distance, 0 for a miss; the sample's luminance, 0 without one.</item>
     /// <item>The least and the most length of the taps that hold weight, and the luminance of the reprojected fast and
     /// slow histories before the exposure ratio, 0 without a history.</item>
-    /// <item>The length before and after the anti-lag.</item>
+    /// <item>The length before and after the spatial dispatch's anti-lag, or under the spread box its light evidence.</item>
     /// <item>The slow history after the fix and before the clamp, and 1 where the clamp ran, else 0.</item>
-    /// <item>The box's mean, the mean of the 3 × 3 fast histories, and the lag, 0 without the clamp.</item>
-    /// <item>The fast histories' standard deviation, 0 without the clamp.</item>
+    /// <item>The box's mean, the mean of the 3 × 3 fast histories or under the spread box the filtered sample, and the
+    /// lag, 0 without the clamp.</item>
+    /// <item>The fast histories' standard deviation, or under the spread box the box's half width in every channel and
+    /// the length before the anti-lag in alpha. 0 without the clamp.</item>
     /// <item>The weight of the taps that pass the surface test at the pixel place and at the sample place, then of those
     /// that pass the specular test at each (ticket tiunr-wk29). The pixel place is the pixel moved by the scene's motion
     /// alone; under the control nothing reads it, but the trace weighs it.</item>
@@ -363,6 +401,12 @@ internal sealed unsafe class TemporalSignal : IDisposable
             barriers.Image(trace, ImageUse.StorageCompute);
         barriers.Image(images.Slow, ImageUse.StorageCompute);
         barriers.Image(images.LastFast(parity), ImageUse.StorageCompute);
+        if (images.Noises.Length == 2)
+        {
+            barriers.Image(images.Spread[0], ImageUse.StorageCompute);
+            barriers.Image(images.LastNoise(parity), ImageUse.StorageCompute);
+            barriers.Image(images.Noise(parity), ImageUse.StorageCompute, discard: true);
+        }
         barriers.Image(images.Fast(parity), ImageUse.StorageCompute, discard: true);
         if (reflectionDistanceHistory)
         {
@@ -497,7 +541,17 @@ internal sealed unsafe class TemporalSignal : IDisposable
                     ]
                     : [],
                 Ages: CreateAges(extent, part),
-                Traces: Instrumentation == HistoryInstrumentation.ControlTrace ? [CreateTrace(extent, part)] : []
+                Traces: Instrumentation == HistoryInstrumentation.ControlTrace ? [CreateTrace(extent, part)] : [],
+                Spread: HoldsSpreadBox
+                    ? [CreateImage(extent: extent, imageName: $"{Name} sample spread {part}", extraUsage: ImageUsageFlags.TransferDstBit, format: SpreadFormat)]
+                    : [],
+                Noises: HoldsSpreadBox
+                    ?
+                    [
+                        CreateImage(extent: extent, imageName: $"{Name} noise history {part}.0", extraUsage: 0, format: NoiseFormat),
+                        CreateImage(extent: extent, imageName: $"{Name} noise history {part}.1", extraUsage: 0, format: NoiseFormat),
+                    ]
+                    : []
             );
             for (int parity = 0; parity < 2; parity++)
                 WriteSignalSet(set: sets[part, parity], images: parts[part], part: part, parity: parity);
@@ -528,6 +582,14 @@ internal sealed unsafe class TemporalSignal : IDisposable
         // The sample age, which the temporal dispatch of both signals reads.
         if (images.SampleAge is { } age)
             layouts.WriteStorageImage(set: set, binding: 11, image: age);
+        // The spread box's images, which only a specular signal holds: another signal binds its sample, which its shaders
+        // never declare there.
+        if (KeepsLightAge)
+        {
+            layouts.WriteStorageImage(set: set, binding: 13, image: images.Spread is [var spread] ? spread : images.Sample);
+            layouts.WriteStorageImage(set: set, binding: 14, image: images.Noises.Length == 2 ? images.LastNoise(parity) : images.Sample);
+            layouts.WriteStorageImage(set: set, binding: 15, image: images.Noises.Length == 2 ? images.Noise(parity) : images.Sample);
+        }
         // The diagnostic of uncovered surfaces, which only the specular signal's temporal dispatch writes.
         if (scratch.Instrumentation == HistoryInstrumentation.LightAgeDiagnostic)
             layouts.WriteStorageImage(
@@ -631,7 +693,9 @@ internal sealed unsafe class TemporalSignal : IDisposable
         GpuImage[] Fasts,
         GpuImage[] Guides,
         GpuImage[] Ages,
-        GpuImage[] Traces
+        GpuImage[] Traces,
+        GpuImage[] Spread,
+        GpuImage[] Noises
     )
     {
         /// <summary>The fast history that the frame of <paramref name="parity"/> writes.</summary>
@@ -646,7 +710,13 @@ internal sealed unsafe class TemporalSignal : IDisposable
 
         public GpuImage? SampleAge => Ages is [var age, ..] ? age : null;
 
-        public IEnumerable<GpuImage> All => [Sample, Slow, .. Fasts, .. Guides, .. Ages, .. Traces];
+        /// <summary>The noise history that the frame of <paramref name="parity"/> writes.</summary>
+        public GpuImage Noise(int parity) => Noises[parity];
+
+        /// <summary>The noise history that the last drawn frame wrote.</summary>
+        public GpuImage LastNoise(int parity) => Noises[1 - parity];
+
+        public IEnumerable<GpuImage> All => [Sample, Slow, .. Fasts, .. Guides, .. Ages, .. Traces, .. Spread, .. Noises];
 
         /// <summary>Whether every image has <paramref name="extent"/>.</summary>
         public bool Fit(Extent2D extent) =>
@@ -655,7 +725,9 @@ internal sealed unsafe class TemporalSignal : IDisposable
             && AllFit(Fasts, extent)
             && AllFit(Guides, extent)
             && AllFit(Ages, extent)
-            && AllFit(Traces, extent);
+            && AllFit(Traces, extent)
+            && AllFit(Spread, extent)
+            && AllFit(Noises, extent);
 
         /// <summary>Whether every image of <paramref name="images"/> has <paramref name="extent"/>.</summary>
         private static bool AllFit(GpuImage[] images, Extent2D extent)

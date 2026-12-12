@@ -155,6 +155,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public const uint ScreenTraceBlockGuideBinding = ScreenTraceShareBinding + 1;
 
     /// <summary>
+    /// The binding of the specular sample's spread in a screen tracer set, a storage image after the block guide, which only
+    /// a precise specular history holds (<see cref="TemporalSignal.SampleSpread(int)"/>).
+    /// </summary>
+    public const uint ScreenTraceSpreadBinding = ScreenTraceBlockGuideBinding + 1;
+
+    /// <summary>The storage images of the sample's spread in a screen tracer set: one with a precise specular history.</summary>
+    private uint ScreenTraceSpreadImages => HistoryMode.KeepsLightAge ? 1u : 0u;
+
+    /// <summary>
     /// The storage images that the light-change age of a precise specular history adds to a screen tracer set after its
     /// list at bindings 15 to 18: the last and this frame's light-age records, the specular sample's age, FSR's
     /// light-change mask, and at binding 19 the uncovered-surface diagnostic
@@ -172,15 +181,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The storage images of a signal set: nine, with the light-change age of a precise specular history the signal's
-    /// sample age at binding 11,
-    /// and at binding 12 the instrumentation's image, the uncovered-surface diagnostic or the accumulation trace. The
-    /// original history refuses the instrumentation (the constructor).
+    /// sample age at binding 11 and the spread box's images at bindings 13 to 15 (the sample's spread, the last and this
+    /// frame's noise history), and at binding 12 the instrumentation's image, the uncovered-surface diagnostic or the
+    /// accumulation trace. The original history refuses the instrumentation (the constructor).
     /// </summary>
     private uint SignalSetImages =>
-        9u + (HistoryMode.KeepsLightAge ? 1u : 0u) + (Instrumentation == HistoryInstrumentation.None ? 0u : 1u);
+        9u + (HistoryMode.KeepsLightAge ? 4u : 0u) + (Instrumentation == HistoryInstrumentation.None ? 0u : 1u);
 
-    /// <summary>The highest binding that a signal set can hold: 12, the optional diagnostic.</summary>
-    private const uint LastSignalBinding = 12;
+    /// <summary>The highest binding that a signal set can hold: 15, this frame's noise history.</summary>
+    private const uint LastSignalBinding = 15;
 
     /// <summary>The sampled images of a signal set: the last surface history and the last device depth.</summary>
     private const uint SignalSetSampledImages = 2;
@@ -1105,8 +1114,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         + SignalSetImages * SignalSets
         + LightSetImages
         + 1
-        + (ScreenTraceStorageImages + ScreenTraceAgeImages + ScreenTraceHitLightImages + ScreenTraceShareImages)
-            * ScreenTraceSets;
+        + (
+            ScreenTraceStorageImages
+            + ScreenTraceAgeImages
+            + ScreenTraceHitLightImages
+            + ScreenTraceShareImages
+            + ScreenTraceSpreadImages
+        ) * ScreenTraceSets;
 
     /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
     private (SetPool Shared, SetPool Textures) CreatePools(uint framesInFlight, uint glowSourceSets)
@@ -1337,7 +1351,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         int beforeLight = (int)(lists + ScreenTraceStorageBuffers + ScreenTraceAgeImages);
         Span<DescriptorSetLayoutBinding> bindings =
             stackalloc DescriptorSetLayoutBinding[
-                beforeLight + (int)(ScreenTraceLightImages + ScreenTraceHitLightImages + ScreenTraceShareImages)
+                beforeLight
+                    + (int)(
+                        ScreenTraceLightImages
+                        + ScreenTraceHitLightImages
+                        + ScreenTraceShareImages
+                        + ScreenTraceSpreadImages
+                    )
             ];
         for (uint binding = 0; binding < ScreenTraceSampledImages; binding++)
             bindings[(int)binding] = Image(binding: binding, stages: ShaderStageFlags.ComputeBit);
@@ -1357,9 +1377,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: ScreenTraceLightBinding + image,
                 stages: ShaderStageFlags.ComputeBit
             );
-        bindings[^3] = StorageImage(ScreenTraceHitLightBinding);
-        bindings[^2] = StorageImage(ScreenTraceShareBinding);
-        bindings[^1] = StorageImage(ScreenTraceBlockGuideBinding);
+        int afterLight = beforeLight + (int)ScreenTraceLightImages;
+        bindings[afterLight] = StorageImage(ScreenTraceHitLightBinding);
+        bindings[afterLight + 1] = StorageImage(ScreenTraceShareBinding);
+        bindings[afterLight + 2] = StorageImage(ScreenTraceBlockGuideBinding);
+        if (ScreenTraceSpreadImages > 0)
+            bindings[afterLight + 3] = StorageImage(ScreenTraceSpreadBinding);
         return CreateLayout(bindings: bindings, name: "screen trace set");
     }
 
@@ -1385,12 +1408,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     }
 
     /// <summary>
-    /// Whether this layout's signal set holds <paramref name="binding"/>: 0 to 10 always, 11 and 13 with the light age (the
-    /// sample age and the anchors' rings), and 12 with an instrumentation. Every signal shares the layout, and only the
+    /// Whether this layout's signal set holds <paramref name="binding"/>: 0 to 10 always, 11 and 13 to 15 with the light age
+    /// (the sample age and the spread box's images), and 12 with an instrumentation. Every signal shares the layout.
     /// </summary>
     private bool SignalSetHolds(uint binding) =>
         binding <= 10
-        || binding == 11 && HistoryMode.KeepsLightAge
+        || binding is 11 or 13 or 14 or 15 && HistoryMode.KeepsLightAge
         || binding == 12 && Instrumentation != HistoryInstrumentation.None;
 
     /// <summary>A binding of one storage image for the compute stage.</summary>

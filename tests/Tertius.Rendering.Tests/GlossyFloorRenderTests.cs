@@ -129,11 +129,34 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <summary>The grain and the mottle of the walk over the floor of <paramref name="roughness"/>, as shares of its mean light.</summary>
     private static (float Grain, float Mottle) WalkNoise(float roughness)
     {
+        WalkFrames frames = Walk(roughness, readsReflection: false);
+        return NoiseOf(frames.Walked, frames.Settled);
+    }
+
+    /// <summary>
+    /// The luminance of each measured frame of the walk, and of its pose settled. When the walk reads the reflection,
+    /// also the screen tracer's reflection history (the slow history) of the walked frame, and the truth of its pose: the
+    /// plain mean of the resolved reflection samples over the settling frames from <see cref="TruthFrom"/>, which no history
+    /// clamps or reprojects.
+    /// </summary>
+    private sealed record WalkFrames(
+        Dictionary<int, float[,]> Walked,
+        Dictionary<int, float[,]> Settled,
+        Dictionary<int, float[,]> WalkedReflection,
+        Dictionary<int, float[,]> TrueReflection
+    );
+
+    /// <summary>The settling frame from which the truth averages the samples: the history's start no longer matters there.</summary>
+    private const int TruthFrom = 4;
+
+    /// <summary>The walk over the floor of <paramref name="roughness"/>, and the settled poses (<see cref="WalkFrames"/>).</summary>
+    private static WalkFrames Walk(float roughness, bool readsReflection)
+    {
         VulkanRenderer renderer = Demo();
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
-            var walked = new Dictionary<int, float[,]>();
+            var frames = new WalkFrames(Walked: [], Settled: [], WalkedReflection: [], TrueReflection: []);
             Vector3 previous = EyeAt(0);
             for (int frame = 0; frame <= MeasuredFrames[^1]; frame++)
             {
@@ -141,21 +164,34 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 previous = EyeAt(frame);
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);
-                if (MeasuredFrames.Contains(frame))
-                    walked[frame] = LuminanceOf(renderer.ReadHdr());
+                if (!MeasuredFrames.Contains(frame))
+                    continue;
+                frames.Walked[frame] = LuminanceOf(renderer.ReadHdr());
+                if (readsReflection)
+                    frames.WalkedReflection[frame] = LuminanceOf(
+                        renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))
+                    );
             }
-            var settled = new Dictionary<int, float[,]>();
             foreach (int frame in MeasuredFrames)
             {
+                float[,] truth = new float[Height, Width];
                 for (int still = 0; still < SettlingFrames; still++)
                 {
                     Place(scene, EyeAt(frame), EyeAt(frame));
                     scene.Time += FrameHistoryTesting.FilmStep;
                     renderer.Render(scene, 1f);
+                    if (!readsReflection || still < TruthFrom)
+                        continue;
+                    float[,] sample = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0)));
+                    for (int y = 0; y < Height; y++)
+                    for (int x = 0; x < Width; x++)
+                        truth[y, x] += sample[y, x] / (SettlingFrames - TruthFrom);
                 }
-                settled[frame] = LuminanceOf(renderer.ReadHdr());
+                frames.Settled[frame] = LuminanceOf(renderer.ReadHdr());
+                if (readsReflection)
+                    frames.TrueReflection[frame] = truth;
             }
-            return NoiseOf(walked, settled);
+            return frames;
         }
         finally
         {
@@ -209,6 +245,192 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         return (grain / light, mottle / light);
     }
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // The measures of #268 for the ray band below roughness 0.25: off the edges, on the edges and on the fringe.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The share of the floor's pixels that count as the reflection's edges: the steepest by the settled light. On a
+    /// sharp edge, a walked edge 1 pixel off the settled one counts as grain, so the grain is read off the edges and the
+    /// edges against the truth (#268).
+    /// </summary>
+    private const float EdgeShare = 0.1f;
+
+    /// <summary>
+    /// The soft fringe of the reflection: the floor's pixels whose settled light lies between these shares of the floor's
+    /// brightest light (its 99th percentile), such as the band below the doorway's reflection where rays split between
+    /// the doorway and the dark.
+    /// </summary>
+    private const float FringeLeast = 0.02f,
+        FringeMost = 0.4f;
+
+    /// <summary>The floor's pixels in a fixed order: rows from <see cref="FloorRows"/>, then columns.</summary>
+    private static IEnumerable<(int X, int Y)> FloorPixels()
+    {
+        (int top, int bottom) = FloorRows();
+        for (int y = top; y <= bottom; y++)
+        for (int x = 0; x < Width; x++)
+            yield return (x, y);
+    }
+
+    /// <summary>The value at <paramref name="share"/> of the sorted <paramref name="values"/>.</summary>
+    private static float Percentile(List<float> values, float share)
+    {
+        values.Sort();
+        return values[Math.Min(values.Count - 1, (int)(share * values.Count))];
+    }
+
+    /// <summary>The edges of <paramref name="settled"/>: its <see cref="EdgeShare"/> of floor pixels with the steepest light by the Sobel gradient.</summary>
+    private static bool[,] EdgesOf(float[,] settled)
+    {
+        float At(int x, int y) => settled[Math.Clamp(y, 0, Height - 1), Math.Clamp(x, 0, Width - 1)];
+        float[,] steepness = new float[Height, Width];
+        foreach ((int x, int y) in FloorPixels())
+        {
+            float across = At(x + 1, y - 1) + 2 * At(x + 1, y) + At(x + 1, y + 1)
+                - At(x - 1, y - 1) - 2 * At(x - 1, y) - At(x - 1, y + 1);
+            float down = At(x - 1, y + 1) + 2 * At(x, y + 1) + At(x + 1, y + 1)
+                - At(x - 1, y - 1) - 2 * At(x, y - 1) - At(x + 1, y - 1);
+            steepness[y, x] = MathF.Sqrt(across * across + down * down);
+        }
+        float least = Percentile([.. FloorPixels().Select(p => steepness[p.Y, p.X])], 1 - EdgeShare);
+        bool[,] edges = new bool[Height, Width];
+        foreach ((int x, int y) in FloorPixels())
+            edges[y, x] = steepness[y, x] > least || least > 0 && steepness[y, x] == least;
+        return edges;
+    }
+
+    /// <summary>The soft fringe of <paramref name="settled"/> (<see cref="FringeLeast"/>, <see cref="FringeMost"/>).</summary>
+    private static bool[,] FringeOf(float[,] settled)
+    {
+        float brightest = Percentile([.. FloorPixels().Select(p => settled[p.Y, p.X])], 0.99f);
+        bool[,] fringe = new bool[Height, Width];
+        foreach ((int x, int y) in FloorPixels())
+            fringe[y, x] = settled[y, x] >= FringeLeast * brightest && settled[y, x] <= FringeMost * brightest;
+        return fringe;
+    }
+
+    /// <summary>The settled floor's mean light over the measured frames.</summary>
+    private static float FloorLight(Dictionary<int, float[,]> settled) =>
+        MeasuredFrames.Average(frame => FloorPixels().Average(p => settled[frame][p.Y, p.X]));
+
+    /// <summary>The walked frame's error against the settled light of its pose.</summary>
+    private static float[,] ErrorOf(WalkFrames frames, int frame)
+    {
+        float[,] error = new float[Height, Width];
+        for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+            error[y, x] = frames.Walked[frame][y, x] - frames.Settled[frame][y, x];
+        return error;
+    }
+
+    /// <summary>
+    /// The grain of the walk off the reflection's edges: the grain of <see cref="NoiseOf"/>, the mean departure of each
+    /// pixel's error from its mean over 5 × 5 pixels, over the floor's pixels that are not edges (<see cref="EdgesOf"/>),
+    /// as a share of the floor's mean light (#268, criterion 1).
+    /// </summary>
+    private static float GrainOffEdgesOf(WalkFrames frames)
+    {
+        float sum = 0;
+        int count = 0;
+        foreach (int frame in MeasuredFrames)
+        {
+            float[,] error = ErrorOf(frames, frame);
+            bool[,] edges = EdgesOf(frames.Settled[frame]);
+            foreach ((int x, int y) in FloorPixels().Where(p => !edges[p.Y, p.X]))
+            {
+                sum += MathF.Abs(error[y, x] - BoxMean(image: error, x: x, y: y, radius: 2));
+                count++;
+            }
+        }
+        return sum / count / FloorLight(frames.Settled);
+    }
+
+    /// <summary>
+    /// The walked reflection's error on its edges: the mean difference of the walked reflection history from the truth of
+    /// its pose over the edges (<see cref="EdgesOf"/>), as a share of the truth's mean over the floor (#268, criterion 2).
+    /// </summary>
+    private static float EdgeErrorOf(WalkFrames frames)
+    {
+        float sum = 0;
+        int count = 0;
+        float truth = 0;
+        foreach (int frame in MeasuredFrames)
+        {
+            bool[,] edges = EdgesOf(frames.Settled[frame]);
+            foreach ((int x, int y) in FloorPixels().Where(p => edges[p.Y, p.X]))
+            {
+                sum += MathF.Abs(frames.WalkedReflection[frame][y, x] - frames.TrueReflection[frame][y, x]);
+                count++;
+            }
+            truth += FloorPixels().Average(p => frames.TrueReflection[frame][p.Y, p.X]);
+        }
+        return sum / count / (truth / MeasuredFrames.Length);
+    }
+
+    /// <summary>The share of a pixel's local light by which a dark shard's edge steps, and by which it lies below the settled light.</summary>
+    private const float ShardStep = 0.3f;
+
+    /// <summary>
+    /// The dark shard pixels of the walk over its measured frames: lit floor pixels that lie <see cref="ShardStep"/> or
+    /// more below the settled light of their pose and step up to a neighbor by <see cref="ShardStep"/> or more of the
+    /// local light, where the settled light steps by less than a third of that. A pixel is lit with at least
+    /// <see cref="FringeLeast"/> of the settled floor's 99th percentile, and its local light is the settled light's mean
+    /// over 9 × 9 pixels plus 1 % of that percentile. Such pixels lie on the hard edges of dark fragments that the settled
+    /// light does not hold; the rims of round sparkles also count.
+    /// </summary>
+    private static int DarkShardsOf(WalkFrames frames)
+    {
+        (int X, int Y)[] neighbors = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        int shards = 0;
+        foreach (int frame in MeasuredFrames)
+        {
+            float[,] walked = frames.Walked[frame];
+            float[,] settled = frames.Settled[frame];
+            float brightest = Percentile([.. FloorPixels().Select(p => settled[p.Y, p.X])], 0.99f);
+            foreach ((int x, int y) in FloorPixels())
+            {
+                if (settled[y, x] < FringeLeast * brightest || walked[y, x] >= (1 - ShardStep) * settled[y, x])
+                    continue;
+                float local = BoxMean(image: settled, x: x, y: y, radius: 4) + 0.01f * brightest;
+                bool steps = neighbors.Any(n =>
+                {
+                    int u = Math.Clamp(x + n.X, 0, Width - 1);
+                    int v = Math.Clamp(y + n.Y, 0, Height - 1);
+                    return walked[v, u] - walked[y, x] > ShardStep * local
+                        && MathF.Abs(settled[v, u] - settled[y, x]) < ShardStep / 3 * local;
+                });
+                shards += steps ? 1 : 0;
+            }
+        }
+        return shards;
+    }
+
+    /// <summary>
+    /// The mottle of the walk on the soft fringe: the mottle of <see cref="NoiseOf"/>, the change over 4 frames of the
+    /// error's mean over 15 × 15 pixels, over the fringe's pixels (<see cref="FringeOf"/>), as a share of the floor's mean
+    /// light (#268, criterion 3). A blot coarser than the fine speckle moves this mean; a fine speckle averages out in it.
+    /// </summary>
+    private static float FringeMottleOf(WalkFrames frames)
+    {
+        float sum = 0;
+        int count = 0;
+        for (int step = 1; step < MeasuredFrames.Length; step++)
+        {
+            float[,] before = ErrorOf(frames, MeasuredFrames[step - 1]);
+            float[,] after = ErrorOf(frames, MeasuredFrames[step]);
+            bool[,] fringe = FringeOf(frames.Settled[MeasuredFrames[step]]);
+            foreach ((int x, int y) in FloorPixels().Where(p => fringe[p.Y, p.X]))
+            {
+                sum += MathF.Abs(
+                    BoxMean(image: after, x: x, y: y, radius: 7) - BoxMean(image: before, x: x, y: y, radius: 7)
+                );
+                count++;
+            }
+        }
+        return sum / count / FloorLight(frames.Settled);
+    }
+
     /// <summary>
     /// The eye walks at 1.4 m/s toward a glowing doorway over a glossy metal floor, and the floor's reflection shows no
     /// more grain than the probes' smooth reflection of roughness 0.6 shows on the same walk (#258, criterion 1).
@@ -223,17 +445,118 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         grain.Should().BeLessThanOrEqualTo(smooth, $"the grain at roughness 0.6 is {smooth:F4} of the mean light");
     }
 
+    /// <summary>The probes' reflection's roughness, by 255: the demo's usual floor, which P alone reflects (#253).</summary>
+    private const int ProbesRoughness255 = 97;
+
+    /// <summary>
+    /// The eye walks at 1.4 m/s toward a glowing doorway over a floor of roughness 0.1, which the screen tracer's
+    /// reflection rays reflect, and off the reflection's edges the floor shows no more grain than the probes' reflection
+    /// of the demo's floor, roughness 0.38, shows off its own edges on the same walk (#268, criterion 1).
+    /// </summary>
+    [Fact]
+    public void ASmoothFloorUnderAWalkingEyeShowsNoMoreGrainOffItsEdgesThanTheProbesReflection()
+    {
+        float grain = GrainOffEdgesOf(Walk(26 / 255f, readsReflection: false));
+        float probes = GrainOffEdgesOf(Walk(ProbesRoughness255 / 255f, readsReflection: false));
+        TestReport.Write($"grain off the edges {grain:F4} at roughness 0.10; the probes at 0.38: {probes:F4}");
+        output.WriteLine($"grain off the edges {grain:F4} at roughness 0.10, {probes:F4} at 0.38");
+        grain.Should().BeLessThanOrEqualTo(probes, $"the probes' grain off the edges at roughness 0.38 is {probes:F4}");
+    }
+
+    /// <summary>
+    /// On the walk of <see cref="ASmoothFloorUnderAWalkingEyeShowsNoMoreGrainOffItsEdgesThanTheProbesReflection"/>, a
+    /// floor of roughness 0.2, such as the demo's glass at 0.18, shows at most half of main's grain off the reflection's
+    /// edges (#268, criterion 1). The probes' bound does not hold there: the walk's 52 frames bound the history's length,
+    /// the samples at 0.2 hold 2.4 times the noise of those at 0.1, and every wider filter that reached the probes' grain
+    /// blurred the edges past main's error.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorOfRoughness02UnderAWalkingEyeShowsAtMostHalfOfMainsGrainOffItsEdges()
+    {
+        float grain = GrainOffEdgesOf(Walk(51 / 255f, readsReflection: false));
+        TestReport.Write($"grain off the edges {grain:F4} at roughness 0.20; half of main's: {MainGrainOffEdges20 / 2:F4}");
+        output.WriteLine($"grain off the edges {grain:F4} at roughness 0.20, main {MainGrainOffEdges20:F4}");
+        grain.Should().BeLessThanOrEqualTo(MainGrainOffEdges20 / 2, $"main's grain off the edges was {MainGrainOffEdges20:F4}");
+    }
+
+    /// <summary>
+    /// On the walk of <see cref="ASmoothFloorUnderAWalkingEyeShowsNoMoreGrainOffItsEdgesThanTheProbesReflection"/>, the
+    /// walked reflection's edges lie no farther from the truth than main's did before #268 (criterion 2): the error that
+    /// the grain measure reads on a sharp edge is the history's lag or wobble against the true edge.
+    /// <paramref name="main"/> is main's error at d5d57e2e3.
+    /// </summary>
+    [Theory]
+    [InlineData(26, MainEdgeError10)]
+    [InlineData(51, MainEdgeError20)]
+    public void ASmoothFloorsWalkedReflectionStaysAsNearTheTruthOnItsEdgesAsMainsDid(int roughness255, float main)
+    {
+        float error = EdgeErrorOf(Walk(roughness255 / 255f, readsReflection: true));
+        TestReport.Write($"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}");
+        output.WriteLine($"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}");
+        error.Should().BeLessThanOrEqualTo(main, $"main's error on the edges was {main:F4} of the true mean light");
+    }
+
+    /// <summary>
+    /// On the same walk, the soft fringe below the doorway's reflection mottles no more than main's did before #268
+    /// (criterion 3): a filter that turns its fine speckle into coarser blots moves the fringe's 15 × 15 means.
+    /// <paramref name="main"/> is main's mottle at d5d57e2e3.
+    /// </summary>
+    [Theory]
+    [InlineData(26, MainFringeMottle10)]
+    [InlineData(51, MainFringeMottle20)]
+    public void ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(int roughness255, float main)
+    {
+        float mottle = FringeMottleOf(Walk(roughness255 / 255f, readsReflection: false));
+        TestReport.Write($"fringe mottle {mottle:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}");
+        output.WriteLine($"fringe mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}");
+        mottle.Should().BeLessThanOrEqualTo(main, $"main's fringe mottled at {main:F4} of the mean light");
+    }
+
+    /// <summary>
+    /// On the same walk, the glossy tails of the lamps' reflections and the fringe below the doorway's show no dark,
+    /// hard-edged fragments: they hold at most a quarter of main's dark shard pixels (<see cref="DarkShardsOf"/>), which
+    /// lie on the rims of main's round sparkles (#268, criterion 3). The jagged fragments that a per-pixel choice between
+    /// the surface's and the reflection's history place left in the lamps' tails held half of main's count or more.
+    /// <paramref name="main"/> is main's count at d5d57e2e3.
+    /// </summary>
+    [Theory]
+    [InlineData(26, MainDarkShards10)]
+    [InlineData(51, MainDarkShards20)]
+    public void ASmoothFloorsWalkedReflectionHoldsNoDarkShards(int roughness255, int main)
+    {
+        int shards = DarkShardsOf(Walk(roughness255 / 255f, readsReflection: false));
+        TestReport.Write($"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main {main}");
+        output.WriteLine($"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}, main {main}");
+        shards.Should().BeLessThanOrEqualTo(main / 4, $"main held {main} dark shard pixels, on its sparkles' rims");
+    }
+
+    /// <summary>Main's grain off the edges at d5d57e2e3, before #268, at roughness 0.2.</summary>
+    private const float MainGrainOffEdges20 = 0.0138f;
+
+    /// <summary>Main's dark shard pixels at d5d57e2e3 (<see cref="DarkShardsOf"/>), at roughness 0.1 and 0.2.</summary>
+    private const int MainDarkShards10 = 335,
+        MainDarkShards20 = 64;
+
+    /// <summary>Main's measures at d5d57e2e3, before #268, at roughness 0.1 and 0.2.</summary>
+    private const float MainEdgeError10 = 0.5827f,
+        MainEdgeError20 = 0.7811f,
+        MainFringeMottle10 = 0.2118f,
+        MainFringeMottle20 = 0.0742f;
+
     /// <summary>
     /// The walk of <see cref="AGlossyFloorUnderAWalkingEyeShowsNoMoreGrainThanARoughOne"/>: the floor's reflection boils
     /// at the scale of 15 pixels no more than the smooth reflection of roughness 0.6 does (#258, criterion 1).
     /// </summary>
     [Theory]
+    [InlineData(26)]
+    [InlineData(51)]
     [InlineData(97)]
     public void AGlossyFloorUnderAWalkingEyeMottlesNoMoreThanARoughOne(int roughness255)
     {
         (_, float mottle) = WalkNoise(roughness255 / 255f);
         (_, float smooth) = WalkNoise(SmoothRoughness);
         output.WriteLine($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, {smooth:F4} at 0.6");
+        TestReport.Write($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, {smooth:F4} at 0.6");
         mottle.Should().BeLessThanOrEqualTo(smooth, $"the mottle at roughness 0.6 is {smooth:F4} of the mean light");
     }
 
@@ -265,6 +588,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// level, so the block and its mirror image lie at the same depth and share their column on the screen.
     /// </summary>
     [Theory]
+    [InlineData(26, false)]
+    [InlineData(51, false)]
     [InlineData(97, false)]
     [InlineData(SmoothRoughness255, false)]
     [InlineData(97, true)]
@@ -272,6 +597,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     {
         float lag = ReflectionLag(roughness255 / 255f, upscaling);
         output.WriteLine($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}");
+        TestReport.Write($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}, upscaling {upscaling}");
         lag.Should().BeLessThanOrEqualTo(2, "the reflection follows the block within 2 frames");
     }
 

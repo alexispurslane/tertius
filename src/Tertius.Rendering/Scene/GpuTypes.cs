@@ -936,6 +936,12 @@ internal struct AccumulatePushConstants
     /// </summary>
     public uint DrawIndex;
 
+    /// <summary>
+    /// The spread box's half width in standard deviations of the filtered sample (<see cref="SpreadBox.SpreadSigmas"/>), 0
+    /// for the other rules: the temporal dispatch filters and clamps only where it is above 0.
+    /// </summary>
+    public float SpreadSigmas;
+
     public static AccumulatePushConstants Of(SignalParameters parameters, bool reset, long drawIndex) =>
         new()
         {
@@ -952,9 +958,10 @@ internal struct AccumulatePushConstants
             RetainedSigmas = parameters.Confidence switch
             {
                 WidenedBox { RetainedSigmas: var sigmas } => sigmas,
-                NarrowBox => 0,
+                NarrowBox or SpreadBox => 0,
                 null => throw new ArgumentException("A signal's parameters need confidence rules.", nameof(parameters)),
             },
+            SpreadSigmas = parameters.Confidence is SpreadBox { SpreadSigmas: var spread } ? spread : 0,
         };
 }
 

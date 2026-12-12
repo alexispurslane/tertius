@@ -191,9 +191,14 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
             (renderer, scene) =>
             {
                 Draw(renderer, scene, 40);
+                DimTheBlock(renderer, scene);
+                Draw(renderer, scene, 1);
 
-                float[] spatial = TraceLayer(renderer, Spatial);
+                // The spread box clamps in the temporal dispatch, before the blend: layer 7 holds the length before
+                // the anti-lag, and layer 0 the length after it.
+                float[] lengths = TraceLayer(renderer, Lengths);
                 float[] mean = TraceLayer(renderer, Mean);
+                float[] deviation = TraceLayer(renderer, Deviation);
                 int[] clamped = ClampedPixels(renderer);
                 output.WriteLine(
                     $"{clamped.Length} clamped pixels, {clamped.Count(pixel => mean[4 * pixel + 3] > 0)} with lag."
@@ -202,8 +207,8 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                 clamped
                     .Should()
                     .OnlyContain(pixel =>
-                        MathF.Abs(spatial[4 * pixel + 1] - AntiLagged(spatial[4 * pixel], mean[4 * pixel + 3]))
-                        <= 1e-4f * spatial[4 * pixel]
+                        MathF.Abs(lengths[4 * pixel + 1] - AntiLagged(deviation[4 * pixel + 3], mean[4 * pixel + 3]))
+                        <= 1e-4f * deviation[4 * pixel + 3]
                     );
             }
         );
@@ -226,7 +231,7 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                     .OnlyContain(
                         pixel =>
                             MathF.Abs(Luminance(slow, pixel) - Luminance(mean, pixel))
-                            <= SignalParameters.Specular(0.4f).ClampSigmas * Luminance(deviation, pixel)
+                            <= Luminance(deviation, pixel)
                                 + 1e-4f * (1 + Luminance(mean, pixel)),
                         "the box is the mean plus and minus its half width in every channel"
                     );
@@ -234,71 +239,91 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
         );
 
     [Fact]
-    public void WhereTheBoxTakesAllNineFastHistoriesItsSpreadIsTheirSpreadAroundTheirMean() =>
+    public void TheSlowHistoryStepsFromTheClampedHistoryTowardTheBoxsCentre() =>
         WithRenderer(
             Jittered,
             (renderer, scene) =>
             {
                 Draw(renderer, scene, 40);
 
-                // The box takes its moments around the pixel's own fast history (ticket tc-8142). Its spread is still
-                // the spread around the nine values' mean: a spread around the pixel's own value would be wider
-                // wherever the pixel differs from its neighbors. A box leaves out a neighbor of another surface (the
-                // block's edge) or of a view depth more than 10 % away (the floor near the horizon), so the test takes
-                // the boxes whose nine pixels share the pixel's normal and lie within 5 % of its distance.
-                float[] fast = renderer.ReadImage(
-                    renderer.ScreenTraceImages.Specular.Fast(part: 0, parity: (int)(renderer.DrawnFrames & 1) ^ 1)
-                );
+                // The box's centre is the filtered sample, which the slow history then blends with the weight
+                // 1 / length. The spatial dispatch leaves the spread box's light as it is.
+                float[] slow = Slow(renderer);
+                float[] unclamped = TraceLayer(renderer, Unclamped);
                 float[] mean = TraceLayer(renderer, Mean);
                 float[] deviation = TraceLayer(renderer, Deviation);
-                float[] normals = renderer.ReadNormals();
-                float[] distance = renderer.ReadDistance();
-                int[] boxes =
-                [
-                    .. InteriorPixels(renderer)
-                        .Intersect(ClampedPixels(renderer))
-                        .Where(pixel => AllNineInTheBox(normals: normals, distance: distance, pixel: pixel)),
-                ];
-                boxes.Length.Should().BeGreaterThan(Width * Height / 8);
-                boxes
+                float[] spatial = TraceLayer(renderer, Spatial);
+                int[] clamped = ClampedPixels(renderer);
+                clamped.Length.Should().BeGreaterThan(Width * Height / 4);
+                clamped
                     .Should()
                     .OnlyContain(
                         pixel =>
                             Enumerable
                                 .Range(0, 3)
                                 .All(channel =>
-                                    Close(mean[4 * pixel + channel], NineAround(fast, pixel, channel).Average())
-                                    && Close(deviation[4 * pixel + channel], SpreadOf(NineAround(fast, pixel, channel)))
+                                    Close(
+                                        slow[4 * pixel + channel],
+                                        Blended(
+                                            Math.Clamp(
+                                                unclamped[4 * pixel + channel],
+                                                mean[4 * pixel + channel] - deviation[4 * pixel + channel],
+                                                mean[4 * pixel + channel] + deviation[4 * pixel + channel]
+                                            ),
+                                            mean[4 * pixel + channel],
+                                            spatial[4 * pixel]
+                                        )
+                                    )
                                 ),
-                        "the box's mean and spread are those of the nine values, and the spread is around their mean"
+                        "the slow history is the clamped history stepped toward the box's centre"
                     );
             }
         );
 
+    /// <summary>The blend of <paramref name="sample"/> into <paramref name="history"/> at the length after it.</summary>
+    private static double Blended(double history, double sample, float length) =>
+        length <= 1 ? sample : history + (sample - history) / length;
+
     [Fact]
-    public void TheLagIsTheClampsMoveAsAShareOfTheMeansLuminance() =>
+    public void TheLagIsTheClampsMoveAsAShareOfNoLessThanTheMeansLuminance() =>
         WithRenderer(
             Jittered,
             (renderer, scene) =>
             {
                 Draw(renderer, scene, 40);
+                DimTheBlock(renderer, scene);
+                Draw(renderer, scene, 1);
 
-                float[] slow = Slow(renderer);
+                // The spread box divides the move by the larger of the centre's luminance and a few of the box's
+                // deviations, so that noise around a dark centre moves no length. The trace holds the half width, not
+                // the deviation, so the test bounds the lag by the move over the centre's luminance.
                 float[] unclamped = TraceLayer(renderer, Unclamped);
                 float[] mean = TraceLayer(renderer, Mean);
+                float[] halfWidth = TraceLayer(renderer, Deviation);
                 int[] clamped = ClampedPixels(renderer);
                 clamped.Count(pixel => mean[4 * pixel + 3] > 0).Should().BeGreaterThan(10);
                 clamped
                     .Should()
                     .OnlyContain(pixel =>
-                        MathF.Abs(
-                            mean[4 * pixel + 3] * MathF.Max(Luminance(mean, pixel), 1e-4f)
-                                - Luminance(Moved(unclamped, slow, pixel), 0)
-                        )
-                        <= 1e-4f * (1 + Luminance(mean, pixel))
+                        mean[4 * pixel + 3] * MathF.Max(Luminance(mean, pixel), 1e-4f)
+                            <= Move(unclamped: unclamped, mean: mean, halfWidth: halfWidth, pixel: pixel) + 1e-4f * (1 + Luminance(mean, pixel))
                     );
             }
         );
+
+    /// <summary>The luminance of the clamp's move at <paramref name="pixel"/>: the history's distance from the box.</summary>
+    private static float Move(float[] unclamped, float[] mean, float[] halfWidth, int pixel)
+    {
+        float[] moved = new float[4];
+        for (int channel = 0; channel < 3; channel++)
+        {
+            int at = 4 * pixel + channel;
+            moved[channel] = MathF.Abs(
+                unclamped[at] - Math.Clamp(unclamped[at], mean[at] - halfWidth[at], mean[at] + halfWidth[at])
+            );
+        }
+        return Luminance(moved, 0);
+    }
 
     [Fact]
     public void APlateBelowTheHandOverTriesTheReflectedPlaceForEverySampledPixel() =>
@@ -334,17 +359,12 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
         return [.. SurfacePixels(renderer).Where(pixel => unclamped[4 * pixel + 3] == 1)];
     }
 
-    /// <summary>The clamp's move of each channel at <paramref name="pixel"/>, as one RGBA pixel.</summary>
-    private static float[] Moved(float[] unclamped, float[] slow, int pixel) =>
-        [
-            .. Enumerable
-                .Range(0, 4)
-                .Select(channel => MathF.Abs(unclamped[4 * pixel + channel] - slow[4 * pixel + channel])),
-        ];
-
-    /// <summary>The length that the anti-lag leaves of <paramref name="before"/> for <paramref name="lag"/>.</summary>
+    /// <summary>The length that the spread box's anti-lag leaves of <paramref name="before"/> for <paramref name="lag"/>.</summary>
     private static float AntiLagged(float before, float lag) =>
-        MathF.Max(4, before * (1 - MathF.Min(1, lag / SignalParameters.Specular(0.4f).AntiLagShare)));
+        MathF.Max(
+            MathF.Min(before, SignalParameters.Specular(0.4f).FastCap),
+            before * (1 - MathF.Min(1, lag / SignalParameters.Specular(0.4f).AntiLagShare))
+        );
 
     /// <summary>
     /// The weight of the tap at the pixel's own texel: the trace's place says where tap 0 lies relative to the pixel.
@@ -359,40 +379,8 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
         return 0;
     }
 
-    /// <summary>
-    /// Whether the clamp's box surely takes all nine pixels around <paramref name="pixel"/>: they share its shading
-    /// normal, and each distance lies within 5 % of its own, well inside the box's 10 % of view depth (temporal.glsl,
-    /// sameSurface), since the view ray's length changes by far less between neighbors.
-    /// </summary>
-    private static bool AllNineInTheBox(float[] normals, float[] distance, int pixel) =>
-        Enumerable
-            .Range(-1, 3)
-            .SelectMany(y => Enumerable.Range(-1, 3).Select(x => pixel + y * Width + x))
-            .All(neighbor =>
-                normals[4 * neighbor] == normals[4 * pixel]
-                && normals[4 * neighbor + 1] == normals[4 * pixel + 1]
-                && MathF.Abs(distance[neighbor] - distance[pixel]) <= 0.05f * distance[pixel]
-            );
-
     /// <summary>Whether a traced value matches an exact one within the GPU's single-float arithmetic.</summary>
     private static bool Close(float traced, double exact) => Math.Abs(traced - exact) <= 1e-4 * (1 + Math.Abs(exact));
-
-    /// <summary>The population spread of <paramref name="values"/> around their mean.</summary>
-    private static double SpreadOf(double[] values)
-    {
-        double average = values.Average();
-        return Math.Sqrt(values.Average(value => (value - average) * (value - average)));
-    }
-
-    /// <summary>The <paramref name="channel"/> of the 3 × 3 pixels around <paramref name="pixel"/> in an RGBA image.</summary>
-    private static double[] NineAround(float[] rgba, int pixel, int channel) =>
-        [
-            .. Enumerable
-                .Range(-1, 3)
-                .SelectMany(y =>
-                    Enumerable.Range(-1, 3).Select(x => (double)rgba[4 * (pixel + y * Width + x) + channel])
-                ),
-        ];
 
     private static bool HasFlag(float[] layer, int pixel, int flag) => ((int)layer[4 * pixel + 3] & flag) != 0;
 
@@ -461,6 +449,17 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
             Environment.SetEnvironmentVariable(Switch, previous);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Dims the glowing block to half its light, so that the clamp moves the settled histories of its reflection: in a
+    /// still scene the spread box's clamp holds them where they are.
+    /// </summary>
+    private static void DimTheBlock(VulkanRenderer renderer, RenderSnapshot scene)
+    {
+        RenderInstance emitter = scene.Instances[1];
+        emitter.Material = ReflectionTesting.Glow(renderer, new(2));
+        scene.Instances[1] = emitter;
     }
 
     private static void Draw(VulkanRenderer renderer, RenderSnapshot scene, int frames)

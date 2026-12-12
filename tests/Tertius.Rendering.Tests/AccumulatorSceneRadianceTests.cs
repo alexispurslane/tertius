@@ -20,7 +20,7 @@ public sealed partial class AccumulatorRenderTests
             {
                 Environment.SetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY", mode);
                 (VulkanRenderer created, SamplePass sample, RenderSnapshot scene) = Accumulating(
-                    parameters: SignalParameters.Specular(0),
+                    parameters: NarrowSpecular(0),
                     roughness: 0.8f
                 );
                 renderer = created;
@@ -69,7 +69,7 @@ public sealed partial class AccumulatorRenderTests
                     mode == "original" ? null : "control-trace"
                 );
                 (VulkanRenderer created, SamplePass sample, RenderSnapshot scene) = Accumulating(
-                    parameters: SignalParameters.Specular(0),
+                    parameters: NarrowSpecular(0),
                     roughness: 0.8f
                 );
                 renderer = created;

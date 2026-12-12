@@ -55,13 +55,15 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
     return min(uncappedSpecularWeightOf(p, lobes, factors, ray.direction, ray.density), vec3(MostRayWeight));
 }
 
-// The sum of the light of the rays that fit a pixel, each weighed at the pixel, with their count, the youngest age code
-// of the rays that bring light (0 where none brings an age) and whether one of them hit a moved surface. Under the
-// diagnostic, also the fewest frames seen plus 1 of the never-changed surfaces that those rays hit (0 where none hits one).
+// The sum of the light of the rays that fit a pixel, each weighed at the pixel, with their count, the sum of the squares
+// of each ray's luminance, the youngest age code of the rays that bring light (0 where none brings an age) and whether
+// one of them hit a moved surface. Under the diagnostic, also the fewest frames seen plus 1 of the never-changed
+// surfaces that those rays hit (0 where none hits one).
 struct FittingRays
 {
     vec3 light;
     float count;
+    ScaledSquares squares;
     uint ageCode;
     bool moved;
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
@@ -77,7 +79,9 @@ void addRay(inout FittingRays rays, TracingPixel p, SurfaceLobes lobes, Material
     rays.count += 1.0;
     if (!ray.brings)
         return;
-    rays.light += record.light.rgb * specularWeightOf(p, lobes, factors, ray);
+    vec3 added = record.light.rgb * specularWeightOf(p, lobes, factors, ray);
+    rays.light += added;
+    addSquare(rays.squares, luminance(added));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     uint code = ageCodeOfRecord(record.ray);
     if (code != 0u && (rays.ageCode == 0u || code < rays.ageCode))
@@ -99,6 +103,7 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
     FittingRays rays;
     rays.light = vec3(0.0);
     rays.count = 0.0;
+    rays.squares = noSquares();
     rays.ageCode = 0u;
     rays.moved = false;
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
@@ -142,6 +147,7 @@ void main()
         imageStore(specularSample, pixel, vec4(0.0));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
         imageStore(specularSampleAge, pixel, uvec4(0u));
+        imageStore(specularSpread, pixel, vec4(0.0));
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
         imageStore(uncoveredDiagnostic, pixel, vec4(-1.0, 0.0, 0.0, 0.0));
@@ -159,6 +165,8 @@ void main()
     // whether one of them hit a moved surface.
     uint ageCode = 0u;
     bool moved = false;
+    // The standard deviation of the sample's luminance, 0 without rays.
+    float spread = 0.0;
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
     // The fewest frames seen plus 1 of the never-changed surfaces that those rays hit, 0 where none hits one.
@@ -172,6 +180,13 @@ void main()
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
         ageCode = rays.ageCode;
         moved = rays.moved;
+        // The standard deviation of the mean of the rays' luminance: their own spread over the square root of their
+        // count. The moments are taken over the brightest ray's luminance, so that no square overflows.
+        if (rays.count > 0.0 && rays.squares.scale > 0.0)
+        {
+            float meanShare = luminance(rays.light) / rays.count / rays.squares.scale;
+            spread = rays.squares.scale * sqrt(max(rays.squares.sum / rays.count - meanShare * meanShare, 0.0) / rays.count);
+        }
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
         seenCode = rays.seenCode;
@@ -182,6 +197,7 @@ void main()
     imageStore(specularSample, pixel, vec4(specularLight, hitDistance));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     imageStore(specularSampleAge, pixel, uvec4(sampleAgeOf(ageCode, movesOnScreenAt(pixel) || moved)));
+    imageStore(specularSpread, pixel, vec4(spread, moved ? 1.0 : 0.0, 0.0, 0.0));
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
     imageStore(uncoveredDiagnostic, pixel, vec4(float(seenCode) - 1.0, 0.0, 0.0, 0.0));
