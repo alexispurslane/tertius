@@ -513,11 +513,7 @@ public sealed class ContactOcclusionRenderTests
     public void AContactShadowFadesWithinTwoDrawsAfterItsBlockerMovesAway()
     {
         float main = RedAround(FilmTheBoxMovingAway(contactOcclusion: false, drawsAfter: 2), FootPoint, ContactCamera);
-        float shared = RedAround(
-            FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 2),
-            FootPoint,
-            ContactCamera
-        );
+        float shared = RedAround(FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 2), FootPoint, ContactCamera);
 
         TestReport.Write($"the old foot 2 draws after the box left: {shared:G4} against {main:G4} without the share");
         shared

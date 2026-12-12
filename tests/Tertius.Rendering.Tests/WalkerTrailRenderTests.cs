@@ -54,8 +54,8 @@ public sealed class WalkerTrailRenderTests
         Floor moving = FilmTheWalk(move: true);
         Floor still = FilmTheWalk(move: false);
         int[] left = PixelsTheBootLeft();
-        float movingMean = left.Average(at => moving.Diffuse(at));
-        float stillMean = left.Average(at => still.Diffuse(at));
+        float movingMean = left.Average(moving.Diffuse);
+        float stillMean = left.Average(still.Diffuse);
         float movingOpen = left.Average(at => moving.Open[at]);
         float stillOpen = left.Average(at => still.Open[at]);
         TestReport.Write(
@@ -102,7 +102,9 @@ public sealed class WalkerTrailRenderTests
                 continue;
             Vector3 floor = EyeAt(MoveFrames) + (ray * (FloorTop / ray.Y));
             bool before = Enumerable.Range(2, 7).Any(k => OnFootprint(floor: floor, frame: MoveFrames - k, grow: 0));
-            bool lately = Enumerable.Range(0, 2).Any(k => OnFootprint(floor: floor, frame: MoveFrames - k, grow: 0.02f));
+            bool lately = Enumerable
+                .Range(0, 2)
+                .Any(k => OnFootprint(floor: floor, frame: MoveFrames - k, grow: 0.02f));
             if (before && !lately)
                 left.Add((y * Width) + x);
         }
@@ -201,8 +203,8 @@ public sealed class WalkerTrailRenderTests
     {
         float tanY = MathF.Tan(Gpu.Fov / 2);
         float tanX = tanY * Width / Height;
-        float ndcX = (((x + 0.5f) / Width) * 2) - 1;
-        float ndcY = 1 - (((y + 0.5f) / Height) * 2);
+        float ndcX = ((x + 0.5f) / Width * 2) - 1;
+        float ndcY = 1 - ((y + 0.5f) / Height * 2);
         return Vector3.Normalize(Vector3.Transform(new Vector3(ndcX * tanX, ndcY * tanY, -1), rotation));
     }
 
@@ -218,8 +220,8 @@ public sealed class WalkerTrailRenderTests
         Vector3 relative = center - EyeAt(MoveFrames);
         Vector3 low = (relative - half) / ray;
         Vector3 high = (relative + half) / ray;
-        Vector3 near = Vector3.Min(low, high);
-        Vector3 far = Vector3.Max(low, high);
+        var near = Vector3.Min(low, high);
+        var far = Vector3.Max(low, high);
         float enter = MathF.Max(near.X, MathF.Max(near.Y, near.Z));
         float leave = MathF.Min(far.X, MathF.Min(far.Y, far.Z));
         return enter <= leave && leave > 0;

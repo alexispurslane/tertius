@@ -1373,7 +1373,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal float[] ReadScreenProbeDiffuse()
     {
         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
-        return [.. ReadBufferWords(pass.WrittenHistory, offset: 0, bytes: pass.WrittenHistory.Size).Select(BitConverter.UInt32BitsToSingle)];
+        return
+        [
+            .. ReadBufferWords(pass.WrittenHistory, offset: 0, bytes: pass.WrittenHistory.Size)
+                .Select(BitConverter.UInt32BitsToSingle),
+        ];
     }
 
     /// <summary>
