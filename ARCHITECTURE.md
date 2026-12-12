@@ -2676,7 +2676,7 @@ The ray scene does not hold everything that the screen shows, and a lit hit lack
 | A lit hit has no specular light, no skin scatter, no hair model and no contact occlusion | A shiny object off the screen reflects flat, as it does in the probes' light. A metal object off the screen is black, apart from its glow. |
 | Glass, fringes and puffs | Neither the screen nor the ray scene holds them (the transparent pass draws them after the G-buffer), so no reflection shows them, as before. |
 
-Without the probes there is no ray scene, and a reflection ray walks the screen's depth as before. A ray that misses there reads the environment along its direction, times the probes' share at the ray's pixel, as the composite's broad reflection does (`missLightOf` in `screen_trace.glsl`). The march stays only for that case.
+Without the probes there is no ray scene, and a reflection ray walks the screen's depth as before. It also walks with the probes on and `HardwareReflections` off (`TERTIUS_HARDWARE_REFLECTIONS=0`). A ray that misses there reads the environment along its direction, times the probes' share at the ray's pixel when the probes are on, as the composite's broad reflection does (`missLightOf` in `screen_trace.glsl`). The march stays only for these two cases.
 
 The rough reflections, from perceptual roughness 0.40 up, still read the environment map at the eye in the composite (see "The screen tracer"). Issue #247's research README names what the hardware reflections leave to the maps.
 

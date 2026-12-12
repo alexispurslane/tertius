@@ -147,10 +147,10 @@ A reflection whose hit the screen does not show can show only what the ray scene
 
 ### What remains for the environment maps
 
-With the probes on, no reflection ray reads the environment map. A ray that leaves the scene reads the sky and the reflected stars (`openSpaceLightOf`). The maps still serve three readers:
+With the probes and the hardware reflections on (`RendererOptions.HardwareReflections`, the default), no reflection ray reads the environment map. A ray that leaves the scene reads the sky and the reflected stars (`openSpaceLightOf`). The maps still serve three readers:
 
 - The composite's broad reflection, from perceptual roughness 0.40 up, which blends into the traced reflection from 0.40 to 0.50 and stands alone from 0.50. It still reads the map at the eye, times the probes' share, so it keeps the parallax of this issue on rough surfaces.
 - The probes' share itself, which compares the probes' irradiance with the map's (`screen_probe_integrate.comp`).
-- The renderer without the probes, whose reflection rays still walk the screen and read the map on a miss.
+- The screen walk, which runs without the probes or with the hardware reflections off (`TERTIUS_HARDWARE_REFLECTIONS=0`). Its rays read the map on a miss, times the probes' share when the probes are on.
 
 If the broad reflection moves to light at its own place, such as the probes' radiance, the maps may need only the sky. This change leaves the maps as they are.
