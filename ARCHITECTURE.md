@@ -2261,7 +2261,7 @@ The reflected stars (`reflectedStars` in `sky.glsl`) are the stars of the sky pi
 
 | Pass | Reads | Its map |
 |---|---|---|
-| The composite and the accumulation, a lit pixel: `closedForm` | D at the shading normal, S at d with the reflected stars | The map code of the pixel, through `materialAt` |
+| The composite and the accumulation without the probes, a lit pixel: `closedFormScene` through `sceneIndirectLight` | D at the shading normal, S at d with the reflected stars | The map code of the pixel, through `materialAt` |
 | The screen tracer without the probes: a ray's miss (`missLightOf`) and a hit's `closedForm` | A reflection ray's miss: S along the ray at the pixel's roughness, with the reflected stars. A diffuse ray's miss: the map's lobe at roughness 0.5 along the ray | The map code of the pixel that starts the ray, or of the hit pixel for its closed form, through `materialAt` |
 | Transparent, a mesh | The same as the closed form: glass reflects its map and the stars | The instance's, through `mesh_nomotion.vert` |
 | Impostor capture | The same, with V from the main view's eye: the capture bakes its map's light | The instance's, through `mesh_nomotion.vert` |

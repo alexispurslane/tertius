@@ -16,9 +16,7 @@
 #include "half_store.glsl"
 #include "meter.glsl"
 #include "motion.glsl"
-#ifdef TERTIUS_SCENE_SPECULAR
 #include "screen_probe_light.glsl"
-#endif
 #include "neighbor_limit_prototype.glsl"
 
 // The draws of the retained deviation's window: 32, the bounce light's cap before t1-yi11. A half-float store cannot
@@ -338,16 +336,18 @@ void main()
 #endif
 
     // Step 2. A sample that is not finite counts as no sample: the pixel keeps its history and its length. Without a
-    // history, it takes the light that the composite gives a surface without rays: in the scene's reflections the
-    // probes' light where they run (sceneIndirectLight), and elsewhere the closed form.
+    // history, it takes the light that the composite gives a surface without rays (sceneIndirectLight): the probes'
+    // light where they run, and elsewhere the closed form. So no surface reads the map's nearby geometry under the
+    // probes. The variants that keep a bounded, pre-exposed history take it exposed, as closedForm does.
     if (!hasSample && historyLength == 0.0)
     {
-#ifdef TERTIUS_SCENE_SPECULAR
-        IndirectLight closed = sceneIndirectLight(materialAt(pixel), pixel,
-#else
-        IndirectLight closed = closedForm(withAmbientFootprint(materialAt(pixel), pixel),
+        IndirectLight closed =
+            sceneIndirectLight(materialAt(pixel), pixel, -normalize(viewRayThrough(vec2(pixel) + 0.5)));
+#ifndef TERTIUS_SCENE_SPECULAR
+        float k = exposureScale();
+        closed.diffuse = exposed(closed.diffuse, k);
+        closed.specular = exposed(closed.specular, k);
 #endif
-            -normalize(viewRayThrough(vec2(pixel) + 0.5)));
         sampled = parameters.light == SpecularLight ? closed.specular : closed.diffuse;
         hasSample = true;
     }
