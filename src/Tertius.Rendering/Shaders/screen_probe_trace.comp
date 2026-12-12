@@ -312,7 +312,8 @@ void main()
         for (uint k = 0u; k < GuideLobes; k++)
             probeGuide[k] = guideAt != CacheNone ? cacheCells().cells[guideAt].guide[k] : vec4(0.0);
     }
-    raySlots[cell] = 0u;
+    if (probeRaysMode == 1)
+        raySlots[cell] = 0u;
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
     barrier();
