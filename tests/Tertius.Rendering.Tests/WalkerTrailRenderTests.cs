@@ -43,10 +43,11 @@ public sealed class WalkerTrailRenderTests
     /// The floor where the boot stood two to eight frames ago must show the diffuse light that a still render shows with
     /// the boot at its last place, as #260's expected result asks. The comparison is over the mean of those pixels, so the
     /// noise of the shorter histories behind the boot averages out. Before #260 the contact occlusion's history kept the
-    /// boot's darkening there: the open share read 0.919 against 0.993 still, and the diffuse light 9.7% under the still
-    /// render's. Its clamp (contact_occlusion.comp) gives 0.984 against 0.993. The probes' light stays 2.5% under, of
-    /// which 1.7% remains with their pixel history cut to 1 frame, so it comes from the light that their rays meet, such
-    /// as the hash grid cache's mean over its frames. The bar on the diffuse light leaves that part room.
+    /// boot's darkening there: the open share read 0.919 against 0.993 still, and the diffuse light 8.3% under the still
+    /// render's. Its clamp (contact_occlusion.comp) gives 0.984 against 0.993, and the diffuse light 1.9% under. The
+    /// probes' light stays 0.9% under (2.5% before #243's guided rays). That part is not their pixel history: with it cut
+    /// to 1 frame, most of it remained, so it comes from the light that their rays meet, such as the hash grid cache's
+    /// mean over its frames. The bar on the diffuse light leaves that part room.
     /// </summary>
     [Fact]
     public void TheFloorThatAWalkingBootLeftShowsItsOwnDiffuseLightWithinTwoFrames()

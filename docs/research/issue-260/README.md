@@ -43,13 +43,17 @@ A grain of dark pixels stays right behind the heel, on main and with the clamp. 
 
 `WalkerTrailRenderTests` films a black boot with a leg that swings at 3.9 m/s ahead of a camera that walks at 1.5 m/s. It compares the floor that the boot left 2 to 8 frames ago with a still render of the boot at its last place (334 pixels at 640 × 360):
 
+On the final head 337500ed6 (the two-dispatch clamp, with main cc259704d merged). "Without the clamp" removes only the clamp from that head's shader:
+
 | Measure | Without the clamp | With the clamp |
 |---|---|---|
 | Open share | 0.919 against 0.993 | 0.984 against 0.993 |
-| Diffuse light (probes × open share) | 9.7% under | 3.3% under |
-| Probes' light | 2.5% under | 2.5% under |
+| Diffuse light (probes × open share) | 8.3% under | 1.9% under |
+| Probes' light | 0.9% under | 0.9% under |
 
-The probes' 2.5% is not their pixel filter: with that history cut to 1 frame, 1.7% remains. It comes from the light that their rays meet, such as the hash grid cache's mean over its frames.
+The first measurements came from f073e8b83, the one-dispatch clamp before the branch took in main 5406484f0. There the diffuse light read 9.7% under without the clamp and 3.3% under with it, and the probes' light read 2.5% under. The open shares were the same as on the final head. The merge brought #243's guided probe rays, and it moved the probes' light from 2.5% to 0.9% under. The two-dispatch clamp and the later merge of #253 moved none of these numbers: the one-dispatch clamp at 04978affe, after the first merge, read 1.8% under.
+
+The probes' remaining shortfall is not their pixel filter. At f073e8b83, with that history cut to 1 frame, 1.7% of the 2.5% remained. It comes from the light that their rays meet, such as the hash grid cache's mean over its frames.
 
 Other tests:
 
