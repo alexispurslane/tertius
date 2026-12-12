@@ -1700,23 +1700,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return [.. values.Chunk(2).Select(texel => new CellBounds(Near: texel[0], Back: texel[1]))];
     }
 
-    /// <summary>
-    /// Level 0 to L of the last frame's light pyramid: the guide light of each pixel at level 0, and the sum of each texel of
-    /// a level's mip above, padding included, row by row from the top. A test hook, like <see cref="ReadDepthPyramidLevel"/>.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The screen tracer is off.</exception>
-    internal (float[] Lights, int Width, int Height) ReadLightPyramidLevel(int level)
-    {
-        PyramidImages pyramid = (
-            screenTrace ?? throw new InvalidOperationException("The screen tracer is off.")
-        ).LightPyramidImages;
-        ArgumentOutOfRangeException.ThrowIfNegative(level);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(level, pyramid.TopLevel);
-        return level == 0
-            ? ReadLevel(image: pyramid.Finest, layer: 0, mip: 0)
-            : ReadLevel(image: pyramid.Image, layer: 0, mip: level - 1);
-    }
-
     private PyramidImages PyramidOrThrow() =>
         targets.Pyramid ?? throw new InvalidOperationException("The screen tracer is off.");
 
@@ -2713,17 +2696,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 targets: targets,
                 surfaces: surfaceHistory,
                 pyramid: pyramid,
-                specular: specular,
-                // The reflection rays draw only the lobe's core (#281), whose 7.2° leave the guided draw toward the light
-                // pyramid no part, so the tracer builds no light pyramid and runs no share pass.
-                guided: false
+                specular: specular
             )
         );
-        if (images.Guided)
-            Graph.Add(
-                FrameGraph.Stage.ScreenTrace,
-                new LightPyramidPass(device: device, shaders: shaders, layouts: layouts, images: images)
-            );
         AddRayPasses(shaders: shaders, trace: trace, images: images, rays: hardwareReflections ? screenProbes : null);
         Graph.Add(FrameGraph.Stage.ScreenTrace, new AccumulatePass(specular));
         return images;
@@ -2731,7 +2706,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The tracer's passes in <see cref="FrameGraph.Stage.ScreenTrace"/>: the leaving light pass, the reflection rays,
-    /// the diffuse rays and the resolve, and while the rays are guided the reflection share. With <paramref name="rays"/>,
+    /// the diffuse rays and the resolve. With <paramref name="rays"/>,
     /// the reflection rays trace its ray scene in place of the screen (screen_trace_block_rays_hardware.comp).
     /// </summary>
     private void AddRayPasses(ShaderLibrary shaders, ScreenTrace trace, ScreenTraceImages images, ScreenProbePass? rays)
@@ -2767,11 +2742,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             FrameGraph.Stage.ScreenTrace,
             new ScreenTraceResolvePass(Kernel("screen trace resolve", "screen_trace_resolve.comp"), images)
         );
-        if (images.Guided)
-            Graph.Add(
-                FrameGraph.Stage.ScreenTrace,
-                new ScreenTraceSharePass(Kernel("reflection share", "screen_trace_share.comp"), images)
-            );
     }
 
     /// <summary>

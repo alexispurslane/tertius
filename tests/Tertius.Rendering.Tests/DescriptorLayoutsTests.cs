@@ -141,10 +141,10 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .SampledImages.Most.Should()
             .Be(
-                19,
+                17,
                 "the compute stage sees the frame set's images with the blue-noise mask, the G-buffer set's with the shadow "
-                    + "maps, the depth pyramid's two and the light pyramid's two: three above the spec's least, because the "
-                    + "screen probes' hit lighting reads the G-buffer set's shadow maps in the compute stage (issue #223)"
+                    + "maps, and the depth pyramid's two: one above the spec's least, because the screen probes' hit "
+                    + "lighting reads the G-buffer set's shadow maps in the compute stage (issue #223)"
             );
     }
 
@@ -207,7 +207,7 @@ public sealed class DescriptorLayoutsTests
     /// ARCHITECTURE.md, "Required device features", states.
     /// </summary>
     [Fact]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersTwentyStorageImagesAndNineteenSampledImages()
+    public void TheLayoutsNeedOfAStageTenStorageBuffersEighteenStorageImagesAndSeventeenSampledImages()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
@@ -226,14 +226,14 @@ public sealed class DescriptorLayoutsTests
         all.Max(counts => counts.StorageImages.Most)
             .Should()
             .Be(
-                20,
-                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share, the block guide and the sample's spread"
+                18,
+                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light and the sample's spread"
             );
         all.Max(counts => counts.SampledImages.Most)
             .Should()
             .Be(
-                19,
-                "the screen tracer's compute stage sees nineteen, with the G-buffer set's shadow maps that the screen probes' "
+                17,
+                "the screen tracer's compute stage sees seventeen, with the G-buffer set's shadow maps that the screen probes' "
                     + "hit lighting reads (issue #223)"
             );
     }

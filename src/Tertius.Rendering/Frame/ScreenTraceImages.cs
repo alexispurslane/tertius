@@ -9,9 +9,8 @@ namespace Tertius.Rendering;
 /// plan's bits at each pixel, the records of each 2 × 2 block's ray and of each pixel's own ray for glossy reflections, and the
 /// own-ray list for glossy reflections. Its two sets, one per parity of the drawn frames, also bind what the tracer reads: the depth
 /// pyramid's finest level and its bounds, the direct light's two images, the surface test image, the motion target and the
-/// reflection history images of that parity (<see cref="TemporalSignal.HitImages"/>), whose samples the resolve writes, and the
-/// light pyramid that the guided reflection rays draw from (<see cref="LightPyramidImages"/>). The composite owns the separate light
-/// set that binds the direct images and the slow histories (<see cref="CompositePass"/>). Every image holds the render
+/// reflection history images of that parity (<see cref="TemporalSignal.HitImages"/>), whose samples the resolve writes. The
+/// composite owns the separate light set that binds the direct images and the slow histories (<see cref="CompositePass"/>). Every image holds the render
 /// targets' size, the block records a quarter of it, and each stays in the General layout, but the light-change mask,
 /// which FSR samples. The depth pyramid belongs to the targets (<see cref="PyramidImages"/>).
 /// </summary>
@@ -47,20 +46,6 @@ internal sealed class ScreenTraceImages : IDisposable
     /// </summary>
     public const float NoLightAge = -1;
 
-    /// <summary>
-    /// The format of the reflection share: one share per tile, from 0 to <see cref="GuidedShares.ReflectionCeiling"/>. A
-    /// 32-bit float holds the share pass's result exactly. A half float would round it, and Vulkan leaves the rounding
-    /// mode of that conversion to the driver: toward zero, every small step would round down, and a tile's share would
-    /// drift toward 0 on one driver and not on another. Stage 1's probe stored halves (ter-fe63).
-    /// </summary>
-    public const Format ReflectionShareFormat = Format.R32Sfloat;
-
-    /// <summary>The format of the block guide: x a block's guided density, y and z its evidence, w unused.</summary>
-    public const Format BlockGuideFormat = Format.R32G32B32A32Sfloat;
-
-    /// <summary>The blocks across a tile of the reflection share, and down it: a tile covers 16 × 16 render pixels.</summary>
-    public const int TileBlocks = 8;
-
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
     private readonly DescriptorLayouts layouts;
@@ -70,7 +55,6 @@ internal sealed class ScreenTraceImages : IDisposable
 
     /// <param name="pyramid">The depth pyramid and its finest level.</param>
     /// <param name="specular">The specular signal, of one part.</param>
-    /// <param name="guided">Whether a share of the reflection rays aims at bright pixels (<see cref="LightPyramidPass.SwitchedOn"/>).</param>
     public ScreenTraceImages(
         VulkanDevice device,
         DeviceAllocator allocator,
@@ -78,8 +62,7 @@ internal sealed class ScreenTraceImages : IDisposable
         RenderTargets targets,
         SurfaceHistory surfaces,
         PyramidImages pyramid,
-        TemporalSignal specular,
-        bool guided
+        TemporalSignal specular
     )
     {
         this.device = device;
@@ -90,17 +73,7 @@ internal sealed class ScreenTraceImages : IDisposable
         this.pyramid = pyramid;
 
         Specular = specular;
-        Guided = guided;
         Sets = [layouts.AllocateScreenTraceSet(), layouts.AllocateScreenTraceSet()];
-        LightPyramidImages = new(
-            device: device,
-            allocator: allocator,
-            layouts: layouts,
-            extent: targets.Extent,
-            format: PyramidImages.LightFormat,
-            name: "light pyramid",
-            levelOneReadsFinest: true
-        );
         Create();
     }
 
@@ -127,35 +100,6 @@ internal sealed class ScreenTraceImages : IDisposable
     /// Otherwise alpha is 0.
     /// </summary>
     public GpuImage HitLight { get; private set; }
-
-    /// <summary>
-    /// The reflection share of each tile of <see cref="TileBlocks"/> × <see cref="TileBlocks"/> blocks
-    /// (<see cref="GuidedShares"/>), over the tiles of the largest render size: the share of the tile's reflection rays that
-    /// take the guided draw. The tracer reads it bilinearly at a pixel's block, and the share pass moves it after the
-    /// resolve from this draw's evidence. Its content is the share after the last drawn frame, and it is undefined before
-    /// the first: a draw at which the shares restart (<see cref="SharesRestart"/>) reads the ceiling in its place.
-    /// </summary>
-    public GpuImage ReflectionShare { get; private set; }
-
-    /// <summary>
-    /// The guide of each block's reflection ray, which the block pass writes while <see cref="Guided"/>: x the ray's guided
-    /// density along its direction, y and z its evidence for its tile's share, the slope and the squared weight of
-    /// <see cref="GuidedShares.EvidenceOf"/>, and w the share that drew it. The share pass sums y and z. The resolve reads x and
-    /// w for the sum of the senders' mixture densities along each ray that a pixel takes.
-    /// </summary>
-    public GpuImage BlockGuide { get; private set; }
-
-    /// <summary>
-    /// Whether every tile's reflection share restarts at <see cref="GuidedShares.ReflectionCeiling"/> before
-    /// <paramref name="frame"/>'s rays: when the draw resets every history, as at a camera cut, the first drawn frame and a
-    /// still. From the ceiling, a share falls where the guided draws bring little within about 30 draws, and the specks
-    /// that a lobe alone gives on a rough surface near a small bright sender do not show in the first draws after the cut
-    /// (ter-fe63). A new render size keeps the shares, as a moving camera does: each tile then covers a few percent other
-    /// pixels, and the dynamic render scale changes the size often, so a restart there would bring back the grain of a
-    /// restart on every surface whose share had fallen. The share pass writes the ceiling at a restart into every tile of
-    /// the largest render size, so that a larger size reads no share from before it.
-    /// </summary>
-    public static bool SharesRestart(FrameHistory.PendingFrame frame) => frame.Reset;
 
     /// <summary>The light-age records, one per parity, with a precise specular history: none with the original.</summary>
     private GpuImage[] lightAges = [];
@@ -193,18 +137,6 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>The specular signal.</summary>
     public TemporalSignal Specular { get; }
 
-    /// <summary>
-    /// Whether a share of the rays for glossy reflections aims at pixels drawn from the light pyramid (<see cref="GuidedShares"/>),
-    /// or every ray comes from its kind's lobe (ARCHITECTURE.md, "Guided rays").
-    /// </summary>
-    public bool Guided { get; }
-
-    /// <summary>
-    /// The light pyramid: each pixel's guide light and the sums of its levels, which <see cref="LightPyramidPass"/> builds
-    /// while <see cref="Guided"/>. It exists either way, because the tracer's sets bind it.
-    /// </summary>
-    public PyramidImages LightPyramidImages { get; }
-
     /// <summary>The images that the tracer writes and reads again: the plan and the four record images.</summary>
     public IEnumerable<GpuImage> Records => [Plan, BlockLight, BlockRay, OwnLight, OwnRay];
 
@@ -215,7 +147,6 @@ internal sealed class ScreenTraceImages : IDisposable
     public void Resize()
     {
         Dispose();
-        LightPyramidImages.Create(targets.Extent);
         Create();
     }
 
@@ -226,8 +157,6 @@ internal sealed class ScreenTraceImages : IDisposable
         nameof(OwnLight),
         nameof(OwnRay),
         nameof(HitLight),
-        nameof(ReflectionShare),
-        nameof(BlockGuide),
         nameof(OwnRays)
     )]
     private void Create()
@@ -241,12 +170,6 @@ internal sealed class ScreenTraceImages : IDisposable
         OwnLight = CreateImage(extent: extent, format: LightFormat, name: "screen trace own light");
         OwnRay = CreateImage(extent: extent, format: RayFormat, name: "screen trace own rays");
         HitLight = CreateImage(extent: extent, format: HitLightFormat, name: "screen trace hit light");
-        ReflectionShare = CreateImage(
-            extent: new((blocks.Width + TileBlocks - 1) / TileBlocks, (blocks.Height + TileBlocks - 1) / TileBlocks),
-            format: ReflectionShareFormat,
-            name: "screen trace reflection share"
-        );
-        BlockGuide = CreateImage(extent: blocks, format: BlockGuideFormat, name: "screen trace block guide");
 
         OwnRays = CreateOwnRayList(extent);
         lightAges = Specular.KeepsLightAge
@@ -266,16 +189,6 @@ internal sealed class ScreenTraceImages : IDisposable
             : null;
         for (int parity = 0; parity < Sets.Length; parity++)
             WriteSet(parity);
-        // The light pyramid's finest level reads this frame's direct diffuse light, and the surface test image and the motion
-        // target, which give each pixel's surface share.
-        layouts.WriteImage(
-            set: LightPyramidImages.FinestSet,
-            binding: 0,
-            view: targets.DirectDiffuse.View,
-            layout: ImageLayout.General
-        );
-        layouts.WriteStorageImage(set: LightPyramidImages.FinestSet, binding: 2, image: surfaces.Test);
-        layouts.WriteStorageImage(set: LightPyramidImages.FinestSet, binding: 3, image: targets.Motion);
     }
 
     /// <summary>Writes the set of <paramref name="parity"/> in the bindings of screen_trace.glsl.</summary>
@@ -286,7 +199,9 @@ internal sealed class ScreenTraceImages : IDisposable
             part: 0,
             parity
         );
-        WritePyramids(set);
+        // The depth pyramid's finest level and its levels, which the walks read.
+        layouts.WriteImage(set: set, binding: 0, view: pyramid.Finest.View, layout: ImageLayout.General);
+        layouts.WriteImage(set: set, binding: 1, view: pyramid.Image.View, layout: ImageLayout.General);
         GpuImage[] storage =
         [
             targets.DirectDiffuse,
@@ -310,8 +225,6 @@ internal sealed class ScreenTraceImages : IDisposable
         if (Specular.UncoveredDiagnostic(0) is { } diagnostic)
             layouts.WriteStorageImage(set: set, binding: 19, image: diagnostic);
         layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceHitLightBinding, image: HitLight);
-        layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceShareBinding, image: ReflectionShare);
-        layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceBlockGuideBinding, image: BlockGuide);
         // The spread of the specular sample's rays, which the resolve writes beside a precise history.
         if (Specular.SampleSpread(0) is { } spread)
             layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceSpreadBinding, image: spread);
@@ -336,26 +249,6 @@ internal sealed class ScreenTraceImages : IDisposable
             set: set,
             binding: 18,
             image: LightChangeMask ?? throw new UnreachableException("The light age makes the light-change mask.")
-        );
-    }
-
-    /// <summary>Writes the sampled images of <paramref name="set"/>: the depth pyramid at bindings 0 and 1, and the light
-    /// pyramid from <see cref="DescriptorLayouts.ScreenTraceLightBinding"/>, each its finest level and then its levels.</summary>
-    private void WritePyramids(DescriptorSet set)
-    {
-        layouts.WriteImage(set: set, binding: 0, view: pyramid.Finest.View, layout: ImageLayout.General);
-        layouts.WriteImage(set: set, binding: 1, view: pyramid.Image.View, layout: ImageLayout.General);
-        layouts.WriteImage(
-            set: set,
-            binding: DescriptorLayouts.ScreenTraceLightBinding,
-            view: LightPyramidImages.Finest.View,
-            layout: ImageLayout.General
-        );
-        layouts.WriteImage(
-            set: set,
-            binding: DescriptorLayouts.ScreenTraceLightBinding + 1,
-            view: LightPyramidImages.Image.View,
-            layout: ImageLayout.General
         );
     }
 
@@ -394,10 +287,9 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>Destroys the images and the lists, which <see cref="Resize"/> makes again. The device must be idle.</summary>
     public void Dispose()
     {
-        foreach (GpuImage image in (GpuImage[])[.. Records, HitLight, ReflectionShare, BlockGuide, .. lightAges])
+        foreach (GpuImage image in (GpuImage[])[.. Records, HitLight, .. lightAges])
             image.Dispose();
         lightAges = [];
-        LightPyramidImages.Dispose();
         LightChangeMask?.Dispose();
         LightChangeMask = null;
         OwnRays.Dispose();

@@ -42,8 +42,8 @@ namespace Tertius.Rendering;
 /// images. One per dispatch of the map's mips and of its specular levels with the map on, which the pool holds for the
 /// largest map, rewritten when the map's images grow.</description></item>
 /// <item><term>pyramid level</term><description>set 3 of <see cref="PyramidLayout"/>: the level that one dispatch of a
-/// pyramid's build reads and the level that it writes. One per level of each pyramid, the depth and the light pyramid, and
-/// one for each finest level, rewritten on resize.</description></item>
+/// pyramid's build reads and the level that it writes. One per level of the depth pyramid, and one for its finest level,
+/// rewritten on resize.</description></item>
 /// <item><term>pyramid tail</term><description>set 3 of <see cref="PyramidTailLayout"/> for the tail of a pyramid's build: the
 /// mip before the tail and the tail's mips. One per pyramid, rewritten on resize.</description></item>
 /// <item><term>scatter</term><description>set 3 of <see cref="ScatterLayout"/>: the diffuse image, the row image and the
@@ -66,8 +66,7 @@ namespace Tertius.Rendering;
 /// resize.</description></item>
 /// <item><term>screen trace</term><description>set 3 of <see cref="ScreenTraceLayout"/>: the depth pyramid's finest
 /// level and its bounds as sampled images, the tracer's inputs and outputs as storage images, the own-ray list of each
-/// kind, the light pyramid's finest level and sums as sampled images, and the reflection share and the block guide as
-/// storage images (<see cref="ScreenTraceImages"/>). One per parity of the drawn frames, rewritten on resize.</description></item>
+/// kind, and the hit light as a storage image (<see cref="ScreenTraceImages"/>). One per parity of the drawn frames, rewritten on resize.</description></item>
 /// <item><term>light</term><description>set 3 of <see cref="CompositeLayout"/>: the direct light's two images and the two
 /// indirect signals' slow histories, plus the existing specular sample for the opt-in reflection footprint, as storage images for the fragment stage (<see cref="CompositePass"/>),
 /// and the open share at binding 6 (<see cref="ContactOcclusionPass"/>). One, rewritten on resize.</description></item>
@@ -124,41 +123,20 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The storage buffers of a screen tracer set: the individual reflection ray list.</summary>
     private const uint ScreenTraceStorageBuffers = 1;
 
-    /// <summary>
-    /// The sampled images of the light pyramid in a screen tracer set, at <see cref="ScreenTraceLightBinding"/> and the
-    /// binding after it: its finest level and its sums (screen_trace.glsl).
-    /// </summary>
-    private const uint ScreenTraceLightImages = 2;
-
-    /// <summary>
-    /// The first binding of the light pyramid in a screen tracer set, after the light age's bindings 15 to 18 and its
-    /// diagnostic's binding 19.
-    /// </summary>
-    public const uint ScreenTraceLightBinding = 20;
-
     /// <summary>The storage images of the hit light in a screen tracer set: one (<see cref="ScreenTraceImages.HitLight"/>).</summary>
     private const uint ScreenTraceHitLightImages = 1;
 
-    /// <summary>The binding of the hit light in a screen tracer set, a storage image after the light pyramid's two.</summary>
-    public const uint ScreenTraceHitLightBinding = ScreenTraceLightBinding + ScreenTraceLightImages;
-
     /// <summary>
-    /// The storage images of the reflection share in a screen tracer set, after the hit light: the share of each tile
-    /// (<see cref="ScreenTraceImages.ReflectionShare"/>) and the block guide (<see cref="ScreenTraceImages.BlockGuide"/>).
+    /// The binding of the hit light in a screen tracer set, a storage image after the light age's bindings 15 to 18 and
+    /// its diagnostic's binding 19.
     /// </summary>
-    private const uint ScreenTraceShareImages = 2;
-
-    /// <summary>The binding of the reflection share in a screen tracer set, a storage image after the hit light.</summary>
-    public const uint ScreenTraceShareBinding = ScreenTraceHitLightBinding + ScreenTraceHitLightImages;
-
-    /// <summary>The binding of the block guide, a storage image after the reflection share.</summary>
-    public const uint ScreenTraceBlockGuideBinding = ScreenTraceShareBinding + 1;
+    public const uint ScreenTraceHitLightBinding = 20;
 
     /// <summary>
-    /// The binding of the specular sample's spread in a screen tracer set, a storage image after the block guide, which only
+    /// The binding of the specular sample's spread in a screen tracer set, a storage image after the hit light, which only
     /// a precise specular history holds (<see cref="TemporalSignal.SampleSpread(int)"/>).
     /// </summary>
-    public const uint ScreenTraceSpreadBinding = ScreenTraceBlockGuideBinding + 1;
+    public const uint ScreenTraceSpreadBinding = ScreenTraceHitLightBinding + ScreenTraceHitLightImages;
 
     /// <summary>The storage images of the sample's spread in a screen tracer set: one with a precise specular history.</summary>
     private uint ScreenTraceSpreadImages => HistoryMode.KeepsLightAge ? 1u : 0u;
@@ -238,8 +216,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The binding of this frame's kept positions in the deform set.</summary>
     public const uint DeformKeptPositionsBinding = 5;
 
-    /// <summary>The pyramids of the screen tracer: the depth pyramid and the light pyramid (<see cref="PyramidImages"/>).</summary>
-    public const uint Pyramids = 2;
+    /// <summary>The pyramids of the screen tracer: the depth pyramid (<see cref="PyramidImages"/>).</summary>
+    public const uint Pyramids = 1;
 
     /// <summary>
     /// The pyramid level sets of the largest pyramids: levels 1 to 14, for a 16,384 px side
@@ -1074,7 +1052,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
             // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
             // set, one for each pyramid's tail set, two for each prefilter set (the radiance map and the eye-independent
-            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, four for
+            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, two for
             // each screen tracer set, one for the face surface set and four for the key fill tiles set.
             new(
                 DescriptorType.SampledImage,
@@ -1091,19 +1069,19 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 2 * SurfaceTestSets
                     + ContactOcclusionSets
                     + SignalSetSampledImages * SignalSets
-                    + (ScreenTraceSampledImages + ScreenTraceLightImages) * ScreenTraceSets
+                    + ScreenTraceSampledImages * ScreenTraceSets
             ),
-            // Two for the meter set, three per pyramid level set, each tail set's mips, four per environment levels
+            // Two for the meter set, one per pyramid level set, each tail set's mips, four per environment levels
             // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
             // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
             // plus the open share for the light set, and the screen tracer's storage images (including age, hit light
-            // and share/guide) per tracer set.
+            // and spread) per tracer set.
             new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
 
     private uint SharedStorageImageCount() =>
         2
-        + 3 * PyramidLevelSets
+        + PyramidLevelSets
         + Pyramids * PyramidTail.Mips
         + 4 * EnvironmentLevelsSets
         + 3
@@ -1114,13 +1092,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         + SignalSetImages * SignalSets
         + LightSetImages
         + 1
-        + (
-            ScreenTraceStorageImages
-            + ScreenTraceAgeImages
-            + ScreenTraceHitLightImages
-            + ScreenTraceShareImages
-            + ScreenTraceSpreadImages
-        ) * ScreenTraceSets;
+        + (ScreenTraceStorageImages + ScreenTraceAgeImages + ScreenTraceHitLightImages + ScreenTraceSpreadImages)
+            * ScreenTraceSets;
 
     /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
     private (SetPool Shared, SetPool Textures) CreatePools(uint framesInFlight, uint glowSourceSets)
@@ -1222,15 +1195,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The layouts of the pyramid level set and the pyramid tail set, whose bindings the compute stage reads.</summary>
     private (DescriptorSetLayout Level, DescriptorSetLayout PyramidTail) CreatePyramidSetLayouts()
     {
-        // Bindings 2 and 3, the surface test image and the motion target, serve the light pyramid's finest level alone, which
-        // sends each pixel's light by its surface share (light_pyramid_finest.comp). One layout keeps one pipeline layout for
-        // every pyramid dispatch, and the other sets leave both bindings unwritten, which no other shader reads.
         Span<DescriptorSetLayoutBinding> level =
         [
             Image(binding: 0, stages: ShaderStageFlags.ComputeBit),
             StorageImage(binding: 1),
-            StorageImage(binding: 2),
-            StorageImage(binding: 3),
         ];
         Span<DescriptorSetLayoutBinding> tail =
         [
@@ -1347,17 +1315,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private DescriptorSetLayout CreateScreenTraceSetLayout()
     {
         const uint lists = ScreenTraceSampledImages + ScreenTraceStorageImages;
-        // The bindings before the light pyramid's two images, which start at ScreenTraceLightBinding.
-        int beforeLight = (int)(lists + ScreenTraceStorageBuffers + ScreenTraceAgeImages);
+        // The bindings before the hit light, which sits at ScreenTraceHitLightBinding.
+        int beforeHitLight = (int)(lists + ScreenTraceStorageBuffers + ScreenTraceAgeImages);
         Span<DescriptorSetLayoutBinding> bindings =
             stackalloc DescriptorSetLayoutBinding[
-                beforeLight
-                    + (int)(
-                        ScreenTraceLightImages
-                        + ScreenTraceHitLightImages
-                        + ScreenTraceShareImages
-                        + ScreenTraceSpreadImages
-                    )
+                beforeHitLight + (int)(ScreenTraceHitLightImages + ScreenTraceSpreadImages)
             ];
         for (uint binding = 0; binding < ScreenTraceSampledImages; binding++)
             bindings[(int)binding] = Image(binding: binding, stages: ShaderStageFlags.ComputeBit);
@@ -1370,19 +1332,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 descriptorCount: 1,
                 stageFlags: ShaderStageFlags.ComputeBit
             );
-        for (uint binding = lists + ScreenTraceStorageBuffers; binding < beforeLight; binding++)
+        for (uint binding = lists + ScreenTraceStorageBuffers; binding < beforeHitLight; binding++)
             bindings[(int)binding] = StorageImage(binding);
-        for (uint image = 0; image < ScreenTraceLightImages; image++)
-            bindings[beforeLight + (int)image] = Image(
-                binding: ScreenTraceLightBinding + image,
-                stages: ShaderStageFlags.ComputeBit
-            );
-        int afterLight = beforeLight + (int)ScreenTraceLightImages;
-        bindings[afterLight] = StorageImage(ScreenTraceHitLightBinding);
-        bindings[afterLight + 1] = StorageImage(ScreenTraceShareBinding);
-        bindings[afterLight + 2] = StorageImage(ScreenTraceBlockGuideBinding);
+        bindings[beforeHitLight] = StorageImage(ScreenTraceHitLightBinding);
         if (ScreenTraceSpreadImages > 0)
-            bindings[afterLight + 3] = StorageImage(ScreenTraceSpreadBinding);
+            bindings[beforeHitLight + 1] = StorageImage(ScreenTraceSpreadBinding);
         return CreateLayout(bindings: bindings, name: "screen trace set");
     }
 

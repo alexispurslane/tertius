@@ -21,11 +21,10 @@ void main()
     float density = reflectionDensity(c, direction);
     vec3 light = vec3(c.s.geometricNormal.y > 0.5 ? 1.0 : WallLight);
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
-    RayRecord record = recordOf(TracedRay(direction, density, density, 0.0, 0.0, light, 1.0, true, NoLightAge, false));
+    RayRecord record = recordOf(TracedRay(direction, density, light, 1.0, true, NoLightAge, false));
 #else
-    RayRecord record = recordOf(TracedRay(direction, density, density, 0.0, 0.0, light, 1.0, true));
+    RayRecord record = recordOf(TracedRay(direction, density, light, 1.0, true));
 #endif
     imageStore(blockLight, pixel / 2, record.light);
     imageStore(blockRay, pixel / 2, record.ray);
-    imageStore(blockGuide, pixel / 2, vec4(0.0));
 }
