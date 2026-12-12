@@ -66,7 +66,7 @@ So the fault is in the sample, not in the lighting of the hits: one ray per pixe
 
 ## Diagnosis 3: the cheapest cure
 
-A pixel's reflection needs more rays, not better ones. The renderer already traces one ray for each 2 × 2 block and gives some pixels a ray of their own. Each pixel used one of them. The cures reuse the rays of the neighbor blocks in the resolve, without new rays. This is ratio-free spatial reuse, in the manner of Stachowiak's stochastic screen-space reflections (SIGGRAPH 2015): each reused ray is weighed by the receiving pixel's own density along its direction, and the sample is the plain mean, so its expected light does not change.
+A pixel's reflection needs more rays, not better ones. The renderer already traces one ray for each 2 × 2 block and gives some pixels a ray of their own. Each pixel used one of them. The cures reuse the rays of the neighbor blocks in the resolve, without new rays. Stachowiak's stochastic screen-space reflections (SIGGRAPH 2015) reuse neighbor rays too, but they divide by the sum of the rays' weights, a ratio estimator. The cures here take the plain mean, and each reused ray is weighed by the receiving pixel's own density along its direction. That mean keeps the pixel's expected light where the neighbor drew its ray from the same distribution as the pixel's own lobe. Where the two lobes differ, the weight is off by the quotient of their densities. The rule `fits` limits that difference, as it already did when a pixel took its block's ray before #255, and the weight's cap `MostRayWeight` also holds it.
 
 | Variant | Which rays a pixel takes | Mean light | Relative grain | History | Frame 80, floor / trace | Frame 80, under the hull / trace |
 |---|---|---|---|---|---|---|
@@ -74,7 +74,7 @@ A pixel's reflection needs more rays, not better ones. The renderer already trac
 | R1 ([r1-prototype.py](scripts/r1-prototype.py)) | the rays of its 4 nearest blocks that lie in its plane | 2.294 | 0.146 | 12.8 | 1.00 | 0.93 |
 | R2 ([r2-prototype.diff](scripts/r2-prototype.diff)) | its own ray and the rays of its 4 nearest blocks that fit it | 2.370 | 0.106 | 12.4 | 1.04 | 0.99 |
 
-A ray fits a pixel by the plan's rule `fits`: the planes agree, the normals agree within 25°, and under the precise history the mirror directions lie inside the lobe. R2 uses one rule for the plan and the resolve, and it has less grain. So the fix is R2.
+A ray fits a pixel by the plan's rule `fits`: the planes agree, the normals agree within 25°, and under the precise history the mirror directions lie inside the lobe. R2 uses one rule for the plan and the resolve, and it has less grain. So the fix takes R2's rule, with two corrections to the prototype. R2 skipped the block rays that did not trace, and the fix counts them as rays of 0 light, as the pixel's own ray counts. And R2 weighed a block's ray at the density that the block's tracer recorded where the pixel had its own ray, which is the fault of ticket ter-xo83. The fix always weighs a block's ray at the pixel's own density. At frame 80, R2 reads 1.04 of the trace on the floor and the fix 1.00.
 
 ## The fix
 
@@ -96,7 +96,7 @@ The test `AGlossyFloorsSampleTakesTheRaysThatFitItAndVariesAtMostHalfAsMuchAsOne
 | 80 | 2.225 | 0.545 to 4.180 | 0.85 | 1.00 | 0.167 | 0 to 0.392 | 0.76 | 0.96 |
 | 100 | 1.673 | 0.151 to 3.566 | 1.03 | 1.15 | 0.183 | 0 to 0.453 | 0.63 | 0.81 |
 
-Every value of the fix lies inside the band. The fix raises the floor's level by 12% to 18%. The likely cause, not measured, is that the history's clamp cuts fewer bright samples when the sample is less noisy.
+Every value of the fix lies inside the band. The fix raises the floor's level by 11.5% (frame 61) to 16.9% (frame 80). The resolve's sample keeps its expected light: its mean on the floor is 26.10 with the fix against 26.11 on main ([an4.py](scripts/an4.py), [results/an4.txt](results/an4.txt)). The precise history's mean holds 0.815 of the sample's mean on main and 0.941 with the fix. So the higher level comes from the history: it loses less of a less noisy sample's light, most likely in its clamp to the fast history's range.
 
 [results/grainF.txt](results/grainF.txt), frames 70 to 81:
 
@@ -140,7 +140,7 @@ The scripts read the dumps from a scratch directory that holds `h247` (#247's du
 | [dump.patch](scripts/dump.patch), [mpatch.py](scripts/mpatch.py) | the research dumps, with the history's length and the resolve's sample |
 | [dumpv.sh](scripts/dumpv.sh) | dumps frames 70 to 81 with the two views |
 | [dumpacc.sh](scripts/dumpacc.sh) | dumps the trace's frames for the level table |
-| [an1.py](scripts/an1.py), [plan.py](scripts/plan.py) | Diagnosis 1: the history and the sample's grain |
+| [an1.py](scripts/an1.py), [plan.py](scripts/plan.py), [an4.py](scripts/an4.py) | Diagnosis 1: the history and the sample's grain, and the sample's and the history's means with the fix |
 | [classify-*.py](scripts/), [an3.py](scripts/an3.py), [raw2.py](scripts/raw2.py), [rawgrain.py](scripts/rawgrain.py) | Diagnosis 2: the kinds of rays and their light |
 | [r1-prototype.py](scripts/r1-prototype.py), [r2-prototype.diff](scripts/r2-prototype.diff) | the two cures |
 | [grain.py](scripts/grain.py), [cells.py](scripts/cells.py) | the grain and the level against the trace |
