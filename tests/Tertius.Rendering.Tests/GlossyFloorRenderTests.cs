@@ -458,26 +458,28 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The eye walks at 1.4 m/s toward a glowing doorway over a glossy metal floor, and the floor's reflection shows at
-    /// most <see cref="WalkGrainBound"/> grain (#258, criterion 1).
+    /// The eye walks at 1.4 m/s toward a glowing doorway over a glossy metal floor, and off the reflection's edges the
+    /// floor shows at most <see cref="WalkGrainBound"/> grain (#258, criterion 1; #281). The measure is #268's
+    /// <see cref="GrainOffEdgesOf"/>. Before #281 the test read the grain over the whole floor, edges included, because
+    /// the probes alone reflected roughness 0.38 and their reflection had no sharp edges. Since #281 the rays bring the
+    /// doorway's edges back at 0.38, and the error of an edge's lag or wobble on the walk is not grain.
     /// </summary>
     [Theory]
     [InlineData(97)]
     public void AGlossyFloorUnderAWalkingEyeShowsLittleGrain(int roughness255)
     {
-        (float grain, _) = WalkNoise(roughness255 / 255f);
-        output.WriteLine($"grain {grain:F4} at roughness {roughness255 / 255f:F2}");
-        grain.Should().BeLessThanOrEqualTo(WalkGrainBound, "the probes' reflection holds no sparkle of its own");
+        float grain = GrainOffEdgesOf(Walk(roughness255 / 255f, readsReflection: false));
+        TestReport.Write($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}");
+        output.WriteLine($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}");
+        grain.Should().BeLessThanOrEqualTo(WalkGrainBound, "the reflection holds no sparkle of its own");
     }
 
     /// <summary>
-    /// The most grain of the walk over the glossy floor, as a share of the mean light: main e0cf1a686's 0.0068 plus
-    /// 10%. The bound was the grain of the same walk over a floor of roughness 0.6, 0.0074 on main. #298 cut that
-    /// floor's grain to 0.0069: a merged block's cell no longer takes its point from a ray below the probe's plane, so
-    /// the harmonics no longer put light from below the plane above it. The glossy floor read 0.0074, and the walk's
-    /// video beside main's showed no visible change of its grain.
+    /// The most grain off the edges of the walk over the glossy floor, as a share of the mean light: the grain of the
+    /// same walk over a floor of roughness 0.6 since #298, 0.0069 (#281's gate). Before #281 the bound was main
+    /// e0cf1a686's 0.0068 plus 10 %, over the whole floor.
     /// </summary>
-    private const float WalkGrainBound = 0.0075f;
+    private const float WalkGrainBound = 0.0069f;
 
     /// <summary>The probes' reflection's roughness, by 255: the demo's usual floor, which P alone reflects (#253).</summary>
     private const int ProbesRoughness255 = 97;
