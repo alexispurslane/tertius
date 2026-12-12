@@ -1,4 +1,3 @@
-using Tertius.Testing;
 using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;
@@ -43,7 +42,9 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
         {
             float share = BandMean(rgba, top) / sky;
             shares.Add(share);
-            output.WriteLine($"sky {sky}, roughness {roughness255 / 255f:F2}, rows {top}-{top + BandRows - 1}: {share:F4} of the sky");
+            output.WriteLine(
+                $"sky {sky}, roughness {roughness255 / 255f:F2}, rows {top}-{top + BandRows - 1}: {share:F4} of the sky"
+            );
         }
         shares
             .Should()
