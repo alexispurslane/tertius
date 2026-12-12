@@ -143,14 +143,16 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     /// The luminance of each measured frame of the walk, and of its pose settled. When the walk reads the reflection,
     /// also the screen tracer's reflection history (the slow history) of the walked frame and of its settled pose, and the
     /// truth of its pose: the plain mean of the resolved reflection samples over the settling frames from
-    /// <see cref="TruthFrom"/>, which no history clamps or reprojects.
+    /// <see cref="TruthFrom"/>, which no history clamps or reprojects. Always also the settled mean: the plain mean of the
+    /// pose's luminance over the same settling frames, whose noise the mean of 60 frames all but removes.
     /// </summary>
     private sealed record WalkFrames(
         Dictionary<int, float[,]> Walked,
         Dictionary<int, float[,]> Settled,
         Dictionary<int, float[,]> WalkedReflection,
         Dictionary<int, float[,]> SettledReflection,
-        Dictionary<int, float[,]> TrueReflection
+        Dictionary<int, float[,]> TrueReflection,
+        Dictionary<int, float[,]> SettledMean
     );
 
     /// <summary>The settling frame from which the truth averages the samples: the history's start no longer matters there.</summary>
@@ -172,7 +174,8 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
                 Settled: [],
                 WalkedReflection: [],
                 SettledReflection: [],
-                TrueReflection: []
+                TrueReflection: [],
+                SettledMean: []
             );
             Vector3 previous = EyeAt(0);
             for (int i = 0; i < int.Parse(Environment.GetEnvironmentVariable("P300_PREROLL") ?? "0"); i++)
@@ -198,12 +201,19 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
             foreach (int frame in measured)
             {
                 float[,] truth = new float[Height, Width];
+                float[,] settledMean = new float[Height, Width];
                 for (int still = 0; still < SettlingFrames; still++)
                 {
                     Place(scene, EyeAt(frame), EyeAt(frame));
                     scene.Time += FrameHistoryTesting.FilmStep;
                     renderer.Render(scene, 1f);
-                    if (!readsReflection || still < TruthFrom)
+                    if (still < TruthFrom)
+                        continue;
+                    float[,] light = LuminanceOf(renderer.ReadHdr());
+                    for (int y = 0; y < Height; y++)
+                    for (int x = 0; x < Width; x++)
+                        settledMean[y, x] += light[y, x] / (SettlingFrames - TruthFrom);
+                    if (!readsReflection)
                         continue;
                     float[,] sample = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0)));
                     for (int y = 0; y < Height; y++)
@@ -211,6 +221,7 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
                         truth[y, x] += sample[y, x] / (SettlingFrames - TruthFrom);
                 }
                 frames.Settled[frame] = LuminanceOf(renderer.ReadHdr());
+                frames.SettledMean[frame] = settledMean;
                 if (readsReflection)
                 {
                     frames.SettledReflection[frame] = LuminanceOf(
@@ -634,7 +645,8 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
                 Settled: [],
                 WalkedReflection: [],
                 SettledReflection: [],
-                TrueReflection: []
+                TrueReflection: [],
+                SettledMean: []
             );
             Vector3 previous = EyeAt(0);
             for (int i = 0; i < int.Parse(Environment.GetEnvironmentVariable("P300_PREROLL") ?? "0"); i++)
@@ -742,30 +754,42 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// On the walk at roughness 0.2, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more
-    /// than main's did before #284 (#300, expected 2): the root mean square of the light less its 5 × 5 mean, over the
-    /// band's mean light.
+    /// On the walk, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more than main's did
+    /// (#300, expected 2; #281): the root mean square of the walked frame's error against the settled mean of its pose,
+    /// less the error's 5 × 5 mean, over the band's settled mean light. The error leaves out the true picture's own fine
+    /// structure. The test first read the walked frame's light less its own 5 × 5 mean, and the settled picture alone
+    /// gave most of that reading: 0.0230 of D + A's 0.0238 and 0.0300 of main 1b6a83776's 0.0338 at roughness 0.2. So the
+    /// old reading ranked main's blotched foot near D's streaked foot, and failed D + A, whose foot looked finer than
+    /// main's, against a bound that main itself then exceeded. <paramref name="main"/> is main 1b6a83776's grain, the
+    /// largest of its three noise phases (docs/research/issue-281/design-d2).
     /// </summary>
     [Theory]
-    [InlineData(51)]
-    [InlineData(64)]
-    [InlineData(77)]
-    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye(int roughness255)
+    [InlineData(51, MainFootGrain20)]
+    [InlineData(64, MainFootGrain25)]
+    [InlineData(77, MainFootGrain30)]
+    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye(int roughness255, float main)
     {
-        WalkFrames frames = Walk(roughness255 / 255f, readsReflection: true);
-        float grain = MeasuredFrames.Average(frame =>
-        {
-            bool[,] band = FootBandOf(frames.TrueReflection[frame], frame);
-            float[,] walked = frames.Walked[frame];
-            List<(int X, int Y)> pixels = [.. FloorPixels(frame).Where(p => band[p.Y, p.X])];
-            float squares = pixels.Average(p =>
-                MathF.Pow(walked[p.Y, p.X] - BoxMean(image: walked, x: p.X, y: p.Y, radius: 2), 2)
-            );
-            return MathF.Sqrt(squares) / pixels.Average(p => walked[p.Y, p.X]);
-        });
-        TestReport.Write($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; main {MainFootGrain20:F4}");
-        output.WriteLine($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, main {MainFootGrain20:F4}");
-        grain.Should().BeLessThanOrEqualTo(MainFootGrain20, $"main's doorway foot grained {MainFootGrain20:F4}");
+        WalkFrames frames = Walk(roughness255 / 255f, readsReflection: false);
+        float grain = MeasuredFrames.Average(frame => FootGrainOf(frames, frame));
+        TestReport.Write($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}");
+        output.WriteLine($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}");
+        grain.Should().BeLessThanOrEqualTo(main, $"main's doorway foot grained {main:F4}");
+    }
+
+    /// <summary>The grain of <see cref="AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye"/> at <paramref name="frame"/>.</summary>
+    private static float FootGrainOf(WalkFrames frames, int frame)
+    {
+        float[,] mean = frames.SettledMean[frame];
+        bool[,] band = FootBandOf(mean, frame);
+        float[,] error = new float[Height, Width];
+        for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+            error[y, x] = frames.Walked[frame][y, x] - mean[y, x];
+        List<(int X, int Y)> pixels = [.. FloorPixels(frame).Where(p => band[p.Y, p.X])];
+        float squares = pixels.Average(p =>
+            MathF.Pow(error[p.Y, p.X] - BoxMean(image: error, x: p.X, y: p.Y, radius: 2), 2)
+        );
+        return MathF.Sqrt(squares) / pixels.Average(p => mean[p.Y, p.X]);
     }
 
     /// <summary>
@@ -785,9 +809,16 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
             .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
     }
 
-    /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) and foot grain at e0cf1a686, before #284, at roughness 0.2.</summary>
-    private const float MainDoorEdgeLag20 = 0.4068f,
-        MainFootGrain20 = 0.0200f;
+    /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) at e0cf1a686, before #284, at roughness 0.2.</summary>
+    private const float MainDoorEdgeLag20 = 0.4068f;
+
+    /// <summary>
+    /// Main 1b6a83776's foot grain (<see cref="FootGrainOf"/>) at roughness 0.2, 0.25 and 0.3: the largest of its three
+    /// noise phases.
+    /// </summary>
+    private const float MainFootGrain20 = 0.0263f,
+        MainFootGrain25 = 0.0025f,
+        MainFootGrain30 = 0.0026f;
 
     /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
     private const int DoorMargin = 15;
@@ -866,8 +897,10 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The fade at the foot of the doorway's reflection at <paramref name="frame"/>: in the columns of the doorway's
-    /// reflection, <see cref="FootInset"/> pixels inside its side edges, the floor pixels whose true light lies between
-    /// <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's brightest true light on the floor.
+    /// reflection, <see cref="FootInset"/> pixels inside its side edges, the floor pixels whose settled light
+    /// (<paramref name="truth"/>) lies between <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's brightest
+    /// settled light on the floor. The settled picture's own fade gives the band at every roughness, also where the rays
+    /// give no light.
     /// </summary>
     private static bool[,] FootBandOf(float[,] truth, int frame)
     {
