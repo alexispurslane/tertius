@@ -541,54 +541,74 @@ internal sealed class ShadowTiles
                 );
             if (cached)
                 continue;
-            SortStill(
-                record: records[layer],
-                frustum: frustum,
-                light: lights[light],
-                placed: placed,
-                deformed: deformed,
-                seen: seen
-            );
-            CasterRun? staticRun = null;
-            if (
-                !KeepsStaticDepth(
-                    kept: staticRecords[layer],
-                    frustum: frustum,
-                    light: lights[light],
-                    placed: placed,
-                    deformed: deformed
-                )
-            )
-            {
-                Record(
-                    into: drawnStaticRecords,
+            draws.Add(
+                DrawStale(
+                    view: views.Count - 1,
                     layer: layer,
                     frustum: frustum,
                     light: lights[light],
                     placed: placed,
                     deformed: deformed,
-                    casters: CollectionsMarshal.AsSpan(stillCasters),
-                    stillFrames: [],
-                    anchors: []
-                );
-                staticRun = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(stillCasters));
-                AnchorWhereDrawn(light: lights[light], placed: placed, seen: seen);
-            }
+                    seen: seen
+                )
+            );
+        }
+    }
 
+    /// <summary>
+    /// The draw of the stale view <paramref name="view"/> on <paramref name="layer"/>: its static depth again, if it no
+    /// longer holds the still casters, and its moving casters. Records both for <see cref="Drew"/>.
+    /// </summary>
+    private TileDraw DrawStale(
+        int view,
+        int layer,
+        in TileFrustum frustum,
+        in PreparedLight light,
+        ReadOnlySpan<PreparedInstance> placed,
+        DeformedMeshes deformed,
+        ReadOnlySpan<int> seen
+    )
+    {
+        SortStill(record: records[layer], frustum: frustum, light: light, placed: placed, deformed: deformed, seen: seen);
+        CasterRun? staticRun = null;
+        if (
+            !KeepsStaticDepth(
+                kept: staticRecords[layer],
+                frustum: frustum,
+                light: light,
+                placed: placed,
+                deformed: deformed
+            )
+        )
+        {
             Record(
-                into: drawnRecords,
+                into: drawnStaticRecords,
                 layer: layer,
                 frustum: frustum,
-                light: lights[light],
+                light: light,
                 placed: placed,
                 deformed: deformed,
-                casters: seen,
-                stillFrames: CollectionsMarshal.AsSpan(stillness),
-                anchors: CollectionsMarshal.AsSpan(anchors)
+                casters: CollectionsMarshal.AsSpan(stillCasters),
+                stillFrames: [],
+                anchors: []
             );
-            CasterRun moving = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(movingCasters));
-            draws.Add(new(View: views.Count - 1, Static: staticRun, Moving: moving));
+            staticRun = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(stillCasters));
+            AnchorWhereDrawn(light: light, placed: placed, seen: seen);
         }
+
+        Record(
+            into: drawnRecords,
+            layer: layer,
+            frustum: frustum,
+            light: light,
+            placed: placed,
+            deformed: deformed,
+            casters: seen,
+            stillFrames: CollectionsMarshal.AsSpan(stillness),
+            anchors: CollectionsMarshal.AsSpan(anchors)
+        );
+        CasterRun moving = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(movingCasters));
+        return new(View: view, Static: staticRun, Moving: moving);
     }
 
     /// <summary>
