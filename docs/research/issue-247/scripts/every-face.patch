@@ -1,0 +1,12 @@
+diff --git a/src/Tertius.Rendering/Frame/EnvironmentMap.cs b/src/Tertius.Rendering/Frame/EnvironmentMap.cs
+index b175558fe..0bb6d52eb 100644
+--- a/src/Tertius.Rendering/Frame/EnvironmentMap.cs
++++ b/src/Tertius.Rendering/Frame/EnvironmentMap.cs
+@@ -254,6 +254,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
+         bool carriesTheCamera
+     )
+     {
++        everyFace |= Environment.GetEnvironmentVariable("TERTIUS_EVERY_FACE") == "1"; // RESEARCH #247
+         ArgumentOutOfRangeException.ThrowIfZero(served.Length, nameof(served));
+         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
+         if (served.Length > Capacity)

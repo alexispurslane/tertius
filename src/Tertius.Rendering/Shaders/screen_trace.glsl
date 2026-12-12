@@ -5,6 +5,11 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
+// Under TERTIUS_HARDWARE_REFLECTIONS a reflection ray traces the ray scene (traceThroughTheRayScene), and a hit that the
+// screen does not show is lit with the shadow rays of ShadowMapsRays.
+#ifdef TERTIUS_HARDWARE_REFLECTIONS
+#define TERTIUS_RAY_SHADOWS
+#endif
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
 #include "signals.glsl"
@@ -244,7 +249,20 @@ layout(push_constant, std430) uniform ScreenTracePush
     float shareMostRatio;
     float mostEvidenceWeight;
     uint sharesRestart;      // 1 when every tile's share restarts at the ceiling before this draw (ScreenTraceImages.SharesRestart)
+    // The ray scene's addresses (ray_hit.glsl), which only the hardware reflections read, else 0 (RaySceneReads).
+    uvec2 topLevel;
+    uvec2 instances;
+    uvec2 cache;
+    uvec2 claims;            // always 0: a reflection ray's read of the cache makes no cell (CacheNone)
+    uint frameIndex;         // the probes' frame index, which picks the cache's parity
+    uint unused;             // pads the block to 8 bytes
 } trace;
+
+#ifdef TERTIUS_HARDWARE_REFLECTIONS
+#define RAY_SCENE_PUSH trace
+#include "sky.glsl"
+#include "ray_hit.glsl"
+#endif
 
 // Set for a pixel with an individual ray.
 const uint PlanOwnReflection = 1u;
@@ -737,6 +755,95 @@ struct TracedRay
 #endif
 };
 
+#ifdef TERTIUS_HARDWARE_REFLECTIONS
+// How far a hit may lie off the plane of the surface that the screen shows at its pixel, for screenShows: a share of the
+// hit's distance from the eye, plus a fixed part in m. And the least cosine between the two surfaces' normals.
+const float ShownPlaneShare = 0.005;
+const float ShownPlaneOffset = 0.01;
+const float ShownNormalCosine = 0.9;
+
+// Whether the screen shows a ray's hit at `point`, camera-relative, whose face's unit normal toward the ray is `normal`:
+// the point lies in front of the eye and inside the screen, and the surface at its pixel lies in the same plane and faces
+// the eye on the same side. `pixel` is that pixel. A hit on the back of a surface that the screen shows from the front,
+// or a hit that a nearer surface hides from the eye, fails the test.
+bool screenShows(vec3 point, vec3 normal, out ivec2 pixel)
+{
+    pixel = ivec2(-1);
+    if (dot(point, frame.cameraForward.xyz) <= 0.0)
+        return false;
+    vec2 place = pixelOf(point);
+    if (any(lessThan(place, vec2(0.0))) || any(greaterThanEqual(place, frame.viewport.xy)))
+        return false;
+    pixel = ivec2(place);
+    float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+    if (!(distanceToEye > 0.0))
+        return false;
+    vec3 shown = normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
+    vec3 shownNormal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+    return dot(normal, shownNormal) >= ShownNormalCosine
+        && abs(dot(point - shown, shownNormal)) <= ShownPlaneShare * length(point) + ShownPlaneOffset;
+}
+
+// The light of the open space that a reflection ray of the pixel reaches when it leaves the ray scene along direction:
+// with the map, the sky and the stars that the lobe reflects, as the sky pixels show them (environmentSpecular's stars,
+// with the pixel's footprint). Nothing in the ray scene stands in that direction, so all of the lobe sees the stars.
+// Without the map, the hemisphere's light in the lobe's share of the sky.
+vec3 openSpaceLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
+{
+    if (!environmentMapOn)
+        return mix(frame.ambientGround.rgb, frame.ambientSky.rgb, p.s.lobeSkyFraction);
+    float footprint = withAmbientFootprint(p.s, pixel).reflectionFootprint;
+    return skyRadiance(direction) + reflectedStars(direction, starWidth(footprint, p.alpha));
+}
+
+// The rest of traceFrom for a ray that traces the ray scene (#247): one traversal finds the hit, and the screen serves
+// only as a cache of light that is already computed. Where the screen shows the hit, the ray takes the light that leaves
+// its pixel (hitLight), as a walk's hit does. Elsewhere, off the screen or hidden from the eye, the hit is lit as a probe
+// ray's hit is (hitRadiance, with the cache's irradiance). A ray that leaves the ray scene reads the open space's light
+// (openSpaceLightOf). So a reflection takes the light at its own surface's place, not the light at the eye. The
+// ray's cone, which picks a lit hit's texture level, is the lobe's width, alpha rad.
+TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result, bool guided, bool findsGuidedDensity,
+    ivec2 target)
+{
+    vec3 origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
+    RayHit h = traceRay(origin, result.direction, MissDistance);
+    if (!h.hit)
+    {
+        // A miss has no guided density, and a guided ray brings nothing on a miss, as after a walk.
+        result.density = mixtureDensity(result.share, result.lobeDensity, 0.0);
+        if (!guided)
+            result.light = min(openSpaceLightOf(p, pixel, result.direction), vec3(GlossyRadianceLimit));
+        return result;
+    }
+    vec3 point = origin + result.direction * h.t;
+    ivec2 hitPixel;
+    bool shown = screenShows(point, hitFaceNormal(h, result.direction), hitPixel);
+    if (findsGuidedDensity)
+    {
+        // The guided draw aims at pixels, so a hit that the screen does not show has no guided density.
+        bool counts = false;
+        if (shown)
+            result.guidedDensity = guidedDensityOf(p.origin, result.direction, hitPixel, target, counts);
+        result.density = mixtureDensity(result.share, result.lobeDensity, result.guidedDensity);
+        if (guided && !counts)
+            return result;
+    }
+    result.distance = h.t;
+    if (!shown)
+    {
+        result.light = min(hitRadiance(h, origin, result.direction, p.alpha, CacheNone), vec3(GlossyRadianceLimit));
+        return result;
+    }
+    vec4 leaving = imageLoad(hitLight, hitPixel);
+    result.light = leaving.rgb;
+#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+    result.age = imageLoad(lightAge, hitPixel).g;
+    result.moved = leaving.a != 0.0;
+#endif
+    return result;
+}
+#endif
+
 // Traces the ray of the kind from the pixel that starts it: its draw, its walk to the kind's cap, and its light. A
 // direction below the geometric plane brings no light and traces nothing (section 6, "The ray kinds"). `cell` is the
 // ray's cell of the blue-noise mask: its block for a block's ray, its pixel for a pixel's own ray.
@@ -784,6 +891,9 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
 #endif
     if (!result.traced)
         return result;
+#ifdef TERTIUS_HARDWARE_REFLECTIONS
+    return traceThroughTheRayScene(pixel, p, result, guided, findsGuidedDensity, target);
+#endif
     ScreenWalk walk = screenWalkOf(screenRayOf(p.origin, result.direction, p.viewDepth), result.direction, p.ownCard);
     vec2 hit;
     ivec2 hitPixel;

@@ -32,6 +32,16 @@ internal struct ScreenProbePush
 }
 
 /// <summary>
+/// What a shader other than the probes' needs to read the ray scene through ray_hit.glsl in this frame: the top level and
+/// the instance table of <see cref="RayScenePass"/>, and the probes' hash grid cache (0 without it) with the frame index
+/// that picks its parity. <see cref="None"/> holds zeros, for a renderer without the probes.
+/// </summary>
+internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, ulong Cache, uint FrameIndex)
+{
+    public static RaySceneReads None => default;
+}
+
+/// <summary>
 /// The screen probe gather (issue #223, docs/research/issue-223/README.md): global illumination from probes on the
 /// screen that trace hardware rays, after the design of Unreal Engine 5's Lumen as its SIGGRAPH talks describe it. It is
 /// the renderer's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
@@ -448,6 +458,18 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The hash grid cache: its header, keys, list of active cells and cells (probe_cache.glsl).</summary>
     internal GpuBuffer CacheTable { get; }
+
+    /// <summary>
+    /// The ray scene and the cache as this frame's probes read them, for the passes after this one in the frame: the
+    /// screen tracer's hardware reflections.
+    /// </summary>
+    public RaySceneReads Reads =>
+        new(
+            TopLevel: scene.TopLevel,
+            Instances: scene.Instances,
+            Cache: CacheBounces ? CacheTable.Address : 0,
+            FrameIndex: frameIndex
+        );
 
     /// <summary>
     /// Fills every probe record, pixel history and cell with zeros: after the buffers are made, so that no reader meets the

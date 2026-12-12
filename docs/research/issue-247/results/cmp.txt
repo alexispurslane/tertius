@@ -1,0 +1,9 @@
+ 40 reflection: renderer 1.503 trace 2.246 ratio 0.67 | diffuse: renderer 2.826 trace 3.138 ratio 0.90 | median distance 5.5 m
+ 55 reflection: renderer 1.692 trace 1.972 ratio 0.86 | diffuse: renderer 2.754 trace 3.060 ratio 0.90 | median distance 5.5 m
+ 59 reflection: renderer 1.758 trace 1.702 ratio 1.03 | diffuse: renderer 2.663 trace 2.905 ratio 0.92 | median distance 5.9 m
+ 61 reflection: renderer 1.622 trace 1.807 ratio 0.90 | diffuse: renderer 2.725 trace 3.021 ratio 0.90 | median distance 5.6 m
+ 65 reflection: renderer 1.714 trace 1.825 ratio 0.94 | diffuse: renderer 2.726 trace 3.022 ratio 0.90 | median distance 5.8 m
+ 80 reflection: renderer 1.534 trace 1.863 ratio 0.82 | diffuse: renderer 2.722 trace 3.006 ratio 0.91 | median distance 5.7 m
+100 reflection: renderer 1.436 trace 1.440 ratio 1.00 | diffuse: renderer 2.777 trace 3.154 ratio 0.88 | median distance 5.4 m
+140 reflection: renderer 0.581 trace 0.588 ratio 0.99 | diffuse: renderer 2.731 trace 3.148 ratio 0.87 | median distance 5.1 m
+175 reflection: renderer 0.556 trace 0.469 ratio 1.19 | diffuse: renderer 2.776 trace 3.208 ratio 0.87 | median distance 5.0 m

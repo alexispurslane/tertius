@@ -12,6 +12,7 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
     private readonly ScreenTrace setting;
     private readonly ShaderConstants constants;
     private readonly Pipeline pipeline;
+    private readonly ScreenProbePass? probes;
 
     public ScreenTraceKernel(
         VulkanDevice device,
@@ -21,10 +22,12 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
         ScreenTrace setting,
         ShaderConstants constants,
         string name,
-        string shader
+        string shader,
+        ScreenProbePass? probes = null
     )
     {
         this.device = device;
+        this.probes = probes;
         this.layouts = layouts;
         this.images = images;
         this.setting = setting;
@@ -41,14 +44,15 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
 
     public string Name { get; }
 
-    public OwnRayDispatch CreateOwnRays(ShaderLibrary shaders) =>
+    /// <summary>The dispatch of the own rays of <paramref name="shader"/>, which binds this kernel's push constants.</summary>
+    public OwnRayDispatch CreateOwnRays(ShaderLibrary shaders, string shader) =>
         new(
             device: device,
             shaders: shaders,
             pipeline: new ComputePipelineDesc
             {
                 Name = $"{Name}, own",
-                Shader = images.Specular.HistoryShader("screen_trace_own_rays.comp"),
+                Shader = images.Specular.HistoryShader(shader),
                 Layout = layouts.ScreenTraceLayout,
                 Constants = constants,
             }
@@ -65,7 +69,12 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             layout: layouts.ScreenTraceLayout,
             passSet: images.Sets[context.History.Parity]
         );
-        var push = ScreenTracePushConstants.Of(setting, context.History, images.Guided);
+        var push = ScreenTracePushConstants.Of(
+            trace: setting,
+            frame: context.History,
+            guided: images.Guided,
+            rays: probes?.Reads ?? RaySceneReads.None
+        );
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
             layout: layouts.ScreenTraceLayout,
@@ -169,8 +178,12 @@ internal sealed class ScreenTraceLeavingLightPass(ScreenTraceKernel kernel, Scre
     public override void Dispose() => kernel.Dispose();
 }
 
-internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceImages images, OwnRayDispatch ownRays)
-    : RenderPass
+internal sealed class ScreenTraceRaysPass(
+    ScreenTraceKernel kernel,
+    ScreenTraceImages images,
+    OwnRayDispatch ownRays,
+    bool hardwareReflections
+) : RenderPass
 {
     public override string Name => kernel.Name;
 
@@ -199,6 +212,13 @@ internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceI
         // A miss reads the exposure and the environment map.
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
+        // A hardware reflection's hit that the screen does not show is lit with the shadow maps, as a probe ray's hit is
+        // (ScreenProbePass).
+        if (hardwareReflections)
+        {
+            barriers.Image(context.Shadows.Image, ImageUse.SampledFragmentCompute);
+            context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledFragmentCompute);
+        }
 
         foreach (GpuImage image in (GpuImage[])[images.BlockLight, images.BlockRay, images.OwnLight, images.OwnRay])
             barriers.Image(image, ImageUse.StorageCompute);

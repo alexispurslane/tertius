@@ -1,6 +1,7 @@
 // Hardware rays through the ray scene (issue #223, RayScenePass.cs), and the light that leaves a hit. A shader that
 // includes this file defines TERTIUS_RAY_SHADOWS before it includes lighting.glsl (through gbuffer_surface.glsl), and
-// includes screen_probe.glsl, whose push constants carry the top level and the instance table.
+// defines RAY_SCENE_PUSH as the name of its push block (ray_scene.glsl), whose members topLevel and instances hold the
+// top level and the instance table, and whose members cache, frameIndex and claims hold those of probe_cache.glsl.
 //
 // A hit is lit like a pixel: its triangle comes from the global buffers through the instance's addresses, its material
 // from the material buffer and the bindless textures, and its light from directLight, the direct pass's own light loop,
@@ -16,6 +17,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#include "ray_scene.glsl"
 
 // GpuRayInstance in C#.
 struct RayInstance
@@ -61,7 +63,7 @@ const float FarShadowReach = 2000.0;
 
 RayInstance rayInstance(uint index)
 {
-    return RayInstances(probe.instances).items[index];
+    return RayInstances(RAY_SCENE_PUSH.instances).items[index];
 }
 
 // The hemisphere of an instance as GpuInstance.Hemisphere holds it (frame.glsl): w 1 up along xyz, w 2 away from the
@@ -127,7 +129,7 @@ void proceed(rayQueryEXT q)
 bool rayIsClearOf(vec3 origin, vec3 direction, float reach, uint mask)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(probe.topLevel), gl_RayFlagsTerminateOnFirstHitEXT, mask, origin,
+    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsTerminateOnFirstHitEXT, mask, origin,
         0.0, direction, reach);
     proceed(q);
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT;
@@ -192,7 +194,7 @@ struct RayHit
 RayHit traceRay(vec3 origin, vec3 direction, float reach)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(probe.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, 0.0,
+    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, 0.0,
         direction, reach);
     proceed(q);
     RayHit h;
@@ -202,6 +204,18 @@ RayHit traceRay(vec3 origin, vec3 direction, float reach)
     h.primitive = h.hit ? rayQueryGetIntersectionPrimitiveIndexEXT(q, true) : 0u;
     h.barycentrics = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
     return h;
+}
+
+// The unit normal of a hit's triangle, in world axes, on the side that faces the ray's origin.
+vec3 hitFaceNormal(RayHit h, vec3 direction)
+{
+    RayInstance instance = rayInstance(h.instance);
+    RayVertexWords mesh = RayVertexWords(instance.vertices);
+    uvec3 c = triangleCorners(instance, h.primitive);
+    vec3 p0 = placed(instance, vertexVector(mesh, c.x));
+    vec3 face = cross(placed(instance, vertexVector(mesh, c.y)) - p0, placed(instance, vertexVector(mesh, c.z)) - p0);
+    vec3 normal = normalizedOr(face, -direction);
+    return dot(normal, direction) > 0.0 ? -normal : normal;
 }
 
 // The texture level of detail at a hit: the ray's cone of `spread` rad across `t` m, over the triangle's texels per
