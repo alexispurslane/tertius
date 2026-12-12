@@ -6,7 +6,7 @@ After #277, nothing marked the deck's probes as the station turned. One region o
 
 The screen probes' temporal filter (THE BOX in `screen_probe_temporal.comp`) keeps two histories of each pixel's light: a long one of at most 48 frames (LongCap) and a short one of at most 4 frames (ShortCap). The box is the short history's level ± BoxWidth times the short history's noise. On main, when the long history's level left the box, the long history moved to the box's edge and dropped to ShortCap frames.
 
-Under the spin, the Earth's reflection drifts slowly across the floor. A long history of 48 frames lags a drift by about 48 frames of its change. So the drift took the long history out of the box every few frames. Each exit dropped it to 4 frames, and it grew back by 1 frame per frame. The light followed in steps, a sawtooth, and the steps read as flicker.
+Under the spin, the Earth's reflection drifts slowly across the floor. A long history of 48 frames lags a drift by about 48 frames of its change. So wherever the drift's change was steep enough, it took the long history out of the box again each time the history had grown long enough to lag past the box's edge. Each exit dropped it to 4 frames, and it grew back by 1 frame per frame. The light followed in steps, a sawtooth, and the steps read as flicker.
 
 A research copy wrote each pixel's exits from the box into a buffer. In the floor's quarter, 0.67% of the pixel-frames exited with the spin on and 0.12% with it stopped. The map of the exits matched the map of the flicker. A box that never cut the long history (BoxWidth 1000) flickered as the still view did in the render test below, at every rate from 0.1 to 2 times the deck's.
 
@@ -14,14 +14,14 @@ A research copy wrote each pixel's exits from the box into a buffer. In the floo
 
 The long history must follow a change of the light that the box sees, but a slow drift must not reset it. So the cut follows how far the long history left the box:
 
-1. **The long history keeps its frames in a share.** The share is the box's half width over the long history's distance from the short history. The cut keeps at least ShortCap frames. A jump of the light, far outside the box, cuts the history to ShortCap frames, as before. A drift that leaves the box by a little cuts it by a little.
-2. **The long history blends this frame's light again at its new length.** It blends the rise-limited light, the one that the short history takes. A slow drift so settles at the length whose lag fits in the box, and the long history stays an average of many frames. On main, the long history at the box's edge carried the short history's noise. The rise limit keeps a sparkle, a ray that met a small bright light, out of the new blend. With the fresh light there, the lamps' floors in the tests boiled at 0.125 against 0.025.
+1. **The long history keeps its frames in a share.** The share is the box's half width over the long history's distance from the short history. The cut keeps at least as many frames as the short history holds, at most ShortCap. A jump of the light, far outside the box, cuts the long history to the short history's frames, as before. A drift that leaves the box by a little cuts it by a little.
+2. **The long history blends this frame's light again at its new length.** It blends the rise-limited light, the one that the short history takes. A slow drift so settles at the length whose lag fits in the box, and the long history stays an average of many frames. On main, the long history at the box's edge carried the short history's noise. The rise limit keeps a sparkle, a ray that met a small bright light, out of the new blend. With the fresh light there, the still metal floor beside the lamps (`AStillFloorThatTheProbesLightBoilsLittle`) boiled at 0.125, against 0.018 with the rise-limited light.
 3. **The box's half width is 4 short-history noise widths, up from 3.**
 
 ```glsl
     if (abs(apart) > half_)
     {
-        l.frames = max(frames * half_ / abs(apart), ShortCap);
+        l.frames = max(frames * half_ / abs(apart), min(frames, ShortCap));
         l.long_ = mix(last.long_, limited, 1.0 / l.frames);
     }
 ```
@@ -63,15 +63,18 @@ Flicker maps of the quarter, spin stopped at the top, main in the middle, the fi
 
 ![Flicker maps of the floor's quarter: spin stopped, main, fix](pictures/deck-floor-flicker-maps-still-main-fix.jpg)
 
-Main's flicker gathers in the region on the middle left. The fix's map has no such region. The table compares the left half of the quarter below its top strip (block rows 4 to 33 and columns 0 to 31 of 36 × 64) with the rest of the quarter:
+Main's flicker gathers in the region on the middle left. On the fix's map no bright region remains, and a faint, even texture covers the lower floor. Two measures compare the region with the floor around it:
 
-| Take | Left half | Rest | Ratio |
-|---|---:|---:|---:|
-| spin stopped | 0.00038 | 0.00030 | 1.28 |
-| main fafcc3939 | 0.00110 | 0.00044 | 2.50 |
-| fix | 0.00045 | 0.00032 | 1.39 |
+- The region and its ring: the region is the blocks where main's flicker, averaged over the 5 × 5 blocks around each, passes 3 times the spin-stopped take's mean: 576 blocks, block rows 5 to 35 and columns 0 to 40 of 36 × 64. The ring is the 597 blocks within 4 blocks of the region and outside it.
+- The left half: block rows 4 to 33 and columns 0 to 31, against the rest of the quarter. It does not depend on main's map.
 
-With the fix, the left half stands out from the rest about as much as it does with the spin stopped.
+| Take | Region | Ring | Ratio | Left half | Rest | Ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| spin stopped | 0.00038 | 0.00037 | 1.02 | 0.00038 | 0.00030 | 1.28 |
+| main fafcc3939 | 0.00155 | 0.00060 | 2.58 | 0.00110 | 0.00044 | 2.50 |
+| fix | 0.00051 | 0.00041 | 1.23 | 0.00045 | 0.00032 | 1.39 |
+
+The fix takes away 89% of the region's excess flicker over its ring: 0.00095 on main, 0.00010 with the fix. It does not meet the issue's second criterion to the letter: the region still flickers 1.23 times its ring, where the spin-stopped take gives 1.02. Over the region, the fix flickers 1.34 times the spin-stopped take, and over the ring 1.11 times. The rest is the drift of the reflection that the long history must follow, which is fastest in the region. In the test's scene, a box that never cut the long history kept the flicker at the still view's (see "The test"). Such a long history would follow every change of the light only at the pace of its 48 frames.
 
 ## The test
 
@@ -149,7 +152,7 @@ Targeted mutants of the shader's rule ran against the 16 tests of `ProbeHistoryR
 | No move to the edge | survives | the same images in all 16 tests: the rule now leaves it out |
 | No new blend: only the frames fall | survives | the metal floor's still boil rises from 0.0177 to 0.0324, the 2.5 times test's flicker from 0.0209 to 0.0240, within their bounds |
 | The new blend takes the fresh light, not the rise-limited one | survives | the metal floor's still boil rises to 0.0362, within its bound of 0.05. Without the move to the edge as well, it boils at 0.125 |
-| The cut keeps at least 1 frame instead of ShortCap | survives | within 0.001 of the fix in every test: a jump that cuts under ShortCap frames is rare in these scenes |
+| The cut keeps at least 1 frame instead of the short history's frames (ShortCap before the review) | survives | within 0.001 of the fix in every test: a jump that cuts under ShortCap frames is rare in these scenes |
 | A box of 3 | survives | the new test at 0.0012 against its bound of 0.0012, the deck at 1.15 times the spin-stopped view instead of 1.12 |
 
 The surviving mutants change the boil or the flicker within the tests' bounds. The tests' bounds hold what the issues asked for, and the record keeps the measured margins instead of bounds tuned to this rule.
