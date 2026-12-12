@@ -26,9 +26,10 @@ public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionStep
     /// <summary>
     /// The design's setting: a MaxRoughness of 0.5, and a limit of 96 steps per reflection ray. Below it the rays carry
     /// the lobe's core and correct the probes' read of the whole lobe by c = tan²θc / (α² + tan²θc) of the core's light
-    /// (#281, reflection_core.glsl). Above 0.25 the probes' cells alone blurred a reflected edge to about 90 px, against
-    /// the path trace's 27 px at 0.25 and 55 px at 0.38. c falls to 0.2 at 0.5, and a ceiling of 0.6 cost 0.13 ms more
-    /// on the deck than 0.5, over the deck's 8.6 ms (docs/research/issue-281).
+    /// (#281, reflection_core.glsl). Below 0.25 the core is the whole lobe, and c is 1. Above 0.25 the probes' cells alone
+    /// blurred a reflected edge to about 90 px, against the path trace's 27 px at 0.25 and 55 px at 0.38. c fades to 0 at
+    /// 0.5. The rays to 0.5 cost the deck 0.19 ms; to 0.6 they took it to about 8.63 ms, over its 8.6 ms
+    /// (docs/research/issue-281).
     /// </summary>
     public static ScreenTrace Default => new(MaxRoughness: 0.5f, ReflectionSteps: 96);
 
