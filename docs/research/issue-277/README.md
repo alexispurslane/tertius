@@ -7,10 +7,10 @@ After #270, the deck's glossy floor still showed soft patches of noise as the st
 A history must follow its fresh light when the light changes faster than the box can carry it. The box (THE BOX in `screen_probe_temporal.comp`) follows a change of the light within its noise. A slow change stays inside the box, and the long history of 48 frames keeps the light still. So the rule measures how fast the light changes, not how fast its source moves.
 
 1. **Each probe ray gives its hit's change.** The change is the share of the hit's light that changes per frame. The hit's light moves by `d` over the larger of the ray's length and the probe's distance from the eye, in rad per frame. Light that moves by a cell's width, 0.443 rad, can change the cell's light whole. So the change is at most that angle over 0.443. A new instance or one whose mesh deforms changes its light whole, by 1.
-2. **A ray marks its cell when the change over the long history reaches `FollowFrom`.** The change over the long history is 48 times the change per frame. `FollowFrom` is 0.3. The probe keeps the fastest change of its marking rays, in a third word beside its mask.
+2. **A ray marks its cell when the change over the long history reaches `FollowFrom`.** The change over the long history is 48 times the change per frame. `FollowFrom` is 0.3. Where the change reaches `FollowFull`, 0.6, the cell is also fast. Each probe keeps 5 words: the mask of its marked cells, the mask of its fast cells, and its band change, the fastest change of its marked cells that are not fast.
 3. **Each pixel gets a follow weight per light.** The weight has two parts:
    - the moved share: the share of the probes around the pixel that mark the light, as in #270, divided by 0.5 and capped at 1,
-   - the speed: the mean of the marking probes' fastest changes over the long history, through a smoothstep from 0.3 to 0.6.
+   - the speed: the mean over the marking probes of the change of the cells that the light reads, over the long history, through a smoothstep from 0.3 to 0.6. A probe gives 0.6 where the light reads one of its fast cells, and its band change elsewhere.
 
    The follow weight is their product, from 0 to 1. The temporal filter blends the light by it, as it blended by the moved share before.
 
@@ -23,6 +23,8 @@ A history must follow its fresh light when the light changes faster than the box
 | A block that slides at 2 m/s a few m from the eye | about 1 | 1 where enough probes see it |
 
 So the Earth no longer marks the deck. The rule does not depend on the station's spin rate: the threshold comes from the cell's width and the long history's length. The tests turn a distant light at 2, 2.5 and 10 times the deck's rate and check both sides.
+
+Any change at or past `FollowFull` follows in full, so a fast cell needs no value of its own. Only the band between 0.3 and 0.6 shares one value per probe. So a slow light keeps its own speed while something else moves fast in the same probe's view. A first draft kept one fastest change per probe for all its cells. Then a black block that swung behind the eye made the reflection of a light at 2.5 times the deck's rate follow in full, and the floor flickered at 0.093, against 0.032 with the fast mask.
 
 ## The deck
 
@@ -37,15 +39,31 @@ The videos play at game speed, main on the left and the fix on the right:
 - `videos/deck-floor-main-left-fix-right.mp4`: the floor's quarter at full size.
 - `videos/deck-main-left-fix-right.mp4`: the whole deck at half size.
 
-The floor's mottle is the mean change over 4 frames of the means of 15 × 15 pixel blocks of the floor's quarter, over the floor's mean light. The eye stands still, so a true change of the light over 4 frames is small.
+Two measures of the floor's quarter, both over the means of its 15 × 15 pixel blocks, as a share of the floor's mean light:
 
-| Take | Floor mottle |
-|---|---:|
-| main d5d57e2e3 | 0.0131 |
-| main with no motion-apart marks at all | 0.0032 |
-| fix | 0.0032 |
+- The mottle: the mean change over 4 frames.
+- The flicker: the root mean square of each block's second difference from frame to frame, over √6, averaged over the blocks, as the tests measure it. A smooth change of the light drops out of the flicker but not of the mottle.
 
-The fix gives the floor the mottle of a deck with no motion-apart marks.
+The spin-stopped take is main with the station's attitude spin set to 0 in a research copy, so the Earth and the sun stand still in the deck's view.
+
+| Take | Mottle | Flicker |
+|---|---:|---:|
+| main d5d57e2e3 | 0.0131 | 0.00397 |
+| main with no motion-apart marks at all | 0.0032 | 0.00069 |
+| fix | 0.0032 | 0.00069 |
+| spin stopped | 0.0010 | 0.00031 |
+| screen probes off, spin on | 0.0015 | 0.00021 |
+| screen probes off, spin stopped | 0.0002 | 0.00018 |
+
+The fix gives the floor the mottle and flicker of a deck with no motion-apart marks, and it takes away 90% of main's flicker over the spin-stopped take's. With the probes off, the spin adds 0.0013 to the mottle, the true motion of the light, and almost nothing to the flicker.
+
+The fix's flicker stays 2.2 times the spin-stopped take's. Flicker maps show where (spin stopped at the top, the fix in the middle, main at the bottom, white at 4 times the spin-stopped mean):
+
+![Flicker maps of the floor's quarter: spin stopped, fix, main](pictures/deck-floor-flicker-maps-still-fix-main.jpg)
+
+Main flickers over most of the floor, where the Earth marked the probes. The fix flickers in one region on the middle left, where the floor reflects a darker shape. A deck with no motion-apart marks flickers there the same, so the marks do not cause it. `videos/deck-floor-spin-stopped-left-fix-right.mp4` shows it, spin stopped on the left. Issue #279 follows it up.
+
+The orbit cabin's ceiling (#219's 7-window boil at exposure −2.389354) boils at 0.502 on main and on the fix, with the same value in every window. The orbit's Earth changes by at most 0.03 over the long history, far under `FollowFrom`.
 
 ## The tests
 
@@ -64,6 +82,8 @@ The fix gives the floor the mottle of a deck with no motion-apart marks.
 | two parts, ramp 0.3 to 0.8 | 0.030 | 0.020 rad | 0.034 | 0.016 rad | 0.48 frames |
 | **two parts, ramp 0.3 to 0.6 (the fix)** | **0.030** | **0.020 rad** | **0.032** | **0.016 rad** | **0.46 frames** |
 
+At 2.5 times the deck's rate with the black block swinging behind the eye, the fix flickers at 0.032, and one fastest change per probe flickered at 0.093, against a bound of 0.058.
+
 The block lag is `GlossyFloorRenderTests`' sliding block on the same floor, whose bound is 2 frames, and the held lock-in test's bound is 0.6 frames.
 
 What the table shows:
@@ -73,7 +93,7 @@ What the table shows:
 - **The ramp's width keeps a light near the threshold calm.** At a yes-or-no threshold, the probes' marks came and went from frame to frame, and the floor flickered at 4.2 times the still flicker. This is the deck's fault on main, moved to another rate.
 - **The ramp's end can lie at 0.6.** The box lags by about 8.5 frames of the turn, so it holds the lag under 0.04 rad up to a change of about 0.5.
 
-The full suite of the screen probes, the glossy floor, the walker trail and the reflected stars, 76 tests, passes. The glossy floor's grain stays 0.0070 and its mottle 0.0513, as on main.
+The full suite of the screen probes, the glossy floor, the walker trail and the reflected stars, 77 tests, passes. The glossy floor's grain stays 0.0070 and its mottle 0.0513, as on main.
 
 ## Two variants that did nothing
 
@@ -91,6 +111,7 @@ Issue #277's first hypothesis weighed the expected change of the hit's light aga
 | The speed's ramp replaced by 1 | killed by the 2.5× flicker, 0.161 |
 | The marking threshold at a change of 2 | killed by the 10× lag and the block's lag |
 | The probe's distance from the eye alone, not the larger of it and the ray's length | killed by the 2× flicker, 0.180 |
+| One fastest change per probe for all its cells, in place of the fast mask | killed by the 2.5× flicker with the swinging block, 0.093 |
 | The share part dropped | survives: the block lags 0.18 frames, less than with the share |
 
 The share part keeps the edge of an object's reflection smooth from pixel to pixel. Without it, a pixel whose single marking probe sees a fast change would follow in full, and its neighbour, with none, not at all. #270 removed hard-edged tiles of that kind. No test here measures that edge, so the mutant survives.
@@ -101,7 +122,7 @@ Interleaved A/B on the deck, 5 runs each, `tools/ab-timing/ab_run.sh`, GPU frame
 
 | Tree | Median | Runs |
 |---|---:|---|
-| main d5d57e2e3 | 9.015 ms | 8.993, 9.015, 9.006, 9.040, 9.030 |
-| fix | 8.941 ms | 8.972, 8.962, 8.922, 8.932, 8.941 |
+| main d5d57e2e3 | 9.023 ms | 9.001, 9.023, 9.004, 9.055, 9.038 |
+| fix | 8.940 ms | 8.992, 8.970, 8.936, 8.927, 8.940 |
 
-The fix is 0.074 ms faster, and every run is faster. The integration takes 0.531 ms instead of 0.569 ms and the temporal filter 0.318 ms instead of 0.355 ms, because the Earth marks no cells and no pixel holds a weight. The rays take 2.160 ms instead of 2.153 ms.
+The fix is 0.083 ms faster, and every run is faster. The integration takes 0.532 ms instead of 0.570 ms and the temporal filter 0.315 ms instead of 0.355 ms, because the Earth marks no cells and no pixel holds a weight. The rays take 2.161 ms instead of 2.153 ms.
