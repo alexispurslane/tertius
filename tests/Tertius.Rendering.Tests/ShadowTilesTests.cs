@@ -729,7 +729,10 @@ public sealed partial class ShadowTilesTests
 
         draws
             .Should()
-            .Equal([new TileDraw(View: 0, Static: new(First: 0, Count: 1), Moving: new(First: 1, Count: 0))], "the tile of the old lamp is not the new lamp's");
+            .Equal(
+                [new TileDraw(View: 0, Static: new(First: 0, Count: 1), Moving: new(First: 1, Count: 0))],
+                "the tile of the old lamp is not the new lamp's"
+            );
     }
 
     [Fact]
@@ -1324,7 +1327,9 @@ public sealed partial class ShadowTilesTests
     {
         var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
 
-        Frame(tiles, [Spot(entity: 1)]).Draws.Should().Equal(new TileDraw(View: 0, Static: new(First: 0, Count: 0), Moving: new(First: 0, Count: 0)));
+        Frame(tiles, [Spot(entity: 1)])
+            .Draws.Should()
+            .Equal(new TileDraw(View: 0, Static: new(First: 0, Count: 0), Moving: new(First: 0, Count: 0)));
     }
 
     [Theory]

@@ -521,7 +521,14 @@ internal sealed class ShadowTiles
                 );
             if (cached)
                 continue;
-            SortStill(record: records[layer], frustum: frustum, light: lights[light], placed: placed, deformed: deformed, seen: seen);
+            SortStill(
+                record: records[layer],
+                frustum: frustum,
+                light: lights[light],
+                placed: placed,
+                deformed: deformed,
+                seen: seen
+            );
             Record(
                 into: drawnRecords,
                 layer: layer,
@@ -532,7 +539,15 @@ internal sealed class ShadowTiles
                 casters: seen
             );
             CasterRun? staticRun = null;
-            if (!KeepsStaticDepth(kept: staticRecords[layer], frustum: frustum, light: lights[light], placed: placed, deformed: deformed))
+            if (
+                !KeepsStaticDepth(
+                    kept: staticRecords[layer],
+                    frustum: frustum,
+                    light: lights[light],
+                    placed: placed,
+                    deformed: deformed
+                )
+            )
             {
                 Record(
                     into: drawnStaticRecords,
@@ -580,7 +595,10 @@ internal sealed class ShadowTiles
         {
             ref readonly PreparedInstance now = ref placed[index];
             int at = next;
-            while (at < record.Casters.Count && (record.Casters[at].Entity != now.Entity || record.Casters[at].Part != now.Part))
+            while (
+                at < record.Casters.Count
+                && (record.Casters[at].Entity != now.Entity || record.Casters[at].Part != now.Part)
+            )
                 at++;
             bool still =
                 at < record.Casters.Count
@@ -660,7 +678,10 @@ internal sealed class ShadowTiles
         int tileSize
     )
     {
-        if (!SameLens(record: record, frustum: frustum, light: light, tileSize: tileSize) || record.Casters.Count != seen.Length)
+        if (
+            !SameLens(record: record, frustum: frustum, light: light, tileSize: tileSize)
+            || record.Casters.Count != seen.Length
+        )
             return true;
         for (int i = 0; i < seen.Length; i++)
             if (
@@ -693,7 +714,8 @@ internal sealed class ShadowTiles
     }
 
     /// <summary>A quarter of a texel at 1 m from the light along the axis, which is also a quarter of a texel's angle there.</summary>
-    private static float AxisQuarter(in TileFrustum frustum, int tileSize) => StaleTexels * frustum.TexelPerMeter(tileSize);
+    private static float AxisQuarter(in TileFrustum frustum, int tileSize) =>
+        StaleTexels * frustum.TexelPerMeter(tileSize);
 
     /// <summary>
     /// Whether the caster <paramref name="now"/> is the recorded caster <paramref name="was"/>, unchanged: the same entity,
@@ -721,7 +743,8 @@ internal sealed class ShadowTiles
             return false;
         Vector3 offset = now.Position - light.Position;
         float nearest = MathF.Max(offset.Length() - now.Radius, frustum.Near);
-        float quarter = AxisQuarter(frustum, tileSize) * nearest * frustum.TexelShareOver(offset: offset, radius: now.Radius);
+        float quarter =
+            AxisQuarter(frustum, tileSize) * nearest * frustum.TexelShareOver(offset: offset, radius: now.Radius);
         float largestInput = MathF.Max(MathF.Max(now.Position.Length(), light.Position.Length()), now.Radius);
         float rounding = RoundingShare * largestInput;
         return Movement(was: was, now: now, offset: offset) < MathF.Max(quarter, rounding);

@@ -198,10 +198,10 @@ public sealed partial class ShadowTilesTests
         PreparedInstance Shifted(PreparedInstance caster) => caster with { Position = caster.Position + shift };
 
         TileDraw draw = Frame(
-                tiles,
-                [Spot(entity: 1, position: shift)],
-                [Shifted(Room), Shifted(Door), Shifted(Walker(2))]
-            )
+            tiles,
+            [Spot(entity: 1, position: shift)],
+            [Shifted(Room), Shifted(Door), Shifted(Walker(2))]
+        )
             .Draws.Single();
 
         draw.Static.Should().BeNull("nothing but the walker moved relative to the light");
@@ -221,10 +221,10 @@ public sealed partial class ShadowTilesTests
             };
 
         TileDraw draw = Frame(
-                tiles,
-                [Spot(entity: 1, axis: Vector3.Transform(Vector3.UnitX, quarter))],
-                [Turned(Room), Turned(Door), Turned(Walker(1))]
-            )
+            tiles,
+            [Spot(entity: 1, axis: Vector3.Transform(Vector3.UnitX, quarter))],
+            [Turned(Room), Turned(Door), Turned(Walker(1))]
+        )
             .Draws.Single();
 
         StaticOf(tiles, draw).Should().Equal(0, 1, 2);
@@ -295,7 +295,11 @@ public sealed partial class ShadowTilesTests
             if (random.NextDouble() < 0.05)
                 cone = cone == Narrow ? Narrow + 0.01f : Narrow;
             // The point light stands among the casters, so its faces see some of them.
-            PreparedLight[] lights = [Spot(entity: 1, position: spot, outerAngle: cone), Point(entity: 2, position: new(12, 3, 0))];
+            PreparedLight[] lights =
+            [
+                Spot(entity: 1, position: spot, outerAngle: cone),
+                Point(entity: 2, position: new(12, 3, 0)),
+            ];
             PreparedInstance[] casters =
             [
                 .. Enumerable
@@ -322,8 +326,15 @@ public sealed partial class ShadowTilesTests
             {
                 int layer = views[draw.View].Layer;
                 if (draw.Static is { } run)
-                    staticDepth[layer] = [.. Content(tiles: tiles, casters: casters, run: run, light: lights[views[draw.View].Light])];
-                fullDepth[layer] = [.. staticDepth[layer], .. Content(tiles: tiles, casters: casters, run: draw.Moving, light: lights[views[draw.View].Light])];
+                    staticDepth[layer] =
+                    [
+                        .. Content(tiles: tiles, casters: casters, run: run, light: lights[views[draw.View].Light]),
+                    ];
+                fullDepth[layer] =
+                [
+                    .. staticDepth[layer],
+                    .. Content(tiles: tiles, casters: casters, run: draw.Moving, light: lights[views[draw.View].Light]),
+                ];
             }
 
             var fresh = new ShadowTiles(layers: layers, tileSize: TileSize);
@@ -337,13 +348,26 @@ public sealed partial class ShadowTilesTests
                 views: freshViews,
                 draws: freshDraws
             );
-            views.Select(view => (view.Light, view.Aim)).Should().Equal(freshViews.Select(view => (view.Light, view.Aim)));
+            views
+                .Select(view => (view.Light, view.Aim))
+                .Should()
+                .Equal(freshViews.Select(view => (view.Light, view.Aim)));
             foreach (TileDraw draw in freshDraws)
             {
                 HashSet<(Entity Entity, Vector3 Place)> expected =
                 [
-                    .. Content(tiles: fresh, casters: casters, run: draw.Static ?? default, light: lights[freshViews[draw.View].Light]),
-                    .. Content(tiles: fresh, casters: casters, run: draw.Moving, light: lights[freshViews[draw.View].Light]),
+                    .. Content(
+                        tiles: fresh,
+                        casters: casters,
+                        run: draw.Static ?? default,
+                        light: lights[freshViews[draw.View].Light]
+                    ),
+                    .. Content(
+                        tiles: fresh,
+                        casters: casters,
+                        run: draw.Moving,
+                        light: lights[freshViews[draw.View].Light]
+                    ),
                 ];
                 fullDepth[views[draw.View].Layer]
                     .Should()

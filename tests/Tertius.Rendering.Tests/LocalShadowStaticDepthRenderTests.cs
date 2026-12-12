@@ -49,7 +49,9 @@ public sealed partial class LocalShadowRenderTests
             var freshKit = Kit.Create(fresh);
             fresh.Render(StaticDepthFrames(freshKit, sequence)[^1], 1f);
 
-            stats.ShadowTilesDrawn.Should().BeGreaterThan(0, "the last frame of every sequence moves a caster or the light");
+            stats
+                .ShadowTilesDrawn.Should()
+                .BeGreaterThan(0, "the last frame of every sequence moves a caster or the light");
             stats.StaticShadowTilesDrawn.Should().Be(staticDraws);
             for (int layer = 0; layer < fresh.LastFrameStats.ShadowTilesInUse; layer++)
             {
@@ -85,11 +87,27 @@ public sealed partial class LocalShadowRenderTests
         {
             "walker" => [Scene(steps: 0), Scene(steps: 1), Scene(steps: 2)],
             "door opens" => [Scene(steps: 0), Scene(steps: 1), Scene(steps: 2, door: open)],
-            "door stops" => [Scene(steps: 0), Scene(steps: 1), Scene(steps: 2, door: open), Scene(steps: 3, door: open)],
+            "door stops" =>
+            [
+                Scene(steps: 0),
+                Scene(steps: 1),
+                Scene(steps: 2, door: open),
+                Scene(steps: 3, door: open),
+            ],
             "still caster removed" => [Scene(steps: 0), Scene(steps: 1), Scene(steps: 2, withDoor: false)],
             "caster added" => [Scene(steps: 0, withDoor: false), Scene(steps: 1, withDoor: false), Scene(steps: 2)],
-            "light moves" => [Scene(steps: 0), Scene(steps: 1), Scene(steps: 2, lights: [spot with { Position = SpotPlace + new Vector3(0.3f, 0, 0) }])],
-            "cone widens" => [Scene(steps: 0), Scene(steps: 1), Scene(steps: 2, lights: [spot with { OuterConeAngle = 0.62f }])],
+            "light moves" =>
+            [
+                Scene(steps: 0),
+                Scene(steps: 1),
+                Scene(steps: 2, lights: [spot with { Position = SpotPlace + new Vector3(0.3f, 0, 0) }]),
+            ],
+            "cone widens" =>
+            [
+                Scene(steps: 0),
+                Scene(steps: 1),
+                Scene(steps: 2, lights: [spot with { OuterConeAngle = 0.62f }]),
+            ],
             // The second light takes the first one's layer while it is away, then the first comes back on layer 1.
             "light comes back on another layer" =>
             [
