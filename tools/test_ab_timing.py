@@ -192,6 +192,53 @@ class Runner(unittest.TestCase):
             change = ab_report.compare(ab_report.read(root / "results"), base="main")["cut"]
             self.assertAlmostEqual(change.delta_ms, -1.0, msg="both trees ran their published demos")
 
+    @staticmethod
+    def make_card(drm: Path, card: str, vendor: str, vram: int, sclk_hz: int | None) -> None:
+        """A DRM card folder as sysfs shows it, with a hwmon folder of sensors when it has a shader clock."""
+        device = drm / card / "device"
+        device.mkdir(parents=True)
+        (device / "vendor").write_text(vendor + "\n")
+        (device / "mem_info_vram_total").write_text(f"{vram}\n")
+        (device / "gpu_busy_percent").write_text("97\n")
+        if sclk_hz is not None:
+            hwmon = device / "hwmon" / "hwmon3"
+            hwmon.mkdir(parents=True)
+            for sensor, value in {
+                "freq1_input": sclk_hz,
+                "freq2_input": 1_250_000_000,
+                "temp1_input": 61_000,
+                "temp2_input": 74_000,
+                "power1_average": 152_000_000,
+            }.items():
+                (hwmon / sensor).write_text(f"{value}\n")
+
+    def test_the_clock_log_samples_the_amd_card_with_the_most_vram_from_the_start(self):
+        # Two AMD cards and an NVIDIA card with more VRAM than either. The larger AMD card, the discrete GPU, is the
+        # one that the demo renders on. An AMD card without a hwmon folder has no clocks to read.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            drm = root / "drm"
+            self.make_card(drm, "card0", "0x1002", 512 * 2**20, sclk_hz=600_000_000)
+            self.make_card(drm, "card1", "0x1002", 16 * 2**30, sclk_hz=2_910_000_000)
+            self.make_card(drm, "card2", "0x10de", 24 * 2**30, sclk_hz=1_800_000_000)
+            self.make_card(drm, "card3", "0x1002", 32 * 2**30, sclk_hz=None)
+            order_log = root / "order.txt"
+            base = self.make_tree(root, "base-dir", 5.0, order_log)
+            out_dir = root / "results"
+            env = {**os.environ, "AB_SKIP_BUILD": "1", "AB_NO_LOCK": "1", "AB_DRM_ROOT": str(drm)}
+            result = subprocess.run(
+                ["bash", str(AB_DIR / "ab_run.sh"), str(out_dir), "scripts/fake.json", "1", f"main={base}"],
+                env=env, capture_output=True, text=True, check=False, timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(result.stderr, "", "the card search runs in any bash, also one without compgen")
+            rows = (out_dir / "out" / "clocks.csv").read_text().splitlines()
+            self.assertEqual(rows[0], "timestamp,phase,sclk_mhz,mclk_mhz,edge_c,junction_c,power_w,busy_pct")
+            self.assertGreaterEqual(len(rows), 2, "the log holds a sample from the run's start")
+            self.assertEqual(rows[1].split(",")[2:], ["2910.0", "1250.0", "61.0", "74.0", "152.0", "97"])
+            self.assertIn(f"clocks: {drm}/card1/device", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

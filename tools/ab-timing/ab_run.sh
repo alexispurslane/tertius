@@ -20,6 +20,7 @@
 # Environment options:
 #   DEMO_ARGS      replaces the demo options after --headless and --out (default: '--size 1920x1080 --video none')
 #   AB_AMD_CARD    explicit AMD DRM device folder (for example /sys/class/drm/card1/device)
+#   AB_DRM_ROOT    the folder of the DRM cards that the AMD card search reads (default /sys/class/drm), for the tests
 #   AB_SKIP_BUILD  set to 1 to skip the publish and run each tree's last published demo
 #   AB_NO_LOCK     set to 1 to skip tools/gpu-lock.sh (also skipped when TERTIUS_GPU_LOCK_HELD is set)
 #   AB_NO_CLOCKS   set to 1 to skip clocks.csv sampling
@@ -109,17 +110,31 @@ if [[ "$locked" -eq 0 ]]; then
     fi
 fi
 
+# The first of the paths that exists. A glob that matches nothing stays as its pattern, which does not exist. The dev
+# shell's bash is the non-interactive build, which has no compgen (#274).
+first_existing() {
+    local path
+    for path in "$@"; do
+        if [[ -e "$path" ]]; then
+            echo "$path"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The AMD card with the most VRAM among those with a shader clock sensor: the discrete GPU that the demo renders on.
 find_amd_card() {
     if [[ -n "${AB_AMD_CARD:-}" && -d "${AB_AMD_CARD}" ]]; then
         echo "$AB_AMD_CARD"
         return 0
     fi
     local best="" best_vram=-1 card vendor vram
-    for card in /sys/class/drm/card[0-9]*/device; do
+    for card in "${AB_DRM_ROOT:-/sys/class/drm}"/card[0-9]*/device; do
         [[ -r "$card/vendor" ]] || continue
         vendor=$(cat "$card/vendor" 2> /dev/null || true)
         [[ "$vendor" == "0x1002" ]] || continue
-        compgen -G "$card/hwmon/hwmon*/freq1_input" > /dev/null || continue
+        first_existing "$card"/hwmon/hwmon*/freq1_input > /dev/null || continue
         vram=$(cat "$card/mem_info_vram_total" 2> /dev/null || echo 0)
         if [[ "$vram" =~ ^[0-9]+$ ]] && (( vram > best_vram )); then
             best=$card
@@ -127,6 +142,20 @@ find_amd_card() {
         fi
     done
     [[ -n "$best" ]] && echo "$best"
+}
+
+# One line of clocks.csv from the hwmon folder $1 of the AMD card $2, with the phase that the file $3 names.
+sample_amd_clocks() {
+    local hwmon=$1 card=$2 phase_file=$3 ts phase sclk mclk edge junc pwr busy
+    ts=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+    phase=$(cat "$phase_file" 2> /dev/null || echo "idle")
+    sclk=$(awk '{printf "%.1f", $1/1e6}' "$hwmon/freq1_input" 2> /dev/null || echo "")
+    mclk=$(awk '{printf "%.1f", $1/1e6}' "$hwmon/freq2_input" 2> /dev/null || echo "")
+    edge=$(awk '{printf "%.1f", $1/1000}' "$hwmon/temp1_input" 2> /dev/null || echo "")
+    junc=$(awk '{printf "%.1f", $1/1000}' "$hwmon/temp2_input" 2> /dev/null || echo "")
+    pwr=$(awk '{printf "%.1f", $1/1e6}' "$hwmon/power1_average" 2> /dev/null || echo "")
+    busy=$(cat "$card/gpu_busy_percent" 2> /dev/null || echo "")
+    echo "$ts,$phase,$sclk,$mclk,$edge,$junc,$pwr,$busy"
 }
 
 start_clock_logger() {
@@ -140,22 +169,19 @@ start_clock_logger() {
     amd_card=$(find_amd_card || true)
     if [[ -n "$amd_card" ]]; then
         local hwmon
-        hwmon=$(compgen -G "$amd_card/hwmon/hwmon*" | head -1)
-        (
+        hwmon=$(first_existing "$amd_card"/hwmon/hwmon*/freq1_input)
+        hwmon=${hwmon%/freq1_input}
+        echo "clocks: $amd_card every 0.5 s into $csv"
+        # The first sample is written before the run starts, so that even a short run has one.
+        {
             echo "timestamp,phase,sclk_mhz,mclk_mhz,edge_c,junction_c,power_w,busy_pct"
-            while true; do
-                ts=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
-                phase=$(cat "$phase_file" 2> /dev/null || echo "idle")
-                sclk=$(awk '{printf "%.1f", $1/1e6}' "$hwmon/freq1_input" 2> /dev/null || echo "")
-                mclk=$(awk '{printf "%.1f", $1/1e6}' "$hwmon/freq2_input" 2> /dev/null || echo "")
-                edge=$(awk '{printf "%.1f", $1/1000}' "$hwmon/temp1_input" 2> /dev/null || echo "")
-                junc=$(awk '{printf "%.1f", $1/1000}' "$hwmon/temp2_input" 2> /dev/null || echo "")
-                pwr=$(awk '{printf "%.1f", $1/1e6}' "$hwmon/power1_average" 2> /dev/null || echo "")
-                busy=$(cat "$amd_card/gpu_busy_percent" 2> /dev/null || echo "")
-                echo "$ts,$phase,$sclk,$mclk,$edge,$junc,$pwr,$busy"
-                sleep 0.5
+            sample_amd_clocks "$hwmon" "$amd_card" "$phase_file"
+        } > "$csv" 2>&1
+        (
+            while sleep 0.5; do
+                sample_amd_clocks "$hwmon" "$amd_card" "$phase_file"
             done
-        ) > "$csv" 2>&1 &
+        ) >> "$csv" 2>&1 &
         clock_pid=$!
         return 0
     fi
