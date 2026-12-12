@@ -402,7 +402,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     {
         float still = UnderATurningDistantLight(turn: 0, lamps: true).Flicker;
         float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true).Flicker;
-        output.WriteLine($"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate");
+        output.WriteLine(
+            $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate"
+        );
         flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the history's weight rises smoothly with the change");
     }
 
@@ -487,7 +489,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             float[] fitted = [.. middles.TakeLast(LagFitFrames)];
             double centre = (fitted.Length - 1) / 2.0;
             double motion =
-                fitted.Select((m, i) => (i - centre) * m).Sum() / fitted.Select((_, i) => (i - centre) * (i - centre)).Sum();
+                fitted.Select((m, i) => (i - centre) * m).Sum()
+                / fitted.Select((_, i) => (i - centre) * (i - centre)).Sum();
             double columns = middles[^1] - MiddleColumn(LuminanceOf(renderer.ReadHdr()));
             return (flicker / light, (float)Math.Abs(columns / motion * turn));
         }
