@@ -207,7 +207,7 @@ public sealed class DescriptorLayoutsTests
     /// ARCHITECTURE.md, "Required device features", states.
     /// </summary>
     [Fact]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersNineteenStorageImagesAndNineteenSampledImages()
+    public void TheLayoutsNeedOfAStageTenStorageBuffersTwentyStorageImagesAndNineteenSampledImages()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
@@ -226,8 +226,8 @@ public sealed class DescriptorLayoutsTests
         all.Max(counts => counts.StorageImages.Most)
             .Should()
             .Be(
-                19,
-                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share and the block guide"
+                20,
+                "the screen tracer's compute stage sees twelve, the light-change age's four, the hit light, the reflection share, the block guide and the sample's spread"
             );
         all.Max(counts => counts.SampledImages.Most)
             .Should()
@@ -239,13 +239,14 @@ public sealed class DescriptorLayoutsTests
     }
 
     /// <summary>
-    /// The light-change age of a precise specular history adds five storage images to the screen tracer's compute stage,
-    /// the two light-age records, the two samples' ages and FSR's light-change mask, and two to the accumulator's: the
-    /// sample age of its signal, and the anchors' rings (region_drift.glsl). The original history keeps H13's
-    /// shaders, which have no light age.
+    /// A precise specular history adds to the screen tracer's compute stage the light-change age's storage images, the two
+    /// light-age records, the sample's age and FSR's light-change mask, and the sample's spread. It adds to the
+    /// accumulator's the sample age of its signal and the spread box's three images: the sample's spread and the last
+    /// and this frame's noise history (HistoryConfidence.SpreadBox). The original history keeps H13's shaders, which have
+    /// no light age and no spread box.
     /// </summary>
     [Fact]
-    public void APreciseHistoryAddsTheLightAgesFiveStorageImagesToTheScreenTracerAndTwoToTheAccumulator()
+    public void APreciseHistoryAddsFiveStorageImagesToTheScreenTracerAndFourToTheAccumulator()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var original = new DescriptorLayouts(
@@ -259,11 +260,11 @@ public sealed class DescriptorLayoutsTests
         layouts
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .StorageImages.Compute.Should()
-            .Be(original.DescriptorsOf(original.ScreenTraceLayout).StorageImages.Compute + 4);
+            .Be(original.DescriptorsOf(original.ScreenTraceLayout).StorageImages.Compute + 5);
         layouts
             .DescriptorsOf(layouts.AccumulateLayout)
             .StorageImages.Compute.Should()
-            .Be(original.DescriptorsOf(original.AccumulateLayout).StorageImages.Compute + 1);
+            .Be(original.DescriptorsOf(original.AccumulateLayout).StorageImages.Compute + 4);
     }
 
     [Fact]

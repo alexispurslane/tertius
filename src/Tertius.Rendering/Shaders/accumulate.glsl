@@ -66,11 +66,15 @@ layout(push_constant, std430) uniform AccumulatePush
     uint reset;          // 1 in a frame that resets every history
     float retainedSigmas;  // the clamp box's least half width in retained deviations, 0 for the narrow box
     uint drawIndex;      // the draw's index since the last reset modulo 2^32: the blue-noise frame of the fix's turned squares
+    float spreadSigmas;  // the spread box's half width in standard deviations of the filtered sample, 0 for the other rules
 } parameters;
 
 // SignalLight.
 const uint DiffuseLight = 0u;
 const uint SpecularLight = 1u;
+
+// The least luminance by which a clamp divides: the lag's share and the chroma of the widening.
+const float LeastLuminance = 1e-4;
 
 // SignalParameters.SmoothRoughness and RoughRoughness: the roughness up to which a pixel takes the smooth cap, and from
 // which it takes the rough one.

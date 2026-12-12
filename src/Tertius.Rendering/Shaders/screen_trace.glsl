@@ -87,6 +87,10 @@ layout(set = 3, binding = 17, r16ui) uniform writeonly uimage2D specularSampleAg
 // frame's records (lightChangeMaskAt): where the direct light changed, FSR's history keeps to this frame's light (ticket
 // t1-4hij).
 layout(set = 3, binding = 18, r8) uniform writeonly image2D lightChangeMask;
+// The reflection sample's spread (TemporalSignal.SampleSpread), which the resolve writes: r the standard deviation of the
+// sample's luminance, the mean of its rays; g 1 where one of them hit a moved surface. The spread box of the temporal
+// dispatch reads it (accumulate_temporal.comp).
+layout(set = 3, binding = 25, rg32f) uniform writeonly image2D specularSpread;
 
 // The age of a pixel whose light the record never saw change, in the frame that first shows it: no evidence. Each later
 // frame that shows it unchanged lowers it by one, down to −(MostLightAge + 1).
