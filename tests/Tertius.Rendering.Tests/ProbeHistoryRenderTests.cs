@@ -359,23 +359,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// A glossy metal floor of roughness 0.38, the deck's, its lamps and the eye turn past a distant glowing doorway at
     /// twice the rate at which the station's deck sees the Earth turn (#277). The doorway's light moves on the floor
     /// slowly against the long history, so the history carries it: the floor flickers at most
-    /// <see cref="LampCalmShare"/> times as much as when nothing turns, and with the doorway alone, its light lags the
-    /// doorway's by at most <see cref="TurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame
+    /// <see cref="LampFlickerBound"/>, and with the doorway alone, its light lags the doorway's by at most
+    /// <see cref="TurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame
     /// marked its light as new, the floor flickered as the deck's floor mottled where the Earth's light marked its
     /// probes.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsAtTwiceTheDecksRateStaysCalmAndFollows()
     {
-        float still = UnderATurningDistantLight(turn: 0, lamps: true).Flicker;
         float flicker = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true).Flicker;
         float lag = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false).Lag;
-        output.WriteLine(
-            $"flicker {flicker:F4} against {still:F4} still, lag {lag:F4} rad, the light turning at 2 times the deck's rate"
-        );
-        flicker
-            .Should()
-            .BeLessThanOrEqualTo(LampCalmShare * still, "the long history carries a slow change of the light");
+        output.WriteLine($"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate");
+        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the long history carries a slow change of the light");
         lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
     }
 
@@ -396,39 +391,30 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The glossy floor, its lamps and the eye turn past the distant doorway at 2.5 times the deck's rate, where the
     /// doorway's light changes by about 0.32 over the long history, just past where the history starts to follow it,
-    /// and the floor flickers at most <see cref="LampCalmShare"/> times as much as when nothing turns (#277). The
-    /// history's weight rises smoothly with the change, so a light near that edge follows a little. Where any change
+    /// and the floor flickers at most <see cref="LampFlickerBound"/> (#277). The history's weight rises smoothly with
+    /// the change, so a light near that edge follows a little. Where any change
     /// past the edge followed in full, the probes' marks came and went from frame to frame, and the floor flickered.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalm()
     {
-        float still = UnderATurningDistantLight(turn: 0, lamps: true).Flicker;
         float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true).Flicker;
-        output.WriteLine(
-            $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate"
-        );
-        flicker
-            .Should()
-            .BeLessThanOrEqualTo(LampCalmShare * still, "the history's weight rises smoothly with the change");
+        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate");
+        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the history's weight rises smoothly with the change");
     }
 
     /// <summary>
     /// The light turns at 2.5 times the deck's rate, as above, while the black block swings behind the eye, where the
     /// floor's probes see it move fast but no floor pixel's mirror direction meets it, and the floor flickers at most
-    /// <see cref="LampCalmShare"/> times as much as under the swinging block alone (#277). The block's fast change
-    /// marks other cells of the same probes than the doorway's slow one, and the reflection follows by the change of
-    /// the cells that it reads.
+    /// <see cref="LampFlickerBound"/> (#277). The block's fast change marks other cells of the same probes than the
+    /// doorway's slow one, and the reflection follows by the change of the cells that it reads.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalmWhileABlockSwingsBehindTheEye()
     {
-        float still = UnderATurningDistantLight(turn: 0, lamps: true, swing: true).Flicker;
         float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true).Flicker;
-        output.WriteLine(
-            $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate, the block swinging"
-        );
-        flicker.Should().BeLessThanOrEqualTo(LampCalmShare * still, "the reflection reads the change of its own cells");
+        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging");
+        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the reflection reads the change of its own cells");
     }
 
     /// <summary>
@@ -467,13 +453,15 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     private const float CalmShare = 1.5f;
 
     /// <summary>
-    /// The most flicker of the floor with its lamps under the turning light, as a share of its flicker when nothing
-    /// turns. #286's sparkle room cut the still view with the lamps from 0.0156 to 0.0141 and left the turning views at
-    /// main's flicker, 0.0213 against 0.0209 and 0.0236 against 0.0229. So the measured shares rose from 1.34 and 1.47
-    /// to 1.51 and 1.67, and this bound is higher than <see cref="CalmShare"/>. #277's fault, the follow ramp to 0.4,
-    /// put back on #286's head, flickers at 0.0741 at 2.5 times the deck's rate, 5.3 times the still view.
+    /// The most flicker of the floor with its lamps under the turning light (<see cref="UnderATurningDistantLight"/>).
+    /// Main e0cf1a686 flickers at most at 0.0236, at 2.5 times the deck's rate with the block swinging, and the bound
+    /// is that plus the run-to-run spread, which is 0: two runs of each tree give the same flicker. #277's fault, the
+    /// follow ramp to 0.4, put back on #286's head, flickered at 0.0741 at 2.5 times the deck's rate. A bound as a
+    /// share of the still view's flicker failed #298's fix: its sparkle room kept more of the lamps' light whole and
+    /// halved the still view's flicker, from 0.0141 to 0.0071, while the turning views fell from 0.0213 and 0.0236 to
+    /// 0.0124 and 0.0137.
     /// </summary>
-    private const float LampCalmShare = 1.75f;
+    private const float LampFlickerBound = 0.0236f;
 
     /// <summary>
     /// The most angle, in rad, by which the turning floor's light may lag the doorway's: about a tenth of the reflection's
@@ -619,11 +607,14 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AMovedLightDrawsNoProbeTilesOnTheFloor(bool metal)
     {
-        float ratio = TileEdgeRatio(StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView));
-        output.WriteLine(
-            $"change across the tiles' edges {ratio:F4} times that inside them, {(metal ? "metal 0.38" : "matte")} floor"
+        (float columns, float rows) = TileEdgeRatios(
+            StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView)
         );
-        ratio.Should().BeLessThanOrEqualTo(TileEdgeBound, "the moved mark follows no tile's edge");
+        output.WriteLine(
+            $"change across the tiles' edges {columns:F4} times that around them in columns and {rows:F4} in rows, "
+                + $"{(metal ? "metal 0.38" : "matte")} floor"
+        );
+        Math.Max(columns, rows).Should().BeLessThanOrEqualTo(TileEdgeBound, "the moved mark follows no tile's edge");
     }
 
     /// <summary>A block that glows as bright as the doorway and swings 4.5 m above the floor and 8 m ahead of the eye.</summary>
@@ -633,37 +624,57 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     private const int ProbeTile = 16;
 
     /// <summary>
-    /// The mean change of the floor's luminance from a pixel to the next across the probe tiles' edges, over its mean change
-    /// between neighbors inside the tiles, in rows and in columns, over all <paramref name="frames"/>. The probes' light
-    /// is smooth across pixels, so a light that does not follow the tiles gives about 1.
+    /// The change of the floor's luminance from a pixel to the next across the probe tiles' edges, over the mean change
+    /// of the <see cref="ProbeTile"/> pairs of pixels centered on each edge, summed over the edges of all
+    /// <paramref name="frames"/>, in columns and in rows. The mean over a whole tile keeps the floor's smooth change,
+    /// such as the fall of a reflection's light from the doorway down the screen, and drops the tiles' own, so a light
+    /// that follows no tile gives about 1 on each axis. A ratio over all the pairs inside the tiles counted that smooth
+    /// change too: on main e0cf1a686 the rows' fall from the doorway gave 0.82 and the columns 1.14, whose mean hid the
+    /// columns' excess (#298). The test bounds the worse axis, since a tile fault can show on one axis alone.
     /// </summary>
-    private static float TileEdgeRatio(IReadOnlyList<float[,]> frames)
+    private static (float Columns, float Rows) TileEdgeRatios(IReadOnlyList<float[,]> frames)
     {
         (int top, int bottom) = FloorRows();
-        (double Change, long Pairs) edge = (0, 0),
-            inside = (0, 0);
-        void Add(float a, float b, bool acrossAnEdge)
-        {
-            double change = Math.Abs(a - b);
-            if (acrossAnEdge)
-                edge = (edge.Change + change, edge.Pairs + 1);
-            else
-                inside = (inside.Change + change, inside.Pairs + 1);
-        }
+        const int half = ProbeTile / 2;
+        double columnEdges = 0,
+            columnAround = 0,
+            rowEdges = 0,
+            rowAround = 0;
         foreach (float[,] luminance in frames)
+        {
+            float Across(int y, int x) => Math.Abs(luminance[y, x + 1] - luminance[y, x]);
+            float Down(int y, int x) => Math.Abs(luminance[y + 1, x] - luminance[y, x]);
             for (int y = top; y <= bottom; y++)
-            for (int x = 0; x < Width; x++)
-            {
-                if (x + 1 < Width)
-                    Add(a: luminance[y, x], b: luminance[y, x + 1], acrossAnEdge: (x + 1) % ProbeTile == 0);
-                if (y + 1 <= bottom)
-                    Add(a: luminance[y, x], b: luminance[y + 1, x], acrossAnEdge: (y + 1) % ProbeTile == 0);
-            }
-        return (float)(edge.Change / edge.Pairs / (inside.Change / inside.Pairs));
+            for (int x = half; x + half < Width; x++)
+                if ((x + 1) % ProbeTile == 0)
+                {
+                    columnEdges += Across(y, x);
+                    for (int k = x - half; k < x + half; k++)
+                        columnAround += Across(y, k) / ProbeTile;
+                }
+            for (int y = top + half; y + half <= bottom; y++)
+                if ((y + 1) % ProbeTile == 0)
+                    for (int x = 0; x < Width; x++)
+                    {
+                        rowEdges += Down(y, x);
+                        for (int k = y - half; k < y + half; k++)
+                            rowAround += Down(k, x) / ProbeTile;
+                    }
+        }
+        return ((float)(columnEdges / columnAround), (float)(rowEdges / rowAround));
     }
 
-    /// <summary>The most change across the tiles' edges, as a share of that inside them: a light that follows no tile gives about 1.</summary>
-    private const float TileEdgeBound = 1.05f;
+    /// <summary>
+    /// The most change across the tiles' edges, as a share of that around them, on either axis
+    /// (<see cref="TileEdgeRatios"/>). Main e0cf1a686 reads 1.107 in columns and 1.043 in rows on the metal floor, and
+    /// #298's fix 1.115 and 1.047. The excess of about 8% comes from the probes' tent (screen_probe_integrate.comp):
+    /// each tile holds one probe at a jittered pixel, so the middles between neighbor probes gather at the tiles'
+    /// edges, and the tent's blend changes fastest at those middles. The bound is main's worse axis plus 0.03, the
+    /// larger of that and the run-to-run spread, which is 0. The fault that this test catches, #270's tiles before its
+    /// fix (4b9ef6718), reads 3.56 on the matte floor's worse axis and 4.01 on the metal one's, and read 3.54 and 4.03
+    /// by the earlier measure.
+    /// </summary>
+    private const float TileEdgeBound = 1.137f;
 
     /// <summary>A block of 1 m that swings around <paramref name="Middle"/> and glows with <paramref name="Glow"/>, or is black where that is 0.</summary>
     private readonly record struct SwingingBlock(Vector3 Middle, Vector3 Glow);
