@@ -7,9 +7,10 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The glossy floor of the boarding scene (#258) under the demo's renderer: the screen tracer's default hand-over, the
 /// screen probes and a fixed exposure of 0 stops. A white metal floor shows only its reflection, so its HDR light is the
-/// reflection. Three roughness values stand for the three bands of the hand-over: 0.1 traces rays alone, 0.2 blends rays
-/// with the probes' reflection, and 0.38, the demo's usual roughness, reads the probes alone. The bound of each measure is
-/// the same scene's measure at roughness 0.6, which the probes' reflection gives smooth (#253).
+/// reflection. The tests read the demo's usual roughness of 0.38, where the probes' reflection alone gives the light (#253's
+/// hand-over leaves the ray band below 0.25, which docs/research/issue-258 leaves to a later issue). The bound of the
+/// grain and the mottle is the same scene's measure at roughness 0.6, which the probes' reflection gives smooth (#253),
+/// and the lag also reads 0.6.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
@@ -333,6 +334,81 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
             float stillOffset = MiddleColumn(still, blockRows) - MiddleColumn(still, mirrorRows);
             int measured = LastMeasuredFrame - FirstMeasuredFrame + 1;
             return (behind / measured - stillOffset) / (travelled / measured);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A glowing block appears 6 m ahead of a still eye over a glossy metal floor, and on the third frame of its life its
+    /// reflection holds at least <see cref="AppearedShare"/> of the light that it settles to (#258, criterion 2). A new
+    /// instance carries a moved mark (RayScenePass), so the probes' cells that see it hold their histories short at once.
+    /// The block does not move, so only that mark tells the history that its light is new.
+    /// </summary>
+    [Theory]
+    [InlineData(97)]
+    public void TheReflectionOfABlockThatAppearsOverAGlossyFloorComesWithinTwoFrames(int roughness255)
+    {
+        float[] shares = AppearedReflectionShares(roughness255 / 255f);
+        output.WriteLine(
+            $"the first frames hold {string.Join(", ", shares.Select(s => s.ToString("F3")))} of the settled reflection at roughness {roughness255 / 255f:F2}"
+        );
+        shares[2].Should().BeGreaterThanOrEqualTo(AppearedShare, "a new instance's light is new to the probes");
+    }
+
+    /// <summary>
+    /// The least share of the settled reflection on the third frame. With the mark, the third frame held 0.72: the history
+    /// of 2 frames gives 1 − 1/2³ of the fresh light, and the probes' rays find the new block over their first frames.
+    /// Without it, the box alone, which raises the short history at most to twice its level and 0.02 per frame, gave 0.20.
+    /// </summary>
+    private const float AppearedShare = 0.5f;
+
+    /// <summary>
+    /// The shares of the settled light of the floor's reflection on the first 6 frames after the glowing block appears,
+    /// above the dark floor's light before it.
+    /// </summary>
+    private static float[] AppearedReflectionShares(float roughness)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            RenderSnapshot scene = Dark();
+            scene.Instances.Add(Floor(renderer, Mirror(roughness)));
+            (int top, int bottom) mirrorRows = (RowsBetween(FloorHeight, FloorHeight).top + 2, Height - 1);
+            float FloorLight()
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+                float[] hdr = renderer.ReadHdr();
+                float sum = 0;
+                for (int y = mirrorRows.top; y <= mirrorRows.bottom; y++)
+                for (int x = 0; x < Width; x++)
+                    sum += Luminance(hdr, x, y);
+                return sum;
+            }
+            for (int frame = 0; frame < SettlingFrames; frame++)
+                FloorLight();
+            float dark = FloorLight();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: Glow(renderer, new(4, 4, 4)),
+                    position: MoverStart with { X = 0 },
+                    scale: MoverSize,
+                    radius: MoverSize.Length() / 2,
+                    entity: MoverEntity,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            float[] first = new float[6];
+            for (int frame = 0; frame < first.Length; frame++)
+                first[frame] = FloorLight();
+            float settled = 0;
+            for (int frame = 0; frame < SettlingFrames; frame++)
+                settled = FloorLight();
+            return [.. first.Select(light => (light - dark) / (settled - dark))];
         }
         finally
         {

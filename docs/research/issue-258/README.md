@@ -72,7 +72,7 @@ The demo's floor of roughness 0.38 lies in P, so the fix is a change of P's per-
 
 - Two histories per light. Each of the probes' two lights per pixel, the diffuse irradiance and the reflection, keeps a long history of at most 48 frames and a short one of at most 4. The short one's display level and its noise over time give a box of ± 3 times the noise. Where the long history leaves the box, the light changed, and the long history moves to the box's edge and holds 4 frames. One frame raises the short history at most to twice its level and 0.02, so a lamp's sparkle does not cut the long history (THE BOX in `screen_probe_temporal.comp`).
 - The sparkle weight. The probes' spatial filter counts each cell by 1 / (1 + its display level). Without it, the metal floor under two lamps boiled at 0.058 against 0.033, and the walk's mottle at 0.38 was 0.123 against 0.059.
-- The moved hits. A probe ray finds new light where its hit moved apart from the probe's own surface faster than the box follows: by more than 10⁻³ rad per frame as the eye sees the light move (THE MOVED HITS in `screen_probe_trace.comp`). Each ray instance holds its step back, the map from a point's place of this frame to its place of the last frame. A light that reads new light holds 2 frames, and for 4 frames after.
+- The moved hits. A probe ray finds new light where its hit moved apart from the probe's own surface faster than the box follows: by more than 10⁻³ rad per frame as the eye sees the light move (THE MOVED HITS in `screen_probe_trace.comp`). Each ray instance holds its step back, the map from a point's place of this frame to its place of the last frame. A light that reads new light holds 2 frames, and for 3 frames after.
 
 ### The orbit ceiling and the motion groups
 

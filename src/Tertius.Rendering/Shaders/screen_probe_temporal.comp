@@ -67,8 +67,8 @@ const float MostNoise = 60000.0;
 // late, as a trail behind the object. A light of a pixel that THE MOVED MARK in screen_probe_integrate.comp marks, its
 // reflection where it reads a cell of new light, its diffuse light where such a cell lies over its surface,
 // holds at most MovedCap frames, so it lags the object by about MovedCap − 1 frames. Such a light blends alone, with no
-// box. The short cap holds for MovedHold frames after the last marked frame, so that the light of an object that has
-// left the pixel's view fades as fast as it came: to (1 − 1 / MovedCap)^MovedHold of itself, 6 %.
+// box. The short cap holds on the last marked frame and the MovedHold − 1 frames after it, so that the light of an object
+// that has left the pixel's view fades about as fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
 const float MovedCap = 2.0;
 const float MovedHold = 4.0;
 

@@ -41,18 +41,34 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             screenProbes: true
         );
 
-    private static MaterialDesc FloorMaterial(bool metal) =>
-        metal ? Mirror(0.6f) : MaterialDesc.Color(Vector4.One, roughness: 1);
+    private static MaterialDesc FloorMaterial(bool metal, float roughness) =>
+        metal ? Mirror(roughness) : MaterialDesc.Color(Vector4.One, roughness: 1);
+
+    /// <summary>The metal floor's roughness, whose reflection also reads the probes' harmonics around the mirror direction.</summary>
+    private const float MetalRoughness = 0.6f;
+
+    /// <summary>
+    /// A glossy metal floor's roughness, #257's boarding floor's: its reflection reads only the probes' cells around the
+    /// mirror direction (CellLobeAlpha in screen_probe_integrate.comp).
+    /// </summary>
+    private const float GlossyRoughness = 97 / 255f;
 
     /// <summary>
     /// A dark scene: the floor, a doorway 2.4 m wide and 2.5 m tall that glows on it 8 m ahead, and with
     /// <paramref name="lamps"/> two lamps of 15 cm beside it, whose few rays give the probes sparkles. The doorway is the
-    /// scene's second instance. Each instance has an entity of its own, so the frame history follows its motion.
+    /// scene's second instance. With <paramref name="swingingBlock"/>, a black block of 1 m stands around
+    /// <see cref="SwingMiddle"/>, behind the eye, as the scene's last instance. Each instance has an entity of its own, so
+    /// the frame history follows its motion.
     /// </summary>
-    private static RenderSnapshot DoorwayOverAFloor(VulkanRenderer renderer, bool metal, bool lamps)
+    private static RenderSnapshot DoorwayOverAFloor(
+        VulkanRenderer renderer,
+        MaterialDesc floor,
+        bool lamps,
+        bool swingingBlock = false
+    )
     {
         RenderSnapshot scene = Dark();
-        scene.Instances.Add(Floor(renderer, FloorMaterial(metal)));
+        scene.Instances.Add(Floor(renderer, floor));
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         scene.Instances.Add(
             Block(
@@ -66,6 +82,15 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         foreach (float x in lamps ? new[] { -2.5f, 2.2f } : [])
             scene.Instances.Add(
                 Block(box: box, material: lamp, center: DoorFoot + new Vector3(x, 0.075f, 0), size: new(0.15f))
+            );
+        if (swingingBlock)
+            scene.Instances.Add(
+                Block(
+                    box: box,
+                    material: renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitW, roughness: 1)),
+                    center: SwingMiddle,
+                    size: new(1)
+                )
             );
         for (int i = 0; i < scene.Instances.Count; i++)
         {
@@ -152,14 +177,26 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// averaged over the blocks, as a share of the floor's mean light. #243's 7-window measure reads the same spread of
     /// blocks over time on the orbit ceiling. With <paramref name="turn"/>, the whole scene turns with the eye by that
     /// many rad per frame (<see cref="Turn"/>), so the eye sees the same view. With <paramref name="stillDoorway"/>, the
-    /// doorway stands still in the world while the rest turns.
+    /// doorway stands still in the world while the rest turns. A metal floor has <paramref name="roughness"/>. With
+    /// <paramref name="swingingBlock"/>, a black block swings behind the eye (<see cref="Swing"/>).
     /// </summary>
-    private static float StillBoil(bool metal, float turn = 0, bool stillDoorway = false)
+    private static float StillBoil(
+        bool metal,
+        float turn = 0,
+        bool stillDoorway = false,
+        float roughness = MetalRoughness,
+        bool swingingBlock = false
+    )
     {
         VulkanRenderer renderer = Demo();
         try
         {
-            RenderSnapshot scene = DoorwayOverAFloor(renderer, metal, lamps: true);
+            RenderSnapshot scene = DoorwayOverAFloor(
+                renderer: renderer,
+                floor: FloorMaterial(metal, roughness),
+                lamps: true,
+                swingingBlock: swingingBlock
+            );
             RenderInstance[] start = [.. scene.Instances];
             int drawn = 0;
             void Next()
@@ -168,6 +205,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
                     Turn(scene: scene, start: start, angle: turn * drawn, step: drawn == 0 ? 0 : turn);
                 if (stillDoorway)
                     scene.Instances[1] = start[1];
+                if (swingingBlock)
+                    Swing(scene, drawn);
                 drawn++;
                 Step(renderer, scene);
             }
@@ -206,7 +245,11 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         VulkanRenderer renderer = Demo();
         try
         {
-            RenderSnapshot scene = DoorwayOverAFloor(renderer, metal, lamps: false);
+            RenderSnapshot scene = DoorwayOverAFloor(
+                renderer: renderer,
+                floor: FloorMaterial(metal, MetalRoughness),
+                lamps: false
+            );
             for (int frame = 0; frame < SettlingFrames; frame++)
                 Step(renderer, scene);
             float lit = BlockMeans(LuminanceOf(renderer.ReadHdr())).Average();
@@ -241,7 +284,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AStillFloorThatTheProbesLightBoilsLittle(bool metal)
     {
-        float boil = StillBoil(metal);
+        float boil = StillBoil(metal: metal);
         output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor");
         boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the history runs long where the light holds");
     }
@@ -256,7 +299,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AFloorThatTurnsWithTheEyeAndItsLightsBoilsLittle(bool metal)
     {
-        float boil = StillBoil(metal, turn: ShipTurn);
+        float boil = StillBoil(metal: metal, turn: ShipTurn);
         output.WriteLine(
             $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye"
         );
@@ -278,7 +321,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AFloorThatTurnsSlowlyPastAStillDoorwayBoilsLittle(bool metal)
     {
-        float boil = StillBoil(metal, turn: SlowTurn, stillDoorway: true);
+        float boil = StillBoil(metal: metal, turn: SlowTurn, stillDoorway: true);
         output.WriteLine(
             $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway"
         );
@@ -290,6 +333,39 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// apart marked the light as new, this turn boiled the matte floor at 0.23 and the metal one at 0.31.
     /// </summary>
     private const float SlowTurn = 5e-5f;
+
+    /// <summary>
+    /// A black block swings behind the eye, where the floor's probes find it in their hemisphere but no floor pixel's mirror
+    /// direction meets it, and the glossy metal floor boils at most <see cref="StillBoilBound"/>, as under a still eye: the
+    /// block's moved cells mark the floor's diffuse light, whose hemisphere holds them, and not its reflection, whose lobe
+    /// does not (#258, THE MOVED MARK in screen_probe_integrate.comp). The block is black, so its motion changes no light.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorsReflectionHoldsItsHistoryWhileABlockSwingsBehindTheEye()
+    {
+        float boil = StillBoil(metal: true, roughness: GlossyRoughness, swingingBlock: true);
+        output.WriteLine($"boil {boil:F4} of the mean light, metal {GlossyRoughness:F2} floor, a block swinging behind the eye");
+        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the swinging block lies outside the reflection's lobe");
+    }
+
+    /// <summary>The swinging block's middle: 2.5 m behind the eye and 1 m above it.</summary>
+    private static readonly Vector3 SwingMiddle = new(0, 1, 2.5f);
+
+    /// <summary>
+    /// Places the swinging block, the scene's last instance, for frame <paramref name="drawn"/>: up to 1 m to either side
+    /// of <see cref="SwingMiddle"/> in a swing of 60 frames, so it moves up to 0.1 m per frame, far past MovedAngle at its
+    /// distance of 2.7 m.
+    /// </summary>
+    private static void Swing(RenderSnapshot scene, int drawn)
+    {
+        static Vector3 At(int frame) => SwingMiddle + new Vector3(MathF.Sin(frame * MathF.Tau / 60), 0, 0);
+        int last = scene.Instances.Count - 1;
+        RenderInstance block = scene.Instances[last];
+        block.Position = At(drawn);
+        block.PositionInHome = block.Position;
+        block.PreviousPosition = At(drawn - 1);
+        scene.Instances[last] = block;
+    }
 
     /// <summary>
     /// When the doorway goes dark, the floor that the probes light falls to within 2% of its dark level in at most
