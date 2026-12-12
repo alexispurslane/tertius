@@ -4,9 +4,10 @@
 
 - The Earth's light makes the orbit cabin's ceiling boil 5 times as much as the lamps' light alone, measured at each take's own exposure.
 - #253 raised the ceiling's boil from 0.940 to 1.148. Its rough reflections read the probes' filtered cells, which are noisier than the irradiance harmonics.
-- The hash grid cache is not the source. A frozen cache takes off only 4%. The boil comes from the probes' own rays.
+- Before #258, a frozen hash grid cache took off only 4% of the boil, which came from the probes' own rays. With #258's longer history, the cache's slow drift is what remains (see "The map of the boil with #258's filter").
 - #219 paused on 2026-12-12 behind #258, which owns the probes' per-pixel filter. The table below is the start for #258's fourth criterion.
 - With #258's filter, the Earth-lit ceiling boils at 0.479 and the lamps-only ceiling at 0.125, each at its own exposure (see "After #258's filter").
+- The bar of criterion 1 is 0.25. The pixels' long history at 192 frames with a box that never cuts reaches 0.149: the box cuts the long history on the cache's slow drift (see "The map of the boil with #258's filter").
 
 ## Terms
 
@@ -64,6 +65,40 @@ The history cap reduces the boil much more than the extra filter passes do. A lo
 - The two ceilings show the same mean level at their own exposures, 98.9 and 93.9, so the 8-bit measure compares them at about the same brightness. The light reaches them by different paths: the lamps' light is a bounce off the lit floor, and the Earth's light comes through the windows.
 
 [videos/orbit-lamps-left-earth-right.mp4](videos/orbit-lamps-left-earth-right.mp4) shows the 1200-frame take with #258 at game speed: the lamps alone on the left and the Earth's light on the right, each at its own exposure, at half size. [videos/orbit-ceiling-lamps-top-earth-bottom.mp4](videos/orbit-ceiling-lamps-top-earth-bottom.mp4) shows the measured ceiling crop at full size: the lamps alone above, the Earth's light below.
+
+## The map of the boil with #258's filter
+
+The orchestrator set criterion 1's bar at 0.25: the Earth-lit ceiling's boil at its own exposure, twice the lamps alone. These takes split the 0.479 of main 4b9ef6718. Each changes one part of that tree, and each runs at its own exposure with the Earth's light on. "Pixel cap" is the long history's cap in `screen_probe_temporal.comp` (`LongCap`, 48 on main). "Cache samples" is the cache cell's running mean (`CacheMaxSamples`, 8 on main), in updates: a cell updates every other frame. The airlock column gives the frames after the close order until the chamber stays under 2% (`air.sh`). 300 means that it did not get there within the take.
+
+| Take | Boil | Mean level | Airlock |
+|---|---|---|---|
+| main (pixel cap 48, cache samples 8) | 0.479 ± 0.019 | 98.9 | 160 |
+| The probes' diffuse light alone (`TERTIUS_PROBE_VIEW=1`) | 0.574 ± 0.020 | 98.3 | |
+| The probes' reflection alone (a research view 4, at +2.17 stops) | 2.682 ± 0.081 | 71.2 | |
+| Cache frozen after frame 100 | 0.392 ± 0.007 | 97.8 | |
+| 3 spatial filter passes | 0.423 ± 0.021 | 98.8 | |
+| 4 spatial filter passes | 0.382 ± 0.014 | 98.5 | |
+| Guiding off | 0.606 ± 0.028 | 98.8 | |
+| Pixel cap 4: the short history alone | 1.971 ± 0.015 | 98.9 | |
+| Pixel cap 96 | 0.396 ± 0.030 | 98.9 | |
+| Pixel cap 192 | 0.441 ± 0.048 | 98.7 | |
+| Pixel cap 192, cache frozen | 0.185 ± 0.005 | 97.7 | |
+| Cache samples 32 | 0.399 ± 0.005 | 99.2 | 300 |
+| Cache samples 64, pixel cap 96 | 0.272 ± 0.007 | 99.1 | 300 |
+| Cache samples 64, pixel cap 192 | 0.219 ± 0.008 | 98.9 | 300 |
+| Cache frozen, pixel cap 96 | 0.248 ± 0.008 | 97.7 | 300 |
+| The box never cuts (`BoxWidth` 10⁶), pixel cap 48 | 0.426 ± 0.009 | 99.0 | |
+| The box never cuts, pixel cap 96 | 0.254 ± 0.008 | 99.0 | |
+| The box never cuts, pixel cap 192 | 0.149 ± 0.008 | 99.2 | |
+
+A prototype gave each cache cell #258's two histories and box (a long cap of 4, 32 or 64 updates). It boiled more than a plain mean of the same length (0.518 against 0.399 at 32 updates), slowed the airlock to 239 to 251 frames, and raised the ceiling's level to 108.8. A cell's update is one ray, whose heavy-tailed light cuts the box on noise, and the cells read each other's light, so a long history at each bounce slows the fall even where the box cuts. The prototype is not kept.
+
+What the map shows:
+
+- The pixels' long history averages the probes' own noise as expected: the short history alone boils at 1.971, and a cap of 48 at 0.479.
+- A longer pixel cap gains little with the box on (0.396 at 96, 0.441 at 192), but much with the box off (0.254 at 96, 0.149 at 192). The cache's cells change slowly, over about 16 frames, across patches of a cell's size. The box measures the noise as the fresh light's step from the short history, frame by frame, so it does not hold that slow drift, and the drift cuts the long history.
+- So the cure lies in the box: it must hold the cache's slow drift and still cut where the light really changes, as the airlock's light does. #219 resumes there after #270.
+- The probes' reflection boils far more than their diffuse light (2.682 alone). #270, the probe-tile squares in the deck floor's reflection, may share that cause.
 
 ## Reproduction
 
