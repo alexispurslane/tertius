@@ -15,14 +15,14 @@
 //    that level.
 //  - The box spans the short history's level ± BoxWidth times the short history's own noise. Where the long history's
 //    level leaves it, the light has changed: the long history keeps its frames in the share of the box's half width
-//    to its distance from the short history, and at least ShortCap, and blends this frame's light again at that length.
-//    A jump of the light cuts it to ShortCap frames, so it follows the change as fast as the short one. A slow drift
-//    cuts it a little, to the length whose lag fits in the box, so it stays smooth. It grows long again where the new
-//    light holds. Where the long history moved to the box's edge and held ShortCap frames at each exit, as before #279,
-//    a reflection that drifted slowly under the station's spin followed in steps: the deck's floor flickered at 2.2
-//    times the spin-stopped view, and 1.12 times with the cut in share and a box of 4 (docs/research/issue-279).
-//  - Where the rise limit below cut this frame's light, a sparkle or a light that turns on, the long history also moves
-//    to the box's edge, so that a sparkle does not enter it.
+//    to its distance from the short history, and at least ShortCap, and blends this frame's light again at that length,
+//    with its rise limited as the short history takes it. A jump of the light cuts it to ShortCap frames, so it follows
+//    the change as fast as the short one. A slow drift cuts it a little, to the length whose lag fits in the box, so it
+//    stays smooth. It grows long again where the new light holds. Where the long history moved to the box's edge and
+//    held ShortCap frames at each exit, as before #279, a reflection that drifted slowly under the station's spin
+//    followed in steps: the deck's floor flickered at 2.2 times the spin-stopped view, and 1.12 times with the cut in
+//    share and a box of 4 (docs/research/issue-279). The rise limit keeps a sparkle out of the long history's new blend.
+//    With the fresh light there, a glossy floor beside two small lamps boiled at 0.125 against 0.025.
 //  - One frame raises the short history's level at most by RiseShare times itself and LeastRise. A ray that met a small
 //    bright light, a sparkle, raises the short history no more than that, so it does not cut the long one, and a light
 //    that turns on reaches the short history a few frames later. A fall has no limit.
@@ -203,9 +203,6 @@ Light blended(Light last, vec3 fresh, float cap)
     {
         l.frames = max(frames * half_ / abs(apart), ShortCap);
         l.long_ = mix(last.long_, limited, 1.0 / l.frames);
-        apart = levelOf(l.long_) - shortLevel;
-        if (freshLevel > risen && abs(apart) > half_)
-            l.long_ = mix(l.short_, l.long_, half_ / abs(apart));
     }
     return l;
 }
