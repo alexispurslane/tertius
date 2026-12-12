@@ -22,9 +22,15 @@
 // A box from the pixels around it, as the screen tracer's histories use, does not serve here: the probes' light is smooth
 // across pixels and noisy across frames, so such a box is too narrow to hold the noise.
 //
-// The record of the counts holds the frames of each long history, and in two halves of a word each, the frames since each
-// light's last marked frame and the noise of the two lights. The record after it holds the short histories, as the
-// history holds the long ones.
+// THE COUNTS RECORD (#271). Beside its long histories in the history, each pixel keeps a record of 4 words, 16 bytes:
+//  - word 0: the frames of the diffuse light's long history and of the reflection's, in 10 bits each, in steps of
+//    1 / FrameSteps of a frame; then the frames since each light's last marked frame, in 6 bits each, at most MostSince;
+//  - word 1: the noise of the two lights, in two halves;
+//  - words 2 and 3: the short histories of the diffuse light and of the reflection, each in a shared exponent.
+// The filter reads the record at each of its 4 taps, so its size is most of the filter's time. In 32 bytes, with the
+// frames and the diffuse short history in full floats, the filter took 0.404 ms on the deck at 2/3 scale on aleph, and in
+// 16 bytes 0.318 ms, with stills that differ by 0.001 display levels on average. The long history keeps its diffuse light
+// in full floats: in a shared exponent, its blend of 1 / LongCap would round away a change of the light under 5 % to 10 %.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -74,6 +80,40 @@ const float MovedHold = 4.0;
 
 // The frames since the last marked frame of a history without one.
 const float NeverMoved = 1.0e4;
+
+// The steps per frame of a long history's frames in the counts record. Its 10 bits hold up to 1023 / FrameSteps frames,
+// which must stay above LongCap.
+const float FrameSteps = 16.0;
+
+// The most frames since the last marked frame that the counts record holds. THE MOTION compares them only with
+// MovedHold, so a pixel at MostSince follows its light as one that never had a marked frame.
+const float MostSince = 63.0;
+
+// The counts record of a pixel (THE COUNTS RECORD): its lights' frames, frames since their last marked frame, noise
+// and short histories.
+struct Counts
+{
+    vec2 frames;
+    vec2 sinceMoved;
+    vec2 noise;
+    vec3 lightShort;
+    vec3 reflectionShort;
+};
+
+Counts unpackCounts(uvec4 word)
+{
+    uvec4 fields = uvec4(word.x, word.x >> 10, word.x >> 20, word.x >> 26) & uvec4(0x3FFu, 0x3FFu, 0x3Fu, 0x3Fu);
+    return Counts(vec2(fields.xy) / FrameSteps, vec2(fields.zw), unpackHalf2x16(word.y),
+        unpackSharedExponent(word.z), unpackSharedExponent(word.w));
+}
+
+uvec4 packCounts(Counts c)
+{
+    uvec2 frames = uvec2(round(c.frames * FrameSteps));
+    uvec2 since = uvec2(min(c.sinceMoved, vec2(MostSince)));
+    return uvec4(frames.x | (frames.y << 10) | (since.x << 20) | (since.y << 26), packHalf2x16(c.noise),
+        packSharedExponent(c.lightShort), packSharedExponent(c.reflectionShort));
+}
 
 // One light's histories and noise, and the frames of its long history.
 struct Light
@@ -157,18 +197,16 @@ void main()
             ivec2 texel = clamp(tapTexel(r, tap), ivec2(0), last - 1);
             uint t = uint(texel.y * last.x + texel.x);
             vec4 record = lastHistory.v[t];
-            vec4 counts = lastCounts.v[2u * t];
-            vec4 short_ = lastCounts.v[2u * t + 1u];
-            vec2 noise = unpackHalf2x16(floatBitsToUint(counts.w));
+            Counts counts = unpackCounts(floatBitsToUint(lastCounts.v[t]));
             light.long_ += w * record.rgb;
-            light.short_ += w * short_.rgb;
-            light.noise += w * noise.x;
-            light.frames += w * counts.x;
+            light.short_ += w * counts.lightShort;
+            light.noise += w * counts.noise.x;
+            light.frames += w * counts.frames.x;
             reflection.long_ += w * unpackSharedExponent(floatBitsToUint(record.a));
-            reflection.short_ += w * unpackSharedExponent(floatBitsToUint(short_.a));
-            reflection.noise += w * noise.y;
-            reflection.frames += w * counts.y;
-            sinceMoved = min(sinceMoved, unpackHalf2x16(floatBitsToUint(counts.z)) + 1.0);
+            reflection.short_ += w * counts.reflectionShort;
+            reflection.noise += w * counts.noise.y;
+            reflection.frames += w * counts.frames.y;
+            sinceMoved = min(sinceMoved, counts.sinceMoved + 1.0);
             weights += w;
         }
         light = Light(light.long_ / weights, light.short_ / weights, light.noise / weights, light.frames / weights);
@@ -179,8 +217,7 @@ void main()
     light = blended(light, fresh.rgb, sinceMoved.x < MovedHold ? MovedCap : LongCap);
     reflection = blended(reflection, freshReflection, sinceMoved.y < MovedHold ? MovedCap : LongCap);
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
-    ProbeVectors counts = ProbeVectors(probe.counts);
-    counts.v[2u * at] = vec4(light.frames, reflection.frames, uintBitsToFloat(packHalf2x16(sinceMoved)),
-        uintBitsToFloat(packHalf2x16(vec2(light.noise, reflection.noise))));
-    counts.v[2u * at + 1u] = vec4(light.short_, uintBitsToFloat(packSharedExponent(reflection.short_)));
+    Counts counts = Counts(vec2(light.frames, reflection.frames), sinceMoved, vec2(light.noise, reflection.noise),
+        light.short_, reflection.short_);
+    ProbeVectors(probe.counts).v[at] = uintBitsToFloat(packCounts(counts));
 }
