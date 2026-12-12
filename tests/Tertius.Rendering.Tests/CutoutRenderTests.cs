@@ -404,7 +404,11 @@ public sealed class CutoutRenderTests
             PreparedScene scene = renderer.LastScene;
             TheCardDrawsInTheCutoutRun(
                 scene,
-                [.. scene.DrawnTiles.Select(tile => tile.Commands).Where(runs => runs.Count > 0)]
+                [
+                    .. scene
+                        .DrawnTiles.SelectMany(tile => new[] { tile.Static ?? default, tile.Moving })
+                        .Where(runs => runs.Count > 0),
+                ]
             );
         }
         finally

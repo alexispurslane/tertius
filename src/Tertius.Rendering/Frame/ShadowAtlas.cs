@@ -5,8 +5,9 @@ namespace Tertius.Rendering;
 /// <summary>
 /// The local shadow atlas: one 2D array depth image of <see cref="Tiles"/> layers of <see cref="TileSize"/>² texels, one
 /// tile per layer, in the cascades' format, with reversed depth cleared to 0, and its <see cref="Bounds"/>, derived from
-/// each tile when <see cref="LocalShadowPass"/> draws it. The frames in flight share both, as they share the cascades. Its
-/// bindings and views: ARCHITECTURE.md, "Local shadows".
+/// each tile when <see cref="LocalShadowPass"/> draws it, and its <see cref="StaticImage"/>, the static depth of each tile
+/// (#254). The frames in flight share all three, as they share the cascades. Its bindings and views: ARCHITECTURE.md,
+/// "Local shadows".
 /// </summary>
 internal sealed unsafe class ShadowAtlas : IDisposable
 {
@@ -27,6 +28,7 @@ internal sealed unsafe class ShadowAtlas : IDisposable
 
     private readonly VulkanDevice device;
     private readonly ImageView[] layerViews;
+    private readonly ImageView[] staticLayerViews;
 
     /// <exception cref="ArgumentOutOfRangeException">Tiles is above the device's maxImageArrayLayers.</exception>
     public ShadowAtlas(
@@ -47,6 +49,7 @@ internal sealed unsafe class ShadowAtlas : IDisposable
         TileSize = setting.TileSize;
         Format = ShadowMap.ChooseFormat(device);
         layerViews = new ImageView[Tiles];
+        staticLayerViews = new ImageView[Tiles];
         Image = GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -54,7 +57,8 @@ internal sealed unsafe class ShadowAtlas : IDisposable
             format: Format,
             usage: ImageUsageFlags.DepthStencilAttachmentBit
                 | ImageUsageFlags.SampledBit
-                | ImageUsageFlags.TransferSrcBit,
+                | ImageUsageFlags.TransferSrcBit
+                | ImageUsageFlags.TransferDstBit,
             mipLevels: 1,
             name: "local shadow atlas",
             arrayLayers: (uint)Tiles,
@@ -74,8 +78,21 @@ internal sealed unsafe class ShadowAtlas : IDisposable
                 arrayLayers: (uint)Tiles,
                 arrayView: true
             );
+            StaticImage = GpuImage.Create(
+                device: device,
+                allocator: allocator,
+                extent: new((uint)TileSize, (uint)TileSize),
+                format: Format,
+                usage: ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.TransferSrcBit,
+                mipLevels: 1,
+                name: "local shadow static depths",
+                arrayLayers: (uint)Tiles
+            );
             for (int i = 0; i < layerViews.Length; i++)
+            {
                 layerViews[i] = Image.CreateLayerView((uint)i);
+                staticLayerViews[i] = StaticImage.CreateLayerView((uint)i);
+            }
             BoundsSet = layouts.AllocateShadowBoundsSet();
             layouts.WriteImage(set: BoundsSet, binding: 0, arrayElement: 0, image: Image);
             layouts.WriteStorageImage(set: BoundsSet, binding: 1, image: Bounds);
@@ -109,6 +126,13 @@ internal sealed unsafe class ShadowAtlas : IDisposable
     /// </summary>
     public GpuImage Bounds { get; }
 
+    /// <summary>
+    /// The static depth of every tile, one layer per tile, in the atlas's format: the depth of only the casters that were
+    /// still when <see cref="LocalShadowPass"/> last drew it (<see cref="ShadowTiles"/>). A drawn tile starts as a copy of
+    /// its static depth. Nothing samples it.
+    /// </summary>
+    public GpuImage StaticImage { get; }
+
     /// <summary>The set of <see cref="DescriptorLayouts.ShadowBoundsLayout"/>: the atlas and <see cref="Bounds"/>.</summary>
     public DescriptorSet BoundsSet { get; }
 
@@ -125,13 +149,18 @@ internal sealed unsafe class ShadowAtlas : IDisposable
     /// <summary>The view of one tile's layer, for rendering into it.</summary>
     public ImageView LayerView(int layer) => layerViews[layer];
 
+    /// <summary>The view of one tile's layer of <see cref="StaticImage"/>, for rendering into it.</summary>
+    public ImageView StaticLayerView(int layer) => staticLayerViews[layer];
+
     public void Dispose()
     {
-        foreach (ImageView view in layerViews)
+        foreach (ImageView view in layerViews.Concat(staticLayerViews))
             if (view.Handle != 0)
                 device.Vk.DestroyImageView(device.Device, view, null);
         Array.Clear(layerViews);
-        // A constructor that failed disposes before it created the bounds.
+        Array.Clear(staticLayerViews);
+        // A constructor that failed disposes before it created the bounds or the static depths.
+        StaticImage?.Dispose();
         Bounds?.Dispose();
         Image.Dispose();
     }

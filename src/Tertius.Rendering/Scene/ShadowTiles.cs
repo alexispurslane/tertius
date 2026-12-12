@@ -16,13 +16,25 @@ internal readonly partial struct TileAim;
 /// <summary>One tile of a frame: its layer, the index of its light in PreparedScene.Lights, and its aim.</summary>
 internal readonly record struct TileView(int Layer, int Light, TileAim Aim);
 
-/// <summary>A tile view to draw this frame, with its casters: CasterIndices[First] to CasterIndices[First + Count − 1].</summary>
-internal readonly record struct TileDraw(int View, int First, int Count);
+/// <summary>A run of casters of a frame's draws: CasterIndices[First] to CasterIndices[First + Count − 1].</summary>
+internal readonly record struct CasterRun(int First, int Count);
+
+/// <summary>
+/// A tile view to draw this frame. When <paramref name="Static"/> names a run, the frame first draws those casters into the
+/// layer's static depth. The layer then starts from its static depth and takes the <paramref name="Moving"/> casters over
+/// it.
+/// </summary>
+internal readonly record struct TileDraw(int View, CasterRun? Static, CasterRun Moving);
 
 /// <summary>
 /// The CPU side of the local shadow atlas (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, "The budget", "The cache"): which light holds
 /// which layer, and what each layer holds, as of the last submitted frame. <see cref="Update"/> chooses a frame's layers
-/// and draws; <see cref="Drew"/> keeps them once the frame is submitted. Invariants, checked by AssertInvariants after Drew:
+/// and draws; <see cref="Drew"/> keeps them once the frame is submitted. Each layer also keeps a static depth (#254): the depth of
+/// only the casters that were still, unchanged since the frame that last drew the layer, when that depth was drawn. A
+/// stale layer starts from its static depth and draws its moving casters over it. Depth testing keeps the nearest depth
+/// of each texel whatever the order of the draws, so the layer holds what a draw of every caster from nothing holds, bit
+/// for bit. The static depth is drawn again when the set of still casters differs from its casters, when one of them
+/// changed since it was drawn, or when the lens of the tile changed. Invariants, checked by AssertInvariants after Drew:
 /// <list type="bullet">
 /// <item>A layer belongs to at most one light.</item>
 /// <item>A light holds 1 or 6 layers.</item>
@@ -30,6 +42,7 @@ internal readonly record struct TileDraw(int View, int First, int Count);
 /// <item>No two views of a frame share a layer.</item>
 /// <item>A layer without a view of the last submitted frame holds no record.</item>
 /// <item>A record's casters' pose ranges follow one another in caster order from 0 and end at the end of its pose rows.</item>
+/// <item>A layer holds a static record exactly when it holds a record, and both name the same light's entity.</item>
 /// </list>
 /// </summary>
 internal sealed class ShadowTiles
@@ -74,6 +87,9 @@ internal sealed class ShadowTiles
     /// <summary>What each layer holds, from the submitted frame that drew it, or null for a free layer.</summary>
     private readonly TileRecord?[] records;
 
+    /// <summary>What each layer's static depth holds, from the submitted frame that drew it, or null for a free layer.</summary>
+    private readonly TileRecord?[] staticRecords;
+
     /// <summary>Records of freed layers, kept so that a layer taken again allocates nothing.</summary>
     private readonly Stack<TileRecord> spareRecords = new();
 
@@ -85,6 +101,8 @@ internal sealed class ShadowTiles
     private readonly List<int> reachable = [];
     private readonly List<int> tileCasters = [];
     private readonly List<(int Mesh, int Caster)> meshOrder = [];
+    private readonly List<int> stillCasters = [];
+    private readonly List<int> movingCasters = [];
 
     // The frame in flight: what the last Update chose, which Drew keeps once the frame is submitted, and the next Update
     // drops when no Drew came (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, "The cache").
@@ -94,6 +112,9 @@ internal sealed class ShadowTiles
 
     /// <summary>The records of the views that the frame in flight draws, by layer.</summary>
     private readonly List<(int Layer, TileRecord Record)> drawnRecords = [];
+
+    /// <summary>The static records of the views whose static depth the frame in flight draws again, by layer.</summary>
+    private readonly List<(int Layer, TileRecord Record)> drawnStaticRecords = [];
 
     /// <summary>The layer of each view of the frame in flight, its light's entity, and its light's tier.</summary>
     private readonly List<(int Layer, Entity LightEntity, MainViewTier Tier)> frameTiles = [];
@@ -107,6 +128,7 @@ internal sealed class ShadowTiles
         Layers = layers;
         TileSize = tileSize;
         records = new TileRecord?[layers];
+        staticRecords = new TileRecord?[layers];
         layerLights = new int[layers];
         Array.Fill(layerLights, NoLight);
     }
@@ -140,9 +162,8 @@ internal sealed class ShadowTiles
         casterIndices.Clear();
         frameTiles.Clear();
         // A frame that was never submitted drew nothing, so its records go back unused.
-        foreach ((int _, TileRecord record) in drawnRecords)
-            spareRecords.Push(record);
-        drawnRecords.Clear();
+        ReturnUnsubmitted(drawnRecords);
+        ReturnUnsubmitted(drawnStaticRecords);
         Grant(lights: lights, camera: camera);
         Allot(lights);
 
@@ -166,27 +187,52 @@ internal sealed class ShadowTiles
     {
         for (int layer = 0; layer < Layers; layer++)
         {
-            if (layerLights[layer] != NoLight || records[layer] is not { } freed)
+            if (layerLights[layer] != NoLight)
                 continue;
-            spareRecords.Push(freed);
-            records[layer] = null;
+            Free(layerRecords: records, layer: layer);
+            Free(layerRecords: staticRecords, layer: layer);
         }
 
-        foreach ((int layer, TileRecord record) in drawnRecords)
-        {
-            if (records[layer] is { } replaced)
-                spareRecords.Push(replaced);
-            records[layer] = record;
-        }
+        KeepDrawn(layerRecords: records, drawn: drawnRecords);
+        KeepDrawn(layerRecords: staticRecords, drawn: drawnStaticRecords);
 
         // Every view's layer now holds a record, a kept one or the one that the frame drew (AssertInvariants).
         foreach ((int layer, Entity _, MainViewTier tier) in frameTiles)
             if (records[layer] is { } kept)
                 kept.Tier = tier;
 
-        drawnRecords.Clear();
         drawnTiles.Clear();
         drawnTiles.AddRange(frameTiles);
+    }
+
+    /// <summary>Gives the records of a frame that was never submitted back unused: it drew nothing.</summary>
+    private void ReturnUnsubmitted(List<(int Layer, TileRecord Record)> drawn)
+    {
+        foreach ((int _, TileRecord record) in drawn)
+            spareRecords.Push(record);
+        drawn.Clear();
+    }
+
+    /// <summary>Frees the record of <paramref name="layer"/> in <paramref name="layerRecords"/>, if it holds one.</summary>
+    private void Free(TileRecord?[] layerRecords, int layer)
+    {
+        if (layerRecords[layer] is not { } freed)
+            return;
+        spareRecords.Push(freed);
+        layerRecords[layer] = null;
+    }
+
+    /// <summary>Puts the records that a submitted frame drew in their layers, in place of the ones they replace.</summary>
+    private void KeepDrawn(TileRecord?[] layerRecords, List<(int Layer, TileRecord Record)> drawn)
+    {
+        foreach ((int layer, TileRecord record) in drawn)
+        {
+            if (layerRecords[layer] is { } replaced)
+                spareRecords.Push(replaced);
+            layerRecords[layer] = record;
+        }
+
+        drawn.Clear();
     }
 
     /// <summary>The near plane of every tile of <paramref name="light"/>, in m from it: max(radius, <see cref="DepthRanges.NearPlane"/>).</summary>
@@ -259,6 +305,13 @@ internal sealed class ShadowTiles
 
         foreach (TileRecord record in records.OfType<TileRecord>())
             Contract.Invariant(PoseRangesTile(record));
+
+        for (int layer = 0; layer < Layers; layer++)
+            Contract.Invariant(
+                staticRecords[layer] is { } kept
+                    ? records[layer]?.LightEntity == kept.LightEntity && PoseRangesTile(kept)
+                    : records[layer] is null
+            );
     }
 
     /// <summary>Whether the record's casters' pose ranges lie end to end from 0 to the end of its pose rows, in caster order.</summary>
@@ -468,17 +521,116 @@ internal sealed class ShadowTiles
                 );
             if (cached)
                 continue;
+            SortStill(record: records[layer], frustum: frustum, light: lights[light], placed: placed, deformed: deformed, seen: seen);
             Record(
+                into: drawnRecords,
                 layer: layer,
                 frustum: frustum,
                 light: lights[light],
                 placed: placed,
                 deformed: deformed,
-                seen: seen
+                casters: seen
             );
-            draws.Add(new(View: views.Count - 1, First: casterIndices.Count, Count: seen.Length));
-            AppendInMeshOrder(placed: placed, seen: seen);
+            CasterRun? staticRun = null;
+            if (!KeepsStaticDepth(kept: staticRecords[layer], frustum: frustum, light: lights[light], placed: placed, deformed: deformed))
+            {
+                Record(
+                    into: drawnStaticRecords,
+                    layer: layer,
+                    frustum: frustum,
+                    light: lights[light],
+                    placed: placed,
+                    deformed: deformed,
+                    casters: CollectionsMarshal.AsSpan(stillCasters)
+                );
+                staticRun = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(stillCasters));
+            }
+
+            CasterRun moving = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(movingCasters));
+            draws.Add(new(View: views.Count - 1, Static: staticRun, Moving: moving));
         }
+    }
+
+    /// <summary>
+    /// Sorts the <paramref name="seen"/> casters, in list order, into <see cref="stillCasters"/>, those that the
+    /// <paramref name="record"/> of the frame that last drew the layer holds unchanged, and <see cref="movingCasters"/>,
+    /// the others. With no record, or one drawn through another lens, nothing tells the casters apart, so all count as still:
+    /// the first frame that moves one takes it out of the static depth.
+    /// </summary>
+    private void SortStill(
+        TileRecord? record,
+        in TileFrustum frustum,
+        in PreparedLight light,
+        ReadOnlySpan<PreparedInstance> placed,
+        DeformedMeshes deformed,
+        ReadOnlySpan<int> seen
+    )
+    {
+        stillCasters.Clear();
+        movingCasters.Clear();
+        if (record is null || !SameLens(record: record, frustum: frustum, light: light, tileSize: TileSize))
+        {
+            stillCasters.AddRange(seen);
+            return;
+        }
+
+        // Both lists follow the snapshot's order, so each caster is looked for after the last one found.
+        int next = 0;
+        foreach (int index in seen)
+        {
+            ref readonly PreparedInstance now = ref placed[index];
+            int at = next;
+            while (at < record.Casters.Count && (record.Casters[at].Entity != now.Entity || record.Casters[at].Part != now.Part))
+                at++;
+            bool still =
+                at < record.Casters.Count
+                && Unchanged(
+                    record: record,
+                    was: record.Casters[at],
+                    now: now,
+                    frustum: frustum,
+                    light: light,
+                    deformed: deformed,
+                    tileSize: TileSize
+                );
+            if (at < record.Casters.Count)
+                next = at + 1;
+            (still ? stillCasters : movingCasters).Add(index);
+        }
+    }
+
+    /// <summary>
+    /// Whether the layer's static depth, drawn with the casters of <paramref name="kept"/>, still holds the depth of
+    /// <see cref="stillCasters"/>: the same lens, the same casters in the same order, and each one unchanged.
+    /// </summary>
+    private bool KeepsStaticDepth(
+        TileRecord? kept,
+        in TileFrustum frustum,
+        in PreparedLight light,
+        ReadOnlySpan<PreparedInstance> placed,
+        DeformedMeshes deformed
+    )
+    {
+        if (
+            kept is null
+            || !SameLens(record: kept, frustum: frustum, light: light, tileSize: TileSize)
+            || kept.Casters.Count != stillCasters.Count
+        )
+            return false;
+        for (int i = 0; i < stillCasters.Count; i++)
+            if (
+                !Unchanged(
+                    record: kept,
+                    was: kept.Casters[i],
+                    now: placed[stillCasters[i]],
+                    frustum: frustum,
+                    light: light,
+                    deformed: deformed,
+                    tileSize: TileSize
+                )
+            )
+                return false;
+        return true;
     }
 
     /// <summary>The reachable casters that the tile's frustum holds, in list order, into <see cref="tileCasters"/>.</summary>
@@ -508,41 +660,71 @@ internal sealed class ShadowTiles
         int tileSize
     )
     {
+        if (!SameLens(record: record, frustum: frustum, light: light, tileSize: tileSize) || record.Casters.Count != seen.Length)
+            return true;
+        for (int i = 0; i < seen.Length; i++)
+            if (
+                !Unchanged(
+                    record: record,
+                    was: record.Casters[i],
+                    now: placed[seen[i]],
+                    frustum: frustum,
+                    light: light,
+                    deformed: deformed,
+                    tileSize: tileSize
+                )
+            )
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the record was drawn through the tile's lens: the same light and aim, the same projection, and an aim
+    /// turned by less than a quarter of a texel at the tile's edge.
+    /// </summary>
+    private static bool SameLens(TileRecord record, in TileFrustum frustum, in PreparedLight light, int tileSize)
+    {
         bool sameTile = record.LightEntity == light.Entity && record.Frustum.Aim == frustum.Aim;
         bool sameProjection = record.Frustum.Near == frustum.Near && record.Frustum.TanHalf == frustum.TanHalf;
         if (!sameTile || !sameProjection)
-            return true;
-
-        // A quarter of a texel at 1 m from the light along the axis, which is also a quarter of a texel's angle there.
-        float axisQuarter = StaleTexels * frustum.TexelPerMeter(tileSize);
+            return false;
         // A turn of the aim moves the image at the tile's edge the most.
-        bool turned = Turn(record.Frustum.Basis, frustum.Basis) >= axisQuarter * frustum.EdgeTexelShare;
-        if (turned || record.Casters.Count != seen.Length)
-            return true;
+        return Turn(record.Frustum.Basis, frustum.Basis) < AxisQuarter(frustum, tileSize) * frustum.EdgeTexelShare;
+    }
 
-        for (int i = 0; i < seen.Length; i++)
-        {
-            RecordedCaster was = record.Casters[i];
-            ref readonly PreparedInstance now = ref placed[seen[i]];
-            // A deformed copy's frame mesh changes with the jobs before it, so the record names its static mesh. The
-            // material decides which texels cast: a cutout casts only its core.
-            bool sameCaster =
-                was.Entity == now.Entity
-                && was.Part == now.Part
-                && was.Mesh == deformed.SourceOf(now.Mesh)
-                && was.Material == now.Material;
-            if (!sameCaster || !SamePose(record: record, was: was, now: deformed.PoseOf(now.Mesh)))
-                return true;
-            Vector3 offset = now.Position - light.Position;
-            float nearest = MathF.Max(offset.Length() - now.Radius, frustum.Near);
-            float quarter = axisQuarter * nearest * frustum.TexelShareOver(offset: offset, radius: now.Radius);
-            float largestInput = MathF.Max(MathF.Max(now.Position.Length(), light.Position.Length()), now.Radius);
-            float rounding = RoundingShare * largestInput;
-            if (Movement(was: was, now: now, offset: offset) >= MathF.Max(quarter, rounding))
-                return true;
-        }
+    /// <summary>A quarter of a texel at 1 m from the light along the axis, which is also a quarter of a texel's angle there.</summary>
+    private static float AxisQuarter(in TileFrustum frustum, int tileSize) => StaleTexels * frustum.TexelPerMeter(tileSize);
 
-        return false;
+    /// <summary>
+    /// Whether the caster <paramref name="now"/> is the recorded caster <paramref name="was"/>, unchanged: the same entity,
+    /// part, static mesh, material and pose rows, moved by less than a quarter of a texel where it shows and by no more
+    /// than float rounding of its pose.
+    /// </summary>
+    private static bool Unchanged(
+        TileRecord record,
+        in RecordedCaster was,
+        in PreparedInstance now,
+        in TileFrustum frustum,
+        in PreparedLight light,
+        DeformedMeshes deformed,
+        int tileSize
+    )
+    {
+        // A deformed copy's frame mesh changes with the jobs before it, so the record names its static mesh. The
+        // material decides which texels cast: a cutout casts only its core.
+        bool sameCaster =
+            was.Entity == now.Entity
+            && was.Part == now.Part
+            && was.Mesh == deformed.SourceOf(now.Mesh)
+            && was.Material == now.Material;
+        if (!sameCaster || !SamePose(record: record, was: was, now: deformed.PoseOf(now.Mesh)))
+            return false;
+        Vector3 offset = now.Position - light.Position;
+        float nearest = MathF.Max(offset.Length() - now.Radius, frustum.Near);
+        float quarter = AxisQuarter(frustum, tileSize) * nearest * frustum.TexelShareOver(offset: offset, radius: now.Radius);
+        float largestInput = MathF.Max(MathF.Max(now.Position.Length(), light.Position.Length()), now.Radius);
+        float rounding = RoundingShare * largestInput;
+        return Movement(was: was, now: now, offset: offset) < MathF.Max(quarter, rounding);
     }
 
     /// <summary>
@@ -557,16 +739,18 @@ internal sealed class ShadowTiles
     }
 
     /// <summary>
-    /// Writes the record of the layer's tile in this frame, with its <paramref name="seen"/> casters and the pose rows of
-    /// the posed ones, into <see cref="drawnRecords"/>, which <see cref="Drew"/> keeps.
+    /// Writes a record of the layer's tile in this frame, with <paramref name="casters"/> and the pose rows of the posed
+    /// ones, into <paramref name="into"/>, <see cref="drawnRecords"/> or <see cref="drawnStaticRecords"/>, which
+    /// <see cref="Drew"/> keeps.
     /// </summary>
     private void Record(
+        List<(int Layer, TileRecord Record)> into,
         int layer,
         in TileFrustum frustum,
         in PreparedLight light,
         ReadOnlySpan<PreparedInstance> placed,
         DeformedMeshes deformed,
-        ReadOnlySpan<int> seen
+        ReadOnlySpan<int> casters
     )
     {
         TileRecord record = spareRecords.TryPop(out TileRecord? spare) ? spare : new();
@@ -574,7 +758,7 @@ internal sealed class ShadowTiles
         record.Frustum = frustum;
         record.Casters.Clear();
         record.Poses.Clear();
-        foreach (int index in seen)
+        foreach (int index in casters)
         {
             ref readonly PreparedInstance caster = ref placed[index];
             ReadOnlySpan<Vector4> pose = deformed.PoseOf(caster.Mesh);
@@ -594,19 +778,24 @@ internal sealed class ShadowTiles
             record.Poses.AddRange(pose);
         }
 
-        drawnRecords.Add((layer, record));
+        into.Add((layer, record));
     }
 
-    /// <summary>Appends the <paramref name="seen"/> casters to <see cref="casterIndices"/> by mesh, and in list order within a mesh.</summary>
-    private void AppendInMeshOrder(ReadOnlySpan<PreparedInstance> placed, ReadOnlySpan<int> seen)
+    /// <summary>
+    /// Appends <paramref name="casters"/> to <see cref="casterIndices"/> by mesh, and in list order within a mesh, and
+    /// returns their run.
+    /// </summary>
+    private CasterRun AppendInMeshOrder(ReadOnlySpan<PreparedInstance> placed, ReadOnlySpan<int> casters)
     {
+        int first = casterIndices.Count;
         meshOrder.Clear();
-        foreach (int index in seen)
+        foreach (int index in casters)
             meshOrder.Add((placed[index].Mesh, Caster: index));
         // A tuple sorts by mesh, then by index, so the order is total and the same in every run.
         meshOrder.Sort();
         foreach ((int _, int caster) in meshOrder)
             casterIndices.Add(caster);
+        return new(First: first, Count: casters.Length);
     }
 
     /// <summary>A near light that casts shadows, the tier and the rank irradiance, in W/m², at which it ranks for tiles.</summary>

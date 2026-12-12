@@ -10,7 +10,7 @@ namespace Tertius.Rendering.Tests;
 /// (https://github.com/alexispurslane/tertius/wiki/environment-map, decision 20), and the margin by which a holder keeps its tiles (settled fork 2). Every
 /// frame is submitted, then checks the invariants, unless a test says otherwise.
 /// </summary>
-public sealed class ShadowTilesTests
+public sealed partial class ShadowTilesTests
 {
     private const int TileSize = 512;
 
@@ -136,7 +136,7 @@ public sealed class ShadowTilesTests
         [.. views.Where(view => view.Light == light).Select(view => view.Layer)];
 
     private static int[] CastersOf(ShadowTiles tiles, TileDraw draw) =>
-        [.. Enumerable.Range(draw.First, draw.Count).Select(index => tiles.CasterIndices[index])];
+        [.. RunOf(tiles, draw.Static ?? default), .. RunOf(tiles, draw.Moving)];
 
     /// <summary>
     /// The draws of a frame with one spot light and one caster of <paramref name="scale"/>, 1 by default, then with the
@@ -729,7 +729,7 @@ public sealed class ShadowTilesTests
 
         draws
             .Should()
-            .Equal([new TileDraw(View: 0, First: 0, Count: 1)], "the tile of the old lamp is not the new lamp's");
+            .Equal([new TileDraw(View: 0, Static: new(First: 0, Count: 1), Moving: new(First: 1, Count: 0))], "the tile of the old lamp is not the new lamp's");
     }
 
     [Fact]
@@ -753,7 +753,7 @@ public sealed class ShadowTilesTests
 
         List<TileDraw> second = Frame(tiles, [Spot(entity: 1)], casters).Draws;
 
-        first.Should().Equal(new TileDraw(View: 0, First: 0, Count: 1));
+        first.Should().Equal(new TileDraw(View: 0, Static: new(First: 0, Count: 1), Moving: new(First: 1, Count: 0)));
         second.Should().BeEmpty();
     }
 
@@ -1324,7 +1324,7 @@ public sealed class ShadowTilesTests
     {
         var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
 
-        Frame(tiles, [Spot(entity: 1)]).Draws.Should().Equal(new TileDraw(View: 0, First: 0, Count: 0));
+        Frame(tiles, [Spot(entity: 1)]).Draws.Should().Equal(new TileDraw(View: 0, Static: new(First: 0, Count: 0), Moving: new(First: 0, Count: 0)));
     }
 
     [Theory]
@@ -1337,7 +1337,7 @@ public sealed class ShadowTilesTests
 
         List<TileDraw> draws = Frame(tiles, [Spot(entity: 1)], [caster]).Draws;
 
-        draws.Single().Count.Should().Be(expectedCasters, "a caster is drawn when its sphere comes within the reach");
+        Drawn(draws.Single()).Should().Be(expectedCasters, "a caster is drawn when its sphere comes within the reach");
     }
 
     [Fact]
@@ -1349,7 +1349,7 @@ public sealed class ShadowTilesTests
         (List<TileView> views, List<TileDraw> draws) = Frame(tiles, [Point(entity: 1)], casters);
 
         draws
-            .Where(draw => draw.Count > 0)
+            .Where(draw => Drawn(draw) > 0)
             .Select(draw => views[draw.View].Aim)
             .Should()
             .Equal(new TileAim(new FaceAim(CubeFace.PositiveX)));
@@ -1367,7 +1367,7 @@ public sealed class ShadowTilesTests
         (List<TileView> views, List<TileDraw> draws) = Frame(tiles, [Point(entity: 1)], casters);
 
         draws
-            .Where(draw => draw.Count > 0)
+            .Where(draw => Drawn(draw) > 0)
             .Select(draw => views[draw.View].Aim)
             .Should()
             .Equal(new TileAim(new FaceAim(CubeFace.PositiveX)), new TileAim(new FaceAim(CubeFace.PositiveY)));
@@ -1384,7 +1384,7 @@ public sealed class ShadowTilesTests
 
         List<TileDraw> draws = Frame(tiles, [Spot(entity: 1)], casters).Draws;
 
-        draws.Single().Count.Should().Be(expectedCasters);
+        Drawn(draws.Single()).Should().Be(expectedCasters);
     }
 
     [Fact]
@@ -1398,7 +1398,7 @@ public sealed class ShadowTilesTests
 
         List<TileDraw> draws = Frame(tiles, [Spot(entity: 1)], casters).Draws;
 
-        draws.Single().Count.Should().Be(1);
+        Drawn(draws.Single()).Should().Be(1);
     }
 
     [Fact]
@@ -1407,9 +1407,8 @@ public sealed class ShadowTilesTests
         var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
         PreparedInstance[] casters = [Caster(entity: 7, position: new(-1.2f, 0, 0), radius: 1)];
 
-        Frame(tiles, [Spot(entity: 1)], casters)
-            .Draws.Single()
-            .Count.Should()
+        Drawn(Frame(tiles, [Spot(entity: 1)], casters).Draws.Single())
+            .Should()
             .Be(0, "the sphere lies wholly behind the light, though it comes nearer the cone's side than its radius");
     }
 
@@ -1421,7 +1420,7 @@ public sealed class ShadowTilesTests
         Vector3 position = 10 * new Vector3(MathF.Cos(0.6f), MathF.Sin(0.6f), 0);
         PreparedInstance[] casters = [Caster(entity: 7, position: position, radius: 1)];
 
-        Frame(tiles, [Spot(entity: 1)], casters).Draws.Single().Count.Should().Be(1);
+        Drawn(Frame(tiles, [Spot(entity: 1)], casters).Draws.Single()).Should().Be(1);
     }
 
     [Fact]
@@ -1432,7 +1431,7 @@ public sealed class ShadowTilesTests
         Vector3 position = 10 * Vector3.Normalize(new Vector3(1, 0.5f, 0.5f));
         PreparedInstance[] casters = [Caster(entity: 7, position: position, radius: 0.01f)];
 
-        Frame(tiles, [Spot(entity: 1)], casters).Draws.Single().Count.Should().Be(0);
+        Drawn(Frame(tiles, [Spot(entity: 1)], casters).Draws.Single()).Should().Be(0);
     }
 
     [Fact]
@@ -1447,7 +1446,7 @@ public sealed class ShadowTilesTests
         (List<TileView> views, List<TileDraw> draws) = Frame(tiles, [Point(entity: 1)], casters);
 
         draws
-            .Where(draw => draw.Count > 0)
+            .Where(draw => Drawn(draw) > 0)
             .Select(draw => views[draw.View].Aim)
             .Should()
             .Contain(new TileAim(new FaceAim(CubeFace.PositiveX)));
@@ -1459,7 +1458,7 @@ public sealed class ShadowTilesTests
         var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
         PreparedInstance[] casters = [Caster(entity: 7, position: new(-0.5f, 0, 0), radius: 1)];
 
-        Frame(tiles, [Spot(entity: 1)], casters).Draws.Single().Count.Should().Be(1);
+        Drawn(Frame(tiles, [Spot(entity: 1)], casters).Draws.Single()).Should().Be(1);
     }
 
     [Fact]
@@ -1492,7 +1491,7 @@ public sealed class ShadowTilesTests
         (List<TileView> views, List<TileDraw> draws) = Frame(tiles, [Point(entity: 1)], casters);
 
         draws
-            .Where(draw => draw.Count > 0)
+            .Where(draw => Drawn(draw) > 0)
             .Select(draw => (views[draw.View].Aim, Casters: CastersOf(tiles, draw).Single()))
             .Should()
             .Equal(
