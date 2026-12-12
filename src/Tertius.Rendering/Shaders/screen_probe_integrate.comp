@@ -159,23 +159,12 @@ vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
 void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weights[9], out float above)
 {
     ivec2 base = min(ivec2(equalAreaSquare(direction) * float(ProbeCells)), ivec2(ProbeCells - 1u));
-    int last = int(ProbeCells) - 1;
     float total = 0.0;
     above = 0.0;
     for (int k = 0; k < 9; k++)
     {
-        ivec2 c = base + ivec2(k % 3 - 1, k / 3 - 1);
-        if (c.x < 0 || c.x > last)
-        {
-            c.x = clamp(c.x, 0, last);
-            c.y = last - c.y;
-        }
-        if (c.y < 0 || c.y > last)
-        {
-            c.y = clamp(c.y, 0, last);
-            c.x = last - c.x;
-        }
-        cells[k] = uint(c.y) * ProbeCells + uint(c.x);
+        cells[k] = cellBeside(base, ivec2(k % 3 - 1, k / 3 - 1));
+        ivec2 c = ivec2(cells[k] % ProbeCells, cells[k] / ProbeCells);
         bool counted = false;
         for (int j = 0; j < k; j++)
             counted = counted || cells[j] == cells[k];

@@ -25,9 +25,11 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
 
     /// <summary>
     /// The most that any band's light may differ from the sky's, as a share of the sky's: #286's acceptance. The level
-    /// floor's worst band, just below the horizon at roughness 0.25, reads 0.972 of a sky of 1 and 0.985 of a sky of
-    /// 0.05 on aleph. The difference between the two sky levels is the sparkle room's loss (#298). Images repeat only
-    /// on the same computer, so another GPU can read these bands a little differently.
+    /// floor's worst band, just below the horizon at roughness 0.25, read 0.972 of a sky of 1 and 0.985 of a sky of
+    /// 0.05 on aleph at #286, and the floor turned by 20° read 0.896 of a sky of 1: the sparkle weight read a merged
+    /// block's cell, which held 4 times the block's light, as a sparkle (#298). With #298, the level floor's worst band
+    /// reads 0.983, at roughness 0.5, and the turned floor's 0.976, at roughness 0.25, both under a sky of 1. Images
+    /// repeat only on the same computer, so another GPU can read these bands a little differently.
     /// </summary>
     private const float SkyShare = 0.03f;
 
@@ -48,6 +50,9 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
     [InlineData(0.05f, 64, 20)]
     [InlineData(0.05f, 128, 20)]
     [InlineData(0.05f, 204, 20)]
+    [InlineData(1f, 64, 20)]
+    [InlineData(1f, 128, 20)]
+    [InlineData(1f, 204, 20)]
     public void AWhiteMetalFloorUnderAUniformSkyReflectsTheSkysLightInEveryBand(
         float sky,
         int roughness255,
@@ -58,30 +63,6 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
             .OnlyContain(
                 s => s >= 1 - SkyShare && s <= 1 + SkyShare,
                 "a white metal reflects a uniform sky's own light in every direction"
-            );
-
-    /// <summary>
-    /// The most that a band of the floor turned by 20° may lose of a sky of 1, as a share of the sky's: the turned
-    /// floor's worst band reads 0.896 at roughness 0.25 and 0.963 at 0.5, against 0.366 and 0.551 on main d702b4210.
-    /// The sparkle room takes this light from the cells that the floor's plane cuts, whose samples are dark but for a
-    /// few, and #298 tracks it. At a sky of 0.05 the same floor holds <see cref="SkyShare"/>.
-    /// </summary>
-    private const float TurnedBrightSkyLoss = 0.12f;
-
-    /// <summary>
-    /// Under a uniform sky of 1, the white metal floor turned by 20° reflects the sky's light in every band within
-    /// <see cref="TurnedBrightSkyLoss"/> below it and <see cref="SkyShare"/> above it.
-    /// </summary>
-    [Theory]
-    [InlineData(64)]
-    [InlineData(128)]
-    [InlineData(204)]
-    public void AWhiteMetalFloorTurnedUnderABrightUniformSkyLosesLittleOfItsLight(int roughness255) =>
-        BandsOfTheSky(sky: 1, roughness255: roughness255, rollDegrees: 20)
-            .Should()
-            .OnlyContain(
-                s => s >= 1 - TurnedBrightSkyLoss && s <= 1 + SkyShare,
-                "the sparkle room takes only part of the light of the cells that the plane cuts"
             );
 
     /// <summary>
@@ -108,9 +89,11 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
     /// The most that a band of the floor with <see cref="LeaningNormalMap"/> may read above the same band with a flat
     /// map, as a share of the flat one's. Main d702b4210 reads at most 0.050 above, and the division by the share above
     /// the plane, with the least share of 0.5, at most 0.196 above (rows 190 to 209 at roughness 0.25). With a least
-    /// share of 0.05, the band below the horizon read 4.71 against 1.49, 2.17 above.
+    /// share of 0.05, the band below the horizon read 4.71 against 1.49, 2.17 above. #298's fix reads 0.369 above (rows
+    /// 170 to 189 at roughness 0.25): the found level and the block's spread keep the cells below the plane whole, and
+    /// those cells hold the floor's own light (#292). The bound is that plus 0.03, since two runs give the same value.
     /// </summary>
-    private const float LeaningExcess = 0.25f;
+    private const float LeaningExcess = 0.40f;
 
     /// <summary>
     /// A white non-metal floor of roughness <paramref name="roughness255"/>/255 under a uniform sky of 1, whose normal

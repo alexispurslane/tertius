@@ -41,6 +41,24 @@
 //    main. The doorway's light moves the probe's mean, and so the room of every cell.
 // A neighbor off this probe's plane, of place under 0.5, gives the second brightest no level, since it may see another
 // light.
+//
+// THE FOUND LEVEL (#298). A cell's light is the sum of its rays' light over their density, so a cell that a guided ray
+// left empty holds 0, and a merged block's cell or a cell that a guided ray met twice holds up to 4 times its light
+// (THE RAYS' SHARE in screen_probe_trace.comp). The harmonics need those unbiased sums (#242), so the samples keep
+// them, and the average reads them. The sparkle weight instead judges each sample by the luminance that its rays found:
+// in the first pass, the cell's light over its rays' coverage (THE CELL'S COVERAGE in screen_probe.glsl). A sample that
+// is 4 times the light because few rays covered it is then not read as a sparkle. In the second pass each cell already
+// holds a mean, so its luminance is the level. Without the found level, a white metal floor turned 20° under a uniform
+// sky of 1 reflected 0.962 of it at roughness 0.25 (UniformSkyReflectionTests), and with it 0.973.
+//
+// THE BESIDE ROOM (#298). The room is at least BesideRoom times the mean luminance of the 8 cells beside this one in
+// the same probe. A small bright opening, such as a doorway, lights a few cells of a probe: they barely raise the
+// probe's mean, and every neighbor's same cell is as bright, so the second brightest does not stand out either. The
+// room then cut the opening's reflection as a sparkle. The cells beside a lit cell hold some of the opening's light
+// too, so the beside room keeps it, while a lone lamp in one cell has dark cells beside it and still counts as a
+// sparkle. Without the beside room, a metal floor of roughness 0.25 reflected 0.936 of a panel at 4 times the light
+// that it reflected of the same panel dim (BrightOpeningReflectionTests), and with it 0.994. A factor of 2 gave 0.959
+// and 3 gave 0.970.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -58,7 +76,22 @@ const float SparkleRoom = 2.0;
 // (THE SPARKLE WEIGHT).
 const float ProbeRoom = 8.0;
 
+// How many times the mean luminance of the cells beside a cell a sample's luminance reaches before its sparkle weight
+// falls (THE BESIDE ROOM).
+const float BesideRoom = 8.0;
+
 shared float cellLevels[CellCount];
+shared float ownLevels[CellCount];
+
+// The luminance that the rays of probe cell n found, from the cell's light (THE FOUND LEVEL): in the first pass the
+// light over the rays' coverage of the cell, 0 where no ray covered it, and in a later pass the light itself.
+float foundLevel(vec3 light, uint n)
+{
+    if (probe.filterPass != 0u)
+        return luminance(light);
+    float coverage = uintBitsToFloat(ProbeUints(probe.coverage).u[n]);
+    return coverage > 0.0 ? luminance(light) / coverage : 0.0;
+}
 
 void main()
 {
@@ -75,7 +108,8 @@ void main()
         return;
     }
     // The probe's mean cell luminance, summed in halves.
-    cellLevels[cell] = luminance(own.rgb);
+    ownLevels[cell] = luminance(own.rgb);
+    cellLevels[cell] = ownLevels[cell];
     barrier();
     for (uint span = CellCount / 2u; span > 0u; span /= 2u)
     {
@@ -84,13 +118,29 @@ void main()
         barrier();
     }
     float probeLevel = cellLevels[0] / float(CellCount);
-    // The cell's samples, its own first, with their weights by place and hit, and the two brightest luminances.
+    // The mean luminance of the cells beside this one in this probe (THE BESIDE ROOM).
+    ivec2 base = ivec2(cell % ProbeCells, cell / ProbeCells);
+    float besideLevel = 0.0;
+    float besides = 0.0;
+    for (int k = 0; k < 9; k++)
+    {
+        uint c = cellBeside(base, ivec2(k % 3 - 1, k / 3 - 1));
+        if (c == cell)
+            continue;
+        besideLevel += ownLevels[c];
+        besides += 1.0;
+    }
+    besideLevel /= besides;
+    // The cell's samples, its own first, with their weights by place and hit, the luminances that their rays found,
+    // and the two brightest of those.
     vec3 lights[9];
     float counts[9];
+    float found[9];
     uint samples = 1u;
     lights[0] = own.rgb;
     counts[0] = 1.0;
-    float brightest = luminance(own.rgb);
+    found[0] = foundLevel(own.rgb, index * CellCount + cell);
+    float brightest = found[0];
     float second = 0.0;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++)
@@ -114,21 +164,22 @@ void main()
                 continue;
             lights[samples] = theirs.rgb;
             counts[samples] = place;
+            found[samples] = foundLevel(theirs.rgb, n * CellCount + cell);
+            float level = found[samples];
             samples++;
             // A probe off this probe's plane gives the room no level.
             if (place < 0.5)
                 continue;
-            float level = luminance(theirs.rgb);
             second = max(second, min(level, brightest));
             brightest = max(brightest, level);
         }
     // THE SPARKLE WEIGHT.
-    float room = min(SparkleRoom * second, ProbeRoom * probeLevel);
+    float room = max(min(SparkleRoom * second, ProbeRoom * probeLevel), BesideRoom * besideLevel);
     vec3 sum = vec3(0.0);
     float weights = 0.0;
     for (uint k = 0u; k < samples; k++)
     {
-        float weight = counts[k] / (1.0 + max(luminance(lights[k]) - room, 0.0) * exposureScale());
+        float weight = counts[k] / (1.0 + max(found[k] - room, 0.0) * exposureScale());
         sum += weight * lights[k];
         weights += weight;
     }

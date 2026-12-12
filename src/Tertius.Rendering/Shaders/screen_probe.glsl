@@ -52,10 +52,11 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastCounts;  // per pixel, the last frame's counts record (screen_probe_temporal.comp): a uvec4
     uvec2 counts;      // the same for this frame's history
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
-    uint unused;       // pads the block to 8 bytes
+    uint filterPass;   // the spatial filter's pass, from 0 (screen_probe_filter.comp)
     uvec2 moved;       // 5 uints per probe: its moved cells, its fast cells and its band change (MOVED CELLS)
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame
+    uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -162,11 +163,24 @@ vec2 takeFollowWeights(inout vec4 light)
     return vec2(bits & FollowWeightMask) / float(FollowWeightMask);
 }
 
+// THE CELL'S COVERAGE (#298). With its light, the trace writes each cell's coverage: the sum, over the rays that the
+// cell takes, of the cell's share of each ray over the density of all the rays at that ray's direction, over the cell's
+// solid angle (screen_probe_trace.comp). The cell's light has the same form, with each ray's light in place of 1, so
+// the light over the coverage is the mean light that the cell's rays found. It is about 1 for a cell whose rays came as
+// planned, 0 for a cell that a guided ray left empty, and above 1 for a cell that guided rays met more often than
+// planned. The spatial filter's sparkle weight reads it (THE FOUND LEVEL in screen_probe_filter.comp).
+//
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the
 // light at that direction. A fair projection needs the light at the place where the rays found it, so the point is the
-// direction of one of the rays that ended in the cell, chosen by its share of their light (#242, #243). The light times
-// the chosen direction's harmonics is then, on average, the sum of each ray's light times its own direction's harmonics.
-// A point is the direction's place in the equal-area square, packed as two 16-bit numbers.
+// direction of one of the rays that the cell takes, chosen by its share of their light (#242, #243). The light times
+// the chosen direction's harmonics is then, on average, the sum of each ray's light times its own direction's
+// harmonics. A merged block's cell takes the block's rays on each side of the probe's plane (THE BLOCK'S SPREAD in
+// screen_probe_trace.comp), so its point can lie in another cell of the block. The spatial filter then drops a
+// neighbor's sample whose hit it sees outside the cell, so a merged cell keeps fewer of its neighbors' samples. With
+// each merged cell's point at its own middle where no ray that it takes ended in it, the walked glossy floor's grain
+// fell from 0.0074 to main's 0.0068, but the floor turned 20° under a sky of 1 read 1.035 of the sky at roughness
+// 0.25, and the walk's mottle rose past that of a floor of roughness 0.6 (#298). A point is the direction's place in
+// the equal-area square, packed as two 16-bit numbers.
 uint packPoint(vec3 direction)
 {
     return packUnorm2x16(equalAreaSquare(direction));
@@ -182,6 +196,25 @@ uint cellOf(vec3 direction)
 {
     uvec2 c = min(uvec2(equalAreaSquare(direction) * float(ProbeCells)), uvec2(ProbeCells - 1u));
     return c.y * ProbeCells + c.x;
+}
+
+// The cell at offset from the cell at column and row base of the equal-area map, with offsets of -1 to 1. Past a border
+// the map folds over, where the octahedron's faces meet.
+uint cellBeside(ivec2 base, ivec2 offset)
+{
+    int last = int(ProbeCells) - 1;
+    ivec2 c = base + offset;
+    if (c.x < 0 || c.x > last)
+    {
+        c.x = clamp(c.x, 0, last);
+        c.y = last - c.y;
+    }
+    if (c.y < 0 || c.y > last)
+    {
+        c.y = clamp(c.y, 0, last);
+        c.x = last - c.x;
+    }
+    return uint(c.y) * ProbeCells + uint(c.x);
 }
 
 // The share above the plane of unit normal n of the cell whose middle is the unit direction middle: a cell spans about
