@@ -16,6 +16,9 @@
 #include "half_store.glsl"
 #include "meter.glsl"
 #include "motion.glsl"
+#ifdef TERTIUS_SCENE_SPECULAR
+#include "screen_probe_light.glsl"
+#endif
 #include "neighbor_limit_prototype.glsl"
 
 // The draws of the retained deviation's window: 32, the bounce light's cap before t1-yi11. A half-float store cannot
@@ -335,11 +338,12 @@ void main()
 #endif
 
     // Step 2. A sample that is not finite counts as no sample: the pixel keeps its history and its length. Without a
-    // history, it takes the closed form.
+    // history, it takes the light that the composite gives a surface without rays: in the scene's reflections the
+    // probes' light where they run (sceneIndirectLight), and elsewhere the closed form.
     if (!hasSample && historyLength == 0.0)
     {
 #ifdef TERTIUS_SCENE_SPECULAR
-        IndirectLight closed = closedFormScene(withAmbientFootprint(materialAt(pixel), pixel),
+        IndirectLight closed = sceneIndirectLight(materialAt(pixel), pixel,
 #else
         IndirectLight closed = closedForm(withAmbientFootprint(materialAt(pixel), pixel),
 #endif

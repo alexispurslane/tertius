@@ -457,11 +457,13 @@ vec3 reflectionDirection(TracingPixel p, vec2 u)
     return reflect(-p.V, h.x * tangent + h.y * bitangent + h.z * p.normal);
 }
 
-// On a miss, the environment's light along the sampled reflection direction. The environment holds the light at the eye, so
-// under the screen probes a miss takes their share of it at the pixel, as the composite's broad reflection does
-// (sceneIndirectLight).
+// On a walk's miss, the environment's light along the sampled reflection direction. The environment holds the light at
+// the eye, so under the screen probes a miss takes the probes' reflection at the pixel instead, the light that the probes
+// find around the lobe at the pixel's own place (sceneIndirectLight).
 vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
 {
+    if (screenProbesOn())
+        return min(screenProbeLightAt(pixel).specular, vec3(GlossyRadianceLimit));
     vec3 light;
     if (environmentMapOn)
         light = environmentSpecular(p.s.map, p.s.position, direction, p.s.geometricNormal, sqrt(p.alpha),
@@ -469,8 +471,6 @@ vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
     else
         light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb,
             p.s.lobeSkyFraction);
-    if (screenProbesOn())
-        light *= screenProbeLightAt(pixel).a;
     return min(light, vec3(GlossyRadianceLimit));
 }
 

@@ -623,20 +623,76 @@ public sealed class ScreenProbeRenderTests
 
     /// <summary>
     /// The camera inside the closed box looks straight down at the mirror floor, so every ray of the mirror leaves the
-    /// screen toward the ceiling behind the camera. Without the hardware reflections, the rays walk the screen. A miss
-    /// reads the environment, which holds the light at the eye, and takes the probes' share of it at the floor, as the
-    /// composite's broad reflection does: the probes see no light where the environment sees the sky, so the share is
-    /// near 0.
+    /// screen toward the ceiling behind the camera. Without the hardware reflections, the rays walk the screen. Without
+    /// the probes, a miss reads the environment, which holds the light at the eye. Under the probes, a miss takes the
+    /// probes' reflection at the floor, as the composite's rough reflection does (#253). The probes see the closed box,
+    /// which no light reaches, so the miss is near black, where the environment shows the sky.
     /// </summary>
     [Fact]
-    public void InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesShareOfTheEnvironment()
+    public void InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesReflectionAtTheFloor()
     {
         float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90, hardwareReflections: false);
         float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90, hardwareReflections: false);
         lit.Should().BeGreaterThan(0.02f, "a miss reads the environment's light without the probes");
         probed
             .Should()
-            .BeLessThan(0.05f * lit, "a miss takes the probes' share of the environment's light at the floor");
+            .BeLessThan(0.05f * lit, "a miss takes the probes' reflection at the floor, which no light reaches");
+    }
+
+    /// <summary>
+    /// A rough reflection takes the light at its own surface's place from the probes' cells (#253). In a dark scene, a
+    /// panel 1 m above the floor glows from every face, 5 m ahead of the eye, which stands 3 m above the floor. A metal
+    /// floor of roughness 1 reflects about as a matte white floor scatters, because its lobe is about as wide as the cosine.
+    /// So the light that the metal floor reflects lies near the light that a matte white floor shows in its place, the
+    /// probes' irradiance over π. The image of a black floor, which holds the panel's own glow, is subtracted from both.
+    /// The scene has no ambient light, so a reflection that read the environment's light would leave the metal floor black.
+    /// </summary>
+    [Fact]
+    public void AFullyRoughMetalFloorReflectsAboutTheLightThatAMatteWhiteFloorShowsInItsPlace()
+    {
+        float black = FloorUnderAGlowingPanel(Black);
+        float matte = FloorUnderAGlowingPanel(White) - black;
+        float metal =
+            FloorUnderAGlowingPanel(new(BaseColor: Vector4.One, Roughness: 1, Model: new StandardShading(Metallic: 1)))
+            - black;
+
+        matte.Should().BeGreaterThan(0.01f, "the panel's glow lights the floor beside it through the probes");
+        (metal / matte)
+            .Should()
+            .BeInRange(0.4f, 1.3f, "the floor's rough reflection reads the probes' light around its lobe at its place");
+    }
+
+    /// <summary>
+    /// The mean luminance of the image of a floor of <paramref name="floor"/> under the glowing panel, after 16 filmed
+    /// frames.
+    /// </summary>
+    private static float FloorUnderAGlowingPanel(MaterialDesc floor)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(5, 5, 5))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: renderer.CreateMaterial(floor), min: new(-20, -3.1f, -30), max: new(20, -3, 10), entity: 10)
+            );
+            scene.Instances.Add(Slab(box: box, material: glow, min: new(-1, -2.1f, -7), max: new(1, -2, -5), entity: 11));
+            Look(scene, Vector3.Zero, yaw: 0);
+            return FilmedMeanLuminance(renderer, scene, 16);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 
     /// <summary>
@@ -732,13 +788,13 @@ public sealed class ScreenProbeRenderTests
     /// <summary>
     /// A mirror floor under the open sky of the hemisphere, seen straight down: every ray of the mirror leaves the screen
     /// toward the sky. The scene has no star, so the sky alone lights the mirror: a star's highlight would outshine the
-    /// sky's reflection. Without the hardware reflections, the rays walk the screen, and a miss takes the probes' share of
-    /// the environment. The probes on the floor see the same sky as the environment, so their share is near 1 and a miss
-    /// keeps the environment's reflection whole, as it does without the probes. A miss that read no probe share would be
+    /// sky's reflection. Without the hardware reflections, the rays walk the screen, and under the probes a miss takes the
+    /// probes' reflection at the floor (#253). The probes on the floor see the same sky as the environment, so a miss
+    /// reflects about the sky that the environment shows without the probes. A miss that read no probe light would be
     /// black.
     /// </summary>
     [Fact]
-    public void UnderAnOpenSkyAMirrorFloorWhoseRaysLeaveTheScreenKeepsTheEnvironmentsReflection()
+    public void UnderAnOpenSkyAMirrorFloorWhoseRaysLeaveTheScreenReflectsTheSkyThatTheProbesSee()
     {
         float lit = MirrorUnderTheSkyLuminance(screenProbes: false);
         float probed = MirrorUnderTheSkyLuminance(screenProbes: true);

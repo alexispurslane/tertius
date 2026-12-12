@@ -5,20 +5,67 @@
 // plane over the pixel's view distance, of width PlaneWidth. Where no probe counts, as on a thin surface whose own tiles
 // hold no probe of its plane, the pixel takes the probe of the 5 × 5 tiles nearest its plane.
 //
-// The pixel also takes the share of the environment's reflection that its broad specular light keeps: the probes'
-// irradiance over π around the reflection's direction over the environment's, and 1 where the probes see more light than
-// the environment.
+// The pixel also takes the probes' reflection (#253), from the same probes at the same weights, so a rough surface
+// reflects the light found at its own place, as its diffuse light does, and not the light at the eye. A lobe about as
+// wide as a cell reads the probes' filtered cells along its dominant direction, bilinearly, and the widest lobe, of α = 1,
+// reads the probes' irradiance over π around that direction: with the normal, the eye and the reflection aligned, GGX's
+// D is 1/π at α = 1, so the lobe weights the directions by their cosine alone. Lobes between them mix the two by α. The
+// read has no random part, so the reflection holds no noise of its own.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
 #include "meter.glsl"
+#include "shared_exponent.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
 const float TentPixels = 24.0;
 const float PlaneWidth = 0.03;
+
+// The α of a lobe about as wide as one cell: a cell of the 8 × 8 map spans about 0.2 sr, a cone of about 14°, near the
+// reflected lobe's width at roughness 0.45.
+const float CellLobeAlpha = 0.2;
+
+// The four cells around a direction's place on the probes' octahedral map, and their bilinear weights. A neighbour past
+// the map's border folds back onto the cell mirrored about the border's middle, as the octahedron's lower faces meet
+// there, and a corner's onto the opposite corner.
+void cellsAround(vec3 direction, out uint cells[4], out float weights[4])
+{
+    vec2 place = equalAreaSquare(direction) * float(ProbeCells) - 0.5;
+    ivec2 base = ivec2(floor(place));
+    vec2 f = place - vec2(base);
+    int last = int(ProbeCells) - 1;
+    for (int k = 0; k < 4; k++)
+    {
+        ivec2 corner = ivec2(k & 1, k >> 1);
+        ivec2 c = base + corner;
+        if (c.x < 0 || c.x > last)
+        {
+            c.x = clamp(c.x, 0, last);
+            c.y = last - c.y;
+        }
+        if (c.y < 0 || c.y > last)
+        {
+            c.y = clamp(c.y, 0, last);
+            c.x = last - c.x;
+        }
+        cells[k] = uint(c.y) * ProbeCells + uint(c.x);
+        vec2 w = mix(1.0 - f, f, vec2(corner));
+        weights[k] = w.x * w.y;
+    }
+}
+
+// Probe n's filtered cell light at the four cells, weighted.
+vec3 cellLight(uint n, uint cells[4], float weights[4])
+{
+    ProbeVectors filtered = ProbeVectors(probe.filtered);
+    vec3 light = vec3(0.0);
+    for (int k = 0; k < 4; k++)
+        light += weights[k] * filtered.v[n * CellCount + cells[k]].rgb;
+    return light;
+}
 
 void main()
 {
@@ -31,10 +78,16 @@ void main()
     float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
     if (distanceToEye <= 0.0 || texelFetch(gbufferBaseColor, pixel, 0).a == 0.0)
     {
-        out_.v[at] = vec4(0.0, 0.0, 0.0, 1.0);
+        out_.v[at] = vec4(0.0);
         return;
     }
     ShadingInput s = materialAt(pixel);
+    vec3 V = -normalize(s.position);
+    vec3 dominant = ambientSpecularDirection(s, V);
+    uint cells[4];
+    float cellWeights[4];
+    cellsAround(dominant, cells, cellWeights);
+    vec3 reflection = vec3(0.0);
     vec2 center = vec2(pixel) + 0.5;
     ivec2 tile = ivec2(center / float(ProbeTile));
     vec3 c[9];
@@ -70,24 +123,26 @@ void main()
             readHarmonics(n, h);
             for (int i = 0; i < 9; i++)
                 c[i] += weight * h[i];
+            reflection += weight * cellLight(n, cells, cellWeights);
             total += weight;
         }
     if (total <= 1e-4)
     {
         if (best == 0xFFFFFFFFu)
         {
-            out_.v[at] = vec4(0.0, 0.0, 0.0, 1.0);
+            out_.v[at] = vec4(0.0);
             return;
         }
         readHarmonics(best, c);
+        reflection = cellLight(best, cells, cellWeights);
         total = 1.0;
     }
     for (int i = 0; i < 9; i++)
         c[i] /= total;
-    vec3 V = -normalize(s.position);
     vec3 irradiance = harmonicIrradiance(c, s.normal);
-    float local = luminance(harmonicIrradiance(c, ambientSpecularDirection(s, V)));
-    float environment = luminance(environmentAroundReflection(s, V));
-    float share = local < environment ? local / environment : 1.0;
-    out_.v[at] = vec4(irradiance, share);
+    float alpha = flooredRoughness(s.roughness);
+    alpha *= alpha;
+    float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
+    reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
+    out_.v[at] = vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection)));
 }

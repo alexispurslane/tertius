@@ -235,15 +235,16 @@ vec4 hitTexture(uint index, vec2 uv, float spread, float t, float uvArea, float 
 
 // The light that reaches a ray from beyond the ray scene, in scene radiance (issue #229). A ray that leaves the ray scene
 // has passed every surface that it could meet, so only the distant environment lies ahead of it, as the closed form of
-// the ambient light (closedFormScene) gives it. With the map, that is the sky: the map holds the ray scene's surfaces
-// and, where none lies, the sky. Without the map, the hemisphere ambient light stands for the whole distant
+// the ambient light (closedFormScene) gives it. With the map, that is the sky and the stars' mean M around the ray: the
+// map holds the ray scene's surfaces and, where none lies, the sky, and a probe's cell is far wider than a star, so the
+// rough reflections that the cells give show the stars' mean, as the map's do (#253). Without the map, the hemisphere ambient light stands for the whole distant
 // environment, the sky's light included, so the ray reads its sky or its ground by the ray's side of the up, and not
 // the painted sky too. `hemisphere` and `position` are those of the surface that the ray leaves, as for skyFraction,
 // which is the cosine-weighted mean of this light.
 vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
 {
     if (environmentMapOn)
-        return skyRadiance(direction);
+        return skyRadiance(direction) + starMeanRadiance(direction);
     float sky = hemisphere.w < 0.5 ? 0.5 : step(0.0, dot(direction, hemisphereUp(hemisphere, position)));
     return mix(frame.ambientGround.rgb, frame.ambientSky.rgb, sky);
 }

@@ -114,16 +114,6 @@ IndirectLight closedFormScene(ShadingInput s, vec3 V)
     return light;
 }
 
-// The environment's light around the direction at which closedFormScene reads its specular term: the irradiance over π of
-// a surface that faces along it, with every direction open, in scene units. The hemisphere's is the specular term itself.
-vec3 environmentAroundReflection(ShadingInput s, vec3 V)
-{
-    return environmentMapOn
-        ? environmentDiffuseInMapAxes(
-            s.map, environmentLookup(s.map, s.position, ambientSpecularDirection(s, V), s.geometricNormal))
-        : mix(frame.ambientGround.rgb, frame.ambientSky.rgb, s.lobeSkyFraction);
-}
-
 // The closed form in the bounded, pre-exposed encoding of indirect samples and histories.
 IndirectLight closedForm(ShadingInput s, vec3 V)
 {

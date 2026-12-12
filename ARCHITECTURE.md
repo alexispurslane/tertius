@@ -885,7 +885,7 @@ The renderer records each rendered frame in this order. `FrameGraph.Stage` fixes
 11. The surface test: one dispatch of `surface_test.comp` writes the surface test image, this frame's surface history, FSR's device depth and the sky's motion (see "The frame history"). It comes after the G-buffer pass, whose distance, normals, roughness and motion target it reads. Under `ScreenTrace`, the leaving light pass, a hit's history and the two accumulations read its surface test image (see "The screen tracer").
 12. The depth pyramid, under `ScreenTrace`: one dispatch for each level from level 1 down to the tail and one for the tail's small mips (`PyramidTail`), then its finest level, one slab per pixel, from the distance target that step 9 finished and the back share that step 10 wrote (see "The screen tracer"). So the frame's order is the G-buffer, the back faces, the depth pyramid, and then the tracer's rays. Under `ContactOcclusion`, the default, the contact occlusion pass follows the pyramid in the same stage. It reads the pyramid's finest level, the surface test image and the motion target, and writes the open share that the composite reads (see "Contact occlusion").
 13. Under `KeyAndFill`, the pass "key and fill": its corner pass, then its tile pass, which write the tile records that the direct pass reads (see "Key and fill"). Then the direct pass, into the direct light's two images, the diffuse and the specular light, each in scene radiance without division by material factors or exposure, with no emission and no ambient light (see "Shading" and "The direct light"). It shades each light of the list that the main view keeps (`viewKeeps(MainView, light)`, see "The environment map"). Each light is shadowed by its cascade set, its far shadows or its atlas tiles. It comes before the screen tracer, because a ray's hit reads this frame's direct light (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6, "Where a hit's light comes from").
-14. Under `ScreenProbes`, the default, the ray scene pass and the screen probe pass come first in the screen tracer's stage. They read the deformed meshes, the shadow maps and the G-buffer, and they write each pixel's diffuse light and the probes' share of the broad reflection (see "Screen probes"). Then the screen tracer builds the light pyramid, plans and traces glossy reflections, and resolves one reflection sample per render pixel. The tracer comes after the probes, because its leaving light and its misses read this frame's probe light. The reflection-share pass updates bright-light steering. The accumulator combines the sample with reprojected history. The resolve also writes FSR’s light-change mask.
+14. Under `ScreenProbes`, the default, the ray scene pass and the screen probe pass come first in the screen tracer's stage. They read the deformed meshes, the shadow maps and the G-buffer, and they write each pixel's diffuse light and the probes' rough reflection (see "Screen probes"). Then the screen tracer builds the light pyramid, plans and traces glossy reflections, and resolves one reflection sample per render pixel. The tracer comes after the probes, because its leaving light and its misses read this frame's probe light. The reflection-share pass updates bright-light steering. The accumulator combines the sample with reprojected history. The resolve also writes FSR’s light-change mask.
 15. The composite adds direct light, emission, diffuse indirect light and the reflection. The diffuse indirect light is the screen probes' under `ScreenProbes`, and the environment's with the probes off. Under `ContactOcclusion` it multiplies the diffuse indirect light by the open share (see "Contact occlusion"). Roughness controls the blend between the reflection history and the environment. Under `SeparableSubsurface` it also writes the diffuse contribution and skin mask for the scatter passes.
 16. The skin scatter, under `SeparableSubsurface`: "scatter rows", then "scatter columns", which adds S − D to the HDR image at skin pixels (see "Skin scatter"). It comes after the composite, so that the scattered light holds the indirect light. A ray's hit reads the direct light before the scatter, so a mirror shows skin without its scatter (`ter-x8bz`).
 17. The haze, when the frame's atmosphere has one: one fullscreen pass that blends the haze over the opaque pixels of the HDR image (see "The atmosphere"). It comes after the composite and the scatter, so that it covers each surface's whole light, and before the transparent pass, whose panes and puffs take their own haze over the hazed image.
@@ -1651,7 +1651,7 @@ The composite (`CompositePass`, `composite.frag`) adds raw direct light, raw emi
 where
 
 - `s` = the pixel's surface, read from the G-buffer by `materialAt`, and `V` = the unit direction from the surface toward the eye.
-- `sceneIndirectLight` = the surface's indirect light before the material factors: under `ScreenProbes`, the probes' diffuse light and the environment's broad reflection times the probes' share, and with the probes off, the environment's closed form (see "Screen probes").
+- `sceneIndirectLight` = the surface's indirect light before the material factors: under `ScreenProbes`, the probes' diffuse light and their rough reflection, both at the surface's own place, and with the probes off, the environment's closed form (see "Screen probes").
 - `indirect` = that light, with its parts `diffuse` and `specular` in W/(m² sr).
 - `factors.diffuse` = the surface's diffuse material factor.
 - `contactOcclusionOn` = whether the contact occlusion runs (specialization constant 13), and `openShare` = its open share image, whose R holds the share from 0 to 1 (see "Contact occlusion").
@@ -2602,20 +2602,18 @@ The screen probes are the renderer's diffuse indirect light (`RendererOptions.Sc
 Two passes run each frame in the screen tracer's stage, after the G-buffer and the shadow maps. They come before the screen tracer's own passes, because the tracer's leaving light and its misses read this frame's probe light (`VulkanRenderer.RegisterPasses`):
 
 1. The ray scene pass (`RayScenePass`) builds the acceleration structures: one bottom level per static mesh, built once, one per deformed mesh, built each frame, and one top level per frame from the placed instances. Mask bit 1 holds the drawn instances, for the probes' rays. Mask bit 2 holds the shadow casters, for the shadow rays. Glass is left out.
-2. The screen probe pass (`ScreenProbePass`, shaders `screen_probe*.comp` and `ray_hit.glsl`) places one probe on a pixel of each tile of 16 × 16 render pixels, and traces 64 rays per probe, one per cell of an 8 × 8 equal-area octahedral map in world axes. The last frame's light of the cells steers the rays toward the bright cells: up to 12 bright cells split into 4 quarters with one ray each, and as many dark blocks of 2 × 2 cells share one ray. The rays' places inside their cells come from a hash of the probe and the frame, independent of the last frame's, so the choice of cells does not depend on where this frame's rays land. Each cell keeps one light and one point, the place of one of its rays: a split cell's mean light at one quarter's ray, chosen by its share of the light, and a block's light, 4 times its ray's, in the cell where the ray ends. So the harmonics, which project each cell's light at its point's direction, have the same mean whatever cells the rays split or merge (issue #242, `ProbeLevelRenderTests` for split cells, and `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` for a merged block's 4 times). `TERTIUS_PROBE_STEERING=0` traces one ray per cell. Each hit is lit by `directLight`, the direct pass's light loop, with the shadow maps where they hold the hit and one shadow ray where they do not. A back face returns black. A ray that leaves the ray scene has passed every surface that it could meet, so it reads the distant environment in its direction, as the ambient light's closed form gives it (`missRadiance`, issue #229). With the map, that is the sky, because the map holds the ray scene's surfaces and, where none lies, the sky. Without the map, the hemisphere ambient light stands for the whole distant environment, so a miss reads its sky or its ground by the ray's side of the hemisphere's up, and not the painted sky too. The up is that of the probe's own instance, which the eye's ray through the probe's point finds, and each ray instance holds its instance's hemisphere. The cosine-weighted mean of the hemisphere's light is its closed form, `skyFraction`. A hit adds the light of the bounces before its own from the hash grid cache (see "The screen probes' cache"). Then each probe projects onto spherical harmonics of bands 0 to 2 its own rays and those of the probes of the 5 × 5 tiles around it, each ray at its own direction, by weights of place and distance in tiles that do not depend on the light. A spatial filter averages each cell over the probes of the 3 × 3 tiles around it, twice, only for the next frame's steering. Each pixel integrates the probes around it against its own normal, and a temporal filter blends each pixel into its reprojected history of at most 12 frames. A frame that resets every history, such as a camera cut, clears the probes' buffers as the first frame does, so the last view's cells do not steer its rays, and it warms the cache inside itself (see "The screen probes' cache").
+2. The screen probe pass (`ScreenProbePass`, shaders `screen_probe*.comp` and `ray_hit.glsl`) places one probe on a pixel of each tile of 16 × 16 render pixels, and traces 64 rays per probe, one per cell of an 8 × 8 equal-area octahedral map in world axes. The last frame's light of the cells steers the rays toward the bright cells: up to 12 bright cells split into 4 quarters with one ray each, and as many dark blocks of 2 × 2 cells share one ray. The rays' places inside their cells come from a hash of the probe and the frame, independent of the last frame's, so the choice of cells does not depend on where this frame's rays land. Each cell keeps one light and one point, the place of one of its rays: a split cell's mean light at one quarter's ray, chosen by its share of the light, and a block's light, 4 times its ray's, in the cell where the ray ends. So the harmonics, which project each cell's light at its point's direction, have the same mean whatever cells the rays split or merge (issue #242, `ProbeLevelRenderTests` for split cells, and `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` for a merged block's 4 times). `TERTIUS_PROBE_STEERING=0` traces one ray per cell. Each hit is lit by `directLight`, the direct pass's light loop, with the shadow maps where they hold the hit and one shadow ray where they do not. A back face returns black. A ray that leaves the ray scene has passed every surface that it could meet, so it reads the distant environment in its direction, as the ambient light's closed form gives it (`missRadiance`, issue #229). With the map, that is the sky and the stars' mean around the ray, because the map holds the ray scene's surfaces and, where none lies, the sky, and a cell is far wider than a star. Without the map, the hemisphere ambient light stands for the whole distant environment, so a miss reads its sky or its ground by the ray's side of the hemisphere's up, and not the painted sky too. The up is that of the probe's own instance, which the eye's ray through the probe's point finds, and each ray instance holds its instance's hemisphere. The cosine-weighted mean of the hemisphere's light is its closed form, `skyFraction`. A hit adds the light of the bounces before its own from the hash grid cache (see "The screen probes' cache"). Then each probe projects onto spherical harmonics of bands 0 to 2 its own rays and those of the probes of the 5 × 5 tiles around it, each ray at its own direction, by weights of place and distance in tiles that do not depend on the light. A spatial filter averages each cell over the probes of the 3 × 3 tiles around it, twice, only for the next frame's steering. Each pixel integrates the probes around it against its own normal, and a temporal filter blends each pixel into its reprojected history of at most 12 frames. A frame that resets every history, such as a camera cut, clears the probes' buffers as the first frame does, so the last view's cells do not steer its rays, and it warms the cache inside itself (see "The screen probes' cache").
 
 One function gives a surface's indirect light before the material factors, `sceneIndirectLight` in `screen_probe_light.glsl`:
 
 ```glsl
 IndirectLight sceneIndirectLight(ShadingInput s, ivec2 pixel, vec3 V)
 {
-    IndirectLight light = closedFormScene(withAmbientFootprint(s, pixel), V);
-    if (screenProbesOn())
-    {
-        vec4 probes = screenProbeLightAt(pixel);
-        light.diffuse = probes.rgb;
-        light.specular *= probes.a;
-    }
+    if (!screenProbesOn())
+        return closedFormScene(withAmbientFootprint(s, pixel), V);
+    IndirectLight light = screenProbeLightAt(pixel);
+    if (s.model == ShadingHair)
+        light.specular *= specularWeight(lobesOf(s, V));
     return light;
 }
 ```
@@ -2625,47 +2623,58 @@ where
 - `s` = the surface at the pixel, as `materialAt` reads it from the G-buffer.
 - `pixel` = the render pixel of the surface.
 - `V` = the unit direction from the surface toward the eye.
+- `screenProbesOn()` = whether the probes run this frame, `frame.screenProbes.z`.
 - `closedFormScene` = the environment's closed form in scene units: the diffuse light at the shading normal and the broad reflection along the lobe's dominant direction, from the map while it is on and from the hemisphere while it is off (see "The environment map").
 - `withAmbientFootprint` = the surface with its reflection's footprint, for the reflected stars (see "The environment map").
-- `screenProbesOn()` = whether the probes run this frame, `frame.screenProbes.z`.
-- `screenProbeLightAt(pixel)` = the probes' light at the pixel, from this frame's history of the temporal filter: rgb the diffuse irradiance over π, and a the probes' share (below).
-- `light.diffuse` and `light.specular` = the diffuse light and the broad reflection, in W/(m² sr).
+- `screenProbeLightAt(pixel)` = the probes' light at the pixel, from this frame's history of the temporal filter: the diffuse irradiance over π, and the probes' reflection (below).
+- `specularWeight(lobesOf(s, V))` = the hair's weight of its specular lobes, which the closed form also applies to its own reflection.
+- `light.diffuse` and `light.specular` = the diffuse light and the rough reflection, in W/(m² sr).
 
-So under the probes, a surface takes the probes' diffuse light and the environment's broad reflection times the probes' share. Without the probes, it takes the environment's closed form. The composite calls this function (see "Shading"), and so does the screen tracer's leaving light (`leavingLightOf`, see "The screen tracer"). So a reflected surface shows the light that the surface itself shows. The contact occlusion multiplies the composite's diffuse light by its open share (see "Contact occlusion").
+So under the probes, a surface takes both its diffuse light and its rough reflection from the probes, at its own place. Without the probes, it takes the environment's closed form, the light at the eye. The composite calls this function (see "Shading"), and so does the screen tracer's leaving light (`leavingLightOf`, see "The screen tracer"). So a reflected surface shows the light that the surface itself shows. The contact occlusion multiplies the composite's diffuse light by its open share (see "Contact occlusion").
 
-The map holds the light at the eye. Its broad reflection would light a surface that stands in a darker place than the eye. So the integration pass (`screen_probe_integrate.comp`) gives each pixel a share of that reflection:
+The probes' reflection (#253) is the light of the probes around the pixel's specular lobe. The integration pass (`screen_probe_integrate.comp`) reads it from the same probes, at the same weights, as the diffuse light's harmonics:
 
 ```glsl
-    float local = luminance(harmonicIrradiance(c, ambientSpecularDirection(s, V)));
-    float environment = luminance(environmentAroundReflection(s, V));
-    float share = local < environment ? local / environment : 1.0;
+            reflection += weight * cellLight(n, cells, cellWeights);
+            total += weight;
+...
+    float alpha = flooredRoughness(s.roughness);
+    alpha *= alpha;
+    float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
+    reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
+    out_.v[at] = vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection)));
 ```
 
 where
 
-- `c` = the pixel's spherical harmonics of bands 0 to 2, nine RGB coefficients: the weighted mean of the harmonics of the probes around the pixel, or those of the nearest probe in the pixel's plane where no probe counts.
-- `harmonicIrradiance(c, n)` = the irradiance over π that the harmonics `c` give a surface of unit normal `n`, never negative.
-- `ambientSpecularDirection(s, V)` = the dominant direction of the surface's specular lobe, toward which it reflects the ambient light.
-- `luminance` = the dot product with the Rec. 709 weights (0.2126, 0.7152, 0.0722).
-- `environmentAroundReflection(s, V)` = the environment's irradiance over π around the same direction. With the map, it is the map's diffuse light at the direction that the box projection gives the reflection (`environmentLookup`). Without the map, it is the hemisphere's ground and sky, mixed by the lobe's sky fraction.
-- `local` = the luminance of the probes' light at the surface around the direction of its reflection.
-- `environment` = the luminance of the environment's light at the eye around the same direction.
-- `share` = the share of the environment's broad reflection that the pixel keeps, from 0 to 1. The temporal filter blends it with the diffuse light, and `screenProbeLightAt` returns it in alpha.
+- `n` = one probe of the 3 × 3 tiles around the pixel, or the best probe of the 5 × 5 tiles where none of those counts.
+- `weight` = the probe's weight at the pixel: a tent of 24 render pixels times a Gaussian of the pixel's distance from the probe's plane.
+- `cellLight(n, cells, cellWeights)` = probe `n`'s filtered cell light at the four cells around the lobe's dominant direction `dominant` (`ambientSpecularDirection`), weighted bilinearly on the octahedral map. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, where the octahedron's lower faces meet.
+- `total` = the sum of the probes' weights.
+- `alpha` = the lobe's GGX α, the square of the floored roughness.
+- `CellLobeAlpha` = 0.2, the α of a lobe about as wide as one cell. A cell of the 8 × 8 map spans about 0.2 sr, a cone of about 14°.
+- `wide` = how far the lobe lies from one cell's width toward the widest lobe, from 0 to 1.
+- `harmonicIrradiance(c, dominant)` = the irradiance over π that the pixel's harmonics `c` give a surface that faces along `dominant`.
+- `irradiance` = the diffuse irradiance over π, from the harmonics.
+- `packSharedExponent` = a packing of the reflection's RGB into one 32-bit word, 9 bits of mantissa per channel and a shared 5-bit exponent (`shared_exponent.glsl`). So the per-pixel record stays 16 bytes.
 
-Four choices matter:
+Five choices matter:
 
-- The share has no color, so the map's reflection keeps its hue.
-- The direction is the reflection's, not the surface's normal. The map's lobe is wide. On the normal, a bright thing that the surface's own reflection does not see hardly counts, so a share there lets the map's reflection of that thing through.
-- The share is at most 1. Where the surface gets more light than the eye, the map already shows the lit things at their own brightness.
-- Without an environment map the reflection is the hemisphere's, and the same rule darkens it.
+- The reflection reads the probes, not the environment map. The map holds the light at the eye, so a floor in a darker or brighter place than the eye showed the eye's light. The probes hold the light at their own place, as the diffuse light does.
+- The widest lobe, of α = 1, reads the harmonics' irradiance around its direction. With the normal, the eye and the reflection aligned, as an environment map's prefilter assumes, GGX's D is 1/π at α = 1, so the lobe weights the directions by their cosine alone, which is the irradiance over π. Lobes between one cell and α = 1 mix the cells and the irradiance by α.
+- The read has no random part. An earlier draft drew 4 GGX directions per pixel and frame, and a single frame of a rough sphere then varied by 16 % between neighbouring pixels.
+- The temporal filter blends the reflection with the diffuse light, at the same history, and unpacks each tap's word to blend it as light. So the reflection is as stable as the diffuse light, and costs no history of its own.
+- Below the hand-over band the tracer's rays give the sharp reflection, and the probes' reflection is only the light that a tracer's hit shows of a rough surface and the light of a walk's miss. A mirror's lobe is far narrower than a cell, so the probes' reflection is a coarse image of it.
 
-The share came from the light volume (#112), whose measurements are in `docs/research/issue-112/README.md`.
+A probe ray that leaves the ray scene reads the sky and the stars' mean M around its direction (`missRadiance`), so a rough reflection in open space shows the stars' mean, as the map's does (`UnderTheProbesARoughSurfaceReflectsTheStarsMean`). A mirror's single stars come from the tracer's rays that leave the ray scene (`openSpaceLightOf`).
+
+The research of #253 compared this design with reflection rays for every roughness. Its measurements are in `docs/research/issue-253/README.md`. The share of the environment's reflection that it replaces came from the light volume (#112), whose measurements are in `docs/research/issue-112/README.md`.
 
 Under the probes, the screen tracer's reflection rays trace the probes' ray scene (`RendererOptions.HardwareReflections`, on by default, issue #247). A reflection then takes the light at its own surface's place, and not the light at the eye that the environment map holds. Each ray makes one traversal from its pixel's surface (`traceThroughTheRayScene` in `screen_trace.glsl`):
 
 - Where the screen shows the hit, the ray takes the light that the leaving light pass computed at the hit's pixel, as a walk's hit does. The screen shows the hit when the hit projects inside the screen, the surface at that pixel lies in the hit's plane within 0.5% of the hit's distance from the eye plus 1 cm, and the two faces' normals lie within about 26° (`screenShows`).
 - Elsewhere, off the screen or hidden from the eye, the hit is lit as a probe ray's hit is (`hitRadiance` in `ray_hit.glsl`): direct diffuse light with `ShadowMapsRays`, the cache's irradiance and the glow.
-- A ray that leaves the ray scene reads the sky and the reflected stars at the pixel's footprint (with the map), or the hemisphere's lobe light (without it), and no probes' share (`openSpaceLightOf`). Nothing in the ray scene stands in that direction, so the whole lobe sees the stars, and a smooth mirror in open space shows the stars that the sky pixels show.
+- A ray that leaves the ray scene reads the sky and the reflected stars at the pixel's footprint (with the map), or the hemisphere's lobe light (without it), and not the probes' reflection (`openSpaceLightOf`). Nothing in the ray scene stands in that direction, so the whole lobe sees the stars, and a smooth mirror in open space shows the stars that the sky pixels show.
 
 The ray scene does not hold everything that the screen shows, and a lit hit lacks some of a pixel's light. Each gap shows only in a reflection whose hit the screen does not show:
 
@@ -2676,7 +2685,7 @@ The ray scene does not hold everything that the screen shows, and a lit hit lack
 | A lit hit has no specular light, no skin scatter, no hair model and no contact occlusion | A shiny object off the screen reflects flat, as it does in the probes' light. A metal object off the screen is black, apart from its glow. |
 | Glass, fringes and puffs | Neither the screen nor the ray scene holds them (the transparent pass draws them after the G-buffer), so no reflection shows them, as before. |
 
-Without the probes there is no ray scene, and a reflection ray walks the screen's depth as before. It also walks with the probes on and `HardwareReflections` off (`TERTIUS_HARDWARE_REFLECTIONS=0`). A ray that misses there reads the environment along its direction, times the probes' share at the ray's pixel when the probes are on, as the composite's broad reflection does (`missLightOf` in `screen_trace.glsl`). The march stays only for these two cases.
+Without the probes there is no ray scene, and a reflection ray walks the screen's depth as before. It also walks with the probes on and `HardwareReflections` off (`TERTIUS_HARDWARE_REFLECTIONS=0`). A ray that misses there reads the environment along its direction when the probes are off. When they are on, it takes the probes' reflection at the ray's pixel, as the composite's rough reflection does (`missLightOf` in `screen_trace.glsl`). The march stays only for these two cases.
 
 The rough reflections, from perceptual roughness 0.40 up, still read the environment map at the eye in the composite (see "The screen tracer"). Issue #247's research README names what the hardware reflections leave to the maps.
 
@@ -2690,7 +2699,7 @@ Without the light volume, the exit cabin and the deck take main's time within th
 - The inside of a closed box on a lit floor stays dark.
 - Every surface inside a glowing closed box takes the glow of all bounces as its diffuse light (see "The screen probes' cache").
 - Inside a closed box, a mirror floor shows the walls as dark as the probes light them (`InsideAClosedBoxAMirrorFloorShowsTheWallsAsDarkAsTheProbesLightThem`).
-- Inside a closed box, a mirror floor whose rays leave the screen takes the probes' share of the environment (`InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesShareOfTheEnvironment`).
+- Inside a closed box, a mirror floor whose rays leave the screen takes the probes' reflection at the floor (`InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesReflectionAtTheFloor`).
 - A ray that hits a lit wall carries the light that the direct pass gives the wall.
 - An open floor takes the hemisphere's sky or ground by its instance's up.
 - An open floor under a painted sky and the map takes the sky as the map's closed form gives it.
@@ -2765,7 +2774,7 @@ Measured:
 
 ### The screen tracer
 
-The screen tracer supplies glossy reflections at render resolution. With the screen probes off, diffuse ambient light comes from the current environment. With the default settings, surfaces below perceptual roughness 0.40 show the accumulated screen-space reflection. From 0.40 to 0.50 the composite blends it into the environment's reflection times the probes' share (see "Screen probes"). At and above 0.50 a surface takes that reflection alone and launches zero rays. Direct lights, shadows and emission still contribute on all surfaces.
+The screen tracer supplies glossy reflections at render resolution. With the screen probes off, diffuse ambient light comes from the current environment. With the default settings, surfaces below perceptual roughness 0.40 show the accumulated screen-space reflection. From 0.40 to 0.50 the composite blends it into the rough reflection of `sceneIndirectLight`: the probes' reflection under the probes, and the environment's closed form without them (see "Screen probes"). At and above 0.50 a surface takes that reflection alone and launches zero rays. Direct lights, shadows and emission still contribute on all surfaces.
 
 The leaving light pass (`screen_trace_leaving_light.comp`) runs once for each render pixel and has two jobs. First, it computes the light that leaves each surface visible to the camera (`leavingLightOf`): the surface's direct light, emission, the indirect light that the composite gives the surface (`sceneIndirectLight`, see "Screen probes"), and the previous glossy reflection when its reprojected history is valid. It stores that light in the hit light image, and a reflection ray's hit reads it there. Second, it plans the reflection rays of the glossy pixels: it writes `rayPlan` and lists the pixels that need a ray of their own. The first job takes most of the pass's time. The pass was named "ray plan" before #152, and measurements recorded before then use that name. Without the probes, an off-screen miss samples the environment along the ray's direction (`missLightOf`). Those reflections can therefore show an on-screen object missing from the environment capture, and can lose it when it leaves the view. Under the probes, a ray that leaves the screen meets the ray scene instead (see "Screen probes").
 
@@ -3669,7 +3678,7 @@ The renderer that makes a device owns it (`VulkanRenderer.CreateHeadless(options
 | `Exposure` | `AutoExposure.Default` | How the renderer chooses the exposure: `AutoExposure(...)` follows the surfaces in view over time, and `FixedExposure(Stops)` never moves (see "Exposure"). It is fixed for the renderer's life. The test helpers `Gpu.Headless` and `GpuTesting.Headless` set `FixedExposure(0)`, as they turn impostors off, so that a pixel does not depend on the frames before it. `GpuTesting.LikeAScriptedRun` keeps the defaults of a scripted run for the exposure, the environment map and the shadows, for the Host tests that read what a scripted run shows of a demo scene in SI units. A deterministic switch that overrode the setting would be a second store of it. |
 | `ToneCurve` | `AcesFitted` | The curve of the tone map pass: ACES fitted or Hable's (see "Tone mapping"). |
 | `OutputDither` | On | Adds a one-code triangular dither from the blue-noise mask at the tone map's write to an 8-bit target (see "The output's dither"). |
-| `ScreenTrace` | `ScreenTrace.Default` | Glossy reflections from the screen depth pyramid. The default roughness cutoff is 0.50 and the walk takes up to 96 steps. `NoScreenTrace` takes the reflection from the environment, times the probes' share under `ScreenProbes`. |
+| `ScreenTrace` | `ScreenTrace.Default` | Glossy reflections from the screen depth pyramid. The default roughness cutoff is 0.50 and the walk takes up to 96 steps. `NoScreenTrace` takes the reflection from the environment, or from the probes' reflection under `ScreenProbes`. |
 | `WarmUpFrames` | 32 | The warm-up draws of a headless still under `ScreenTrace`, `Fsr3Upscaling` or `ScreenProbes`, 0 to 1,024 (`MaxWarmUpFrames`), in which the temporal signals converge (see "The still rule"). The renderer refuses a count outside that range when it is made. |
 | `CapturesInFlight` | Off | Whether a captured frame stays in flight. Off: `Render` waits for the captured frame and hands its pixels to the sink, so the GPU idles until the next frame. On: the renderer hands them over when it draws the frame's slot again or at `FinishCaptures`, so a run of captures keeps `FramesInFlight` frames on the GPU, as a window does. The pixels are the same. |
 | `Bloom` | On | The glow around light brighter than white after the exposure: `Bloom(Threshold, Knee, Strength, Levels)`, by default a threshold of 1, a knee of 0.5, a strength of 0.25 and 6 levels, or `NoBloom` (see "Bloom"). It costs about 0.7 ms per frame at 1080p and 5.5 MB. |
