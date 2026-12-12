@@ -219,10 +219,43 @@ uint cellBeside(ivec2 base, ivec2 offset)
 
 // The share above the plane of unit normal n of the cell whose middle is the unit direction middle: a cell spans about
 // CellAngle, so the share grows from 0 to 1 as the middle rises from half of that angle below the plane to half of it
-// above (THE HORIZON in screen_probe_integrate.comp).
+// above (THE HORIZON in screen_probe_integrate.comp). The share is clamped wherever |sin| reaches sin(CellAngle / 2),
+// 0.2197, and below that the series x + x³/6 + 3x⁵/40 is asin to within 1.2e-6 rad. It rises with x, so it clamps
+// where asin does. The integration reads 9 cells of each probe off the pixel's plane, and with asin it took 0.645 ms
+// on the deck at 2/3 scale on aleph, against 0.617 ms with the series and 0.564 ms on main.
 float shareAbove(vec3 middle, vec3 n)
 {
-    return clamp(0.5 + asin(clamp(dot(middle, n), -1.0, 1.0)) / CellAngle, 0.0, 1.0);
+    float x = clamp(dot(middle, n), -0.25, 0.25);
+    float x2 = x * x;
+    return clamp(0.5 + x * (1.0 + x2 * (1.0 / 6.0 + x2 * (3.0 / 40.0))) / CellAngle, 0.0, 1.0);
+}
+
+// THE KNOWN SHARE (#292). A probe traces no ray below its own plane (THE SURFACE BELOW in screen_probe_trace.comp), so
+// its cells and harmonics hold the light above that plane alone. The directions below it are unknown to the probe, not
+// dark. Every read of a probe's light, by the spatial filter, the harmonics pass and the integration, counts the probe by
+// the share of the read directions that it knows: a cell's share above the probe's plane (shareAbove), or a cosine
+// lobe's (lobeShare). Where the probe knows nothing of them, it adds nothing, and no read divides by that share alone.
+// THE CELL'S COVERAGE differs: it is how densely the rays sampled a cell, while the known share is which part of the
+// cell the probe can see at all.
+//
+// A reader on another plane than a probe's, as a wall's foot over the floor's probes or a box's top over its front
+// face's probes, so takes the directions that the probe does not know from the probes that know them: mostly those on
+// the reader's own plane, whose rays cross the corner or pass the edge. The integration weighs each probe by a power of
+// its known share (KnownSharePower in screen_probe_integrate.comp), so that those probes outweigh the others.
+// Extrapolating a probe's known light over the directions that it does not know would lift a white wall's foot over a
+// black floor by up to a third. The probe's own surface's light in those directions, which the trace read from the
+// eye's ray, held the noise of one jittered sample and doubled the walked floor's grain.
+
+// The direction of the middle of a probe's cell.
+vec3 cellMiddle(uint cell)
+{
+    return equalAreaDirection((vec2(cell % ProbeCells, cell / ProbeCells) + 0.5) / float(ProbeCells));
+}
+
+// The share of a cosine lobe around unit direction lobe that lies above the plane of unit normal n.
+float lobeShare(vec3 lobe, vec3 n)
+{
+    return 0.5 + 0.5 * dot(lobe, n);
 }
 
 // The 9 real spherical harmonics of bands 0 to 2 at a unit direction.
