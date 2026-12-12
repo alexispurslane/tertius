@@ -1014,7 +1014,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// screen_probe_temporal.comp, #270). So where the sliding block's reflection at roughness 0.38 has left, the floor
     /// lets go of it in 3 frames, as fast as the reflection reaches the block's new places, and the reflection's
     /// light-weighted middle lags the block's true middle by at most <see cref="HeldLagBound"/>. Main e9613f551 reads 0.81
-    /// frames, and #292's fix 0.89.
+    /// frames, and #292's fix 0.87.
     /// </summary>
     [Fact]
     public void AHeldReflectionLetsGoOfTheMovingBlocksOldPlacesWithinItsHold()
