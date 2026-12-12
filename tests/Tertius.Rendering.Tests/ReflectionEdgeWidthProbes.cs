@@ -110,9 +110,7 @@ public sealed class ReflectionEdgeWidthProbes
     /// </summary>
     [Theory]
     [InlineData(64)]
-    [InlineData(77)]
     [InlineData(97)]
-    [InlineData(115)]
     [InlineData(128)]
     public void ThePanelsReflectedEdge(int roughness255)
     {
@@ -120,7 +118,7 @@ public sealed class ReflectionEdgeWidthProbes
             return;
         string folder = Directory.CreateDirectory(Path.Combine(root, "edge")).FullName;
         WriteGeometry(folder);
-        foreach (string kind in new[] { "current", "rays", "split", "split-near" })
+        foreach (string kind in new[] { "current", "split", "probe-rays" })
         {
             VulkanRenderer renderer = Renderer(kind, EdgeWidth, EdgeHeight);
             try
@@ -208,14 +206,11 @@ public sealed class ReflectionEdgeWidthProbes
 
     /// <summary>
     /// The walk of <see cref="GlossyFloorRenderTests"/> toward the glowing doorway under each renderer: the walked and
-    /// settled luminance of its measured frames, from which the grain off the edges is read (A's from the blend of the
-    /// rays' and the current's images).
+    /// settled luminance of its measured frames, from which the grain off the edges is read.
     /// </summary>
     [Theory]
     [InlineData(64)]
-    [InlineData(77)]
     [InlineData(97)]
-    [InlineData(115)]
     [InlineData(128)]
     public void TheWalksGrainOffTheEdges(int roughness255)
     {
@@ -224,37 +219,13 @@ public sealed class ReflectionEdgeWidthProbes
         string folder = Directory.CreateDirectory(Path.Combine(root, "walk")).FullName;
         float roughness = roughness255 / 255f;
         var frames = new Dictionary<string, GlossyFloorRenderTests.WalkFrames>();
-        foreach (string kind in new[] { "current", "rays", "split" })
+        foreach (string kind in new[] { "current", "split", "probe-rays" })
             frames[kind] = GlossyFloorRenderTests.WalkOn(
                 demo: () => Renderer(kind, Width, Height),
                 roughness: roughness,
                 readsReflection: false
             );
-        float w = Math.Clamp((0.5f - roughness) / (0.5f - 0.15f), 0, 1);
-        frames["blend"] = new(
-            Walked: Blend(frames["rays"].Walked, frames["current"].Walked, w),
-            Settled: Blend(frames["rays"].Settled, frames["current"].Settled, w),
-            WalkedReflection: [],
-            TrueReflection: []
-        );
         var grain = frames.ToDictionary(p => p.Key, p => GlossyFloorRenderTests.GrainOffEdgesOf(p.Value));
         File.WriteAllText(Path.Combine(folder, $"grain-{roughness255}.json"), JsonSerializer.Serialize(grain));
     }
-
-    private static Dictionary<int, float[,]> Blend(
-        Dictionary<int, float[,]> rays,
-        Dictionary<int, float[,]> current,
-        float w
-    ) =>
-        rays.ToDictionary(
-            p => p.Key,
-            p =>
-            {
-                float[,] blend = new float[Height, Width];
-                for (int y = 0; y < Height; y++)
-                for (int x = 0; x < Width; x++)
-                    blend[y, x] = w * p.Value[y, x] + (1 - w) * current[p.Key][y, x];
-                return blend;
-            }
-        );
 }
