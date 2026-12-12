@@ -6,6 +6,7 @@
 - #253 raised the ceiling's boil from 0.940 to 1.148. Its rough reflections read the probes' filtered cells, which are noisier than the irradiance harmonics.
 - The hash grid cache is not the source. A frozen cache takes off only 4%. The boil comes from the probes' own rays.
 - #219 paused on 2026-12-12 behind #258, which owns the probes' per-pixel filter. The table below is the start for #258's fourth criterion.
+- With #258's filter, the Earth-lit ceiling boils at 0.479 and the lamps-only ceiling at 0.125, each at its own exposure (see "After #258's filter").
 
 ## Terms
 
@@ -46,6 +47,23 @@ These variants change one constant of main 56d49a3ef. The airlock take (`docs/re
 | History cap 48 | 0.459 | 0.007 | 216 |
 
 The history cap reduces the boil much more than the extra filter passes do. A longer history that holds only while the new light stays within its noise could keep the lag of main. #258 owns that filter, so this branch builds none of it.
+
+## After #258's filter
+
+#258 merged a per-pixel history of the probes' light that holds 48 frames where the light holds and follows a change within a few frames. These takes run on main 70ed31b74 and on that main with #258's head 4003fa984 merged, each with this branch's research switches. "Own exposure" is the auto exposure's settled value, read from the last frame of `exposure.json`.
+
+| Take | Main 70ed31b74 | With #258 | Mean level, with #258 |
+|---|---|---|---|
+| The Earth's light on, at −2.389354 | 1.148 ± 0.015 | 0.491 ± 0.018 | 99.0 |
+| The Earth's light on, at its own exposure (main −2.442, with #258 −2.400 stops) | 1.139 ± 0.016 | 0.479 ± 0.019 | 98.9 |
+| The lamps alone, at −2.389354 | 0.002 | 0.002 | 3.2 |
+| The lamps alone, at their own exposure (main +3.258, with #258 +3.269 stops) | 0.230 ± 0.004 | 0.125 ± 0.003 | 93.9 |
+
+- #258's filter cuts the Earth-lit ceiling's boil to 0.42 of main's and the lamps-only ceiling's to 0.54 of main's.
+- With #258, the Earth's light still boils 3.8 times as much as the lamps alone, each at its own exposure: 0.479 against 0.125. On main the ratio was 5.0.
+- The two ceilings show the same mean level at their own exposures, 98.9 and 93.9, so the 8-bit measure compares them at about the same brightness. The light reaches them by different paths: the lamps' light is a bounce off the lit floor, and the Earth's light comes through the windows.
+
+[videos/orbit-lamps-left-earth-right.mp4](videos/orbit-lamps-left-earth-right.mp4) shows the 1200-frame take with #258 at game speed: the lamps alone on the left and the Earth's light on the right, each at its own exposure, at half size. [videos/orbit-ceiling-lamps-top-earth-bottom.mp4](videos/orbit-ceiling-lamps-top-earth-bottom.mp4) shows the measured ceiling crop at full size: the lamps alone above, the Earth's light below.
 
 ## Reproduction
 
