@@ -1400,13 +1400,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The guides of the hash grid cache's cells that hold an anchor (issue #243): each cell's anchor, camera-relative in
-    /// m, and its guide's lobes, one per quarter of its hemisphere (THE GUIDE in probe_guide.glsl): xyz the sum of the
-    /// weighed directions and w the sum of the weights. A test hook: it waits for the device to be idle and submits its
-    /// own copy.
+    /// The hash grid cache's cells that hold an anchor (issue #243): each cell's anchor, camera-relative in m, its guide's
+    /// lobes, one per quarter of its hemisphere (THE GUIDE in probe_guide.glsl): xyz the sum of the weighed directions and
+    /// w the sum of the weights, and its irradiance, the mean of its two parities' running means. A test hook: it waits
+    /// for the device to be idle and submits its own copy.
     /// </summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
-    internal (System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes)[] ReadScreenProbeCacheGuides()
+    internal (System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes, System.Numerics.Vector3 Light)[] ReadScreenProbeCacheCells()
     {
         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
         float[] header =
@@ -1420,7 +1420,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
         const int Words = ScreenProbePass.CacheCellWords;
-        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes)> guides = [];
+        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes, System.Numerics.Vector3 Light)> guides = [];
         for (int at = 0; at + Words <= cells.Length; at += Words)
         {
             // head.w holds the flags as bits, and bit 0 marks a cell with an anchor (probe_cache.glsl's CacheAnchored).
@@ -1434,7 +1434,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
                     .Range(0, ScreenProbePass.GuideLobes)
                     .Select(k => new System.Numerics.Vector4(cells.AsSpan(at + 16 + (4 * k), 4))),
             ];
-            guides.Add((Place: anchor - offset, Lobes: lobes));
+            // The two lights follow the head and the anchor: rgb, then the samples.
+            System.Numerics.Vector3 light =
+                (new System.Numerics.Vector3(cells.AsSpan(at + 8, 3)) + new System.Numerics.Vector3(cells.AsSpan(at + 12, 3))) / 2;
+            guides.Add((Place: anchor - offset, Lobes: lobes, Light: light));
         }
         return [.. guides];
     }

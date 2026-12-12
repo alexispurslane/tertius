@@ -40,12 +40,6 @@ void main()
             return;
         cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
         cells.cells[at].head.w = head.w | CacheAnchored;
-        // A new cell learns its guide from nothing: the lessons of the frame before its anchor may come from another place.
-        for (uint k = 0u; k < GuideLobes; k++)
-        {
-            cells.cells[at].guide[k] = vec4(0.0);
-            cells.cells[at].learn[k] = ivec4(0);
-        }
     }
     CacheHeader header = cacheHeader();
     uint place = atomicAdd(header.dispatch.w, 1u);

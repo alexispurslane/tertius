@@ -1,7 +1,7 @@
 #version 460
 // The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
 // that the sweep counted. Each cell traces 1 to CacheReadRays rays from its anchor, spread by the cosine around the anchor's
-// normal, and lights each hit as the probes' rays do (ray_hit.glsl): its direct light, its glow, and the cache's own
+// normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes' rays do (ray_hit.glsl): its direct light, its glow, and the cache's own
 // light at the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
 // irradiance that the rays carry back holds one bounce more than the cache held before, and the frames add the bounces
 // one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and
@@ -82,13 +82,18 @@ void main()
         lobes[k] = guiding ? cells.cells[at].guide[k] : vec4(0.0);
     Guide guide = guideOf(lobes);
     uint rays = cacheWarmUp || probe.frameIndex - cells.cells[at].head.x <= 1u ? CacheReadRays : 1u;
+    // The first point of the R2 sequence for this update. A cell updates every other frame, except in a warm-up, so
+    // frameIndex / 2 counts its updates, and each update takes the next `rays` points. A stride of CacheReadRays points
+    // per frame left a 1-ray cell 8 points apart between its updates, and 8 steps of R2 turn the elevation by only 0.039.
+    uint first = cacheWarmUp ? probe.frameIndex * CacheReadRays : (probe.frameIndex >> 1u) * rays;
     for (uint k = 0u; k < rays; k++)
     {
-        vec2 u = fract(shift + float((probe.frameIndex * CacheReadRays + k) % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
+        uint index = first + k;
+        vec2 u = fract(shift + float(index % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
         float r = sqrt(u.x);
         float phi = 2.0 * PI * u.y;
         vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
-        uint chance = probeHash(h ^ probeHash(probe.frameIndex * CacheReadRays + k + AimSalt));
+        uint chance = probeHash(h ^ probeHash(index + AimSalt));
         if (float(chance >> 8) / 16777216.0 < guide.share)
             direction = guideSample(guide, vec3(u, float(probeHash(chance) >> 8) / 16777216.0));
         RayHit hit = traceRay(origin, direction, MissDistance);

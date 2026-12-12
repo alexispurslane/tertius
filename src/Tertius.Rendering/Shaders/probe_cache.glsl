@@ -23,8 +23,9 @@
 // cell. A bucket holds 16 of 262,144 cells, and the scenes measured fill a small share of the table.
 //
 // THE LIFE OF A CELL. A probe ray's read keeps a cell alive, and so does the read of the update ray of a cell that a
-// probe ray read in the last CacheDecay frames. So the cells that light the view, and the cells one bounce behind them,
-// stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
+// probe ray read in the last CacheDecay frames. A probe that stands in a cell reads it too (guideCell in
+// probe_guide.glsl), and keeps it alive while it stands there. So the cells that light the view, and the cells one
+// bounce behind them, stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
 // update rays keep them alive for CacheDecay frames, and the sweep frees them CacheDecay frames later.
 //
 // Every position here is camera-relative in world axes, as in frame.glsl, and the cache stores places relative to its
@@ -54,13 +55,13 @@ const float CacheGuardLift = 0.25;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
 
-// One cell: head (x the last frame that a probe ray read it, y the last frame that a read kept it alive, z the ticket,
-// w the flags), the anchor (xyz its place from
-// the cache's fixed point, w its normal by packCacheNormal), its irradiance in the two parities of the frames (rgb,
-// a the samples), its guide's lobes (THE GUIDE in probe_guide.glsl) and the sums from which this frame's rays teach them.
 // The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
 const uint GuideLobes = 4u;
 
+// One cell: head (x the last frame that a probe ray read it or a probe stood in it, y the last frame that a read kept
+// it alive, z the ticket, w the flags), the anchor (xyz its place from the cache's fixed point, w its normal by
+// packCacheNormal), its irradiance in the two parities of the frames (rgb, a the samples), its guide's lobes (THE GUIDE
+// in probe_guide.glsl) and the sums from which this frame's probes teach them.
 struct CacheCell
 {
     uvec4 head;

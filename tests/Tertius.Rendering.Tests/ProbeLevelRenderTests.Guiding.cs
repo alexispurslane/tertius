@@ -85,7 +85,7 @@ public sealed partial class ProbeLevelRenderTests
             RenderSnapshot scene = RoomWithAnOpening(renderer: renderer, both: both);
             LookUp(scene: scene, at: eye);
             PatchMeans(renderer: renderer, scene: scene, settle: 60, frames: 1);
-            return renderer.ReadScreenProbeCacheGuides();
+            return renderer.ReadScreenProbeCacheCells().Select(c => (c.Place, c.Lobes)).ToArray();
         });
         List<(Vector3 Place, Vector3[] Aims)> ceiling = [];
         foreach ((Vector3 place, Vector4[] lobes) in guides)
@@ -141,6 +141,55 @@ public sealed partial class ProbeLevelRenderTests
         double plain = CeilingUnderTheOpening(steering: false, guiding: false);
         (guided / plain).Should().BeApproximately(1, 0.02, $"guided rays read {guided:F4} and plain rays {plain:F4}");
     }
+
+    /// <summary>
+    /// With the cache's bounces on, the cache cells of the ceiling learn the opening's direction from the probes that
+    /// stand in them, and their own update rays aim there too. The balance heuristic over the cosine rays and the aimed
+    /// rays keeps their irradiance at the level of plain cosine rays, so the guide changes only the noise of the cache.
+    /// </summary>
+    [Fact]
+    public void UnderAnOpeningTheCeilingsCacheCellsTakeTheLevelOfPlainRaysWithTheGuide()
+    {
+        double guided = CeilingCacheLight(guiding: true);
+        double plain = CeilingCacheLight(guiding: false);
+        (guided / plain).Should().BeApproximately(1, 0.03, $"guided cache rays read {guided:F4} and plain rays {plain:F4}");
+    }
+
+    /// <summary>
+    /// The mean luminance of the irradiance of the ceiling's cache cells within 0.5 m of the point above the camera, over
+    /// <see cref="CacheReads"/> reads 10 frames apart after 40 frames, with the cache's bounces on.
+    /// </summary>
+    private static double CeilingCacheLight(bool guiding)
+    {
+        Vector3 eye = CeilingPoint with { Y = RoomLow.Y + 0.1f };
+        return WithRenderer(renderer =>
+        {
+            renderer.ScreenProbeGuiding = guiding;
+            RenderSnapshot scene = RoomWithAnOpening(renderer);
+            LookUp(scene: scene, at: eye);
+            PatchMeans(renderer: renderer, scene: scene, settle: 30, frames: 1);
+            List<double> lights = [];
+            for (int read = 0; read < CacheReads; read++)
+            {
+                PatchMeans(renderer: renderer, scene: scene, settle: 9, frames: 1);
+                foreach ((Vector3 place, _, Vector3 light) in renderer.ReadScreenProbeCacheCells())
+                {
+                    Vector3 room = place + eye;
+                    if (
+                        MathF.Abs(room.Y - RoomHigh.Y) <= 0.05f
+                        && MathF.Abs(room.X - CeilingPoint.X) <= 0.5f
+                        && MathF.Abs(room.Z - CeilingPoint.Z) <= 0.5f
+                    )
+                        lights.Add(Vector3.Dot(light, new(0.2126f, 0.7152f, 0.0722f)));
+                }
+            }
+            lights.Should().NotBeEmpty("the probes on the ceiling make its cache cells");
+            return lights.Average();
+        });
+    }
+
+    /// <summary>The reads of the cache's cells that <see cref="CeilingCacheLight"/> averages.</summary>
+    private const int CacheReads = 8;
 
     /// <summary>
     /// The opening closes after the guide has learned it. With no other light in the room, the ceiling must go dark: its
