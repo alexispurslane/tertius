@@ -123,7 +123,7 @@ internal sealed unsafe class ShadowPass : RenderPass
         int mask = 0;
         for (int set = 0; set < scene.CascadeSetCount; set++)
             mask |=
-                ShadowCascades.SetMask(light: scene.CascadeBases[set], cascades: scene.CascadeSets[set], caster: caster)
+                ShadowCascades.SetMask(cascades: scene.CascadeSets[set], caster: caster)
                 << ShadowMap.Layer(set, 0);
         return mask;
     }

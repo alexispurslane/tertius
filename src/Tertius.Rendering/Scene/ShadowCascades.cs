@@ -33,7 +33,13 @@ internal struct ShadowCascade
     /// </summary>
     public Matrix4x4 ViewProjection;
 
-    /// <summary>The center of the cascade box in light space. x and y lie on the world-fixed texel grid.</summary>
+    /// <summary>
+    /// The light space of the cascade box: the basis of the light's direction in the frame that drew the cascade's layer,
+    /// which a held cascade keeps (<see cref="HeldCascades"/>).
+    /// </summary>
+    public LightBasis Basis;
+
+    /// <summary>The center of the cascade box in <see cref="Basis"/>. x and y lie on the world-fixed texel grid.</summary>
     public Vector3 Center;
 
     /// <summary>Half the side of the cascade box across the light: x and y span 2 · HalfExtent.</summary>
@@ -45,7 +51,11 @@ internal struct ShadowCascade
     /// <summary>The radius of the bounding sphere of the view slice that this cascade covers.</summary>
     public float Radius;
 
-    /// <summary>The center of that bounding sphere, in camera-relative world space, before the box snaps to its texel grid.</summary>
+    /// <summary>
+    /// The center of that bounding sphere, in camera-relative world space, before the box snaps to its texel grid. A held
+    /// cascade keeps the value of the frame that drew it, and nothing reads that value: the hold test reads only the
+    /// current frame's fit.
+    /// </summary>
     public Vector3 SliceCenter;
 
     /// <summary>The world size of one texel.</summary>
@@ -135,22 +145,21 @@ internal static class ShadowCascades
 
     /// <summary>
     /// The cascades of one set that draw an instance, as a mask with bit i for cascade i: none unless it is in reach
-    /// (<see cref="InReach"/>), and then each cascade whose box its sphere overlaps, or the part of the set's light view in
-    /// front of the box, toward the light. The shadow pass culls its casters by this test, and the batcher counts a far
-    /// shadow as mapped by it.
+    /// (<see cref="InReach"/>), and then each cascade whose box its sphere overlaps, or the part of the light view in
+    /// front of the box, toward the light, each in the cascade's own light space (<see cref="ShadowCascade.Basis"/>). The
+    /// shadow pass culls its casters by this test, and the batcher counts a far shadow as mapped by it.
     /// </summary>
-    /// <param name="light">The light basis of the set's light.</param>
-    /// <param name="cascades">The set's cascades, as <see cref="Fit"/> fitted them.</param>
+    /// <param name="cascades">The set's cascades, as <see cref="Fit"/> fitted them or <see cref="HeldCascades"/> held them.</param>
     /// <param name="caster">The instance, placed for this frame.</param>
-    public static int SetMask(in LightBasis light, in ShadowCascadeArray cascades, in PreparedInstance caster)
+    public static int SetMask(in ShadowCascadeArray cascades, in PreparedInstance caster)
     {
         if (!InReach(caster))
             return 0;
         int mask = 0;
-        Vector3 lightPosition = light.ToLight(caster.Position);
         for (int i = 0; i < Count; i++)
         {
             ref readonly ShadowCascade cascade = ref cascades[i];
+            Vector3 lightPosition = cascade.Basis.ToLight(caster.Position);
             float reach = cascade.HalfExtent + caster.Radius;
             if (
                 MathF.Abs(lightPosition.X - cascade.Center.X) <= reach
@@ -274,6 +283,7 @@ internal static class ShadowCascades
             center.Y = (float)(anchorY + Math.Floor((center.Y - anchorY) / texel + 0.5) * texel);
 
             ref ShadowCascade cascade = ref cascades[i];
+            cascade.Basis = light;
             cascade.Center = center;
             cascade.HalfExtent = halfExtent;
             cascade.DepthHalfRange = halfExtent * depthRangeScale;

@@ -6,7 +6,7 @@ namespace Tertius.Rendering;
 /// The far cascades that the shadow map holds from the last submitted frame (#282, ARCHITECTURE.md, "Shadows"). The near
 /// cascades, 0 and 1, of every set are drawn in every frame. The far cascades, 2 and 3, take turns: a frame holds the far
 /// cascade that the last submitted frame drew and draws the other one, so every frame skips one far draw. A held layer
-/// keeps the depth of that draw, and its cascade keeps the light direction, the box and the texels of that draw, moved by
+/// keeps the depth of that draw, and its cascade keeps the light space, the box and the texels of that draw, moved by
 /// the eye's step since then, because the matrices take positions relative to the eye. A lookup in a held layer therefore
 /// finds what the draw put there, and a far shadow lags its caster by at most one frame.
 /// </summary>
@@ -40,14 +40,11 @@ internal sealed class HeldCascades
     /// <summary>The far layers that this frame draws, kept by <see cref="Drew"/> once it is submitted.</summary>
     private readonly Draw?[] drawing = new Draw?[Layers];
 
-    /// <summary>One draw of a far layer: the light and the reference frame that it was drawn in, the eye's place, and the cascade.</summary>
-    private readonly record struct Draw(
-        Entity Light,
-        long FrameId,
-        Double3 Anchor,
-        LightBasis Basis,
-        ShadowCascade Cascade
-    );
+    /// <summary>
+    /// One draw of a far layer: the light and the reference frame that it was drawn in, the eye's place, and the cascade,
+    /// with the light space of the draw (<see cref="ShadowCascade.Basis"/>).
+    /// </summary>
+    private readonly record struct Draw(Entity Light, long FrameId, Double3 Anchor, ShadowCascade Cascade);
 
     /// <summary>Whether this frame resets every history, so that it holds no layer.</summary>
     private bool resets;
@@ -71,14 +68,12 @@ internal sealed class HeldCascades
     /// <param name="light">The entity of the set's light.</param>
     /// <param name="frameId">The camera's reference frame (<see cref="RenderSnapshot.OriginFrameId"/>).</param>
     /// <param name="anchor">The origin of that frame relative to the eye (<see cref="ShadowCascades.Anchor"/>).</param>
-    /// <param name="basis">The light space of this frame's fit.</param>
     /// <param name="cascades">This frame's fit of the set.</param>
     public int Hold(
         int set,
         Entity light,
         long frameId,
         Double3 anchor,
-        in LightBasis basis,
         ref ShadowCascadeArray cascades
     )
     {
@@ -94,7 +89,7 @@ internal sealed class HeldCascades
                 && before.FrameId == frameId
                 && before.Cascade.TexelSize == cascades[cascade].TexelSize
                 && Carried(before, anchor) is var carried
-                && Covers(carried: carried, basis: before.Basis, fit: cascades[cascade])
+                && Covers(carried: carried, fit: cascades[cascade])
             )
             {
                 cascades[cascade] = carried;
@@ -105,7 +100,6 @@ internal sealed class HeldCascades
                     Light: light,
                     FrameId: frameId,
                     Anchor: anchor,
-                    Basis: basis,
                     Cascade: cascades[cascade]
                 );
         }
@@ -131,19 +125,18 @@ internal sealed class HeldCascades
         var step = (before.Anchor - anchor).ToVector3();
         ShadowCascade carried = before.Cascade;
         carried.ViewProjection = Matrix4x4.CreateTranslation(step) * carried.ViewProjection;
-        carried.Center -= before.Basis.ToLight(step);
-        carried.SliceCenter -= step;
+        carried.Center -= carried.Basis.ToLight(step);
         return carried;
     }
 
     /// <summary>
-    /// True when the box of <paramref name="carried"/>, in the light space <paramref name="basis"/> that drew it, holds the
+    /// True when the box of <paramref name="carried"/>, in the light space that drew it, holds the
     /// bounding sphere of this frame's slice (<paramref name="fit"/>) with the clearance of the shadow filter and the normal
     /// offset, as a fresh fit does (<see cref="ShadowCascades.MarginTexels"/>).
     /// </summary>
-    private static bool Covers(in ShadowCascade carried, in LightBasis basis, in ShadowCascade fit)
+    private static bool Covers(in ShadowCascade carried, in ShadowCascade fit)
     {
-        Vector3 slice = basis.ToLight(fit.SliceCenter);
+        Vector3 slice = carried.Basis.ToLight(fit.SliceCenter);
         float clearance = (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * carried.TexelSize;
         float across = MathF.Max(MathF.Abs(slice.X - carried.Center.X), MathF.Abs(slice.Y - carried.Center.Y));
         return across + fit.Radius <= carried.HalfExtent - clearance

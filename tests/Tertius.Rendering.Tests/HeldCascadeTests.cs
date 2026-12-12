@@ -208,7 +208,7 @@ public sealed class HeldCascadeTests
                     tanHalfX: scene.Camera.TanHalfX,
                     tanHalfY: scene.Camera.TanHalfY
                 );
-                Vector3 slice = scene.CascadeBases[0].ToLight(scene.Camera.Forward * centerDepth);
+                Vector3 slice = cascade.Basis.ToLight(scene.Camera.Forward * centerDepth);
                 float clearance =
                     (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * cascade.TexelSize;
                 float across = MathF.Max(MathF.Abs(slice.X - cascade.Center.X), MathF.Abs(slice.Y - cascade.Center.Y));
@@ -310,6 +310,73 @@ public sealed class HeldCascadeTests
 
         holds.Should().BeGreaterThanOrEqualTo(4);
     }
+
+    [Fact]
+    public void AHeldCascadeTakesTheCastersOfItsOwnBoxWhenTheLightSpaceTurns()
+    {
+        // Near the zenith LightBasis.FromDirection takes another reference axis, so the sun's light space turns about the
+        // light by about 143° between two frames while the sun moves by less than half a degree. The shadow pass must
+        // cull the casters of a held layer in the light space that drew it.
+        static Vector3 SunAt(float up)
+        {
+            float across = MathF.Sqrt(1 - up * up);
+            return new(0.8f * across, up, -0.6f * across);
+        }
+
+        Vector3[] suns = [SunAt(0.9895f), SunAt(0.9905f), SunAt(0.9895f)];
+        var run = new Run();
+        var drawn = new (ShadowCascade Box, LightBasis Basis)[ShadowCascades.Count];
+        int checks = 0;
+        for (int tick = 1; tick <= suns.Length; tick++)
+        {
+            PreparedScene scene = run.Frame(tick: tick, star: Gpu.Star(Gpu.Snapshot(suns[tick - 1])));
+            for (int c = HeldCascades.FirstFar; c < ShadowCascades.Count; c++)
+            {
+                if ((scene.HeldCascades & (1 << c)) == 0)
+                {
+                    drawn[c] = (scene.CascadeSets[0][c], LightBasis.FromDirection(suns[tick - 1]));
+                    continue;
+                }
+
+                (ShadowCascade box, LightBasis basis) = drawn[c];
+                int inBox = 0;
+                foreach (float depth in (float[])[150, 300, 600, 1000, 1500])
+                foreach (float side in (float[])[-200, 0, 200])
+                {
+                    // In reach of the maps, and well inside the held box in the light space that drew it.
+                    var position = new Vector3(side, -2, -depth);
+                    Vector3 inLight = basis.ToLight(position) - box.Center;
+                    if (
+                        position.Length() > 0.95f * ShadowCascades.Distance
+                        || MathF.Max(MathF.Abs(inLight.X), MathF.Abs(inLight.Y)) > 0.8f * box.HalfExtent
+                        || MathF.Abs(inLight.Z) > 0.8f * box.DepthHalfRange
+                    )
+                        continue;
+                    inBox++;
+                    (ShadowPass.CascadeMask(scene, Caster(position)) & (1 << c))
+                        .Should()
+                        .NotBe(0, "tick {0}: held cascade {1} takes the caster at {2} inside its box", tick, c, position);
+                }
+
+                inBox.Should().BeGreaterThan(0, "tick {0}: some casters lie inside held cascade {1}", tick, c);
+                checks++;
+            }
+        }
+
+        checks.Should().Be(2, "ticks 2 and 3 each hold one far cascade");
+    }
+
+    /// <summary>A shadow caster of radius 0.5 m at <paramref name="position"/>, camera-relative.</summary>
+    private static PreparedInstance Caster(Vector3 position) =>
+        new()
+        {
+            Flags = RenderFlags.Visible | RenderFlags.CastsShadow,
+            Position = position,
+            Rotation = Quaternion.Identity,
+            Scale = new(0.5f),
+            Radius = 0.5f,
+            Distance = position.Length(),
+        };
 
     /// <summary>
     /// The clip position, in <paramref name="cascade"/>, of a point given in the coordinates of the camera's frame, seen

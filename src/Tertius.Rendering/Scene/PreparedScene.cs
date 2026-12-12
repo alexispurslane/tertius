@@ -590,9 +590,6 @@ internal sealed class PreparedScene
     /// <summary>The cascade sets of this frame, by set. Sets 0 to <see cref="CascadeSetCount"/> − 1 are valid.</summary>
     public readonly ShadowCascadeArray[] CascadeSets = new ShadowCascadeArray[ShadowCascades.MaxSets];
 
-    /// <summary>The light basis of each cascade set, along its light's direction, by set.</summary>
-    public readonly LightBasis[] CascadeBases = new LightBasis[ShadowCascades.MaxSets];
-
     /// <summary>
     /// The cascade sets that the shadow pass draws and the shading passes sample: one more than the highest set of a far
     /// light, or 0 when no light has a set or no caster comes within reach of the maps.

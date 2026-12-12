@@ -1630,13 +1630,11 @@ internal sealed class SceneBatcher(
                 anchor: anchor,
                 cascades: ref scene.CascadeSets[set]
             );
-            scene.CascadeBases[set] = basis;
             scene.HeldCascades |= Cascades.Hold(
                 set: set,
                 light: light.Entity,
                 frameId: snapshot.OriginFrameId,
                 anchor: anchor,
-                basis: basis,
                 cascades: ref scene.CascadeSets[set]
             );
             scene.CascadeSetCount = Math.Max(scene.CascadeSetCount, set + 1);
@@ -1706,7 +1704,6 @@ internal sealed class SceneBatcher(
         bool drawn
     )
     {
-        ref readonly LightBasis light = ref scene.CascadeBases[set];
         ref readonly ShadowCascadeArray cascades = ref scene.CascadeSets[set];
         foreach (ref readonly PreparedInstance caster in placed)
         {
@@ -1717,7 +1714,7 @@ internal sealed class SceneBatcher(
                 || caster.Radius < MathF.Max(ShadowCascades.Distance - caster.Distance, caster.Radius) * lightShare
             )
                 continue;
-            bool drawnBySet = ShadowCascades.SetMask(light: light, cascades: cascades, caster: caster) != 0;
+            bool drawnBySet = ShadowCascades.SetMask(cascades: cascades, caster: caster) != 0;
             if (drawnBySet == drawn)
                 scene.AddOccluder(new(caster.Position, caster.Radius));
         }
