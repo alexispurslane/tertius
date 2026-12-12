@@ -351,6 +351,7 @@ public sealed class ScreenProbeRenderTests
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
+    [InlineData(CoordinateChange.TurnedBoarding)]
     public void AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(
         CoordinateChange change
     )
@@ -406,6 +407,7 @@ public sealed class ScreenProbeRenderTests
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
+    [InlineData(CoordinateChange.TurnedBoarding)]
     public void AChangeOfTheCoordinatesAroundAStillCameraKeepsTheLightOfItsView(CoordinateChange change)
     {
         VulkanRenderer renderer = Renderer(screenProbes: true);
@@ -425,6 +427,75 @@ public sealed class ScreenProbeRenderTests
         }
     }
 
+    /// <summary>
+    /// A glowing panel of radiance 1 stands to the camera's right, over a black floor, in the dark. Steering splits the
+    /// floor probes' cells that found light in the last frame into 4 rays each, and joins dark cells in blocks of 4 under
+    /// one ray. A cell of one ray holds 0 or the panel's light, and a block's cell 0 or 4 times it. Only a split cell whose
+    /// rays straddle the panel's edge holds a part of it: 1/4, 1/2 or 3/4. Then the camera boards a frame whose axes turn a
+    /// quarter about y (#241). Each cell reads its last light from the cell that held its direction in the last axes. The
+    /// cells along the panel's edge do not line up across the turn, so the frame of the hand-off splits about half as many
+    /// of them as the frames after it settle to (183 against 355 on aleph). A cell that read its own place in the last
+    /// frame, or turned the wrong way, would read darkness at the panel: the frame would split 29 or 19 of them.
+    /// </summary>
+    [Fact]
+    public void AHandOffIntoTurnedAxesSteersTheProbesRaysToWhereTheLastFrameFoundLight()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            renderer.ScreenProbeFilterPasses = 0;
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId black = renderer.CreateMaterial(Black);
+            MaterialId panel = renderer.CreateMaterial(Black with { Emissive = new(1f) });
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-50, -1.2f, -50), max: new(50, -1, 50), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: panel, min: new(2.5f, -1, -3), max: new(2.7f, 1, -1), entity: 2)
+            );
+            Look(scene: scene, position: Vector3.Zero, yaw: 0);
+            StandIn(scene: scene, frame: SurfaceFrame, eye: EyeInTheSurfaceFrame);
+            FilmedMeanLuminance(renderer, scene, frames: 6);
+
+            Change(scene, CoordinateChange.TurnedBoarding);
+            FilmedMeanLuminance(renderer, scene, frames: 1);
+            int atTheHandOff = CellsThatHoldAPartOfThePanelsLight(renderer);
+            FilmedMeanLuminance(renderer, scene, frames: 20);
+            int settled = CellsThatHoldAPartOfThePanelsLight(renderer);
+
+            settled.Should().BeGreaterThan(100, "the panel's edge crosses many cells of the floor's probes");
+            atTheHandOff
+                .Should()
+                .BeGreaterThan(settled / 3, "the cells that saw the panel in the last axes still split their rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    // The floor probes' cells whose light lies strictly between none and the panel's radiance of 1: split cells whose rays
+    // straddle the panel's edge.
+    private static int CellsThatHoldAPartOfThePanelsLight(VulkanRenderer renderer)
+    {
+        (float[] records, float[] cells) = renderer.ReadScreenProbes();
+        int part = 0;
+        for (int probe = 0; probe < records.Length / 8; probe++)
+        {
+            bool onTheFloor = records[8 * probe + 3] > 0 && records[8 * probe + 5] > 0.99f;
+            if (!onTheFloor)
+                continue;
+            for (int cell = 0; cell < 64; cell++)
+            {
+                float light = Luminance(cells, 4 * (64 * probe + cell));
+                if (light is > 0.01f and < 0.9f)
+                    part++;
+            }
+        }
+        return part;
+    }
+
     public enum CoordinateChange
     {
         /// <summary>The camera boards a frame under its frame: its frame, its home and its place in them change.</summary>
@@ -432,6 +503,12 @@ public sealed class ScreenProbeRenderTests
 
         /// <summary>The camera's home moves its origin: its place in the home changes, and the home's count of shifts.</summary>
         HomeShift,
+
+        /// <summary>
+        /// The camera boards a frame under its frame whose axes are turned a quarter about y in it (#241): its axes change
+        /// too, so every place and direction relative to the eye turns.
+        /// </summary>
+        TurnedBoarding,
     }
 
     // THE SURFACE FRAME: the camera's frame and home before the change, of id 1, with the eye 1 km above its origin and off
@@ -466,12 +543,18 @@ public sealed class ScreenProbeRenderTests
             PlaceInTheHome(scene);
             return;
         }
+        // The surface's axes in the shuttle's: the identity, or a quarter turn about y.
+        DQuaternion axes =
+            change == CoordinateChange.TurnedBoarding
+                ? DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2)
+                : DQuaternion.Identity;
+        TestChains.TurnTheView(scene, axes.ToQuaternion());
         StandIn(scene: scene, frame: ShuttleFrame, eye: EyeInTheShuttleFrame);
         scene.Chain.Add(
-            new(FrameId: SurfaceFrame, Rotation: Quaternion.Identity, PreviousRotation: Quaternion.Identity)
+            new(FrameId: SurfaceFrame, Rotation: axes, PreviousRotation: axes)
             {
-                Origin = -EyeInTheSurfaceFrame,
-                PreviousOrigin = -EyeInTheSurfaceFrame,
+                Origin = -axes.Rotate(EyeInTheSurfaceFrame),
+                PreviousOrigin = -axes.Rotate(EyeInTheSurfaceFrame),
             }
         );
     }

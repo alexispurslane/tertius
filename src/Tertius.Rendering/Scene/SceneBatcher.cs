@@ -273,7 +273,7 @@ internal sealed class SceneBatcher(
             int depth = scene.MapCount - 1 - map;
             scene.MapAxes[map] =
                 depth < chain.Length
-                    ? Interpolate(chain[depth].PreviousRotation, chain[depth].Rotation, alpha)
+                    ? Interpolate((Quaternion)chain[depth].PreviousRotation, (Quaternion)chain[depth].Rotation, alpha)
                     : Quaternion.Identity;
         }
     }
@@ -329,7 +329,7 @@ internal sealed class SceneBatcher(
             Double3 origin = frame.PreviousOrigin + (frame.Origin - frame.PreviousOrigin) * alpha;
             chainAbove[i] = new(
                 FrameId: frame.FrameId,
-                Axes: Interpolate(frame.PreviousRotation, frame.Rotation, alpha),
+                Axes: InterpolateAxes(frame.PreviousRotation, frame.Rotation, alpha),
                 Origin: origin - (Double3)eye
             );
         }
@@ -422,6 +422,25 @@ internal sealed class SceneBatcher(
             Quaternion.Slerp(Quaternion.Normalize(previous), Quaternion.Normalize(current), alpha)
         );
     }
+
+    /// <summary>
+    /// <see cref="Interpolate"/> in doubles, for the axes of a frame of the camera's chain, by which the frame history turns
+    /// the frame's origin far from the eye. It interpolates along the shorter arc by <see cref="DQuaternion.Nlerp"/>.
+    /// </summary>
+    internal static DQuaternion InterpolateAxes(DQuaternion previous, DQuaternion current, float alpha)
+    {
+        bool hasCurrent = IsRotation(current);
+        bool hasPrevious = IsRotation(previous);
+        if (!hasCurrent)
+            return hasPrevious ? previous.Normalized() : DQuaternion.Identity;
+        if (!hasPrevious || alpha >= 1f)
+            return current.Normalized();
+        return DQuaternion.Nlerp(previous.Normalized(), current.Normalized(), alpha);
+    }
+
+    // A NaN fails the comparison, and the squared length of a quaternion with an infinite or huge part is infinite.
+    private static bool IsRotation(DQuaternion rotation) =>
+        double.IsFinite(rotation.LengthSquared) && rotation.LengthSquared > 1e-12;
 
     // A NaN fails the comparison, and the squared length of a quaternion with an infinite or huge part is infinite.
     private static bool IsRotation(Quaternion rotation)
@@ -1830,6 +1849,7 @@ internal sealed class SceneBatcher(
         );
         Quaternion root = previous.RootRotation;
         constants.PreviousRootRotation = new(x: root.X, y: root.Y, z: root.Z, w: root.W);
+        constants.PreviousTurn = new(x: previous.Turn.X, y: previous.Turn.Y, z: previous.Turn.Z, w: previous.Turn.W);
     }
 
     /// <summary>The frame constants' form of a render size: width, height, 1 / width, 1 / height.</summary>

@@ -85,6 +85,16 @@ public record struct DQuaternion(double X, double Y, double Z, double W)
 
     public static DQuaternion FromQuaternion(Quaternion q) => new(X: q.X, Y: q.Y, Z: q.Z, W: q.W);
 
+    /// <summary>Widens a float rotation, as <see cref="FromQuaternion"/> does: no digit is lost.</summary>
+    public static implicit operator DQuaternion(Quaternion q) => FromQuaternion(q);
+
+    /// <summary>
+    /// Narrows each component to float and normalizes nothing, so that a rotation that is not one, such as the zero
+    /// quaternion, stays what it is. <see cref="ToQuaternion"/> also normalizes.
+    /// </summary>
+    public static explicit operator Quaternion(DQuaternion q) =>
+        new(x: (float)q.X, y: (float)q.Y, z: (float)q.Z, w: (float)q.W);
+
     public readonly Quaternion ToQuaternion() =>
         Quaternion.Normalize(new(x: (float)X, y: (float)Y, z: (float)Z, w: (float)W));
 

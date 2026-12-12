@@ -27,9 +27,11 @@
 // stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
 // update rays keep them alive for CacheDecay frames, and the sweep frees them CacheDecay frames later.
 //
-// Every position here is camera-relative in world axes, as in frame.glsl, and the cache stores places relative to its
-// own fixed point in the camera's physics home (ScreenProbePass.MoveCacheOrigin): cacheHeader's offset adds to a
-// camera-relative place to give that.
+// Every position here is camera-relative in world axes, as in frame.glsl. The cache stores places and normals in its own
+// frame (ScreenProbePass.MoveCacheOrigin): its axes, which a hand-off into turned axes turns against the world axes, and
+// its fixed point in the camera's physics home. cachePlace and cacheDirection give a place and a direction in that
+// frame, and placeOfCache and directionOfCache take them back. The lattice and the 26 sides lie along the cache's axes,
+// so a cell keeps its key across a hand-off at any turn (#241).
 #ifndef TERTIUS_PROBE_CACHE_GLSL
 #define TERTIUS_PROBE_CACHE_GLSL
 
@@ -65,13 +67,14 @@ struct CacheCell
     vec4 light[2];
 };
 
-// The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the offset
-// from a camera-relative place to the cache's place, w unused), the cells' keys (0 for a free cell), the list of active
-// cells, then the cells. The keys of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; };
+// The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
+// place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
+// axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The keys
+// of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; vec4 unused; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
-const uint CacheHeaderBytes = 32u;
+const uint CacheHeaderBytes = 64u;
 const uint CacheWordsBytes = 4u * CacheCells;
 
 CacheHeader cacheHeader()
@@ -100,6 +103,31 @@ CacheWords cacheList()
 CacheCells_ cacheCells()
 {
     return CacheCells_(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes));
+}
+
+// A direction in world axes, in the cache's axes.
+vec3 cacheDirection(vec3 direction)
+{
+    return turnedBy(cacheHeader().axes, direction);
+}
+
+// A direction in the cache's axes, in world axes.
+vec3 directionOfCache(vec3 direction)
+{
+    vec4 axes = cacheHeader().axes;
+    return turnedBy(vec4(-axes.xyz, axes.w), direction);
+}
+
+// A camera-relative place, as a place in the cache: from its fixed point, in its axes.
+vec3 cachePlace(vec3 position)
+{
+    return cacheDirection(position) + cacheHeader().offset.xyz;
+}
+
+// A place in the cache, as a camera-relative place.
+vec3 placeOfCache(vec3 place)
+{
+    return directionOfCache(place - cacheHeader().offset.xyz);
 }
 
 float packCacheNormal(vec3 n)
@@ -137,12 +165,13 @@ float cacheCellSize(vec3 position)
 uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
 {
     float size = cacheCellSize(position);
-    vec3 place = position + cacheHeader().offset.xyz;
+    vec3 place = cachePlace(position);
     uvec3 c = uvec3(ivec3(floor(place / size)));
     uint level = uint(int(log2(size)) + 64);
-    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(cacheSide(normal) * 2u + slot)))));
+    uint side = cacheSide(cacheDirection(normal));
+    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(side * 2u + slot)))));
     uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
-        ^ ((cacheSide(normal) * 2u + slot) << 24) ^ (level << 16);
+        ^ ((side * 2u + slot) << 24) ^ (level << 16);
     return uvec2(v, max(w, 1u));
 }
 
@@ -214,13 +243,13 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
             if (probeRay)
             {
                 ProbeVectors claims = ProbeVectors(probe.claims);
-                claims.v[claimRay] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
+                claims.v[claimRay] = vec4(cachePlace(position), packCacheNormal(cacheDirection(normal)));
                 atomicMax(cells.cells[at].head.z, ~claimRay);
             }
             return vec3(0.0);
         }
         vec4 anchor = cells.cells[at].anchor;
-        if (cacheSees(position, normal, anchor.xyz - cacheHeader().offset.xyz, unpackCacheNormal(anchor.w)))
+        if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w))))
             return cells.cells[at].light[lastParity].rgb;
     }
     return vec3(0.0);

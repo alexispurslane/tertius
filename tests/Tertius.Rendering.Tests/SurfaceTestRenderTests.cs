@@ -465,6 +465,49 @@ public sealed class SurfaceTestRenderTests
         }
     }
 
+    /// <summary>
+    /// The still wall and box of <see cref="EveryPixelOfAStillSceneFindsItsOwnSurfaceInTheLastFrame"/>, seen from a camera
+    /// that hands off from its frame into a frame turned a quarter about y in it (#241). The world does not change, so every
+    /// pixel finds its own surface in the last frame: the surface history's normals lie in the last frame's axes, and the
+    /// test turns them into this frame's.
+    /// </summary>
+    [Fact]
+    public void EveryPixelOfAStillSceneFindsItsOwnSurfaceAcrossAHandOffIntoTurnedAxes()
+    {
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            MeshId cube = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, roughness: 0.5f));
+            RenderSnapshot scene = Scene(cube: cube, wall: white, paint: white, box: new(0, 0, -6));
+            TestChains.Of(scene, (1, Quaternion.Identity));
+            renderer.Render(scene, 1f);
+            scene.Time += Tick;
+            var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+            TestChains.Of(scene, (2, Quaternion.Identity), (1, quarter));
+            TestChains.TurnTheView(scene, quarter);
+
+            renderer.Render(scene, 1f);
+
+            byte[] bits = renderer.ReadSurfaceTest();
+            float[] distance = renderer.ReadDistance();
+            int surfaces = 0;
+            for (int i = 0; i < bits.Length; i++)
+                if (distance[i] > 0)
+                {
+                    (bits[i] & 1)
+                        .Should()
+                        .Be(1, "pixel {0} lies at its own last place, whose texel is the first tap", i);
+                    surfaces++;
+                }
+            surfaces.Should().Be(bits.Length, "the wall fills the view");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     [Fact]
     public void AFrameThatResetsFindsNoSurfaceInTheLastFrame()
     {

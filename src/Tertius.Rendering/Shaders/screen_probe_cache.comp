@@ -50,9 +50,13 @@ void main()
         return;
     }
     vec4 anchor = cells.cells[at].anchor;
-    vec3 position = anchor.xyz - header.offset.xyz;
-    vec3 normal = unpackCacheNormal(anchor.w);
-    vec3 tangent = normalize(abs(normal.y) < 0.9 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
+    vec3 position = placeOfCache(anchor.xyz);
+    // The anchor's tangents lie in the cache's axes, so that a cell's rays keep their directions in the world when a
+    // hand-off turns the world axes (#241).
+    vec3 cached = unpackCacheNormal(anchor.w);
+    vec3 cachedTangent = normalize(abs(cached.y) < 0.9 ? cross(cached, vec3(0.0, 1.0, 0.0)) : cross(cached, vec3(1.0, 0.0, 0.0)));
+    vec3 normal = directionOfCache(cached);
+    vec3 tangent = directionOfCache(cachedTangent);
     vec3 bitangent = cross(normal, tangent);
     vec3 origin = position + normal * originOffsetAt(position);
     // The update's rays keep the cells that they read alive only while a probe ray reads this cell (THE LIFE OF A CELL).

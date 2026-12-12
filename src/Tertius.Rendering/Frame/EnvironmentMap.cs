@@ -243,7 +243,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     /// Whether the draw refreshes every face of every map (<see cref="FrameHistory.PendingFrame.RefreshesEveryFace"/>).
     /// </param>
     /// <param name="carriesTheCamera">
-    /// Whether the draw continues the last drawn frame's axes (<see cref="FrameHistory.PendingFrame.ContinuesTheLastFrame"/>),
+    /// Whether the draw continues the last drawn frame's axes (<see cref="FrameHistory.PendingFrame.KeepsTheLastAxes"/>),
     /// so that the camera's map can take the last camera's map.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">The served chain has no frame or more than the renderer serves.</exception>

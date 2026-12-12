@@ -605,6 +605,13 @@ internal struct GpuFrameConstants
     /// (ScreenProbePass), Z 1 when the probes run, else 0. <see cref="ScreenProbePass"/> writes it.
     /// </summary>
     public UInt4 ScreenProbes;
+
+    /// <summary>
+    /// The turn from the axes of the last drawn frame's camera frame into this frame's, as a quaternion (x, y, z, w):
+    /// <see cref="PreviousView.Turn"/>. The surface test and the probes' steering turn the directions that the last frame
+    /// kept by it (#241).
+    /// </summary>
+    public Vector4 PreviousTurn;
 }
 
 /// <summary>A projection enclosure. Minimum.w is 1 for a populated box and 0 for no geometry.</summary>
