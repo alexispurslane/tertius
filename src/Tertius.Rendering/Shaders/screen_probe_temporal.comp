@@ -14,8 +14,15 @@
 //  - The noise is the running mean of the square of the fresh level's step from the short history's level, as a share of
 //    that level.
 //  - The box spans the short history's level ± BoxWidth times the short history's own noise. Where the long history's
-//    level leaves it, the light has changed: the long history moves to the box's edge and holds at most ShortCap frames,
-//    so it follows the change as fast as the short one, and grows long again where the new light holds.
+//    level leaves it, the light has changed: the long history keeps its frames in the share of the box's half width
+//    to its distance from the short history, and at least ShortCap, and blends this frame's light again at that length.
+//    A jump of the light cuts it to ShortCap frames, so it follows the change as fast as the short one. A slow drift
+//    cuts it a little, to the length whose lag fits in the box, so it stays smooth. It grows long again where the new
+//    light holds. Where the long history moved to the box's edge and held ShortCap frames at each exit, as before #279,
+//    a reflection that drifted slowly under the station's spin followed in steps: the deck's floor flickered at 2.2
+//    times the spin-stopped view, and 1.12 times with the cut in share and a box of 4 (docs/research/issue-279).
+//  - Where the rise limit below cut this frame's light, a sparkle or a light that turns on, the long history also moves
+//    to the box's edge, so that a sparkle does not enter it.
 //  - One frame raises the short history's level at most by RiseShare times itself and LeastRise. A ray that met a small
 //    bright light, a sparkle, raises the short history no more than that, so it does not cut the long one, and a light
 //    that turns on reaches the short history a few frames later. A fall has no limit.
@@ -56,8 +63,10 @@ layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 const float ShortCap = 4.0;
 
 // The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend, the
-// fresh light's noise times sqrt(1 / (2 ShortCap - 1)).
-const float BoxWidth = 3.0;
+// fresh light's noise times sqrt(1 / (2 ShortCap - 1)). A half width of 3 left the deck's floor at 1.15 times the
+// spin-stopped view's flicker, and 4 at 1.12 times, with the floor's lag under a light that turns at twice the deck's
+// rate at 0.035 rad (#279, TurnLagBound in ProbeHistoryRenderTests).
+const float BoxWidth = 4.0;
 
 // The most frames of the running mean of the noise. The fewest share of the short history's level that the box's half
 // width spans, so that rounding cannot cut a history of a light without noise.
@@ -192,8 +201,11 @@ Light blended(Light last, vec3 fresh, float cap)
     l.frames = frames;
     if (abs(apart) > half_)
     {
-        l.long_ = mix(l.short_, l.long_, half_ / abs(apart));
-        l.frames = min(frames, ShortCap);
+        l.frames = max(frames * half_ / abs(apart), ShortCap);
+        l.long_ = mix(last.long_, limited, 1.0 / l.frames);
+        apart = levelOf(l.long_) - shortLevel;
+        if (freshLevel > risen && abs(apart) > half_)
+            l.long_ = mix(l.short_, l.long_, half_ / abs(apart));
     }
     return l;
 }
