@@ -46,8 +46,12 @@ const uint CacheDecay = 30u;
 const float CacheCellPerMeter = 1.0 / 16.0;
 const float CacheMinCell = 1.0 / 8.0;
 // The most samples that a cell's light averages; each later update blends in at 1 / CacheMaxSamples. A cell updates
-// every other frame (screen_probe_cache.comp), so its light follows a change over about 2 * CacheMaxSamples frames.
-const float CacheMaxSamples = 4.0;
+// every other frame (screen_probe_cache.comp), so its light follows a change over about 2 * CacheMaxSamples frames. With
+// 4, a cell's light wandered over the frames by more than the probes' aimed rays could quiet: in the orbit cabin, 63% of
+// the ceiling's light passes through the cache, and with the guide the ceiling's slow boil was 1.064 with 4 samples, 0.960
+// with 8 and 0.884 with 16 (#243, README "The cache's noise"). Four rays per update gave 0.866 but cost 1.2 ms more on
+// the deck.
+const float CacheMaxSamples = 16.0;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;

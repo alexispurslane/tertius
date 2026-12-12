@@ -18,12 +18,11 @@
 layout(local_size_x = 64) in;
 
 // True in the update of a frame of a cut's warm-up (ScreenProbePass.WarmCache, ShaderConstants.CacheWarmUp): every listed
-// cell updates and replaces its light, so that each such frame adds one whole bounce.
+// cell traces 4 rays and replaces its light with their mean, so that each such frame adds one whole bounce. A constant,
+// so that the update of every frame keeps its one ray unrolled.
 layout(constant_id = 15) const bool cacheWarmUp = false;
-// The rays of each updated cell. With one ray, a cell's light wandered over the frames by more than the probes' aimed rays
-// could quiet: in the orbit cabin, 63% of the ceiling's light passes through the cache, and the guide took the ceiling's
-// slow boil from 1.360 to 1.064 with one ray and to 0.866 with four (#243, README "The cache's rays").
-const uint CacheRays = 4u;
+// The rays of each updated cell.
+const uint CacheRays = cacheWarmUp ? 4u : 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 // Mixes the frame into the hash of each ray's choice to aim, apart from the rays' places.
@@ -97,6 +96,7 @@ void main()
     }
     vec3 irradiance = sum / float(CacheRays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
-    float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
+    // A sample is one ray: the warm-up's light counts as its 4 rays, so the updates after it blend in at 1 / 5, 1 / 6 ...
+    float samples = cacheWarmUp ? float(CacheRays) : min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);
 }
