@@ -22,8 +22,8 @@
 // A box from the pixels around it, as the screen tracer's histories use, does not serve here: the probes' light is smooth
 // across pixels and noisy across frames, so such a box is too narrow to hold the noise.
 //
-// The record of the counts holds the frames of each long history, and in two halves of a word each, the frames since each
-// light's last marked frame and the noise of the two lights. The record after it holds the short histories, as the
+// The record of the counts holds the frames of each long history, the held moved share of each light and its age in
+// four bytes of a word (THE MOTION), and in two halves of a word the noise of the two lights. The record after it holds the short histories, as the
 // history holds the long ones.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -63,17 +63,31 @@ const float HighestLevel = 0.999;
 // The largest noise, as a variance relative to the short history's level, that its half-float word holds.
 const float MostNoise = 60000.0;
 
-// THE MOTION (#258). A reflection of a moving object changes at once, and a history of 12 frames showed it 8 to 9 frames
-// late, as a trail behind the object. A light of a pixel that THE MOVED MARK in screen_probe_integrate.comp marks, its
-// reflection where it reads a cell of new light, its diffuse light where such a cell lies over its surface,
-// holds at most MovedCap frames, so it lags the object by about MovedCap − 1 frames. Such a light blends alone, with no
-// box. The short cap holds on the last marked frame and the MovedHold − 1 frames after it, so that the light of an object
-// that has left the pixel's view fades about as fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
+// THE MOTION (#258, #270). A reflection of a moving object changes at once, and a history of 12 frames showed it 8 to 9
+// frames late, as a trail behind the object. THE MOVED MARK in screen_probe_integrate.comp gives each light of a pixel its
+// moved share, the share of its probes that found new light for it. A light whose share is MovedFull or more holds at
+// most MovedCap frames, so it lags the object by about MovedCap − 1 frames, and blends alone, with no box. A light whose
+// share is 0 blends with its long history and its box, and a share between them mixes the two blends by its share of
+// MovedFull, so the light changes smoothly from pixel to pixel as its share does. The share holds for MovedHold frames:
+// each frame the light takes the larger of its fresh share and the share that it held, which it holds until
+// MovedHold − 1 frames after the frame that gave it. So the light of an object that has left the pixel's view fades
+// about as fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
+//
+// MovedFull, by eye on the deck (#270) and by GlossyFloorRenderTests: at the edge of an object's reflection only some
+// of the probes see the object, so a light that follows in full only at a share of 1 let the reflection of a block that
+// slid over a floor of roughness 0.38 lag it by 0.88 frames, against 0.53 at 0.5 and 0.39 at 0.25. A lower MovedFull
+// narrows the band where the light passes from its long history to its fresh light: at 0.25 the deck's floor showed
+// soft patches of the fresh light's noise where the turning Earth's light marked its probes, and at 0.5 hardly any.
 const float MovedCap = 2.0;
 const float MovedHold = 4.0;
+const float MovedFull = 0.5;
 
-// The frames since the last marked frame of a history without one.
-const float NeverMoved = 1.0e4;
+// A held share and the frames since the frame that gave it, as a byte each (THE MOTION).
+struct Held
+{
+    float share;
+    float age;
+};
 
 // One light's histories and noise, and the frames of its long history.
 struct Light
@@ -125,6 +139,32 @@ Light blended(Light last, vec3 fresh, float cap)
     return l;
 }
 
+// The blend of `fresh` into `last` for a light whose moved share is `moved` (THE MOTION).
+Light followed(Light last, vec3 fresh, float moved)
+{
+    if (moved <= 0.0)
+        return blended(last, fresh, LongCap);
+    Light quick = blended(last, fresh, MovedCap);
+    if (moved >= 1.0)
+        return quick;
+    Light slow = blended(last, fresh, LongCap);
+    return Light(mix(slow.long_, quick.long_, moved), mix(slow.short_, quick.short_, moved),
+        mix(slow.noise, quick.noise, moved), mix(slow.frames, quick.frames, moved));
+}
+
+// The share that the last frame's `held` still holds this frame: 0 from MovedHold frames after the frame that gave it.
+Held carried(Held held)
+{
+    float age = held.age + 1.0;
+    return age < MovedHold ? Held(held.share, age) : Held(0.0, age);
+}
+
+// The larger of two held shares, the younger of two alike.
+Held larger(Held a, Held b)
+{
+    return a.share > b.share || a.share == b.share && a.age <= b.age ? a : b;
+}
+
 void main()
 {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -133,8 +173,7 @@ void main()
         return;
     uint at = uint(pixel.y * viewport.x + pixel.x);
     vec4 fresh = ProbeVectors(probe.pixelLight).v[at];
-    bvec2 moved = notEqual(floatBitsToUint(fresh.rg) & 0x80000000u, uvec2(0u));
-    fresh.rg = abs(fresh.rg);
+    vec2 shares = takeMovedShares(fresh);
     vec3 freshReflection = unpackSharedExponent(floatBitsToUint(fresh.a));
     vec2 center = vec2(pixel) + 0.5;
     Reprojection r = reprojectionOf(readPlace(center, imageLoad(motionTarget, pixel)),
@@ -144,8 +183,9 @@ void main()
     ProbeVectors lastCounts = ProbeVectors(probe.lastCounts);
     Light light = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
     Light reflection = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
-    // The frames since the last marked frame of the diffuse light and of the reflection.
-    vec2 sinceMoved = vec2(NeverMoved);
+    // The shares that the diffuse light and the reflection hold from the last frames.
+    Held lightHeld = Held(0.0, MovedHold);
+    Held reflectionHeld = Held(0.0, MovedHold);
     if (holdsHistory(r))
     {
         float weights = 0.0;
@@ -168,19 +208,24 @@ void main()
             reflection.short_ += w * unpackSharedExponent(floatBitsToUint(short_.a));
             reflection.noise += w * noise.y;
             reflection.frames += w * counts.y;
-            sinceMoved = min(sinceMoved, unpackHalf2x16(floatBitsToUint(counts.z)) + 1.0);
+            vec4 held = unpackUnorm4x8(floatBitsToUint(counts.z)) * vec4(1.0, 255.0, 1.0, 255.0);
+            lightHeld = larger(lightHeld, carried(Held(held.x, round(held.y))));
+            reflectionHeld = larger(reflectionHeld, carried(Held(held.z, round(held.w))));
             weights += w;
         }
         light = Light(light.long_ / weights, light.short_ / weights, light.noise / weights, light.frames / weights);
         reflection = Light(reflection.long_ / weights, reflection.short_ / weights, reflection.noise / weights,
             reflection.frames / weights);
     }
-    sinceMoved = min(mix(sinceMoved, vec2(0.0), moved), vec2(NeverMoved));
-    light = blended(light, fresh.rgb, sinceMoved.x < MovedHold ? MovedCap : LongCap);
-    reflection = blended(reflection, freshReflection, sinceMoved.y < MovedHold ? MovedCap : LongCap);
+    lightHeld = larger(Held(shares.x, 0.0), lightHeld);
+    reflectionHeld = larger(Held(shares.y, 0.0), reflectionHeld);
+    light = followed(light, fresh.rgb, min(lightHeld.share / MovedFull, 1.0));
+    reflection = followed(reflection, freshReflection, min(reflectionHeld.share / MovedFull, 1.0));
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
     ProbeVectors counts = ProbeVectors(probe.counts);
-    counts.v[2u * at] = vec4(light.frames, reflection.frames, uintBitsToFloat(packHalf2x16(sinceMoved)),
+    vec4 held = vec4(lightHeld.share, min(lightHeld.age, MovedHold) / 255.0, reflectionHeld.share,
+        min(reflectionHeld.age, MovedHold) / 255.0);
+    counts.v[2u * at] = vec4(light.frames, reflection.frames, uintBitsToFloat(packUnorm4x8(held)),
         uintBitsToFloat(packHalf2x16(vec2(light.noise, reflection.noise))));
     counts.v[2u * at + 1u] = vec4(light.short_, uintBitsToFloat(packSharedExponent(reflection.short_)));
 }

@@ -114,6 +114,27 @@ uvec2 movedMaskOf(uint index)
     return uvec2(words.u[2u * index], words.u[2u * index + 1u]);
 }
 
+// A pixel's moved shares (THE MOVED MARK in screen_probe_integrate.comp) ride in the lowest MovedShareBits bits of its
+// light's red and green words, red the diffuse light's and green the reflection's: the light keeps 15 bits of its
+// mantissa, a relative step of 3 · 10⁻⁵, and pixelLight keeps its size.
+const uint MovedShareBits = 8u;
+const uint MovedShareMask = (1u << MovedShareBits) - 1u;
+
+vec4 withMovedShares(vec4 light, vec2 shares)
+{
+    uvec2 bits = floatBitsToUint(light.rg) & ~MovedShareMask;
+    bits |= uvec2(round(clamp(shares, 0.0, 1.0) * float(MovedShareMask)));
+    return vec4(uintBitsToFloat(bits), light.ba);
+}
+
+// The moved shares of `light`, which keeps its light alone.
+vec2 takeMovedShares(inout vec4 light)
+{
+    uvec2 bits = floatBitsToUint(light.rg);
+    light.rg = uintBitsToFloat(bits & ~MovedShareMask);
+    return vec2(bits & MovedShareMask) / float(MovedShareMask);
+}
+
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the
 // light at that direction. A fair projection needs the light at the place where the rays found it, so the point is the
 // direction of one of the rays that ended in the cell, chosen by its share of their light (#242, #243). The light times
