@@ -1,0 +1,102 @@
+#281 round 3, evidence for the orchestrator (2026-12-12)
+
+Trees
+- main: 58eee5bde (worktree ev281-main).
+- fix: research-281-correction. Option B: below roughness 0.25 the rays draw the whole lobe and c = 1; from 0.25 they
+  draw the 7.2 degree core, and c = tan^2(theta_c) / (alpha^2 + tan^2(theta_c)), faded to 0 at 0.5 by glossyShare.
+  The films, crops and hairline runs used a16787d46 (same images as the branch head); the takes used 28ed633ba.
+- Dumps: tests/Tertius.Rendering.Tests/Issue281Evidence.cs and Issue281ProbeFloor.cs, copied into both trees
+  (research code, not committed). Media: $P/281 (P = the session scratchpad).
+
+1. The 0.38 walk video
+- $P/281/walk-0.38-main-left-fix-right.mp4: the doorway walk of GlossyFloorRenderTests, frames 0 to 100, 60 fps,
+  640 x 360 each side, FixedExposure(0), toned y = (kL)/(1+kL), k 0.533, gamma 1/2.2. No labels.
+- Walk minus still: the walked frame against the same pose after 64 still frames, on the floor's pixels
+  (geom.floor_mask), as shares of the still floor's mean light: mean |walk - still|, then mean (walk - still).
+
+  roughness  frame   main               fix
+  0.25       48      0.1752 +0.0600     0.0996 +0.0737
+  0.25       52      0.1777 +0.0656     0.0998 +0.0695
+  0.25       56      0.1754 +0.1053     0.1016 +0.0802
+  0.25       100     0.1564 +0.0643     0.1002 +0.0686
+  0.38       48      0.1741 +0.0587     0.1314 +0.0751
+  0.38       52      0.1759 +0.0632     0.1349 +0.0746
+  0.38       56      0.1708 +0.1041     0.1318 +0.1003
+  0.38       100     0.1592 +0.0621     0.1297 +0.0745
+  0.50       all     identical to main to 4 decimals (c is 0 at 0.5)
+
+- The block lag (TheReflectionOfAMovingBlock... ReflectionLag at 0.38 with the hold): main -0.01 frames, fix 1.05
+  frames (bound 0.6).
+
+2. Crops (3x, walk frame 56 walked, panel after 64 still frames)
+- $P/281/crops/crops-64.png, crops-97.png, crops-128.png: columns path trace, main, fix; rows panel edge, lamp,
+  door edge, door foot.
+- $P/281/crops/door-edge-walk-vs-still.png: the door edge at 0.25 and 0.38, main and fix, walked and still.
+- 0.5, the door edge: gone. The fix is main at 0.5 (c = 0 there), so round 2's hard, wavy edge cannot appear.
+- 0.25 and 0.38, the flecks: not gone. Grey blotches of 2 to 6 px lie along the door's and the panel's reflected
+  edge, on the bright side, and run down toward the eye. The door's foot itself shows none at frame 56. They stay in
+  the still frame (fewer at 0.38), so they are not lag. Main has none at 0.25 and 0.38, where it traces no ray, and
+  the fix has none at 0.5, where c is 0. So they come with the rays' term: the noise of the core rays' estimate near
+  an edge, where some core rays meet the door and some miss it, which the specular history keeps. This is #300's
+  speckle.
+
+3. The orbit ceiling and the boarding floor
+- Orbit ceiling, #219's take.sh (1200 frames, exposure -2.389354), 7-window boil:
+  main 0.447 (standard error 0.007, mean level 100.9); fix 0.426 (0.008, 101.7). Under 0.50.
+- Boarding floor, docs/research/issue-237/boarding.json at exposure -5.043 (#253's), on the video (8-bit gray after
+  tone mapping), floor beside the walker (rows 700-1060, columns 100-820 and 1100-1880). Grain = mean |Y - 5x5 box|,
+  step = mean |Y(t+1) - Y(t)|, both over the mean Y. This is not #253's reflection-only measure, which needs its
+  research dumps; it compares the two trees on the same picture.
+
+  frames     tree   mean   grain    step
+  70-81      main   78.2   0.0055   0.0204
+  70-81      fix    80.6   0.0075   0.0313
+  120-131    main   80.8   0.0073   0.0225
+  120-131    fix    83.1   0.0079   0.0276
+
+  The fix shows a fine sparkle on the boarding floor that main does not: $P/281/crops/boarding-floor-f75-main-left-fix-right.png
+  and $P/281/boarding-floor-main-left-fix-right.mp4 (bottom half of the take, main left).
+
+4. The hairline failures (not loosened)
+a) ScreenProbeRenderTests.AFloorAtTheDemosUsualRoughnessReflectsWithoutGrain, 0.02004 against 0.02.
+   Measured on dumps of the test's scene (Probe281ProbeFloor):
+     main: 0.00909 after 16 frames, 0.00858 after 256; off the edges 0.00303, on the edges 0.00606.
+     fix:  0.02004 after 16 frames, 0.02024 after 256; off the edges 0.00208, on the edges 0.01797.
+   An edge pixel is one where the 256-frame image differs from its own 5x5 box by more than 2 % of the mean: 14.8 % of
+   the region on the fix, holding 90 % of its measure. The measure does not fall with 16 times the frames, so it is
+   not noise. Cause: the rays now sharpen the panel's reflected edges at 0.38, and |L - 5x5 box| reads an edge as
+   grain. Off the edges the fix has less grain than main.
+b) ProbeHistoryRenderTests, the distant turning light's lag (bound 0.04 rad), and the block lag:
+
+  variant                                      lag at 2x   lag at 10x   flicker at 2x   block lag
+  main                                         0.0393      0.0222       0.0086          -0.01
+  fix                                          0.0404      0.0443       0.0122          1.05
+  fix, c forced to 0                           0.0393      0.0222       0.0086          -0.01
+  fix, ReflectedShareTop 0.3 -> 0.5            0.0400      0.0396       0.0116          1.05
+  fix, precise-capped history, caps 4 and 32   0.0390      0.0451       0.0126          0.91
+  fix, precise-capped history, cap 4           0.0366      0.0235       0.0178          0.46
+
+   With c = 0 the fix gives main's numbers exactly, so the rays' term moves both. The default specular history is
+   PreciseUncapped: the light age, not a cap, sets its length. At 0.38 it reprojects by the surface place alone, since
+   the reflected place's share falls to 0 at ReflectedShareTop, 0.3. A reflection that moves against its surface, the
+   distant light as the floor and eye turn or the sliding block, so lags by that history. A 4-frame cap takes the lag
+   back to main's (and the block lag to 0.46) but raises the flicker from 0.0122 to 0.0178 (bound 0.0236). The
+   reflected place's share at 0.38 helps a little at 10x and not at all for the block. At 2x, main itself reads
+   0.0393 against the bound of 0.04.
+
+5. The mechanical tests (commit 989aa8533)
+- temporal.glsl's maxTraceRoughness default 0.5; ScreenTraceSettingTests, ShaderConstantsTests and the spread box
+  test expect 0.5 and 0.4; ScreenTraceRecordTests' oracle is the core's density (over the share
+  s = 2 w'z sin^2(theta') / (1 + w'z)); PrefilterLevels.LeastEasedRoughness 0.15 -> 0.25, since below 0.25 a ray
+  gives the whole reflection. The classes passed: PrefilterLevels, ScreenTraceSetting, ShaderConstants,
+  ScreenTraceRecord, EnvironmentPrefilter, EnvironmentSpecularEase, AccumulatorRenderTests+SpreadBoxHistory.
+- The 0.38 walk grain test reads #268's grain off the edges, bound 0.0069 (commit 7be47288a). It passes.
+
+6. The guided reflection rays' removal (commit ae4697ef6, cherry-picked from 743db1108)
+- 46 files, +175 -3403. 18 files deleted: LightPyramid.cs, GuidedShares.cs, LightPyramidPass.cs, light_pyramid.glsl,
+  light_pyramid_down/finest/tail.comp, screen_trace_share.comp, and the tests GuidedRaysRenderTests (6),
+  GuidedRaysTests (7), GuidedSharesTests (22), ReflectionShareRestartTests (4), with their 6 test shaders.
+- Also removed: 16 of 17 ReflectionShareRenderTests, one ResolveSharedReflectionTests case (the mixture density), two
+  SurfaceShareTests cases. The resolve keeps only the ratio estimate.
+- Kept: #243's guiding of the probes' rays (probe_guide.glsl and its tests) and the hit-distance guide.
+- Stills of mirror-balls and lamp-hall-4 are byte-identical before and after.
