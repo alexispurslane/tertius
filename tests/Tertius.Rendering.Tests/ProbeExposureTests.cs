@@ -64,7 +64,11 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
     public void AFloorLitNearBlackShowsTheProbesLightOfTheSameFloorLitAtDisplayLevel(string material)
     {
         float[] bright = SettledFloor(sky: 1, exposure: new FixedExposure(0), material: FloorOf(material));
-        float[] dark = SettledFloor(sky: NearBlack, exposure: new FixedExposure(NearBlackStops), material: FloorOf(material));
+        float[] dark = SettledFloor(
+            sky: NearBlack,
+            exposure: new FixedExposure(NearBlackStops),
+            material: FloorOf(material)
+        );
         var shares = new List<float>();
         for (int y = FirstRow; y < Height; y++)
         for (int x = 0; x < Width; x++)
@@ -115,7 +119,7 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
         RenderSnapshot scene = Gray(sky);
         scene.Camera.Rotation = Gpu.PitchDown(15 * MathF.PI / 180);
         scene.Camera.PreviousRotation = scene.Camera.Rotation;
-        scene.Instances.Add(ReflectionTesting.Floor(renderer, material));
+        scene.Instances.Add(Floor(renderer, material));
         return scene;
     }
 
@@ -175,7 +179,7 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
             scene.Instances[panel] = glowing;
             List<(float Light, float Stops)> after = Film(renderer: renderer, scene: scene, frames: StepFrames + 1);
             foreach ((float light, float stops) in before.Concat(after))
-                output.WriteLine($"{stops,8:F3} stops: {light / held:F5} of the light before the step");
+                output.WriteLine($"{stops, 8:F3} stops: {light / held:F5} of the light before the step");
             (after[^1].Stops - before[^1].Stops)
                 .Should()
                 .BeLessThan(-3, "the bright panel takes the exposure down by several stops");
