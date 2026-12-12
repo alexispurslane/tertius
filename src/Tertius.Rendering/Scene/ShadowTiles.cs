@@ -49,6 +49,13 @@ internal sealed class ShadowTiles
 {
     public const int MarginTexels = ShadowCascades.MarginTexels;
     public const float StaleTexels = 0.25f;
+
+    /// <summary>
+    /// How many frames that draw a layer in a row a caster must stay unchanged through to join the layer's static depth.
+    /// A caster that changes only in some frames, such as one that follows a slower clock than the frames, stays out of
+    /// it, so the static depth is not drawn again each time it holds still.
+    /// </summary>
+    public const int JoinFrames = 8;
     public const float WidestCone = MathF.PI / 3;
 
     /// <summary>
@@ -103,6 +110,8 @@ internal sealed class ShadowTiles
     private readonly List<(int Mesh, int Caster)> meshOrder = [];
     private readonly List<int> stillCasters = [];
     private readonly List<int> movingCasters = [];
+    private readonly List<int> stillness = [];
+    private readonly List<CasterPlace> anchors = [];
 
     // The frame in flight: what the last Update chose, which Drew keeps once the frame is submitted, and the next Update
     // drops when no Drew came (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, "The cache").
@@ -312,6 +321,17 @@ internal sealed class ShadowTiles
                     ? records[layer]?.LightEntity == kept.LightEntity && PoseRangesTile(kept)
                     : records[layer] is null
             );
+
+        // The still casters of a layer's record are its static depth's casters, in order, each anchored where the static
+        // depth drew it.
+        for (int layer = 0; layer < Layers; layer++)
+            if (records[layer] is { } record && staticRecords[layer] is { } kept)
+                Contract.Invariant(
+                    record
+                        .Casters.Where(caster => caster.Stillness >= JoinFrames)
+                        .Select(caster => (caster.Entity, caster.Part, Place: caster.Anchor))
+                        .SequenceEqual(kept.Casters.Select(caster => (caster.Entity, caster.Part, caster.Place)))
+                );
     }
 
     /// <summary>Whether the record's casters' pose ranges lie end to end from 0 to the end of its pose rows, in caster order.</summary>
@@ -336,10 +356,10 @@ internal sealed class ShadowTiles
         );
 
     /// <summary>
-    /// The farthest that a change of a caster's pose moves a point of its bounding sphere: by its offset from the light,
-    /// by its turn at its radius, or by its scale.
+    /// The farthest that a caster moved from the place <paramref name="was"/> moves a point of its bounding sphere: by
+    /// its offset from the light, by its turn at its radius, or by its scale.
     /// </summary>
-    private static float Movement(in RecordedCaster was, in PreparedInstance now, Vector3 offset)
+    private static float Movement(in CasterPlace was, in PreparedInstance now, Vector3 offset)
     {
         float shift = Vector3.Distance(was.Offset, offset);
         // The vector part of the relative rotation is sin(θ / 2), so the chord at the radius is 2 r sin(θ / 2).
@@ -529,15 +549,6 @@ internal sealed class ShadowTiles
                 deformed: deformed,
                 seen: seen
             );
-            Record(
-                into: drawnRecords,
-                layer: layer,
-                frustum: frustum,
-                light: lights[light],
-                placed: placed,
-                deformed: deformed,
-                casters: seen
-            );
             CasterRun? staticRun = null;
             if (
                 !KeepsStaticDepth(
@@ -556,21 +567,38 @@ internal sealed class ShadowTiles
                     light: lights[light],
                     placed: placed,
                     deformed: deformed,
-                    casters: CollectionsMarshal.AsSpan(stillCasters)
+                    casters: CollectionsMarshal.AsSpan(stillCasters),
+                    stillFrames: [],
+                    anchors: []
                 );
                 staticRun = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(stillCasters));
+                AnchorWhereDrawn(light: lights[light], placed: placed, seen: seen);
             }
 
+            Record(
+                into: drawnRecords,
+                layer: layer,
+                frustum: frustum,
+                light: lights[light],
+                placed: placed,
+                deformed: deformed,
+                casters: seen,
+                stillFrames: CollectionsMarshal.AsSpan(stillness),
+                anchors: CollectionsMarshal.AsSpan(anchors)
+            );
             CasterRun moving = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(movingCasters));
             draws.Add(new(View: views.Count - 1, Static: staticRun, Moving: moving));
         }
     }
 
     /// <summary>
-    /// Sorts the <paramref name="seen"/> casters, in list order, into <see cref="stillCasters"/>, those that the
-    /// <paramref name="record"/> of the frame that last drew the layer holds unchanged, and <see cref="movingCasters"/>,
-    /// the others. With no record, or one drawn through another lens, nothing tells the casters apart, so all count as still:
-    /// the first frame that moves one takes it out of the static depth.
+    /// Sorts the <paramref name="seen"/> casters, in list order, into <see cref="stillCasters"/>, those that stayed
+    /// unchanged from their anchor through the last <see cref="JoinFrames"/> frames that drew the layer, by the
+    /// <paramref name="record"/> of the frame that last drew it, and <see cref="movingCasters"/>, the others. It writes
+    /// how many such frames each stayed through, at most <see cref="JoinFrames"/>, into <see cref="stillness"/>, and its
+    /// anchor into <see cref="anchors"/>: the recorded anchor while it stays, or its place now when it moved. With no
+    /// record, or one drawn through another lens, nothing tells the casters apart, so all count as still, anchored where
+    /// they are: the first frame that moves one takes it out of the static depth.
     /// </summary>
     private void SortStill(
         TileRecord? record,
@@ -583,9 +611,16 @@ internal sealed class ShadowTiles
     {
         stillCasters.Clear();
         movingCasters.Clear();
+        stillness.Clear();
+        anchors.Clear();
         if (record is null || !SameLens(record: record, frustum: frustum, light: light, tileSize: TileSize))
         {
             stillCasters.AddRange(seen);
+            foreach (int index in seen)
+            {
+                stillness.Add(JoinFrames);
+                anchors.Add(CasterPlace.Of(caster: placed[index], light: light));
+            }
             return;
         }
 
@@ -600,21 +635,36 @@ internal sealed class ShadowTiles
                 && (record.Casters[at].Entity != now.Entity || record.Casters[at].Part != now.Part)
             )
                 at++;
-            bool still =
+            bool unchanged =
                 at < record.Casters.Count
                 && Unchanged(
                     record: record,
                     was: record.Casters[at],
+                    from: record.Casters[at].Anchor,
                     now: now,
                     frustum: frustum,
                     light: light,
                     deformed: deformed,
                     tileSize: TileSize
                 );
+            int frames = unchanged ? Math.Min(record.Casters[at].Stillness + 1, JoinFrames) : 0;
             if (at < record.Casters.Count)
                 next = at + 1;
-            (still ? stillCasters : movingCasters).Add(index);
+            stillness.Add(frames);
+            anchors.Add(unchanged ? record.Casters[at].Anchor : CasterPlace.Of(caster: now, light: light));
+            (frames >= JoinFrames ? stillCasters : movingCasters).Add(index);
         }
+    }
+
+    /// <summary>
+    /// Anchors each still caster of <paramref name="seen"/> where the static depth drew it this frame, so that its
+    /// stillness and the static depth measure its movement from the same place.
+    /// </summary>
+    private void AnchorWhereDrawn(in PreparedLight light, ReadOnlySpan<PreparedInstance> placed, ReadOnlySpan<int> seen)
+    {
+        for (int i = 0; i < seen.Length; i++)
+            if (stillness[i] >= JoinFrames)
+                anchors[i] = CasterPlace.Of(caster: placed[seen[i]], light: light);
     }
 
     /// <summary>
@@ -640,6 +690,7 @@ internal sealed class ShadowTiles
                 !Unchanged(
                     record: kept,
                     was: kept.Casters[i],
+                    from: kept.Casters[i].Place,
                     now: placed[stillCasters[i]],
                     frustum: frustum,
                     light: light,
@@ -688,6 +739,7 @@ internal sealed class ShadowTiles
                 !Unchanged(
                     record: record,
                     was: record.Casters[i],
+                    from: record.Casters[i].Place,
                     now: placed[seen[i]],
                     frustum: frustum,
                     light: light,
@@ -719,12 +771,13 @@ internal sealed class ShadowTiles
 
     /// <summary>
     /// Whether the caster <paramref name="now"/> is the recorded caster <paramref name="was"/>, unchanged: the same entity,
-    /// part, static mesh, material and pose rows, moved by less than a quarter of a texel where it shows and by no more
-    /// than float rounding of its pose.
+    /// part, static mesh, material and pose rows, moved from the place <paramref name="from"/>, where it was drawn or its
+    /// anchor, by less than a quarter of a texel where it shows and by no more than float rounding of its pose.
     /// </summary>
     private static bool Unchanged(
         TileRecord record,
         in RecordedCaster was,
+        in CasterPlace from,
         in PreparedInstance now,
         in TileFrustum frustum,
         in PreparedLight light,
@@ -747,7 +800,7 @@ internal sealed class ShadowTiles
             AxisQuarter(frustum, tileSize) * nearest * frustum.TexelShareOver(offset: offset, radius: now.Radius);
         float largestInput = MathF.Max(MathF.Max(now.Position.Length(), light.Position.Length()), now.Radius);
         float rounding = RoundingShare * largestInput;
-        return Movement(was: was, now: now, offset: offset) < MathF.Max(quarter, rounding);
+        return Movement(was: from, now: now, offset: offset) < MathF.Max(quarter, rounding);
     }
 
     /// <summary>
@@ -773,7 +826,9 @@ internal sealed class ShadowTiles
         in PreparedLight light,
         ReadOnlySpan<PreparedInstance> placed,
         DeformedMeshes deformed,
-        ReadOnlySpan<int> casters
+        ReadOnlySpan<int> casters,
+        ReadOnlySpan<int> stillFrames,
+        ReadOnlySpan<CasterPlace> anchors
     )
     {
         TileRecord record = spareRecords.TryPop(out TileRecord? spare) ? spare : new();
@@ -781,21 +836,22 @@ internal sealed class ShadowTiles
         record.Frustum = frustum;
         record.Casters.Clear();
         record.Poses.Clear();
-        foreach (int index in casters)
+        for (int i = 0; i < casters.Length; i++)
         {
-            ref readonly PreparedInstance caster = ref placed[index];
+            ref readonly PreparedInstance caster = ref placed[casters[i]];
             ReadOnlySpan<Vector4> pose = deformed.PoseOf(caster.Mesh);
+            var place = CasterPlace.Of(caster: caster, light: light);
             record.Casters.Add(
                 new(
                     Entity: caster.Entity,
                     Part: caster.Part,
                     Mesh: deformed.SourceOf(caster.Mesh),
                     Material: caster.Material,
-                    Offset: caster.Position - light.Position,
-                    Rotation: caster.Rotation,
-                    Scale: caster.Scale,
+                    Place: place,
                     PoseStart: record.Poses.Count,
-                    PoseCount: pose.Length
+                    PoseCount: pose.Length,
+                    Stillness: stillFrames.IsEmpty ? 0 : stillFrames[i],
+                    Anchor: anchors.IsEmpty ? place : anchors[i]
                 )
             );
             record.Poses.AddRange(pose);
@@ -862,20 +918,33 @@ internal sealed class ShadowTiles
     }
 
     /// <summary>
-    /// A caster as a tile record holds it: its static mesh, its material, which decides which texels cast, its position
-    /// relative to the light, and its pose rows, TileRecord.Poses from PoseStart, PoseCount of them, none for a static mesh.
+    /// A caster as a tile record holds it: its static mesh, its material, which decides which texels cast, the place where
+    /// the tile drew it, and its pose rows, TileRecord.Poses from PoseStart, PoseCount of them, none for a static mesh.
+    /// Stillness counts the frames that drew the layer in a row through which it stayed unchanged from its anchor, up to
+    /// <see cref="JoinFrames"/>. The anchor is the place where that run began, or, for a caster in the static depth, the
+    /// place where the static depth drew it: so a caster that creeps by less than a quarter of a texel a frame still
+    /// counts as moving once it has crept a quarter of a texel. A full record's casters carry both, and a static record's
+    /// hold 0 and their place.
     /// </summary>
     private readonly record struct RecordedCaster(
         Entity Entity,
         ushort Part,
         int Mesh,
         uint Material,
-        Vector3 Offset,
-        Quaternion Rotation,
-        Vector3 Scale,
+        CasterPlace Place,
         int PoseStart,
-        int PoseCount
+        int PoseCount,
+        int Stillness,
+        CasterPlace Anchor
     );
+
+    /// <summary>A caster's place as a tile sees it: its offset from the light, its rotation and its scale.</summary>
+    private readonly record struct CasterPlace(Vector3 Offset, Quaternion Rotation, Vector3 Scale)
+    {
+        /// <summary>The place of <paramref name="caster"/> relative to <paramref name="light"/>.</summary>
+        public static CasterPlace Of(in PreparedInstance caster, in PreparedLight light) =>
+            new(Offset: caster.Position - light.Position, Rotation: caster.Rotation, Scale: caster.Scale);
+    }
 
     /// <summary>
     /// The lens of a tile: its axes, with <see cref="LightBasis.Z"/> pointing back toward the light, its near plane, the

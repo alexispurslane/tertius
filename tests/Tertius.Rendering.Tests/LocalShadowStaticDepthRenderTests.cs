@@ -22,7 +22,7 @@ public sealed partial class LocalShadowRenderTests
         {
             { "walker", 0 },
             { "door opens", 1 },
-            { "door stops", 1 },
+            { "door stops", 0 },
             { "still caster removed", 1 },
             { "caster added", 0 },
             { "light moves", 1 },

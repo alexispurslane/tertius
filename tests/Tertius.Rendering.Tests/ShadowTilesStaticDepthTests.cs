@@ -3,9 +3,9 @@ using System.Numerics;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The static depth of a tile (#254): each layer keeps a second depth of only its still casters, the casters that did not
-/// change since the frame that last drew the tile. A stale tile starts from that depth and draws only its moving casters
-/// over it. The static depth is drawn again when the set of still casters changes, when one of them changes, or when the
+/// The static depth of a tile (#254): each layer keeps a second depth of only its still casters, the casters that stayed
+/// unchanged through the last <see cref="ShadowTiles.JoinFrames"/> frames that drew the tile. A stale tile starts from
+/// that depth and draws only its moving casters over it. The static depth is drawn again when the set of still casters changes, when one of them changes, or when the
 /// tile's lens changes. The draws name both runs: <see cref="TileDraw.Static"/> when the static depth is drawn again, and
 /// <see cref="TileDraw.Moving"/>. The casters of these tests lie on the spot light's axis, inside its cone, in the order
 /// room, door, walker.
@@ -91,15 +91,92 @@ public sealed partial class ShadowTilesTests
     }
 
     [Fact]
-    public void ADoorThatStopsJoinsTheStaticDepthAgain()
+    public void ADoorThatStopsJoinsTheStaticDepthOnceItStaysThroughJoinFramesDrawnFrames()
     {
         ShadowTiles tiles = SplitTile();
         Frame(tiles, [Spot(entity: 1)], [Room, OpenDoor, Walker(2)]);
 
-        TileDraw draw = Frame(tiles, [Spot(entity: 1)], [Room, OpenDoor, Walker(3)]).Draws.Single();
+        List<int[]?> statics =
+        [
+            .. Enumerable
+                .Range(1, ShadowTiles.JoinFrames)
+                .Select(step =>
+                    StaticOf(tiles, Frame(tiles, [Spot(entity: 1)], [Room, OpenDoor, Walker(2 + step)]).Draws.Single())
+                ),
+        ];
 
-        StaticOf(tiles, draw).Should().Equal(0, 1);
-        RunOf(tiles, draw.Moving).Should().Equal(2);
+        statics.SkipLast(1).Should().AllSatisfy(still => still.Should().BeNull("the door has not stayed long enough"));
+        statics[^1].Should().Equal(0, 1);
+    }
+
+    [Fact]
+    public void ACasterThatMovesEveryOtherFrameNeverDrawsTheStaticDepthAgain()
+    {
+        // A runner takes a step in every frame, so the tile is drawn in every frame, and the walker takes a step in every
+        // other frame, as a caster that follows a slower clock than the frames.
+        var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
+        PreparedInstance Runner(int steps) => Caster(entity: 11, position: new(12.5f, 0, 0.5f * steps));
+        Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(0), Runner(0)]);
+        Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(1), Runner(1)]);
+
+        List<TileDraw> draws =
+        [
+            .. Enumerable
+                .Range(0, 4 * ShadowTiles.JoinFrames)
+                .Select(frame =>
+                    Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(2 + frame / 2), Runner(2 + frame)]).Draws
+                )
+                .SelectMany(frameDraws => frameDraws),
+        ];
+
+        draws.Should().AllSatisfy(draw => draw.Static.Should().BeNull());
+    }
+
+    /// <summary>The room moved by <paramref name="quarters"/> quarters of a texel along +Y.</summary>
+    private static PreparedInstance RoomMovedBy(float quarters) =>
+        Room with
+        {
+            Position = Room.Position + new Vector3(0, quarters * QuarterTexelAtTheCaster, 0),
+        };
+
+    [Fact]
+    public void ACasterThatCreepsByLessThanAQuarterTexelAFrameLeavesTheStaticDepthOnceAndStaysOut()
+    {
+        // The walker steps back and forth, so the tile is drawn in every frame. Each frame the room creeps 0.6 of a quarter texel: unchanged against the frame before, but a quarter texel away
+        // from where the static depth drew it after two frames, and never still for JoinFrames frames in a row.
+        ShadowTiles tiles = SplitTile();
+
+        List<TileDraw> draws =
+        [
+            .. Enumerable
+                .Range(1, 4 * ShadowTiles.JoinFrames)
+                .Select(frame =>
+                    Frame(tiles, [Spot(entity: 1)], [RoomMovedBy(0.6f * frame), Door, Walker((frame + 1) % 2)]).Draws.Single()
+                ),
+        ];
+
+        draws.Where(draw => draw.Static is not null).Should().ContainSingle("the room leaves the static depth once");
+        RunOf(tiles, draws[^1].Moving).Should().Equal([0, 2], "the room still creeps");
+    }
+
+    [Fact]
+    public void ACasterThatShakesByLessThanAQuarterTexelKeepsTheStaticDepth()
+    {
+        ShadowTiles tiles = SplitTile();
+
+        List<TileDraw> draws =
+        [
+            .. Enumerable
+                .Range(1, 4 * ShadowTiles.JoinFrames)
+                .Select(frame =>
+                    Frame(tiles, [Spot(entity: 1)], [RoomMovedBy(0.6f * (frame % 2)), Door, Walker((frame + 1) % 2)])
+                        .Draws.Single()
+                ),
+        ];
+
+        draws
+            .Should()
+            .AllSatisfy(draw => draw.Static.Should().BeNull("the room stays within a quarter texel of its place"));
     }
 
     [Fact]
@@ -126,13 +203,16 @@ public sealed partial class ShadowTilesTests
     }
 
     [Fact]
-    public void ANewCasterThatStaysJoinsTheStaticDepth()
+    public void ANewCasterThatStaysJoinsTheStaticDepthOnceItStaysThroughJoinFramesDrawnFrames()
     {
         ShadowTiles tiles = SplitTile();
         PreparedInstance crate = Caster(entity: 10, position: new(13, 0, 0));
         Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(2), crate]);
+        for (int step = 1; step < ShadowTiles.JoinFrames; step++)
+            Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(2 + step), crate]);
 
-        TileDraw draw = Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(3), crate]).Draws.Single();
+        TileDraw draw = Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(2 + ShadowTiles.JoinFrames), crate])
+            .Draws.Single();
 
         StaticOf(tiles, draw).Should().Equal(0, 1, 3);
         RunOf(tiles, draw.Moving).Should().Equal(2);
@@ -143,12 +223,13 @@ public sealed partial class ShadowTilesTests
     {
         ShadowTiles tiles = SplitTile();
 
-        // The light and the walker go up together, so only the walker stays where it was relative to the light.
+        // The light and the walker go up together, so only the walker stays where it was relative to the light, and it
+        // has not stayed long enough to join.
         TileDraw draw = Frame(tiles, [Spot(entity: 1, position: new(0, 0.5f, 0))], [Room, Door, Walker(2)])
             .Draws.Single();
 
-        StaticOf(tiles, draw).Should().Equal(2);
-        RunOf(tiles, draw.Moving).Should().Equal(0, 1);
+        StaticOf(tiles, draw).Should().BeEmpty();
+        RunOf(tiles, draw.Moving).Should().Equal(0, 1, 2);
     }
 
     [Fact]
