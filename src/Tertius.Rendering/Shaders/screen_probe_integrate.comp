@@ -5,6 +5,13 @@
 // plane over the pixel's view distance, of width PlaneWidth. Where no probe counts, as on a thin surface whose own tiles
 // hold no probe of its plane, the pixel takes the probe of the 5 × 5 tiles nearest its plane.
 //
+// The tent is one tile wide on each side, so the 3 × 3 tiles hold every probe that it reaches: a probe 2 tiles away lies
+// at least 17 pixels from the pixel's middle, wherever the jitter puts it. So a probe's weight falls to 0 before the
+// pixel's tiles let it go, and the light follows no tile's edge (#270). A tent of 24 pixels left a probe 2 tiles away
+// up to 0.29 of the weight of a probe on the pixel, which it lost at the tile's edge, and a floor's light showed the
+// tiles' squares. Gathering the 5 × 5 tiles kept that tent continuous for 0.11 ms more on the deck than the narrower
+// tent, which also mottled a walked floor of roughness 0.38 less, at 0.051 against 0.059 (GlossyFloorRenderTests).
+//
 // The pixel also takes the probes' reflection (#253), from the same probes at the same weights, so a rough surface
 // reflects the light found at its own place, as its diffuse light does, and not the light at the eye. A lobe about as
 // wide as a cell reads the probes' filtered cells around its dominant direction, by the angle to each cell, and the
@@ -21,7 +28,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const float TentPixels = 24.0;
+const float TentPixels = float(ProbeTile);
 const float PlaneWidth = 0.03;
 
 // The α of a lobe about as wide as one cell: a cell of the 8 × 8 map spans about 0.2 sr, a cone of about 14°, near the
@@ -39,32 +46,86 @@ const float CellKernelWidth = 0.2;
 // cell next to the direction's cell weighs about a tenth, and a cell two cells away nearly nothing.
 const float MovedCellWeight = 0.05;
 
-// THE MOVED MARK (#258). The pixel's reflection is marked moved where one of the cells that it reads holds a moved mark
-// in one of the probes of the 5 × 5 tiles around it: the spatial filter's 2 passes bring each probe the cells of the
-// probes 2 tiles away, so the filtered cells that the pixel reads may hold light of any of them. Its diffuse light is
-// marked where a marked cell of those probes lies in the hemisphere around its normal: the harmonics gather the rays of
-// the same 5 × 5 probes over that hemisphere. A boot that leaves a floor so gives back the floor's light within the
-// moved cap's frames. The marks ride in the sign bits of the irradiance's red and green channels, which are never
-// negative (harmonicIrradiance), so pixelLight keeps its size. Red carries the diffuse light's mark and green the
-// reflection's, as screen_probe_temporal.comp reads them.
-vec4 markedMoved(vec4 light, bool diffuseMoved, bool reflectionMoved)
-{
-    uvec2 rg = floatBitsToUint(light.rg) | uvec2(diffuseMoved ? 0x80000000u : 0u, reflectionMoved ? 0x80000000u : 0u);
-    return vec4(uintBitsToFloat(rg), light.ba);
-}
+// THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
+// moved mark in the probe, and its diffuse light where a marked cell lies in the hemisphere around its normal. The
+// pixel's moved share of each light is the share of the probes around it that mark it, each by a tent of MovedReach
+// around its pixel times its place, as the light weighs it. The spatial filter's 2 passes bring each probe the cells of
+// the probes 2 tiles away, and the harmonics gather their rays, so the tent reaches 2 tiles, as far as the 5 × 5 tiles
+// around the pixel hold every probe in it. A boot that leaves a floor so gives back the floor's light within the moved
+// cap's frames (screen_probe_temporal.comp, THE MOTION). When a probe of those 5 × 5 tiles marked the whole light of the
+// pixel, every pixel of a tile read the same probes and took the same mark, and a light whose probes the turning Earth
+// marked showed the tiles' squares on the deck's floor: the marked tiles showed the noise of the fresh light, and the
+// tiles beside them their long history. The pixel first finds which of the cells that any of those probes marked mark
+// each of its lights, once, and then tests each probe's mask against them. When each probe's mask went through the
+// tests of its cells' directions, the integration took 0.22 ms more on the deck, whose probes the Earth marked then.
+const float MovedReach = 2.0 * float(ProbeTile);
 
-// Whether a cell of `mask` lies in the hemisphere around `direction`.
-bool movedAround(uvec2 mask, vec3 direction)
+// THE FOLLOW WEIGHT (#270, #277). How fast a light of the pixel follows its fresh light depends on two things: how many of
+// its probes see the light change, its moved share, and how fast it changes, the mean of the marking probes' changes of
+// the cells that the light reads (changesOf) over the long history's LongCap frames. The follow weight is
+// min(share / MovedFull, 1) times smoothstep(FollowFrom, FollowFull, change), from 0 to 1, and the temporal filter blends
+// by it (screen_probe_temporal.comp, THE MOTION).
+//  - The share's part keeps the edge of an object's reflection, where only some of the probes see the object, following.
+//    When one number, the share times the change, met the ramp, the reflection of a block that slid over a floor of
+//    roughness 0.38 lagged it by 0.90 frames, against 0.46 with the two parts. MovedFull, by eye on the deck (#270) and
+//    by GlossyFloorRenderTests: a light that followed in full only at a share of 1 lagged the block by 0.88 frames, against
+//    0.53 at 0.5 and 0.39 at 0.25, with a hold of one slot (THE HOLD in screen_probe_temporal.comp). A lower MovedFull
+//    narrows the band where the light passes from its long history to its fresh light.
+//  - The change's part leaves light that changes slowly to the box (THE BOX in screen_probe_temporal.comp), whatever moves
+//    it. ProbeHistoryRenderTests turn a distant light over a glossy floor. At twice the deck's rate the light changes by
+//    about 0.26 over the long history, so the floor stays with the box and flickers at 0.0295, against 0.0384 when the
+//    light stands still, and its light lags the turn by 0.020 rad: the box lags by about 8.5 frames of the turn, so it
+//    holds the lag under the tests' 0.04 rad up to a change of about 0.5. At 10 times the deck's rate the change is about
+//    1.3, the floor follows, and its light lags the turn by 0.016 rad, against 0.128 rad with no follow at all.
+//  - The ramp's width keeps a light near FollowFrom calm. At 2.5 times the deck's rate, a change of about 0.32, the floor
+//    flickered at 0.161 when the light followed in full from FollowFrom, at 0.074 with a ramp to 0.4, and at 0.032 with
+//    the ramp to 0.6. A ramp to 0.8 gave 0.034, and the sliding block's lag rose from 0.46 to 0.48 frames.
+// The weighting of #277's first draft, the change against the fresh light's noise, could not part the two turns: where
+// the light moves fast the box caps the long history's error at its half width, about twice the noise of the moved blend.
+const float MovedFull = 0.5;
+
+// The cells of `mask` that lie in the hemisphere around `direction`.
+uvec2 cellsFacing(uvec2 mask, vec3 direction)
 {
+    uvec2 around = uvec2(0u);
     for (uint word = 0u; word < 2u; word++)
         for (uint bits = mask[word]; bits != 0u; bits &= bits - 1u)
         {
-            uint cell = 32u * word + uint(findLSB(bits));
+            uint bit = uint(findLSB(bits));
+            uint cell = 32u * word + bit;
             vec2 middle = (vec2(cell % ProbeCells, cell / ProbeCells) + 0.5) / float(ProbeCells);
             if (dot(equalAreaDirection(middle), direction) > 0.0)
-                return true;
+                around[word] |= 1u << bit;
         }
-    return false;
+    return around;
+}
+
+// The cells of `mask` that mark the reflection that reads `cells` at `weights` around `dominant`, whose lobe takes the
+// harmonics' light by `wide`.
+uvec2 reflectionCells(uvec2 mask, uint cells[9], float weights[9], vec3 dominant, float wide)
+{
+    // A wide lobe also takes the harmonics' light around the dominant direction, which every cell of that hemisphere lights.
+    uvec2 read = wide > 0.0 ? cellsFacing(mask, dominant) : uvec2(0u);
+    for (int k = 0; k < 9; k++)
+        if (weights[k] >= MovedCellWeight)
+            read[cells[k] >> 5u] |= 1u << (cells[k] & 31u);
+    return read & mask;
+}
+
+// Whether `mask` holds any of `cells`.
+bool holdsAny(uvec2 mask, uvec2 cells)
+{
+    return any(notEqual(mask & cells, uvec2(0u)));
+}
+
+// The change per frame that probe `n` gives the diffuse light and the reflection, which `diffuseMarks` and
+// `reflectionMarks` mark (THE FOLLOW WEIGHT): FollowFull's where the light reads one of the probe's fast cells, and its
+// band change elsewhere (MOVED CELLS in screen_probe.glsl).
+vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
+{
+    uvec2 fast = fastMaskOf(n);
+    bvec2 quick = bvec2(holdsAny(fast, diffuseMarks), holdsAny(fast, reflectionMarks));
+    return mix(vec2(bandChangeOf(n)), vec2(FollowFull / LongCap), quick);
 }
 
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
@@ -132,6 +193,9 @@ void main()
     uint cells[9];
     float cellWeights[9];
     cellsAround(dominant, cells, cellWeights);
+    float alpha = flooredRoughness(s.roughness);
+    alpha *= alpha;
+    float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
     vec3 reflection = vec3(0.0);
     vec2 center = vec2(pixel) + 0.5;
     ivec2 tile = ivec2(center / float(ProbeTile));
@@ -141,7 +205,23 @@ void main()
     float total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
-    uvec2 movedCells = uvec2(0u);
+    uvec2 anyMoved = uvec2(0u);
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++)
+        {
+            ivec2 other = tile + ivec2(dx, dy);
+            if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
+                anyMoved |= movedMaskOf(probeIndex(other));
+        }
+    bool marks = any(notEqual(anyMoved, uvec2(0u)));
+    // The cells that mark the diffuse light and the reflection.
+    uvec2 diffuseMarks = marks ? cellsFacing(anyMoved, s.normal) : uvec2(0u);
+    uvec2 reflectionMarks = marks ? reflectionCells(anyMoved, cells, cellWeights, dominant, wide) : uvec2(0u);
+    // The weights of the probes that mark the diffuse light and the reflection, their changes times those weights, and
+    // the weight of all the probes.
+    vec2 marked = vec2(0.0);
+    vec2 changes = vec2(0.0);
+    float markTotal = 0.0;
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++)
         {
@@ -154,15 +234,25 @@ void main()
                 continue;
             float plane = dot(q.position - s.position, s.geometricNormal) / (PlaneWidth * distanceToEye);
             float place = exp(-0.5 * plane * plane);
-            movedCells |= movedMaskOf(n);
             if (place > bestPlace)
             {
                 bestPlace = place;
                 best = n;
             }
+            vec2 apart = abs(vec2(q.pixel) + 0.5 - center);
+            vec2 reach = max(1.0 - apart / MovedReach, 0.0);
+            float markWeight = place * reach.x * reach.y;
+            if (marks)
+            {
+                uvec2 mask = movedMaskOf(n);
+                vec2 found = markWeight * vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
+                marked += found;
+                changes += found * changesOf(n, diffuseMarks, reflectionMarks);
+                markTotal += markWeight;
+            }
             if (abs(dx) > 1 || abs(dy) > 1)
                 continue;
-            vec2 offset = abs(vec2(q.pixel) + 0.5 - center) / TentPixels;
+            vec2 offset = apart / TentPixels;
             float weight = place * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
             if (weight <= 1e-4)
                 continue;
@@ -183,19 +273,18 @@ void main()
         readHarmonics(best, c);
         reflection = cellLight(best, cells, cellWeights);
         total = 1.0;
+        uvec2 mask = movedMaskOf(best);
+        marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
+        changes = marked * changesOf(best, diffuseMarks, reflectionMarks);
+        markTotal = 1.0;
     }
     for (int i = 0; i < 9; i++)
         c[i] /= total;
     vec3 irradiance = harmonicIrradiance(c, s.normal);
-    float alpha = flooredRoughness(s.roughness);
-    alpha *= alpha;
-    float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
     reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
-    bool reflectionMoved = false;
-    for (int k = 0; k < 9; k++)
-        reflectionMoved = reflectionMoved || cellWeights[k] >= MovedCellWeight && cellMoved(movedCells, cells[k]);
-    // A wide lobe also takes the harmonics' light around the dominant direction, which every cell of that hemisphere lights.
-    reflectionMoved = reflectionMoved || wide > 0.0 && movedAround(movedCells, dominant);
-    out_.v[at] = markedMoved(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))),
-        movedAround(movedCells, s.normal), reflectionMoved);
+    // THE FOLLOW WEIGHT.
+    vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
+    vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));
+    out_.v[at] = withFollowWeights(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))),
+        min(shares / MovedFull, 1.0) * smoothstep(FollowFrom, FollowFull, longChanges));
 }

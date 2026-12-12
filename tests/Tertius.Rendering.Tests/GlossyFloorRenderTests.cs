@@ -277,6 +277,25 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     private const int SmoothRoughness255 = 153;
 
+    /// <summary>
+    /// A light follows its fresh light by the largest weight of its last 4 frames (THE HOLD in
+    /// screen_probe_temporal.comp, #270). So where the sliding block's reflection has left, the floor lets go of it in 3
+    /// frames, as fast as the reflection reaches the block's new places, and the reflection's light-weighted middle stays
+    /// close to the block's. At roughness 0.38 it lags the block by 0.46 frames. When every pixel forgets its hold, the
+    /// trailing edge falls back to its long history and the lag reads 0.74 frames.
+    /// </summary>
+    [Fact]
+    public void AHeldReflectionLetsGoOfTheMovingBlocksOldPlacesWithinItsHold()
+    {
+        float lag = ReflectionLag(roughness: 97 / 255f, upscaling: false);
+        output.WriteLine($"lag {lag:F2} frames at roughness 0.38 with the hold");
+        lag.Should()
+            .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
+    }
+
+    /// <summary>The most lag, in frames, of the sliding block's reflection at roughness 0.38 with the hold.</summary>
+    private const float HeldLagBound = 0.6f;
+
     /// <summary>The mean lag, in frames, of the light-weighted middle of the block's reflection behind the block's own middle.</summary>
     private static float ReflectionLag(float roughness, bool upscaling)
     {

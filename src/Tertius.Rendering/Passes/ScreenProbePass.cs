@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 152 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 168 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -30,6 +30,8 @@ internal struct ScreenProbePush
     public uint Reach;
     public uint Unused;
     public ulong Moved;
+    public ulong LastHolds;
+    public ulong Holds;
 }
 
 /// <summary>
@@ -224,14 +226,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly GpuBuffer[] radiance = new GpuBuffer[2];
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
     private readonly GpuBuffer[] counts = new GpuBuffer[2];
+    private readonly GpuBuffer[] holds = new GpuBuffer[2];
     private GpuBuffer harmonicsBuffer;
 
     // Each cell's point of this frame (THE CELL'S POINT in screen_probe.glsl): a uint per cell, which the trace writes and
     // the filter and the harmonics read.
     private GpuBuffer points;
 
-    // Each probe's mask of the cells whose rays met a moved instance this frame (MOVED CELLS in screen_probe.glsl): 2
-    // uints per probe, which the trace writes and the integration reads.
+    // Each probe's masks of its marked cells and of its fast cells this frame, and its band change (MOVED CELLS in
+    // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
     private RenderTargets targets;
@@ -379,6 +382,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             LastHistory = histories[1 - parity].Address,
             Counts = counts[parity].Address,
             LastCounts = counts[1 - parity].Address,
+            Holds = holds[parity].Address,
+            LastHolds = holds[1 - parity].Address,
             ProbesX = probesX,
             ProbesY = probesY,
             FrameIndex = frameIndex,
@@ -553,7 +558,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.TransferWriteBit,
             }
         );
-        foreach (GpuBuffer buffer in records.Concat(histories).Concat(counts).Concat(radiance))
+        foreach (GpuBuffer buffer in records.Concat(histories).Concat(counts).Concat(holds).Concat(radiance))
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
                 dstBuffer: buffer.Handle,
@@ -837,12 +842,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             records[i] = Buffer(probes * 32, $"probe records {i}");
             radiance[i] = Buffer(probes * Cells * 16, $"probe cells {i}");
             histories[i] = Buffer(pixels * 16, $"probe history {i}");
-            counts[i] = Buffer(pixels * 32, $"probe history frames, noise and short histories {i}");
+            counts[i] = Buffer(pixels * 16, $"probe counts records {i}");
+            holds[i] = Buffer(pixels * 4, $"probe holds {i}");
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
-        movedCells = Buffer(probes * 8, "probe moved cells");
+        movedCells = Buffer(probes * 20, "probe moved cells");
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
@@ -865,7 +871,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     private void DestroyBuffers()
     {
-        foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories).Concat(counts))
+        foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories).Concat(counts).Concat(holds))
             buffer.Dispose();
         harmonicsBuffer.Dispose();
         points.Dispose();
