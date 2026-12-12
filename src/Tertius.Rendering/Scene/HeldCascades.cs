@@ -14,7 +14,9 @@ namespace Tertius.Rendering;
 /// <para>A frame draws a far cascade instead of holding it when a hold would not cover what a draw covers: the last
 /// submitted frame did not draw it (it held it, or drew no map), another light holds the set, the eye stepped into another
 /// reference frame, this frame's fit has other texels (the lens changed), or this frame's slice of the view leaves the held
-/// box with less clearance than the shadow filter's reach and the normal offset need. A quick turn of the camera does
+/// box with less clearance than the shadow filter's reach and the normal offset need, or the frame resets every history
+/// (a camera cut, see <see cref="FrameHistory.PendingFrame.Reset"/>), after which the world that the layers hold may be
+/// another one. A quick turn of the camera does
 /// that, so a turning view draws every cascade, as before.</para>
 /// <para><see cref="Hold"/> runs when the batcher fits the sets, before the far shadows count what each set draws.
 /// <see cref="Drew"/> runs once the frame is submitted, so a frame that threw before its submission changes nothing.</para>
@@ -47,8 +49,18 @@ internal sealed class HeldCascades
         ShadowCascade Cascade
     );
 
-    /// <summary>Starts a frame: no layer is drawn in it yet.</summary>
-    public void Begin() => Array.Clear(drawing);
+    /// <summary>Whether this frame resets every history, so that it holds no layer.</summary>
+    private bool resets;
+
+    /// <summary>
+    /// Starts a frame: no layer is drawn in it yet. A frame that <paramref name="resets"/> every history
+    /// (<see cref="FrameHistory.PendingFrame.Reset"/>) holds no layer.
+    /// </summary>
+    public void Begin(bool resets)
+    {
+        Array.Clear(drawing);
+        this.resets = resets;
+    }
 
     /// <summary>
     /// Holds at most one far cascade of <paramref name="set"/>, fitted for this frame in <paramref name="cascades"/>: a held
@@ -76,6 +88,7 @@ internal sealed class HeldCascades
             int layer = ShadowMap.Layer(set, cascade);
             if (
                 held == 0
+                && !resets
                 && records[layer] is { } before
                 && before.Light == light
                 && before.FrameId == frameId

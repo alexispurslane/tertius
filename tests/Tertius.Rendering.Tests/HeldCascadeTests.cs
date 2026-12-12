@@ -10,42 +10,55 @@ namespace Tertius.Rendering.Tests;
 /// </summary>
 public sealed class HeldCascadeTests
 {
-    private const int Second = 1 << 2;
-    private const int Third = 1 << 3;
+    private const int Cascade2 = 1 << 2;
+    private const int Cascade3 = 1 << 3;
     private static readonly Vector3 Sun = Vector3.Normalize(new(0.4f, 0.8f, -0.3f));
 
-    /// <summary>One batcher and its scene, which prepare and commit frames in turn.</summary>
+    /// <summary>One batcher, its scene and the renderer's frame history, which prepare and commit frames in turn.</summary>
     private sealed class Run
     {
         private readonly SceneBatcher batcher = Batchers.WithCascadedLights(1);
+        private readonly FrameHistory history = new(StillRule.Window);
 
         public PreparedScene Scene { get; } = new();
 
         /// <summary>
         /// Prepares the frame of <paramref name="tick"/>, seen from <paramref name="eye"/> in reference frame
-        /// <paramref name="frameId"/>, and commits it. Unless <paramref name="drawn"/>, the shadow pass draws no map in it,
-        /// as it does without a caster.
+        /// <paramref name="frameId"/> under a root of id 0, after <paramref name="cuts"/> camera cuts, and commits it.
+        /// Unless <paramref name="drawn"/>, the shadow pass draws no map in it, as it does without a caster. Unless
+        /// <paramref name="submitted"/>, the frame throws after the batch, and the renderer commits nothing.
         /// </summary>
         public PreparedScene Frame(
             long tick,
             long frameId = 1,
+            long cuts = 0,
             Double3 eye = default,
             Quaternion? rotation = null,
             float? verticalFov = null,
             PointRenderLight? star = null,
-            bool drawn = true
+            bool drawn = true,
+            bool submitted = true
         )
         {
             RenderSnapshot snapshot = Gpu.Snapshot(Sun);
             if (star is { } light)
                 snapshot.Lights[0] = light;
             snapshot.Tick = tick;
-            TestChains.Of(snapshot, (frameId, Quaternion.Identity));
+            snapshot.CameraCuts = cuts;
+            TestChains.Of(snapshot, (frameId, Quaternion.Identity), (0, Quaternion.Identity));
             snapshot.OriginInFrame = eye;
             snapshot.Camera.Rotation = rotation ?? Quaternion.Identity;
             snapshot.Camera.PreviousRotation = snapshot.Camera.Rotation;
             if (verticalFov is { } fov)
                 snapshot.Camera.VerticalFov = fov;
+            Silk.NET.Vulkan.Extent2D size = new(1600, 900);
+            FrameHistory.PendingFrame frame = history.Begin(
+                step: FrameHistoryTesting.FilmStep,
+                draw: 0,
+                snapshot: snapshot,
+                outputSize: size,
+                renderSize: size
+            );
             batcher.Prepare(
                 snapshot: snapshot,
                 alpha: 1f,
@@ -55,12 +68,15 @@ public sealed class HeldCascadeTests
                 models: [],
                 environment: new WithoutMap(),
                 region: DeformRegion.None,
-                frame: Batchers.FirstFrame(),
+                frame: frame,
                 scene: Scene
             );
             Scene.CascadeSetCount.Should().Be(1, "the sun casts shadows");
+            if (!submitted)
+                return Scene;
             if (!drawn)
                 Scene.CascadeSetCount = 0;
+            history.Drew(frame);
             batcher.Cascades.Drew(Scene);
             batcher.Cascades.AssertInvariants();
             return Scene;
@@ -77,7 +93,7 @@ public sealed class HeldCascadeTests
         {
             int held = run.Frame(tick: tick).HeldCascades;
             held.Should()
-                .BeOneOf([Second, Third], "on tick {0} one far cascade is held and the others are drawn", tick);
+                .BeOneOf([Cascade2, Cascade3], "on tick {0} one far cascade is held and the others are drawn", tick);
             held.Should().NotBe(last, "on tick {0} the far cascade that the frame before held is drawn", tick);
             last = held;
         }
@@ -239,6 +255,30 @@ public sealed class HeldCascadeTests
         run.Frame(tick: 10, frameId: 2, star: otherSun, verticalFov: fov * 0.9f)
             .HeldCascades.Should()
             .Be(0, "the frame before drew no map, so no layer holds what its matrix says");
+    }
+
+    [Fact]
+    public void NothingIsHeldOnTheFrameOfACameraCut()
+    {
+        // A cut resets every history (FrameHistory.PendingFrame.Reset). The eye stays where it was, so only the cut
+        // tells the maps that the world they drew may be another one.
+        var run = new Run();
+        run.Frame(tick: 1);
+        run.Frame(tick: 2).HeldCascades.Should().NotBe(0);
+        run.Frame(tick: 3, cuts: 1).HeldCascades.Should().Be(0, "the camera cut");
+        run.Frame(tick: 4, cuts: 1).HeldCascades.Should().NotBe(0, "the frame after the cut continues it");
+    }
+
+    [Fact]
+    public void AFrameThatThrewBeforeItsSubmissionChangesNoHold()
+    {
+        var run = new Run();
+        run.Frame(tick: 1);
+        int heldByTheThrownFrame = run.Frame(tick: 2, submitted: false).HeldCascades;
+        heldByTheThrownFrame.Should().BeOneOf(Cascade2, Cascade3);
+        run.Frame(tick: 3)
+            .HeldCascades.Should()
+            .Be(heldByTheThrownFrame, "the shadow map still holds what tick 1 drew, so tick 3 holds what tick 2 held");
     }
 
     [Fact]

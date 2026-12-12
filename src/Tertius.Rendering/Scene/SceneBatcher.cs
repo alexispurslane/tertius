@@ -213,7 +213,7 @@ internal sealed class SceneBatcher(
             scene: scene
         );
         // After the lights, which take the cascade sets, and before the far shadows, which follow what each set draws.
-        FitCascadeSets(snapshot, scene);
+        FitCascadeSets(snapshot: snapshot, frame: frame, scene: scene);
         CollectFarShadows(scene);
         foreach (IInstanceProcessor processor in Processors)
             processor.Process(scene);
@@ -1607,12 +1607,13 @@ internal sealed class SceneBatcher(
     /// <summary>
     /// Fits the four cascades of each far light whose slot is a <see cref="CascadeSet"/> to the camera, along the light's
     /// own direction, with the texel grid through the origin of the camera's frame (<see cref="ShadowCascades.Anchor"/>).
-    /// Then each set holds at most one far cascade from the last submitted frame (<see cref="HeldCascades"/>).
+    /// Then each set holds at most one far cascade from the last submitted frame (<see cref="HeldCascades"/>), unless
+    /// <paramref name="frame"/> resets every history.
     /// Leaves <see cref="PreparedScene.CascadeSetCount"/> at one more than the highest set, or 0 without one.
     /// </summary>
-    private void FitCascadeSets(RenderSnapshot snapshot, PreparedScene scene)
+    private void FitCascadeSets(RenderSnapshot snapshot, FrameHistory.PendingFrame frame, PreparedScene scene)
     {
-        Cascades.Begin();
+        Cascades.Begin(resets: frame.Reset);
         // Worked out from this snapshot alone, so nothing carries over from tick to tick.
         Double3 anchor = ShadowCascades.Anchor(snapshot.OriginInFrame, scene.Camera.Offset);
         foreach (ref readonly PreparedLight light in scene.LightSpan)

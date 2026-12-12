@@ -6,15 +6,68 @@ namespace Tertius.Rendering.Tests;
 /// <summary>The sun's far cascades on alternate frames (#282) on the GPU: what a frame draws and what a held layer shows.</summary>
 public sealed partial class ShadowTests
 {
-    [Fact]
-    public void AStillViewDrawsThreeOfTheSunsFourCascadesInEveryFrameAfterTheFirst()
+    /// <summary>One frame of a game at 60 Hz, in s: the step of a draw that continues the one before.</summary>
+    private const double FrameStep = 1.0 / 60;
+
+    /// <summary>
+    /// The far cascades that the renderer drew in each of <paramref name="cutsOfTick"/>'s ticks, from tick 1, by a camera
+    /// that stands still while the game runs, with a caster in view.
+    /// </summary>
+    private static int[] CascadesDrawn(params long[] cutsOfTick)
     {
         VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
-            int[] drawn = new int[6];
+            int[] drawn = new int[cutsOfTick.Length];
             for (int tick = 1; tick <= drawn.Length; tick++)
+            {
+                RenderTick(
+                    renderer: renderer,
+                    kit: kit,
+                    tick: tick,
+                    frameId: 1,
+                    eye: Double3.Zero,
+                    previousEye: Double3.Zero,
+                    rotation: Quaternion.Identity,
+                    alpha: 1f,
+                    casterInFrame: new(0, -2, -10),
+                    time: tick * FrameStep,
+                    cuts: cutsOfTick[tick - 1]
+                );
+                drawn[tick - 1] = renderer.LastFrameStats.ShadowCascades;
+            }
+
+            return drawn;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AStandingCameraDrawsThreeOfTheSunsFourCascadesInEveryFrameAfterTheFirst() =>
+        CascadesDrawn(0, 0, 0, 0, 0, 0)
+            .Should()
+            .Equal([4, 3, 3, 3, 3, 3], "after the first frame, each frame holds one far cascade");
+
+    [Fact]
+    public void ACameraCutDrawsAllFourCascades() =>
+        CascadesDrawn(0, 0, 1, 1)
+            .Should()
+            .Equal([4, 3, 4, 3], "a cut resets every history, and the frame after it continues the cut");
+
+    [Fact]
+    public void EveryDrawOfAHeadlessStillDrawsAllFourCascades()
+    {
+        // A still's first draw resets every history (FrameHistory.PendingFrame.Reset), so a test that draws one scene
+        // after another at a fixed time sees each scene alone.
+        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        try
+        {
+            var kit = Kit.Create(renderer);
+            for (int tick = 1; tick <= 3; tick++)
             {
                 RenderTick(
                     renderer: renderer,
@@ -27,10 +80,8 @@ public sealed partial class ShadowTests
                     alpha: 1f,
                     casterInFrame: new(0, -2, -10)
                 );
-                drawn[tick - 1] = renderer.LastFrameStats.ShadowCascades;
+                renderer.LastFrameStats.ShadowCascades.Should().Be(4, "tick {0} is a still", tick);
             }
-
-            drawn.Should().Equal([4, 3, 3, 3, 3, 3], "after the first frame, each frame holds one far cascade");
         }
         finally
         {
@@ -54,17 +105,23 @@ public sealed partial class ShadowTests
                 flags: Caster,
                 chainDepth: TestChains.CamerasFrame
             );
+            void Render()
+            {
+                snapshot.Time += FrameStep;
+                renderer.Render(snapshot, 1f);
+            }
+
             snapshot.Instances.Add(caster);
-            renderer.Render(snapshot, 1f);
-            renderer.Render(snapshot, 1f);
+            Render();
+            Render();
             renderer.LastFrameStats.ShadowCascades.Should().Be(3);
 
             snapshot.Instances.Clear();
-            renderer.Render(snapshot, 1f);
+            Render();
             renderer.LastFrameStats.ShadowCascades.Should().Be(0, "nothing casts a shadow");
 
             snapshot.Instances.Add(caster);
-            renderer.Render(snapshot, 1f);
+            Render();
             renderer
                 .LastFrameStats.ShadowCascades.Should()
                 .Be(4, "the frame before drew no layer that this one could hold");
@@ -106,6 +163,7 @@ public sealed partial class ShadowTests
             for (int tick = 1; tick <= 7; tick++)
             {
                 RenderSnapshot snapshot = Gpu.Snapshot(sun);
+                snapshot.Time = tick * FrameStep;
                 snapshot.Camera.Rotation = down;
                 snapshot.Camera.PreviousRotation = down;
                 snapshot.Instances.Add(
@@ -132,6 +190,10 @@ public sealed partial class ShadowTests
                     snapshot: snapshot,
                     name: $"held-lag-{height}-{tick}"
                 );
+                if (tick >= 2)
+                    renderer
+                        .LastFrameStats.ShadowCascades.Should()
+                        .Be(3, "tick {0} continues the tick before, so it holds a far cascade", tick);
                 if (tick < 3)
                     continue;
                 float lit = image.MeanLuma(Pixel(new(Shadow(tick).X, ground, side * 3)), 1);
