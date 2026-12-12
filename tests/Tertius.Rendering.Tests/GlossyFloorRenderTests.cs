@@ -395,7 +395,10 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 Gpu.Instance(
                     mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
                     material: Glow(renderer, new(4, 4, 4)),
-                    position: MoverStart with { X = 0 },
+                    position: MoverStart with
+                    {
+                        X = 0,
+                    },
                     scale: MoverSize,
                     radius: MoverSize.Length() / 2,
                     entity: MoverEntity,

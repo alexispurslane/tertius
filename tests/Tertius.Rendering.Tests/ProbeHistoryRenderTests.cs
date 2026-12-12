@@ -344,7 +344,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     public void AGlossyFloorsReflectionHoldsItsHistoryWhileABlockSwingsBehindTheEye()
     {
         float boil = StillBoil(metal: true, roughness: GlossyRoughness, swingingBlock: true);
-        output.WriteLine($"boil {boil:F4} of the mean light, metal {GlossyRoughness:F2} floor, a block swinging behind the eye");
+        output.WriteLine(
+            $"boil {boil:F4} of the mean light, metal {GlossyRoughness:F2} floor, a block swinging behind the eye"
+        );
         boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the swinging block lies outside the reflection's lobe");
     }
 
