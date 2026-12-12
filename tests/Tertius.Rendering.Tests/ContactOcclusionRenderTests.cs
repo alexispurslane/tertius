@@ -20,10 +20,11 @@ public sealed class ContactOcclusionRenderTests
 
     /// <summary>
     /// The bound of the mean change, from one draw to the next, of the open share of a still contact shadow's pixels:
-    /// twice the 0.0058 measured with the history of 8 draws on the development Mac (2026-11-29). Each draw blends its new
-    /// slices in at 1/8, so a pass without the history changes several times as much.
+    /// 1.5 times the 0.0060 that 2 slices per draw with a history of 8 draws gave on aleph (#271). The default of 1 slice
+    /// with a history of 24 draws gives 0.0066. One slice with 16 draws gave 0.0097 and with 8 draws 0.019: one slice has
+    /// twice the variance of two, and the history divides the change by its length.
     /// </summary>
-    private const float MeanChangeOfAStillShadow = 0.012f;
+    private const float MeanChangeOfAStillShadow = 0.009f;
 
     /// <summary>The step of a filmed draw, in s: 60 frames a second.</summary>
     private const double FrameSeconds = 1.0 / 60;
@@ -568,7 +569,7 @@ public sealed class ContactOcclusionRenderTests
                 .Should()
                 .BeLessThan(
                     MeanChangeOfAStillShadow,
-                    "the history of 8 draws blends each draw's new slices in at 1/8, so a still share moves little"
+                    "the history of 24 draws blends each draw's new slice in at 1/24, so a still share moves as little as with 2 slices"
                 );
         }
         finally

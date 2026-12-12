@@ -48,7 +48,7 @@ const float Radius = 0.25;
 const float FalloffShare = 0.2;
 // The slices of each pixel in each draw, spread evenly over half a turn from the blue noise's angle
 // (RendererOptions.ContactOcclusionSlices).
-layout(constant_id = 14) const int contactOcclusionSlices = 2;
+layout(constant_id = 14) const int contactOcclusionSlices = 1;
 // True in the pipeline of the second dispatch, which blends the fresh shares into the history (ContactOcclusionPass).
 layout(constant_id = 12) const bool contactOcclusionBlend = false;
 // The steps on each side of a slice, at the squares of evenly spaced fractions of the radius on the screen.
@@ -57,8 +57,11 @@ const int Steps = 4;
 // depth. It is meant for the rounding of 16-bit normals, which can put a neighbor's cut a little above the plane, but no
 // test needs it yet: the tangent cut alone keeps the test floors open (issue #81).
 const float PlaneTolerance = 0.002;
-// The history's longest length, in draws.
-const float Cap = 8.0;
+// The history's longest length, in draws. One slice per draw has twice the variance of two, and a still share's change
+// from one draw to the next falls as 1 / Cap: with one slice, 8 draws changed it by 0.019 per draw and 24 draws by 0.0066,
+// as two slices with 8 draws did (0.0060, #271). A moving blocker does not wait for the cap: the clamp into this draw's
+// shares around the pixel (issue #260) cuts the history at once.
+const float Cap = 24.0;
 
 // The share of the cosine-weighted directions of one slice between its horizons h0 and h1, in rad from the view
 // vector, for the slice's projected normal at the angle n with length `projectedLength` (the paper's equation 10, times the
