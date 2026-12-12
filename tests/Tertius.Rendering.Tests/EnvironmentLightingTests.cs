@@ -1378,6 +1378,8 @@ public sealed class EnvironmentLightingTests
         /// The radiance of a white metal sphere 4 m ahead under open sky, at <paramref name="radius"/> 2 m by default,
         /// which fills the 10° view. Its curve is gentle, so f is about 2p at its center, and roughness 0 shows single stars.
         /// The <paramref name="root"/> rotation is the identity by default, so the center reflects +Z of the root axes.
+        /// The radiance is that of frame <paramref name="frames"/>, or the mean of <paramref name="meanFrames"/> frames
+        /// from it on.
         /// </summary>
         private static Vector3[,] Sphere(
             float roughness,
@@ -1386,7 +1388,8 @@ public sealed class EnvironmentLightingTests
             float radius = 2,
             Quaternion? root = null,
             bool screenProbes = false,
-            int frames = 1
+            int frames = 1,
+            int meanFrames = 1
         )
         {
             VulkanRenderer renderer = StarRenderer(exposureStops, screenProbes: screenProbes);
@@ -1402,11 +1405,15 @@ public sealed class EnvironmentLightingTests
                 );
                 for (int frame = 1; frame < frames; frame++)
                     renderer.Render(snapshot, 1f);
-                Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: name);
                 var radiance = new Vector3[Height, Width];
-                for (int y = 0; y < Height; y++)
-                for (int x = 0; x < Width; x++)
-                    radiance[y, x] = RadianceAt(image: image, x: x, y: y, exposureStops: exposureStops);
+                for (int frame = 0; frame < meanFrames; frame++)
+                {
+                    Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: name);
+                    for (int y = 0; y < Height; y++)
+                    for (int x = 0; x < Width; x++)
+                        radiance[y, x] +=
+                            RadianceAt(image: image, x: x, y: y, exposureStops: exposureStops) / meanFrames;
+                }
                 return radiance;
             }
             finally
@@ -1466,9 +1473,12 @@ public sealed class EnvironmentLightingTests
             // the sky and the stars' mean M (#253). At roughness 0.45 the lobe is about one cell wide, so the reflection
             // is the cells' light around its direction. The center reflects the diagonal of the root axes, where
             // M = 450 |ω|₁ ... has its top and no crease, so the mean of M over a cell lies within a few percent of M
-            // there. The probes' temporal filter settles over 16 frames. 7 stops more show M at a display level of about
-            // 0.09: the probes' spatial filter weighs each cell by 1 / (1 + its level) against sparkles (#258), and at 10
-            // stops more, a level of 0.75, it took 16% of the stars' mean, whose cells differ from probe to probe.
+            // there. 7 stops more show M at a display level of about 0.09: the probes' spatial filter weighs each cell by
+            // 1 / (1 + its level) against sparkles (#258), and at 10 stops more, a level of 0.75, it took 16% of the
+            // stars' mean, whose cells differ from probe to probe. The center's light swings from frame to frame by about
+            // 3.5% of M (its standard deviation from frame 17 to 96), so the test reads its mean over the 32 frames after
+            // 15 frames of settling. One frame read 0.897 of M at the 16th frame on main d702b4210 and 0.903 before #279,
+            // while the mean over the 32 frames read 0.936 and 0.938 (#294).
             float stops = PhysicalStars + 7;
             var diagonal = Vector3.Normalize(Vector3.One);
             Vector3[,] rough = Sphere(
@@ -1477,7 +1487,8 @@ public sealed class EnvironmentLightingTests
                 name: "environment-probes-rough-stars",
                 root: Toward(diagonal),
                 screenProbes: true,
-                frames: 16
+                frames: 16,
+                meanFrames: 32
             );
 
             float center = 0;
