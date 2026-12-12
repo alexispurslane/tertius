@@ -1,0 +1,6 @@
+| Scene | Tree | Span | Probes | Reflections | Shadows | Direct light | FSR | The rest |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| ab3-deck | main | 9.29 ms | 3.43 | 0.87 | 1.79 | 0.53 | 0.54 | 2.13 |
+| ab3-deck | P | 9.35 ms | 3.62 | 0.75 | 1.79 | 0.53 | 0.55 | 2.11 |
+| ab3-cabin | main | 9.17 ms | 3.62 | 0.88 | 0.85 | 0.71 | 0.57 | 2.54 |
+| ab3-cabin | P | 9.13 ms | 3.80 | 0.65 | 0.85 | 0.71 | 0.58 | 2.55 |

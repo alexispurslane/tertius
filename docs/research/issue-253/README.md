@@ -7,6 +7,7 @@ Issue #253 says that rough reflections must take their light from their own plac
 - Design P, the screen probes' own light around the lobe, won over design R, reflection rays at every roughness. Both bring the rough floor's level near the path trace. R cost 2.1 to 2.2 ms more than main, and P's prototype 0.58 ms.
 - The production P reads the probes' filtered cells around the lobe's dominant direction, each by its angle to that direction, and mixes toward the probes' irradiance as the lobe widens. The read has no random part.
 - The hand-over moved from 0.40 to 0.50 down to 0.15 to 0.25. At the demo's usual roughness of 0.38 and at 0.25, P cut the boarding floor's grain from 0.08 to 0.11 of the mean light to 0.006, and the slow mottle to a third.
+- On main with #249's guiding merged, the branch costs +0.06 ms on the deck, within the noise, and −0.04 ms in the exit cabin. The probes' integration costs 0.18 ms more, and the reflection rays 0.10 to 0.21 ms less.
 - P keeps two faults. It reads 2 to 30 times the trace's light on the far ground in the hull's shadow, which is near black (0.04 to 0.2) and shows as a light haze. And it shares the probes' trail behind the walker's boots (#260).
 
 ## Terms
@@ -91,9 +92,70 @@ Level against the trace ([results/handover-level.txt](results/handover-level.txt
 
 P looks better at both roughnesses. It is still and clean where the rays grain and sparkle. It loses the sharp sheen toward the bright door and the sharp reflection of the pillar under the hull, and it keeps a soft glow of both. So the hand-over moved to `MaxRoughness` 0.25: the rays alone below 0.15, the blend from 0.15 to 0.25, and the probes' reflection from 0.25 up. Below 0.15, a GGX lobe is less than half as wide as a probe's cell, about 14°, so the probes' reflection would take a glossy floor's gloss away. #258's denoise keeps that band.
 
+## The acceptance measurements
+
+These were taken on the branch's final shader with main at 5406484f0 merged, which holds #249's guiding of the probes' rays. Main's columns are main at 5406484f0. The trace is #247's path trace of the same frames.
+
+### Criterion 1: the level under the hull
+
+The ground under the hull is the shadowed ground beyond 12 m. The table gives the mean reflection over the trace's, and in parentheses the mean against the trace's band from p10 to p90 of its cells. The hand-off is at about frame 60 ([results/merged-level-04.txt](results/merged-level-04.txt), [results/merged-level-06.txt](results/merged-level-06.txt), [results/merged-level-08.txt](results/merged-level-08.txt)).
+
+| Roughness | Frame | Trace mean (p10 to p90) | main | #253 |
+|---|---|---|---:|---:|
+| 0.4 | 40, 55 | 0.217 (0.000 to 0.553), 0.180 (0.002 to 0.408) | 0.216, 0.199 | 0.431, 0.423 |
+| 0.4 | 65, 80, 100 | 0.175 (to 0.408), 0.172 (to 0.400), 0.189 (to 0.437) | 0.187, 0.179, 0.184 | 0.430, 0.399, 0.333 |
+| 0.6 | 40, 55 | 0.226 (0.016 to 0.569), 0.194 (0.016 to 0.480) | 0.520, 0.734 | 0.373, 0.343 |
+| 0.6 | 65, 80, 100 | 0.182 (to 0.402), 0.171 (to 0.411), 0.186 (to 0.473) | 0.961, 0.877, 0.500 | 0.339, 0.302, 0.282 |
+| 0.8 | 40, 55 | 0.168 (0.024 to 0.374), 0.150 (0.023 to 0.333) | 0.141, 0.203 | 0.369, 0.335 |
+| 0.8 | 65, 80, 100 | 0.143 (to 0.309), 0.135 (to 0.289), 0.138 (to 0.309) | 0.267, 0.265, 0.168 | 0.326, 0.298, 0.285 |
+
+At 0.6 the branch lies inside the band in every frame, and main lies above it in every frame. At 0.4 and 0.8 the branch lies near the band's top: inside it in frames 40 and 100, and at 0.4 in frame 80 too, and up to 6 % over p90 in the other frames from 55 to 80. Main lies inside the band at 0.4 and 0.8. The excess is the haze of "The faults that remain".
+
+![Boarding frames 40 (top) and 100 (bottom): main on the left, #253 on the right](pictures/boarding-frames-40-100-main-left-253-right.jpg)
+
+[videos/boarding-main-left-253-right.mp4](videos/boarding-main-left-253-right.mp4) shows the whole boarding at game speed, main on the left and #253 on the right.
+
+### Criterion 2: boil and mottle
+
+The floor and the far ground at the demo's roughness of 0.38, by the measures of "Terms", each as a share of the region's mean ([results/merged-boil-38.txt](results/merged-boil-38.txt)):
+
+| Frames | Region | Tree | Step | Grain | Mottle |
+|---|---|---|---:|---:|---:|
+| 70 to 81 | floor | main | 0.194 | 0.106 | 0.111 |
+| 70 to 81 | floor | #253 | 0.021 | 0.007 | 0.051 |
+| 70 to 81 | far ground | main | 0.160 | 0.231 | 0.235 |
+| 70 to 81 | far ground | #253 | 0.066 | 0.043 | 0.176 |
+| 120 to 131 | floor | main | 0.247 | 0.097 | 0.271 |
+| 120 to 131 | floor | #253 | 0.049 | 0.004 | 0.183 |
+| 120 to 131 | far ground | main | 0.631 | 0.326 | 0.935 |
+| 120 to 131 | far ground | #253 | 0.154 | 0.046 | 0.388 |
+
+The branch changes less from frame to frame than main in every region and window.
+
+### Criterion 3: the roughness ramp
+
+The `roughness-row` scene's strips run from roughness 0 to 1 in steps of 0.1. Main grains on the strips from 0.2 to 0.4 and steps from a brown reflection to gray at 0.5, its old hand-over. The branch's ramp has no step at its hand-over from 0.15 to 0.25.
+
+![The roughness row's strips, roughness 0 to 1 from left to right: main (top) and #253 (bottom)](pictures/row-strips-rows-main-253.jpg)
+
+### Criterion 4: the cost
+
+On aleph (RX 9060 XT, RADV) at 1920 × 1080 with a render size of 1280 × 720 (2/3 scale), 4 alternating runs each, with `tools/ab-timing` ([results/merged-timing-deck.txt](results/merged-timing-deck.txt), [results/merged-timing-cabin.txt](results/merged-timing-cabin.txt)). The share table, in ms of the median run, against the budget of 8.6 ms ([results/merged-shares.txt](results/merged-shares.txt)):
+
+| Scene | Tree | Span | Probes | Reflections | Shadows | Direct light | FSR | The rest |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Deck | main | 9.29 | 3.43 | 0.87 | 1.79 | 0.53 | 0.54 | 2.13 |
+| Deck | #253 | 9.35 | 3.62 | 0.75 | 1.79 | 0.53 | 0.55 | 2.11 |
+| Exit cabin | main | 9.17 | 3.62 | 0.88 | 0.85 | 0.71 | 0.57 | 2.54 |
+| Exit cabin | #253 | 9.13 | 3.80 | 0.65 | 0.85 | 0.71 | 0.58 | 2.55 |
+
+The deck's spans differ by +0.06 ms, and their runs overlap. The cabin's differ by −0.04 ms. The probes' integration, which now reads 9 cells for each of up to 9 probes, costs 0.18 to 0.19 ms more. The reflection rays cost 0.10 ms less on the deck and 0.21 ms less in the cabin, because the surfaces from roughness 0.25 up trace no rays. Main is over the budget by 0.6 to 0.7 ms before this change.
+
+Under the probes no opaque surface reads the map's light: the composite, a walk's miss and every history's fallback for a pixel without a sample take `sceneIndirectLight`. The maps keep their geometry, which glass and the forward passes still read. #261 removes it.
+
 ## The faults that remain
 
-The far ground in the hull's shadow. P reads 2 to 30 times the trace's light there. The trace is near black (0.04 to 0.2 against about 2 on the lit floor), and in the picture the excess is a light haze near the pillar.
+The far ground in the hull's shadow. P reads 2 to 30 times the trace's light there at the hand-over measurements' roughness, and 1.5 to 2.5 times at roughness 0.4 to 0.8 on main with #249 (criterion 1). The trace is near black (0.04 to 0.2 against about 2 on the lit floor), and in the picture the excess is a light haze near the pillar.
 
 ![The ground under the hull at frame 75: main 0.38, P 0.38 (top), main 0.25, P 0.25 (bottom)](pictures/hull-shadow-frame75.jpg)
 
