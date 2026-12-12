@@ -181,7 +181,7 @@ public sealed class SurfaceShareTests
                 VulkanRenderer renderer = Gpu.Headless(
                     width: Width,
                     height: Height,
-                    screenTrace: ScreenTrace.Default,
+                    screenTrace: RaysToHalf,
                     warmUpFrames: 0
                 );
                 try
@@ -435,7 +435,7 @@ public sealed class SurfaceShareTests
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: RaysToHalf,
             warmUpFrames: 0
         );
         RenderSnapshot scene = Dark();
