@@ -448,8 +448,12 @@ public sealed class ScreenProbeRenderTests
             MaterialId black = renderer.CreateMaterial(Black);
             MaterialId panel = renderer.CreateMaterial(Black with { Emissive = new(1f) });
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(Slab(box: box, material: black, min: new(-50, -1.2f, -50), max: new(50, -1, 50), entity: 1));
-            scene.Instances.Add(Slab(box: box, material: panel, min: new(2.5f, -1, -3), max: new(2.7f, 1, -1), entity: 2));
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-50, -1.2f, -50), max: new(50, -1, 50), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: panel, min: new(2.5f, -1, -3), max: new(2.7f, 1, -1), entity: 2)
+            );
             Look(scene: scene, position: Vector3.Zero, yaw: 0);
             StandIn(scene: scene, frame: SurfaceFrame, eye: EyeInTheSurfaceFrame);
             FilmedMeanLuminance(renderer, scene, frames: 6);
