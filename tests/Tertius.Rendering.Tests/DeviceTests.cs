@@ -176,7 +176,7 @@ public sealed class DeviceTests
                 )
             );
             renderer.Render(snapshot, 1f);
-            renderer.LastFrameStats.ShadowCascades.Should().Be(4);
+            renderer.LastScene.Constants.Counts.Z.Should().Be(ShadowCascades.Count, "the shaders sample all four cascades");
             renderer.ReadShadowCascade(set: 0, cascade: 0).Should().HaveCount(1024 * 1024);
         }
         finally

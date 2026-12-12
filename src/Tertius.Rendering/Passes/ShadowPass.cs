@@ -93,12 +93,12 @@ internal sealed unsafe class ShadowPass : RenderPass
             return;
         WriteSets(scene);
         ReadOnlySpan<MeshInfo> meshes = context.Scene.Meshes;
-        int casterCount = SelectCasters(scene);
         // Without a caster the maps would shadow nothing, so none is drawn and the shaders skip them: the frame
         // constants keep 0 cascades per set.
-        if (casterCount == 0)
+        if (SelectCasters(scene, out int casterCount) == 0)
         {
             scene.CascadeSetCount = 0;
+            scene.HeldCascades = 0;
             return;
         }
 
@@ -128,14 +128,23 @@ internal sealed unsafe class ShadowPass : RenderPass
         return mask;
     }
 
-    /// <summary>Finds the casters within 2 km and the cascades each one touches. Returns the number of casters.</summary>
-    private int SelectCasters(PreparedScene scene)
+    /// <summary>
+    /// Finds the casters within 2 km and the cascades each one touches, and keeps those that a drawn layer takes. Returns
+    /// the number of casters that the maps hold, held layers included.
+    /// </summary>
+    private int SelectCasters(PreparedScene scene, out int casterCount)
     {
-        int casterCount = 0,
-            instanceCount = 0;
+        int instanceCount = 0,
+            mapped = 0;
+        casterCount = 0;
         foreach (ref readonly PreparedInstance caster in scene.PlacedSpan)
         {
-            int mask = CascadeMask(scene, caster);
+            int reach = CascadeMask(scene, caster);
+            if (reach == 0)
+                continue;
+            mapped++;
+            // A held layer keeps the depth of the frame that drew it (HeldCascades), so it takes no caster.
+            int mask = reach & ~scene.HeldCascades;
             if (mask == 0)
                 continue;
             if (casterCount == casters.Length)
@@ -149,9 +158,9 @@ internal sealed unsafe class ShadowPass : RenderPass
             instanceCount += BitOperations.PopCount((uint)mask);
         }
 
-        scene.ShadowCasters = casterCount;
+        scene.ShadowCasters = mapped;
         scene.ShadowInstances = instanceCount;
-        return casterCount;
+        return mapped;
     }
 
     /// <summary>Fills <see cref="order"/> with the caster indices in mesh order, keeping snapshot order within a mesh.</summary>
@@ -326,12 +335,15 @@ internal sealed unsafe class ShadowPass : RenderPass
         CommandBuffer commandBuffer = context.CommandBuffer;
         BarrierBatch barriers = context.Barriers;
         BarrierCasterInputs(context);
-        barriers.Image(map.Image, ImageUse.DepthAttachment, discard: true);
+        // A held layer keeps its depth, so the image keeps its contents then.
+        barriers.Image(map.Image, ImageUse.DepthAttachment, discard: scene.HeldCascades == 0);
         barriers.Flush(vk, commandBuffer);
 
         var extent = new Extent2D((uint)map.Size, (uint)map.Size);
         for (int layer = 0; layer < scene.CascadeSetCount * ShadowCascades.Count; layer++)
         {
+            if ((scene.HeldCascades & (1 << layer)) != 0)
+                continue;
             (int set, int cascade) = Math.DivRem(layer, ShadowCascades.Count);
             var depth = new RenderingAttachmentInfo
             {
@@ -352,7 +364,8 @@ internal sealed unsafe class ShadowPass : RenderPass
                 PDepthAttachment = &depth,
             };
             vk.CmdBeginRendering(commandBuffer, &rendering);
-            // Every layer shares the sets, the viewport and the geometry, which stay bound.
+            // Every layer shares the sets, the viewport and the geometry, which stay bound. Layer 0 is a near cascade,
+            // which no frame holds.
             if (layer == 0)
                 BindDepthOnly(context: context, extent: extent);
 

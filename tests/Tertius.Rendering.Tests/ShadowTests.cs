@@ -6,7 +6,7 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>Cascaded sun shadow maps on the GPU: what they shadow, how far, and that lit surfaces stay clean.</summary>
 [Collection(GpuCollection.Name)]
-public sealed class ShadowTests
+public sealed partial class ShadowTests
 {
     private const RenderFlags Caster = RenderFlags.CastsShadow;
 
@@ -854,7 +854,7 @@ public sealed class ShadowTests
             {
                 Quaternion camera = Gpu.PitchDown(pitch);
                 Capture Render(bool groundCasts, string suffix) =>
-                    Gpu.RenderAndCapture(
+                    RenderSettled(
                         renderer: renderer,
                         snapshot: AcneScene(
                             kit: kit,
@@ -868,7 +868,7 @@ public sealed class ShadowTests
                     );
                 Capture reference = Render(groundCasts: false, suffix: "-reference");
                 Capture image = Render(groundCasts: true, suffix: "");
-                renderer.LastFrameStats.ShadowCascades.Should().Be(4);
+                renderer.LastScene.Constants.Counts.Z.Should().Be(ShadowCascades.Count);
                 AssertLitGroundUnchanged(reference, image, name);
                 // And the lit ground is smooth: small variance in strips across the screen at several distances.
                 AssertLitGroundSmooth(image, name);
@@ -1695,12 +1695,12 @@ public sealed class ShadowTests
         float wallX
     ) =>
         (
-            Gpu.RenderAndCapture(
+            RenderSettled(
                 renderer: renderer,
                 snapshot: SeamsScene(kit: kit, cameraHeight: cameraHeight, pitch: pitch, wallX: wallX, wall: true),
                 name: name
             ),
-            Gpu.RenderAndCapture(
+            RenderSettled(
                 renderer: renderer,
                 snapshot: SeamsScene(kit: kit, cameraHeight: cameraHeight, pitch: pitch, wallX: wallX, wall: false),
                 name: name + "-reference"
@@ -1887,17 +1887,28 @@ public sealed class ShadowTests
     /// <summary>The HDR image of the seams scene of the shadow's edge, with or without the <paramref name="wall"/>.</summary>
     private static float[] SeamEdgeImage(VulkanRenderer renderer, Kit kit, bool wall)
     {
-        renderer.Render(
-            SeamsScene(
-                kit: kit,
-                cameraHeight: SeamEdgeCameraHeight,
-                pitch: SeamEdgePitch,
-                wallX: SeamEdgeWallX,
-                wall: wall
-            ),
-            1f
+        RenderSnapshot snapshot = SeamsScene(
+            kit: kit,
+            cameraHeight: SeamEdgeCameraHeight,
+            pitch: SeamEdgePitch,
+            wallX: SeamEdgeWallX,
+            wall: wall
         );
+        // Twice, as RenderSettled does.
+        renderer.Render(snapshot, 1f);
+        renderer.Render(snapshot, 1f);
         return renderer.ReadHdr();
+    }
+
+    /// <summary>
+    /// Renders a scene that differs from the one that <paramref name="renderer"/> drew last, twice, and captures the
+    /// second draw. The first draw holds one of the sun's far cascades from the scene before (#282, HeldCascades), so only
+    /// the second shows the new scene alone.
+    /// </summary>
+    private static Capture RenderSettled(VulkanRenderer renderer, RenderSnapshot snapshot, string name)
+    {
+        renderer.Render(snapshot, 1f);
+        return Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: name);
     }
 
     /// <summary>

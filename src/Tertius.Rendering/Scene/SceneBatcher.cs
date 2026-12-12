@@ -1601,13 +1601,18 @@ internal sealed class SceneBatcher(
         return false;
     }
 
+    /// <summary>The far cascades that the shadow map holds from the last submitted frame, which the renderer commits.</summary>
+    internal HeldCascades Cascades { get; } = new();
+
     /// <summary>
     /// Fits the four cascades of each far light whose slot is a <see cref="CascadeSet"/> to the camera, along the light's
     /// own direction, with the texel grid through the origin of the camera's frame (<see cref="ShadowCascades.Anchor"/>).
+    /// Then each set holds at most one far cascade from the last submitted frame (<see cref="HeldCascades"/>).
     /// Leaves <see cref="PreparedScene.CascadeSetCount"/> at one more than the highest set, or 0 without one.
     /// </summary>
     private void FitCascadeSets(RenderSnapshot snapshot, PreparedScene scene)
     {
+        Cascades.Begin();
         // Worked out from this snapshot alone, so nothing carries over from tick to tick.
         Double3 anchor = ShadowCascades.Anchor(snapshot.OriginInFrame, scene.Camera.Offset);
         foreach (ref readonly PreparedLight light in scene.LightSpan)
@@ -1625,6 +1630,14 @@ internal sealed class SceneBatcher(
                 cascades: ref scene.CascadeSets[set]
             );
             scene.CascadeBases[set] = basis;
+            scene.HeldCascades |= Cascades.Hold(
+                set: set,
+                light: light.Entity,
+                frameId: snapshot.OriginFrameId,
+                anchor: anchor,
+                basis: basis,
+                cascades: ref scene.CascadeSets[set]
+            );
             scene.CascadeSetCount = Math.Max(scene.CascadeSetCount, set + 1);
         }
     }

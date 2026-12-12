@@ -30,7 +30,7 @@ public readonly record struct RenderStats
     /// <summary>Shadow caster indirect commands over all cascades.</summary>
     public int ShadowCommands { get; init; }
 
-    /// <summary>Shadow cascades drawn: 4 for each cascade set.</summary>
+    /// <summary>Shadow cascades drawn: 4 for each cascade set, less the far cascades that the frame holds from the frame before (#282).</summary>
     public int ShadowCascades { get; init; }
 
     /// <summary>Cascade sets drawn: one for each far light whose slot is a cascade set.</summary>

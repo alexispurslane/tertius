@@ -1,0 +1,259 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// The sun's far cascades redraw on alternate frames (#282), the CPU side: which layers a frame holds, and where a held
+/// layer's matrix maps the world. No GPU needed. Each frame is prepared by the batcher and then committed, as the renderer
+/// commits a submitted frame. The camera looks down −Z, and the sun stands still unless a test turns it.
+/// </summary>
+public sealed class HeldCascadeTests
+{
+    private const int Second = 1 << 2;
+    private const int Third = 1 << 3;
+    private static readonly Vector3 Sun = Vector3.Normalize(new(0.4f, 0.8f, -0.3f));
+
+    /// <summary>One batcher and its scene, which prepare and commit frames in turn.</summary>
+    private sealed class Run
+    {
+        private readonly SceneBatcher batcher = Batchers.WithCascadedLights(1);
+
+        public PreparedScene Scene { get; } = new();
+
+        /// <summary>
+        /// Prepares the frame of <paramref name="tick"/>, seen from <paramref name="eye"/> in reference frame
+        /// <paramref name="frameId"/>, and commits it. Unless <paramref name="drawn"/>, the shadow pass draws no map in it,
+        /// as it does without a caster.
+        /// </summary>
+        public PreparedScene Frame(
+            long tick,
+            long frameId = 1,
+            Double3 eye = default,
+            Quaternion? rotation = null,
+            float? verticalFov = null,
+            PointRenderLight? star = null,
+            bool drawn = true
+        )
+        {
+            RenderSnapshot snapshot = Gpu.Snapshot(Sun);
+            if (star is { } light)
+                snapshot.Lights[0] = light;
+            snapshot.Tick = tick;
+            TestChains.Of(snapshot, (frameId, Quaternion.Identity));
+            snapshot.OriginInFrame = eye;
+            snapshot.Camera.Rotation = rotation ?? Quaternion.Identity;
+            snapshot.Camera.PreviousRotation = snapshot.Camera.Rotation;
+            if (verticalFov is { } fov)
+                snapshot.Camera.VerticalFov = fov;
+            batcher.Prepare(
+                snapshot: snapshot,
+                alpha: 1f,
+                highestStops: Batchers.HighestStops,
+                meshes: [],
+                materials: MaterialSlots.Of(1),
+                models: [],
+                environment: new WithoutMap(),
+                region: DeformRegion.None,
+                frame: Batchers.FirstFrame(),
+                scene: Scene
+            );
+            Scene.CascadeSetCount.Should().Be(1, "the sun casts shadows");
+            if (!drawn)
+                Scene.CascadeSetCount = 0;
+            batcher.Cascades.Drew(Scene);
+            batcher.Cascades.AssertInvariants();
+            return Scene;
+        }
+    }
+
+    [Fact]
+    public void TheFarCascadesAreHeldOnAlternateFramesOneAtATime()
+    {
+        var run = new Run();
+        run.Frame(tick: 1).HeldCascades.Should().Be(0, "the first frame has no layer to hold");
+        int last = 0;
+        for (long tick = 2; tick <= 9; tick++)
+        {
+            int held = run.Frame(tick: tick).HeldCascades;
+            held.Should().BeOneOf([Second, Third], "on tick {0} one far cascade is held and the others are drawn", tick);
+            held.Should().NotBe(last, "on tick {0} the far cascade that the frame before held is drawn", tick);
+            last = held;
+        }
+    }
+
+    [Fact]
+    public void AHeldCascadeMapsPointsFixedInTheFrameWhereTheFrameThatDrewItDid()
+    {
+        // The matrices take positions relative to the eye. The eye walks a few centimeters a frame, so a matrix kept as
+        // it was would move every shadow of the held layer by the eye's step.
+        var run = new Run();
+        Double3 Eye(long tick) => new(0.031 * tick, 0.004 * tick, -0.027 * tick);
+        Double3[] points = [new(37.1, -3.2, -120.4), new(-80.6, -1.5, -201.3), new(300.2, -2, -900.7)];
+        var drawn = new (ShadowCascade Cascade, Double3 Eye, Vector3 Offset)[ShadowCascades.Count];
+        int holds = 0;
+        for (long tick = 1; tick <= 8; tick++)
+        {
+            PreparedScene scene = run.Frame(tick: tick, eye: Eye(tick));
+            for (int c = 2; c < ShadowCascades.Count; c++)
+            {
+                ShadowCascade cascade = scene.CascadeSets[0][c];
+                if ((scene.HeldCascades & (1 << c)) == 0)
+                {
+                    drawn[c] = (cascade, Eye(tick), scene.Camera.Offset);
+                    continue;
+                }
+
+                holds++;
+                foreach (Double3 point in points)
+                {
+                    Vector4 now = Clip(cascade: cascade, point: point, eye: Eye(tick), offset: scene.Camera.Offset);
+                    Vector4 then = Clip(cascade: drawn[c].Cascade, point: point, eye: drawn[c].Eye, offset: drawn[c].Offset);
+                    float texels = 0.5f * ShadowMap.DefaultSize * MathF.Max(MathF.Abs(now.X - then.X), MathF.Abs(now.Y - then.Y));
+                    texels.Should().BeLessThan(0.01f, "tick {0}: cascade {1} holds the point where it drew it", tick, c);
+                    now.Z.Should().BeApproximately(then.Z, 1e-5f, "tick {0}: cascade {1} keeps the point's depth", tick, c);
+                }
+            }
+        }
+
+        holds.Should().BeGreaterThanOrEqualTo(6, "every frame after the first holds a far cascade");
+    }
+
+    [Fact]
+    public void AFarCascadeIsDrawnAgainWhenTheViewTurnsOutOfItsHeldBox()
+    {
+        // One degree a frame moves the second cascade's slice by about 1.7 m, five of its texels, and the third's by
+        // about 19 m, eight of its texels: beyond the clearance that the shadow filter needs at the edge of a held box.
+        var run = new Run();
+        for (long tick = 1; tick <= 6; tick++)
+            run.Frame(tick: tick, rotation: Quaternion.CreateFromYawPitchRoll(0.01745f * tick, 0f, 0f))
+                .HeldCascades.Should()
+                .Be(0, "on tick {0} the view's slices left the boxes of the frame before", tick);
+    }
+
+    [Fact]
+    public void EveryHeldCascadeHoldsTheViewsSliceWithTheClearanceOfTheShadowFilter()
+    {
+        // The eye walks and turns by random steps, some small enough for a hold and some too large. A held box must
+        // cover what a fresh fit covers: the bounding sphere of the cascade's slice of the view, with the filter's reach
+        // and the normal offset inside the map.
+        var random = new Random(282);
+        var run = new Run();
+        Double3 eye = default;
+        float yaw = 0f;
+        int holds = 0,
+            draws = 0;
+        for (long tick = 1; tick <= 300; tick++)
+        {
+            double step = random.Next(3) switch
+            {
+                0 => 0,
+                1 => 0.05,
+                _ => 1.5,
+            };
+            eye += new Double3(random.NextDouble() - 0.5, 0.1 * (random.NextDouble() - 0.5), random.NextDouble() - 0.5) * step;
+            yaw += random.Next(3) switch
+            {
+                0 => 0f,
+                1 => 0.0005f,
+                _ => 0.01f,
+            } * (random.Next(2) * 2 - 1);
+            PreparedScene scene = run.Frame(tick: tick, eye: eye, rotation: Quaternion.CreateFromYawPitchRoll(yaw, -0.1f, 0f));
+            for (int c = 2; c < ShadowCascades.Count; c++)
+            {
+                if ((scene.HeldCascades & (1 << c)) == 0)
+                {
+                    draws++;
+                    continue;
+                }
+
+                holds++;
+                ShadowCascade cascade = scene.CascadeSets[0][c];
+                (float centerDepth, float radius) = ShadowCascades.BoundingSphere(
+                    near: ShadowCascades.BlendStart(c - 1),
+                    far: ShadowCascades.Split(c),
+                    tanHalfX: scene.Camera.TanHalfX,
+                    tanHalfY: scene.Camera.TanHalfY
+                );
+                Vector3 slice = scene.CascadeBases[0].ToLight(scene.Camera.Forward * centerDepth);
+                float clearance = (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * cascade.TexelSize;
+                float across = MathF.Max(MathF.Abs(slice.X - cascade.Center.X), MathF.Abs(slice.Y - cascade.Center.Y));
+                (across + radius)
+                    .Should()
+                    .BeLessThanOrEqualTo(
+                        cascade.HalfExtent - clearance + 1e-3f * cascade.TexelSize,
+                        "tick {0}: the held box of cascade {1} covers the slice across the light",
+                        tick,
+                        c
+                    );
+                (MathF.Abs(slice.Z - cascade.Center.Z) + radius)
+                    .Should()
+                    .BeLessThanOrEqualTo(cascade.DepthHalfRange, "tick {0}: and along it, for cascade {1}", tick, c);
+            }
+        }
+
+        holds.Should().BeGreaterThan(40, "small steps keep the boxes");
+        draws.Should().BeGreaterThan(300, "large steps leave them");
+    }
+
+    [Fact]
+    public void NothingIsHeldOnTheFrameAfterAChangeOfReferenceFrameLightOrLens()
+    {
+        var run = new Run();
+        PointRenderLight sun = Gpu.Star(Gpu.Snapshot(Sun));
+        PointRenderLight otherSun = sun with { EntityIndex = sun.EntityIndex + 1 };
+        float fov = Gpu.Snapshot(Sun).Camera.VerticalFov;
+        run.Frame(tick: 1);
+        run.Frame(tick: 2).HeldCascades.Should().NotBe(0);
+
+        run.Frame(tick: 3, frameId: 2).HeldCascades.Should().Be(0, "the eye stepped into another reference frame");
+        run.Frame(tick: 4, frameId: 2).HeldCascades.Should().NotBe(0);
+
+        run.Frame(tick: 5, frameId: 2, star: otherSun).HeldCascades.Should().Be(0, "another light holds the set");
+        run.Frame(tick: 6, frameId: 2, star: otherSun).HeldCascades.Should().NotBe(0);
+
+        run.Frame(tick: 7, frameId: 2, star: otherSun, verticalFov: fov * 0.9f)
+            .HeldCascades.Should()
+            .Be(0, "a narrower lens fits smaller texels, which the held maps do not have");
+        run.Frame(tick: 8, frameId: 2, star: otherSun, verticalFov: fov * 0.9f).HeldCascades.Should().NotBe(0);
+
+        run.Frame(tick: 9, frameId: 2, star: otherSun, verticalFov: fov * 0.9f, drawn: false);
+        run.Frame(tick: 10, frameId: 2, star: otherSun, verticalFov: fov * 0.9f)
+            .HeldCascades.Should()
+            .Be(0, "the frame before drew no map, so no layer holds what its matrix says");
+    }
+
+    [Fact]
+    public void AHeldCascadeKeepsTheLightDirectionOfItsDraw()
+    {
+        // The sun turns a little every frame, as on the deck of the turning station. A held layer's depth was drawn along
+        // the light of its frame, so its matrix stays along that light: lookups and depths agree.
+        var run = new Run();
+        var drawn = new Matrix4x4[ShadowCascades.Count];
+        int holds = 0;
+        for (long tick = 1; tick <= 6; tick++)
+        {
+            float angle = 0.0004f * tick;
+            Vector3 direction = Vector3.Transform(Sun, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle));
+            PointRenderLight star = Gpu.Star(Gpu.Snapshot(direction));
+            PreparedScene scene = run.Frame(tick: tick, star: star);
+            for (int c = 2; c < ShadowCascades.Count; c++)
+                if ((scene.HeldCascades & (1 << c)) == 0)
+                    drawn[c] = scene.CascadeSets[0][c].ViewProjection;
+                else
+                {
+                    holds++;
+                    scene.CascadeSets[0][c].ViewProjection.Should().Be(drawn[c], "tick {0}: cascade {1} is held", tick, c);
+                }
+        }
+
+        holds.Should().BeGreaterThanOrEqualTo(4);
+    }
+
+    /// <summary>
+    /// The clip position, in <paramref name="cascade"/>, of a point given in the coordinates of the camera's frame, seen
+    /// from <paramref name="eye"/> with the camera <paramref name="offset"/> from the render origin.
+    /// </summary>
+    private static Vector4 Clip(in ShadowCascade cascade, Double3 point, Double3 eye, Vector3 offset) =>
+        Vector4.Transform(new Vector4((point - eye).ToVector3() - offset, 1f), cascade.ViewProjection);
+}

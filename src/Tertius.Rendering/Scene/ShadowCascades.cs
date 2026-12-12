@@ -45,6 +45,9 @@ internal struct ShadowCascade
     /// <summary>The radius of the bounding sphere of the view slice that this cascade covers.</summary>
     public float Radius;
 
+    /// <summary>The center of that bounding sphere, in camera-relative world space, before the box snaps to its texel grid.</summary>
+    public Vector3 SliceCenter;
+
     /// <summary>The world size of one texel.</summary>
     public float TexelSize;
 
@@ -263,7 +266,8 @@ internal static class ShadowCascades
             float texel = 2f * radius / (mapSize - 2 * MarginTexels);
             float halfExtent = 0.5f * texel * mapSize;
 
-            Vector3 center = light.ToLight(camera.Forward * centerDepth);
+            Vector3 sliceCenter = camera.Forward * centerDepth;
+            Vector3 center = light.ToLight(sliceCenter);
             // Snap in double precision relative to the anchor, so the grid is the same in every frame however far
             // the anchor is from the current origin.
             center.X = (float)(anchorX + Math.Floor((center.X - anchorX) / texel + 0.5) * texel);
@@ -274,6 +278,7 @@ internal static class ShadowCascades
             cascade.HalfExtent = halfExtent;
             cascade.DepthHalfRange = halfExtent * depthRangeScale;
             cascade.Radius = radius;
+            cascade.SliceCenter = sliceCenter;
             cascade.TexelSize = texel;
             cascade.NearDepth = near;
             cascade.FarDepth = far;

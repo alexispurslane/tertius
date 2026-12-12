@@ -600,6 +600,12 @@ internal sealed class PreparedScene
     public int CascadeSetCount;
 
     /// <summary>
+    /// The layers of the cascades' shadow map that this frame holds from the last submitted frame, a bit per layer
+    /// (<see cref="ShadowMap.Layer"/>): the shadow pass draws nothing into them and keeps their depth (<see cref="HeldCascades"/>).
+    /// </summary>
+    public int HeldCascades;
+
+    /// <summary>
     /// Caster commands per set and cascade, at set × <see cref="ShadowCascades.Count"/> + cascade, appended after batching
     /// by the shadow pass: the solid run, then the cutout run.
     /// </summary>
@@ -868,6 +874,7 @@ internal sealed class PreparedScene
             runs.Clear();
         PuffCount = 0;
         CascadeSetCount = 0;
+        HeldCascades = 0;
         Array.Clear(ShadowCommands);
         ShadowCasters = 0;
         ShadowInstances = 0;
