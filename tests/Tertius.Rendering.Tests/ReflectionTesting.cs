@@ -71,11 +71,28 @@ internal static class ReflectionTesting
     /// ahead, with <see cref="FlatNormalMap"/>, so that its shading normal is <see cref="FlatMapNormal"/>.
     /// </summary>
     public static RenderInstance Floor(VulkanRenderer renderer, MaterialDesc material) =>
+        TurnedFloor(
+            renderer: renderer,
+            material: material,
+            turn: Quaternion.Identity,
+            normalMap: FlatNormalMap(renderer)
+        );
+
+    /// <summary>
+    /// The <see cref="Floor"/> turned by <paramref name="turn"/> about the eye, with <paramref name="normalMap"/>.
+    /// </summary>
+    public static RenderInstance TurnedFloor(
+        VulkanRenderer renderer,
+        MaterialDesc material,
+        Quaternion turn,
+        TextureId normalMap
+    ) =>
         Gpu.Instance(
             mesh: renderer.CreateMesh(Primitives.Plane(1)),
-            material: renderer.CreateMaterial(material with { NormalMap = FlatNormalMap(renderer) }),
-            position: new(0, FloorHeight, -20),
+            material: renderer.CreateMaterial(material with { NormalMap = normalMap }),
+            position: Vector3.Transform(new(0, FloorHeight, -20), turn),
             scale: new(30, 1, 30),
+            rotation: turn,
             radius: 43,
             chainDepth: TestChains.CamerasFrame
         );
