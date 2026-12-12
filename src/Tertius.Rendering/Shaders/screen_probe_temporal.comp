@@ -75,7 +75,7 @@ const float MostNoise = 60000.0;
 
 // THE MOTION (#258, #270, #277). A reflection of a moving object changes at once, and a history of 12 frames showed it 8
 // to 9 frames late, as a trail behind the object. THE FOLLOW WEIGHT in screen_probe_integrate.comp gives each light of a
-// pixel its follow weight, from 0 to 1, by the share of its probes that see its light change fast. A light whose weight
+// pixel its follow weight, from 0 to 1, by how many of its probes see its light change and how fast. A light whose weight
 // is 1 holds at most MovedCap frames, so it lags the object by about MovedCap − 1 frames, and blends alone, with no box.
 // A light whose weight is 0 blends with its long history and its box, and a weight between them mixes the two blends by
 // itself, so the light changes smoothly from pixel to pixel as its weight does. Each frame a light follows by the largest

@@ -220,8 +220,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // the filter and the harmonics read.
     private GpuBuffer points;
 
-    // Each probe's mask of the cells whose rays found fast-changing light this frame, and the fastest change (MOVED CELLS
-    // in screen_probe.glsl): 3 uints per probe, which the trace writes and the integration reads.
+    // Each probe's masks of its marked cells and of its fast cells this frame, and its band change (MOVED CELLS in
+    // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
     private RenderTargets targets;
@@ -831,7 +831,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
-        movedCells = Buffer(probes * 12, "probe moved cells");
+        movedCells = Buffer(probes * 20, "probe moved cells");
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");

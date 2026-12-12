@@ -61,8 +61,8 @@ const float MovedCellWeight = 0.05;
 const float MovedReach = 2.0 * float(ProbeTile);
 
 // THE FOLLOW WEIGHT (#270, #277). How fast a light of the pixel follows its fresh light depends on two things: how many of
-// its probes see the light change, its moved share, and how fast it changes, the mean of the marking probes' fastest
-// changes (MOVED CELLS in screen_probe.glsl) over the long history's LongCap frames. The follow weight is
+// its probes see the light change, its moved share, and how fast it changes, the mean of the marking probes' changes of
+// the cells that the light reads (changesOf) over the long history's LongCap frames. The follow weight is
 // min(share / MovedFull, 1) times smoothstep(FollowFrom, FollowFull, change), from 0 to 1, and the temporal filter blends
 // by it (screen_probe_temporal.comp, THE MOTION).
 //  - The share's part keeps the edge of an object's reflection, where only some of the probes see the object, following.
@@ -116,6 +116,16 @@ uvec2 reflectionCells(uvec2 mask, uint cells[9], float weights[9], vec3 dominant
 bool holdsAny(uvec2 mask, uvec2 cells)
 {
     return any(notEqual(mask & cells, uvec2(0u)));
+}
+
+// The change per frame that probe `n` gives the diffuse light and the reflection, which `diffuseMarks` and
+// `reflectionMarks` mark (THE FOLLOW WEIGHT): FollowFull's where the light reads one of the probe's fast cells, and its
+// band change elsewhere (MOVED CELLS in screen_probe.glsl).
+vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
+{
+    uvec2 fast = fastMaskOf(n);
+    bvec2 quick = bvec2(holdsAny(fast, diffuseMarks), holdsAny(fast, reflectionMarks));
+    return mix(vec2(bandChangeOf(n)), vec2(FollowFull / LongCap), quick);
 }
 
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
@@ -237,7 +247,7 @@ void main()
                 uvec2 mask = movedMaskOf(n);
                 vec2 found = markWeight * vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
                 marked += found;
-                changes += found * movedChangeOf(n);
+                changes += found * changesOf(n, diffuseMarks, reflectionMarks);
                 markTotal += markWeight;
             }
             if (abs(dx) > 1 || abs(dy) > 1)
@@ -265,7 +275,7 @@ void main()
         total = 1.0;
         uvec2 mask = movedMaskOf(best);
         marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
-        changes = marked * movedChangeOf(best);
+        changes = marked * changesOf(best, diffuseMarks, reflectionMarks);
         markTotal = 1.0;
     }
     for (int i = 0; i < 9; i++)

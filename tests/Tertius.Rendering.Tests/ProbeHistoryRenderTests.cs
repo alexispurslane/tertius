@@ -379,8 +379,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The glossy floor and the eye turn past the distant doorway at 10 times the deck's rate, and the floor's light lags
     /// the doorway's by at most <see cref="TurnLagBound"/> rad: the doorway's light moves on the floor faster than the
-    /// long history can carry, so the history follows it within a few frames (#277). With the long history and its box
-    /// alone, it lagged by 0.098 rad.
+    /// long history can carry, so the history follows it within a few frames (#277). With no motion-apart marks, it lagged
+    /// by 0.128 rad.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsAtTenTimesTheDecksRateFollows()
@@ -409,6 +409,24 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The light turns at 2.5 times the deck's rate, as above, while the black block swings behind the eye, where the
+    /// floor's probes see it move fast but no floor pixel's mirror direction meets it, and the floor flickers at most
+    /// <see cref="CalmShare"/> times as much as under the swinging block alone (#277). The block's fast change marks
+    /// other cells of the same probes than the doorway's slow one, and the reflection follows by the change of the cells
+    /// that it reads.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalmWhileABlockSwingsBehindTheEye()
+    {
+        float still = UnderATurningDistantLight(turn: 0, lamps: true, swing: true).Flicker;
+        float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true).Flicker;
+        output.WriteLine(
+            $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate, the block swinging"
+        );
+        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the reflection reads the change of its own cells");
+    }
+
+    /// <summary>
     /// The rate, in rad per frame, at which the station's deck sees the Earth turn: the station's spin (#270). The deck's
     /// probes see the Earth's light move by this angle per frame.
     /// </summary>
@@ -434,9 +452,10 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// over the blocks as a share of the floor's light. The lag is the angle by which the floor's light-weighted middle
     /// column in the last turning frame lies from that of the settled still view: the columns between them over the
     /// columns that the light moved per frame, a line's slope over the last <see cref="LagFitFrames"/> frames, times
-    /// <paramref name="turn"/>. With no turn, it is 0.
+    /// <paramref name="turn"/>. With no turn, it is 0. With <paramref name="swing"/>, the black block swings behind the
+    /// eye all the while.
     /// </summary>
-    private static (float Flicker, float Lag) UnderATurningDistantLight(float turn, bool lamps)
+    private static (float Flicker, float Lag) UnderATurningDistantLight(float turn, bool lamps, bool swing = false)
     {
         VulkanRenderer renderer = Demo();
         try
@@ -444,7 +463,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             RenderSnapshot scene = DoorwayOverAFloor(
                 renderer: renderer,
                 floor: FloorMaterial(metal: true, GlossyRoughness),
-                lamps: lamps
+                lamps: lamps,
+                swing: swing ? BehindTheEye : null
             );
             RenderInstance doorway = scene.Instances[1];
             doorway.Position *= FarDoorway;
@@ -462,6 +482,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             {
                 Turn(scene: scene, start: start, angle: turn * (drawn - (turning - 1)), step: drawn == 0 ? 0 : turn);
                 scene.Instances[1] = start[1];
+                if (swing)
+                    Swing(scene: scene, middle: BehindTheEye.Middle, drawn: drawn);
                 Step(renderer, scene);
                 if (drawn < SettlingFrames)
                     continue;
@@ -484,6 +506,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             {
                 Turn(scene: scene, start: start, angle: 0, step: 0);
                 scene.Instances[1] = start[1];
+                if (swing)
+                    Swing(scene: scene, middle: BehindTheEye.Middle, drawn: turning + drawn);
                 Step(renderer, scene);
             }
             float[] fitted = [.. middles.TakeLast(LagFitFrames)];
@@ -609,8 +633,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// Places the swinging block, the scene's last instance, for frame <paramref name="drawn"/>: up to 1 m to either side
-    /// of <paramref name="middle"/> in a swing of 60 frames, so it moves up to 0.1 m per frame, far past MovedAngle at
-    /// the distances of a few m of the tests' blocks.
+    /// of <paramref name="middle"/> in a swing of 60 frames, so it moves up to 0.1 m per frame. At the distances of a
+    /// few m of the tests' blocks, its light changes far past FollowFull over the long history (THE MOVED HITS in
+    /// screen_probe_trace.comp).
     /// </summary>
     private static void Swing(RenderSnapshot scene, Vector3 middle, int drawn)
     {
