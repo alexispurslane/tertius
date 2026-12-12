@@ -27,7 +27,6 @@
     <InternalsVisibleTo Include="Tertius.Benchmarks" />
     <InternalsVisibleTo Include="Tertius.Host.Tests" />
     <InternalsVisibleTo Include="Tertius.LtcFit" />
-    <InternalsVisibleTo Include="Tertius.Host" />
   </ItemGroup>
   <!-- The LTC table of the rectangle lights, which tools/Tertius.LtcFit fits to our GGX lobe (tools/README.md, "The LTC
        table"). -->

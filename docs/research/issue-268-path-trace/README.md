@@ -8,6 +8,11 @@ measurement scripts. `PT` below means a working folder that holds a copy of `scr
 The #268 lead measured with these tools on 2026-12-12: the path trace at roughness 0.1 and 0.2 against main
 512e4158a, the spread box 778ec6f26 and the ray mean. #284 records its own results here.
 
+The dump code is not in `src/`. Commit 98087468e on the #284 branch applied `scripts/research-dump.patch` to the
+tree (the scene dump in `VulkanRenderer`, `ScriptCommand` and `VolumeDump`, and the test `Probe268PathTraceDump` in
+`GlossyFloorResearchDump.cs`). The next commit took it out again, so that #284's change holds only the reflection.
+Check out 98087468e, or apply the patch to a research copy, to dump a scene. #291 plans the dump as a maintained tool.
+
 No Unreal Engine source was read for this work.
 
 ## What the tools do
