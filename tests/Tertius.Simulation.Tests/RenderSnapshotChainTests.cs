@@ -35,12 +35,12 @@ public sealed class RenderSnapshotChainTests
         return new(Sun: test.Root, Earth: earthFrame, Surface: surface, Shuttle: shuttle);
     }
 
-    private static void ExpectSame(Quaternion actual, DQuaternion expected)
+    private static void ExpectSame(DQuaternion actual, DQuaternion expected)
     {
         // Two axes pin a rotation down.
         foreach (Double3 axis in (Double3[])[Double3.UnitX, Double3.UnitY])
             Vector3
-                .Distance(Vector3.Transform(axis.ToVector3(), actual), expected.Rotate(axis).ToVector3())
+                .Distance(actual.Rotate(axis).ToVector3(), expected.Rotate(axis).ToVector3())
                 .Should()
                 .BeLessThan(1e-6f, $"{actual} does not turn {axis} as {expected} does");
     }
@@ -66,7 +66,7 @@ public sealed class RenderSnapshotChainTests
 
         test.Run(1);
 
-        test.World.Latest().Chain[0].Rotation.Should().Be(Quaternion.Identity);
+        test.World.Latest().Chain[0].Rotation.Should().Be(DQuaternion.Identity);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class RenderSnapshotChainTests
         test.Run(1);
         RenderSnapshot snapshot = test.World.Latest();
 
-        snapshot.RootRotation.Should().Be(snapshot.Chain[^1].Rotation);
+        snapshot.RootRotation.Should().Be((Quaternion)snapshot.Chain[^1].Rotation, "the root's axes, narrowed to float");
         ExpectSame(snapshot.RootRotation, (QuarterTurnAboutY * TiltAboutX * TiltAboutZ).Conjugate());
     }
 
@@ -136,7 +136,7 @@ public sealed class RenderSnapshotChainTests
         test.World.Latest()
             .Chain.Should()
             .AllSatisfy(frame => frame.PreviousRotation.Should().Be(frame.Rotation))
-            .And.Contain(frame => frame.Rotation != Quaternion.Identity, "the frames above the shuttle are turned");
+            .And.Contain(frame => frame.Rotation != DQuaternion.Identity, "the frames above the shuttle are turned");
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class RenderSnapshotChainTests
         FrameHandle spinningEarth = SpawnSpinningEarth(test);
         SpawnCabinChain(test, earth: spinningEarth);
         test.Run(1);
-        Quaternion[] before = [.. test.World.Latest().Chain.Select(frame => frame.Rotation)];
+        DQuaternion[] before = [.. test.World.Latest().Chain.Select(frame => frame.Rotation)];
 
         test.Run(1);
         RenderSnapshot after = test.World.Latest();

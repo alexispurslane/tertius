@@ -47,11 +47,11 @@ public sealed class FrameHistoryTests
     private const long Shuttle = 8;
 
     /// <summary>The surface's frame as the chain of a camera in the shuttle with its eye at <see cref="EyeInShuttle"/> holds it.</summary>
-    private static DrawnChainFrame SurfaceAboveTheShuttle(Quaternion axes) =>
+    private static DrawnChainFrame SurfaceAboveTheShuttle(DQuaternion axes) =>
         new(
             FrameId: Surface,
             Axes: axes,
-            Origin: -DQuaternion.FromQuaternion(axes).Rotate(new Double3(9.95, 6_371_002.45, 0))
+            Origin: -axes.Rotate(new Double3(9.95, 6_371_002.45, 0))
         );
 
     /// <summary>The camera that a batch would write for <paramref name="snapshot"/>, with its eye at <paramref name="offset"/> from the origin.</summary>
@@ -285,30 +285,55 @@ public sealed class FrameHistoryTests
     }
 
     /// <summary>
-    /// A hand-off into a shuttle turned a quarter about y in the surface. The histories keep directions in the axes of the
-    /// last camera's frame, such as each pixel's normal in the surface history and the cells of the probes' cache, so a
-    /// turn of the axes resets every history, as a cut does.
+    /// A hand-off into a shuttle turned a quarter about y in the surface, whose origin lies 6,371 km from the eye. A hand-off
+    /// changes the coordinates and not the world, whatever the turn of the axes, so it resets no history (#241). The last
+    /// eye comes through the surface to a millimeter, and the last camera and the placements turn with the axes. The old
+    /// camera's map lies in the surface's axes, so the new camera's map cannot take it.
     /// </summary>
     [Fact]
-    public void AHandOffIntoTurnedAxesResetsEveryHistory()
+    public void AHandOffIntoAxesTurnedAQuarterResetsNoHistoryAndTheLastEyeComesToAMillimeter()
     {
         var history = new FrameHistory(StillRule.Window);
-        DrawThroughTheBatch(history, Snapshot(origin: EyeInSurface, frameId: Surface));
-        var quarterTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
-
-        FrameHistory.PendingFrame pending = BeginThroughTheBatch(
-            history,
-            Snapshot(origin: EyeInShuttle, frameId: Shuttle, parents: [SurfaceAboveTheShuttle(quarterTurn)])
+        FrameHistory.PendingFrame first = BeginThroughTheBatch(history, Snapshot(origin: EyeInSurface, frameId: Surface));
+        first.Place(
+            Placement(slot: 3) with
+            {
+                Row0 = new(x: 1, y: 0, z: 0, w: 2),
+                Row1 = new(x: 0, y: 1, z: 0, w: 1e4f),
+            }
+        );
+        history.Drew(first);
+        DQuaternion quarter = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2);
+        RenderSnapshot inShuttle = Snapshot(
+            origin: EyeInShuttle,
+            frameId: Shuttle,
+            parents: [SurfaceAboveTheShuttle(quarter)]
         );
 
-        pending
-            .Reset.Should()
-            .BeTrue("the kept directions lie in the surface's axes, a quarter turn from the shuttle's");
-        pending.PreviousPlacements.Length.Should().Be(0, "no motion relates the two frames' placements");
+        FrameHistory.PendingFrame pending = BeginThroughTheBatch(history, inShuttle);
+        PreviousView previous = pending.PreviousViewOf(CameraOf(inShuttle));
+
+        pending.Reset.Should().BeFalse("a hand-off changes the coordinates, not the world, at any turn of the axes");
+        pending.KeepsTheLastAxes.Should().BeFalse("the old camera's map lies in the surface's axes");
+        // The eye walked 0.05 m along the surface's -x, which the quarter turn makes the shuttle's +z.
+        Vector3 expected = quarter.Rotate(new Double3(0.05, 0, 0)).ToVector3();
+        Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-3f, $"the last eye is {previous.Eye}");
+        Vector3
+            .Distance(Vector3.Transform(Vector3.UnitX, previous.Rotation), quarter.Rotate(Vector3.UnitX))
+            .Should()
+            .BeLessThan(1e-6f, "the last camera looked along the surface's axes");
+        pending.PreviousPlacements.Length.Should().Be(1, "the placements continue across the hand-off");
+        KeptPlacement turned = pending.PreviousPlacements[0];
+        new Vector3(turned.Row0.W, turned.Row1.W, turned.Row2.W)
+            .Should()
+            .Match<Vector3>(
+                v => Vector3.Distance(v, quarter.Rotate(new Double3(2, 1e4, 0)).ToVector3()) < 1e-3f,
+                "its place turns with the axes"
+            );
     }
 
     /// <summary>
-    /// A hand-off into a shuttle turned 8 µrad about x in the surface, under <see cref="FrameHistory.HandOffTurnSine"/>.
+    /// A hand-off into a shuttle turned 8 µrad about x in the surface.
     /// The surface's origin lies 6,371 km from the eye, so the turn moves it by 51 m, and the last eye comes through it to
     /// 1 mm. The surface's origin is turned in doubles, as the snapshot builder turns it, and the history turns it by the
     /// float axes of the chain. The last camera and the placements turn with the axes.
@@ -345,7 +370,7 @@ public sealed class FrameHistoryTests
 
         PreviousView previous = pending.PreviousViewOf(CameraOf(inShuttle));
 
-        pending.Reset.Should().BeFalse("the turn lies under the tolerance");
+        pending.Reset.Should().BeFalse("a hand-off changes the coordinates, not the world");
         var expected = exact.Rotate(new Double3(0.05, 0, 0)).ToVector3();
         Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-3f, $"the last eye is {previous.Eye}");
         previous.Turn.Should().Be(axes);

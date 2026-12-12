@@ -224,7 +224,27 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock
     vec4 previousRootRotation; // the last frame's root axes in world axes, as a quaternion (xyz, w)
     GpuMapBox mapBoxes[42];
     uvec4 screenProbes;       // the screen probes (issue #223): xy the address of this frame's light per pixel, z 1 when on
+    vec4 previousTurn;        // the turn from the last frame's camera frame's axes into this one's, a quaternion (xyz, w)
 } frame;
+
+// `v` turned by the unit quaternion `q` (xyz, w), by the quaternion sandwich.
+vec3 turnedBy(vec4 q, vec3 v)
+{
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+// A direction that the last drawn frame kept in its camera frame's axes, in this frame's axes. A hand-off can turn the
+// axes (#241); the identity otherwise.
+vec3 fromLastAxes(vec3 v)
+{
+    return turnedBy(frame.previousTurn, v);
+}
+
+// A direction in this frame's axes, in the axes of the last drawn frame's camera frame.
+vec3 inLastAxes(vec3 v)
+{
+    return turnedBy(vec4(-frame.previousTurn.xyz, frame.previousTurn.w), v);
+}
 
 layout(set = 0, binding = 1, std430) readonly buffer InstanceBlock { GpuInstance instances[]; };
 layout(set = 0, binding = 2, std430) readonly buffer MaterialBlock { GpuMaterial materials[]; };

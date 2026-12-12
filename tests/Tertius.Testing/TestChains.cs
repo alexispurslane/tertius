@@ -35,4 +35,29 @@ public static class TestChains
     /// </summary>
     public static void UnderTurnedRoot(RenderSnapshot snapshot, Quaternion root) =>
         Of(snapshot, (1, Quaternion.Identity), (0, root));
+
+    /// <summary>
+    /// Turns what <paramref name="snapshot"/> places relative to the eye by <paramref name="turn"/>: each instance's place
+    /// and axes and the camera's, now and at the tick before. The world keeps its look in coordinates whose axes turned, as
+    /// after a hand-off into a frame whose axes are the inverse of <paramref name="turn"/> in the last frame's (#241). It
+    /// turns no light, so it serves a snapshot whose light does not depend on the axes, such as one lit only by emission.
+    /// Each instance's place in the home follows its turned place from the eye.
+    /// </summary>
+    public static void TurnTheView(RenderSnapshot snapshot, Quaternion turn)
+    {
+        for (int i = 0; i < snapshot.Instances.Count; i++)
+        {
+            RenderInstance instance = snapshot.Instances[i];
+            instance.Position = Vector3.Transform(instance.Position, turn);
+            instance.PreviousPosition = Vector3.Transform(instance.PreviousPosition, turn);
+            instance.Rotation = turn * instance.Rotation;
+            instance.PreviousRotation = turn * instance.PreviousRotation;
+            instance.PositionInHome = snapshot.Home.Origin + (Double3)instance.Position;
+            snapshot.Instances[i] = instance;
+        }
+        snapshot.Camera.Position = Vector3.Transform(snapshot.Camera.Position, turn);
+        snapshot.Camera.PreviousPosition = Vector3.Transform(snapshot.Camera.PreviousPosition, turn);
+        snapshot.Camera.Rotation = turn * snapshot.Camera.Rotation;
+        snapshot.Camera.PreviousRotation = turn * snapshot.Camera.PreviousRotation;
+    }
 }

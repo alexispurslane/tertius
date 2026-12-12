@@ -167,11 +167,14 @@ void main()
         ProbeUints(probe.points).u[index * CellCount + cell] = PointJitter;
         return;
     }
-    // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes.
-    vec3 last = cells.v[index * CellCount + cell].rgb;
+    // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes. The last
+    // frame binned its light by directions in its own axes, so a hand-off that turned the axes reads the cell that held
+    // this cell's direction (#241).
+    vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
+    uint lastCell = frame.previousTurn.xyz == vec3(0.0) ? cell : cellOf(inLastAxes(equalAreaDirection(center)));
+    vec3 last = cells.v[index * CellCount + lastCell].rgb;
     if (cell == 0u)
         probeHemisphere = hemisphereUnder(r.position);
-    vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
     barrier();

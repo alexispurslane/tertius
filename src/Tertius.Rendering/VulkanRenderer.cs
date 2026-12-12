@@ -868,7 +868,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             frame: FrameNumber,
             served: served,
             everyFace: pending.RefreshesEveryFace,
-            carriesTheCamera: pending.ContinuesTheLastFrame
+            carriesTheCamera: pending.KeepsTheLastAxes
         );
         return new(new WithMap(Faces: faces, Irradiance: map.ReadingsOf(served.Length)));
     }

@@ -108,7 +108,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     public const int CacheCells = 262144;
 
     // The bytes of the cache's header, of its keys or its list of active cells, and of one cell (probe_cache.glsl).
-    private const ulong CacheHeaderBytes = 32;
+    private const ulong CacheHeaderBytes = 64;
     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
     private const ulong CacheCellBytes = 64;
 
@@ -164,9 +164,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private GpuBuffer claims;
     private bool cacheCleared;
 
-    // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the home's id and
-    // the count of its origin's shifts, whether a frame placed it yet, and the eye of the last frame in those coordinates.
+    // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the cache's axes
+    // (a turn from the home's axes into the cache's), the home's id and the count of its origin's shifts, whether a frame
+    // placed it yet, and the eye of the last frame in those coordinates.
     private Double3 cacheOrigin;
+    private DQuaternion cacheAxes = DQuaternion.Identity;
     private Double3 cacheEye;
     private long cacheHome;
     private long cacheShifts;
@@ -515,7 +517,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         RenderHome home = context.Snapshot.Home;
         Double3 eye = home.Origin + (Double3)context.Scene.Camera.Offset;
         TransferBarrier(context);
-        CarryCacheOrigin(eye: eye, home: home, previous: context.Scene.PreviousView, reset: context.History.Reset);
+        CarryCacheFrame(eye: eye, home: home, previous: context.Scene.PreviousView, reset: context.History.Reset);
         bool startsOver = MoveCacheOrigin(eye: eye, home: home);
         cacheEye = eye;
         if (startsOver || !cacheCleared)
@@ -532,8 +534,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             cacheCold = true;
         }
 
-        Double3 offset = eye - cacheOrigin;
-        uint* header = stackalloc uint[8];
+        // The eye's place in the cache, and the cache's axes, as the shaders read them (probe_cache.glsl's CacheHeader).
+        Double3 offset = cacheAxes.Rotate(eye - cacheOrigin);
+        Quaternion axes = cacheAxes.ToQuaternion();
+        uint* header = stackalloc uint[16];
         header[0] = 0;
         header[1] = 1;
         header[2] = 1;
@@ -542,6 +546,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ((float*)header)[5] = (float)offset.Y;
         ((float*)header)[6] = (float)offset.Z;
         header[7] = 0;
+        ((float*)header)[8] = axes.X;
+        ((float*)header)[9] = axes.Y;
+        ((float*)header)[10] = axes.Z;
+        ((float*)header)[11] = axes.W;
+        header[12] = header[13] = header[14] = header[15] = 0;
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
             dstBuffer: CacheTable.Handle,
@@ -553,13 +562,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     }
 
     // THE CACHE'S FIXED POINT: a point near the eye, held in the home's coordinates, at first the point of the home's 1 m
-    // lattice nearest the eye. The cells' names are places from it, so they stay while the camera moves. A change of the
-    // coordinates that keeps the world carries it (CarryCacheOrigin). It starts over, and the table with it, on the first
-    // frame, when the camera changes home or the home's origin shifts without a carry, and when the eye leaves the box of
-    // CacheReach around it, so that a place in the cache keeps a float step of a few µm. Returns whether it started over.
+    // lattice nearest the eye, and the cache's axes, at first the home's. The cells' names are places from the point along
+    // the axes, so they stay while the camera moves. A change of the coordinates that keeps the world carries both
+    // (CarryCacheFrame). It starts over, and the table with it, on the first frame, when the camera changes home or the
+    // home's origin shifts without a carry, and when the eye leaves the box of CacheReach around the point along the
+    // cache's axes, so that a place in the cache keeps a float step of a few µm. Returns whether it started over.
     private bool MoveCacheOrigin(Double3 eye, in RenderHome home)
     {
-        Double3 off = eye - cacheOrigin;
+        Double3 off = cacheAxes.Rotate(eye - cacheOrigin);
         bool stays =
             cacheOriginSet
             && home.Id == cacheHome
@@ -570,6 +580,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         if (stays)
             return false;
         cacheOrigin = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+        cacheAxes = DQuaternion.Identity;
         cacheHome = home.Id;
         cacheShifts = home.Shifts;
         cacheOriginSet = true;
@@ -578,21 +589,23 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     // THE CARRY: a hand-off of the camera into another frame, or a shift of its home's origin, changes the coordinates and
     // not the world. The fixed point keeps its place in the world, so its new coordinates are the last eye's place in the
-    // new coordinates, from the frame history's previous view, plus the fixed point's place from the last eye. The cells
-    // keep their names, and the table its light. The frame history gives the last eye only while the camera's frame
-    // continues without a reset, and a hand-off whose axes turn by more than FrameHistory.HandOffTurnSine resets, so the
-    // cells' lattice along the home's axes holds within 0.64 mm.
-    private void CarryCacheOrigin(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
+    // new coordinates, from the frame history's previous view, plus the fixed point's place from the last eye, turned by
+    // the hand-off's turn of the axes. The cache's axes keep their directions in the world, so they turn against it. The
+    // cells keep their names, and the table its light, at any turn (#241). The frame history gives the last eye only while
+    // the camera's frame continues without a reset.
+    private void CarryCacheFrame(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
     {
-        bool carries = cacheOriginSet && (home.Id != cacheHome || home.Shifts != cacheShifts) && !reset;
-        if (!carries)
+        bool changed = home.Id != cacheHome || home.Shifts != cacheShifts || previous.Turn != Quaternion.Identity;
+        if (!cacheOriginSet || !changed || reset)
             return;
         cacheOrigin = CarriedCacheOrigin(
             origin: cacheOrigin,
             lastEye: cacheEye,
             eye: eye,
-            lastEyeFromEye: previous.Eye
+            lastEyeFromEye: previous.Eye,
+            turn: previous.Turn
         );
+        cacheAxes = CarriedCacheAxes(axes: cacheAxes, turn: previous.Turn);
         cacheHome = home.Id;
         cacheShifts = home.Shifts;
     }
@@ -600,10 +613,23 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>
     /// The fixed point at <paramref name="origin"/> in the last frame's coordinates, carried into this frame's: the eye at
     /// <paramref name="eye"/>, plus the last eye's place from it, plus the point's place from the last eye at
-    /// <paramref name="lastEye"/>. Both coordinates have the same axes.
+    /// <paramref name="lastEye"/>, turned by <paramref name="turn"/> from the last frame's axes into this one's.
     /// </summary>
-    internal static Double3 CarriedCacheOrigin(Double3 origin, Double3 lastEye, Double3 eye, Vector3 lastEyeFromEye) =>
-        eye + (Double3)lastEyeFromEye + (origin - lastEye);
+    internal static Double3 CarriedCacheOrigin(
+        Double3 origin,
+        Double3 lastEye,
+        Double3 eye,
+        Vector3 lastEyeFromEye,
+        Quaternion turn
+    ) => eye + (Double3)lastEyeFromEye + DQuaternion.FromQuaternion(turn).Normalized().Rotate(origin - lastEye);
+
+    /// <summary>
+    /// The cache's axes <paramref name="axes"/>, a turn from the last frame's axes into the cache's, carried into this
+    /// frame's: a direction in the world keeps its coordinates in the cache's axes across the turn <paramref name="turn"/>
+    /// from the last frame's axes into this one's.
+    /// </summary>
+    internal static DQuaternion CarriedCacheAxes(DQuaternion axes, Quaternion turn) =>
+        (axes * DQuaternion.FromQuaternion(turn).Normalized().Conjugate()).Normalized();
 
     /// <summary>
     /// A barrier between every use of the cache: its clear and its header's write, the shaders that read and write it, and

@@ -351,6 +351,7 @@ public sealed class ScreenProbeRenderTests
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
+    [InlineData(CoordinateChange.TurnedBoarding)]
     public void AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(
         CoordinateChange change
     )
@@ -406,6 +407,7 @@ public sealed class ScreenProbeRenderTests
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
+    [InlineData(CoordinateChange.TurnedBoarding)]
     public void AChangeOfTheCoordinatesAroundAStillCameraKeepsTheLightOfItsView(CoordinateChange change)
     {
         VulkanRenderer renderer = Renderer(screenProbes: true);
@@ -432,6 +434,12 @@ public sealed class ScreenProbeRenderTests
 
         /// <summary>The camera's home moves its origin: its place in the home changes, and the home's count of shifts.</summary>
         HomeShift,
+
+        /// <summary>
+        /// The camera boards a frame under its frame whose axes are turned a quarter about y in it (#241): its axes change
+        /// too, so every place and direction relative to the eye turns.
+        /// </summary>
+        TurnedBoarding,
     }
 
     // THE SURFACE FRAME: the camera's frame and home before the change, of id 1, with the eye 1 km above its origin and off
@@ -466,12 +474,18 @@ public sealed class ScreenProbeRenderTests
             PlaceInTheHome(scene);
             return;
         }
+        // The surface's axes in the shuttle's: the identity, or a quarter turn about y.
+        DQuaternion axes =
+            change == CoordinateChange.TurnedBoarding
+                ? DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2)
+                : DQuaternion.Identity;
+        TestChains.TurnTheView(scene, axes.ToQuaternion());
         StandIn(scene: scene, frame: ShuttleFrame, eye: EyeInTheShuttleFrame);
         scene.Chain.Add(
-            new(FrameId: SurfaceFrame, Rotation: Quaternion.Identity, PreviousRotation: Quaternion.Identity)
+            new(FrameId: SurfaceFrame, Rotation: axes, PreviousRotation: axes)
             {
-                Origin = -EyeInTheSurfaceFrame,
-                PreviousOrigin = -EyeInTheSurfaceFrame,
+                Origin = -axes.Rotate(EyeInTheSurfaceFrame),
+                PreviousOrigin = -axes.Rotate(EyeInTheSurfaceFrame),
             }
         );
     }
