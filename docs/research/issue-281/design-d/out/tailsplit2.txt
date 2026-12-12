@@ -1,0 +1,11 @@
+above 2.9            lamps         bright samples  12152 of   23593 (51.51 %), from the tail   2625 ( 21.6 %), tail share of their light  15.8 %
+above 2.9            door foot     bright samples     18 of  375782 (0.00 %), from the tail     18 (100.0 %), tail share of their light  97.9 %
+above 2.9            rest of floor bright samples    184 of  941675 (0.02 %), from the tail    184 (100.0 %), tail share of their light  95.6 %
+above 4x local mean  lamps         bright samples     19 of   23593 (0.08 %), from the tail     15 ( 78.9 %), tail share of their light  43.7 %
+above 4x local mean  door foot     bright samples      2 of  375782 (0.00 %), from the tail      2 (100.0 %), tail share of their light 100.0 %
+above 4x local mean  rest of floor bright samples     15 of  941675 (0.00 %), from the tail     15 (100.0 %), tail share of their light  94.8 %
+above 8x local mean  lamps         bright samples      0 of   23593 (0.00 %), from the tail      0 (  0.0 %), tail share of their light   0.0 %
+above 8x local mean  door foot     bright samples      0 of  375782 (0.00 %), from the tail      0 (  0.0 %), tail share of their light   0.0 %
+above 8x local mean  rest of floor bright samples      3 of  941675 (0.00 %), from the tail      3 (100.0 %), tail share of their light 100.0 %
+max sample luminance per frame, median over frames 40..119: all 40.01, core only 40.01, tail only 39.93
+frames where the core-only max exceeds 2.9: 80 of 80

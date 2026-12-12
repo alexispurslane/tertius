@@ -1,0 +1,6 @@
+main m1b                   specks per frame: lamps    1.2  elsewhere    0.4   foot grain 0.0505
+with-300 (whole lobe)      specks per frame: lamps    9.0  elsewhere    1.4   foot grain 0.0640
+with-300, core light only  specks per frame: lamps    1.8  elsewhere    0.0   foot grain 0.0713
+with-300, tail light only  specks per frame: lamps   14.4  elsewhere    1.1   foot grain 0.0561
+D                          specks per frame: lamps    1.2  elsewhere    0.0   foot grain 0.0637
+with-300 B                 specks per frame: lamps    9.0  elsewhere    1.4   foot grain 0.0640

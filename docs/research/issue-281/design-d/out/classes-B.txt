@@ -1,0 +1,15 @@
+failed Tertius.Rendering.Tests.RoughReflectionEdgeTests.ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(roughness255: 64, farBound: 28.3799992, contactBound: 5.94000006)
+    Expected contact to be less than or equal to 5.94F because roughness 0.25: far edge 28.22 px (at most 28.38), contact 6.29 px (at most 5.94), but found 6.2879868F (difference of 0.3479867).
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionHoldsNoDarkShards(roughness255: 51, main: 64)
+    Expected shards to be less than or equal to 16 because main held 64 dark shard pixels, on its sparkles' rims, but found 24 (difference of 8).
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsDoorwayEdgesTrailTheWalkNoMoreThanMainsDid
+    Expected lag to be less than or equal to 0.4068F because main's doorway edges lagged 0.4068, but found 0.45824754F (difference of 0.05144754).
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye
+    Expected grain to be less than or equal to 0.02F because main's doorway foot grained 0.0200, but found 0.029787276F (difference of 0.009787276).
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.TheRaysReflectionOfAMovingBlockLetsGoOfItsOldPlacesWithinTheHold(roughness255: 51)
+    Expected lag to be less than or equal to 1F because the hold lets the trailing edge follow as fast as the leading one, but found 1.0035954F (difference of 0.0035953522).
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsStillReflectionHoldsNoDarkShards(roughness255: 51, main: 64)
+    Expected shards to be less than or equal to 16 because main's walk held 64 dark shard pixels, on its sparkles' rims, but found 30 (difference of 14).
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 51, main: 0.0741999969)
+    Expected mottle to be less than or equal to 0.0742F because main's fringe mottled at 0.0742 of the mean light, but found 0.083629794F (difference of 0.0094297975).
+parallel-tests: Tertius.Rendering.Tests: total 360, passed 353, failed 7, skipped 0; 45.9 s; up to 1 processes; GPU busy 82% with every slot in use; bounds {'share': 0.68, 'gpu busy': 0.23, 'warm-up': 0.05, 'queue': 0.05}

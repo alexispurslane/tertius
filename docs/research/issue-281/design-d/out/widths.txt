@@ -1,0 +1,13 @@
+image                         bottom    rows 90/10%    left       t 90/10%  lamps  lamp w*h levels
+path trace                      32.2  279.9/ 312.1    11.6    5.3/  -6.3    176 11.5* 9.5  bottom hi 2.550 lo 0.212, left hi 2.666 lo 0.079, lamp peaks 39.2 39.2
+main walk                       35.1  279.5/ 314.6    14.2    5.4/  -8.8    121 10.0* 8.0  bottom hi 2.089 lo 0.523, left hi 2.141 lo 0.435, lamp peaks 20.2 19.1
+main still                      35.9  276.9/ 312.8    15.0    7.1/  -7.9    119 10.0* 8.0  bottom hi 1.944 lo 0.386, left hi 2.061 lo 0.373, lamp peaks 20.0 19.7
+with-300 walk                   29.3  284.8/ 314.0    10.8    4.1/  -6.7    113 10.0* 8.0  bottom hi 2.677 lo 0.281, left hi 2.724 lo 0.073, lamp peaks 38.1 37.6
+with-300 still                  33.0  278.7/ 311.8    11.9    5.3/  -6.5    118  9.5* 8.0  bottom hi 2.585 lo 0.203, left hi 2.695 lo 0.075, lamp peaks 39.5 39.1
+D walk                          28.9  285.7/ 314.6    10.3    3.6/  -6.7    117 10.0* 8.0  bottom hi 2.659 lo 0.253, left hi 2.694 lo 0.088, lamp peaks 35.5 35.2
+D still                         31.7  280.0/ 311.8    11.6    5.2/  -6.4    118 10.0* 8.0  bottom hi 2.564 lo 0.188, left hi 2.673 lo 0.082, lamp peaks 36.4 36.4
+A walk                          35.3  279.3/ 314.7    14.2    5.9/  -8.3    115 10.0* 8.0  bottom hi 2.075 lo 0.486, left hi 2.133 lo 0.421, lamp peaks 20.1 19.0
+A still                         35.8  277.1/ 312.9    14.9    7.1/  -7.9    118  9.5* 8.0  bottom hi 1.946 lo 0.384, left hi 2.059 lo 0.372, lamp peaks 20.0 19.6
+with-300 walk rays              29.3  284.8/ 314.0    10.8    4.1/  -6.7    113 10.0* 8.0  bottom hi 2.677 lo 0.281, left hi 2.724 lo 0.073, lamp peaks 38.1 37.6
+D walk rays                     28.3  286.3/ 314.6    10.0    3.5/  -6.5    116  9.5* 8.0  bottom hi 2.778 lo 0.209, left hi 2.810 lo 0.020, lamp peaks 38.9 38.7
+D still rays                    31.4  280.3/ 311.6    11.3    5.0/  -6.3    118 10.0* 8.0  bottom hi 2.690 lo 0.150, left hi 2.799 lo 0.023, lamp peaks 40.0 40.0

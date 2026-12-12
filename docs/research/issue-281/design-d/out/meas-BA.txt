@@ -1,0 +1,40 @@
+m1b         walk 0.606  still (bias) 0.213  walk - still (noise) 0.523  (32557 edge px)
+c281        walk 0.467  still (bias) 0.173  walk - still (noise) 0.397  (30627 edge px)
+c281pre1    walk 0.463  still (bias) 0.173  walk - still (noise) 0.394  (30620 edge px)
+c281pre2    walk 0.473  still (bias) 0.175  walk - still (noise) 0.401  (30621 edge px)
+../../281D/en/B-p0 walk 0.465  still (bias) 0.172  walk - still (noise) 0.397  (30595 edge px)
+../../281D/en/B-p1 walk 0.462  still (bias) 0.173  walk - still (noise) 0.393  (30602 edge px)
+../../281D/en/B-p2 walk 0.471  still (bias) 0.174  walk - still (noise) 0.400  (30606 edge px)
+../../281D/en/A-p0 walk 0.420  still (bias) 0.176  walk - still (noise) 0.338  (33305 edge px)
+../../281D/en/A-p1 walk 0.416  still (bias) 0.176  walk - still (noise) 0.334  (33461 edge px)
+../../281D/en/A-p2 walk 0.425  still (bias) 0.177  walk - still (noise) 0.341  (33477 edge px)
+m1b          walk mottle 0.0347  walkslow mottle 0.0951
+c281         walk mottle 0.0689  walkslow mottle 0.0689
+c281pre1     walk mottle 0.0707  walkslow mottle 0.0707
+c281pre2     walk mottle 0.0712  walkslow mottle 0.0712
+B-p0         walk mottle 0.0689  walkslow mottle 0.0689
+B-p1         walk mottle 0.0707  walkslow mottle 0.0707
+B-p2         walk mottle 0.0712  walkslow mottle 0.0712
+A-p0         walk mottle 0.0307  walkslow mottle 0.0689
+A-p1         walk mottle 0.0328  walkslow mottle 0.0707
+A-p2         walk mottle 0.0319  walkslow mottle 0.0712
+r51 m1b        foot grain walk 0.0352  still 0.0312  raymean 0.0259  stillslow 0.0472  walkslow 0.0531
+r51 c281       foot grain walk 0.0317  still 0.0327  raymean 0.0259  stillslow 0.0327  walkslow 0.0317
+r51 c281pre1   foot grain walk 0.0344  still 0.0319  raymean 0.0259  stillslow 0.0319  walkslow 0.0344
+r51 c281pre2   foot grain walk 0.0346  still 0.0329  raymean 0.0259  stillslow 0.0329  walkslow 0.0346
+r51 B-p0       foot grain walk 0.0316  still 0.0327  raymean 0.0259  stillslow 0.0327  walkslow 0.0316
+r51 B-p1       foot grain walk 0.0343  still 0.0318  raymean 0.0259  stillslow 0.0318  walkslow 0.0343
+r51 B-p2       foot grain walk 0.0346  still 0.0329  raymean 0.0259  stillslow 0.0329  walkslow 0.0346
+r51 A-p0       foot grain walk 0.0207  still 0.0217  raymean 0.0259  stillslow 0.0327  walkslow 0.0316
+r51 A-p1       foot grain walk 0.0222  still 0.0211  raymean 0.0259  stillslow 0.0318  walkslow 0.0343
+r51 A-p2       foot grain walk 0.0225  still 0.0218  raymean 0.0259  stillslow 0.0329  walkslow 0.0346
+r51 m1b            edge flecks still 0.0403  stillslow 0.0760  walk 0.0378
+r51 c281           edge flecks still 0.0655  stillslow 0.0655  walk 0.0629
+r51 c281pre1       edge flecks still 0.0654  stillslow 0.0654  walk 0.0642
+r51 c281pre2       edge flecks still 0.0648  stillslow 0.0648  walk 0.0631
+r51 B-p0           edge flecks still 0.0655  stillslow 0.0655  walk 0.0629
+r51 B-p1           edge flecks still 0.0654  stillslow 0.0654  walk 0.0642
+r51 B-p2           edge flecks still 0.0648  stillslow 0.0648  walk 0.0631
+r51 A-p0           edge flecks still 0.0347  stillslow 0.0655  walk 0.0322
+r51 A-p1           edge flecks still 0.0346  stillslow 0.0654  walk 0.0327
+r51 A-p2           edge flecks still 0.0343  stillslow 0.0648  walk 0.0320

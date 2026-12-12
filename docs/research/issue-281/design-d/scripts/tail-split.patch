@@ -1,0 +1,61 @@
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace.glsl b/src/Tertius.Rendering/Shaders/screen_trace.glsl
+index 081617fb2..befbaec9f 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace.glsl
++++ b/src/Tertius.Rendering/Shaders/screen_trace.glsl
+@@ -586,6 +586,14 @@ TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result)
+ }
+ #endif
+ 
++// Research (#281 D): 0 keeps every ray's light, 1 keeps only the rays inside the 7.2° cap, 2 only the tail's.
++const int ResearchTailSplit = 0;
++float researchKeeps(TracingPixel p, vec3 direction)
++{
++    bool inside = dot(halfVectorOf(direction, p.V, p.normal), p.normal) >= CoreCosine - 1e-5;
++    return ResearchTailSplit == 0 || inside == (ResearchTailSplit == 1) ? 1.0 : 0.0;
++}
++
+ // Traces the ray of the kind from the pixel that starts it: its draw, its walk to the kind's cap, and its light. A
+ // direction below the geometric plane brings no light and traces nothing (section 6, "The ray kinds"). `cell` is the
+ // ray's cell of the blue-noise mask: its block for a block's ray, its pixel for a pixel's own ray.
+@@ -613,7 +621,11 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
+     if (!result.traced)
+         return result;
+ #ifdef TERTIUS_HARDWARE_REFLECTIONS
+-    return traceThroughTheRayScene(pixel, p, result);
++    {
++        TracedRay rayScene = traceThroughTheRayScene(pixel, p, result);
++        rayScene.light *= researchKeeps(p, rayScene.direction);
++        return rayScene;
++    }
+ #endif
+     ScreenWalk walk = screenWalkOf(screenRayOf(p.origin, result.direction, p.viewDepth), result.direction, p.ownCard);
+     vec2 hit;
+@@ -623,6 +635,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
+     if (walkScreen(depthFinest, depthPyramid, walk, steps, hit, hitPixel, entryShare) != WalkHit)
+     {
+         result.light = missLightOf(p, pixel, result.direction);
++        result.light *= researchKeeps(p, result.direction);
+         return result;
+     }
+     // The hit's surface point from its own distance, not from the ray's inverse depth, which is coarse far away.
+@@ -631,6 +644,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
+     float fade = edgeFade(hit) * (1.0 - entryShare);
+     vec4 leaving = imageLoad(hitLight, hitPixel);
+     result.light = fade >= 1.0 ? leaving.rgb : mix(missLightOf(p, pixel, result.direction), leaving.rgb, fade);
++    result.light *= researchKeeps(p, result.direction);
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     if (fade > 0.0)
+     {
+diff --git a/tests/Tertius.Rendering.Tests/GlossyFloorResearchDump.cs b/tests/Tertius.Rendering.Tests/GlossyFloorResearchDump.cs
+index 5b363458c..e5201d81d 100644
+--- a/tests/Tertius.Rendering.Tests/GlossyFloorResearchDump.cs
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorResearchDump.cs
+@@ -59,6 +59,8 @@ public sealed partial class GlossyFloorRenderTests
+                     renderer.Render(scene, 1f);
+                     if (frame >= frames[0] && frame <= frames[1])
+                         Write($"f{frame:D3}.raw", renderer.ReadHdr());
++                    if (frame >= frames[0] && frame <= frames[1] && Environment.GetEnvironmentVariable("P281_SAMPLES") == "1")
++                        Write($"s{frame:D3}.raw", renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0)));
+                     if (frame >= sceneFrames[0] && frame <= sceneFrames[1] && (frame - sceneFrames[0]) % sceneFrames[2] == 0)
+                     {
+                         string framesDir = Path.Combine(dir, "scene");

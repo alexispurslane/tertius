@@ -1,0 +1,20 @@
+== DA
+grain off the edges 0.0002 at roughness 0.10, 0.0039 at 0.38
+grain off the edges 0.0002 at roughness 0.10; the probes at 0.38: 0.0039
+grain off the edges 0.0039 at roughness 0.38
+grain off the edges 0.01098 at roughness 0.38
+lag 0.90 frames at roughness 0.38
+lag 0.90 frames at roughness 0.38, upscaling True
+lag 0.95 frames at roughness 0.38
+lag 0.95 frames at roughness 0.38, upscaling False
+lag 0.95 frames at roughness 0.38 with the hold
+mottle 0.0187 at roughness 0.38
+radiance 1, roughness 0.25: dim 0.0537, bright 0.0537 per unit of radiance, share 0.9994
+radiance 4, roughness 0.25: dim 0.0537, bright 0.0536 per unit of radiance, share 0.9975
+roughness 0.25: far edge 28.22 px (at most 28.38), contact 6.29 px (at most 5.94)
+roughness 0.38: far edge 61.14 px (at most 71.61), contact 19.66 px (at most 26.84)
+roughness 0.50: far edge 92.23 px (at most 92.94), contact 31.09 px (at most 31.78)
+sky 1, roughness 0.25: dim 0.0449, bright 0.0449 per unit of radiance, share 0.9987
+sky 4, roughness 0.25: dim 0.0449, bright 0.0448 per unit of radiance, share 0.9965
+the block's own image lags 0.29 frames at roughness 0.38
+the first frames hold 0.537, 0.695, 0.806, 0.850, 0.864, 0.873 of the settled reflection at roughness 0.38
