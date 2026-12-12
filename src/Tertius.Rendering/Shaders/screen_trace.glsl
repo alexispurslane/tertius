@@ -1003,13 +1003,17 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
 // `direction`. A ray of density 0 weighs 0. The caller chooses the density by its estimate:
 // 1. For a ratio estimate Σ w L / Σ w, the density with which the ray's own sender drew it. A ray that the receiver's
 //    lobe would rarely draw counts little against the rays that its lobe favors, however near its sender lies. Where
-//    every ray comes from an unguided lobe, below the guided ramp's start, its bias is small and its variance lower
-//    than the sum's. The sum there widened a smooth floor's lamp halos to 265 pixels, against the path trace's 201.
+//    every ray comes from an unguided lobe, below the guided ramp's start, its variance is lower than the sum's, and the
+//    sum there widened a smooth floor's lamp halos to 265 pixels, against the path trace's 201. But its normalization
+//    loses light where a few rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at
+//    roughness 0.1 and 25.5 % less at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
 // 2. For Veach's multi-sample importance sampling with the balance heuristic, Σ w L, the sum of every sender's density
 //    toward the ray's hit: each sender's lobe density (lobeDensity, from its ReflectionLobe) and guided density, mixed
-//    at its guided share. Its mean is the receiver's reflection whatever lobes and guides the senders drew from, as long
-//    as their densities cover the receiver's lobe. The ratio drifts toward guided rays' light: a glowing panel's
-//    reflection at roughness 0.4 came out 0.591 against the lobe alone's 0.422, and 0.401 with the sum.
+//    at its guided share. Its mean is approximately the receiver's reflection whatever lobes and guides the senders
+//    drew from, as long as their densities cover the receiver's lobe and the hits lie far away compared with the
+//    spacing of the senders' origins: each density is per steradian at its own sender's origin, and the senders reuse
+//    one sender's guided density. The ratio drifts toward guided rays' light: a glowing panel's reflection at roughness
+//    0.4 came out 0.591 against the lobe alone's 0.422, and 0.401 with the sum.
 vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
     vec3 direction, float hitDistance, float sendersDensity)
 {

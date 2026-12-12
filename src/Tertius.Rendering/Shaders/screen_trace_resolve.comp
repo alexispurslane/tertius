@@ -9,9 +9,10 @@
 // Each ray counts by the pixel's own lobe toward the ray's hit over a density (borrowedRayWeight):
 // 1. Where the pixel's rays draw from their lobes alone, below the guided ramp's start, the density is the one with
 //    which the ray's sender drew it, and the sample is the ratio estimate Σ w L / Σ w. It keeps the path trace's sharp
-//    edges and halos.
+//    edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
 // 2. Where guiding acts, the density is the sum of every sender's mixture density toward the ray's hit, and the sample is
-//    Σ w L, Veach's multi-sample importance sampling with the balance heuristic. A ratio of single-sender weights drifts
+//    Σ w L, Veach's multi-sample importance sampling with the balance heuristic, whose mean is the pixel's reflection
+//    approximately, for hits far away compared with the senders' spacing. A ratio of single-sender weights drifts
 //    toward the guided rays' light: a glowing panel's reflection came out 40 % too bright at roughness 0.4. The sum
 //    widened a smooth floor's lamp halos by a third, which the ratio does not, so each estimate keeps its own range.
 #extension GL_GOOGLE_include_directive : require
