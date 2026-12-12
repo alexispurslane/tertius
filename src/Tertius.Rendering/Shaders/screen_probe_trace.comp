@@ -52,6 +52,10 @@ shared uint rays[CellCount];
 // direction; and its weight in the guide's lesson.
 shared vec4 results[CellCount];
 shared uint rayCells[CellCount];
+// Each ray's direction, and in w its coverage: 1 over the density of all the rays at its direction (THE CELL'S
+// COVERAGE).
+// The coverage shares this array: three more shared arrays, 768 bytes in all, made the rays take 0.22 ms more on the
+// deck (#298), likely because fewer probes then fit at once on each compute unit.
 shared vec4 rayDirections[CellCount];
 shared float teachWeights[CellCount];
 // The probe's masks of its marked cells and of its fast cells, and its band change as a float's bits (MOVED CELLS in
@@ -82,6 +86,46 @@ uint blockOf(uint cell)
 {
     uvec2 c = cellPlace(cell) / 2u;
     return c.y * (ProbeCells / 2u) + c.x;
+}
+
+// THE BLOCK'S SPREAD. A merged block's ray stands for its whole 2 × 2 block of cells, so its light counts for each cell
+// of the block on its side of the probe's plane, by that cell's share of the block's part on that side (shareAbove in
+// screen_probe.glsl). Each cell then holds the light of its own part of the block once: no cell holds 4 times the
+// block's light and the others none. Before #298, the cell where the ray ended took 4 times its light, and the spatial
+// filter's sparkle weight read that cell as a bright sample, so a floor turned 20° under a uniform sky of 1 reflected
+// 0.896 of it. The plane matters at the horizon: a block that the plane cuts gives its light above the plane only to
+// its cells above. Spread over all 4 cells alike, a floor of roughness 0.25 under a sky of 0.05 reflected 0.93 of it.
+
+// The share of each ray of `cell`'s merged block that the cell takes (THE BLOCK'S SPREAD), with n the probe's unit
+// normal: x for a ray above the probe's plane, y for one below. Each is the cell's share of the block's part on that
+// side, or a quarter where the block's cells hold no part on that side, as at the plane a ray can leave just above a
+// block whose middles lie below.
+vec2 blockShares(uint cell, vec3 n)
+{
+    uint first = blockFirstCell(blockOf(cell));
+    float above = 0.0;
+    float own = 0.0;
+    for (uint k = 0u; k < 4u; k++)
+    {
+        uint c = first + (k & 1u) + (k >> 1u) * ProbeCells;
+        float share = shareAbove(equalAreaDirection((vec2(cellPlace(c)) + 0.5) / float(ProbeCells)), n);
+        above += share;
+        own = c == cell ? share : own;
+    }
+    return vec2(above > 0.0 ? own / above : 0.25, above < 4.0 ? (1.0 - own) / (4.0 - above) : 0.25);
+}
+
+// The share of ray j's light that `cell` takes (THE BLOCK'S SPREAD): 1 where the ray ends in the cell, the cell's
+// share of its merged block `block` on the ray's side of the plane of unit normal n, from `shares` (blockShares),
+// where the ray ends in that block, and 0 otherwise. `block` is None for a cell of its own.
+float shareOfRay(uint j, uint cell, uint block, vec2 shares, vec3 n)
+{
+    uint ends = rayCells[j];
+    if (block == None)
+        return ends == cell ? 1.0 : 0.0;
+    if (kinds[ends] != 2u || blockOf(ends) != block)
+        return 0.0;
+    return dot(rayDirections[j].xyz, n) > 0.0 ? shares.x : shares.y;
 }
 
 // THE RAYS' SHARE, run by all 64 invocations at once, one per cell. The k-th block of least importance pairs with the
@@ -317,7 +361,7 @@ void main()
         + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
     results[cell] = vec4(light / density, h.t);
     rayCells[cell] = ends;
-    rayDirections[cell] = vec4(direction, 0.0);
+    rayDirections[cell] = vec4(direction, 1.0 / density);
     // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
     float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);
     teachWeights[cell] = f * f / (plan * density);
@@ -352,34 +396,44 @@ void main()
         }
     }
 
-    // Each cell gathers the rays that ended in it, each at its weight, and takes its point (THE CELL'S POINT in
-    // screen_probe.glsl): one of those rays, chosen by its share of their light. At a share of 0 this gives #242's cells:
-    // a cell's own ray; a split cell's 4 quarters' mean; a block's ray, 4 times its light, in the cell where it ends.
+    // Each cell gathers the rays that it takes, each at its weight and its share (THE BLOCK'S SPREAD), and takes its
+    // point (THE CELL'S POINT in screen_probe.glsl): one of those rays, chosen by its share of their light. At a share of
+    // 0 this gives #242's cells: a cell's own ray, a split cell's 4 quarters' mean, and a block's cells, each with its
+    // share of the block's ray. The cell also sums its rays' coverage (THE CELL'S COVERAGE in screen_probe.glsl).
     vec3 sum = vec3(0.0);
     float total = 0.0;
+    float covered = 0.0;
+    uint block = kinds[cell] == 2u ? blockOf(cell) : None;
+    vec2 shares = block == None ? vec2(0.0) : blockShares(cell, r.normal);
     for (uint j = 0u; j < CellCount; j++)
-        if (rayCells[j] == cell)
-        {
-            sum += results[j].rgb;
-            total += dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
-        }
+    {
+        float share = shareOfRay(j, cell, block, shares, r.normal);
+        if (share <= 0.0)
+            continue;
+        sum += share * results[j].rgb;
+        covered += share * rayDirections[j].w;
+        total += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
+    }
     // A number from 0 to 1 of this cell in this frame, independent of the rays' places (cellJitter).
     float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probe.frameIndex ^ PickSalt)) >> 8) / 16777216.0;
     uint chosen = None;
     float below = 0.0;
     for (uint j = 0u; j < CellCount; j++)
-        if (rayCells[j] == cell)
+    {
+        float share = shareOfRay(j, cell, block, shares, r.normal);
+        if (share <= 0.0)
+            continue;
+        if (chosen == None)
+            chosen = j;
+        below += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (total > 0.0 && pick * total < below)
         {
-            if (chosen == None)
-                chosen = j;
-            below += dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
-            if (total > 0.0 && pick * total < below)
-            {
-                chosen = j;
-                break;
-            }
+            chosen = j;
+            break;
         }
+    }
     cells.v[index * CellCount + cell] = vec4(sum / CellSolidAngle, chosen == None ? MissDistance : results[chosen].a);
+    ProbeUints(probe.coverage).u[index * CellCount + cell] = floatBitsToUint(covered / CellSolidAngle);
     ProbeUints(probe.points).u[index * CellCount + cell] =
         packPoint(chosen == None ? equalAreaDirection(center) : rayDirections[chosen].xyz);
 }

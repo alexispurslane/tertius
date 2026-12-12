@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 168 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 176 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -28,10 +28,11 @@ internal struct ScreenProbePush
     public ulong LastCounts;
     public ulong Counts;
     public uint Reach;
-    public uint Unused;
+    public uint FilterPass;
     public ulong Moved;
     public ulong LastHolds;
     public ulong Holds;
+    public ulong Coverage;
 }
 
 /// <summary>
@@ -219,6 +220,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // Each cell's point of this frame (THE CELL'S POINT in screen_probe.glsl): a uint per cell, which the trace writes and
     // the filter and the harmonics read.
     private GpuBuffer points;
+    private GpuBuffer coverage;
 
     // Each probe's masks of its marked cells and of its fast cells this frame, and its band change (MOVED CELLS in
     // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
@@ -363,6 +365,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             LastRecords = records[1 - parity].Address,
             Harmonics = harmonicsBuffer.Address,
             Points = points.Address,
+            Coverage = coverage.Address,
             Moved = movedCells.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
@@ -404,6 +407,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         {
             push.Radiance = radiance[current].Address;
             push.Filtered = radiance[1 - current].Address;
+            push.FilterPass = (uint)pass;
             Dispatch(context: context, pipeline: filter, push: ref push, x: probesX, y: probesY);
             current = 1 - current;
         }
@@ -810,6 +814,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     [System.Diagnostics.CodeAnalysis.MemberNotNull(
         nameof(harmonicsBuffer),
         nameof(points),
+        nameof(coverage),
         nameof(movedCells),
         nameof(pixelLight),
         nameof(claims)
@@ -831,6 +836,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
+        coverage = Buffer(probes * Cells * 4, "probe cell coverage");
         movedCells = Buffer(probes * 20, "probe moved cells");
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
@@ -858,6 +864,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             buffer.Dispose();
         harmonicsBuffer.Dispose();
         points.Dispose();
+        coverage.Dispose();
         movedCells.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
