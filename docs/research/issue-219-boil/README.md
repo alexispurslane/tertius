@@ -100,6 +100,35 @@ What the map shows:
 - So the cure lies in the box: it must hold the cache's slow drift and still cut where the light really changes, as the airlock's light does. #219 resumes there after #270.
 - The probes' reflection boils far more than their diffuse light (2.682 alone). #270, the probe-tile squares in the deck floor's reflection, may share that cause.
 
+## The map by part on main 512e4158a
+
+Main 512e4158a holds #258's filter, #270's holds, #272's packed counts and #277's follow weight. The map takes every variant at the full image's settled exposure, −2.409131 stops, so that each part's boil reads in the same units as the whole. The earlier map took each view at its own exposure: the reflection alone at +2.17 stops boiled at 2.682, but that view brightened a small part of the light to the full image's gray level. The views are research switches of this branch: `TERTIUS_PROBE_VIEW` 1 shows the probes' diffuse light alone, 2 the direct light alone, 4 the indirect reflection alone, 5 the full image without the indirect reflection, and 6 the full image without the indirect diffuse light.
+
+| Take | Boil | Standard error | Mean level |
+|---|---|---|---|
+| Full image, its own exposure | 0.500 | 0.018 | 98.9 |
+| The lamps alone, their own exposure (+3.268 stops) | 0.124 | 0.002 | 93.9 |
+| Full image | 0.499 | 0.017 | 98.3 |
+| The direct light alone | 0.000 | 0.000 | 0.0 |
+| The indirect diffuse light alone | 0.515 | 0.020 | 89.3 |
+| The indirect reflection alone | 0.174 | 0.004 | 8.9 |
+| Without the indirect reflection | 0.510 | 0.020 | 92.5 |
+| Without the indirect diffuse light | 0.174 | 0.004 | 12.0 |
+| Cache frozen after frame 100 | 0.396 | 0.005 | 95.4 |
+| Cache frozen, without the indirect reflection | 0.402 | 0.005 | 89.7 |
+| Cache frozen, without the indirect diffuse light | 0.125 | 0.002 | 11.6 |
+| The box never cuts (`BoxWidth` 10⁶) | 0.448 | 0.009 | 98.3 |
+| The box never cuts, without the indirect reflection | 0.461 | 0.011 | 92.5 |
+| The box never cuts, without the indirect diffuse light | 0.137 | 0.002 | 12.1 |
+| The box never cuts, cache frozen | 0.384 | 0.005 | 95.5 |
+
+What the map shows:
+
+- **The ceiling takes no direct light, and its boil is its indirect diffuse light.** Without the reflection the boil stays 0.510, and the diffuse light alone boils at 0.515. The reflection carries 9% of the ceiling's level and adds nothing that the measure sees.
+- **The probes' own rays make most of it.** With the cache frozen and the box never cutting, the ceiling still boils at 0.384. That is the noise of the probes' rays after the 48-frame history. Its square is 59% of the full image's square, 0.147 of 0.249.
+- **The cache's drift makes the rest, partly through the box.** The cache's drift alone adds 0.053 to the square with the box off (0.448 against 0.384), 21%. With the box on it adds 0.092 (0.499 against 0.396), 37%. So 16% of the square comes from box cuts that the cache's drift triggers. With the cache frozen, the box's cuts add only 4% (0.396 against 0.384).
+- **No single part reaches the bar.** The bar of 0.25 is a square of 0.0625. The probes' own rays alone give 0.147, 2.4 times as much. A cure must cut the noise of the probes' diffuse light on the ceiling to about two thirds of its amplitude even with a still cache, and it must also hold the cache's drift.
+
 ## Reproduction
 
 In the dev shell at the root of this branch, after `dotnet build src/Tertius.Demo -c Release`:
@@ -108,6 +137,7 @@ In the dev shell at the root of this branch, after `dotnet build src/Tertius.Dem
 bash docs/research/issue-219-boil/scripts/take.sh $SCRATCH/main
 bash docs/research/issue-219-boil/scripts/take.sh $SCRATCH/frozen TERTIUS_PROBE_CACHE_FREEZE=100
 bash docs/research/issue-219-boil/scripts/take.sh $SCRATCH/view1 TERTIUS_PROBE_VIEW=1
+EXPOSURE=-2.409131 bash docs/research/issue-219-boil/scripts/take.sh $SCRATCH/view5 TERTIUS_PROBE_VIEW=5
 EXPOSURE= bash docs/research/issue-219-boil/scripts/take.sh $SCRATCH/lamps TERTIUS_SUN=off
 bash docs/research/issue-219-boil/scripts/air.sh $SCRATCH/air
 ```
