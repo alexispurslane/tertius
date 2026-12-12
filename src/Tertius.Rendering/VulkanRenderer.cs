@@ -2430,6 +2430,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ReflectionSharingPrototype =
                 options.ScreenTrace is ScreenTrace
                 && Environment.GetEnvironmentVariable("TERTIUS_REFLECTION_SHARING") == "1",
+            LobeSplit =
+                options.ScreenTrace is ScreenTrace
+                && int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_LOBE_SPLIT"), out int split)
+                    ? split
+                    : 0,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
         };

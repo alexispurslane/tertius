@@ -440,13 +440,27 @@ float reflectionDensity(TracingPixel p, vec3 direction)
     vec3 h = halfVectorOf(direction, p.V, p.normal);
     float alphaSq = p.alpha * p.alpha;
     float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
-    return ggxDistribution(p.normal, h, p.alpha) / (2.0 * lambdaPart);
+    float density = ggxDistribution(p.normal, h, p.alpha) / (2.0 * lambdaPart);
+    if (lobeSplitOn)
+    {
+        // #281 B: the core alone, at the visible normals' density over the core's share (lobe_split.glsl).
+        LobeFrame f = lobeFrameOf(p.normal, p.V, p.alpha);
+        if (f.split)
+            density = insideCore(f, h) ? density / f.share : 0.0;
+    }
+    return density;
 }
 
 // A reflection ray: the view direction reflected about a half vector from GGX's visible normals at alpha, sampled by
 // spherical caps (Dupuy and Benyoub 2023).
 vec3 reflectionDirection(TracingPixel p, vec2 u)
 {
+    if (lobeSplitOn)
+    {
+        LobeFrame f = lobeFrameOf(p.normal, p.V, p.alpha);
+        if (f.split)
+            return reflect(-p.V, coreHalfVector(f, u));
+    }
     vec3 tangent, bitangent;
     basisOf(p.normal, tangent, bitangent);
     // A normal map can turn the shading normal from the eye: the floor keeps the sample in the upper hemisphere.
@@ -523,7 +537,8 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
     float share = glossyShare(s.roughness);
     vec3 specular = indirectSpecular;
     if (share > 0.0 && holdsHistory(r.specular))
-        specular = mix(specular, factors.specular * lastLightOf(r.specular), share);
+        specular = lobeSplitOn ? specular + share * factors.specular * lastLightOf(r.specular)
+            : mix(specular, factors.specular * lastLightOf(r.specular), share);
     vec3 reflection = light
         + surfaceShare(r.diffuse) * imageLoad(directSpecularLight, q).rgb + specular;
     return min(reflection, vec3(GlossyRadianceLimit));
@@ -735,7 +750,7 @@ float tileShareAt(ivec2 pixel)
 // evidence needs.
 bool guidesReflectionsOf(TracingPixel p)
 {
-    return reflectionRampOf(p) > 0.0 && guideTotal() > 0.0;
+    return !lobeSplitOn && reflectionRampOf(p) > 0.0 && guideTotal() > 0.0;
 }
 
 // The fraction of reflection rays steered toward the light pyramid, capped by the receiving lobe.

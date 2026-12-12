@@ -34,6 +34,15 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of cacheWarmUp in screen_probe_cache.comp.</summary>
     public const uint CacheWarmUpId = 15;
 
+    /// <summary>The constant_id of lobeSplitOn in lobe_split.glsl (research prototype of #281's design B).</summary>
+    public const uint LobeSplitId = 16;
+
+    /// <summary>
+    /// RESEARCH PROTOTYPE (#281, design B): true under <see cref="ScreenTrace"/> while the environment variable
+    /// TERTIUS_LOBE_SPLIT is 1, or 2 for the tail of the uniform check (lobe_split.glsl). Below the trace's MaxRoughness the rays carry the lobe's core and the probes its tail.
+    /// </summary>
+    public int LobeSplit { get; init; }
+
     /// <summary>
     /// True in the pipeline of the probes' cache update that a cut's warm-up runs (<see cref="ScreenProbePass"/>): each
     /// listed cell traces 4 rays and replaces its light. False in the update of every frame, whose one ray stays a
@@ -163,6 +172,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
             (ContactOcclusionBlendId, VkBool(values.ContactOcclusionBlend)),
             (CacheWarmUpId, VkBool(values.CacheWarmUp)),
+            (LobeSplitId, (uint)values.LobeSplit),
         ];
         for (int i = 0; i < rows.Length; i++)
         {

@@ -131,4 +131,6 @@ bool finiteSample(vec3 v)
     return !any(isnan(v)) && !any(isinf(v));
 }
 
+#include "lobe_split.glsl"
+
 #endif

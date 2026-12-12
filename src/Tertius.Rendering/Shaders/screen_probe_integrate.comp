@@ -205,6 +205,10 @@ void main()
     float total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
+    // #281 B: the 3 × 3 probes that the light reads and their weights, for the tail read (lobe_split.glsl).
+    uint tailProbes[9];
+    float tailWeights[9];
+    int tailCount = 0;
     uvec2 anyMoved = uvec2(0u);
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++)
@@ -256,6 +260,9 @@ void main()
             float weight = place * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
             if (weight <= 1e-4)
                 continue;
+            tailProbes[tailCount] = n;
+            tailWeights[tailCount] = weight;
+            tailCount++;
             vec3 h[9];
             readHarmonics(n, h);
             for (int i = 0; i < 9; i++)
@@ -273,6 +280,9 @@ void main()
         readHarmonics(best, c);
         reflection = cellLight(best, cells, cellWeights);
         total = 1.0;
+        tailProbes[0] = best;
+        tailWeights[0] = 1.0;
+        tailCount = 1;
         uvec2 mask = movedMaskOf(best);
         marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
         changes = marked * changesOf(best, diffuseMarks, reflectionMarks);
@@ -282,6 +292,58 @@ void main()
         c[i] /= total;
     vec3 irradiance = harmonicIrradiance(c, s.normal);
     reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
+    float splitShare = lobeSplitOn ? glossyShare(s.roughness) : 0.0;
+    if (splitShare > 0.0)
+    {
+        // #281 B: the tail alone, 1 − s times the mean of the lobe's visible-normal samples outside the core, each weighed as a
+        // reflection ray is (uncappedSpecularWeightOf) and read from its nearest cell of the 3 × 3 probes.
+        vec3 splitV = -normalize(viewRayThrough(center));
+        LobeFrame f = lobeFrameOf(s.normal, splitV, alpha);
+        vec3 tail = vec3(0.0);
+        if (f.split)
+        {
+            float tailCountOfSamples = 0.0;
+            SurfaceLobes lobes = lobesOf(s, splitV);
+            MaterialFactors factors = materialFactors(s, lobes);
+            ProbeVectors filtered = ProbeVectors(probe.filtered);
+            for (uint i = 0u; i < TailSamples; i++)
+            {
+                vec3 h = lobeHalfVector(f, tailNumbers(i));
+                if (insideCore(f, h))
+                    continue;
+                // A sample below the surface is part of the tail and brings no light, as a reflection ray there does.
+                tailCountOfSamples += 1.0;
+                vec3 l = reflect(-splitV, h);
+                float density = lobeDensityOf(s.normal, splitV, alpha, l);
+                if (dot(l, s.geometricNormal) <= 0.0 || !(density > 0.0))
+                    continue;
+                vec3 w = specularResponse(lobes, s.normal, splitV, l, 0.0)
+                    / (density * max(factors.specular, vec3(LeastFactor)));
+                vec3 light = vec3(0.0);
+                if (lobeSplitMode == 3)
+                {
+                    // The nearest cell alone: cheap, but the cells' borders show as straight edges in the tail.
+                    uint cell = cellOf(l);
+                    for (int k = 0; k < tailCount; k++)
+                        light += tailWeights[k] * filtered.v[tailProbes[k] * CellCount + cell].rgb;
+                }
+                else if (lobeSplitMode == 2)
+                    light = total * frame.ambientSky.rgb;
+                else
+                {
+                    // The 3 × 3 cells around the sample by the probes' own Gaussian (cellsAround), as the whole read does.
+                    uint sampleCells[9];
+                    float sampleWeights[9];
+                    cellsAround(l, sampleCells, sampleWeights);
+                    for (int k = 0; k < tailCount; k++)
+                        light += tailWeights[k] * cellLight(tailProbes[k], sampleCells, sampleWeights);
+                }
+                tail += w * light;
+            }
+            tail *= (1.0 - f.share) / (max(tailCountOfSamples, 1.0) * total);
+        }
+        reflection = mix(reflection, tail, splitShare);
+    }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));

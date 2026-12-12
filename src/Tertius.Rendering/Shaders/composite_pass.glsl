@@ -103,7 +103,8 @@ void main()
     {
         vec3 glossy = factors.specular * imageLoad(indirectSpecularLight, pixel).rgb;
         vec3 sceneGlossy = reflectionSharedAt(pixel, glossy);
-        indirectSpecular = mix(indirectSpecular, sceneGlossy, share);
+        // #281 B: the probes hold the tail at the share, so the core rays add to it (lobe_split.glsl).
+        indirectSpecular = lobeSplitOn ? indirectSpecular + share * sceneGlossy : mix(indirectSpecular, sceneGlossy, share);
     }
     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
     if (frame.screenProbes.w == 1u)
