@@ -8,6 +8,9 @@
 // probe.reach + 1 - |d| per axis at a distance of d tiles. At a reach of 2 these are the weights of the filter's 2 passes. The sums of each cell over the probes are averaged by
 // those weights, and each cell counts for its solid angle, 4π / 64.
 //
+// Each sample also counts by its probe's known share of its cell, and each cell's sum keeps the light of the known part
+// over this probe's own share (THE KNOWN SHARE in screen_probe.glsl), as in the filter.
+//
 // No weight depends on a ray's light or on what it hit, so the mean of the harmonics does not depend on where the rays
 // went (#242, docs/research/issue-242/README.md). Two earlier forms moved the level under a small opening: the filter's
 // averaged cells projected at this probe's points put the neighbors' light at this probe's points, and the filter's
@@ -34,12 +37,14 @@ void main()
     vec4 own = cells.v[index * CellCount + cell];
     float y[9];
     harmonicsAt(pointDirection(points.u[index * CellCount + cell]), y);
+    vec3 middle = cellMiddle(cell);
+    float ownShare = shareAbove(middle, r.normal);
     int reach = int(probe.reach);
     float ownWeight = float((reach + 1) * (reach + 1));
     vec3 sums[9];
     for (int i = 0; i < 9; i++)
         sums[i] = ownWeight * own.rgb * y[i];
-    float weights = ownWeight;
+    float weights = ownWeight * ownShare;
     if (r.distance > 0.0)
         for (int dy = -reach; dy <= reach; dy++)
             for (int dx = -reach; dx <= reach; dx++)
@@ -60,12 +65,14 @@ void main()
                 harmonicsAt(direction, y);
                 for (int i = 0; i < 9; i++)
                     sums[i] += weight * theirs.rgb * y[i];
-                weights += weight;
+                weights += weight * shareAbove(middle, q.normal);
             }
+    // THE KNOWN SHARE.
+    float scale = weights > 1e-6 ? CellSolidAngle * ownShare / weights : 0.0;
     vec3 c[9];
     for (int i = 0; i < 9; i++)
     {
-        parts[cell] = sums[i] * (CellSolidAngle / weights);
+        parts[cell] = sums[i] * scale;
         barrier();
         for (uint stride = 32u; stride > 0u; stride >>= 1)
         {
