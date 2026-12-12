@@ -1468,7 +1468,7 @@ public sealed class EnvironmentLightingTests
             // M = 450 |ω|₁ ... has its top and no crease, so the mean of M over a cell lies within a few percent of M
             // there. The probes' temporal filter settles over 16 frames.
             float stops = PhysicalStars + 10;
-            Vector3 diagonal = Vector3.Normalize(Vector3.One);
+            var diagonal = Vector3.Normalize(Vector3.One);
             Vector3[,] rough = Sphere(
                 roughness: 0.45f,
                 exposureStops: stops,

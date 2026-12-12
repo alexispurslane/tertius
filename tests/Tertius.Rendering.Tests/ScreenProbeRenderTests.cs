@@ -683,9 +683,17 @@ public sealed class ScreenProbeRenderTests
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Instances.Add(
-                Slab(box: box, material: renderer.CreateMaterial(floor), min: new(-20, -3.1f, -30), max: new(20, -3, 10), entity: 10)
+                Slab(
+                    box: box,
+                    material: renderer.CreateMaterial(floor),
+                    min: new(-20, -3.1f, -30),
+                    max: new(20, -3, 10),
+                    entity: 10
+                )
             );
-            scene.Instances.Add(Slab(box: box, material: glow, min: new(-1, -2.1f, -7), max: new(1, -2, -5), entity: 11));
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-1, -2.1f, -7), max: new(1, -2, -5), entity: 11)
+            );
             Look(scene, Vector3.Zero, yaw: 0);
             return FilmedMeanLuminance(renderer, scene, 16);
         }
