@@ -544,6 +544,7 @@ public static partial class ScriptCommand
                 handedOver: () =>
                 {
                     readings.Add(renderer.LastFrameStats);
+                    VolumeDump.After(renderer, readings.Exposures.Count - 1);
                     // The timed span starts after the first shown frame, which holds the creation of the pipelines and
                     // the warm-up draws of a still at the GPU's low clock.
                     if (readings.Exposures.Count == 1)

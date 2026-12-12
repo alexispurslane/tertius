@@ -13,7 +13,7 @@ namespace Tertius.Rendering.Tests;
 /// and the lag also reads 0.6.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
+public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
 {
     private static VulkanRenderer Demo(bool upscaling = false) =>
         Gpu.Headless(
@@ -175,6 +175,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 TrueReflection: []
             );
             Vector3 previous = EyeAt(0);
+            for (int i = 0; i < int.Parse(Environment.GetEnvironmentVariable("P300_PREROLL") ?? "0"); i++)
+            {
+                Place(scene, EyeAt(0), EyeAt(0));
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
             for (int frame = 0; frame <= measured[^1]; frame++)
             {
                 Place(scene, EyeAt(frame), previous);
@@ -625,6 +631,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 TrueReflection: []
             );
             Vector3 previous = EyeAt(0);
+            for (int i = 0; i < int.Parse(Environment.GetEnvironmentVariable("P300_PREROLL") ?? "0"); i++)
+            {
+                Place(scene, EyeAt(0), EyeAt(0));
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
             for (int frame = 0; frame <= MeasuredFrames[^1]; frame++)
             {
                 Place(scene, EyeAt(frame), previous);
