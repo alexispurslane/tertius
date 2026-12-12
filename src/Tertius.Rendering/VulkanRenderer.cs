@@ -1407,6 +1407,65 @@ public sealed unsafe class VulkanRenderer : IRenderer
         set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Steering = value;
     }
 
+    /// <summary>Whether the screen probes guide their rays (<see cref="ScreenProbePass.Guiding"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal bool ScreenProbeGuiding
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Guiding;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Guiding = value;
+    }
+
+    /// <summary>
+    /// The hash grid cache's cells that hold an anchor (issue #243): each cell's anchor, camera-relative in m, its guide's
+    /// lobes, one per quarter of its hemisphere (THE GUIDE in probe_guide.glsl): xyz the sum of the weighed directions and
+    /// w the sum of the weights, and its irradiance, the mean of its two parities' running means. A test hook: it waits
+    /// for the device to be idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (
+        System.Numerics.Vector3 Place,
+        System.Numerics.Vector4[] Lobes,
+        System.Numerics.Vector3 Light
+    )[] ReadScreenProbeCacheCells()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        float[] header =
+        [
+            .. ReadBufferWords(pass.CacheTable, offset: 0, bytes: 32).Select(BitConverter.UInt32BitsToSingle),
+        ];
+        System.Numerics.Vector3 offset = new(header[4], header[5], header[6]);
+        float[] cells =
+        [
+            .. ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset)
+                .Select(BitConverter.UInt32BitsToSingle),
+        ];
+        const int Words = ScreenProbePass.CacheCellWords;
+        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes, System.Numerics.Vector3 Light)> guides =
+        [];
+        for (int at = 0; at + Words <= cells.Length; at += Words)
+        {
+            // head.w holds the flags as bits, and bit 0 marks a cell with an anchor (probe_cache.glsl's CacheAnchored).
+            if ((BitConverter.SingleToUInt32Bits(cells[at + 3]) & 1u) == 0)
+                continue;
+            System.Numerics.Vector3 anchor = new(cells.AsSpan(at + 4, 3));
+            // The lobes follow the head, the anchor and the two lights: 16 words.
+            System.Numerics.Vector4[] lobes =
+            [
+                .. Enumerable
+                    .Range(0, ScreenProbePass.GuideLobes)
+                    .Select(k => new System.Numerics.Vector4(cells.AsSpan(at + 16 + (4 * k), 4))),
+            ];
+            // The two lights follow the head and the anchor: rgb, then the samples.
+            System.Numerics.Vector3 light =
+                (
+                    new System.Numerics.Vector3(cells.AsSpan(at + 8, 3))
+                    + new System.Numerics.Vector3(cells.AsSpan(at + 12, 3))
+                ) / 2;
+            guides.Add((Place: anchor - offset, Lobes: lobes, Light: light));
+        }
+        return [.. guides];
+    }
+
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal int ScreenProbeFilterPasses

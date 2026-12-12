@@ -1,0 +1,11 @@
+{
+  "scene": "station",
+  "window": { "width": 1920, "height": 1080 },
+  "steps": [
+    { "do": "camera", "entity": "chamber" },
+    { "do": "run", "ticks": 780 },
+    { "do": "film", "name": "open", "frames": 60, "every": 1 },
+    { "do": "post", "to": { "kind": "entity", "id": "airlock-outer" }, "event": "CloseDoor" },
+    { "do": "film", "name": "closing", "frames": 300, "every": 1 }
+  ]
+}

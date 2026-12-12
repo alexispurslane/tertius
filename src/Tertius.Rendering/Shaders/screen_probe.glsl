@@ -36,7 +36,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 points;      // a uint per cell: its point of this frame (cellPoint)
     uvec2 probes;      // x, y: the probes across and down this frame
     uint frameIndex;   // the draw's index, which turns the jitter
-    uint steering;     // 1: the probes steer their rays (screen_probe_trace.comp), 0: one ray per cell
+    uint flags;        // ProbeSteering, ProbeGuiding and ProbeBounces
     uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
     uvec2 lastCounts;  // the frames that the last frame's history holds per pixel: a float
@@ -45,6 +45,15 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uint unused;       // pads the block to 8 bytes
 } probe;
 #define RAY_SCENE_PUSH probe
+
+// The bits of probe.flags. ProbeSteering: the probes steer their rays (THE RAYS' SHARE in screen_probe_trace.comp), else
+// one ray per cell. ProbeGuiding: the probe and cache rays aim part of their count by their cell's guide
+// (probe_guide.glsl). ProbeBounces: a ray's hit adds the cache's light of the bounces before it (probe_cache.glsl). The
+// cache's cells live under either of the last two.
+const uint ProbeSteering = 1u;
+const uint ProbeGuiding = 2u;
+const uint ProbeBounces = 4u;
+#define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its
 // geometric normal with its pixel.
@@ -91,34 +100,17 @@ vec2 cellJitter(uint frameIndex, uint index)
 
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the
 // light at that direction. A fair projection needs the light at the place where the rays found it, so the point is the
-// place of a ray of the cell (#242):
-//  - PointJitter: the cell's own ray, at the probe's jitter.
-//  - PointQuarter + q: a split cell's ray of quarter q (bit 0 across, bit 1 down). The cell holds the mean of its 4
-//    quarters' rays, and takes the point of one of them, chosen by its share of their light. The light times the chosen
-//    direction's harmonics is then, on average, the mean of each ray's light times its own direction's harmonics.
-//  - PointBlock: the ray of a block of 2 × 2 cells, at twice the jitter inside the block, in the cell where it ends.
-const uint PointJitter = 0u;
-const uint PointBlock = 1u;
-const uint PointQuarter = 2u;
-
-// The place of a cell's point inside the cell, from 0 to 1 on each side.
-vec2 cellPoint(uint point, vec2 jitter)
+// direction of one of the rays that ended in the cell, chosen by its share of their light (#242, #243). The light times
+// the chosen direction's harmonics is then, on average, the sum of each ray's light times its own direction's harmonics.
+// A point is the direction's place in the equal-area square, packed as two 16-bit numbers.
+uint packPoint(vec3 direction)
 {
-    if (point == PointBlock)
-        return fract(jitter * 2.0);
-    if (point >= PointQuarter)
-    {
-        uint q = point - PointQuarter;
-        return (vec2(q & 1u, q >> 1) + jitter) * 0.5;
-    }
-    return jitter;
+    return packUnorm2x16(equalAreaSquare(direction));
 }
 
-// The direction of the point `point` of cell `cell` (0 to CellCount − 1) of probe `index` in this frame.
-vec3 cellDirection(uint cell, uint point, uint frameIndex, uint index)
+vec3 pointDirection(uint point)
 {
-    vec2 place = cellPoint(point, cellJitter(frameIndex, index));
-    return equalAreaDirection((vec2(cell % ProbeCells, cell / ProbeCells) + place) / float(ProbeCells));
+    return equalAreaDirection(unpackUnorm2x16(point));
 }
 
 // The cell that holds a direction.

@@ -27,6 +27,11 @@ void main()
         cells.cells[at].head = uvec4(0u);
         cells.cells[at].light[0] = vec4(0.0);
         cells.cells[at].light[1] = vec4(0.0);
+        for (uint k = 0u; k < GuideLobes; k++)
+        {
+            cells.cells[at].guide[k] = vec4(0.0);
+            cells.cells[at].learn[k] = ivec4(0);
+        }
         return;
     }
     if ((head.w & CacheAnchored) == 0u)
