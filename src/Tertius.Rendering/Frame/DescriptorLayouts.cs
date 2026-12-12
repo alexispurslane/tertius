@@ -73,8 +73,8 @@ namespace Tertius.Rendering;
 /// and the open share at binding 6 (<see cref="ContactOcclusionPass"/>). One, rewritten on resize.</description></item>
 /// <item><term>contact occlusion</term><description>set 3 of <see cref="ContactOcclusionLayout"/>: the depth pyramid's
 /// finest level as a sampled image, and the surface test image, the motion target, the last and this frame's open share
-/// histories and the composite's open share as storage images (<see cref="ContactOcclusionPass"/>). Two, one per parity of
-/// the drawn frames, rewritten on resize.</description></item>
+/// histories, the composite's open share and the fresh shares as storage images (<see cref="ContactOcclusionPass"/>). Two,
+/// one per parity of the drawn frames, rewritten on resize.</description></item>
 /// <item><term>face surface</term><description>set 3 of <see cref="FaceLightLayout"/>: the surface record of an
 /// environment face, one array image, as a sampled image for the fragment stage (<see cref="FaceSurface"/>). One, written
 /// once.</description></item>
@@ -99,9 +99,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The storage images of a contact occlusion set: the surface test image, the motion target, the last and this frame's
-    /// histories and the composite's open share. Binding 0, the depth pyramid's finest level, is sampled.
+    /// histories, the composite's open share and the fresh shares. Binding 0, the depth pyramid's finest level, is sampled.
     /// </summary>
-    private const uint ContactOcclusionStorageImages = 5;
+    private const uint ContactOcclusionStorageImages = 6;
 
     /// <summary>The screen probe sets (issue #223): one, whose images do not alternate (<see cref="ScreenProbePass"/>).</summary>
     private const uint ScreenProbeSets = 1;
@@ -554,8 +554,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// Set 3 of <see cref="ContactOcclusionLayout"/>: the depth pyramid's finest level (binding 0, sampled), and as storage
-    /// images the surface test image (1), the motion target (2), the last frame's open share history (3), this frame's (4)
-    /// and the composite's open share (5) (Shaders/contact_occlusion.comp).
+    /// images the surface test image (1), the motion target (2), the last frame's open share history (3), this frame's (4),
+    /// the composite's open share (5) and this draw's fresh shares (6) (Shaders/contact_occlusion.comp).
     /// </summary>
     public DescriptorSetLayout ContactOcclusionSet { get; }
 
@@ -1324,6 +1324,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageImage(binding: 3),
             StorageImage(binding: 4),
             StorageImage(binding: 5),
+            StorageImage(binding: 6),
         ];
         return CreateLayout(bindings: bindings, name: "contact occlusion set");
     }

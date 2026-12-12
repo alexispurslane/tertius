@@ -21,7 +21,9 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <summary>The constant_id of tileCornerMeans in shadows.glsl.</summary>
     public const uint TileCornerMeansId = 11;
 
-    // constant_id 12 is unused: the light volume's switch held it until its removal (issue #226).
+    /// <summary>The constant_id of contactOcclusionBlend in contact_occlusion.comp. The light volume's switch held 12 until its
+    /// removal (issue #226).</summary>
+    public const uint ContactOcclusionBlendId = 12;
 
     /// <summary>The constant_id of contactOcclusionOn in composite_pass.glsl.</summary>
     public const uint ContactOcclusionOnId = 13;
@@ -51,6 +53,12 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// <see cref="RendererOptions.DefaultContactOcclusionSlices"/>.
     /// </summary>
     public int ContactOcclusionSlices { get; init; } = RendererOptions.DefaultContactOcclusionSlices;
+
+    /// <summary>
+    /// True in the pipeline of the contact occlusion's second dispatch (<see cref="ContactOcclusionPass"/>), which blends
+    /// each pixel's fresh share into its history. False in the first, which writes the fresh shares.
+    /// </summary>
+    public bool ContactOcclusionBlend { get; init; }
 
     /// <summary>
     /// True when the filter of a local shadow tile reads sixteen corner means, false when it reads nine gathers
@@ -153,6 +161,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (TileCornerMeansId, VkBool(values.TileCornerMeans)),
             (ContactOcclusionOnId, VkBool(values.ContactOcclusionOn)),
             (ContactOcclusionSlicesId, (uint)values.ContactOcclusionSlices),
+            (ContactOcclusionBlendId, VkBool(values.ContactOcclusionBlend)),
             (CacheWarmUpId, VkBool(values.CacheWarmUp)),
         ];
         for (int i = 0; i < rows.Length; i++)
@@ -185,7 +194,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 15;
+    public const int Count = 16;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;
