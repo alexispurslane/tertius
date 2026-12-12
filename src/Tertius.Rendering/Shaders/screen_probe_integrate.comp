@@ -38,7 +38,8 @@ const float CellKernelWidth = 0.2;
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
 // direction and each cell's middle, a Gaussian of width CellKernelWidth, so that the read follows the sphere and not the
 // map's axes. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, as the
-// octahedron's lower faces meet there, and a corner's onto the opposite corner.
+// octahedron's lower faces meet there, and a corner's onto the opposite corner. Near a border's middle a fold can land
+// on a cell that the 3 × 3 cells already hold, and that copy takes no weight, so each cell counts once.
 void cellsAround(vec3 direction, out uint cells[9], out float weights[9])
 {
     ivec2 base = min(ivec2(equalAreaSquare(direction) * float(ProbeCells)), ivec2(ProbeCells - 1u));
@@ -58,15 +59,18 @@ void cellsAround(vec3 direction, out uint cells[9], out float weights[9])
             c.x = last - c.x;
         }
         cells[k] = uint(c.y) * ProbeCells + uint(c.x);
+        bool counted = false;
+        for (int j = 0; j < k; j++)
+            counted = counted || cells[j] == cells[k];
         vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
-        weights[k] = exp((dot(middle, direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
+        weights[k] = counted ? 0.0 : exp((dot(middle, direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
         total += weights[k];
     }
     for (int k = 0; k < 9; k++)
         weights[k] /= total;
 }
 
-// Probe n's filtered cell light at the four cells, weighted.
+// Probe n's filtered cell light at the 3 × 3 cells of cellsAround, weighted.
 vec3 cellLight(uint n, uint cells[9], float weights[9])
 {
     ProbeVectors filtered = ProbeVectors(probe.filtered);

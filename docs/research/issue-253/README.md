@@ -41,7 +41,7 @@ R brought the level nearer the trace, but it grained on rough walls and fell low
 
 ## The production P
 
-The prototype drew 8 GGX directions per pixel and frame from the cells. A single frame of a rough sphere then varied by up to 16 % between neighbouring pixels (`ARoughSurfaceShowsNoSingleStars` with the probes on). The production read has no random part:
+The prototype drew 8 GGX directions per pixel and frame from the cells. A first production draft drew 4, and a single frame of a rough sphere then varied by up to 16 % between neighbouring pixels (`ARoughSurfaceShowsNoSingleStars` with the probes on). The production read has no random part:
 
 - A lobe about as wide as one cell (α = 0.2, roughness 0.45) reads the 3 × 3 filtered cells around its dominant direction. Each cell weighs a Gaussian of its angle to that direction, of width 0.2 rad ("The cell read on curved mirrors").
 - The widest lobe (α = 1) reads the probes' irradiance over π around that direction. With the normal, the eye and the reflection aligned, GGX's D is 1/π at α = 1, so the lobe weights the directions by their cosine alone.

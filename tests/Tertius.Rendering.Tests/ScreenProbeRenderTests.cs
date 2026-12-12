@@ -820,10 +820,12 @@ public sealed class ScreenProbeRenderTests
     /// A rough reflection reads only the probes' light above its surface (#253). The camera stands 1 m above a metal floor
     /// of roughness 0.25, under a black roof that ends 12 m ahead, and looks 8° down. Beyond the roof, the ground glows, as
     /// sunlit ground beyond a hull's shadow does. The floor between the image's middle and its bottom quarter lies 8° to
-    /// 23° below the eye, so its reflections go 8° to 23° up and meet the black roof or the black sky: no light. A cell of
-    /// the probes spans about 14°, so the bilinear read of a cell next to the floor's horizon takes cells below it. A
-    /// probe's ray below the horizon meets the floor itself, not the glowing ground, so those cells hold no glow. The
-    /// screen tracer is off, so the probes give every reflection.
+    /// 23° below the eye, so its reflections go 8° to 23° up and meet the black roof or the black sky: no light. The
+    /// middles of two cells of the probes lie about 25° apart, so the read of the 3 × 3 cells around a direction next to
+    /// the floor's horizon takes cells below it. A probe's ray below the horizon meets the floor itself, not the glowing
+    /// ground, so those cells hold no glow. The glow at the horizon itself lies in the cells next to it, so a read wider
+    /// than its Gaussian of 0.2 rad brings it in: at 0.25 rad the floor read 0.115. The screen tracer is off, so the
+    /// probes give every reflection.
     /// </summary>
     [Fact]
     public void AFloorUnderARoofReflectsNoneOfTheGlowingGroundThatLiesBelowItsHorizon()
