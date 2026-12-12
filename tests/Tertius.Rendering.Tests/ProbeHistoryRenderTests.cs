@@ -369,9 +369,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     {
         float flicker = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true).Flicker;
         float lag = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false).Lag;
-        output.WriteLine(
-            $"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate"
-        );
+        output.WriteLine($"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate");
         flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the long history carries a slow change of the light");
         lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
     }
@@ -401,9 +399,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalm()
     {
         float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true).Flicker;
-        output.WriteLine(
-            $"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate"
-        );
+        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate");
         flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the history's weight rises smoothly with the change");
     }
 
@@ -417,9 +413,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalmWhileABlockSwingsBehindTheEye()
     {
         float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true).Flicker;
-        output.WriteLine(
-            $"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging"
-        );
+        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging");
         flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the reflection reads the change of its own cells");
     }
 
