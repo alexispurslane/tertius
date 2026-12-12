@@ -980,7 +980,7 @@ internal struct ScreenTracePushConstants
     /// <summary>The largest share of a tile's reflection rays, <see cref="GuidedShares.ReflectionCeiling"/>, or 0 with the guiding off.</summary>
     public float ReflectionCeiling;
 
-    /// <summary>The roughness up to which a pixel takes no guided reflection ray (<see cref="GuidedShares.RampStart"/>).</summary>
+    /// <summary>The roughness up to which no reflection ray is guided and every pixel traces its own (<see cref="GuidedShares.RampStart"/>).</summary>
     public float RampStart;
 
     /// <summary>The roughness from which a pixel's reflection share is its tile's share (<see cref="GuidedShares.RampEnd"/>).</summary>

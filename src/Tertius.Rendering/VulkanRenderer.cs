@@ -2714,7 +2714,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 surfaces: surfaceHistory,
                 pyramid: pyramid,
                 specular: specular,
-                guided: LightPyramidPass.SwitchedOn()
+                // A pixel takes guided reflection rays only above GuidedShares.RampStart, so a trace that stops there
+                // builds no light pyramid and runs no share pass.
+                guided: LightPyramidPass.SwitchedOn() && trace.MaxRoughness > GuidedShares.RampStart
             )
         );
         if (images.Guided)

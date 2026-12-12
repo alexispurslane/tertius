@@ -31,7 +31,7 @@ public sealed class GuidedRaysRenderTests
             null,
             () =>
             {
-                VulkanRenderer renderer = Gpu.Headless(width: 64, height: 36, screenTrace: ScreenTrace.Default);
+                VulkanRenderer renderer = Gpu.Headless(width: 64, height: 36, screenTrace: RaysToHalf);
                 try
                 {
                     renderer.ScreenTraceImages.Guided.Should().BeTrue();
@@ -50,11 +50,36 @@ public sealed class GuidedRaysRenderTests
             "off",
             () =>
             {
+                VulkanRenderer renderer = Gpu.Headless(width: 64, height: 36, screenTrace: RaysToHalf);
+                try
+                {
+                    renderer.ScreenTraceImages.Guided.Should().BeFalse();
+                    renderer.Graph.Passes.OfType<LightPyramidPass>().Should().BeEmpty();
+                    renderer.Render(Dark(), 1f);
+                }
+                finally
+                {
+                    Gpu.DisposeAndAssertClean(renderer);
+                }
+            }
+        );
+
+    /// <summary>
+    /// A pixel takes guided reflection rays only above <see cref="GuidedShares.RampStart"/>, so the default trace, which
+    /// stops there, builds no light pyramid and runs no share pass (#284).
+    /// </summary>
+    [Fact]
+    public void ATraceThatStopsAtTheGuidedRampsStartBuildsNoLightPyramidAndRunsNoSharePass() =>
+        WithSwitch(
+            null,
+            () =>
+            {
                 VulkanRenderer renderer = Gpu.Headless(width: 64, height: 36, screenTrace: ScreenTrace.Default);
                 try
                 {
                     renderer.ScreenTraceImages.Guided.Should().BeFalse();
                     renderer.Graph.Passes.OfType<LightPyramidPass>().Should().BeEmpty();
+                    renderer.Graph.Passes.OfType<ScreenTraceSharePass>().Should().BeEmpty();
                     renderer.Render(Dark(), 1f);
                 }
                 finally
@@ -123,7 +148,7 @@ public sealed class GuidedRaysRenderTests
                 (VulkanRenderer renderer, RenderSnapshot scene) = SceneOverFloor(
                     Gpu.Snapshot(Vector3.UnitY),
                     panel: false,
-                    ScreenTrace.Default
+                    RaysToHalf
                 );
                 try
                 {
@@ -145,7 +170,7 @@ public sealed class GuidedRaysRenderTests
         );
 
     private static (VulkanRenderer Renderer, RenderSnapshot Scene) GlowOverFloor() =>
-        SceneOverFloor(Dark(), panel: true, ScreenTrace.Default);
+        SceneOverFloor(Dark(), panel: true, RaysToHalf);
 
     /// <summary>
     /// <paramref name="world"/> with a white floor 1.5 m below the eye, a white wall 7 m ahead, and with

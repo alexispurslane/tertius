@@ -1,14 +1,15 @@
 namespace Tertius.Rendering.Tests;
 
-internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader) : RenderPass
+internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader, ScreenTrace setting) : RenderPass
 {
     private ScreenTraceKernel? kernel;
 
     public override string Name => "test screen trace probe";
 
-    public static ScreenTraceProbe On(VulkanRenderer renderer, string shader)
+    /// <summary>Adds a dispatch of <paramref name="shader"/> under the trace's <paramref name="setting"/>, by default <see cref="ScreenTrace.Default"/>.</summary>
+    public static ScreenTraceProbe On(VulkanRenderer renderer, string shader, ScreenTrace? setting = null)
     {
-        var probe = new ScreenTraceProbe(renderer, shader);
+        var probe = new ScreenTraceProbe(renderer, shader, setting ?? ScreenTrace.Default);
         renderer.Graph.Add(FrameGraph.Stage.ScreenTrace, probe);
         return probe;
     }
@@ -31,7 +32,7 @@ internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader) :
             shaders: shaders,
             layouts: context.Layouts,
             images: renderer.ScreenTraceImages,
-            setting: ScreenTrace.Default,
+            setting: setting,
             constants: renderer.ShadingConstants,
             name: Name,
             shader: shader
