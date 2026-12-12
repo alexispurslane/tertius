@@ -563,6 +563,8 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26, MainFringeMottle10)]
     [InlineData(51, MainFringeMottle20)]
+    [InlineData(64, MainFringeMottle20)]
+    [InlineData(77, MainFringeMottle20)]
     public void ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(int roughness255, float main)
     {
         float mottle = FringeMottleOf(Walk(roughness255 / 255f, readsReflection: false));
@@ -581,6 +583,8 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26, MainDarkShards10)]
     [InlineData(51, MainDarkShards20)]
+    [InlineData(64, MainDarkShards20)]
+    [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsWalkedReflectionHoldsNoDarkShards(int roughness255, int main)
     {
         int shards = DarkShardsOf(Walk(roughness255 / 255f, readsReflection: false));
@@ -598,6 +602,8 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26, MainDarkShards10)]
     [InlineData(51, MainDarkShards20)]
+    [InlineData(64, MainDarkShards20)]
+    [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsStillReflectionHoldsNoDarkShards(int roughness255, int main)
     {
         int shards = DarkShardsOf(StillFrames(roughness255 / 255f));
@@ -740,10 +746,13 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     /// than main's did before #284 (#300, expected 2): the root mean square of the light less its 5 × 5 mean, over the
     /// band's mean light.
     /// </summary>
-    [Fact]
-    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye()
+    [Theory]
+    [InlineData(51)]
+    [InlineData(64)]
+    [InlineData(77)]
+    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye(int roughness255)
     {
-        WalkFrames frames = Walk(51 / 255f, readsReflection: true);
+        WalkFrames frames = Walk(roughness255 / 255f, readsReflection: true);
         float grain = MeasuredFrames.Average(frame =>
         {
             bool[,] band = FootBandOf(frames.TrueReflection[frame], frame);
@@ -754,8 +763,8 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
             );
             return MathF.Sqrt(squares) / pixels.Average(p => walked[p.Y, p.X]);
         });
-        TestReport.Write($"doorway foot grain {grain:F4} at roughness 0.20; main {MainFootGrain20:F4}");
-        output.WriteLine($"doorway foot grain {grain:F4} at roughness 0.20, main {MainFootGrain20:F4}");
+        TestReport.Write($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; main {MainFootGrain20:F4}");
+        output.WriteLine($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, main {MainFootGrain20:F4}");
         grain.Should().BeLessThanOrEqualTo(MainFootGrain20, $"main's doorway foot grained {MainFootGrain20:F4}");
     }
 
