@@ -131,7 +131,12 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
             Model: new StandardShading(Metallic: 0)
         );
         float[] flat = FloorUnderAUniformSky(sky: 1, material: material, rollDegrees: 0);
-        float[] leaning = FloorUnderAUniformSky(sky: 1, material: material, rollDegrees: 0, normalMap: LeaningNormalMap);
+        float[] leaning = FloorUnderAUniformSky(
+            sky: 1,
+            material: material,
+            rollDegrees: 0,
+            normalMap: LeaningNormalMap
+        );
         var excesses = new List<float>();
         for (int top = FirstRow; top + BandRows <= Height; top += BandRows)
         {
@@ -142,7 +147,9 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
                     + $"leaning {BandMean(leaning, top):F4}"
             );
         }
-        excesses.Should().OnlyContain(e => e <= LeaningExcess, "the reflection's division lifts the light at most 2 times");
+        excesses
+            .Should()
+            .OnlyContain(e => e <= LeaningExcess, "the reflection's division lifts the light at most 2 times");
     }
 
     /// <summary>
@@ -157,7 +164,7 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
     private static TextureId LeaningNormalMap(VulkanRenderer renderer)
     {
         float angle = TiltDegrees * MathF.PI / 180;
-        byte Code(float v) => (byte)MathF.Round((v + 1) / 2 * 255);
+        static byte Code(float v) => (byte)MathF.Round((v + 1) / 2 * 255);
         return renderer.CreateTexture(
             new(Width: 1, Height: 1, Rgba: [128, Code(MathF.Sin(angle)), Code(MathF.Cos(angle)), 255], Srgb: false)
         );
@@ -181,7 +188,7 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
         try
         {
             RenderSnapshot scene = Gray(sky);
-            Quaternion roll = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, rollDegrees * MathF.PI / 180);
+            var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, rollDegrees * MathF.PI / 180);
             scene.Camera.Rotation = Quaternion.Concatenate(Gpu.PitchDown(15 * MathF.PI / 180), roll);
             scene.Camera.PreviousRotation = scene.Camera.Rotation;
             scene.Instances.Add(

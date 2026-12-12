@@ -373,7 +373,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         output.WriteLine(
             $"flicker {flicker:F4} against {still:F4} still, lag {lag:F4} rad, the light turning at 2 times the deck's rate"
         );
-        flicker.Should().BeLessThanOrEqualTo(LampCalmShare * still, "the long history carries a slow change of the light");
+        flicker
+            .Should()
+            .BeLessThanOrEqualTo(LampCalmShare * still, "the long history carries a slow change of the light");
         lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
     }
 
@@ -406,7 +408,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         output.WriteLine(
             $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate"
         );
-        flicker.Should().BeLessThanOrEqualTo(LampCalmShare * still, "the history's weight rises smoothly with the change");
+        flicker
+            .Should()
+            .BeLessThanOrEqualTo(LampCalmShare * still, "the history's weight rises smoothly with the change");
     }
 
     /// <summary>
