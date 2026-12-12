@@ -773,9 +773,7 @@ public sealed class ScreenProbeRenderTests
             scene.Instances.Add(
                 Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
             );
-            scene.Instances.Add(
-                Slab(box: box, material: glow, min: new(-3, 1, -11), max: new(3, 1.2f, -6), entity: 2)
-            );
+            scene.Instances.Add(Slab(box: box, material: glow, min: new(-3, 1, -11), max: new(3, 1.2f, -6), entity: 2));
             var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 4);
             float reflection = MeanLuminanceAfterFrames(
                 renderer: renderer,
@@ -828,7 +826,9 @@ public sealed class ScreenProbeRenderTests
             scene.Instances.Add(
                 Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
             );
-            scene.Instances.Add(Slab(box: box, material: metal, min: new(-4, -1, -6.2f), max: new(4, 3, -6), entity: 2));
+            scene.Instances.Add(
+                Slab(box: box, material: metal, min: new(-4, -1, -6.2f), max: new(4, 3, -6), entity: 2)
+            );
             float wall = MeanLuminanceAfterFrames(
                 renderer: renderer,
                 scene: scene,

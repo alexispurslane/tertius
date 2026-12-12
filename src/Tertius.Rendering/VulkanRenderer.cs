@@ -2579,7 +2579,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// under <see cref="NoScreenTrace"/>. The renderer owns them. With <paramref name="hardwareReflections"/> and the probes,
     /// the reflection rays trace the probes' ray scene (<see cref="RendererOptions.HardwareReflections"/>).
     /// </summary>
-    private ScreenTraceImages? AddScreenTracePasses(ShaderLibrary shaders, ScreenTraceSetting setting, bool hardwareReflections)
+    private ScreenTraceImages? AddScreenTracePasses(
+        ShaderLibrary shaders,
+        ScreenTraceSetting setting,
+        bool hardwareReflections
+    )
     {
         if (setting is not ScreenTrace trace)
             return null;
