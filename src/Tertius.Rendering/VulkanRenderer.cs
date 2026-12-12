@@ -2698,9 +2698,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         );
         TemporalSignal specular = CreateSignal(
             shaders: shaders,
-            parameters: SignalParameters.Specular(
-                ReflectedPlaceBelow(trace)
-            ),
+            parameters: SignalParameters.Specular(ReflectedPlaceBelow(trace)),
             name: "indirect specular",
             parts: 1
         );

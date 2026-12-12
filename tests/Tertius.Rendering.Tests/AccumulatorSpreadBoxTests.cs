@@ -183,7 +183,9 @@ public sealed partial class AccumulatorRenderTests
                 Environment.SetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY", mode);
                 renderer = Gpu.Headless(width: Width, height: Height, screenTrace: ScreenTrace.Default);
 
-                renderer.ScreenTraceImages.Specular.Parameters.ReflectedPlaceBelow.Should().BeApproximately(below, 1e-6f);
+                renderer
+                    .ScreenTraceImages.Specular.Parameters.ReflectedPlaceBelow.Should()
+                    .BeApproximately(below, 1e-6f);
             }
             finally
             {
