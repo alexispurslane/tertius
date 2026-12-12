@@ -1,0 +1,25 @@
+build m 0
+deck m 0
+board m 0
+ceil m 0
+windows 7, mean 0.455, standard error 0.007
+build f 0
+deck f 0
+board f 0
+ceil f 0
+windows 7, mean 0.452, standard error 0.007
+deck floor quarter
+frames 100 level 228.30 grain 0.618 (0.0027) step 0.594 flicker 0.0255 (0.00011)
+frames 100 level 228.30 grain 0.619 (0.0027) step 0.594 flicker 0.0255 (0.00011)
+against the other film: mean |a - b| 0.062, 99th percentile 1.00 levels
+deck whole
+frames 100 level 221.05 grain 0.962 (0.0044) step 0.603 flicker 0.0513 (0.00023)
+against the other film: mean |a - b| 0.045, 99th percentile 1.00 levels
+boarding floor
+frames 160 level 75.85 grain 0.697 (0.0092) step 2.593 flicker 2.4973 (0.03293)
+frames 160 level 75.83 grain 0.697 (0.0092) step 2.596 flicker 2.5090 (0.03309)
+against the other film: mean |a - b| 0.868, 99th percentile 4.37 levels
+ceiling
+windows 7, mean 0.455, standard error 0.007
+windows 7, mean 0.452, standard error 0.007
+FDONE
