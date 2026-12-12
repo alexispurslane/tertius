@@ -1,7 +1,6 @@
 using System.Numerics;
-using Tertius.Testing;
-using static Tertius.Rendering.Tests.ReflectionTesting;
 using System.Runtime.InteropServices;
+using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;
 
@@ -24,7 +23,10 @@ public sealed partial class GlossyFloorRenderTests
         string? root = Environment.GetEnvironmentVariable("P268_DUMP");
         if (root is null)
             return;
-        int[] roughnesses = (Environment.GetEnvironmentVariable("P268_ROUGHNESS255") ?? "26,51").Split(',').Select(int.Parse).ToArray();
+        int[] roughnesses =
+        [
+            .. (Environment.GetEnvironmentVariable("P268_ROUGHNESS255") ?? "26,51").Split(',').Select(int.Parse),
+        ];
         int poseFrame = int.Parse(Environment.GetEnvironmentVariable("P268_FRAME") ?? "100");
         int settle = int.Parse(Environment.GetEnvironmentVariable("P268_SETTLE") ?? "256");
         bool sceneDump = (Environment.GetEnvironmentVariable("P268_SCENE") ?? "1") == "1";

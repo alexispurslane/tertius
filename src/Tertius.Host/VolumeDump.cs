@@ -1,5 +1,4 @@
 // Research readout (#191 floor line): writes the frame's scene data and light terms after chosen shown frames.
-using System.Runtime.InteropServices;
 using Tertius.Rendering;
 
 namespace Tertius.Host;

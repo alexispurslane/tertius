@@ -1727,7 +1727,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
         PreparedScene scene = LastScene;
         uint[] indices = ReadBufferWords(geometry.IndexBuffer, offset: 0, bytes: geometry.IndexCount * 4);
         int stride = sizeof(GpuVertex);
-        uint[] vwords = ReadBufferWords(geometry.VertexBuffer, offset: 0, bytes: geometry.VertexBuffer.Size / (ulong)stride * (ulong)stride);
+        uint[] vwords = ReadBufferWords(
+            geometry.VertexBuffer,
+            offset: 0,
+            bytes: geometry.VertexBuffer.Size / (ulong)stride * (ulong)stride
+        );
         ReadOnlySpan<GpuVertex> vertices = MemoryMarshal.Cast<uint, GpuVertex>(vwords);
         var output = new List<float>();
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
@@ -1735,10 +1739,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
         {
             PreparedInstance inst = scene.Placed[i];
             if (inst.Mesh < 0 || inst.Mesh >= meshes.Length)
-            { Console.Error.WriteLine($"tris: instance {i} mesh {inst.Mesh} skipped"); continue; }
+            {
+                Console.Error.WriteLine($"tris: instance {i} mesh {inst.Mesh} skipped");
+                continue;
+            }
             MeshInfo mesh = meshes[inst.Mesh];
             if (mesh.FirstIndex + mesh.IndexCount > indices.Length)
-            { Console.Error.WriteLine($"tris: instance {i} indices out of range"); continue; }
+            {
+                Console.Error.WriteLine($"tris: instance {i} indices out of range");
+                continue;
+            }
             float scale = Math.Max(inst.Scale.X, Math.Max(inst.Scale.Y, inst.Scale.Z));
             if (inst.Position.Length() - mesh.Radius * scale > reach)
                 continue;
@@ -1747,7 +1757,14 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 for (uint c = 0; c < 3; c++)
                 {
                     long vi = mesh.VertexOffset + (long)indices[mesh.FirstIndex + t + c];
-                    System.Numerics.Vector3 p = vi < 0 || vi >= vertices.Length ? new System.Numerics.Vector3(float.NaN) : inst.Position + System.Numerics.Vector3.Transform(vertices[(int)vi].Position * inst.Scale, inst.Rotation);
+                    System.Numerics.Vector3 p =
+                        vi < 0 || vi >= vertices.Length
+                            ? new System.Numerics.Vector3(float.NaN)
+                            : inst.Position
+                                + System.Numerics.Vector3.Transform(
+                                    vertices[(int)vi].Position * inst.Scale,
+                                    inst.Rotation
+                                );
                     output.Add(p.X);
                     output.Add(p.Y);
                     output.Add(p.Z);
@@ -1756,7 +1773,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 {
                     long vi = mesh.VertexOffset + (long)indices[mesh.FirstIndex + t + c];
                     GpuVertex vx = vi < 0 || vi >= vertices.Length ? default : vertices[(int)vi];
-                    System.Numerics.Vector3 vn = System.Numerics.Vector3.Transform(vx.Normal / inst.Scale, inst.Rotation);
+                    var vn = System.Numerics.Vector3.Transform(vx.Normal / inst.Scale, inst.Rotation);
                     output.AddRange([vn.X, vn.Y, vn.Z, vx.TexCoord.X, vx.TexCoord.Y]);
                 }
                 output.Add(i);
@@ -1767,30 +1784,32 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return [.. output];
     }
 
-
-
     /// <summary>Research readout (#191 floor line).</summary>
     internal void DumpResearch(string dir, int frame, bool scene)
     {
-        void W<T>(string name, ReadOnlySpan<T> data) where T : unmanaged =>
+        void W<T>(string name, ReadOnlySpan<T> data)
+            where T : unmanaged =>
             File.WriteAllBytes(Path.Combine(dir, $"{name}-{frame:D3}.bin"), MemoryMarshal.AsBytes(data).ToArray());
-        W<System.Numerics.Vector4>("camera", LastCamera);
-        W<float>("hdr", ReadHdr());
-        W<float>("dd", ReadLevel(image: targets.DirectDiffuse, layer: 0, mip: 0).Values);
-        W<float>("ds", ReadLevel(image: targets.DirectSpecular, layer: 0, mip: 0).Values);
-        W<float>("em", ReadLevel(image: targets.Emissive, layer: 0, mip: 0).Values);
-        W<float>("base", ReadLevel(image: targets.BaseColor, layer: 0, mip: 0).Values);
-        W<float>("spec", ReadLevel(image: targets.Specular, layer: 0, mip: 0).Values);
-        W<float>("normal", ReadNormals());
-        W<float>("dist", ReadDistance());
-        W<GpuFrameConstants>("constants", [LastScene.Constants]);
+        W("camera", LastCamera);
+        W("hdr", ReadHdr());
+        W("dd", ReadLevel(image: targets.DirectDiffuse, layer: 0, mip: 0).Values);
+        W("ds", ReadLevel(image: targets.DirectSpecular, layer: 0, mip: 0).Values);
+        W("em", ReadLevel(image: targets.Emissive, layer: 0, mip: 0).Values);
+        W("base", ReadLevel(image: targets.BaseColor, layer: 0, mip: 0).Values);
+        W("spec", ReadLevel(image: targets.Specular, layer: 0, mip: 0).Values);
+        W("normal", ReadNormals());
+        W("dist", ReadDistance());
+        W("constants", [LastScene.Constants]);
         if (!scene)
             return;
         var lights = new List<GpuLight>();
         foreach (PreparedLight light in LastScene.LightSpan)
             lights.Add(GpuLight.From(light));
-        W<GpuLight>("lights", lights.ToArray());
-        W<uint>("materials", ReadBufferWords(materials.Buffer, offset: 0, bytes: (ulong)materials.Count * (ulong)sizeof(GpuMaterial)));
+        W("lights", lights.ToArray());
+        W(
+            "materials",
+            ReadBufferWords(materials.Buffer, offset: 0, bytes: (ulong)materials.Count * (ulong)sizeof(GpuMaterial))
+        );
         var index = new List<int>();
         var texels = new List<byte>();
         for (int i = 0; i < textures.Count; i++)
@@ -1804,19 +1823,32 @@ public sealed unsafe class VulkanRenderer : IRenderer
             foreach (float x in v)
                 texels.Add((byte)x);
         }
-        W<int>("texindex", index.ToArray());
-        W<byte>("texels", texels.ToArray());
-        W<float>("scene", ReadSceneTriangles(float.PositiveInfinity));
+        W("texindex", index.ToArray());
+        W("texels", texels.ToArray());
+        W("scene", ReadSceneTriangles(float.PositiveInfinity));
         var infos = new List<float>();
         var alphas = new AlphaNames();
         for (int i = 0; i < LastScene.PlacedCount; i++)
         {
             PreparedInstance inst = LastScene.Placed[i];
-            infos.AddRange([inst.Position.X, inst.Position.Y, inst.Position.Z, inst.Radius, inst.Mesh, inst.Material, (uint)inst.Flags, alphas.Add(inst.Alpha.ToString()), (float)inst.PositionInHome.X, (float)inst.PositionInHome.Y, (float)inst.PositionInHome.Z, inst.HoldsLight ? 1 : 0, inst.Map]);
+            infos.AddRange([
+                inst.Position.X,
+                inst.Position.Y,
+                inst.Position.Z,
+                inst.Radius,
+                inst.Mesh,
+                inst.Material,
+                (uint)inst.Flags,
+                alphas.Add(inst.Alpha.ToString()),
+                (float)inst.PositionInHome.X,
+                (float)inst.PositionInHome.Y,
+                (float)inst.PositionInHome.Z,
+                inst.HoldsLight ? 1 : 0,
+                inst.Map,
+            ]);
         }
-        W<float>("instances", infos.ToArray());
+        W("instances", infos.ToArray());
     }
-
 
     internal System.Numerics.Vector4[] LastCamera
     {
@@ -1824,7 +1856,18 @@ public sealed unsafe class VulkanRenderer : IRenderer
         {
             GpuFrameConstants c = LastScene.Constants;
             Matrix4x4 m = c.NearViewProj;
-            return [c.CameraRight, c.CameraUp, c.CameraForward, c.Viewport, c.OutputViewport, new System.Numerics.Vector4(x: m.M11, y: m.M12, z: m.M13, w: m.M14), new System.Numerics.Vector4(x: m.M21, y: m.M22, z: m.M23, w: m.M24), new System.Numerics.Vector4(x: m.M31, y: m.M32, z: m.M33, w: m.M34), new System.Numerics.Vector4(x: m.M41, y: m.M42, z: m.M43, w: m.M44)];
+            return
+            [
+                c.CameraRight,
+                c.CameraUp,
+                c.CameraForward,
+                c.Viewport,
+                c.OutputViewport,
+                new System.Numerics.Vector4(x: m.M11, y: m.M12, z: m.M13, w: m.M14),
+                new System.Numerics.Vector4(x: m.M21, y: m.M22, z: m.M23, w: m.M24),
+                new System.Numerics.Vector4(x: m.M31, y: m.M32, z: m.M33, w: m.M34),
+                new System.Numerics.Vector4(x: m.M41, y: m.M42, z: m.M43, w: m.M44),
+            ];
         }
     }
 
