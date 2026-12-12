@@ -20,10 +20,10 @@ public sealed partial class ProbeLevelRenderTests
         (Vector3 Place, Vector3[] Aims)[] ceiling = CeilingAims(both: false);
         ceiling.Should().NotBeEmpty("the probes on the ceiling above the camera teach the guides of their cells");
         foreach ((Vector3 place, Vector3[] aims) in ceiling)
-            foreach (Vector3 aim in aims)
-                Degrees(aim, OpeningCenter - place)
-                    .Should()
-                    .BeLessThan(15, $"a lobe of the cell at {place} points at the opening");
+        foreach (Vector3 aim in aims)
+            Degrees(aim, OpeningCenter - place)
+                .Should()
+                .BeLessThan(15, $"a lobe of the cell at {place} points at the opening");
     }
 
     /// <summary>
@@ -51,7 +51,10 @@ public sealed partial class ProbeLevelRenderTests
                 both++;
         }
         both.Should()
-            .BeGreaterThanOrEqualTo((int)(0.9 * ceiling.Length), $"{both} of {ceiling.Length} cells aim at both openings");
+            .BeGreaterThanOrEqualTo(
+                (int)(0.9 * ceiling.Length),
+                $"{both} of {ceiling.Length} cells aim at both openings"
+            );
     }
 
     /// <summary>The two openings: guided rays quiet the ceiling's flicker as they do under one opening.</summary>
