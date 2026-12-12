@@ -384,6 +384,40 @@ bool chosenPixelOf(ivec2 block, out ivec2 chosen, out TracingPixel p)
     return false;
 }
 
+#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+// The share of a reflection lobe's width within which a pixel's mirror direction and its block's chosen pixel's must lie
+// for the pixel to take the block's reflection ray (ticket ter-4oow).
+const float LobeFitShare = 0.5;
+
+// Whether the block's reflection ray from its chosen pixel c lies inside the pixel p's own reflection lobe: the two
+// pixels' mirror directions, each its view direction reflected about its lobe normal, lie within LobeFitShare of the
+// reflected lobe's width, 2 atan α, apart (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6, "Shared reflection rays by lobe
+// fit"). The chord between the directions keeps its precision at the roughness floor's lobe of 0.004 rad, and up to
+// MaxRoughness it stays within 0.25 % of its angle. The bound is the angle, not its chord through sin, whose absolute
+// error the Vulkan spec allows up to 2^-11, half the bound at the roughness floor.
+bool insideLobe(TracingPixel p, TracingPixel c)
+{
+    return distance(reflect(-p.V, p.normal), reflect(-c.V, c.normal)) <= 2.0 * LobeFitShare * atan(p.alpha);
+}
+#endif
+
+// How far a pixel's point can lie off a neighbor's plane and still fit it, as a share of the pixel's view depth.
+const float PlaneFitShare = 0.1;
+
+// Whether the block's ray of the kind from its chosen pixel c fits the pixel p, so that p may take its light (the leaving
+// light pass's plan, and the resolve's mean of the rays that fit a pixel, #255): c's plane passes p's surface point
+// within PlaneFitShare of p's view depth, and their geometric normals lie within 25°. With the precise specular
+// history, a reflection ray must also lie inside p's reflection lobe.
+bool fits(TracingPixel p, TracingPixel c)
+{
+    bool fit = abs(dot(p.point - c.point, c.s.geometricNormal)) <= PlaneFitShare * p.viewDepth
+        && dot(p.s.geometricNormal, c.s.geometricNormal) >= SameNormalCosine;
+#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+    fit = fit && insideLobe(p, c);
+#endif
+    return fit;
+}
+
 // The unit tangent and bitangent of a unit normal (Duff et al. 2017), with no branch on the pole.
 void basisOf(vec3 n, out vec3 tangent, out vec3 bitangent)
 {

@@ -1,0 +1,14 @@
+block rays: 1016555
+  unguided miss            rays 0.561  mean    0.000  cv  0.08  share of light 0.000
+  guided miss              rays 0.000  mean    0.000  cv  0.00  share of light 0.000
+  guided, does not count   rays 0.009  mean    0.000  cv  0.00  share of light 0.000
+  lit hit                  rays 0.075  mean   41.202  cv  1.52  share of light 0.138
+  shown unguided hit       rays 0.354  mean   53.593  cv  1.05  share of light 0.853
+  shown guided hit         rays 0.001  mean  133.768  cv  0.31  share of light 0.009
+own rays: 4095269
+  unguided miss            rays 0.565  mean    0.000  cv  0.08  share of light 0.000
+  guided miss              rays 0.000  mean    0.000  cv  0.00  share of light 0.000
+  guided, does not count   rays 0.009  mean    0.000  cv  0.00  share of light 0.000
+  lit hit                  rays 0.077  mean   42.137  cv  1.47  share of light 0.147
+  shown unguided hit       rays 0.347  mean   53.529  cv  1.06  share of light 0.844
+  shown guided hit         rays 0.002  mean  132.371  cv  0.32  share of light 0.009

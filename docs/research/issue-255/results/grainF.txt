@@ -1,0 +1,6 @@
+main   within 12 m  mean  1.512  step  0.433 (0.286)  grain  0.298 (0.197)  history  16.0
+main   beyond 12 m  mean  3.509  step  0.205 (0.058)  grain  0.215 (0.061)
+U      within 12 m  mean  2.011  step  0.731 (0.363)  grain  0.504 (0.250)  history  13.7
+U      beyond 12 m  mean  0.171  step  0.038 (0.220)  grain  0.059 (0.347)
+F      within 12 m  mean  2.286  step  0.443 (0.194)  grain  0.243 (0.106)  history  12.3
+F      beyond 12 m  mean  0.203  step  0.034 (0.165)  grain  0.047 (0.233)

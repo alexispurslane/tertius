@@ -1,0 +1,2 @@
+U: sample mean  26.111 grain  33.334 (1.277)  precise history mean  21.280  history / sample 0.815
+F: sample mean  26.101 grain  12.230 (0.469)  precise history mean  24.567  history / sample 0.941

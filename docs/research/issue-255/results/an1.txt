@@ -1,0 +1,14 @@
+A. history length (slow history alpha) on the floor
+  main  mean  15.97  p10   4.0  median  14.8  p90  29.4  share at most 8: 0.24
+  U     mean  13.69  p10   4.0  median  12.0  p90  25.7  share at most 8: 0.29
+C. reflection grain (full - view1 - view2)
+  main  mean  1.512 grain  0.299 (0.197)
+  U     mean  2.011 grain  0.504 (0.251)
+   the resolved sample (before the history), its grain
+  main  mean  20.694 grain  23.332 (1.127)
+  U     mean  26.111 grain  33.334 (1.277)
+B. block rays by kind (#252)
+  main  no light, distance 0   rays 0.63 mean    2.958 cv  1.41 share of light 0.11 p99    25.68
+  main  shown hit              rays 0.37 mean   42.900 cv  1.15 share of light 0.89 p99   180.35
+  U     no light, distance 0   rays 0.57 mean    0.000 cv  0.15 share of light 0.00 p99     0.00
+  U     shown hit              rays 0.43 mean   51.590 cv  1.12 share of light 1.00 p99   183.94
