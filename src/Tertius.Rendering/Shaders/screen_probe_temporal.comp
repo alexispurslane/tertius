@@ -168,12 +168,19 @@ struct Light
     float frames;
 };
 
-// The display level of a light: its luminance at the frame's exposure, compressed to 0 to 1 as x / (1 + x), about as
-// the eye sees it on the screen.
+// The display level of a light in the stored unit (THE STORED UNIT in screen_probe.glsl): its luminance, at the
+// frame's exposure, compressed to 0 to 1 as x / (1 + x), about as the eye sees it on the screen.
 float levelOf(vec3 light)
 {
-    float x = luminance(light) * exposureScale();
+    float x = luminance(light);
     return x / (1.0 + x);
+}
+
+// The sum of a last frame's history over its taps, `sum`, times `carried`, the ratio of the exposure scales over the
+// taps' weight, bounded as storedLight bounds this frame's light.
+vec3 carriedLight(vec3 sum, float carried)
+{
+    return min(sum * carried, vec3(SceneDisplayLimit));
 }
 
 // The light of `fresh` blended into `last`, whose long history holds at most `cap` frames: the short history follows at
@@ -273,9 +280,13 @@ void main()
             }
             weights += w;
         }
-        light = Light(light.long_ / weights, light.short_ / weights, light.noise / weights, light.frames / weights);
-        reflection = Light(reflection.long_ / weights, reflection.short_ / weights, reflection.noise / weights,
-            reflection.frames / weights);
+        // The last frame's histories hold its exposure scale, so they take this frame's by the ratio of the two
+        // (THE STORED UNIT in screen_probe.glsl).
+        float carried = historyRatio(exposureStops, historyStops) / weights;
+        light = Light(carriedLight(light.long_, carried), carriedLight(light.short_, carried), light.noise / weights,
+            light.frames / weights);
+        reflection = Light(carriedLight(reflection.long_, carried), carriedLight(reflection.short_, carried),
+            reflection.noise / weights, reflection.frames / weights);
     }
     light = followed(light, fresh.rgb, max(follow.x, lightHold.x));
     reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x));

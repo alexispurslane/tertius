@@ -22,14 +22,16 @@ bool screenProbesOn()
 }
 
 // The probes' light at the pixel (screen_probe_integrate.comp), before the material factors: the diffuse irradiance over
-// π, and the reflection, the mean light of the probes' cells over the pixel's specular lobe. Only while screenProbesOn.
+// π, and the reflection, the mean light of the probes' cells over the pixel's specular lobe, in physical units. Only
+// while screenProbesOn. The record holds them times this frame's exposure scale (THE STORED UNIT in screen_probe.glsl).
 IndirectLight screenProbeLightAt(ivec2 pixel)
 {
     uint at = uint(pixel.y) * uint(frame.viewport.x) + uint(pixel.x);
     vec4 record = ScreenProbeLight(frame.screenProbes.xy).v[at];
+    float scale = exposureScale();
     IndirectLight light;
-    light.diffuse = record.rgb;
-    light.specular = unpackSharedExponent(floatBitsToUint(record.a));
+    light.diffuse = record.rgb / scale;
+    light.specular = unpackSharedExponent(floatBitsToUint(record.a)) / scale;
     return light;
 }
 

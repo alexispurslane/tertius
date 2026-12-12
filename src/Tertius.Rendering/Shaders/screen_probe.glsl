@@ -14,6 +14,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "ray_scene.glsl"
+#include "exposure.glsl"
 
 const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
@@ -24,6 +25,20 @@ const float CellAngle = sqrt(CellSolidAngle);
 
 // The most frames of a light's long history (screen_probe_temporal.comp).
 const float LongCap = 48.0;
+
+// THE STORED UNIT (#276, #296). The probes' light per pixel, this frame's (pixelLight) and its histories (history,
+// counts), holds the light times the exposure scale of the frame that wrote it: light near display level whatever the
+// scene's light. The shared-exponent words (shared_exponent.glsl) step by a fixed 3 · 10⁻⁸ below 1.5 · 10⁻⁵. In
+// physical units they held the stars' reflection, about 6 · 10⁻⁷, in steps of about 5 %, and the 48-frame history's
+// blend, smaller than half a step, let the guided rays' noise walk it a whole step at a time: the stars' reflection
+// swung by 3.2 % of its light from frame to frame (#296). A reader in the writing frame divides by its exposure scale
+// (screenProbeLightAt in screen_probe_light.glsl). The temporal filter reads the last frame's histories at the last
+// frame's scale, so it multiplies them by the ratio of this frame's exposure to historyStops (frame.glsl). The probes'
+// cells, harmonics and cache keep full floats in physical units.
+vec3 storedLight(vec3 light)
+{
+    return exposed(light, exposureScale(), SceneDisplayLimit);
+}
 
 // The change of a light over its long history, as a share of the light, where its history starts to follow it, and
 // where it follows in full (THE FOLLOW WEIGHT in screen_probe_integrate.comp).

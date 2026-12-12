@@ -1475,9 +1475,9 @@ public sealed class EnvironmentLightingTests
             // M = 450 |ω|₁ ... has its top and no crease, so the mean of M over a cell lies within a few percent of M
             // there. 7 stops more show M at a display level of about 0.09: the probes' spatial filter weighs each cell by
             // 1 / (1 + its level) against sparkles (#258), and at 10 stops more, a level of 0.75, it took 16% of the
-            // stars' mean, whose cells differ from probe to probe. The center's light swings from frame to frame by about
-            // 3.5% of M (#296), so the test reads its mean over the 32 frames after 15 frames of settling
-            // (docs/research/issue-294).
+            // stars' mean, whose cells differ from probe to probe. Before #296 the center's light swung from frame to frame
+            // by about 3.5% of M, so the test reads its mean over the 32 frames after 15 frames of settling
+            // (docs/research/issue-294). It now swings by under 1% (UnderTheProbesTheStarsReflectionHoldsStillFromFrameToFrame).
             float stops = PhysicalStars + 7;
             var diagonal = Vector3.Normalize(Vector3.One);
             Vector3[,] rough = Sphere(
@@ -1496,6 +1496,73 @@ public sealed class EnvironmentLightingTests
                 center += Luma(rough[Height / 2 + y, Width / 2 + x]) / (21 * 21);
             float expected = Luma(StarField.MeanRadiance(diagonal, PixelAngle));
             center.Should().BeInRange(0.9f * expected, 1.1f * expected, "a probe ray that leaves the scene reads M");
+        }
+
+        /// <summary>
+        /// The most that the stars' reflection under the probes may swing from frame to frame, as the standard deviation of
+        /// the center's light over frames 17 to 96 in M, and the most that one of those frames may fall below their mean,
+        /// as a share of it (#296). On main 1b6a83776 the center swung by 3.2 % of M and fell to 0.872 of M: the probes'
+        /// shared-exponent words held the reflection at star level, about 6 · 10⁻⁷, in steps of about 5 %, and the 48-frame
+        /// history's blend, smaller than half a step, let the guided rays' noise move it a whole step at a time.
+        /// </summary>
+        private const float StarSwing = 0.01f,
+            StarDip = 0.03f;
+
+        /// <summary>
+        /// Under the probes, the stars' reflection on a still rough sphere holds still from frame to frame (#296): over
+        /// frames 17 to 96 its center's light swings by at most <see cref="StarSwing"/> of the stars' mean M, no frame falls
+        /// more than <see cref="StarDip"/> below their mean, and their mean lies within 10 % of M. The view is that of
+        /// <see cref="UnderTheProbesARoughSurfaceReflectsTheStarsMean"/>.
+        /// </summary>
+        [Fact]
+        public void UnderTheProbesTheStarsReflectionHoldsStillFromFrameToFrame()
+        {
+            float stops = PhysicalStars + 7;
+            var diagonal = Vector3.Normalize(Vector3.One);
+            float expected = Luma(StarField.MeanRadiance(diagonal, PixelAngle));
+            VulkanRenderer renderer = StarRenderer(stops, screenProbes: true);
+            try
+            {
+                RenderSnapshot snapshot = OpenSky(Toward(diagonal));
+                AddSphere(
+                    snapshot: snapshot,
+                    mesh: EnvironmentLightingTests.Sphere(renderer),
+                    material: Metal(renderer, 0.45f),
+                    position: new(0, 0, -4),
+                    radius: 2
+                );
+                var centers = new List<float>();
+                for (int frame = 1; frame <= 96; frame++)
+                {
+                    Capture image = Gpu.RenderAndCapture(
+                        renderer: renderer,
+                        snapshot: snapshot,
+                        name: "environment-probes-still-stars"
+                    );
+                    if (frame <= 16)
+                        continue;
+                    float center = 0;
+                    for (int y = -10; y <= 10; y++)
+                    for (int x = -10; x <= 10; x++)
+                        center +=
+                            Luma(RadianceAt(image: image, x: Width / 2 + x, y: Height / 2 + y, exposureStops: stops))
+                            / (21 * 21);
+                    centers.Add(center / expected);
+                }
+
+                float mean = centers.Average();
+                float swing = MathF.Sqrt(centers.Sum(c => (c - mean) * (c - mean)) / centers.Count);
+                TestContext.Current.TestOutputHelper!.WriteLine(
+                    $"mean {mean:F4} M, swing {swing:F4} M, lowest {centers.Min():F4} M"
+                );
+                swing.Should().BeLessThanOrEqualTo(StarSwing, "a still view's reflection holds still");
+                centers.Min().Should().BeGreaterThanOrEqualTo((1 - StarDip) * mean, "no frame dips below the rest");
+                mean.Should().BeInRange(0.9f, 1.1f, "a probe ray that leaves the scene reads M");
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
         }
 
         [Fact]
