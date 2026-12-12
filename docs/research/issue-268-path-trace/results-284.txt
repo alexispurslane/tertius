@@ -71,3 +71,103 @@ halo within 15 %; the last 0.8 px moved to #290). The search for the 0.8 px stop
 - The borrowed ray's weight is one function in the prototype's resolve: borrowedRayWeight(receiver, lobes, factors,
   senderOrigin, direction, hitDistance, senderDensity). A sender must carry its ray's origin (or the hit point), its
   direction, its hit distance (0 for a miss), its light and the density that drew the ray.
+
+#284 production (2026-12-12, aleph, branch issue-284-lobe-weighted-reuse on main d702b4210)
+
+The guided rays' bias. With the ratio estimate at every roughness, the panel test (ReflectionShareRenderTests,
+AGlossyFloorsReflectionOfAGlowingPanel..., 96 frames from 16, floor window FloorBelowPanel) drifted toward the guided
+rays' light. Mean luminance of the specular sample over the window, guided / lobe alone (switch TERTIUS_GUIDED_RAYS=off),
+and the per-pixel variance, guided / lobe:
+
+roughness   main d702b4210         ratio everywhere        E: MIS everywhere       production (A + MIS where guided)
+0.40        0.410/0.432 1.84/3.83  0.591/0.422 6.77/4.88   0.401/0.427 2.55/4.85   0.401/0.422 2.55/4.88
+0.30        0.485/0.480 2.62/3.54  0.622/0.461 7.20/5.81   0.474/0.461 5.21/6.06   0.474/0.461 5.41/5.81
+0.24        0.510/0.521 2.63/3.18  0.574/0.502 5.85/5.60   0.519/0.523 5.59/5.76   0.502 (no guiding below 0.25)
+0.20        0.523/0.528 2.38/2.61  0.561/0.499 5.75/5.33   0.521/0.522 5.98/5.86   0.500
+0.15        0.545/0.547 3.89/3.96  0.605/0.534 6.61/4.89   0.539/0.538 5.80/5.55   0.534
+The standard error of each mean is 0.011 to 0.026. The test runs at 0.40 only, with the bound max(4 errors, 3 %).
+The lobe-only level of production against main: -2.3 % at 0.40, -4.0 % at 0.30, -3.7 % at 0.24, -5.3 % at 0.20, -2.4 % at
+0.15 (from 1 to 2.6 standard errors each).
+
+E: multi-sample importance sampling with the balance heuristic at every roughness (w_i = f_p / sum_j q_j(l_i), the
+sample sum_i w_i L_i, a weight cap of 4 over the rays' count, the senders' densities from their own place, view and
+guided share, no Jacobians). One build, one measurement round. It held the panel's mean (0.4 to 2.9 % at 0.15 to 0.30,
+-6.2 % at 0.40 within 4 errors) and the sunlit sky's, but failed 6 of the 14 #268 tests and the sharpness test:
+  fringe mottle r10 0.2264 (main 0.2118); grain off the edges r10 0.0028 (probes 0.0023); edge error r10 0.7371 (main
+  0.5827), r20 0.8865 (main 0.7811); lamps' halo r10 265 (path trace 201, bound 231), r20 323 (path trace 266, bound
+  306). Walk side edge r10 4.58, r20 10.90. Still dark shards r10 20, r20 31.
+So E is out (the coordinator's rule), and production takes A with the sum where guiding acts:
+  - The guided ramp for reflection rays starts at 0.25 (GuidedShares.RampStart, was 0.10). Below it every ray comes from
+    an unguided lobe and the resolve takes the ratio estimate.
+  - Where guiding acts (guidesReflectionsOf), the resolve takes E's sum. A alone does not pass the panel test: the ratio
+    gave 0.591 against 0.422 at 0.40, where the ramp leaves the full share.
+  No test names ter-fe63's sunlit nose specks; the guided-ray tests in the Rendering suite (GuidedRays*, ReflectionShare*,
+  GuidedShares*) all pass. GuidedSharesTests now holds 0.2 and 0.25 as lobe-only roughnesses.
+
+The still frames' dark shards. ASmoothFloorsStillReflectionHoldsNoDarkShards (#268's DarkShardsOf on the still frame after
+128 still frames at each measured pose, 48, 52 and 56, against the mean of the next 64; bound main's walk / 4: 83 at r10,
+16 at r20). Main d702b4210's still frames: 0 at r10, 7 at r20. The production resolve with the spread box as in OR1: 13 to
+24 at r10, 37 at r20. The shards lie in the lamps' glossy tails, 2 to 10 % of the floor's 99th percentile: the 3 x 3
+filter misses the tail's sparse sparkles for a few frames, the noise history falls at 1/4 per frame, and the box clamps
+the tail's light dark. The knobs, each one build (walk/still shards r10/r20, failures of the 14 #268 tests and the
+sharpness test):
+
+knob                                         walk shards  still shards  failures
+none (production resolve, radius 1)          24/11        14/37         still shards r20
+filter radius 2                              0/6          4/11          r10 side edge 5.60, trail 0.0024, r20 edge error 0.843
+noise fall weight 1/8                        17/5         5/10          trail 0.0024, r20 edge error 0.820, r10 side edge 4.86
+spread window 5 x 5, filter 3 x 3            17/7         17/20         still shards r20, trail 0.0017, r10 side edge 5.17
+place rule's mean over 7 x 7                 13/8         13/37         still shards r20, r10 side edge 4.88
+noise fall 1/4 x camera motion (still: 0)    60/10        4/3           still r10 side edge 5.07; a unit test of the fall
+noise fall 1/4 x (1/2 + motion / 2)          46/5         5/11          still r10 side edge 4.88 (bound 4.7)
+Production takes the last row: a still view's noise is stationary, so the slower fall estimates it better, and the
+orchestrator widened #284's Expected 1 for the still frame at r10 to 1.2 px (walk stays 1 px).
+
+The glowing panel's level against the path trace. The panel scene of ReflectionShareRenderTests (160 x 90, frame 20),
+dumped with 98087468e's scene dump in the research tree r284-proto (PanelResearchDump.cs, Probe284PanelDump), traced by
+pt268's `cam` with a furnace switch (FURNACE=1: each reflected ray brings 1, which gives the floor's specular albedo).
+Per floor pixel the path trace's specular radiance (16384 rays, NODIFFUSE=1) over its albedo (4096 rays) is the specular
+sample's quantity; the wall's and the panel's pixels in the window are 0, as in the renderer, which traces no rays there.
+Mean over the test's window (2021 pixels, 1316 of floor):
+roughness   path trace        main lobe/guided   production lobe/guided
+0.15        0.652 +- 0.001    0.547/0.545        0.534/0.534
+0.24        0.641 +- 0.001    0.521/0.510        0.502/0.502
+0.40        0.537 +- 0.001    0.432/0.410        0.422/0.401
+Every renderer variant, main included, lies 16 to 25 % below the path trace here; production's lobe-only level lies 2 to
+4 % below main's.
+
+The production head's widths and halos (the sharpness test, GlossyFloorRenderTests; walk frame 100 and the still after
+128 frames; side edge in pixels / lamps10 halo in pixels):
+            path trace   main fafcc3939   production walk   production still   bounds walk / still
+r10         3.7 / 201    6.1 / 291        4.50 / 211        4.88 / 200         side 2.7 to 4.7 / 2.5 to 4.9, halo 171 to 231
+r20         11.6 / 266   13.4 / 402       10.83 / 251       11.99 / 250        side 10.6 to 12.6 / 10.4 to 12.8, halo 226 to 306
+The 14 #268 tests on the production head: grain r20 0.0048, r10 0.0012; fringe 0.1328 / 0.0428; walk shards 46 / 5
+(bound 83 / 16); still shards 5 / 11 (same bounds); trail 0.0009; edge error 0.3985 / 0.7217. All pass.
+
+Strokes on the production head. The band: floor pixels (geom.floor_mask) from the row of the door top's mirror
+(geom.project([0, -4, -8]) of the frame) + 25 rows to the image's bottom; r10 display levels (k = 0.5328,
+y = kL / (1 + kL), gamma 1 / 2.2, 0 to 255, luminance); the standard deviation after a 15-pixel box high-pass; walk frames
+60 to 119 (the path trace: the frames it holds, 60 to 116 step 8):
+  main d702b4210    1.708 (band mean 4.01)
+  production        1.608 (band mean 2.72)
+  path trace        2.664 (4096 rays per pixel; its own noise is in it, about 1.50 without it, see above)
+
+The lamps' reflected energy (sum over both lamp windows of the walk's ray mean, still frames 4 to 255, display-linear):
+            path trace   main d702b4210         production
+r10         7246         6527 (still 6271)      5210 (-28.1 %; still 5216)
+r20         7312         6693                   5447 (-25.5 %)
+The ratio estimate keeps a lamp's halo within 15 % of the path trace, but its normalization drops a quarter of the
+lamps' reflected energy (the prototype's R lost 27 %). Main's unnormalized mean keeps 90 % of it.
+
+The deck, interleaved A/B with main 2d751915c's ab_run.sh, 4 runs each, temporal-upscale-timing.json at 1920 x 1080,
+production 45a5159e6 against main 2d751915c: main 8.385 ms, production 8.363 ms (-0.022 ms, within the noise; run
+spreads 0.055 and 0.033). The memory clock read 1258 MHz in every busy sample of every run. Accumulate specular -0.018,
+the resolve +0.011, reflection rays -0.008. An earlier round against main d702b4210 gave +0.006 ms.
+
+The worst case, the same A/B with a research switch in both trees (gbuffer.frag: every surface below roughness 0.6
+takes at most 0.24, so every glossy floor gets its own ray): main 8.593 ms, production 8.749 ms (+0.156 ms, +1.8 %,
+every run differs; spreads 0.040 and 0.109; memory clock 1258 MHz in every busy sample). The resolve +0.126 (0.064 to
+0.190: five rays per pixel, each with its lobe weight), composite +0.040, reflection rays +0.039, accumulate specular
+-0.038. Two earlier clean rounds gave +0.168 (against d702b4210) and +0.183 ms (against 98ff98af5). Two rounds under
+other sessions' load (1-minute load 24 to 40) are left out: runs of 11.4 to 11.9 ms on both sides, shader clocks down
+to 1460 MHz, memory clock 1258 MHz.
