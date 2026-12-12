@@ -166,7 +166,12 @@ public sealed class WalkerTrailRenderTests
 
             float[] probes = renderer.ReadScreenProbeDiffuse();
             float[] open = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
-            probes.Length.Should().Be(Width * Height * 4, "the walk indexes rows of the output's width, so it must draw at the output's size");
+            probes
+                .Length.Should()
+                .Be(
+                    Width * Height * 4,
+                    "the walk indexes rows of the output's width, so it must draw at the output's size"
+                );
             return new(
                 Probes: [.. Enumerable.Range(0, Width * Height).Select(at => Luminance(rgba: probes, at: 4 * at))],
                 Open: [.. Enumerable.Range(0, Width * Height).Select(at => open[2 * at])]

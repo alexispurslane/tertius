@@ -1377,10 +1377,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return
         [
             .. ReadBufferWords(
-                pass.WrittenHistory,
-                offset: 0,
-                bytes: 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height
-            )
+                    pass.WrittenHistory,
+                    offset: 0,
+                    bytes: 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height
+                )
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
     }

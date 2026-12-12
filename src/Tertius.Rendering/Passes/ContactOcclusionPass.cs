@@ -117,7 +117,11 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         barriers.Image(histories[parity], ImageUse.StorageCompute, discard: true);
         barriers.Image(OpenShare, ImageUse.StorageCompute, discard: true);
         barriers.Image(freshShare, ImageUse.StorageCompute, discard: true);
-        context.BeginComputePass(pipeline: freshPipeline, layout: layouts.ContactOcclusionLayout, passSet: sets[parity]);
+        context.BeginComputePass(
+            pipeline: freshPipeline,
+            layout: layouts.ContactOcclusionLayout,
+            passSet: sets[parity]
+        );
         // The blue noise's frame, as the accumulator's dispatches take the draw index modulo 2^32.
         uint drawIndex = unchecked((uint)context.History.DrawIndex);
         context.Vk.CmdPushConstants(
