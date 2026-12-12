@@ -347,6 +347,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         int parity = context.History.Parity;
         placedParity = parity;
         Extent2D extent = context.Extent;
+        WrittenSize = extent;
         (uint probesX, uint probesY) = ProbesOf(extent);
         Begin(context);
 
@@ -478,6 +479,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The probe records that the last frame placed: 2 float4 per probe (see screen_probe.glsl).</summary>
     internal GpuBuffer PlacedRecords => records[placedParity];
+
+    /// <summary>
+    /// The pixel histories that the last frame wrote: the probes' diffuse light per render pixel, a float4 each, in rows of
+    /// <see cref="WrittenSize"/>'s width (screen_probe_temporal.comp). The buffer has room for the targets' full extent.
+    /// </summary>
+    internal GpuBuffer WrittenHistory => histories[placedParity];
+
+    /// <summary>The render size of the last frame, whose pixels <see cref="WrittenHistory"/> holds.</summary>
+    internal Extent2D WrittenSize { get; private set; }
 
     /// <summary>
     /// The cells that the last frame's rays filled, 64 float4 per probe (light, hit distance), while

@@ -510,22 +510,18 @@ public sealed class ContactOcclusionRenderTests
     }
 
     [Fact]
-    public void AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway()
+    public void AContactShadowFadesWithinTwoDrawsAfterItsBlockerMovesAway()
     {
-        float main = RedAround(FilmTheBoxMovingAway(contactOcclusion: false, drawsAfter: 24), FootPoint, ContactCamera);
-        float shared = RedAround(
-            FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 24),
-            FootPoint,
-            ContactCamera
-        );
+        float main = RedAround(FilmTheBoxMovingAway(contactOcclusion: false, drawsAfter: 2), FootPoint, ContactCamera);
+        float shared = RedAround(FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 2), FootPoint, ContactCamera);
 
-        TestReport.Write($"the old foot 24 draws after the box left: {shared:G4} against {main:G4} without the share");
+        TestReport.Write($"the old foot 2 draws after the box left: {shared:G4} against {main:G4} without the share");
         shared
             .Should()
             .BeApproximately(
                 main,
                 0.02f * main,
-                "the share's history keeps at most 8 draws, so the shadow of the box's old place fades by 7/8 in each draw"
+                "the history moves into the range of its neighbors' new shares, which the box no longer darkens (issue #260)"
             );
     }
 
@@ -574,6 +570,70 @@ public sealed class ContactOcclusionRenderTests
                     MeanChangeOfAStillShadow,
                     "the history of 8 draws blends each draw's new slices in at 1/8, so a still share moves little"
                 );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A clamp that takes its neighbors' shares only inside the pass's groups of 8 × 8 pixels gives a pixel on a group's
+    /// edge 6 shares and one in a corner 4, where a pixel inside gets 9. A narrower range pulls a still history to one
+    /// draw's noise more often, which shows as a lattice of flicker with a step of 8 pixels. So the mean change of a still
+    /// shadow's share from one draw to the next must be as small in the groups' edge columns and rows (x or y modulo 8 of 0
+    /// or 7) as in the columns and rows beside them (1 or 6), which see nearly the same shadow.
+    /// </summary>
+    [Fact]
+    public void AStillContactShadowChangesAsLittleOnTheEdgesOfThePassesGroupsAsBesideThem()
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: true, warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+            scene.Instances.Add(ContactFloor(box, white));
+            scene.Instances.Add(ContactBox(box, white));
+            for (int draw = 0; draw < 40; draw++)
+            {
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
+            }
+
+            float[] before = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+            (double Change, int Pixels) edge = (0, 0);
+            (double Change, int Pixels) beside = (0, 0);
+            for (int draw = 40; draw < 72; draw++)
+            {
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
+                float[] after = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+                for (int i = 0; i < Width * Height; i++)
+                {
+                    if (MathF.Min(before[2 * i], after[2 * i]) >= 0.98f)
+                        continue;
+                    float change = MathF.Abs(after[2 * i] - before[2 * i]);
+                    foreach (int place in (ReadOnlySpan<int>)[i % Width % 8, i / Width % 8])
+                    {
+                        if (place is 0 or 7)
+                            edge = (edge.Change + change, edge.Pixels + 1);
+                        else if (place is 1 or 6)
+                            beside = (beside.Change + change, beside.Pixels + 1);
+                    }
+                }
+
+                before = after;
+            }
+
+            double edgeMean = edge.Change / edge.Pixels;
+            double besideMean = beside.Change / beside.Pixels;
+            TestReport.Write(
+                $"still contact shadow over 32 draws: mean change {edgeMean:G4} on the groups' edges ({edge.Pixels} pixels), "
+                    + $"{besideMean:G4} beside them ({beside.Pixels} pixels)"
+            );
+            beside.Pixels.Should().BeGreaterThan(1000, "the box's foot and sides are in shadow");
+            edgeMean.Should().BeLessThan(1.05 * besideMean, "the clamp must not leave a lattice of flicker");
         }
         finally
         {

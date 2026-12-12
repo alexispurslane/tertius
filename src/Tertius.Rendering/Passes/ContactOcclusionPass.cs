@@ -6,21 +6,23 @@ namespace Tertius.Rendering;
 
 /// <summary>
 /// The contact occlusion pass, under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/> (issue
-/// #70): one dispatch of contact_occlusion.comp after the depth pyramid writes each pixel's open share, the share of its
-/// diffuse indirect light that geometry within 0.25 m lets through, blended into a short history. The composite
-/// multiplies the pixel's diffuse indirect light by <see cref="OpenShare"/>.
+/// #70): two dispatches of contact_occlusion.comp after the depth pyramid. The first writes each pixel's fresh share, the
+/// share of its diffuse indirect light that geometry within 0.25 m lets through in this draw. The second clamps each
+/// pixel's history to the range of the fresh shares in its 3 x 3 and blends the fresh share into it (issue #260). The
+/// composite multiplies the pixel's diffuse indirect light by <see cref="OpenShare"/>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The pass owns two histories, which alternate between frames by the parity of the drawn frames, the open share that
-/// the composite reads, and one set per parity. The composite's one light set cannot follow the parity, so the pass
-/// writes the open share apart from the history. Every image stays in the General layout.
+/// the composite reads, the fresh shares, and one set per parity, which both dispatches bind. The composite's one light
+/// set cannot follow the parity, so the pass writes the open share apart from the history. Every image stays in the
+/// General layout.
 /// </para>
 /// <para>Invariants, checked by <see cref="AssertInvariants"/>:</para>
 /// <list type="bullet">
 /// <item>Every image has the size of the targets that the sets bind.</item>
-/// <item>The two histories and the open share are three distinct images: the dispatch reads one history while it writes
-/// the other and the open share.</item>
+/// <item>The two histories, the open share and the fresh shares are four distinct images: the second dispatch reads one
+/// history and the fresh shares while it writes the other history and the open share.</item>
 /// </list>
 /// <para>
 /// The set of each parity binds the other parity's history to read, its own history to write, and the open share.
@@ -42,7 +44,8 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
     private readonly DescriptorLayouts layouts;
-    private readonly Pipeline pipeline;
+    private readonly Pipeline freshPipeline;
+    private readonly Pipeline blendPipeline;
     private readonly GpuImage[] histories = new GpuImage[2];
     private readonly DescriptorSet[] sets;
 
@@ -72,12 +75,19 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         this.surfaces = surfaces;
         sets = [layouts.AllocateContactOcclusionSet(), layouts.AllocateContactOcclusionSet()];
         Create();
-        pipeline = new ComputePipelineDesc
+        freshPipeline = new ComputePipelineDesc
         {
             Name = "contact occlusion",
             Shader = "contact_occlusion.comp",
             Layout = layouts.ContactOcclusionLayout,
-            Constants = constants,
+            Constants = constants with { ContactOcclusionBlend = false },
+        }.Get(device, shaders);
+        blendPipeline = new ComputePipelineDesc
+        {
+            Name = "contact occlusion blend",
+            Shader = "contact_occlusion.comp",
+            Layout = layouts.ContactOcclusionLayout,
+            Constants = constants with { ContactOcclusionBlend = true },
         }.Get(device, shaders);
     }
 
@@ -85,6 +95,9 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 
     /// <summary>The open share of each pixel after the pass, which the composite reads: R the share, G the history's length.</summary>
     public GpuImage OpenShare { get; private set; }
+
+    /// <summary>Each pixel's share of this draw alone, before the history: R the share, or -1 for a pixel without a surface.</summary>
+    private GpuImage freshShare;
 
     public override void Record(FrameContext context)
     {
@@ -103,7 +116,12 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         // Discarded: the pass writes every pixel of the active rectangle, and no reader reads beyond it.
         barriers.Image(histories[parity], ImageUse.StorageCompute, discard: true);
         barriers.Image(OpenShare, ImageUse.StorageCompute, discard: true);
-        context.BeginComputePass(pipeline: pipeline, layout: layouts.ContactOcclusionLayout, passSet: sets[parity]);
+        barriers.Image(freshShare, ImageUse.StorageCompute, discard: true);
+        context.BeginComputePass(
+            pipeline: freshPipeline,
+            layout: layouts.ContactOcclusionLayout,
+            passSet: sets[parity]
+        );
         // The blue noise's frame, as the accumulator's dispatches take the draw index modulo 2^32.
         uint drawIndex = unchecked((uint)context.History.DrawIndex);
         context.Vk.CmdPushConstants(
@@ -114,6 +132,22 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             size: sizeof(uint),
             pValues: &drawIndex
         );
+        Dispatch(context);
+        // The second dispatch reads the fresh shares of each pixel's neighbors, which other groups of the first wrote. The
+        // push constant and the sets stay bound: both pipelines share the layout. The validation layers count every image
+        // that the shader's code names as written by both dispatches, whichever the constant culls, so the barrier names
+        // the history and the open share too. It costs nothing more: the fresh shares already wait for the whole dispatch.
+        barriers.Image(freshShare, ImageUse.StorageCompute);
+        barriers.Image(histories[parity], ImageUse.StorageCompute);
+        barriers.Image(OpenShare, ImageUse.StorageCompute);
+        barriers.Flush(context.Vk, context.CommandBuffer);
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, blendPipeline);
+        Dispatch(context);
+    }
+
+    /// <summary>Records one dispatch of the bound pipeline over the active rectangle.</summary>
+    private static void Dispatch(FrameContext context)
+    {
         Extent2D extent = context.Extent;
         context.Vk.CmdDispatch(
             commandBuffer: context.CommandBuffer,
@@ -144,13 +178,14 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         Contract.Invariant(Distinct());
     }
 
-    [MemberNotNull(nameof(OpenShare))]
+    [MemberNotNull(nameof(OpenShare), nameof(freshShare))]
     private void Create()
     {
         Extent2D extent = targets.Extent;
         histories[0] = CreateImage(extent, "open share history 0");
         histories[1] = CreateImage(extent, "open share history 1");
         OpenShare = CreateImage(extent, "open share");
+        freshShare = CreateImage(extent, "open share fresh");
         PyramidImages pyramid =
             targets.Pyramid ?? throw new UnreachableException("The screen tracer's targets hold the pyramid.");
         for (int parity = 0; parity < sets.Length; parity++)
@@ -162,6 +197,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             layouts.WriteStorageImage(set: set, binding: 3, image: histories[1 - parity]);
             layouts.WriteStorageImage(set: set, binding: 4, image: histories[parity]);
             layouts.WriteStorageImage(set: set, binding: 5, image: OpenShare);
+            layouts.WriteStorageImage(set: set, binding: 6, image: freshShare);
         }
     }
 
@@ -179,18 +215,24 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 
     private bool Fits() =>
         SameExtent(OpenShare.Extent, targets.Extent)
+        && SameExtent(freshShare.Extent, targets.Extent)
         && SameExtent(histories[0].Extent, targets.Extent)
         && SameExtent(histories[1].Extent, targets.Extent);
 
     private static bool SameExtent(Extent2D a, Extent2D b) => a.Width == b.Width && a.Height == b.Height;
 
-    private bool Distinct() => histories[0] != histories[1] && histories[0] != OpenShare && histories[1] != OpenShare;
+    private bool Distinct()
+    {
+        GpuImage[] images = [histories[0], histories[1], OpenShare, freshShare];
+        return images.Distinct().Count() == images.Length;
+    }
 
     private void DestroyImages()
     {
         foreach (GpuImage history in histories)
             history.Dispose();
         OpenShare.Dispose();
+        freshShare.Dispose();
     }
 
     // The pool of the layouts frees the sets.

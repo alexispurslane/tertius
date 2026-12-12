@@ -1365,6 +1365,27 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// The screen probes' diffuse light per render pixel of the last frame, after its temporal filter (issue #223): RGBA
+    /// per pixel, row by row from the top, the irradiance that the composite reads. It holds the last frame's render size
+    /// only, so a row is that size's width, and the length is 4 floats per pixel of that size. A test hook: it waits for the
+    /// device to be idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal float[] ReadScreenProbeDiffuse()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        return
+        [
+            .. ReadBufferWords(
+                    pass.WrittenHistory,
+                    offset: 0,
+                    bytes: 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height
+                )
+                .Select(BitConverter.UInt32BitsToSingle),
+        ];
+    }
+
+    /// <summary>
     /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it
     /// waits for the device to be idle and submits its own copy.
     /// </summary>
