@@ -68,9 +68,9 @@ struct CacheCell
 };
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
-// place in the cache, w unused; then the cache's axes in world axes, a quaternion that turns a world direction into the
-// cache's axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The
-// keys of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
+// place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
+// axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The keys
+// of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; vec4 unused; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
