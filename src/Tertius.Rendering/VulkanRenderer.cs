@@ -2536,7 +2536,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ScreenTraceImages? trace = AddScreenTracePasses(
             shaders: shaders,
             setting: options.ScreenTrace,
-            offScreenRays: options.OffScreenRays
+            hardwareReflections: options.HardwareReflections
         );
         ContactOcclusionPass? contact = AddContactOcclusionPass(shaders);
         // After the tracer, whose light-change mask FSR reads.
@@ -2576,10 +2576,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// <summary>
     /// The screen tracer's images under <see cref="ScreenTrace"/>, with its reflection history; the depth pyramid's pass after the
     /// G-buffer; and the tracer's four passes and the two accumulations in <see cref="FrameGraph.Stage.ScreenTrace"/>. Null
-    /// under <see cref="NoScreenTrace"/>. The renderer owns them. With <paramref name="offScreenRays"/> and the probes, a
-    /// reflection ray that leaves the screen goes on through the probes' ray scene (<see cref="RendererOptions.OffScreenRays"/>).
+    /// under <see cref="NoScreenTrace"/>. The renderer owns them. With <paramref name="hardwareReflections"/> and the probes,
+    /// the reflection rays trace the probes' ray scene (<see cref="RendererOptions.HardwareReflections"/>).
     /// </summary>
-    private ScreenTraceImages? AddScreenTracePasses(ShaderLibrary shaders, ScreenTraceSetting setting, bool offScreenRays)
+    private ScreenTraceImages? AddScreenTracePasses(ShaderLibrary shaders, ScreenTraceSetting setting, bool hardwareReflections)
     {
         if (setting is not ScreenTrace trace)
             return null;
@@ -2614,7 +2614,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 FrameGraph.Stage.ScreenTrace,
                 new LightPyramidPass(device: device, shaders: shaders, layouts: layouts, images: images)
             );
-        AddRayPasses(shaders: shaders, trace: trace, images: images, rays: offScreenRays ? screenProbes : null);
+        AddRayPasses(shaders: shaders, trace: trace, images: images, rays: hardwareReflections ? screenProbes : null);
         Graph.Add(FrameGraph.Stage.ScreenTrace, new AccumulatePass(specular));
         return images;
     }
@@ -2622,7 +2622,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// <summary>
     /// The tracer's passes in <see cref="FrameGraph.Stage.ScreenTrace"/>: the leaving light pass, the reflection rays,
     /// the diffuse rays and the resolve, and while the rays are guided the reflection share. With <paramref name="rays"/>,
-    /// the reflection rays that leave the screen go on through its ray scene (screen_trace_block_rays_off_screen.comp).
+    /// the reflection rays trace its ray scene in place of the screen (screen_trace_block_rays_hardware.comp).
     /// </summary>
     private void AddRayPasses(ShaderLibrary shaders, ScreenTrace trace, ScreenTraceImages images, ScreenProbePass? rays)
     {
@@ -2642,7 +2642,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             FrameGraph.Stage.ScreenTrace,
             new ScreenTraceLeavingLightPass(Kernel("leaving light", "screen_trace_leaving_light.comp"), images)
         );
-        string variant = rays is null ? "" : "_off_screen";
+        string variant = rays is null ? "" : "_hardware";
         ScreenTraceKernel kernel = Kernel("reflection rays", $"screen_trace_block_rays{variant}.comp", rays);
         Graph.Add(
             FrameGraph.Stage.ScreenTrace,
@@ -2650,7 +2650,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 kernel: kernel,
                 images: images,
                 ownRays: kernel.CreateOwnRays(shaders, $"screen_trace_own_rays{variant}.comp"),
-                offScreenRays: rays is not null
+                hardwareReflections: rays is not null
             )
         );
         Graph.Add(

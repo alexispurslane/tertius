@@ -182,7 +182,7 @@ internal sealed class ScreenTraceRaysPass(
     ScreenTraceKernel kernel,
     ScreenTraceImages images,
     OwnRayDispatch ownRays,
-    bool offScreenRays
+    bool hardwareReflections
 ) : RenderPass
 {
     public override string Name => kernel.Name;
@@ -212,8 +212,9 @@ internal sealed class ScreenTraceRaysPass(
         // A miss reads the exposure and the environment map.
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
-        // An off-screen ray's hit is lit with the shadow maps, as a probe ray's hit is (ScreenProbePass).
-        if (offScreenRays)
+        // A hardware reflection's hit that the screen does not show is lit with the shadow maps, as a probe ray's hit is
+        // (ScreenProbePass).
+        if (hardwareReflections)
         {
             barriers.Image(context.Shadows.Image, ImageUse.SampledFragmentCompute);
             context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledFragmentCompute);

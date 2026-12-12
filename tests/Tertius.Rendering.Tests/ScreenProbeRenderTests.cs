@@ -798,6 +798,56 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
+    /// A reflection ray reads the light that the screen already computed for a hit that the screen shows (#247). A rough
+    /// metal wall 6 m ahead stands on a mirror floor, under the test star behind the camera. The wall's light on the
+    /// screen is the star's broad highlight, a specular term. A hit that the ray scene lit on its own would be black,
+    /// because the lit hit takes only diffuse light and glow, and metal has no diffuse color. The wall's mirror image,
+    /// 1 m lower than the wall point below the floor, shows the wall point's own light.
+    /// </summary>
+    [Fact]
+    public void AMirrorRayThatMeetsASurfaceTheScreenShowsCarriesTheScreensLightOfIt()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            MaterialId metal = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0.6f, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0, 0.5f, 1)));
+            scene.Ambient = default;
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
+            );
+            scene.Instances.Add(Slab(box: box, material: metal, min: new(-4, -1, -6.2f), max: new(4, 3, -6), entity: 2));
+            float wall = MeanLuminanceAfterFrames(
+                renderer: renderer,
+                scene: scene,
+                turn: Quaternion.Identity,
+                world: new(0, -0.5f, -6)
+            );
+            float reflection = MeanLuminanceAround(renderer.ReadHdr(), Quaternion.Identity, new(0, -1.5f, -6));
+            wall.Should().BeGreaterThan(0.05f, "the star's highlight lights the metal wall");
+            (reflection / wall)
+                .Should()
+                .BeInRange(0.8f, 1.2f, "the mirror's ray reads the light that the screen shows at the wall point");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// The mean luminance around the pixel of <paramref name="world"/> after 8 frames of <paramref name="scene"/> with the
     /// camera turned by <paramref name="turn"/> (<see cref="MeanLuminanceAround"/>).
     /// </summary>

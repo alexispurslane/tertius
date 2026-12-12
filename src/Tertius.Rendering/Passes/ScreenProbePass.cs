@@ -461,7 +461,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The ray scene and the cache as this frame's probes read them, for the passes after this one in the frame: the
-    /// screen tracer's off-screen rays.
+    /// screen tracer's hardware reflections.
     /// </summary>
     public RaySceneReads Reads =>
         new(

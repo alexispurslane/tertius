@@ -1,6 +1,0 @@
-#version 460
-// The own rays of the screen tracer whose rays go on as hardware rays where they leave the screen
-// (screen_trace_own_rays.glsl, offScreenLightOf in screen_trace.glsl).
-#define TERTIUS_OFF_SCREEN_RAYS
-#extension GL_GOOGLE_include_directive : require
-#include "screen_trace_own_rays.glsl"

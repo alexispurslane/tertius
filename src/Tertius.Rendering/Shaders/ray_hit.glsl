@@ -206,6 +206,18 @@ RayHit traceRay(vec3 origin, vec3 direction, float reach)
     return h;
 }
 
+// The unit normal of a hit's triangle, in world axes, on the side that faces the ray's origin.
+vec3 hitFaceNormal(RayHit h, vec3 direction)
+{
+    RayInstance instance = rayInstance(h.instance);
+    RayVertexWords mesh = RayVertexWords(instance.vertices);
+    uvec3 c = triangleCorners(instance, h.primitive);
+    vec3 p0 = placed(instance, vertexVector(mesh, c.x));
+    vec3 face = cross(placed(instance, vertexVector(mesh, c.y)) - p0, placed(instance, vertexVector(mesh, c.z)) - p0);
+    vec3 normal = normalizedOr(face, -direction);
+    return dot(normal, direction) > 0.0 ? -normal : normal;
+}
+
 // The texture level of detail at a hit: the ray's cone of `spread` rad across `t` m, over the triangle's texels per
 // meter on a map of `size` texels.
 float hitLevelOfDetail(float spread, float t, float uvArea, float worldArea, ivec2 size)

@@ -1,0 +1,6 @@
+#version 460
+// The block rays of the screen tracer that trace the ray scene in place of the screen (screen_trace_block_rays.glsl,
+// traceThroughTheRayScene in screen_trace.glsl).
+#define TERTIUS_HARDWARE_REFLECTIONS
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace_block_rays.glsl"

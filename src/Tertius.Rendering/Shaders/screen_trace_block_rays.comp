@@ -1,4 +1,4 @@
 #version 460
-// The block rays of the screen tracer whose rays end at the screen's edge (screen_trace_block_rays.glsl).
+// The block rays of the screen tracer that walk the screen's depth (screen_trace_block_rays.glsl).
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace_block_rays.glsl"

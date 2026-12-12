@@ -919,7 +919,7 @@ internal struct ScreenTracePushConstants
     /// <summary>1 when every tile's reflection share restarts at the ceiling before this draw (<see cref="ScreenTraceImages.SharesRestart"/>), else 0.</summary>
     public uint SharesRestart;
 
-    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the off-screen rays read, else 0.</summary>
+    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the hardware reflections read, else 0.</summary>
     public ulong TopLevel;
 
     /// <summary>The ray scene's instance table (<see cref="RaySceneReads.Instances"/>), or 0.</summary>
