@@ -115,7 +115,7 @@ public sealed partial class ShadowTilesTests
         // A runner takes a step in every frame, so the tile is drawn in every frame, and the walker takes a step in every
         // other frame, as a caster that follows a slower clock than the frames.
         var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
-        PreparedInstance Runner(int steps) => Caster(entity: 11, position: new(12.5f, 0, 0.5f * steps));
+        static PreparedInstance Runner(int steps) => Caster(entity: 11, position: new(12.5f, 0, 0.5f * steps));
         Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(0), Runner(0)]);
         Frame(tiles, [Spot(entity: 1)], [Room, Door, Walker(1), Runner(1)]);
 
@@ -151,7 +151,8 @@ public sealed partial class ShadowTilesTests
             .. Enumerable
                 .Range(1, 4 * ShadowTiles.JoinFrames)
                 .Select(frame =>
-                    Frame(tiles, [Spot(entity: 1)], [RoomMovedBy(0.6f * frame), Door, Walker((frame + 1) % 2)]).Draws.Single()
+                    Frame(tiles, [Spot(entity: 1)], [RoomMovedBy(0.6f * frame), Door, Walker((frame + 1) % 2)])
+                        .Draws.Single()
                 ),
         ];
 

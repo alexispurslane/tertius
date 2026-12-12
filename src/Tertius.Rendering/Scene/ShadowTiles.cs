@@ -569,7 +569,14 @@ internal sealed class ShadowTiles
         ReadOnlySpan<int> seen
     )
     {
-        SortStill(record: records[layer], frustum: frustum, light: light, placed: placed, deformed: deformed, seen: seen);
+        SortStill(
+            record: records[layer],
+            frustum: frustum,
+            light: light,
+            placed: placed,
+            deformed: deformed,
+            seen: seen
+        );
         CasterRun? staticRun = null;
         if (
             !KeepsStaticDepth(
