@@ -90,4 +90,27 @@ public sealed class LobeSplitUniformTests(ITestOutputHelper output)
             .Should()
             .OnlyContain(r => r >= 0.99f && r <= 1.01f, "design C's ratio estimate of the probes' rays gives the sky's light, as the rays do");
     }
+
+    [Theory]
+    [InlineData(38)]
+    [InlineData(64)]
+    [InlineData(97)]
+    [InlineData(128)]
+    public void UnderAUniformSkyTheCorrectionGivesTheWholeLobesLight(int roughness255)
+    {
+        float[] rays = FloorLight("rays", roughness255 / 255f);
+        float[] correction = FloorLight("correction", roughness255 / 255f);
+        float[] current = FloorLight("current", roughness255 / 255f);
+        var ratios = new List<float>();
+        for (int top = FirstRow; top + BandRows <= Height; top += BandRows)
+        {
+            float ratio = BandMean(correction, top) / BandMean(rays, top);
+            ratios.Add(ratio);
+            string line =
+                $"roughness {roughness255 / 255f:F2} rows {top}-{top + BandRows - 1}: correction/rays {ratio:F4}, current/rays {BandMean(current, top) / BandMean(rays, top):F4}, correction/sky {BandMean(correction, top) / SkyLight:F4}";
+            output.WriteLine(line);
+            TestReport.Write(line);
+        }
+        ratios.Should().OnlyContain(r => r >= 0.99f && r <= 1.01f, "the corrected read gives the whole lobe's light under a uniform sky");
+    }
 }

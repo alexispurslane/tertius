@@ -98,13 +98,13 @@ void main()
     vec3 indirectSpecular = factors.specular * indirect.specular;
     if (contactOcclusionOn)
         indirectDiffuse *= imageLoad(openShare, pixel).r;
-    float share = glossyShare(s.roughness);
+    float share = rayCoreWeightOf(s.normal, V, s.roughness);
     if (screenTraceOn && share > 0.0)
     {
         vec3 glossy = factors.specular * imageLoad(indirectSpecularLight, pixel).rgb;
         vec3 sceneGlossy = reflectionSharedAt(pixel, glossy);
         // #281 B: the probes hold the tail at the share, so the core rays add to it (lobe_split.glsl).
-        indirectSpecular = lobeSplitOn ? indirectSpecular + share * sceneGlossy : mix(indirectSpecular, sceneGlossy, share);
+        indirectSpecular = lobeSplitOn && lobeSplitMode != 4 ? indirectSpecular + share * sceneGlossy : mix(indirectSpecular, sceneGlossy, share);
     }
     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
     if (frame.screenProbes.w == 1u)

@@ -2836,6 +2836,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 // A pixel takes guided reflection rays only above GuidedShares.RampStart, so a trace that stops there
                 // builds no light pyramid and runs no share pass.
                 guided: LightPyramidPass.SwitchedOn() && trace.MaxRoughness > GuidedShares.RampStart
+                    && Environment.GetEnvironmentVariable("TERTIUS_LOBE_SPLIT") is null or "" or "0"
             )
         );
         if (images.Guided)

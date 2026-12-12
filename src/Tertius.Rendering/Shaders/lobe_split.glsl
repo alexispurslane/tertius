@@ -26,6 +26,9 @@ const bool lobeSplitOn = lobeSplitMode != 0;
 // tan² and cos of the core's half-vector angle, 7.2°: one probe cell's 14° radius around the mirror direction.
 const float CoreTanSquared = 0.0159593;
 const float CoreCosine = 0.9921147;
+// The least cosine of the view from the normal at which the core's draw takes the view itself: cos 82.5°, just inside
+// 90° − 7.2°.
+const float CoreViewCosine = 0.1305;
 
 // The tail read's samples of the whole lobe: a fixed Fibonacci set, the same at every pixel, so the read has no noise. The read
 // is the tail's share 1 − s times the mean of its samples outside the core: the plain sum over all samples of the lobe
@@ -44,6 +47,8 @@ struct LobeFrame
     float cosC;    // cos θc'
     bool split;    // the switch is on and the core's cap faces the stretched view in full
     float share;   // s, the core's share of the visible normals; 1 where the split does not hold
+    vec3 view;     // the view that the core's draw uses, in world axes: the pixel's, turned up to CoreViewCosine
+    bool turned;   // whether the view was turned
 };
 
 void lobeBasisOf(vec3 n, out vec3 tangent, out vec3 bitangent)
@@ -62,6 +67,12 @@ LobeFrame lobeFrameOf(vec3 n, vec3 V, float alpha)
     f.n = n;
     float nv = max(dot(n, V), MinNdotV);
     vec3 v = normalize(vec3(dot(V, f.t), dot(V, f.b), nv));
+    // Past 90° − θc from the normal the core's cap reaches behind the silhouette at every alpha (tan θv ≤ cot θc), so a
+    // steeper view draws the core as the view at that angle sees it. The density uses the same turned view.
+    f.turned = lobeSplitMode == 4 && v.z < CoreViewCosine && dot(v.xy, v.xy) > 0.0;
+    if (f.turned)
+        v = vec3(normalize(v.xy) * sqrt(1.0 - CoreViewCosine * CoreViewCosine), CoreViewCosine);
+    f.view = v.x * f.t + v.y * f.b + v.z * n;
     f.vh = normalize(vec3(v.xy * alpha, v.z));
     f.alpha = alpha;
     float tanSq = CoreTanSquared / (alpha * alpha);
@@ -118,6 +129,30 @@ float lobeDensityOf(vec3 n, vec3 V, float alpha, vec3 l)
     float alphaSq = alpha * alpha;
     float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
     return ggxDistribution(n, h, alpha) / (2.0 * lambdaPart);
+}
+
+// The density per steradian of the reflected direction l = reflect(-V, h) of a core draw, h inside the core: the visible
+// normals of the draw's view over s, D(h) G1(v) max(v·h, 0) / (n·v), times the Jacobian 1 / (4 V·h) to the pixel's
+// own reflected direction. Without a turned view it is lobeDensityOf over s.
+float coreDensityOf(LobeFrame f, vec3 V, vec3 h)
+{
+    float nv = max(dot(f.n, f.view), MinNdotV);
+    float alphaSq = f.alpha * f.alpha;
+    float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
+    float turn = f.turned ? max(dot(f.view, h), 0.0) / max(dot(V, h), 1e-4) : 1.0;
+    return ggxDistribution(f.n, h, f.alpha) * turn / (2.0 * lambdaPart * f.share);
+}
+
+// #281 correction (mode 4): the weight of the rays' core light in the reflection, L = mix(X, L_rays(core), weight),
+// with X the probes' read that screen_probe_integrate.comp corrects: the core's share s, faded out over the hand-over
+// band below the trace's MaxRoughness (glossyShare). In the other modes, glossyShare.
+float rayCoreWeightOf(vec3 n, vec3 V, float roughness)
+{
+    if (lobeSplitMode != 4)
+        return glossyShare(roughness);
+    float alpha = flooredRoughness(roughness);
+    float share = glossyShare(roughness);
+    return share > 0.0 ? share * lobeFrameOf(n, V, alpha * alpha).share : 0.0;
 }
 
 // The i-th of the tail read's samples.

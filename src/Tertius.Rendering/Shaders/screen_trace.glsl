@@ -455,7 +455,9 @@ float lobeDensity(ReflectionLobe lobe, vec3 direction)
     {
         // #281 B: the core alone, at the visible normals' density over the core's share (lobe_split.glsl).
         LobeFrame f = lobeFrameOf(lobe.normal, lobe.V, lobe.alpha);
-        if (f.split)
+        if (lobeSplitMode == 4)
+            density = insideCore(f, h) ? coreDensityOf(f, lobe.V, h) : 0.0;
+        else if (f.split)
             density = insideCore(f, h) ? density / f.share : 0.0;
     }
     return density;
@@ -550,10 +552,10 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
     vec3 indirectSpecular = factors.specular * indirect.specular;
     vec3 light = sentDiffuseLight(q, imageLoad(directDiffuseLight, q).rgb, r.diffuse)
         + indirectDiffuse;
-    float share = glossyShare(s.roughness);
+    float share = rayCoreWeightOf(s.normal, V, s.roughness);
     vec3 specular = indirectSpecular;
     if (share > 0.0 && holdsHistory(r.specular))
-        specular = lobeSplitOn ? specular + share * factors.specular * lastLightOf(r.specular)
+        specular = lobeSplitOn && lobeSplitMode != 4 ? specular + share * factors.specular * lastLightOf(r.specular)
             : mix(specular, factors.specular * lastLightOf(r.specular), share);
     vec3 reflection = light
         + surfaceShare(r.diffuse) * imageLoad(directSpecularLight, q).rgb + specular;

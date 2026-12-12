@@ -398,8 +398,13 @@ void main()
         if (probeRaysReflection(s, V, tile, center, distanceToEye, cells, cellWeights, rays))
             cellReflection = rays;
     }
-    reflection = mix(cellReflection, harmonicIrradiance(c, dominant) / max(lobeAbove, LeastShareAbove), wide);
-    float splitShare = lobeSplitOn ? glossyShare(s.roughness) : 0.0;
+    // #281 correction (mode 4): the composite takes mix(X, L_rays(core), c), so X = (L_lobe − c L_core) / (1 − c), with L_core
+    // the cell read at the dominant direction. wide + c ≤ 1 at every roughness.
+    float correction = lobeSplitMode == 4 && screenTraceOn
+        ? rayCoreWeightOf(s.normal, -normalize(viewRayThrough(center)), s.roughness) : 0.0;
+    reflection = mix(cellReflection, harmonicIrradiance(c, dominant) / max(lobeAbove, LeastShareAbove),
+        min(wide / max(1.0 - correction, 1e-3), 1.0));
+    float splitShare = lobeSplitOn && lobeSplitMode != 4 ? glossyShare(s.roughness) : 0.0;
     if (splitShare > 0.0)
     {
         // #281 B: the tail alone, 1 − s times the mean of the lobe's visible-normal samples outside the core, each weighed as a

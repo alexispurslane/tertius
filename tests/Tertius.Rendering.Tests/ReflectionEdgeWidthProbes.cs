@@ -29,6 +29,10 @@ public sealed class ReflectionEdgeWidthProbes
     /// <summary>The rays' MaxRoughness of the rays-only and split renderers: the rays alone up to 0.6.</summary>
     private const float RaysMaxRoughness = 0.7f;
 
+    /// <summary>The correction's ray ceiling, TERTIUS_R281_CEILING, 0.6 by default.</summary>
+    private static float CorrectionCeiling =>
+        float.TryParse(Environment.GetEnvironmentVariable("TERTIUS_R281_CEILING"), System.Globalization.CultureInfo.InvariantCulture, out float c) ? c : 0.6f;
+
     /// <summary>The still frames of a pose; the truth averages the samples of frames 4 to 63, 60 frames.</summary>
     private const int StillFrames = 64,
         TruthFrom = 4;
@@ -43,7 +47,12 @@ public sealed class ReflectionEdgeWidthProbes
     /// <summary>A renderer of the probes' configuration <paramref name="kind"/> at <paramref name="width"/> × <paramref name="height"/>.</summary>
     internal static VulkanRenderer Renderer(string kind, int width, int height)
     {
-        ScreenTrace trace = kind is "current" or "probe-rays" or "probe-rays-cells" ? ScreenTrace.Default : ScreenTrace.Default with { MaxRoughness = RaysMaxRoughness };
+        ScreenTrace trace = kind switch
+        {
+            "current" or "probe-rays" or "probe-rays-cells" => ScreenTrace.Default,
+            "correction" => ScreenTrace.Default with { MaxRoughness = CorrectionCeiling },
+            _ => ScreenTrace.Default with { MaxRoughness = RaysMaxRoughness },
+        };
         string? previous = Environment.GetEnvironmentVariable(SplitVariable);
         string? previousRays = Environment.GetEnvironmentVariable(ProbeRaysVariable);
         Environment.SetEnvironmentVariable(ProbeRaysVariable, kind switch { "probe-rays" => "1", "probe-rays-cells" => "2", _ => null });
@@ -52,6 +61,7 @@ public sealed class ReflectionEdgeWidthProbes
             "split" => "1",
             "split-sky" => "2",
             "split-near" => "3",
+            "correction" => "4",
             _ => null,
         });
         try
@@ -118,7 +128,7 @@ public sealed class ReflectionEdgeWidthProbes
             return;
         string folder = Directory.CreateDirectory(Path.Combine(root, "edge")).FullName;
         WriteGeometry(folder);
-        foreach (string kind in new[] { "current", "split", "probe-rays" })
+        foreach (string kind in (Environment.GetEnvironmentVariable("TERTIUS_R281_KINDS") ?? "current,split,probe-rays").Split(','))
         {
             VulkanRenderer renderer = Renderer(kind, EdgeWidth, EdgeHeight);
             try
@@ -219,7 +229,7 @@ public sealed class ReflectionEdgeWidthProbes
         string folder = Directory.CreateDirectory(Path.Combine(root, "walk")).FullName;
         float roughness = roughness255 / 255f;
         var frames = new Dictionary<string, GlossyFloorRenderTests.WalkFrames>();
-        foreach (string kind in new[] { "current", "split", "probe-rays" })
+        foreach (string kind in (Environment.GetEnvironmentVariable("TERTIUS_R281_KINDS") ?? "current,split,probe-rays").Split(','))
             frames[kind] = GlossyFloorRenderTests.WalkOn(
                 demo: () => Renderer(kind, Width, Height),
                 roughness: roughness,

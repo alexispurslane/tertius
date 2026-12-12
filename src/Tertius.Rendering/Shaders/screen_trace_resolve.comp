@@ -266,7 +266,7 @@ void main()
         // A pixel whose rays all weigh 0 keeps a sample of no light.
         specularLight = rays.light / max(rays.weights, vec3(1e-30));
         // #281 B: the ratio gives the core's mean light; the core holds the share s of the lobe (lobe_split.glsl).
-        if (lobeSplitOn)
+        if (lobeSplitOn && lobeSplitMode != 4)
             specularLight *= lobeFrameOf(p.normal, p.V, p.alpha).share;
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
         ageCode = rays.ageCode;
