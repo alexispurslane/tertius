@@ -475,7 +475,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// 10%. The bound was the grain of the same walk over a floor of roughness 0.6, 0.0074 on main. #298 cut that
     /// floor's grain to 0.0069: a merged block's cell no longer takes its point from a ray below the probe's plane, so
     /// the harmonics no longer put light from below the plane above it. The glossy floor read 0.0074, and the walk's
-    /// video beside main's showed no visible change of its grain.
+    /// video beside main's showed no visible change of its grain. Since #292 the probes trace no ray below their
+    /// surface, and the glossy floor reads 0.0038.
     /// </summary>
     private const float WalkGrainBound = 0.0075f;
 
@@ -673,7 +674,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// on the floor, weighted by light, lags the middle of the block itself on the screen by no more than 2 frames of its
     /// motion, so the reflection reaches the block's new place within 2 frames and leaves no ghost behind it (#258,
     /// criterion 2). A ghost of the old places would pull the reflection's middle back along the path. The eye stands
-    /// level, so the block and its mirror image lie at the same depth and share their column on the screen.
+    /// level, so the block and its mirror image lie at the same depth and share their column on the screen. The lag
+    /// counts from the block's true middle (<see cref="Lags"/>).
     /// </summary>
     [Theory]
     [InlineData(26, false)]
@@ -683,7 +685,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(97, true)]
     public void TheReflectionOfAMovingBlockOnAGlossyFloorLagsItByAtMostTwoFrames(int roughness255, bool upscaling)
     {
-        float lag = ReflectionLag(roughness255 / 255f, upscaling);
+        float lag = Lags(roughness255 / 255f, upscaling).Reflection;
         output.WriteLine($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}");
         TestReport.Write($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}, upscaling {upscaling}");
         lag.Should().BeLessThanOrEqualTo(2, "the reflection follows the block within 2 frames");
@@ -693,25 +695,57 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// A light follows its fresh light by the largest weight of its last 4 frames (THE HOLD in
-    /// screen_probe_temporal.comp, #270). So where the sliding block's reflection has left, the floor lets go of it in 3
-    /// frames, as fast as the reflection reaches the block's new places, and the reflection's light-weighted middle stays
-    /// close to the block's. At roughness 0.38 it lags the block by 0.46 frames. When every pixel forgets its hold, the
-    /// trailing edge falls back to its long history and the lag reads 0.74 frames.
+    /// screen_probe_temporal.comp, #270). So where the sliding block's reflection at roughness 0.38 has left, the floor
+    /// lets go of it in 3 frames, as fast as the reflection reaches the block's new places, and the reflection's
+    /// light-weighted middle lags the block's true middle by at most <see cref="HeldLagBound"/>. Main e9613f551 reads 0.81
+    /// frames, and #292's fix 0.89.
     /// </summary>
     [Fact]
     public void AHeldReflectionLetsGoOfTheMovingBlocksOldPlacesWithinItsHold()
     {
-        float lag = ReflectionLag(roughness: 97 / 255f, upscaling: false);
+        float lag = Lags(roughness: 97 / 255f, upscaling: false).Reflection;
         output.WriteLine($"lag {lag:F2} frames at roughness 0.38 with the hold");
         lag.Should()
             .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
     }
 
-    /// <summary>The most lag, in frames, of the sliding block's reflection at roughness 0.38 with the hold.</summary>
-    private const float HeldLagBound = 0.6f;
+    /// <summary>
+    /// The most lag, in frames, of the sliding block's reflection at roughness 0.38 behind the block's true middle: one
+    /// frame is the most that a held reflection may trail a moving object without the trail showing. Before #292 the
+    /// test read the reflection's middle against the middle of the block's own image, and bounded that difference by
+    /// 0.6. Main read 0 there, but that 0 was the reflection's lag of 0.81 minus the block's own image lag of 0.82
+    /// (<see cref="OwnImageLagBound"/>), so it hid both. #292's fix read 0.60: probes on the floor alone read 0.12, and
+    /// the block's probes alone 0.56.
+    /// </summary>
+    private const float HeldLagBound = 1.0f;
 
-    /// <summary>The mean lag, in frames, of the light-weighted middle of the block's reflection behind the block's own middle.</summary>
-    private static float ReflectionLag(float roughness, bool upscaling)
+    /// <summary>
+    /// The glowing block that slides at 2 m/s over a glossy metal floor of roughness 0.38 draws its own image with a
+    /// light-weighted middle at most <see cref="OwnImageLagBound"/> behind its true middle. A probe on the block's face
+    /// sends rays below the face's plane, and those rays turned back into the face and met its glow. Its cells then held
+    /// the block's own glow, and the probes' history dragged that light behind the block (#292).
+    /// </summary>
+    [Fact]
+    public void AGlowingBlockSlidingOverAGlossyFloorDrawsItsOwnImageWithoutATrail()
+    {
+        float lag = Lags(roughness: 97 / 255f, upscaling: false).Block;
+        output.WriteLine($"the block's own image lags {lag:F2} frames at roughness 0.38");
+        lag.Should().BeLessThanOrEqualTo(OwnImageLagBound, "a probe does not feed its own surface's glow back to it");
+    }
+
+    /// <summary>
+    /// The most lag, in frames, of the sliding block's own image behind its true middle. Main e9613f551 reads 0.82
+    /// frames, and #292's fix, whose probes trace no ray below their own surface, 0.29.
+    /// </summary>
+    private const float OwnImageLagBound = 0.5f;
+
+    /// <summary>
+    /// The mean lags, in frames, of the light-weighted middles of the sliding block's reflection and of the block's own
+    /// image behind the block's true middle. The block moves at one depth, so its true middle on the screen moves by the
+    /// same columns in each frame, and the mean of its true middles over the measured frames is the middle of the still
+    /// block at the middle of the path, once its light settles. The reflection's true middle follows in the same way.
+    /// </summary>
+    private static (float Reflection, float Block) Lags(float roughness, bool upscaling)
     {
         VulkanRenderer renderer = Demo(upscaling);
         try
@@ -735,7 +769,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 MoverStart.Y - MoverSize.Y / 2
             );
             (int top, int bottom) mirrorRows = (RowsBetween(FloorHeight, FloorHeight).top + 2, Height - 1);
-            float behind = 0;
+            float blockMiddles = 0;
+            float mirrorMiddles = 0;
             float? lastMiddle = null;
             float travelled = 0;
             for (int frame = 0; frame <= LastMeasuredFrame; frame++)
@@ -750,12 +785,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 if (lastMiddle is { } last)
                 {
                     travelled += middle - last;
-                    behind += middle - MiddleColumn(hdr, mirrorRows);
+                    blockMiddles += middle;
+                    mirrorMiddles += MiddleColumn(hdr, mirrorRows);
                 }
                 lastMiddle = middle;
             }
-            // The control: the block stands still at the middle of the measured path until its reflection settles. Its
-            // offset is the part of the moving offset that the floor's lobe and the perspective give, not the history.
+            // The true middles: the block stands still at the middle of the measured path until its light settles.
             Move(scene, MoverStart + new Vector3(MoverStep * (FirstMeasuredFrame + LastMeasuredFrame) / 2, 0, 0));
             for (int frame = 0; frame < SettlingFrames; frame++)
             {
@@ -764,9 +799,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 renderer.Render(scene, 1f);
             }
             float[] still = renderer.ReadHdr();
-            float stillOffset = MiddleColumn(still, blockRows) - MiddleColumn(still, mirrorRows);
             int measured = LastMeasuredFrame - FirstMeasuredFrame + 1;
-            return (behind / measured - stillOffset) / (travelled / measured);
+            float columnsPerFrame = travelled / measured;
+            return (
+                (MiddleColumn(still, mirrorRows) - mirrorMiddles / measured) / columnsPerFrame,
+                (MiddleColumn(still, blockRows) - blockMiddles / measured) / columnsPerFrame
+            );
         }
         finally
         {

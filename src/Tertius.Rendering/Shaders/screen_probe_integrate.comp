@@ -21,16 +21,16 @@
 //
 // THE HORIZON (#286). The reflection counts only the directions above the pixel's surface, since the surface hides
 // the rest, as the lobe's weight from the DFG table already counts (specularWeight in lighting.glsl). A probe's cell
-// that the surface's plane cuts holds the light of its part above the plane and the light of the surface itself below
-// it, which is dark on a metal. So the read of the cells divides by the share of the cells' weights above the plane
-// (shareAbove in screen_probe.glsl), and the harmonics' light around the dominant direction divides by the share of
-// its cosine lobe above the plane, (1 + cos θ) / 2, with θ the angle between that direction and the normal. Without
-// the division, a white metal floor of roughness 0.25 under a uniform sky reflected 0.75 of the sky's light near the
-// horizon (UniformSkyReflectionTests), where the dominant direction grazes the floor and half of its cells lie below.
-// On a white non-metal floor of roughness 0.25 the surface's own light below the plane is not dark, and the division
-// lifts it with the sky's. Under a uniform sky of 0.05, the floor's rows just below the horizon read 1.52 times the sky
-// with the division, against 1.43 where the probes' rays below the plane bring no light and 1.38 on main. Issue #292
-// follows those rays up.
+// that the surface's plane cuts holds only the light of its part above the plane, since the probe's rays below the
+// plane bring no light (THE SURFACE BELOW in screen_probe_trace.comp). So the read of the cells divides by the share
+// of the cells' weights above the plane (shareAbove in screen_probe.glsl), and the harmonics' light around the
+// dominant direction divides by the share of its cosine lobe above the plane, (1 + cos θ) / 2, with θ the angle
+// between that direction and the normal. Without the division, a white metal floor of roughness 0.25 under a uniform
+// sky reflected 0.75 of the sky's light near the horizon (UniformSkyReflectionTests), where the dominant direction
+// grazes the floor and half of its cells lie below.
+// Before #292 the cells held the surface's own light below the plane. On a non-metal that light is not dark, and the
+// division lifted it with the sky's: a white non-metal floor of roughness 0.25 under a uniform sky read 1.084 times the
+// shading model's closed form just below the horizon, and now reads 0.999 (UniformSkyReflectionTests).
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -61,11 +61,12 @@ const float MovedCellWeight = 0.05;
 
 // The least share above the surface that the reflection divides by (THE HORIZON). A dominant direction that the
 // geometric normal alone gives lies above the surface, so its share stays at about a half or more, and the division
-// lifts the light at most 2 times. A normal map can lean the direction below the surface. Then its cells hold mostly
-// the surface's own light, and a smaller least share lifted that light: a white non-metal floor whose map leaned 10°
-// away from the eye read 4.71 times the sky at the horizon with a least share of 0.05, against 1.49 with a flat map
-// (UniformSkyReflectionTests). With 0.5 that band reads 1.46, and no band reads more than 1.20 times the flat map's
-// light, against 1.05 times on main.
+// lifts the light at most 2 times. A normal map can lean the direction below the surface. Before #292 its cells then
+// held mostly the surface's own light, and a smaller least share lifted that light: a white non-metal floor whose map
+// leaned 10° away from the eye read 4.71 times the sky at the horizon with a least share of 0.05, against 1.49 with a
+// flat map (UniformSkyReflectionTests). With 0.5 that band read 1.46, and no band read more than 1.20 times the flat map's
+// light, against 1.05 times before #286. Since #292 those cells hold no light below the plane, and no band reads more
+// than 1.13 times the flat map's light.
 const float LeastShareAbove = 0.5;
 
 // THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
