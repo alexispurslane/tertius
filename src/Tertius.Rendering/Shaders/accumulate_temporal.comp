@@ -91,8 +91,9 @@ const float FootprintShare = 0.75;
 const float HoldFrames = 4.0;
 
 // The most frames that a held slow history keeps. At its full length the box kept a sliding block's old light within
-// its width, and the reflection lagged the block by 0.82 frames at roughness 0.2, against the probes' 0.6 (#300).
-const float HeldLength = 2.0;
+// its width, and the reflection lagged the block's true middle by 1.41 frames at roughness 0.2, against the held bound
+// of 1 frame; at 2 frames it lagged 1.05, and at 1 it lags 0.88 (#300).
+const float HeldLength = 1.0;
 
 // The share of the way into the box that the clamp moves a history outside the hold. The box's centre, the 3 x 3
 // filtered sample, is about as noisy as one sample, so a clamp on its noise alone moved a long history to a noisy value
