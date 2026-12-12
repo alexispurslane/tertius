@@ -56,3 +56,18 @@ OR1 1.53. The gate's band of #268 (main 0.55, fix 0.74) is not recorded and thes
 
 Deck, interleaved A/B, 4 runs each, temporal-upscale-timing.json at 1920x1080: main 8.411 ms, OR1 8.366 ms (-0.045,
 accumulate specular -0.021), own rays below 0.25 alone 8.521 ms (one run of 11.5 ms; reflection rays +0.010 ms).
+
+Follow-up (2026-12-12): the orchestrator chose OR1 for production (criterion 1 relaxed to a side edge within 1 px and a
+halo within 15 %; the last 0.8 px moved to #290). The search for the 0.8 px stopped before any new GPU take.
+- What the switch-offs already show: the spread box's radius-1 taps hold most of OR1's extra side edge at r10. With
+  radius 0 (OR0) the edge is 3.5/4.0 px, but r20's grain (0.0092) and the dark shards fail. A narrower footprint at
+  radius 1 (0.5, 0.4) leaves the edge at 4.5 to 4.9 px. The noise history, the temporal accumulation and a tighter block
+  fit were not measured.
+- Specks: #268's dark shard count (over the walk) is 21 at r10 and 10 at r20 for OR1, against 13 and 2 on main
+  fafcc3939. The test's bounds are 83 and 16, so OR1 passes, but it adds 8 and 8 pixels.
+- Worst-case cost on the glossy floor walk: not measured. The prototype tree holds a timing probe
+  (GlossyFloorResearchTiming.cs) and the switches for the search (OWNALONE as a roughness, FITSHARE, HITLOBE, R0BELOW,
+  NOISE0, TEMPORAL0), uncommitted and not built.
+- The borrowed ray's weight is one function in the prototype's resolve: borrowedRayWeight(receiver, lobes, factors,
+  senderOrigin, direction, hitDistance, senderDensity). A sender must carry its ray's origin (or the hit point), its
+  direction, its hit distance (0 for a miss), its light and the density that drew the ray.
