@@ -120,7 +120,7 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The glow's light in the step's second half, in the sky's light: its bright edge takes the exposure about 6 stops
+    /// The glow's light in the step's second half, in the sky's light: its bright edge takes the exposure about 3.7 stops
     /// down.
     /// </summary>
     private const float StepGlow = 64;
@@ -130,18 +130,17 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
 
     /// <summary>
     /// The most that the floor's light in physical units may move in a frame after the step, as a share of its light
-    /// before it. The floor's light holds still within a fraction of this, and a history read at the exposure of the frame
-    /// after its own would be off by the step's 2^±6.
+    /// before it. The floor's light holds within 0.0022, and a history read at the exposure of the frame after its own
+    /// would be off by the step's 2^3.7, about 13 times.
     /// </summary>
     private const float StepShare = 0.02f;
 
     /// <summary>
     /// When the exposure steps between two frames of a still view, the probes' light in physical units holds (#296). A
-    /// glowing panel above the floor fills the view's top fourth and faces the eye. The floor that the test reads lies
-    /// behind the panel's plane, where a ray that meets the panel meets its back, which returns black, so the panel's glow
-    /// lights none of it. After the probes settle, the panel's glow rises 64 times, and the auto exposure, with no time
-    /// constants, follows it down in one frame. A history stored at the exposure of the frame that wrote it must be
-    /// rescaled by the ratio of the reading frame's exposure to that one.
+    /// glowing panel above the floor fills the view's top fourth and faces the eye, and a black box right behind it keeps
+    /// its glow off the floor that the test reads. After the probes settle, the panel's glow rises 64 times, and the auto
+    /// exposure, with no time constants, follows it down in one frame. A history stored at the exposure of the frame that
+    /// wrote it must be rescaled by the ratio of the reading frame's exposure to that one.
     /// </summary>
     [Theory]
     [InlineData(1f, "matte")]
@@ -168,47 +167,13 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
         try
         {
             RenderSnapshot scene = Sky(renderer: renderer, sky: sky, material: FloorOf(material));
-            MaterialId dim = Glow(renderer, new(sky));
-            MaterialId bright = Glow(renderer, new(sky * StepGlow));
-            scene.Instances.Add(
-                Gpu.Instance(
-                    mesh: renderer.CreateMesh(Primitives.Plane(1)),
-                    material: dim,
-                    position: new(0, 1.6f, -3),
-                    scale: new(5, 1, 1.5f),
-                    rotation: ExposureScenes.FacingTheCamera,
-                    radius: 6,
-                    chainDepth: TestChains.CamerasFrame
-                )
-            );
-            int panel = scene.Instances.Count - 1;
-            scene.Instances.Add(
-                Block(
-                    box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
-                    material: renderer.CreateMaterial(Black),
-                    center: new(0, 1.6f, -3.2f),
-                    size: new(10.2f, 3.2f, 0.3f)
-                )
-            );
-            var before = new List<(float Light, float Stops)>();
-            for (int frame = 0; frame < SettlingFrames; frame++)
-            {
-                scene.Time += FrameHistoryTesting.FilmStep;
-                renderer.Render(scene, 1f);
-                if (frame >= SettlingFrames - StepFrames)
-                    before.Add(PhysicalFloor(renderer));
-            }
+            int panel = AddPanel(renderer: renderer, scene: scene, glow: Glow(renderer, new(sky)));
+            List<(float Light, float Stops)> before = Film(renderer: renderer, scene: scene, frames: SettlingFrames);
             float held = before.Average(f => f.Light);
             RenderInstance glowing = scene.Instances[panel];
-            glowing.Material = bright;
+            glowing.Material = Glow(renderer, new(sky * StepGlow));
             scene.Instances[panel] = glowing;
-            var after = new List<(float Light, float Stops)>();
-            for (int frame = 0; frame <= StepFrames; frame++)
-            {
-                scene.Time += FrameHistoryTesting.FilmStep;
-                renderer.Render(scene, 1f);
-                after.Add(PhysicalFloor(renderer));
-            }
+            List<(float Light, float Stops)> after = Film(renderer: renderer, scene: scene, frames: StepFrames + 1);
             foreach ((float light, float stops) in before.Concat(after))
                 output.WriteLine($"{stops,8:F3} stops: {light / held:F5} of the light before the step");
             (after[^1].Stops - before[^1].Stops)
@@ -226,6 +191,52 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Adds the panel of <paramref name="glow"/>, 10 m wide and 3 m tall, 3 m ahead from 0.1 m above the eye up, facing
+    /// the eye, and the black box behind it. Returns the panel's index in the scene's instances.
+    /// </summary>
+    private static int AddPanel(VulkanRenderer renderer, RenderSnapshot scene, MaterialId glow)
+    {
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: renderer.CreateMesh(Primitives.Plane(1)),
+                material: glow,
+                position: new(0, 1.6f, -3),
+                scale: new(5, 1, 1.5f),
+                rotation: ExposureScenes.FacingTheCamera,
+                radius: 6,
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        int panel = scene.Instances.Count - 1;
+        scene.Instances.Add(
+            Block(
+                box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                material: renderer.CreateMaterial(Black),
+                center: new(0, 1.6f, -3.2f),
+                size: new(10.2f, 3.2f, 0.3f)
+            )
+        );
+        return panel;
+    }
+
+    /// <summary>
+    /// Renders <paramref name="frames"/> frames of <paramref name="scene"/>, one film step apart, and returns the floor's
+    /// light of the last <see cref="StepFrames"/> + 1 of them, or of all of them if fewer (<see cref="PhysicalFloor"/>).
+    /// </summary>
+    private static List<(float Light, float Stops)> Film(VulkanRenderer renderer, RenderSnapshot scene, int frames)
+    {
+        var film = new List<(float Light, float Stops)>();
+        for (int frame = 0; frame < frames; frame++)
+        {
+            scene.Time += FrameHistoryTesting.FilmStep;
+            renderer.Render(scene, 1f);
+            if (frame >= frames - StepFrames - 1)
+                film.Add(PhysicalFloor(renderer));
+        }
+        return film;
     }
 
     /// <summary>
