@@ -44,6 +44,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
     uint unused;       // pads the block to 8 bytes
     uvec2 moved;       // 2 uints per probe: the bits of the cells whose rays found new light this frame (MOVED CELLS)
+    uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
+    uvec2 holds;       // the same for this frame
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -112,6 +114,27 @@ uvec2 movedMaskOf(uint index)
 {
     ProbeUints words = ProbeUints(probe.moved);
     return uvec2(words.u[2u * index], words.u[2u * index + 1u]);
+}
+
+// A pixel's moved shares (THE MOVED MARK in screen_probe_integrate.comp) ride in the lowest MovedShareBits bits of its
+// light's red and green words, red the diffuse light's and green the reflection's: the light keeps 15 bits of its
+// mantissa, a relative step of 3 · 10⁻⁵, and pixelLight keeps its size.
+const uint MovedShareBits = 8u;
+const uint MovedShareMask = (1u << MovedShareBits) - 1u;
+
+vec4 withMovedShares(vec4 light, vec2 shares)
+{
+    uvec2 bits = floatBitsToUint(light.rg) & ~MovedShareMask;
+    bits |= uvec2(round(clamp(shares, 0.0, 1.0) * float(MovedShareMask)));
+    return vec4(uintBitsToFloat(bits), light.ba);
+}
+
+// The moved shares of `light`, which keeps its light alone.
+vec2 takeMovedShares(inout vec4 light)
+{
+    uvec2 bits = floatBitsToUint(light.rg);
+    light.rg = uintBitsToFloat(bits & ~MovedShareMask);
+    return vec2(bits & MovedShareMask) / float(MovedShareMask);
 }
 
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the

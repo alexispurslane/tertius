@@ -56,15 +56,14 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// A dark scene: the floor, a doorway 2.4 m wide and 2.5 m tall that glows on it 8 m ahead, and with
     /// <paramref name="lamps"/> two lamps of 15 cm beside it, whose few rays give the probes sparkles. The doorway is the
-    /// scene's second instance. With <paramref name="swingingBlock"/>, a black block of 1 m stands around
-    /// <see cref="SwingMiddle"/>, behind the eye, as the scene's last instance. Each instance has an entity of its own, so
-    /// the frame history follows its motion.
+    /// scene's second instance. With <paramref name="swing"/>, a block of 1 m stands around its middle as the scene's last
+    /// instance. Each instance has an entity of its own, so the frame history follows its motion.
     /// </summary>
     private static RenderSnapshot DoorwayOverAFloor(
         VulkanRenderer renderer,
         MaterialDesc floor,
         bool lamps,
-        bool swingingBlock = false
+        SwingingBlock? swing = null
     )
     {
         RenderSnapshot scene = Dark();
@@ -83,12 +82,14 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             scene.Instances.Add(
                 Block(box: box, material: lamp, center: DoorFoot + new Vector3(x, 0.075f, 0), size: new(0.15f))
             );
-        if (swingingBlock)
+        if (swing is SwingingBlock s)
             scene.Instances.Add(
                 Block(
                     box: box,
-                    material: renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitW, roughness: 1)),
-                    center: SwingMiddle,
+                    material: s.Glow == Vector3.Zero
+                        ? renderer.CreateMaterial(MaterialDesc.Color(Vector4.UnitW, roughness: 1))
+                        : Glow(renderer, s.Glow),
+                    center: s.Middle,
                     size: new(1)
                 )
             );
@@ -175,17 +176,46 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The boil of the floor under a still eye: the spread over <see cref="BoilFrames"/> frames of each block's mean light,
     /// averaged over the blocks, as a share of the floor's mean light. #243's 7-window measure reads the same spread of
-    /// blocks over time on the orbit ceiling. With <paramref name="turn"/>, the whole scene turns with the eye by that
-    /// many rad per frame (<see cref="Turn"/>), so the eye sees the same view. With <paramref name="stillDoorway"/>, the
-    /// doorway stands still in the world while the rest turns. A metal floor has <paramref name="roughness"/>. With
-    /// <paramref name="swingingBlock"/>, a black block swings behind the eye (<see cref="Swing"/>).
+    /// blocks over time on the orbit ceiling. The arguments are those of <see cref="StillFrames"/>.
     /// </summary>
     private static float StillBoil(
         bool metal,
         float turn = 0,
         bool stillDoorway = false,
         float roughness = MetalRoughness,
-        bool swingingBlock = false
+        SwingingBlock? swing = null
+    )
+    {
+        List<float[]> frames =
+        [
+            .. StillFrames(metal: metal, turn: turn, stillDoorway: stillDoorway, roughness: roughness, swing: swing)
+                .Select(BlockMeans),
+        ];
+        int blocks = frames[0].Length;
+        float spread = 0,
+            light = 0;
+        for (int b = 0; b < blocks; b++)
+        {
+            float mean = frames.Average(f => f[b]);
+            spread += MathF.Sqrt(frames.Average(f => (f[b] - mean) * (f[b] - mean)));
+            light += mean;
+        }
+        return spread / light;
+    }
+
+    /// <summary>
+    /// The luminance of <see cref="BoilFrames"/> frames of the floor under a still eye, after <see cref="SettlingFrames"/>.
+    /// With <paramref name="turn"/>, the whole scene turns with the eye by that many rad per frame (<see cref="Turn"/>), so
+    /// the eye sees the same view. With <paramref name="stillDoorway"/>, the doorway stands still in the world while the
+    /// rest turns. A metal floor has <paramref name="roughness"/>. With <paramref name="swing"/>, a block swings
+    /// (<see cref="Swing"/>).
+    /// </summary>
+    private static List<float[,]> StillFrames(
+        bool metal,
+        float turn = 0,
+        bool stillDoorway = false,
+        float roughness = MetalRoughness,
+        SwingingBlock? swing = null
     )
     {
         VulkanRenderer renderer = Demo();
@@ -195,7 +225,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
                 renderer: renderer,
                 floor: FloorMaterial(metal, roughness),
                 lamps: true,
-                swingingBlock: swingingBlock
+                swing: swing
             );
             RenderInstance[] start = [.. scene.Instances];
             int drawn = 0;
@@ -205,29 +235,20 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
                     Turn(scene: scene, start: start, angle: turn * drawn, step: drawn == 0 ? 0 : turn);
                 if (stillDoorway)
                     scene.Instances[1] = start[1];
-                if (swingingBlock)
-                    Swing(scene, drawn);
+                if (swing is SwingingBlock s)
+                    Swing(scene: scene, middle: s.Middle, drawn: drawn);
                 drawn++;
                 Step(renderer, scene);
             }
             for (int frame = 0; frame < SettlingFrames; frame++)
                 Next();
-            var frames = new List<float[]>();
+            var frames = new List<float[,]>();
             for (int frame = 0; frame < BoilFrames; frame++)
             {
                 Next();
-                frames.Add(BlockMeans(LuminanceOf(renderer.ReadHdr())));
+                frames.Add(LuminanceOf(renderer.ReadHdr()));
             }
-            int blocks = frames[0].Length;
-            float spread = 0,
-                light = 0;
-            for (int b = 0; b < blocks; b++)
-            {
-                float mean = frames.Average(f => f[b]);
-                spread += MathF.Sqrt(frames.Average(f => (f[b] - mean) * (f[b] - mean)));
-                light += mean;
-            }
-            return spread / light;
+            return frames;
         }
         finally
         {
@@ -343,24 +364,88 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorsReflectionHoldsItsHistoryWhileABlockSwingsBehindTheEye()
     {
-        float boil = StillBoil(metal: true, roughness: GlossyRoughness, swingingBlock: true);
+        float boil = StillBoil(metal: true, roughness: GlossyRoughness, swing: BehindTheEye);
         output.WriteLine(
             $"boil {boil:F4} of the mean light, metal {GlossyRoughness:F2} floor, a block swinging behind the eye"
         );
         boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the swinging block lies outside the reflection's lobe");
     }
 
-    /// <summary>The swinging block's middle: 2.5 m behind the eye and 1 m above it.</summary>
-    private static readonly Vector3 SwingMiddle = new(0, 1, 2.5f);
+    /// <summary>
+    /// A glowing block swings over the floor, above the eye's view, where the floor's mirror directions near the screen's
+    /// bottom meet it, and the floor's light changes no more from one probe tile to the next than from pixel to pixel
+    /// inside the tiles (#270). Two parts of the integration drew the tiles' squares (screen_probe_integrate.comp): the
+    /// moved mark, which marked every pixel of a tile alike where a probe around it found the block's light new (THE MOVED
+    /// MARK), and the probes' tent, which reached probes that the pixel's tiles let go at the tiles' edges. Main gave 3.54
+    /// on the matte floor and 4.03 on the metal one, the continuous tent alone 0.97 and 2.38, and both fixes 0.86 and
+    /// 0.98. The deck's floor showed the squares where the turning Earth's light through the deck's opening marked its
+    /// probes.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMovedLightDrawsNoProbeTilesOnTheFloor(bool metal)
+    {
+        float ratio = TileEdgeRatio(StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView));
+        output.WriteLine(
+            $"change across the tiles' edges {ratio:F4} times that inside them, {(metal ? "metal 0.38" : "matte")} floor"
+        );
+        ratio.Should().BeLessThanOrEqualTo(TileEdgeBound, "the moved mark follows no tile's edge");
+    }
+
+    /// <summary>A block that glows as bright as the doorway and swings 4.5 m above the floor and 8 m ahead of the eye.</summary>
+    private static readonly SwingingBlock AboveTheView = new(new(0, 3, -8), new(3, 3, 3));
+
+    /// <summary>The side of a probe's tile, in pixels: ProbeTile in screen_probe.glsl.</summary>
+    private const int ProbeTile = 16;
+
+    /// <summary>
+    /// The mean change of the floor's luminance from a pixel to the next across the probe tiles' edges, over its mean change
+    /// between neighbors inside the tiles, in rows and in columns, over all <paramref name="frames"/>. The probes' light
+    /// is smooth across pixels, so a light that does not follow the tiles gives about 1.
+    /// </summary>
+    private static float TileEdgeRatio(IReadOnlyList<float[,]> frames)
+    {
+        (int top, int bottom) = FloorRows();
+        (double Change, long Pairs) edge = (0, 0),
+            inside = (0, 0);
+        void Add(float a, float b, bool acrossAnEdge)
+        {
+            double change = Math.Abs(a - b);
+            if (acrossAnEdge)
+                edge = (edge.Change + change, edge.Pairs + 1);
+            else
+                inside = (inside.Change + change, inside.Pairs + 1);
+        }
+        foreach (float[,] luminance in frames)
+            for (int y = top; y <= bottom; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                if (x + 1 < Width)
+                    Add(a: luminance[y, x], b: luminance[y, x + 1], acrossAnEdge: (x + 1) % ProbeTile == 0);
+                if (y + 1 <= bottom)
+                    Add(a: luminance[y, x], b: luminance[y + 1, x], acrossAnEdge: (y + 1) % ProbeTile == 0);
+            }
+        return (float)(edge.Change / edge.Pairs / (inside.Change / inside.Pairs));
+    }
+
+    /// <summary>The most change across the tiles' edges, as a share of that inside them: a light that follows no tile gives about 1.</summary>
+    private const float TileEdgeBound = 1.05f;
+
+    /// <summary>A block of 1 m that swings around <paramref name="Middle"/> and glows with <paramref name="Glow"/>, or is black where that is 0.</summary>
+    private readonly record struct SwingingBlock(Vector3 Middle, Vector3 Glow);
+
+    /// <summary>A black block that swings 2.5 m behind the eye and 1 m above it.</summary>
+    private static readonly SwingingBlock BehindTheEye = new(new(0, 1, 2.5f), Vector3.Zero);
 
     /// <summary>
     /// Places the swinging block, the scene's last instance, for frame <paramref name="drawn"/>: up to 1 m to either side
-    /// of <see cref="SwingMiddle"/> in a swing of 60 frames, so it moves up to 0.1 m per frame, far past MovedAngle at its
-    /// distance of 2.7 m.
+    /// of <paramref name="middle"/> in a swing of 60 frames, so it moves up to 0.1 m per frame, far past MovedAngle at
+    /// the distances of a few m of the tests' blocks.
     /// </summary>
-    private static void Swing(RenderSnapshot scene, int drawn)
+    private static void Swing(RenderSnapshot scene, Vector3 middle, int drawn)
     {
-        static Vector3 At(int frame) => SwingMiddle + new Vector3(MathF.Sin(frame * MathF.Tau / 60), 0, 0);
+        Vector3 At(int frame) => middle + new Vector3(MathF.Sin(frame * MathF.Tau / 60), 0, 0);
         int last = scene.Instances.Count - 1;
         RenderInstance block = scene.Instances[last];
         block.Position = At(drawn);

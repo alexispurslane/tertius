@@ -24,13 +24,18 @@
 //
 // THE COUNTS RECORD (#271). Beside its long histories in the history, each pixel keeps a record of 4 words, 16 bytes:
 //  - word 0: the frames of the diffuse light's long history and of the reflection's, in 10 bits each, in steps of
-//    1 / FrameSteps of a frame; then the frames since each light's last marked frame, in 6 bits each, at most MostSince;
+//    1 / FrameSteps of a frame; then in bit 20, HeldBit, whether the pixel's holds hold any weight; bits 21 to 31 are free;
 //  - word 1: the noise of the two lights, in two halves;
 //  - words 2 and 3: the short histories of the diffuse light and of the reflection, each in a shared exponent.
 // The filter reads the record at each of its 4 taps, so its size is most of the filter's time. In 32 bytes, with the
 // frames and the diffuse short history in full floats, the filter took 0.404 ms on the deck at 2/3 scale on aleph, and in
 // 16 bytes 0.318 ms, with stills that differ by 0.001 display levels on average. The long history keeps its diffuse light
 // in full floats: in a shared exponent, its blend of 1 / LongCap would round away a change of the light under 5 % to 10 %.
+// The two lights' holds (THE HOLD) fill 30 bits, more than word 0's free 12, so each pixel keeps them in a word of
+// their own, in the holds buffer. The filter reads a tap's holds and writes the pixel's only where HeldBit says that they
+// hold a weight, since most pixels hold none. On the deck, the filter took 0.371 ms with the holds read and written at
+// every pixel, 0.352 ms with HeldBit, and 0.322 ms with no holds at all, against main's 0.317 ms. A read at only the
+// tap of the largest weight took as long as at all 4.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -69,50 +74,86 @@ const float HighestLevel = 0.999;
 // The largest noise, as a variance relative to the short history's level, that its half-float word holds.
 const float MostNoise = 60000.0;
 
-// THE MOTION (#258). A reflection of a moving object changes at once, and a history of 12 frames showed it 8 to 9 frames
-// late, as a trail behind the object. A light of a pixel that THE MOVED MARK in screen_probe_integrate.comp marks, its
-// reflection where it reads a cell of new light, its diffuse light where such a cell lies over its surface,
-// holds at most MovedCap frames, so it lags the object by about MovedCap − 1 frames. Such a light blends alone, with no
-// box. The short cap holds on the last marked frame and the MovedHold − 1 frames after it, so that the light of an object
+// THE MOTION (#258, #270). A reflection of a moving object changes at once, and a history of 12 frames showed it 8 to 9
+// frames late, as a trail behind the object. THE MOVED MARK in screen_probe_integrate.comp gives each light of a pixel its
+// moved share, the share of its probes that found new light for it. A light whose share is MovedFull or more holds at
+// most MovedCap frames, so it lags the object by about MovedCap − 1 frames, and blends alone, with no box. A light whose
+// share is 0 blends with its long history and its box, and a share between them mixes the two blends by its share of
+// MovedFull, so the light changes smoothly from pixel to pixel as its share does. Each frame a light follows by the
+// largest of the weights, min(share / MovedFull, 1), of its last MovedHold frames (THE HOLD). So the light of an object
 // that has left the pixel's view fades about as fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
+//
+// MovedFull, by eye on the deck (#270) and by GlossyFloorRenderTests: at the edge of an object's reflection only some
+// of the probes see the object, so a light that follows in full only at a share of 1 let the reflection of a block that
+// slid over a floor of roughness 0.38 lag it by 0.88 frames, against 0.53 at 0.5 and 0.39 at 0.25, with a hold of one
+// slot (THE HOLD), and 0.46 at 0.5 with this hold. A lower MovedFull narrows the band where the light passes from its
+// long history to its fresh light: at 0.25 the deck's floor showed soft patches of the fresh light's noise where the
+// turning Earth's light marked its probes, and at 0.5 hardly any.
 const float MovedCap = 2.0;
-const float MovedHold = 4.0;
+const float MovedFull = 0.5;
 
-// The frames since the last marked frame of a history without one.
-const float NeverMoved = 1.0e4;
+// THE HOLD. A light's hold is the least weight that each of its next MovedHold − 1 = 3 frames follows by: x the next
+// frame's, the largest weight of this frame and the 2 before it, y the frame's after, and z the third frame's, this
+// frame's weight. Each next frame follows by the larger of its own weight and x, and shifts the hold by one frame, so it
+// follows by the largest weight of its last MovedHold frames. A weight of 1 so holds on its frame and the 3 after it, as
+// #258's mark did. A hold keeps HoldLevels levels in 5 bits per weight: the two lights' 6 weights fill 30 bits of a word.
+// When one slot held the largest share and its age, a smaller share that came after a larger one was lost, and the light
+// of an object's trailing edge fell back to its long history up to 3 frames early.
+const float MovedHold = 4.0;
+const uint HoldBits = 5u;
+const float HoldLevels = float((1u << HoldBits) - 1u);
+
+// The hold of `word` from bit `first`.
+vec3 holdOf(uint word, uint first)
+{
+    uvec3 levels = (uvec3(word) >> (uvec3(0u, 1u, 2u) * HoldBits + first)) & ((1u << HoldBits) - 1u);
+    return vec3(levels) / HoldLevels;
+}
+
+// The holds of the diffuse light and of the reflection in one word, the diffuse light's from bit 0.
+uint holdWord(vec3 light, vec3 reflection)
+{
+    uvec3 l = uvec3(round(clamp(light, 0.0, 1.0) * HoldLevels));
+    uvec3 r = uvec3(round(clamp(reflection, 0.0, 1.0) * HoldLevels));
+    uvec3 shifts = uvec3(0u, 1u, 2u) * HoldBits;
+    uvec3 bits = (l << shifts) | (r << (shifts + 3u * HoldBits));
+    return bits.x | bits.y | bits.z;
+}
+
+// The hold that the frame after a frame of weight `weight` gets from that frame's `hold`.
+vec3 nextHold(vec3 hold, float weight)
+{
+    return max(vec3(hold.yz, 0.0), vec3(weight));
+}
 
 // The steps per frame of a long history's frames in the counts record. Its 10 bits hold up to 1023 / FrameSteps frames,
 // which must stay above LongCap.
 const float FrameSteps = 16.0;
 
-// The most frames since the last marked frame that the counts record holds: the 6 bits hold up to 63. THE MOTION adds 1
-// to the frames read and compares them only with MovedHold, so any value of MovedHold − 1 or more acts as one that never
-// had a marked frame. A pixel at MostSince follows its light as such a pixel.
-const float MostSince = 63.0;
-
-// The counts record of a pixel (THE COUNTS RECORD): its lights' frames, frames since their last marked frame, noise
-// and short histories.
+// The counts record of a pixel (THE COUNTS RECORD): its lights' frames, noise and short histories.
 struct Counts
 {
     vec2 frames;
-    vec2 sinceMoved;
+    bool held;
     vec2 noise;
     vec3 lightShort;
     vec3 reflectionShort;
 };
 
+// The bit of word 0 that says whether the pixel's holds hold any weight (THE COUNTS RECORD).
+const uint HeldBit = 1u << 20;
+
 Counts unpackCounts(uvec4 word)
 {
-    uvec4 fields = uvec4(word.x, word.x >> 10, word.x >> 20, word.x >> 26) & uvec4(0x3FFu, 0x3FFu, 0x3Fu, 0x3Fu);
-    return Counts(vec2(fields.xy) / FrameSteps, vec2(fields.zw), unpackHalf2x16(word.y),
+    uvec2 frames = uvec2(word.x, word.x >> 10) & 0x3FFu;
+    return Counts(vec2(frames) / FrameSteps, (word.x & HeldBit) != 0u, unpackHalf2x16(word.y),
         unpackSharedExponent(word.z), unpackSharedExponent(word.w));
 }
 
 uvec4 packCounts(Counts c)
 {
     uvec2 frames = uvec2(round(c.frames * FrameSteps));
-    uvec2 since = uvec2(min(c.sinceMoved, vec2(MostSince)));
-    return uvec4(frames.x | (frames.y << 10) | (since.x << 20) | (since.y << 26), packHalf2x16(c.noise),
+    return uvec4(frames.x | (frames.y << 10) | (c.held ? HeldBit : 0u), packHalf2x16(c.noise),
         packSharedExponent(c.lightShort), packSharedExponent(c.reflectionShort));
 }
 
@@ -166,6 +207,19 @@ Light blended(Light last, vec3 fresh, float cap)
     return l;
 }
 
+// The blend of `fresh` into `last` for a light that follows its moved blend by the weight `moved`, from 0 to 1 (THE MOTION).
+Light followed(Light last, vec3 fresh, float moved)
+{
+    if (moved <= 0.0)
+        return blended(last, fresh, LongCap);
+    Light quick = blended(last, fresh, MovedCap);
+    if (moved >= 1.0)
+        return quick;
+    Light slow = blended(last, fresh, LongCap);
+    return Light(mix(slow.long_, quick.long_, moved), mix(slow.short_, quick.short_, moved),
+        mix(slow.noise, quick.noise, moved), mix(slow.frames, quick.frames, moved));
+}
+
 void main()
 {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -174,8 +228,7 @@ void main()
         return;
     uint at = uint(pixel.y * viewport.x + pixel.x);
     vec4 fresh = ProbeVectors(probe.pixelLight).v[at];
-    bvec2 moved = notEqual(floatBitsToUint(fresh.rg) & 0x80000000u, uvec2(0u));
-    fresh.rg = abs(fresh.rg);
+    vec2 shares = takeMovedShares(fresh);
     vec3 freshReflection = unpackSharedExponent(floatBitsToUint(fresh.a));
     vec2 center = vec2(pixel) + 0.5;
     Reprojection r = reprojectionOf(readPlace(center, imageLoad(motionTarget, pixel)),
@@ -183,10 +236,12 @@ void main()
     ivec2 last = ivec2(frame.previousViewport.xy);
     ProbeVectors lastHistory = ProbeVectors(probe.lastHistory);
     ProbeVectors lastCounts = ProbeVectors(probe.lastCounts);
+    ProbeUints lastHolds = ProbeUints(probe.lastHolds);
     Light light = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
     Light reflection = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
-    // The frames since the last marked frame of the diffuse light and of the reflection.
-    vec2 sinceMoved = vec2(NeverMoved);
+    // The holds of the diffuse light and of the reflection from the last frames (THE HOLD).
+    vec3 lightHold = vec3(0.0);
+    vec3 reflectionHold = vec3(0.0);
     if (holdsHistory(r))
     {
         float weights = 0.0;
@@ -207,18 +262,27 @@ void main()
             reflection.short_ += w * counts.reflectionShort;
             reflection.noise += w * counts.noise.y;
             reflection.frames += w * counts.frames.y;
-            sinceMoved = min(sinceMoved, counts.sinceMoved + 1.0);
+            if (counts.held)
+            {
+                uint holds = lastHolds.u[t];
+                lightHold = max(lightHold, holdOf(holds, 0u));
+                reflectionHold = max(reflectionHold, holdOf(holds, 3u * HoldBits));
+            }
             weights += w;
         }
         light = Light(light.long_ / weights, light.short_ / weights, light.noise / weights, light.frames / weights);
         reflection = Light(reflection.long_ / weights, reflection.short_ / weights, reflection.noise / weights,
             reflection.frames / weights);
     }
-    sinceMoved = min(mix(sinceMoved, vec2(0.0), moved), vec2(NeverMoved));
-    light = blended(light, fresh.rgb, sinceMoved.x < MovedHold ? MovedCap : LongCap);
-    reflection = blended(reflection, freshReflection, sinceMoved.y < MovedHold ? MovedCap : LongCap);
+    // The weights that this frame's moved shares give the two lights.
+    vec2 follow = min(shares / MovedFull, 1.0);
+    light = followed(light, fresh.rgb, max(follow.x, lightHold.x));
+    reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x));
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
-    Counts counts = Counts(vec2(light.frames, reflection.frames), sinceMoved, vec2(light.noise, reflection.noise),
+    uint holds = holdWord(nextHold(lightHold, follow.x), nextHold(reflectionHold, follow.y));
+    Counts counts = Counts(vec2(light.frames, reflection.frames), holds != 0u, vec2(light.noise, reflection.noise),
         light.short_, reflection.short_);
     ProbeVectors(probe.counts).v[at] = uintBitsToFloat(packCounts(counts));
+    if (counts.held)
+        ProbeUints(probe.holds).u[at] = holds;
 }
