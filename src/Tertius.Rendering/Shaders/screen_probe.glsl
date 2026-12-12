@@ -13,14 +13,12 @@
 
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#include "ray_scene.glsl"
 
 const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
 const uint CellCount = ProbeCells * ProbeCells;
 const float CellSolidAngle = 4.0 * 3.14159265358979 / float(CellCount);
-// The reach of a ray and the hit distance of a ray that leaves the scene, in m: past the Moon's orbit, so that a ray
-// through a window in orbit meets the Earth 400 km away and takes its sunlit color (issue #219).
-const float MissDistance = 1.0e9;
 
 // ScreenProbePush in C#.
 layout(push_constant, std430) uniform ScreenProbePushBlock
@@ -46,10 +44,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
     uint unused;       // pads the block to 8 bytes
 } probe;
-
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer ProbeVectors { vec4 v[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) buffer ProbeFloats { float f[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) buffer ProbeUints { uint u[]; };
+#define RAY_SCENE_PUSH probe
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its
 // geometric normal with its pixel.
@@ -82,14 +77,6 @@ void writeProbe(uint index, ProbeRecord r)
     records.v[2u * index + 1u] = vec4(r.normal, uintBitsToFloat(uint(r.pixel.x) | (uint(r.pixel.y) << 16)));
 }
 
-// A 32-bit hash (Jarzynski and Olano 2020, pcg).
-uint probeHash(uint v)
-{
-    uint state = v * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
 // The place of a probe's rays inside every cell in a frame: a hash of the probe and the frame, so that each frame's place
 // is independent of the last one's. The probe's rays go where the last frame found light (screen_probe_trace.comp), and
 // a fair mean needs that choice to be independent of where this frame's rays land. The R2 sequence over the frames, which
@@ -100,43 +87,6 @@ vec2 cellJitter(uint frameIndex, uint index)
 {
     uint h = probeHash(index ^ probeHash(frameIndex));
     return vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
-}
-
-// The equal-area octahedral map (Clarberg 2008, "Fast Equal-Area Mapping of the (Hemi)Sphere using SIMD"): a point of
-// the unit square to a unit direction, so that equal areas of the square cover equal solid angles.
-vec3 equalAreaDirection(vec2 square)
-{
-    vec2 p = square * 2.0 - 1.0;
-    vec2 a = abs(p);
-    float signedDistance = 1.0 - (a.x + a.y);
-    float r = 1.0 - abs(signedDistance);
-    float phi = (r == 0.0 ? 1.0 : (a.y - a.x) / r + 1.0) * (3.14159265358979 / 4.0);
-    float z = signedDistance >= 0.0 ? 1.0 - r * r : -(1.0 - r * r);
-    float s = r * sqrt(max(2.0 - r * r, 0.0));
-    return vec3((p.x >= 0.0 ? 1.0 : -1.0) * cos(phi) * s, (p.y >= 0.0 ? 1.0 : -1.0) * sin(phi) * s, z);
-}
-
-// The inverse of equalAreaDirection: the place of a unit direction in the unit square.
-vec2 equalAreaSquare(vec3 d)
-{
-    vec3 a = abs(d);
-    float r = sqrt(max(1.0 - a.z, 0.0));
-    float big = max(a.x, a.y);
-    float small = min(a.x, a.y);
-    float phi = big == 0.0 ? 0.0 : atan(small / big) * (2.0 / 3.14159265358979);
-    if (a.x < a.y)
-        phi = 1.0 - phi;
-    float v = phi * r;
-    float u = r - v;
-    if (d.z < 0.0)
-    {
-        float t = u;
-        u = 1.0 - v;
-        v = 1.0 - t;
-    }
-    u = d.x >= 0.0 ? u : -u;
-    v = d.y >= 0.0 ? v : -v;
-    return vec2(u, v) * 0.5 + 0.5;
 }
 
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the

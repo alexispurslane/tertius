@@ -63,6 +63,8 @@ internal static class HistoryInstrumentationSelection
             "accumulate_temporal.comp",
             "screen_trace_block_rays.comp",
             "screen_trace_own_rays.comp",
+            "screen_trace_block_rays_off_screen.comp",
+            "screen_trace_own_rays_off_screen.comp",
             "screen_trace_leaving_light.comp",
             "screen_trace_resolve.comp",
             "screen_trace_share.comp",

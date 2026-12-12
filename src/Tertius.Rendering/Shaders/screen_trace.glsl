@@ -5,6 +5,11 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
+// A reflection ray that leaves the screen goes on as a hardware ray (offScreenLightOf), whose hit is lit with the shadow
+// rays of ShadowMapsRays.
+#ifdef TERTIUS_OFF_SCREEN_RAYS
+#define TERTIUS_RAY_SHADOWS
+#endif
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
 #include "signals.glsl"
@@ -244,7 +249,20 @@ layout(push_constant, std430) uniform ScreenTracePush
     float shareMostRatio;
     float mostEvidenceWeight;
     uint sharesRestart;      // 1 when every tile's share restarts at the ceiling before this draw (ScreenTraceImages.SharesRestart)
+    // The ray scene's addresses (ray_hit.glsl), which only the off-screen rays read, else 0 (RaySceneReads).
+    uvec2 topLevel;
+    uvec2 instances;
+    uvec2 cache;
+    uvec2 claims;            // always 0: a reflection ray's read of the cache makes no cell (CacheNone)
+    uint frameIndex;         // the probes' frame index, which picks the cache's parity
+    uint unused;             // pads the block to 8 bytes
 } trace;
+
+#ifdef TERTIUS_OFF_SCREEN_RAYS
+#define RAY_SCENE_PUSH trace
+#include "sky.glsl"
+#include "ray_hit.glsl"
+#endif
 
 // Set for a pixel with an individual ray.
 const uint PlanOwnReflection = 1u;
@@ -405,11 +423,33 @@ vec3 reflectionDirection(TracingPixel p, vec2 u)
     return reflect(-p.V, h.x * tangent + h.y * bitangent + h.z * p.normal);
 }
 
-// On a miss, the environment's light along the sampled reflection direction. The environment holds the light at the eye, so
-// under the screen probes a miss takes their share of it at the pixel, as the composite's broad reflection does
-// (sceneIndirectLight).
-vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
+#ifdef TERTIUS_OFF_SCREEN_RAYS
+// The light that a reflection ray brings where it leaves the screen (#247), and its hit distance in m, 0 where it leaves
+// the ray scene. The ray goes on from the pixel's own surface as a hardware ray. A hit takes the light that leaves it
+// toward the ray, as a probe ray's hit does (ray_hit.glsl), and a ray that leaves the ray scene takes the distant
+// environment's light in its direction (missRadiance). So the reflection reads the light at its own place, not the light
+// at the eye. The ray's cone, which picks the hit's texture level, is the lobe's width, alpha rad.
+vec3 offScreenLightOf(TracingPixel p, ivec2 pixel, vec3 direction, out float distance)
 {
+    vec3 origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
+    RayHit h = traceRay(origin, direction, MissDistance);
+    distance = h.hit ? h.t : 0.0;
+    vec3 light;
+    if (h.hit)
+        light = hitRadiance(h, origin, direction, p.alpha, CacheNone);
+    else if (environmentMapOn)
+        light = skyRadiance(direction);
+    else
+        light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb, p.s.lobeSkyFraction);
+    return min(light, vec3(GlossyRadianceLimit));
+}
+#else
+// The light that a reflection ray brings where it leaves the screen, and its hit distance, always 0: the environment's
+// light along the ray's direction. The environment holds the light at the eye, so under the screen probes the ray takes
+// their share of it at the pixel, as the composite's broad reflection does (sceneIndirectLight).
+vec3 offScreenLightOf(TracingPixel p, ivec2 pixel, vec3 direction, out float distance)
+{
+    distance = 0.0;
     vec3 light;
     if (environmentMapOn)
         light = environmentSpecular(p.s.map, p.s.position, direction, p.s.geometricNormal, sqrt(p.alpha),
@@ -421,6 +461,7 @@ vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
         light *= screenProbeLightAt(pixel).a;
     return min(light, vec3(GlossyRadianceLimit));
 }
+#endif
 
 // Reproject the previous reflection in its unchanged scene-radiance units.
 vec3 lastLightOf(Reprojection r)
@@ -795,7 +836,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
         // nothing.
         result.density = mixtureDensity(share, result.lobeDensity, 0.0);
         if (!guided)
-            result.light = missLightOf(p, pixel, result.direction);
+            result.light = offScreenLightOf(p, pixel, result.direction, result.distance);
         return result;
     }
     if (findsGuidedDensity)
@@ -811,7 +852,9 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     result.distance = length(hitPoint - p.origin);
     float fade = edgeFade(hit) * (1.0 - entryShare);
     vec4 leaving = imageLoad(hitLight, hitPixel);
-    result.light = fade >= 1.0 ? leaving.rgb : mix(missLightOf(p, pixel, result.direction), leaving.rgb, fade);
+    float offScreenDistance;
+    result.light = fade >= 1.0 ? leaving.rgb
+        : mix(offScreenLightOf(p, pixel, result.direction, offScreenDistance), leaving.rgb, fade);
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     if (fade > 0.0)
     {

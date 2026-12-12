@@ -79,13 +79,13 @@ const uint CacheWordsBytes = 4u * CacheCells;
 
 CacheHeader cacheHeader()
 {
-    return CacheHeader(probe.cache);
+    return CacheHeader(RAY_SCENE_PUSH.cache);
 }
 
 // The address `bytes` past the start of the table.
 uvec2 cacheAt(uint bytes)
 {
-    uvec2 a = probe.cache;
+    uvec2 a = RAY_SCENE_PUSH.cache;
     uint low = a.x + bytes;
     return uvec2(low, a.y + (low < a.x ? 1u : 0u));
 }
@@ -143,7 +143,7 @@ vec3 unpackCacheNormal(float packed)
 // The parity of the light that this frame writes; the other one holds the last frame's.
 uint cacheWriteParity()
 {
-    return probe.frameIndex & 1u;
+    return RAY_SCENE_PUSH.frameIndex & 1u;
 }
 
 // The side of a surface: its normal rounded to the lattice of 3 steps per axis, 0 to 26 (13, the zero vector, never
@@ -224,7 +224,7 @@ bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
 // anchor, and claims holds the proposals. The update's own rays read as CacheKeep or CacheNone (THE LIFE OF A CELL).
 vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
 {
-    if (probe.cache == uvec2(0u))
+    if (RAY_SCENE_PUSH.cache == uvec2(0u))
         return vec3(0.0);
     CacheCells_ cells = cacheCells();
     uint lastParity = 1u - cacheWriteParity();
@@ -235,14 +235,14 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
         if (at == CacheNone)
             return vec3(0.0);
         if (probeRay)
-            cells.cells[at].head.x = probe.frameIndex;
+            cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
         if (claimRay != CacheNone)
-            cells.cells[at].head.y = probe.frameIndex;
+            cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
         if ((cells.cells[at].head.w & CacheAnchored) == 0u)
         {
             if (probeRay)
             {
-                ProbeVectors claims = ProbeVectors(probe.claims);
+                ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
                 claims.v[claimRay] = vec4(cachePlace(position), packCacheNormal(cacheDirection(normal)));
                 atomicMax(cells.cells[at].head.z, ~claimRay);
             }

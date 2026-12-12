@@ -106,6 +106,14 @@ public sealed class RendererOptions
     public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") != "0";
 
     /// <summary>
+    /// Under <see cref="ScreenTrace"/> and <see cref="ScreenProbes"/>, a reflection ray that leaves the screen goes on as a
+    /// hardware ray through the probes' ray scene, and its hit is lit as a probe ray's hit is (issue #247). So a reflection
+    /// takes the light at its own surface's place. Off, such a ray reads the environment, which holds the light at the eye.
+    /// Without the probes it does nothing. On by default. The environment variable TERTIUS_OFF_SCREEN_RAYS=0 turns it off.
+    /// </summary>
+    public bool OffScreenRays { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_OFF_SCREEN_RAYS") != "0";
+
+    /// <summary>
     /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
     /// that geometry within 0.25 m lets through. Without the screen tracer it does nothing. On by default.
     /// </summary>

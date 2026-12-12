@@ -743,6 +743,78 @@ public sealed class ScreenProbeRenderTests
         (probed / lit).Should().BeInRange(0.8f, 1.05f, "the probes see the sky that the environment holds");
     }
 
+    /// <summary>
+    /// A reflection takes the light at its own surface's place (#247). The camera looks 45° down at a mirror floor 1 m
+    /// below it, in a dark scene. A panel that glows hangs 1 m above the eye and 6 to 11 m ahead, above the top of the
+    /// screen. The mirror point 20° below the eye's horizon reflects a ray 20° up, which leaves the screen and meets the
+    /// panel's underside 8.2 m ahead. So that point shows the panel. The light at the eye has nothing in that direction:
+    /// the scene's ambient light is 0. A miss that read the light at the eye would leave the point black.
+    /// </summary>
+    [Fact]
+    public void AMirrorPointWhoseRayLeavesTheScreenShowsTheGlowingPanelThatItsRayMeets()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(0.5f, 0.5f, 0.5f))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -1.2f, -20), max: new(20, -1, 5), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-3, 1, -11), max: new(3, 1.2f, -6), entity: 2)
+            );
+            var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 4);
+            float reflection = MeanLuminanceAfterFrames(
+                renderer: renderer,
+                scene: scene,
+                turn: down,
+                world: new(0, -1, -1 / MathF.Tan(MathF.PI / 9))
+            );
+            // The panel itself, seen straight from the eye: its underside's middle.
+            var up = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.Atan(1 / 8.5f));
+            float panel = MeanLuminanceAfterFrames(renderer: renderer, scene: scene, turn: up, world: new(0, 1, -8.5f));
+            panel.Should().BeGreaterThan(0.05f, "the panel glows");
+            (reflection / panel)
+                .Should()
+                .BeInRange(0.8f, 1.1f, "the mirror's ray leaves the screen and meets the panel, whose glow it carries");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The mean luminance around the pixel of <paramref name="world"/> after 8 frames of <paramref name="scene"/> with the
+    /// camera turned by <paramref name="turn"/> (<see cref="MeanLuminanceAround"/>).
+    /// </summary>
+    private static float MeanLuminanceAfterFrames(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        Quaternion turn,
+        Vector3 world
+    )
+    {
+        scene.Camera.Rotation = turn;
+        scene.Camera.PreviousRotation = turn;
+        for (int frame = 0; frame < 8; frame++)
+            renderer.Render(scene, 1f);
+        return MeanLuminanceAround(renderer.ReadHdr(), turn, world);
+    }
+
     private static float MirrorUnderTheSkyLuminance(bool screenProbes)
     {
         VulkanRenderer renderer = Gpu.Headless(
