@@ -1,6 +1,6 @@
 # A still glossy floor that follows moving objects (#258)
 
-Issue #258 says that the boarding floor's reflections grain, mottle and trail moving objects. This record gives the situation check of the denoisers that the fix may borrow from, and the measures and RED tests of the issue's Expected section.
+Issue #258 says that the boarding floor's reflections grain, mottle and trail moving objects. This record gives the situation check of the denoisers that the fix may borrow from, the measures on main, the fix and its acceptance measurements.
 
 ## Terms
 
@@ -65,3 +65,46 @@ A glowing block 1 m wide slides at 2 m/s, the speed of a walker's boot, across t
 | 0.6 | P alone | 9.3 | |
 
 Every case fails the bound of 2 frames. The probes' reflection lags most: its light comes from the probes' cache and their per-pixel temporal filter, and neither knows that the block moved. So criterion 2 needs a change in P as well as in the ray band.
+
+## The fix
+
+The demo's floor of roughness 0.38 lies in P, so the fix is a change of P's per-pixel temporal filter and of the probes' marks of moving objects. The ray band below 0.25 keeps main's rays (see "The ray band").
+
+- Two histories per light. Each of the probes' two lights per pixel, the diffuse irradiance and the reflection, keeps a long history of at most 48 frames and a short one of at most 4. The short one's display level and its noise over time give a box of ± 3 times the noise. Where the long history leaves the box, the light changed, and the long history moves to the box's edge and holds 4 frames. One frame raises the short history at most to twice its level and 0.02, so a lamp's sparkle does not cut the long history (THE BOX in `screen_probe_temporal.comp`).
+- The sparkle weight. The probes' spatial filter counts each cell by 1 / (1 + its display level). Without it, the metal floor under two lamps boiled at 0.058 against 0.033, and the walk's mottle at 0.38 was 0.123 against 0.059.
+- The moved hits. A probe ray finds new light where its hit moved apart from the probe's own surface faster than the box follows: by more than 10⁻³ rad per frame as the eye sees the light move (THE MOVED HITS in `screen_probe_trace.comp`). Each ray instance holds its step back, the map from a point's place of this frame to its place of the last frame. A light that reads new light holds 2 frames, and for 4 frames after.
+
+### The orbit ceiling and the motion groups
+
+An earlier version of the moved marks gathered the instances that took the same rigid step into motion groups, and a ray that met an instance of another group than its probe's surface found new light. On #219's orbit ceiling take, that boiled at 1.852. The orbit's cabin moves with the camera, and the Sun, the Earth and the Moon are ray instances that stand still in the world. Every ray that met the Earth through a window counted as new light in every frame. The Earth turns at most about 3 · 10⁻⁴ rad per frame past the cabin, which the box follows. With the moved hits, the ceiling boils at 0.491. `AFloorThatTurnsSlowlyPastAStillDoorwayBoilsLittle` holds the case: the groups boiled its matte floor at 0.23 and its metal floor at 0.31, the moved hits at 0.034.
+
+## The acceptance measurements
+
+Taken on the branch's head, with main at 9b2bdf1ca.
+
+| Criterion | Measure | Main | Fix | Bound |
+|---|---|---:|---:|---:|
+| 1 | Grain at 0.38 (walk) | 0.0067 | 0.0075 | 0.0081, the fix at 0.6 |
+| 1 | Mottle at 0.38 (walk) | 0.175 | 0.059 | 0.065, the fix at 0.6 |
+| 2 | Lag of the moving block's reflection at 0.38, frames | 7.9 | 0.13 | 2 |
+| 2 | The same under FSR 3, frames | 8.3 | 0.13 | 2 |
+| 3 | Level under the hull, frame 75, over the trace's mean (band p10 0 to p90 0.556) | 0.472 | 0.197 | inside the band |
+| 3 | Level under the hull, frame 125 (band 0 to 0.129) | 0.334 | 0.108 | inside the band |
+| 3 | Level on the terminal, frame 75 (band 0.561 to 4.344) | 2.683 | 1.618 | inside the band |
+| 3 | Level on the terminal, frame 125 (band 0.055 to 2.323) | 0.837 | 0.589 | inside the band |
+| 4 | #219's orbit ceiling, 7-window boil | 1.148 | 0.491 | 0.940 |
+| | #243's airlock, frames to stay under 2% | 164 | 160 | |
+
+Main's grain, mottle and lag are those of "The measures on main with #253". The fix grains a little more than main at 0.38, 0.0075 against 0.0067, and at 0.6, 0.0081 against 0.0065. This record does not measure why. The fix mottles a third as much as main. Main's level is #253's P at 0.38 (`p` of #253's `lvlH.py`), which main holds. The terminal's level falls to 0.70 of the trace's mean: the sparkle weight takes some of the mean of bright cells that differ. It stays inside the band.
+
+![The floor crop at frame 75: main on the left, the fix on the right](pictures/floor-crop-frame75-main-left-fix-right.jpg)
+
+[videos/boarding-floor-crop-main-left-fix-right.mp4](videos/boarding-floor-crop-main-left-fix-right.mp4) shows the floor crop at game speed, main on the left and the fix on the right. [videos/boarding-main-left-fix-right.mp4](videos/boarding-main-left-fix-right.mp4) shows the full frame at half size. Main's walker leaves a speckled ghost behind the boot that lifts. The fix leaves a smaller and fainter speckle at the heel, which this record does not trace to its pass.
+
+### Cost
+
+`tools/ab-timing` on aleph's RX 9060 XT, 4 runs per tree, the deck take at 1920 × 1080: the fix takes about 0.48 ms more than main, 5%. The probes' temporal filter takes 0.21 ms more, for its two histories, and the integration 0.06 ms, for the diffuse light's moved mark. The trace first tested its hits after their light, which held the test's values live through the hit's light and cost the rays 0.29 ms. Tested before the light, it costs 0.03 ms. A record of 16 bytes per pixel instead of 32, with the short diffuse history in a shared-exponent word, failed the stars test: that word's least step is 6 · 10⁻⁸, about a tenth of the stars' light in physical units.
+
+## The ray band
+
+The band below 0.25 keeps main's rays and their grain: 0.029 at 0.1 and 0.027 at 0.2 by the walk's measure. A trial of a prefilter after FFX DNSR's, a weighted mean of the resolved samples over the lobe's blur with the sparkle weight and a fast history of 1 frame, left it at 0.032 at 0.1 and cut it to 0.020 at 0.2, far from P's 0.008. The issue's criteria hold on the boarding floor at 0.38, which P gives, so the ray band is left to a later issue.

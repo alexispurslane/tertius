@@ -54,8 +54,7 @@ shared vec4 results[CellCount];
 shared uint rayCells[CellCount];
 shared vec4 rayDirections[CellCount];
 shared float teachWeights[CellCount];
-// Each ray: whether the light that it found is new (MOVED CELLS in screen_probe.glsl). The probe's mask of moved cells.
-shared bool rayMoved[CellCount];
+// The probe's mask of the cells where its rays found new light (MOVED CELLS in screen_probe.glsl).
 shared uint movedWords[2];
 // The probe's cell in the cache and its guide, or CacheNone and no guide.
 shared uint guideAt;
@@ -202,14 +201,18 @@ void readInstanceUnder(vec3 position)
 // boiled at 1.85 on #219's measure, and at 0.49 when none did.
 const float MovedAngle = 1.0e-3;
 
-// Whether the light at `hit`, `t` m along the ray of the probe at `position`, on `instance`, is new (THE MOVED HITS).
-bool movedHit(RayInstance instance, vec3 hit, float t, vec3 position)
+// Whether the light at `hit`, `t` m along the ray of the probe at `position`, on ray instance `index`, is new (THE MOVED
+// HITS). It reads the instance's flags and step back alone, and the trace asks it before it lights the hit, so that
+// nothing of it stays live through the hit's light: kept to after the light, the test cost the rays 0.26 ms more.
+bool movedHit(uint index, vec3 hit, float t, vec3 position)
 {
-    if ((instance.flags & RayMoved) != 0u)
+    RayInstances instances = RayInstances(RAY_SCENE_PUSH.instances);
+    if ((instances.items[index].flags & RayMoved) != 0u)
         return true;
     vec4 q = vec4(hit, 1.0);
     vec3 own = vec3(dot(probeBack[0], q), dot(probeBack[1], q), dot(probeBack[2], q));
-    vec3 its = vec3(dot(instance.back0, q), dot(instance.back1, q), dot(instance.back2, q));
+    vec3 its = vec3(dot(instances.items[index].back0, q), dot(instances.items[index].back1, q),
+        dot(instances.items[index].back2, q));
     return distance(own, its) > MovedAngle * max(t, length(position));
 }
 
@@ -277,23 +280,27 @@ void main()
     vec3 direction = aimed ? guideSample(guide, aim) : rayDirection(rays[cell], index);
     vec3 origin = r.position + r.normal * originOffsetAt(r.position);
     RayHit h = traceRay(origin, direction, MissDistance);
+    uint ends = cellOf(direction);
+    // A ray that found new light marks the cell where it ends (MOVED CELLS in screen_probe.glsl).
+    if (h.hit && movedHit(h.instance, origin + direction * h.t, h.t, r.position))
+        atomicOr(movedWords[ends >> 5u], 1u << (ends & 31u));
     vec3 light = h.hit
         ? hitRadiance(h, origin, direction, CellSpread, index * CellCount + cell)
         : missRadiance(direction, probeHemisphere, r.position);
     // A NaN from a broken mesh would spread through the filters: it counts as black.
     light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
-    uint ends = cellOf(direction);
     float plan = planDensity(kinds[ends]);
     float density = (1.0 - guide.share) * plan
         + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
     results[cell] = vec4(light / density, h.t);
     rayCells[cell] = ends;
-    rayMoved[cell] = h.hit && movedHit(rayInstance(h.instance), origin + direction * h.t, h.t, r.position);
     rayDirections[cell] = vec4(direction, 0.0);
     // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
     float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);
     teachWeights[cell] = f * f / (plan * density);
     barrier();
+    if (cell < 2u)
+        ProbeUints(probe.moved).u[2u * index + cell] = movedWords[cell];
 
     // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order.
     if (cell == 0u && guideAt != CacheNone)
@@ -322,16 +329,12 @@ void main()
     // a cell's own ray; a split cell's 4 quarters' mean; a block's ray, 4 times its light, in the cell where it ends.
     vec3 sum = vec3(0.0);
     float total = 0.0;
-    bool moved = false;
     for (uint j = 0u; j < CellCount; j++)
         if (rayCells[j] == cell)
         {
             sum += results[j].rgb;
             total += dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
-            moved = moved || rayMoved[j];
         }
-    if (moved)
-        atomicOr(movedWords[cell >> 5u], 1u << (cell & 31u));
     // A number from 0 to 1 of this cell in this frame, independent of the rays' places (cellJitter).
     float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probe.frameIndex ^ PickSalt)) >> 8) / 16777216.0;
     uint chosen = None;
@@ -351,7 +354,4 @@ void main()
     cells.v[index * CellCount + cell] = vec4(sum / CellSolidAngle, chosen == None ? MissDistance : results[chosen].a);
     ProbeUints(probe.points).u[index * CellCount + cell] =
         packPoint(chosen == None ? equalAreaDirection(center) : rayDirections[chosen].xyz);
-    barrier();
-    if (cell < 2u)
-        ProbeUints(probe.moved).u[2u * index + cell] = movedWords[cell];
 }
