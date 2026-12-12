@@ -785,6 +785,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
         localShadows?.Tiles.Drew();
+        Batcher.Cascades.Drew(LastScene);
         Exposure.Drew(frame: number, step: pending.ExposureStep);
         ScaleController?.Drew(
             frame: number,
@@ -1119,7 +1120,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
             NearCommands = scene.Opaque[DepthRanges.Near].Count,
             TransparentCommands = scene.TransparentCommandCount,
             ShadowCommands = ShadowCommandsOf(scene),
-            ShadowCascades = scene.CascadeSetCount * ShadowCascades.Count,
+            ShadowCascades =
+                scene.CascadeSetCount * ShadowCascades.Count
+                - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
             CascadeSets = scene.CascadeSetCount,
             ShadowCasters = scene.ShadowCasters,
             ShadowInstances = scene.ShadowInstances,

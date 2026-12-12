@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  held: median 8.531, runs 8.531, 8.692, 8.524, 8.543, 8.470, 9.326, 8.503, spread 0.855
+  main: median 8.734, runs 11.798, 8.794, 8.805, 8.679, 8.686, 8.734, 8.728, spread 3.119
+
+held against main: -0.204 ms (-2.3%), the runs overlap: within the noise.
+  shadow maps: 0.788 -> 0.610 ms (-0.178)
+  environment faces: 0.127 -> 0.146 ms (+0.018)
+  composite: 0.186 -> 0.169 ms (-0.017)
+  screen probes: rays: 2.174 -> 2.165 ms (-0.009)
+  direct light: 0.438 -> 0.436 ms (-0.002)
+  contact occlusion: 0.291 -> 0.289 ms (-0.002)
+  screen probes: integration: 0.536 -> 0.534 ms (-0.002)
+  screen probes: cache update: 0.356 -> 0.354 ms (-0.002)
