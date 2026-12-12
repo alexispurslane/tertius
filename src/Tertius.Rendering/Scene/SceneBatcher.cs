@@ -213,7 +213,7 @@ internal sealed class SceneBatcher(
             scene: scene
         );
         // After the lights, which take the cascade sets, and before the far shadows, which follow what each set draws.
-        FitCascadeSets(snapshot, scene);
+        FitCascadeSets(snapshot: snapshot, frame: frame, scene: scene);
         CollectFarShadows(scene);
         foreach (IInstanceProcessor processor in Processors)
             processor.Process(scene);
@@ -1601,13 +1601,19 @@ internal sealed class SceneBatcher(
         return false;
     }
 
+    /// <summary>The far cascades that the shadow map holds from the last submitted frame, which the renderer commits.</summary>
+    internal HeldCascades Cascades { get; } = new();
+
     /// <summary>
     /// Fits the four cascades of each far light whose slot is a <see cref="CascadeSet"/> to the camera, along the light's
     /// own direction, with the texel grid through the origin of the camera's frame (<see cref="ShadowCascades.Anchor"/>).
+    /// Then each set holds at most one far cascade from the last submitted frame (<see cref="HeldCascades"/>), unless
+    /// <paramref name="frame"/> resets every history.
     /// Leaves <see cref="PreparedScene.CascadeSetCount"/> at one more than the highest set, or 0 without one.
     /// </summary>
-    private void FitCascadeSets(RenderSnapshot snapshot, PreparedScene scene)
+    private void FitCascadeSets(RenderSnapshot snapshot, FrameHistory.PendingFrame frame, PreparedScene scene)
     {
+        Cascades.Begin(resets: frame.Reset);
         // Worked out from this snapshot alone, so nothing carries over from tick to tick.
         Double3 anchor = ShadowCascades.Anchor(snapshot.OriginInFrame, scene.Camera.Offset);
         foreach (ref readonly PreparedLight light in scene.LightSpan)
@@ -1624,7 +1630,13 @@ internal sealed class SceneBatcher(
                 anchor: anchor,
                 cascades: ref scene.CascadeSets[set]
             );
-            scene.CascadeBases[set] = basis;
+            scene.HeldCascades |= Cascades.Hold(
+                set: set,
+                light: light.Entity,
+                frameId: snapshot.OriginFrameId,
+                anchor: anchor,
+                cascades: ref scene.CascadeSets[set]
+            );
             scene.CascadeSetCount = Math.Max(scene.CascadeSetCount, set + 1);
         }
     }
@@ -1692,7 +1704,6 @@ internal sealed class SceneBatcher(
         bool drawn
     )
     {
-        ref readonly LightBasis light = ref scene.CascadeBases[set];
         ref readonly ShadowCascadeArray cascades = ref scene.CascadeSets[set];
         foreach (ref readonly PreparedInstance caster in placed)
         {
@@ -1703,7 +1714,7 @@ internal sealed class SceneBatcher(
                 || caster.Radius < MathF.Max(ShadowCascades.Distance - caster.Distance, caster.Radius) * lightShare
             )
                 continue;
-            bool drawnBySet = ShadowCascades.SetMask(light: light, cascades: cascades, caster: caster) != 0;
+            bool drawnBySet = ShadowCascades.SetMask(cascades: cascades, caster: caster) != 0;
             if (drawnBySet == drawn)
                 scene.AddOccluder(new(caster.Position, caster.Radius));
         }

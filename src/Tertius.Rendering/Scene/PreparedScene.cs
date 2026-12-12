@@ -590,9 +590,6 @@ internal sealed class PreparedScene
     /// <summary>The cascade sets of this frame, by set. Sets 0 to <see cref="CascadeSetCount"/> − 1 are valid.</summary>
     public readonly ShadowCascadeArray[] CascadeSets = new ShadowCascadeArray[ShadowCascades.MaxSets];
 
-    /// <summary>The light basis of each cascade set, along its light's direction, by set.</summary>
-    public readonly LightBasis[] CascadeBases = new LightBasis[ShadowCascades.MaxSets];
-
     /// <summary>
     /// The cascade sets that the shadow pass draws and the shading passes sample: one more than the highest set of a far
     /// light, or 0 when no light has a set or no caster comes within reach of the maps.
@@ -600,15 +597,21 @@ internal sealed class PreparedScene
     public int CascadeSetCount;
 
     /// <summary>
+    /// The layers of the cascades' shadow map that this frame holds from the last submitted frame, a bit per layer
+    /// (<see cref="ShadowMap.Layer"/>): the shadow pass draws nothing into them and keeps their depth (<see cref="HeldCascades"/>).
+    /// </summary>
+    public int HeldCascades;
+
+    /// <summary>
     /// Caster commands per set and cascade, at set × <see cref="ShadowCascades.Count"/> + cascade, appended after batching
     /// by the shadow pass: the solid run, then the cutout run.
     /// </summary>
     public readonly OpaqueRuns[] ShadowCommands = new OpaqueRuns[ShadowCascades.MaxSets * ShadowCascades.Count];
 
-    /// <summary>Distinct instances selected as shadow casters.</summary>
+    /// <summary>Distinct instances selected as shadow casters, those that only a held cascade takes among them.</summary>
     public int ShadowCasters;
 
-    /// <summary>Caster instances over all cascades: a caster in two cascades counts twice.</summary>
+    /// <summary>Caster instances that this frame draws, over the drawn cascades: a caster in two cascades counts twice.</summary>
     public int ShadowInstances;
 
     /// <summary>
@@ -868,6 +871,7 @@ internal sealed class PreparedScene
             runs.Clear();
         PuffCount = 0;
         CascadeSetCount = 0;
+        HeldCascades = 0;
         Array.Clear(ShadowCommands);
         ShadowCasters = 0;
         ShadowInstances = 0;
