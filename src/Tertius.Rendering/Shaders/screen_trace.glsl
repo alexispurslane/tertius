@@ -784,13 +784,26 @@ bool screenShows(vec3 point, vec3 normal, out ivec2 pixel)
         && abs(dot(point - shown, shownNormal)) <= ShownPlaneShare * length(point) + ShownPlaneOffset;
 }
 
+// The light of the open space that a reflection ray of the pixel reaches when it leaves the ray scene along direction:
+// with the map, the sky and the stars that the lobe reflects, as the sky pixels show them (environmentSpecular's stars,
+// with the pixel's footprint). Nothing in the ray scene stands in that direction, so all of the lobe sees the stars.
+// Without the map, the hemisphere's light in the lobe's share of the sky.
+vec3 openSpaceLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
+{
+    if (!environmentMapOn)
+        return mix(frame.ambientGround.rgb, frame.ambientSky.rgb, p.s.lobeSkyFraction);
+    float footprint = withAmbientFootprint(p.s, pixel).reflectionFootprint;
+    return skyRadiance(direction) + reflectedStars(direction, starWidth(footprint, p.alpha));
+}
+
 // The rest of traceFrom for a ray that traces the ray scene (#247): one traversal finds the hit, and the screen serves
 // only as a cache of light that is already computed. Where the screen shows the hit, the ray takes the light that leaves
 // its pixel (hitLight), as a walk's hit does. Elsewhere, off the screen or hidden from the eye, the hit is lit as a probe
-// ray's hit is (hitRadiance, with the cache's irradiance). A ray that leaves the ray scene reads the distant environment
-// (missRadiance's light). So a reflection takes the light at its own surface's place, not the light at the eye. The
+// ray's hit is (hitRadiance, with the cache's irradiance). A ray that leaves the ray scene reads the open space's light
+// (openSpaceLightOf). So a reflection takes the light at its own surface's place, not the light at the eye. The
 // ray's cone, which picks a lit hit's texture level, is the lobe's width, alpha rad.
-TracedRay traceThroughTheRayScene(TracingPixel p, TracedRay result, bool guided, bool findsGuidedDensity, ivec2 target)
+TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result, bool guided, bool findsGuidedDensity,
+    ivec2 target)
 {
     vec3 origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
     RayHit h = traceRay(origin, result.direction, MissDistance);
@@ -799,8 +812,7 @@ TracedRay traceThroughTheRayScene(TracingPixel p, TracedRay result, bool guided,
         // A miss has no guided density, and a guided ray brings nothing on a miss, as after a walk.
         result.density = mixtureDensity(result.share, result.lobeDensity, 0.0);
         if (!guided)
-            result.light = min(environmentMapOn ? skyRadiance(result.direction)
-                : mix(frame.ambientGround.rgb, frame.ambientSky.rgb, p.s.lobeSkyFraction), vec3(GlossyRadianceLimit));
+            result.light = min(openSpaceLightOf(p, pixel, result.direction), vec3(GlossyRadianceLimit));
         return result;
     }
     vec3 point = origin + result.direction * h.t;
@@ -880,7 +892,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     if (!result.traced)
         return result;
 #ifdef TERTIUS_HARDWARE_REFLECTIONS
-    return traceThroughTheRayScene(p, result, guided, findsGuidedDensity, target);
+    return traceThroughTheRayScene(pixel, p, result, guided, findsGuidedDensity, target);
 #endif
     ScreenWalk walk = screenWalkOf(screenRayOf(p.origin, result.direction, p.viewDepth), result.direction, p.ownCard);
     vec2 hit;

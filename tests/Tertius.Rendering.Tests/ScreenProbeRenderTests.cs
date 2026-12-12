@@ -848,6 +848,48 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
+    /// A smooth mirror that fills the view in open space reflects the stars under the probes as it does without them
+    /// (#247). Every ray of the mirror leaves the scene behind the camera. The sky there is black apart from the stars,
+    /// so the stars are the mirror's whole light. A miss that read the painted sky alone would leave the mirror black.
+    /// </summary>
+    [Fact]
+    public void AMirrorInOpenSpaceReflectsTheStarsUnderTheProbesAsItDoesWithoutThem()
+    {
+        float lit = MirrorInOpenSpaceLuminance(screenProbes: false);
+        float probed = MirrorInOpenSpaceLuminance(screenProbes: true);
+        lit.Should().BeGreaterThan(0, "the mirror reflects the stars");
+        (probed / lit).Should().BeInRange(0.9f, 1.1f, "a ray that leaves the ray scene reads the reflected stars");
+    }
+
+    private static float MirrorInOpenSpaceLuminance(bool screenProbes)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            environmentMap: SceneEnvironmentMap.Default with { FaceSize = 32 },
+            screenTrace: ScreenTrace.Default,
+            screenProbes: screenProbes
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId mirror = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: mirror, min: new(-20, -20, -3.2f), max: new(20, 20, -3), entity: 1)
+            );
+            return MeanLuminance(renderer, scene, frames: 5);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// The mean luminance around the pixel of <paramref name="world"/> after 8 frames of <paramref name="scene"/> with the
     /// camera turned by <paramref name="turn"/> (<see cref="MeanLuminanceAround"/>).
     /// </summary>

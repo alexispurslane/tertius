@@ -2665,7 +2665,7 @@ Under the probes, the screen tracer's reflection rays trace the probes' ray scen
 
 - Where the screen shows the hit, the ray takes the light that the leaving light pass computed at the hit's pixel, as a walk's hit does. The screen shows the hit when the hit projects inside the screen, the surface at that pixel lies in the hit's plane within 0.5% of the hit's distance from the eye plus 1 cm, and the two faces' normals lie within about 26° (`screenShows`).
 - Elsewhere, off the screen or hidden from the eye, the hit is lit as a probe ray's hit is (`hitRadiance` in `ray_hit.glsl`): direct diffuse light with `ShadowMapsRays`, the cache's irradiance and the glow.
-- A ray that leaves the ray scene reads the sky (with the map) or the hemisphere's lobe light (without it), and no probes' share.
+- A ray that leaves the ray scene reads the sky and the reflected stars at the pixel's footprint (with the map), or the hemisphere's lobe light (without it), and no probes' share (`openSpaceLightOf`). Nothing in the ray scene stands in that direction, so the whole lobe sees the stars, and a smooth mirror in open space shows the stars that the sky pixels show.
 
 The ray scene does not hold everything that the screen shows, and a lit hit lacks some of a pixel's light. Each gap shows only in a reflection whose hit the screen does not show:
 
