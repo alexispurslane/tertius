@@ -216,7 +216,7 @@ public sealed class HeldCascadeTests
                 );
                 // The map is orthographic, so the sphere spans its center's clip position ± its radius times the clip
                 // scale of each axis.
-                Vector4 center = Vector4.Transform(new Vector4(scene.Camera.Forward * centerDepth, 1f), m);
+                var center = Vector4.Transform(new Vector4(scene.Camera.Forward * centerDepth, 1f), m);
                 float acrossX = MathF.Abs(center.X) + radius * new Vector3(m.M11, m.M21, m.M31).Length();
                 float acrossY = MathF.Abs(center.Y) + radius * new Vector3(m.M12, m.M22, m.M32).Length();
                 float along = radius * new Vector3(m.M13, m.M23, m.M33).Length();
@@ -230,7 +230,9 @@ public sealed class HeldCascadeTests
                         c
                     );
                 (center.Z - along).Should().BeGreaterThanOrEqualTo(-1e-5f, "tick {0}: cascade {1}, far face", tick, c);
-                (center.Z + along).Should().BeLessThanOrEqualTo(1f + 1e-5f, "tick {0}: cascade {1}, light's face", tick, c);
+                (center.Z + along)
+                    .Should()
+                    .BeLessThanOrEqualTo(1f + 1e-5f, "tick {0}: cascade {1}, light's face", tick, c);
             }
         }
 
@@ -363,7 +365,13 @@ public sealed class HeldCascadeTests
                     inBox++;
                     (ShadowPass.CascadeMask(scene, Caster(position)) & (1 << c))
                         .Should()
-                        .NotBe(0, "tick {0}: held cascade {1} takes the caster at {2} inside its box", tick, c, position);
+                        .NotBe(
+                            0,
+                            "tick {0}: held cascade {1} takes the caster at {2} inside its box",
+                            tick,
+                            c,
+                            position
+                        );
                 }
 
                 inBox.Should().BeGreaterThan(0, "tick {0}: some casters lie inside held cascade {1}", tick, c);

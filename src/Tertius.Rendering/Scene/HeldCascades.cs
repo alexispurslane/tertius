@@ -69,13 +69,7 @@ internal sealed class HeldCascades
     /// <param name="frameId">The camera's reference frame (<see cref="RenderSnapshot.OriginFrameId"/>).</param>
     /// <param name="anchor">The origin of that frame relative to the eye (<see cref="ShadowCascades.Anchor"/>).</param>
     /// <param name="cascades">This frame's fit of the set.</param>
-    public int Hold(
-        int set,
-        Entity light,
-        long frameId,
-        Double3 anchor,
-        ref ShadowCascadeArray cascades
-    )
+    public int Hold(int set, Entity light, long frameId, Double3 anchor, ref ShadowCascadeArray cascades)
     {
         int held = 0;
         for (int cascade = ShadowCascades.Count - 1; cascade >= FirstFar; cascade--)
@@ -96,12 +90,7 @@ internal sealed class HeldCascades
                 held = 1 << layer;
             }
             else
-                drawing[layer] = new(
-                    Light: light,
-                    FrameId: frameId,
-                    Anchor: anchor,
-                    Cascade: cascades[cascade]
-                );
+                drawing[layer] = new(Light: light, FrameId: frameId, Anchor: anchor, Cascade: cascades[cascade]);
         }
 
         return held;

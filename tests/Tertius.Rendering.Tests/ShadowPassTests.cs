@@ -81,7 +81,10 @@ public sealed class ShadowPassTests
         PreparedScene scene = TwoStars();
 
         scene.CascadeSetCount.Should().Be(2);
-        Vector3.Distance(scene.CascadeSets[0][0].Basis.Z, Vector3.UnitY).Should().BeLessThan(1e-6f, "set 0 is the star above");
+        Vector3
+            .Distance(scene.CascadeSets[0][0].Basis.Z, Vector3.UnitY)
+            .Should()
+            .BeLessThan(1e-6f, "set 0 is the star above");
         Vector3
             .Distance(scene.CascadeSets[1][0].Basis.Z, Vector3.UnitX)
             .Should()

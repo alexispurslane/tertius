@@ -76,7 +76,9 @@ public sealed partial class ShadowTests
                     casterInFrame: new(0, -2, -1_000),
                     time: tick * FrameStep
                 );
-                (ShadowPass.CascadeMask(scene, scene.PlacedSpan[0]) & 0xF).Should().Be(1 << 3, "only cascade 3 takes it");
+                (ShadowPass.CascadeMask(scene, scene.PlacedSpan[0]) & 0xF)
+                    .Should()
+                    .Be(1 << 3, "only cascade 3 takes it");
                 stats.Add(renderer.LastFrameStats);
             }
 
