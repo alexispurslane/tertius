@@ -18,6 +18,19 @@
 // widest lobe, of α = 1, reads the probes' irradiance over π around that direction: with the normal, the eye and the
 // reflection aligned, GGX's D is 1/π at α = 1, so the lobe weights the directions by their cosine alone. Lobes between
 // them mix the two by α. The read has no random part, so the reflection holds no noise of its own.
+//
+// THE HORIZON (#286). The reflection counts only the directions above the pixel's surface, since the surface hides
+// the rest, as the lobe's weight from the DFG table already counts (specularWeight in lighting.glsl). A probe's cell
+// that the surface's plane cuts holds the light of its part above the plane and the light of the surface itself below
+// it, which is dark on a metal. So the read of the cells divides by the share of the cells' weights above the plane
+// (shareAbove in screen_probe.glsl), and the harmonics' light around the dominant direction divides by the share of
+// its cosine lobe above the plane, (1 + cos θ) / 2, with θ the angle between that direction and the normal. Without
+// the division, a white metal floor of roughness 0.25 under a uniform sky reflected 0.75 of the sky's light near the
+// horizon (UniformSkyReflectionTests), where the dominant direction grazes the floor and half of its cells lie below.
+// On a white non-metal floor of roughness 0.25 the surface's own light below the plane is not dark, and the division
+// lifts it with the sky's. Under a uniform sky of 0.05, the floor's rows just below the horizon read 1.52 times the sky
+// with the division, against 1.43 where the probes' rays below the plane bring no light and 1.38 on main. Issue #292
+// follows those rays up.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -45,6 +58,10 @@ const float CellKernelWidth = 0.2;
 // The least weight of a read cell whose moved mark marks the pixel's reflection (MOVED CELLS in screen_probe.glsl): the
 // cell next to the direction's cell weighs about a tenth, and a cell two cells away nearly nothing.
 const float MovedCellWeight = 0.05;
+
+// The least share above the surface that the reflection divides by (THE HORIZON), so that a read that lies nearly all
+// below the surface, as at a silhouette, does not raise the light of a sliver of its cells without bound.
+const float LeastShareAbove = 0.05;
 
 // THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
 // moved mark in the probe, and its diffuse light where a marked cell lies in the hemisphere around its normal. The
@@ -193,6 +210,9 @@ void main()
     uint cells[9];
     float cellWeights[9];
     cellsAround(dominant, cells, cellWeights);
+    float above = 0.0;
+    for (int k = 0; k < 9; k++)
+        above += cellWeights[k] * shareAbove(cells[k], s.geometricNormal);
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
@@ -281,7 +301,10 @@ void main()
     for (int i = 0; i < 9; i++)
         c[i] /= total;
     vec3 irradiance = harmonicIrradiance(c, s.normal);
-    reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
+    // THE HORIZON.
+    float lobeAbove = 0.5 + 0.5 * dot(dominant, s.geometricNormal);
+    reflection = mix(reflection / (total * max(above, LeastShareAbove)),
+        harmonicIrradiance(c, dominant) / max(lobeAbove, LeastShareAbove), wide);
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));

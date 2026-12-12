@@ -13,12 +13,30 @@
 //    so that a neighbor that saw past a near blocker cannot fill this probe's contact shadow. The neighbor counts in full
 //    where this probe sees that hit inside this cell, and not at all outside it: there the neighbor's ray stands for
 //    directions that this probe's cell does not hold.
-// Each cell, its own too, also counts by its sparkle weight (exposure.glsl), by its display level (#258). A probe whose one
-// ray met a small bright light, such as a lamp, held that light in its cell alone, and the 2 passes spread it over the
-// probes 2 tiles around, so its reflection came and went from frame to frame as a bright blotch. Without the weight, a
-// metal floor of roughness 0.6 under two lamps boiled at 0.058 against 0.033 (ProbeHistoryRenderTests), and a walk over
-// a floor of roughness 0.38 showed grain of 0.0101 against 0.0075 and mottle of 0.123 against 0.059
-// (GlossyFloorRenderTests). The weight takes a little of the mean of cells that differ near a level of 1 and above.
+// Each sample of the cell, its own too, also counts by its sparkle weight (THE SPARKLE WEIGHT).
+//
+// THE SPARKLE WEIGHT (#258, #286). A probe whose one ray met a small bright light, such as a lamp, held that light
+// in its cell alone, and the 2 passes spread it over the probes 2 tiles around, so its reflection came and went from
+// frame to frame as a bright blotch. So a sample counts by 1 / (1 + its excess at the frame's exposure), after Karis
+// (2014). Its excess is its luminance above the cell's room: the smaller of SparkleRoom times the second brightest
+// of the cell's samples, and ProbeRoom times the mean of this probe's cells. A sparkle stands far above both, and
+// counts about as much as a sample at 1 on the display, so it does not light the cells around it. Without the weight,
+// a metal floor of roughness 0.38 under two lamps, with a block swinging behind the eye, boiled at 0.0716 against
+// 0.0145 (ProbeHistoryRenderTests), and a walk over a floor of roughness 0.38 mottled at 0.0895 against 0.0352
+// (GlossyFloorRenderTests).
+//
+// The samples also differ where nothing sparkles. A guided ray takes the place of a cell's planned ray half of the time
+// (probe_guide.glsl), so a cell that the guide seldom aims at holds nothing in one frame and about twice its light in
+// the next. #258's weight, by the luminance alone, gave the empty samples the most weight wherever the light was near 1
+// on the display and above, and a white metal floor under a uniform sky of 1 reflected as little as 0.49 of the sky's
+// light (UniformSkyReflectionTests). The room keeps such samples whole: several of a cell's samples hold its light,
+// so its second brightest is near twice the light, and the probe's mean holds the light of its cells. Each room alone
+// failed one test:
+//  - The second brightest alone let a walked floor of roughness 0.38 grain at 0.0098, against 0.0062 on main.
+//  - The probe's mean alone let a floor under a turning doorway and two lamps flicker at 0.0249, against 0.0209 on
+//    main. The doorway's light moves the probe's mean, and so the room of every cell.
+// A neighbor off this probe's plane, of place under 0.5, gives the second brightest no level, since it may see another
+// light.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -27,6 +45,16 @@
 layout(local_size_x = 64) in;
 
 const float PlaneWidth = 0.02;
+
+// How many times the second brightest of a cell's samples a sample's luminance reaches before its sparkle weight falls
+// (THE SPARKLE WEIGHT).
+const float SparkleRoom = 2.0;
+
+// How many times the mean luminance of the probe's cells a sample's luminance reaches before its sparkle weight falls
+// (THE SPARKLE WEIGHT).
+const float ProbeRoom = 8.0;
+
+shared float cellLevels[CellCount];
 
 void main()
 {
@@ -42,9 +70,20 @@ void main()
         target.v[index * CellCount + cell] = own;
         return;
     }
-    float ownWeight = sparkleWeight(own.rgb);
-    vec3 sum = ownWeight * own.rgb;
-    float weights = ownWeight;
+    cellLevels[cell] = luminance(own.rgb);
+    barrier();
+    float probeLevel = 0.0;
+    for (uint c = 0u; c < CellCount; c++)
+        probeLevel += cellLevels[c];
+    probeLevel /= float(CellCount);
+    // The cell's samples, its own first, with their weights by place and hit, and the two brightest luminances.
+    vec3 lights[9];
+    float counts[9];
+    uint samples = 1u;
+    lights[0] = own.rgb;
+    counts[0] = 1.0;
+    float brightest = luminance(own.rgb);
+    float second = 0.0;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++)
         {
@@ -63,9 +102,27 @@ void main()
             vec3 hit = q.position + pointDirection(point) * min(theirs.a, own.a);
             vec3 seen = hit - r.position;
             float seenLength = length(seen);
-            float weight = seenLength > 0.0 && cellOf(seen / seenLength) == cell ? place * sparkleWeight(theirs.rgb) : 0.0;
-            sum += weight * theirs.rgb;
-            weights += weight;
+            if (seenLength <= 0.0 || cellOf(seen / seenLength) != cell || place <= 0.0)
+                continue;
+            lights[samples] = theirs.rgb;
+            counts[samples] = place;
+            samples++;
+            // A probe off this probe's plane gives the room no level.
+            if (place < 0.5)
+                continue;
+            float level = luminance(theirs.rgb);
+            second = max(second, min(level, brightest));
+            brightest = max(brightest, level);
         }
+    // THE SPARKLE WEIGHT.
+    float room = min(SparkleRoom * second, ProbeRoom * probeLevel);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (uint k = 0u; k < samples; k++)
+    {
+        float weight = counts[k] / (1.0 + max(luminance(lights[k]) - room, 0.0) * exposureScale());
+        sum += weight * lights[k];
+        weights += weight;
+    }
     target.v[index * CellCount + cell] = vec4(sum / weights, own.a);
 }

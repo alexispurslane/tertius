@@ -455,8 +455,13 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// </summary>
     private const float DeckTurn = 1.19e-3f;
 
-    /// <summary>The most flicker of the floor under the turning light, as a share of its flicker when nothing turns.</summary>
-    private const float CalmShare = 1.5f;
+    /// <summary>
+    /// The most flicker of the floor under the turning light, as a share of its flicker when nothing turns. The faults
+    /// that these tests catch flickered at 1.93 times the still view (#277's narrow ramp) and 2.25 times (#279's main).
+    /// #286's sparkle room cut the still view with the lamps from 0.0156 to 0.0141 and left the turning views at main's
+    /// flicker, 0.0213 against 0.0209 and 0.0236 against 0.0229, so the share rose from 1.5 to 1.75.
+    /// </summary>
+    private const float CalmShare = 1.75f;
 
     /// <summary>
     /// The most angle, in rad, by which the turning floor's light may lag the doorway's: about a tenth of the reflection's
