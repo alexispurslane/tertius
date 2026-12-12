@@ -573,6 +573,76 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// When the eye stops at the walk's measured poses, the still reflection shows no dark, hard-edged fragments either:
+    /// a still frame holds at most a quarter of main's dark shard pixels of the walk (<see cref="DarkShardsOf"/>), against
+    /// the mean of the frames that follow it (#284, decision 2). The ratio weights of #284 added 8 shard pixels to the walk
+    /// at each roughness, and a still pose shows whether such pixels stay when the motion ends.
+    /// </summary>
+    [Theory]
+    [InlineData(26, MainDarkShards10)]
+    [InlineData(51, MainDarkShards20)]
+    public void ASmoothFloorsStillReflectionHoldsNoDarkShards(int roughness255, int main)
+    {
+        int shards = DarkShardsOf(StillFrames(roughness255 / 255f));
+        TestReport.Write($"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main's walk {main}");
+        output.WriteLine($"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}, main's walk {main}");
+        shards
+            .Should()
+            .BeLessThanOrEqualTo(main / 4, $"main's walk held {main} dark shard pixels, on its sparkles' rims");
+    }
+
+    /// <summary>The still frames after which <see cref="StillFrames"/> reads a pose's still frame, and over which it then averages.</summary>
+    private const int StillSettling = 128,
+        StillMean = 64;
+
+    /// <summary>
+    /// The walk over the floor of <paramref name="roughness"/> to the last measured frame, then at each measured pose the
+    /// still frame after <see cref="StillSettling"/> still frames as the walked frame, and the mean of the next
+    /// <see cref="StillMean"/> frames as its settled light.
+    /// </summary>
+    private static WalkFrames StillFrames(float roughness)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
+            var frames = new WalkFrames(Walked: [], Settled: [], WalkedReflection: [], TrueReflection: []);
+            Vector3 previous = EyeAt(0);
+            for (int frame = 0; frame <= MeasuredFrames[^1]; frame++)
+            {
+                Place(scene, EyeAt(frame), previous);
+                previous = EyeAt(frame);
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            foreach (int frame in MeasuredFrames)
+            {
+                float[,] mean = new float[Height, Width];
+                for (int still = 0; still < StillSettling + StillMean; still++)
+                {
+                    Place(scene, EyeAt(frame), EyeAt(frame));
+                    scene.Time += FrameHistoryTesting.FilmStep;
+                    renderer.Render(scene, 1f);
+                    if (still == StillSettling - 1)
+                        frames.Walked[frame] = LuminanceOf(renderer.ReadHdr());
+                    if (still < StillSettling)
+                        continue;
+                    float[,] light = LuminanceOf(renderer.ReadHdr());
+                    for (int y = 0; y < Height; y++)
+                    for (int x = 0; x < Width; x++)
+                        mean[y, x] += light[y, x] / StillMean;
+                }
+                frames.Settled[frame] = mean;
+            }
+            return frames;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// On the same walk at roughness 0.1, the lamps' reflections leave no trails on the dark floor in the late frame
     /// (<see cref="LateFrames"/>): the walked reflection's light above the truth on the dark floor (<see cref="TrailOf"/>)
     /// stays under <see cref="TrailMost"/> of the floor's true mean light. The spread box's noise history once fell as
@@ -646,6 +716,248 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         output.WriteLine($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, {smooth:F4} at 0.6");
         TestReport.Write($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, {smooth:F4} at 0.6");
         mottle.Should().BeLessThanOrEqualTo(smooth, $"the mottle at roughness 0.6 is {smooth:F4} of the mean light");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The reflection's sharpness against the path trace (#284).
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The walk's frame whose pose the sharpness measures read: the doorway's reflection and the lamps' lie wide on the
+    /// floor ahead (docs/research/issue-268-path-trace, the frame of its windows).
+    /// </summary>
+    private const int SharpnessFrame = 100;
+
+    /// <summary>The still frames after the walk, at the pose of <see cref="SharpnessFrame"/>, whose history is the still pose's.</summary>
+    private const int SharpnessStillFrames = 256;
+
+    /// <summary>
+    /// The widths of the path trace at the pose of <see cref="SharpnessFrame"/> (16384 rays per pixel, the renderer's GGX
+    /// model), at roughness 0.1 and 0.2: the 10-to-90 % width of the doorway reflection's left edge in pixels
+    /// (<see cref="SideEdgeOf"/>), and the lamps' floor pixels above 10 % of their peak (<see cref="LampHaloOf"/>). At
+    /// roughness 0.1, the still mean of one ray per pixel, each from the pixel's own lobe, gave 3.7 px and 180 pixels: the
+    /// rays and their sampling match the path trace (docs/research/issue-268-path-trace/results-284.txt).
+    /// </summary>
+    private const float PathTraceSideEdge10 = 3.7f,
+        PathTraceSideEdge20 = 11.6f;
+
+    private const int PathTraceHalo10 = 201,
+        PathTraceHalo20 = 266;
+
+    /// <summary>How far, in pixels, the walked reflection's side edge may lie from the path trace's width (#284, criterion 1).</summary>
+    private const float SideEdgeSlack = 1;
+
+    /// <summary>
+    /// How far, in pixels, the still reflection's side edge may lie from the path trace's width: #284's Expected 1, which
+    /// the orchestrator widened from 1 px for the still frame on 2026-12-12. A still view's noise history falls at half
+    /// the walk's weight, which cut the still frames' dark shards at roughness 0.2 from 37 to 11 pixels and widened the
+    /// still edge at 0.1 from 4.61 to 4.88 px.
+    /// </summary>
+    private const float StillSideEdgeSlack = 1.2f;
+
+    /// <summary>The share of the path trace's halo by which the reflection's halo may differ from it (#284, criterion 1).</summary>
+    private const float HaloSlack = 0.15f;
+
+    /// <summary>The rows whose profiles across the doorway reflection's left edge <see cref="SideEdgeOf"/> averages.</summary>
+    private const int SideEdgeTop = 225,
+        SideEdgeBottom = 255;
+
+    /// <summary>The rows of the windows around the lamps' reflections, and the columns on each side of a reflection's middle.</summary>
+    private const int LampTop = 175,
+        LampBottom = 240,
+        LampHalfWidth = 30;
+
+    /// <summary>The camera-relative pixel of the world point <paramref name="point"/> at the pose of <see cref="SharpnessFrame"/>.</summary>
+    private static Vector2 SharpnessPixelOf(Vector3 point) =>
+        Gpu.Project(point: point - EyeAt(SharpnessFrame), cameraRotation: WalkerLook, width: Width, height: Height);
+
+    /// <summary>
+    /// The 10-to-90 % width, in pixels, of the doorway reflection's left edge in <paramref name="image"/> at the pose of
+    /// <see cref="SharpnessFrame"/>. Each row from <see cref="SideEdgeTop"/> to <see cref="SideEdgeBottom"/> is read at
+    /// 0.25 px steps from 30 px inside the mirror image of the doorway's left side to 30 px outside it, and the profiles
+    /// are averaged. The bright level is the mean from 10 to 20 px inside, the dark level the mean from 10 to 20 px
+    /// outside, and the width is the distance between the profile's first falls through 90 % and 10 % of the step.
+    /// </summary>
+    private static float SideEdgeOf(float[,] image)
+    {
+        Vector2 top = SharpnessPixelOf(DoorFoot + new Vector3(-1.2f, 0, 0));
+        Vector2 bottom = SharpnessPixelOf(DoorFoot + new Vector3(-1.2f, -2.5f, 0));
+        float[] offsets = [.. Enumerable.Range(0, 241).Select(i => 30 - 0.25f * i)];
+        float[] profile = new float[offsets.Length];
+        for (int y = SideEdgeTop; y <= SideEdgeBottom; y++)
+        {
+            float edge = top.X + (y + 0.5f - top.Y) / (bottom.Y - top.Y) * (bottom.X - top.X);
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                // Pixel centres lie at x + 0.5: the profile reads the row linearly between them.
+                float at = Math.Clamp(edge + offsets[i] - 0.5f, 0, Width - 1);
+                int left = Math.Min((int)at, Width - 2);
+                profile[i] += image[y, left] + (at - left) * (image[y, left + 1] - image[y, left]);
+            }
+        }
+        float bright = offsets.Zip(profile).Where(p => p.First is >= 10 and <= 20).Average(p => p.Second);
+        float dark = offsets.Zip(profile).Where(p => p.First is >= -20 and <= -10).Average(p => p.Second);
+        float FallThrough(float share)
+        {
+            float level = dark + share * (bright - dark);
+            for (int i = 1; i < offsets.Length; i++)
+                if (profile[i] < level && level <= profile[i - 1] || profile[i] <= level && level < profile[i - 1])
+                    return offsets[i - 1]
+                        + (profile[i - 1] - level) / (profile[i - 1] - profile[i]) * (offsets[i] - offsets[i - 1]);
+            return float.NaN;
+        }
+        return MathF.Abs(FallThrough(0.1f) - FallThrough(0.9f));
+    }
+
+    /// <summary>
+    /// The lamps' 10 % halo in <paramref name="image"/> at the pose of <see cref="SharpnessFrame"/>: the floor pixels
+    /// (<see cref="ShowsFloor"/>) of the rows from <see cref="LampTop"/> to <see cref="LampBottom"/>, within
+    /// <see cref="LampHalfWidth"/> columns of a lamp reflection's middle, whose light passes 10 % of the brightest such
+    /// pixel around that lamp, summed over both lamps.
+    /// </summary>
+    private static int LampHaloOf(float[,] image)
+    {
+        int halo = 0;
+        foreach (float side in LampSides)
+        {
+            int middle = (int)MathF.Round(SharpnessPixelOf(DoorFoot + new Vector3(side, -0.075f, 0.075f)).X);
+            List<(int X, int Y)> window = [];
+            for (int y = LampTop; y <= LampBottom; y++)
+            for (int x = middle - LampHalfWidth; x <= middle + LampHalfWidth; x++)
+                if (ShowsFloor(x, y))
+                    window.Add((x, y));
+            float peak = window.Max(p => image[p.Y, p.X]);
+            halo += window.Count(p => image[p.Y, p.X] > 0.1f * peak);
+        }
+        return halo;
+    }
+
+    /// <summary>The lamps' places beside the doorway, in m along x from the doorway's middle.</summary>
+    private static readonly float[] LampSides = [-2.5f, 2.2f];
+
+    /// <summary>
+    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of
+    /// <see cref="SharpnessFrame"/> meets the floor before the doorway and the lamps.
+    /// </summary>
+    private static bool ShowsFloor(int x, int y)
+    {
+        float tanY = MathF.Tan(Gpu.Fov / 2);
+        Vector3 view = new(
+            ((x + 0.5f) / Width * 2 - 1) * tanY * Width / Height,
+            (1 - (y + 0.5f) / Height * 2) * tanY,
+            -1
+        );
+        var direction = Vector3.Normalize(Vector3.Transform(view, WalkerLook));
+        Vector3 eye = EyeAt(SharpnessFrame);
+        if (direction.Y >= 0)
+            return false;
+        float toFloor = (FloorHeight - eye.Y) / direction.Y;
+        (Vector3 Low, Vector3 High) door = (
+            DoorFoot + new Vector3(-1.2f, 0, -0.2f),
+            DoorFoot + new Vector3(1.2f, 2.5f, 0)
+        );
+        IEnumerable<(Vector3 Low, Vector3 High)> lamps = LampSides.Select(side =>
+            (DoorFoot + new Vector3(side - 0.075f, 0, -0.075f), DoorFoot + new Vector3(side + 0.075f, 0.15f, 0.075f))
+        );
+        return lamps.Prepend(door).All(box => DistanceIntoBox(eye: eye, direction: direction, box: box) >= toFloor);
+    }
+
+    /// <summary>The distance along the ray from <paramref name="eye"/> to where it enters <paramref name="box"/>, infinite where it misses.</summary>
+    private static float DistanceIntoBox(Vector3 eye, Vector3 direction, (Vector3 Low, Vector3 High) box)
+    {
+        Vector3 toLow = (box.Low - eye) / direction;
+        Vector3 toHigh = (box.High - eye) / direction;
+        var near = Vector3.Min(toLow, toHigh);
+        var far = Vector3.Max(toLow, toHigh);
+        float enter = MathF.Max(near.X, MathF.Max(near.Y, near.Z));
+        float leave = MathF.Min(far.X, MathF.Min(far.Y, far.Z));
+        return enter <= leave && leave > 0 ? enter : float.PositiveInfinity;
+    }
+
+    /// <summary>
+    /// The screen tracer's reflection history (the slow history, the rays' light alone at any roughness) of the floor of
+    /// <paramref name="roughness"/> at the pose of <see cref="SharpnessFrame"/>: walked there, and then held still for
+    /// <see cref="SharpnessStillFrames"/> frames.
+    /// </summary>
+    private static (float[,] Walked, float[,] Still) ReflectionHistoriesAt(float roughness)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
+            Vector3 previous = EyeAt(0);
+            for (int frame = 0; frame <= SharpnessFrame; frame++)
+            {
+                Place(scene, EyeAt(frame), previous);
+                previous = EyeAt(frame);
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[,] walked = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0)));
+            for (int still = 0; still < SharpnessStillFrames; still++)
+            {
+                Place(scene, EyeAt(SharpnessFrame), EyeAt(SharpnessFrame));
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            return (walked, LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>The floor's reflection against the path trace, on the walk and the still pose (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class SharpnessAgainstThePathTrace(ITestOutputHelper output)
+    {
+        /// <summary>
+        /// The eye walks toward the glowing doorway over a floor of roughness 0.1 or 0.2, then stands still. On the walk
+        /// and on the still pose, the reflection's side edge lies within <see cref="SideEdgeSlack"/> and
+        /// <see cref="StillSideEdgeSlack"/> px of the path trace's width, and the lamps' 10 % halo within <see cref="HaloSlack"/> of its pixels (#284, criterion 1). A
+        /// pixel that took its neighbors' rays without its own lobe's weight blurred the edge by 2.4 px and spread each
+        /// lamp into a round halo of 45 % more pixels. The rays' history is the rays' light alone, so at 0.2 it holds no
+        /// share of the probes' reflection.
+        /// </summary>
+        [Theory]
+        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10)]
+        [InlineData(51, PathTraceSideEdge20, PathTraceHalo20)]
+        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
+            int roughness255,
+            float sideEdge,
+            int halo
+        )
+        {
+            (float[,] walked, float[,] still) = ReflectionHistoriesAt(roughness255 / 255f);
+            (string Pose, float[,] Image, float Slack)[] poses =
+            [
+                ("walk", walked, SideEdgeSlack),
+                ("still", still, StillSideEdgeSlack),
+            ];
+            foreach ((string pose, float[,] image, float slack) in poses)
+            {
+                float edge = SideEdgeOf(image);
+                int lit = LampHaloOf(image);
+                string measured =
+                    $"{pose} at roughness {roughness255 / 255f:F2}: side edge {edge:F2} px, path trace {sideEdge:F1}; lamps' halo {lit}, path trace {halo}";
+                TestReport.Write(measured);
+                output.WriteLine(measured);
+                edge.Should()
+                    .BeInRange(
+                        sideEdge - slack,
+                        sideEdge + slack,
+                        $"the path trace's side edge is {sideEdge} px ({pose})"
+                    );
+                ((float)lit)
+                    .Should()
+                    .BeInRange(
+                        halo * (1 - HaloSlack),
+                        halo * (1 + HaloSlack),
+                        $"the path trace's halo holds {halo} pixels ({pose})"
+                    );
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------

@@ -1,12 +1,35 @@
 #version 460
-// Weigh the reflection rays that fit each pixel at that pixel, and write their mean as its full-resolution reflection
-// sample (#255): its own ray where the plan gave it one, and the rays of its four nearest blocks whose chosen pixel is the
-// pixel or fits it (fits). A lobe that meets bright and dark surfaces in about equal parts gives one ray a light that
-// jumps between the two, so a pixel that took one ray alone showed that jump as grain.
+// Weigh the reflection rays that fit each pixel at that pixel, and write their estimate as its full-resolution reflection
+// sample (#255, #284): its own ray where the plan gave it one, and the rays of its four nearest blocks whose chosen pixel
+// is the pixel or fits it (fits). A lobe that meets bright and dark surfaces in about equal parts gives one ray a light
+// that jumps between the two, so a pixel that took one ray alone showed that jump as grain. A pixel that took its
+// neighbors' rays at its own density along them blurred a smooth floor's reflection: the doorway's edge 2.4 px wider
+// than the path trace's at roughness 0.1, and each lamp a round halo of 45 % more pixels.
+//
+// Each ray counts by the pixel's own lobe toward the ray's hit over a density (borrowedRayWeight):
+// 1. Where the pixel's rays draw from their lobes alone, below the guided ramp's start, the density is the one with
+//    which the ray's sender drew it, and the sample is the ratio estimate Σ w L / Σ w. It keeps the path trace's sharp
+//    edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
+// 2. Where guiding acts, the density is the sum of every sender's mixture density toward the ray's hit, and the sample is
+//    Σ w L, Veach's multi-sample importance sampling with the balance heuristic, whose mean is the pixel's reflection
+//    approximately, for hits far away compared with the senders' spacing. A ratio of single-sender weights drifts
+//    toward the guided rays' light: a glowing panel's reflection came out 40 % too bright at roughness 0.4. The sum
+//    widened a smooth floor's lamp halos by a third, which the ratio does not, so each estimate keeps its own range.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
+
+// The largest weight of a ray in the ratio estimate, 2^64: far above the weight of any ray that a fitting lobe drew, it
+// only keeps a ray that its sender drew far in its lobe's tail, at a density near LeastDensity, at a finite weight.
+const float MostRatioWeight = 18446744073709551616.0;
+
+// The largest weight of a ray in the sum over every sender's density, times the number of rays that the pixel takes,
+// which trades a small bias for no fireflies (section 6, "The resolve"): a lone ray counts at most 4 times its light.
+const float MostSumWeight = 4.0;
+
+// The most rays that a pixel takes: its own and its four nearest blocks'.
+const int MostSenders = 5;
 
 // The ray of the kind for the pixel: its own ray's record where the plan gave it one, or else its block's.
 RayRecord recordAt(ivec2 pixel, uint plan)
@@ -19,51 +42,60 @@ RayRecord recordAt(ivec2 pixel, uint plan)
     return record;
 }
 
-// A ray of the record that the pixel weighs: its direction and the density by which the pixel weighs it.
-struct WeighedRay
+// A ray that the pixel takes, with what its sender's density toward any hit needs.
+struct Sender
 {
+    ReflectionLobe lobe;
+    vec3 origin;
+    float share;    // the guided share that drew the ray, 0 where the rays are not guided
+    RayRecord record;
     vec3 direction;
-    float density;
-    bool brings;    // whether the ray traced and lies above the pixel's geometric plane: only then does it bring light
+    float density;  // the density that drew the ray along its direction, from the record
+    float guided;   // the ray's guided density along its direction, 0 for a miss
 };
 
-// The ray of the record of the kind at the pixel. A reflection ray counts with the pixel's own density along its
-// direction: the record's density for the pixel's own ray, and for its block's ray the density of the pixel's own lobe,
-// not the density of the pixel that traced it (ticket ter-xo83). Where the two densities differ, as near a contact, their
-// quotient made the weight noisy. The own density keeps the record's floor: below LeastDensity it is 0, so that no
-// divisor is a denormal. Where the block's ray was drawn at a guided share, the own density is the mixture of the pixel's
-// lobe density and the ray's guided density at that share, from the block guide (ter-fe63): the share that drew the ray,
-// not the pixel's own, which differs where a block's roughness varies over the ramp.
-WeighedRay weighedRayOf(TracingPixel p, RayRecord record, vec4 guide, uint plan)
+// The sender of `record`, which the tracing pixel `s` drew at the guided share `share`, with the guided density `guided`.
+Sender senderOf(TracingPixel s, RayRecord record, float share, float guided)
 {
-    WeighedRay ray;
-    ray.direction = directionOfCode(record.ray.xy);
-    ray.density = densityOfCode(record.ray.z);
-    if ((plan & PlanOwnReflection) == 0u)
-    {
-        float own = reflectionDensity(p, ray.direction);
-        own = own >= LeastDensity ? own : 0.0;
-        ray.density = guide.w > 0.0 ? mixtureDensity(guide.w, own, guide.x) : own;
-    }
-    ray.brings = (record.ray.w & RayTraced) != 0u && dot(ray.direction, p.s.geometricNormal) > 0.0 && ray.density > 0.0;
-    return ray;
+    return Sender(reflectionLobeOf(s), s.origin, share, record, directionOfCode(record.ray.xy),
+        densityOfCode(record.ray.z), record.light.a > 0.0 ? guided : 0.0);
 }
 
-// The weight of a ray's light in the pixel's specular sample (uncappedSpecularWeightOf), at most MostRayWeight.
-vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, WeighedRay ray)
+// The guided density of a pixel's own ray: the record's mixture density less the lobe's part at the share, over the
+// share. A block keeps its ray's guided density in the block guide, and an own ray keeps none.
+float ownGuidedDensityOf(TracingPixel p, RayRecord record, float share)
 {
-    return min(uncappedSpecularWeightOf(p, lobes, factors, ray.direction, ray.density), vec3(MostRayWeight));
+    if (!(share > 0.0))
+        return 0.0;
+    vec3 direction = directionOfCode(record.ray.xy);
+    return max(densityOfCode(record.ray.z) - (1.0 - share) * reflectionDensity(p, direction), 0.0) / share;
 }
 
-// The sum of the light of the rays that fit a pixel, each weighed at the pixel, with their count, the sum of the squares
-// of each ray's luminance, the youngest age code of the rays that bring light (0 where none brings an age) and whether
-// one of them hit a moved surface. Under the diagnostic, also the fewest frames seen plus 1 of the never-changed
-// surfaces that those rays hit (0 where none hits one).
+// The density with which sender j draws a ray toward the hit of sender i's ray: the mixture at j's share of j's lobe
+// density along the direction from j's origin to that hit, and of i's guided density, whose guide aims at the same
+// pixels from a nearby origin. A miss keeps i's direction.
+float densityToward(Sender j, Sender i)
+{
+    float distance = i.record.light.a;
+    vec3 toward = distance > 0.0 ? normalize(i.origin + i.direction * distance - j.origin) : i.direction;
+    return mixtureDensity(j.share, lobeDensity(j.lobe, toward), i.guided);
+}
+
+// The rays that fit a pixel, each at a weight ω and a light ℓ, whose ratio estimate Σ ω ℓ / Σ ω is the pixel's sample:
+// the sums of the weights and of the weighted light, and the moments of the sample's spread. The sums are kept over the
+// largest luminance of a weight so far, as ScaledSquares keeps its squares, since the ratio does not change with the
+// weights' scale: no sum overflows. Also the youngest age code of the rays that bring light (0 where none brings an age)
+// and whether one of them hit a moved surface. Under the diagnostic, also the fewest frames seen plus 1 of the
+// never-changed surfaces that those rays hit (0 where none hits one).
 struct FittingRays
 {
-    vec3 light;
-    float count;
-    ScaledSquares squares;
+    float scale;            // the largest luminance of a ray's weight so far, 0 before the first weight above 0
+    vec3 weights;           // Σ ω / scale
+    vec3 light;             // Σ (ω / scale) ℓ
+    float luminanceWeights; // Σ ω', where ω' is the luminance of ω / scale
+    float squaredWeights;   // Σ ω'²
+    float crossMoment;      // Σ ω' (ω' ℓ'), where ℓ' is the luminance of ℓ
+    ScaledSquares squares;  // the squares of ω' ℓ'
     uint ageCode;
     bool moved;
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
@@ -71,17 +103,36 @@ struct FittingRays
 #endif
 };
 
-// Adds one ray that fits the pixel. A ray that brings no light, such as one below the pixel's plane, counts as a ray of
-// no light, as it did when the pixel took that ray alone.
-void addRay(inout FittingRays rays, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, RayRecord record,
-    WeighedRay ray)
+// Adds one ray of `record` at the weight `weight` and the light `light`. A ray that brings no light (`brings` false),
+// such as one below the pixel's plane or one that did not trace, adds its weight with no light.
+void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, bool brings)
 {
-    rays.count += 1.0;
-    if (!ray.brings)
+    float largest = luminance(weight);
+    if (largest > rays.scale)
+    {
+        // A larger weight rescales the sums to its luminance.
+        float ratio = rays.scale / largest;
+        rays.weights *= ratio;
+        rays.light *= ratio;
+        rays.luminanceWeights *= ratio;
+        rays.squaredWeights *= ratio * ratio;
+        rays.crossMoment *= ratio * ratio;
+        rays.squares.scale *= ratio;
+        rays.scale = largest;
+    }
+    if (!(largest > 0.0))
         return;
-    vec3 added = record.light.rgb * specularWeightOf(p, lobes, factors, ray);
-    rays.light += added;
-    addSquare(rays.squares, luminance(added));
+    vec3 w = weight / rays.scale;
+    float omega = luminance(w);
+    light = brings ? light : vec3(0.0);
+    rays.weights += w;
+    rays.light += w * light;
+    rays.luminanceWeights += omega;
+    rays.squaredWeights += omega * omega;
+    rays.crossMoment += omega * omega * luminance(light);
+    addSquare(rays.squares, omega * luminance(light));
+    if (!brings)
+        return;
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     uint code = ageCodeOfRecord(record.ray);
     if (code != 0u && (rays.ageCode == 0u || code < rays.ageCode))
@@ -96,23 +147,20 @@ void addRay(inout FittingRays rays, TracingPixel p, SurfaceLobes lobes, Material
 }
 
 // The rays that fit the pixel: its own ray where the plan gave it one, and the ray of each of its four nearest blocks,
-// its own block and the three beside the pixel's corner of it, whose chosen pixel is the pixel or fits it. A block's ray
-// counts with the pixel's own density along it, at the share that drew it (weighedRayOf).
+// its own block and the three beside the pixel's corner of it, whose chosen pixel is the pixel or fits it. A block's
+// chosen pixel is the sender of its ray, and while the rays are guided the block guide holds the share and the guided
+// density that drew it. Where the pixel's rays draw from their lobes alone, each ray is ω = w at its sender's density
+// and ℓ = L. Where guiding acts, each ray is ω = 1 and ℓ = n w L at the sum of the n senders' densities, whose ratio
+// estimate is Σ w L.
 FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, uint plan)
 {
-    FittingRays rays;
-    rays.light = vec3(0.0);
-    rays.count = 0.0;
-    rays.squares = noSquares();
-    rays.ageCode = 0u;
-    rays.moved = false;
-#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
-    rays.seenCode = 0u;
-#endif
+    Sender senders[MostSenders];
+    int count = 0;
     if ((plan & PlanOwnReflection) != 0u)
     {
         RayRecord own = recordAt(pixel, plan);
-        addRay(rays, p, lobes, factors, own, weighedRayOf(p, own, vec4(0.0), plan));
+        float share = guidedShareOf(p, pixel);
+        senders[count++] = senderOf(p, own, share, ownGuidedDensityOf(p, own, share));
     }
     ivec2 side = ivec2(pixel.x % 2 == 0 ? -1 : 1, pixel.y % 2 == 0 ? -1 : 1);
     ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
@@ -125,12 +173,51 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
         TracingPixel c;
         if (!chosenPixelOf(block, chosen, c) || (any(notEqual(chosen, pixel)) && !fits(p, c)))
             continue;
-        RayRecord record = RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block));
-        // The block guide holds the share that drew the block's ray while the reflection rays are guided.
         vec4 guide = trace.reflectionCeiling > 0.0 ? imageLoad(blockGuide, block) : vec4(0.0);
-        addRay(rays, p, lobes, factors, record, weighedRayOf(p, record, guide, 0u));
+        senders[count++] = senderOf(c, RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block)), guide.w, guide.x);
+    }
+
+    FittingRays rays;
+    rays.scale = 0.0;
+    rays.weights = vec3(0.0);
+    rays.light = vec3(0.0);
+    rays.luminanceWeights = 0.0;
+    rays.squaredWeights = 0.0;
+    rays.crossMoment = 0.0;
+    rays.squares = noSquares();
+    rays.ageCode = 0u;
+    rays.moved = false;
+#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+    rays.seenCode = 0u;
+#endif
+    bool summed = guidesReflectionsOf(p);
+    for (int i = 0; i < count; i++)
+    {
+        Sender ray = senders[i];
+        float density = ray.density;
+        for (int j = 0; summed && j < count; j++)
+            density += j != i ? densityToward(senders[j], ray) : 0.0;
+        vec3 weight = borrowedRayWeight(p, lobes, factors, ray.origin, ray.direction, ray.record.light.a, density);
+        bool brings = (ray.record.ray.w & RayTraced) != 0u && dot(ray.direction, p.s.geometricNormal) > 0.0;
+        vec3 summedLight = float(count) * min(weight, vec3(MostSumWeight / float(count))) * ray.record.light.rgb;
+        addRay(rays, ray.record, summed ? vec3(1.0) : min(weight, vec3(MostRatioWeight)),
+            summed ? summedLight : ray.record.light.rgb, brings);
     }
     return rays;
+}
+
+// The standard deviation of the ratio estimate's luminance m: √(Σ ω² (ℓ − m)²) / Σ ω, expanded into the sums of
+// FittingRays and taken over the largest ω ℓ, S: Σ ω² (ℓ − m)² = S² (Σ (ω ℓ / S)² − 2 (m / S) (Σ ω (ω ℓ) / S) +
+// (m / S)² Σ ω²). Since the largest ω is 1, m is at most 5 S, and no term overflows. For the sum Σ w L, whose ω are
+// all 1, it is √(Σ (w L − m / n)²): the spread of the n estimates n w L of m, over √n.
+float spreadOf(FittingRays rays, float m)
+{
+    float scale = rays.squares.scale;
+    if (!(scale > 0.0) || !(rays.luminanceWeights > 0.0))
+        return 0.0;
+    float share = m / scale;
+    float squares = rays.squares.sum - 2.0 * share * rays.crossMoment / scale + share * share * rays.squaredWeights;
+    return scale * sqrt(max(squares, 0.0)) / rays.luminanceWeights;
 }
 
 void main()
@@ -176,17 +263,12 @@ void main()
     if (startsReflection(p))
     {
         FittingRays rays = fittingRaysOf(pixel, p, lobes, factors, plan);
-        specularLight = rays.count > 0.0 ? rays.light / rays.count : vec3(0.0);
+        // A pixel whose rays all weigh 0 keeps a sample of no light.
+        specularLight = rays.light / max(rays.weights, vec3(1e-30));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
         ageCode = rays.ageCode;
         moved = rays.moved;
-        // The standard deviation of the mean of the rays' luminance: their own spread over the square root of their
-        // count. The moments are taken over the brightest ray's luminance, so that no square overflows.
-        if (rays.count > 0.0 && rays.squares.scale > 0.0)
-        {
-            float meanShare = luminance(rays.light) / rays.count / rays.squares.scale;
-            spread = rays.squares.scale * sqrt(max(rays.squares.sum / rays.count - meanShare * meanShare, 0.0) / rays.count);
-        }
+        spread = spreadOf(rays, luminance(specularLight));
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
         seenCode = rays.seenCode;

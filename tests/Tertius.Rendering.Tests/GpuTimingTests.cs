@@ -319,7 +319,7 @@ public sealed class GpuTimingTests
     [Fact]
     public void UnderTheScreenTracerItsPassesRunBetweenTheDirectPassAndTheComposite()
     {
-        VulkanRenderer renderer = TimedRenderer(screenTrace: ScreenTrace.Default);
+        VulkanRenderer renderer = TimedRenderer(screenTrace: ReflectionTesting.RaysToHalf);
         try
         {
             RenderSnapshot snapshot = TestScene.Create(renderer).Snapshot();
@@ -346,7 +346,7 @@ public sealed class GpuTimingTests
                         "accumulate indirect specular",
                         "composite",
                     ],
-                    "the back-face pass reads the G-buffer's distance, the light pyramid sums the direct light, the rays read the pyramids and the direct light, the "
+                    "under a trace that guides reflection rays, the back-face pass reads the G-buffer's distance, the light pyramid sums the direct light, the rays read the pyramids and the direct light, the "
                         + "reflection share reads the block guides after the resolve read the share, the "
                         + "accumulations read the resolve's samples, the filter reads the diffuse histories, and the "
                         + "composite reads the filtered light and the slow specular history"

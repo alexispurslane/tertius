@@ -1,0 +1,11 @@
+#version 460
+// The blocks' rays, of light 1, were drawn at the guided share 1/8 with no guided density, but each record also holds
+// the guided densities that all four senders add to a ray's sum in shared_reflection_setup_share_guided.comp: 4 / 8 of
+// 24 lobe densities, 12 lobe densities.
+#extension GL_GOOGLE_include_directive : require
+#define OwnRays 0
+#define RecordedDensityScale 1.0
+#define GuideShare 0.125
+#define RecordedGuidedScale 12.0
+const float GuidedDensityScale = 0.0;
+#include "shared_reflection_setup.glsl"
