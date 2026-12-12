@@ -86,7 +86,8 @@ const float FootprintShare = 0.75;
 // made. A camera's motion moves no surface, so a walk keeps the smoothed spread.
 const float HoldFrames = 4.0;
 
-// The most frames since motion that the noise history counts: a half float holds every whole number up to it exactly.
+// The most frames since motion that the noise history counts, far more than HoldFrames + NoiseFrames, after which the
+// count no longer changes the weight.
 const float MostFramesSinceMotion = 255.0;
 
 #endif
@@ -298,7 +299,8 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
     filtered.spread = spread;
     float squarePixels = float((2 * radius + 1) * (2 * radius + 1));
     float share = IndependentShare * squarePixels / float(filterTapCount(radius));
-    filtered.independent = weights > 0.0 ? max(weights * weights / squaredWeights * share, 1.0) : 1.0;
+    // Where the spread is 0, a tap's weight can be so small that its square underflows to 0: the count is then 1.
+    filtered.independent = squaredWeights > 0.0 ? max(weights * weights / squaredWeights * share, 1.0) : 1.0;
     filtered.gradient = vec2(0.0);
     if (weights > 0.0)
     {

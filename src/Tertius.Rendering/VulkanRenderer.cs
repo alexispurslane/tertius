@@ -2665,6 +2665,18 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// The roughness below which the specular signal tries the reflected place, 0 when <see cref="DebugReflectedPlace"/>
+    /// turns it off. The spread box blends the two places over the whole ray band, up to the trace's top roughness. The
+    /// narrow box of the original control chooses one place per pixel, below the probes' hand-over.
+    /// </summary>
+    private float ReflectedPlaceBelow(ScreenTrace trace)
+    {
+        if (DebugReflectedPlace.Selected() == DebugReflectedPlace.Off)
+            return 0;
+        return layouts.HistoryMode.KeepsLightAge ? trace.MaxRoughness : trace.HandOverStart;
+    }
+
+    /// <summary>
     /// The screen tracer's images under <see cref="ScreenTrace"/>, with its reflection history; the depth pyramid's pass after the
     /// G-buffer; and the tracer's four passes and the two accumulations in <see cref="FrameGraph.Stage.ScreenTrace"/>. Null
     /// under <see cref="NoScreenTrace"/>. The renderer owns them. With <paramref name="hardwareReflections"/> and the probes,
@@ -2687,7 +2699,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         TemporalSignal specular = CreateSignal(
             shaders: shaders,
             parameters: SignalParameters.Specular(
-                DebugReflectedPlace.Selected() == DebugReflectedPlace.Off ? 0 : trace.MaxRoughness
+                ReflectedPlaceBelow(trace)
             ),
             name: "indirect specular",
             parts: 1

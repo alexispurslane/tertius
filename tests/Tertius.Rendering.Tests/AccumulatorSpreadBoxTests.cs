@@ -168,6 +168,31 @@ public sealed partial class AccumulatorRenderTests
                 }
             );
 
+        [Theory]
+        [InlineData(null, 0.25f)]
+        [InlineData("original", 0.15f)]
+        public void OnlyTheSpreadBoxTriesTheReflectedPlaceUpToTheTracesTopRoughness(string? mode, float below)
+        {
+            // The spread box blends the reflected place over the whole ray band, with a share that falls to 0 at 0.3.
+            // The narrow box of the original control chooses one place per pixel, and it keeps main's band below the
+            // probes' hand-over.
+            string? previous = Environment.GetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY");
+            VulkanRenderer? renderer = null;
+            try
+            {
+                Environment.SetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY", mode);
+                renderer = Gpu.Headless(width: Width, height: Height, screenTrace: ScreenTrace.Default);
+
+                renderer.ScreenTraceImages.Specular.Parameters.ReflectedPlaceBelow.Should().BeApproximately(below, 1e-6f);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY", previous);
+                if (renderer is not null)
+                    Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+
         /// <summary>The noise history of the center pixel after the last draw.</summary>
         private static float NoiseAtCenter(VulkanRenderer renderer, SamplePass sample)
         {
