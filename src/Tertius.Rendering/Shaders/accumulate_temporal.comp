@@ -85,14 +85,15 @@ const float StillFallShare = 0.5;
 const float FootprintShare = 0.75;
 
 // The frames after a ray of the pixel's sample hit a moved surface in which the history is held: the noise history
-// restarts from this frame's spread, the slow history keeps at most HeldLength frames, and the clamp moves it all the way
-// into the box. So the history follows a moved reflection, such as a block's, without the width of the noise that the
-// motion made, as the probes' hold does (#270, #300). A camera's motion moves no surface, so a walk keeps its history.
+// restarts from this frame's spread, the slow history keeps only the frames since the motion, and at least HeldLength,
+// and the clamp moves it all the way into the box. So the history follows a moved reflection, such as a block's, without
+// the width of the noise that the motion made, as the probes' hold does (#270, #300). A camera's motion moves no
+// surface, so a walk keeps its history.
 const float HoldFrames = 4.0;
 
-// The most frames that a held slow history keeps. At its full length the box kept a sliding block's old light within
-// its width, and the reflection lagged the block's true middle by 1.41 frames at roughness 0.2, against the held bound
-// of 1 frame; at 2 frames it lagged 1.05, and at 1 it lags 0.88 (#300).
+// The most frames from before the motion that a held slow history keeps. At its full length the box kept a sliding
+// block's old light within its width, and the reflection lagged the block's true middle by 1.41 frames at roughness
+// 0.2, against the held bound of 1 frame; at 2 frames it lagged 1.05, and at 1 it lags 0.89 (#300).
 const float HeldLength = 1.0;
 
 // The share of the way into the box that the clamp moves a history outside the hold. The box's centre, the 3 x 3
@@ -593,7 +594,8 @@ void main()
         float sinceMotion = historyLength > 0.0 && !hitMoved ? min(lastNoise2.g + 1.0, MostFramesSinceMotion) : 0.0;
         noise = vec2(lastNoise2.r, sinceMotion);
         bool held = sinceMotion < HoldFrames;
-        historyLength = held ? min(historyLength, HeldLength) : historyLength;
+        // A new history counts its frames since motion from its first frame, so the hold leaves its length as it is.
+        historyLength = held ? min(historyLength, max(HeldLength, sinceMotion)) : historyLength;
         if (filters)
         {
             float weight = 1.0 / clamp(sinceMotion - HoldFrames + 1.0, 1.0, NoiseFrames);
