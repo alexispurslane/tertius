@@ -1,0 +1,63 @@
+#281 round 2: designs B and C on #284's rays, against the path trace (2026-12-12, aleph, RX 9060 XT RADV)
+
+Tree: research-281-edge-widths, #284's head 8a1b5edb9 merged (fbf5d5750), B ported (fbf5d5750), C 43a2d6b31.
+Baseline: the current hand-over at 8a1b5edb9 (rays below 0.15, blend 0.15 to 0.25, probes above).
+B: TERTIUS_LOBE_SPLIT=1, the rays to MaxRoughness 0.7 in the images (share 1 up to 0.6). Rays carry the core
+   (half vectors within 7.2 deg of the normal), the probes the tail. The resolve's ratio estimate gives the core's mean,
+   times the core share s. The tail is a ratio estimate of 64 fixed samples on the 3 x 3 cell Gaussian.
+C: TERTIUS_PROBE_RAYS=1. Each probe ray is kept in a slot of the cell where it ends (up to 6 per cell). A pixel reads
+   the rays of the 3 x 3 cells around its lobe's dominant direction, of the probes of the 5 x 5 tiles around it,
+   weighed by the probe's plane Gaussian and a 3-tile tent, the pixel's specular response toward the hit, over the
+   density of the probe's rays there. Ratio estimate. Hand-over as the baseline.
+Path trace: pt268 `cam`, 4096 rays per pixel, from the current kind's scene dumps (same poses for every kind).
+Uniform check (LobeSplitUniformTests, results/uniform-round2.txt): B within 0.05 % of the rays on every band; C within
+0.2 % from row 170 down, 1.5 to 4 % dark in the three bands nearest the horizon.
+
+Measures
+1. Panel scene (scenes.md), 640 x 360, still after 64 frames. 10-90 % width of the reflected left edge, far band
+   (mirror heights 1.2 to 2.0 m) and contact band (0.02 to 0.20 m), window +-100 px (scripts/widths2.py).
+2. Doorway walk frame 100: floor pixels above 10 % of each lamp window's peak, summed over both lamps
+   (pt268/lampshape.py); walk = the walked frame, still = after 64 still frames.
+3. Grain off the edges: GlossyFloorRenderTests.GrainOffEdgesOf on the walk (ReflectionEdgeWidthProbes).
+4. Lamps-out edge error, frames 48, 52, 56 (scripts/edge281.py, after scratchpad 284/en/edge4.py): HDR images, edges =
+   the steepest 10 % of each kind's still image over the floor rows below the door's foot, lamps' streak bands (30
+   columns each side of each lamp's reflection point) left out; mean |a - b| over the edges over the path trace's
+   floor mean. walk = |walk - pt|, still = |still - pt|, rest = |walk - still|.
+5. Deck: tools/ab-timing/ab_run.sh, temporal-upscale-timing.json at 1920 x 1080, 4 interleaved runs each, alone on
+   the GPU. Timing trees turn the switch on by default (timing/trees-*.txt). Memory clock 1258 MHz in every busy
+   sample of every run (clocks.csv).
+
+r     variant      far edge  contact   halo walk/still   grain    edge err walk/still/rest   deck
+0.25  path trace   27.2      2.8       296                -        -                          -
+0.25  baseline     87.6      28.8      1241/913           0.0015   2.351/2.530/0.303          8.360 ms
+0.25  B            25.8      5.4       346/288            0.0024   0.778/0.192/0.690          +11.50 ms (rays to 0.7), +0.97 (rays to 0.6)
+0.25  C            33.7      31.4      1203/802           0.0018   1.111/0.458/0.923          +4.98 ms
+0.38  path trace   55.0      8.2       292                -        -                          -
+0.38  baseline     88.7      29.3      1151/901           0.0016   1.069/1.255/0.355
+0.38  B            65.1      24.4      882/714            0.0040   1.095/0.565/0.579
+0.38  C            56.2      32.8      1691/1220          0.0022   1.084/0.470/0.703
+0.50  path trace   82.2      19.3      236                -        -                          -
+0.50  baseline     92.9      31.7      1386/993           0.0016   1.389/1.125/0.402
+0.50  B            100.8     36.7      1196/926           0.0026   0.709/0.486/0.305
+0.50  C            79.8      36.6      2663/1798          0.0025   1.645/1.189/0.560
+
+Still floor level outside the lamp bands over the path trace's (frames 48 to 56): baseline 0.80/0.87/1.03, B
+1.01/1.06/1.12, C 0.96/1.02/1.09 at 0.25/0.38/0.50.
+
+Deck breakdown (timing/ab-*.txt). B with rays to 0.7: probe integration +9.34 ms (the tail's 64 samples, each on
+the 3 x 3 cells with their horizon share, at every pixel below 0.7), reflection rays +0.74, resolve +0.73, accumulate
++0.61. B with rays to 0.6: integration +0.62, rays +0.11, light pyramid +0.10, resolve +0.08. The images above hold
+for both, since 0.6 still gives the rays' full share at 0.5. C: probe integration +4.89 ms (25 probes x 9 cells x 1
+to 6 rays per pixel), probe rays +0.19 ms (the slots).
+
+C's first form (mode 2, each cell's point with its rays' mean light) gave far edges of 83/104/117 px: under the
+probes' steering a split cell's point carries the mean of its 4 quarters. With steering and guiding off it gave
+35/58/87 px. Every-ray C (mode 1) is the design measured above.
+
+Faults seen in the crops (round2/*.png, native exposure k 0.5 for the panel, 0.533 for the walk):
+- B: blotchy grey flecks along the foot of the door's reflection at 0.25 and 0.38 on the walk; a hard, wavy door edge
+  at 0.50 where the path trace is soft; round lamp blobs like the baseline's at 0.38 and 0.50; far-floor sparkles.
+- C: straight seams where the 3 x 3 cell window around the dominant direction jumps: a diagonal line from the panel's
+  contact and a chevron near the bottom of the panel frame at 0.38, a light chevron on the walk floor at 0.50; a dark
+  row under the door's reflection's top; lamp streaks of the path trace's shape but longer (the 10 % halo 4 to 11
+  times the path trace's); the contact band stays at the probes' spatial reach (31 to 37 px, shifted 12 to 14 px).
