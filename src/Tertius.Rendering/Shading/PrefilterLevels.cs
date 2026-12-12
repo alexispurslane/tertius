@@ -84,10 +84,10 @@ internal static class PrefilterLevels
     public static float Roughness(int level, int levels) => (float)level / (levels - 1);
 
     /// <summary>
-    /// The least roughness of a surface whose reflection takes a visible share from the specular map beside its
-    /// reflection rays: below it the rays' core carries at least 96 % of the reflection (reflection_core.glsl, #281).
+    /// The least roughness of a surface that reads the specular map beside its reflection rays: below it the rays' core
+    /// is the whole lobe, and a ray gives the whole reflection (reflection_core.glsl's CoreFromRoughness, #281).
     /// </summary>
-    public const float LeastEasedRoughness = 0.15f;
+    public const float LeastEasedRoughness = 0.25f;
 
     /// <summary>
     /// The first of the <paramref name="levels"/> levels that moves to a redrawn face over one turn of the faces: the

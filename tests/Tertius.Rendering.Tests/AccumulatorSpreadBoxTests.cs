@@ -215,8 +215,8 @@ public sealed partial class AccumulatorRenderTests
             );
 
         [Theory]
-        [InlineData(null, 0.25f)]
-        [InlineData("original", 0.15f)]
+        [InlineData(null, 0.5f)]
+        [InlineData("original", 0.4f)]
         public void OnlyTheSpreadBoxTriesTheReflectedPlaceUpToTheTracesTopRoughness(string? mode, float below)
         {
             // The spread box blends the reflected place over the whole ray band, with a share that falls to 0 at 0.3.

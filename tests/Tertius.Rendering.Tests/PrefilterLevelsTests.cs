@@ -25,9 +25,13 @@ public sealed class PrefilterLevelsTests
         PrefilterLevels.RadianceLevels(16).Should().Be(5);
     }
 
+    /// <summary>The roughness from which the rays' core is a cap smaller than the lobe (reflection_core.glsl).</summary>
+    private const float CoreFromRoughness = 0.25f;
+
     /// <summary>
-    /// A surface at the roughness where the reflection rays begin to hand over reads between two levels. Both move with THE
-    /// EASE OF A REDRAWN FACE (face_ease.glsl), and the mirror's level never does.
+    /// A surface at the roughness where the reflection rays stop giving the whole reflection reads between two levels: since
+    /// #281 that is where the rays' core stops being the whole lobe, CoreFromRoughness in reflection_core.glsl. Both levels
+    /// move with THE EASE OF A REDRAWN FACE (face_ease.glsl), and the mirror's level never does.
     /// </summary>
     [Theory]
     [InlineData(16)]
@@ -38,7 +42,7 @@ public sealed class PrefilterLevelsTests
     public void TheFirstEasedLevelIsTheSharpestThatASurfaceWithoutAWholeReflectionRayReads(int faceSize)
     {
         int levels = PrefilterLevels.Count(faceSize);
-        float sharpestRead = PrefilterLevels.Lod(ScreenTrace.Default.HandOverStart, levels);
+        float sharpestRead = PrefilterLevels.Lod(CoreFromRoughness, levels);
 
         int first = PrefilterLevels.FirstEased(levels);
 
