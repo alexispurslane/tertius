@@ -81,7 +81,10 @@ public sealed class ReflectionShareRenderTests
             raySpread.Should().BeGreaterThan(0.1, "one ray meets the panel in some frames and the dark wall in others");
             sampleSpread
                 .Should()
-                .BeLessThan(0.5 * raySpread, $"each pixel takes the rays of its nearest blocks, which fit it ({raySpread})");
+                .BeLessThan(
+                    0.5 * raySpread,
+                    $"each pixel takes the rays of its nearest blocks, which fit it ({raySpread})"
+                );
         }
         finally
         {
