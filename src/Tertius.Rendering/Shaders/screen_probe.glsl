@@ -184,12 +184,11 @@ uint cellOf(vec3 direction)
     return c.y * ProbeCells + c.x;
 }
 
-// The share of a cell above the plane of unit normal n: a cell spans about CellAngle, so the share grows from 0 to 1 as
-// the cell's middle rises from half of that angle below the plane to half of it above (THE HORIZON in
-// screen_probe_integrate.comp).
-float shareAbove(uint cell, vec3 n)
+// The share above the plane of unit normal n of the cell whose middle is the unit direction middle: a cell spans about
+// CellAngle, so the share grows from 0 to 1 as the middle rises from half of that angle below the plane to half of it
+// above (THE HORIZON in screen_probe_integrate.comp).
+float shareAbove(vec3 middle, vec3 n)
 {
-    vec3 middle = equalAreaDirection((vec2(cell % ProbeCells, cell / ProbeCells) + 0.5) / float(ProbeCells));
     return clamp(0.5 + asin(clamp(dot(middle, n), -1.0, 1.0)) / CellAngle, 0.0, 1.0);
 }
 

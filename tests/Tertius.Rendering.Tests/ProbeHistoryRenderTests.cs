@@ -358,10 +358,11 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// A glossy metal floor of roughness 0.38, the deck's, its lamps and the eye turn past a distant glowing doorway at
     /// twice the rate at which the station's deck sees the Earth turn (#277). The doorway's light moves on the floor
-    /// slowly against the long history, so the history carries it: the floor flickers at most <see cref="CalmShare"/>
-    /// times as much as when nothing turns, and with the doorway alone, its light lags the doorway's by at most
-    /// <see cref="TurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame marked its light as
-    /// new, the floor flickered as the deck's floor mottled where the Earth's light marked its probes.
+    /// slowly against the long history, so the history carries it: the floor flickers at most
+    /// <see cref="LampCalmShare"/> times as much as when nothing turns, and with the doorway alone, its light lags the
+    /// doorway's by at most <see cref="TurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame
+    /// marked its light as new, the floor flickered as the deck's floor mottled where the Earth's light marked its
+    /// probes.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsAtTwiceTheDecksRateStaysCalmAndFollows()
@@ -372,7 +373,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         output.WriteLine(
             $"flicker {flicker:F4} against {still:F4} still, lag {lag:F4} rad, the light turning at 2 times the deck's rate"
         );
-        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the long history carries a slow change of the light");
+        flicker.Should().BeLessThanOrEqualTo(LampCalmShare * still, "the long history carries a slow change of the light");
         lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
     }
 
@@ -392,10 +393,10 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The glossy floor, its lamps and the eye turn past the distant doorway at 2.5 times the deck's rate, where the
-    /// doorway's light changes by about 0.32 over the long history, just past where the history starts to follow it, and
-    /// the floor flickers at most <see cref="CalmShare"/> times as much as when nothing turns (#277). The history's weight
-    /// rises smoothly with the change, so a light near that edge follows a little. Where any change past the edge
-    /// followed in full, the probes' marks came and went from frame to frame, and the floor flickered.
+    /// doorway's light changes by about 0.32 over the long history, just past where the history starts to follow it,
+    /// and the floor flickers at most <see cref="LampCalmShare"/> times as much as when nothing turns (#277). The
+    /// history's weight rises smoothly with the change, so a light near that edge follows a little. Where any change
+    /// past the edge followed in full, the probes' marks came and went from frame to frame, and the floor flickered.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalm()
@@ -405,15 +406,15 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         output.WriteLine(
             $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate"
         );
-        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the history's weight rises smoothly with the change");
+        flicker.Should().BeLessThanOrEqualTo(LampCalmShare * still, "the history's weight rises smoothly with the change");
     }
 
     /// <summary>
     /// The light turns at 2.5 times the deck's rate, as above, while the black block swings behind the eye, where the
     /// floor's probes see it move fast but no floor pixel's mirror direction meets it, and the floor flickers at most
-    /// <see cref="CalmShare"/> times as much as under the swinging block alone (#277). The block's fast change marks
-    /// other cells of the same probes than the doorway's slow one, and the reflection follows by the change of the cells
-    /// that it reads.
+    /// <see cref="LampCalmShare"/> times as much as under the swinging block alone (#277). The block's fast change
+    /// marks other cells of the same probes than the doorway's slow one, and the reflection follows by the change of
+    /// the cells that it reads.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalmWhileABlockSwingsBehindTheEye()
@@ -423,7 +424,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         output.WriteLine(
             $"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate, the block swinging"
         );
-        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the reflection reads the change of its own cells");
+        flicker.Should().BeLessThanOrEqualTo(LampCalmShare * still, "the reflection reads the change of its own cells");
     }
 
     /// <summary>
@@ -456,12 +457,19 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     private const float DeckTurn = 1.19e-3f;
 
     /// <summary>
-    /// The most flicker of the floor under the turning light, as a share of its flicker when nothing turns. The faults
-    /// that these tests catch flickered at 1.93 times the still view (#277's narrow ramp) and 2.25 times (#279's main).
-    /// #286's sparkle room cut the still view with the lamps from 0.0156 to 0.0141 and left the turning views at main's
-    /// flicker, 0.0213 against 0.0209 and 0.0236 against 0.0229, so the share rose from 1.5 to 1.75.
+    /// The most flicker of the floor without lamps under the turning light, as a share of its flicker when nothing
+    /// turns. The fault that this bound catches flickered at 2.2 times the still view (#279's main).
     /// </summary>
-    private const float CalmShare = 1.75f;
+    private const float CalmShare = 1.5f;
+
+    /// <summary>
+    /// The most flicker of the floor with its lamps under the turning light, as a share of its flicker when nothing
+    /// turns. #286's sparkle room cut the still view with the lamps from 0.0156 to 0.0141 and left the turning views at
+    /// main's flicker, 0.0213 against 0.0209 and 0.0236 against 0.0229. So the measured shares rose from 1.34 and 1.47
+    /// to 1.51 and 1.67, and this bound is higher than <see cref="CalmShare"/>. #277's fault, the follow ramp to 0.4,
+    /// put back on #286's head, flickers at 0.0741 at 2.5 times the deck's rate, 5.3 times the still view.
+    /// </summary>
+    private const float LampCalmShare = 1.75f;
 
     /// <summary>
     /// The most angle, in rad, by which the turning floor's light may lag the doorway's: about a tenth of the reflection's

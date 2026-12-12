@@ -59,9 +59,14 @@ const float CellKernelWidth = 0.2;
 // cell next to the direction's cell weighs about a tenth, and a cell two cells away nearly nothing.
 const float MovedCellWeight = 0.05;
 
-// The least share above the surface that the reflection divides by (THE HORIZON), so that a read that lies nearly all
-// below the surface, as at a silhouette, does not raise the light of a sliver of its cells without bound.
-const float LeastShareAbove = 0.05;
+// The least share above the surface that the reflection divides by (THE HORIZON). A dominant direction that the
+// geometric normal alone gives lies above the surface, so its share stays at about a half or more, and the division
+// lifts the light at most 2 times. A normal map can lean the direction below the surface. Then its cells hold mostly
+// the surface's own light, and a smaller least share lifted that light: a white non-metal floor whose map leaned 10°
+// away from the eye read 4.71 times the sky at the horizon with a least share of 0.05, against 1.49 with a flat map
+// (UniformSkyReflectionTests). With 0.5 that band reads 1.46, and no band reads more than 1.20 times the flat map's
+// light, against 1.05 times on main.
+const float LeastShareAbove = 0.5;
 
 // THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
 // moved mark in the probe, and its diffuse light where a marked cell lies in the hemisphere around its normal. The
@@ -149,12 +154,14 @@ vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
 // direction and each cell's middle, a Gaussian of width CellKernelWidth, so that the read follows the sphere and not the
 // map's axes. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, as the
 // octahedron's lower faces meet there, and a corner's onto the opposite corner. Near a border's middle a fold can land
-// on a cell that the 3 × 3 cells already hold, and that copy takes no weight, so each cell counts once.
-void cellsAround(vec3 direction, out uint cells[9], out float weights[9])
+// on a cell that the 3 × 3 cells already hold, and that copy takes no weight, so each cell counts once. above is the
+// share of the weights above the plane of the unit normal (THE HORIZON).
+void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weights[9], out float above)
 {
     ivec2 base = min(ivec2(equalAreaSquare(direction) * float(ProbeCells)), ivec2(ProbeCells - 1u));
     int last = int(ProbeCells) - 1;
     float total = 0.0;
+    above = 0.0;
     for (int k = 0; k < 9; k++)
     {
         ivec2 c = base + ivec2(k % 3 - 1, k / 3 - 1);
@@ -175,9 +182,11 @@ void cellsAround(vec3 direction, out uint cells[9], out float weights[9])
         vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
         weights[k] = counted ? 0.0 : exp((dot(middle, direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
         total += weights[k];
+        above += weights[k] * shareAbove(middle, normal);
     }
     for (int k = 0; k < 9; k++)
         weights[k] /= total;
+    above /= total;
 }
 
 // Probe n's filtered cell light at the 3 × 3 cells of cellsAround, weighted.
@@ -209,10 +218,8 @@ void main()
     vec3 dominant = ambientSpecularDirection(s, V);
     uint cells[9];
     float cellWeights[9];
-    cellsAround(dominant, cells, cellWeights);
-    float above = 0.0;
-    for (int k = 0; k < 9; k++)
-        above += cellWeights[k] * shareAbove(cells[k], s.geometricNormal);
+    float above;
+    cellsAround(dominant, s.geometricNormal, cells, cellWeights, above);
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
