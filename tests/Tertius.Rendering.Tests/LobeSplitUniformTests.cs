@@ -64,7 +64,7 @@ public sealed class LobeSplitUniformTests(ITestOutputHelper output)
         float[] cells = FloorLight("split", roughness255 / 255f);
         float[] current = FloorLight("current", roughness255 / 255f);
         float[] probeRays = FloorLight("probe-rays", roughness255 / 255f);
-        float[] probeRaySums = FloorLight("probe-rays-sum", roughness255 / 255f);
+        float[] probeRayCells = FloorLight("probe-rays-cells", roughness255 / 255f);
         var ratios = new List<float>();
         var probeRayRatios = new List<float>();
         for (int top = FirstRow; top + BandRows <= Height; top += BandRows)
@@ -79,7 +79,7 @@ public sealed class LobeSplitUniformTests(ITestOutputHelper output)
             if (top >= 170)
                 probeRayRatios.Add(probeRayRatio);
             string line =
-                $"roughness {roughness255 / 255f:F2} rows {top}-{top + BandRows - 1}: split {BandMean(split, top):F4}, rays {BandMean(rays, top):F4}, current {BandMean(current, top):F4}, split on the cells {BandMean(cells, top):F4}, split/rays {ratio:F4}, probe rays (C)/rays {probeRayRatio:F4}, C on the cells' sums/rays {BandMean(probeRaySums, top) / BandMean(rays, top):F4}, split/sky {BandMean(split, top) / SkyLight:F4}";
+                $"roughness {roughness255 / 255f:F2} rows {top}-{top + BandRows - 1}: split {BandMean(split, top):F4}, rays {BandMean(rays, top):F4}, current {BandMean(current, top):F4}, split on the cells {BandMean(cells, top):F4}, split/rays {ratio:F4}, probe rays (C)/rays {probeRayRatio:F4}, C on the cells' points/rays {BandMean(probeRayCells, top) / BandMean(rays, top):F4}, split/sky {BandMean(split, top) / SkyLight:F4}";
             output.WriteLine(line);
             TestReport.Write(line);
         }

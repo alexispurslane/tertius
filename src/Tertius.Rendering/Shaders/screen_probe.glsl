@@ -61,6 +61,15 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
 } probe;
 #define RAY_SCENE_PUSH probe
 
+// RESEARCH PROTOTYPE of issue #281's design C, behind probeRaysOn (ShaderConstants.ProbeRays, TERTIUS_PROBE_RAYS): a
+// pixel's reflection from the probes reads, in place of the 3 × 3 cells' light, the probes' own rays of this frame
+// around its tile, each weighed by the pixel's lobe toward the ray's hit (screen_probe_integrate.comp). Mode 1: every
+// ray of the probes, which the trace keeps in probe.rawCells by the cell where it ends, up to ProbeRaySlots per cell.
+// Mode 2: each cell's point with the mean light that its rays found, from a copy of the cells after the trace.
+layout(constant_id = 17) const int probeRaysMode = 0;
+const bool probeRaysOn = probeRaysMode != 0;
+const uint ProbeRaySlots = 6u;
+
 // The bits of probe.flags. ProbeSteering: the probes steer their rays (THE RAYS' SHARE in screen_probe_trace.comp), else
 // one ray per cell. ProbeGuiding: the probe and cache rays aim part of their count by their cell's guide
 // (probe_guide.glsl). ProbeBounces: a ray's hit adds the cache's light of the bounces before it (probe_cache.glsl). The

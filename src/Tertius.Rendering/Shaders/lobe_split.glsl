@@ -23,13 +23,6 @@
 layout(constant_id = 16) const int lobeSplitMode = 0;
 const bool lobeSplitOn = lobeSplitMode != 0;
 
-// RESEARCH PROTOTYPE of issue #281's design C, behind probeRaysOn (ShaderConstants.ProbeRays, TERTIUS_PROBE_RAYS=1, or 3 for each cell's light in place of its rays' mean): a
-// pixel's reflection from the probes reads, in place of the 3 × 3 cells' light, the probes' own rays of this frame (each
-// cell's light at its point, THE CELL'S POINT) around its tile, each weighed by the pixel's lobe toward the ray's hit
-// (screen_probe_integrate.comp).
-layout(constant_id = 17) const int probeRaysMode = 0;
-const bool probeRaysOn = probeRaysMode != 0;
-
 // tan² and cos of the core's half-vector angle, 7.2°: one probe cell's 14° radius around the mirror direction.
 const float CoreTanSquared = 0.0159593;
 const float CoreCosine = 0.9921147;

@@ -70,6 +70,8 @@ shared vec4 probeGuide[GuideLobes];
 // step back (THE MOVED HITS), those of a still instance where the ray scene does not hold it.
 shared vec4 probeHemisphere;
 shared vec4 probeBack[3];
+// RESEARCH (#281 C, probeRaysMode 1): the rays that end in each cell so far, for their slots in probe.rawCells.
+shared uint raySlots[CellCount];
 
 uvec2 cellPlace(uint cell)
 {
@@ -310,6 +312,7 @@ void main()
         for (uint k = 0u; k < GuideLobes; k++)
             probeGuide[k] = guideAt != CacheNone ? cacheCells().cells[guideAt].guide[k] : vec4(0.0);
     }
+    raySlots[cell] = 0u;
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
     barrier();
@@ -367,6 +370,19 @@ void main()
     // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
     float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);
     teachWeights[cell] = f * f / (plan * density);
+    if (probeRaysMode == 1)
+    {
+        // #281 C: the ray itself, in a slot of the cell where it ends: its light and hit distance, then its direction
+        // and 1 over the density of all the rays at its direction. A cell keeps its first ProbeRaySlots rays.
+        uint slot = atomicAdd(raySlots[ends], 1u);
+        if (slot < ProbeRaySlots)
+        {
+            ProbeVectors records = ProbeVectors(probe.rawCells);
+            uint at = 2u * ((index * CellCount + ends) * ProbeRaySlots + slot);
+            records.v[at] = vec4(light, h.hit ? h.t : MissDistance);
+            records.v[at + 1u] = vec4(direction, 1.0 / density);
+        }
+    }
     barrier();
     if (cell < 2u)
     {
@@ -375,6 +391,9 @@ void main()
     }
     else if (cell == 2u)
         ProbeUints(probe.moved).u[5u * index + 4u] = bandChange;
+    // #281 C: a slot past a cell's last ray holds a weight of 0, where the reads stop.
+    if (probeRaysMode == 1 && raySlots[cell] < ProbeRaySlots)
+        ProbeVectors(probe.rawCells).v[2u * ((index * CellCount + cell) * ProbeRaySlots + raySlots[cell]) + 1u] = vec4(0.0);
 
     // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order.
     if (cell == 0u && guideAt != CacheNone)

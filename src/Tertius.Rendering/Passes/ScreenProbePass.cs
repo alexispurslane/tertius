@@ -231,7 +231,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // RESEARCH (#281 C, TERTIUS_PROBE_RAYS=1): a copy of this frame's cells after the trace, before the filter
     // overwrites them, which the integration reads in place of the filtered cells. Null without the switch.
     private GpuBuffer? rawCopy;
-    private readonly bool keepsRawCells = Environment.GetEnvironmentVariable("TERTIUS_PROBE_RAYS") is "1" or "3";
+    // Mode 1: the trace writes every ray into ProbeRaySlots slots of the cell where it ends, 2 float4 each. Mode 2: the
+    // copy of the cells.
+    private readonly string? probeRaysMode = Environment.GetEnvironmentVariable("TERTIUS_PROBE_RAYS");
+    private const int ProbeRaySlots = 6;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
     private uint frameIndex;
@@ -398,9 +401,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
-        if (rawCopy is not null)
+        if (rawCopy is not null && probeRaysMode == "2")
         {
-            // RESEARCH (#281 C): keep this frame's cells for the integration.
+            // RESEARCH (#281 C, mode 2): keep this frame's cells for the integration.
             CopyBarrier(context);
             var region = new BufferCopy(0, 0, radiance[0].Size);
             context.Vk.CmdCopyBuffer(
@@ -884,9 +887,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
-        rawCopy = keepsRawCells
-            ? Buffer(probes * Cells * 16, "probe raw cells (research)")
-            : null;
+        rawCopy = probeRaysMode switch
+        {
+            "1" => Buffer(probes * Cells * ProbeRaySlots * 32, "probe rays (research)"),
+            "2" => Buffer(probes * Cells * 16, "probe raw cells (research)"),
+            _ => null,
+        };
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
     }

@@ -188,14 +188,18 @@ vec3 cellLight(uint n, uint cells[9], float weights[9])
     return light;
 }
 
-// #281 C (lobe_split.glsl's probeRaysOn): the reflection from the probes' own rays of this frame. Each probe of the 5 × 5
-// tiles around the pixel's, as the harmonics gather them (screen_probe_harmonics.comp), gives the rays of the 3 × 3 cells
-// around the lobe's dominant direction: each cell's light at its point (THE CELL'S POINT), from the probe's surface point
-// out to the cell's hit distance. Each ray weighs the probe's weight, the Gaussian of its distance from the pixel's
-// tangent plane times a tent of 3 tiles' radius, times the pixel's specular response toward the ray's hit. One point per
-// cell of equal solid angle draws the directions at a density that is the same for every ray, so in the ratio estimate
-// Σ w L / Σ w, as the resolve's below the guided ramp (#284), the density cancels. A ray below the pixel's geometric
-// plane adds its weight and no light, as a reflection ray there does. False where no ray weighs anything.
+// #281 C (screen_probe.glsl's probeRaysOn): the reflection from the probes' own rays of this frame. Each probe of the
+// 5 × 5 tiles around the pixel's, as the harmonics gather them (screen_probe_harmonics.comp), gives its rays that end in
+// the 3 × 3 cells around the lobe's dominant direction, each from the probe's surface point out to its hit distance. Each
+// ray weighs the probe's weight, the Gaussian of its distance from the pixel's tangent plane times a tent of 3 tiles'
+// radius, times the pixel's specular response toward the ray's hit, over the density of all the probe's rays at the
+// ray's direction. The reflection is the ratio estimate Σ w L / Σ w, as the resolve's below the guided ramp (#284). A ray
+// below the pixel's geometric plane adds its weight and no light, as a reflection ray there does. False where no ray
+// weighs anything.
+// Mode 1 reads every ray (the trace's slots). Mode 2 reads each cell's point with the mean light that the cell's rays
+// found (THE CELL'S COVERAGE), at a density that is the same for every cell: under steering a split cell's point then
+// carries the mean of its 4 quarters' rays, and the panel's reflected edge came out 83 to 117 px wide against the path
+// trace's 27 to 82 (94 to 136 px with a wider window), and 35 to 87 px with the steering and the guiding off.
 const float ProbeRaysReach = 3.0 * float(ProbeTile);
 
 bool probeRaysReflection(ShadingInput s, vec3 V, ivec2 tile, vec2 center, float distanceToEye, uint cells[9],
@@ -227,23 +231,39 @@ bool probeRaysReflection(ShadingInput s, vec3 V, ivec2 tile, vec2 center, float 
                 if (k > 0 && cellWeights[k] <= 0.0)
                     continue;
                 uint at = n * CellCount + cells[k];
-                vec4 cell = raw.v[at];
-                if (probeRaysMode != 3)
+                for (uint slot = 0u; slot < ProbeRaySlots; slot++)
                 {
-                    // The mean light that the cell's rays found (THE CELL'S COVERAGE), the light of a ray at the point; a cell
-                    // that no ray reached gives none. The cell's light itself (mode 3, the sum over the density of all the
-                    // rays) read 4 % dark to 11 % bright under a uniform sky: its coverage, which varies with the steering of
-                    // the rays, weighs in with the lobe.
-                    float coverage = uintBitsToFloat(ProbeUints(probe.coverage).u[at]);
-                    if (!(coverage > 0.0))
-                        continue;
-                    cell.rgb /= coverage;
+                    vec4 ray;
+                    vec3 direction;
+                    float perDensity;
+                    if (probeRaysMode == 1)
+                    {
+                        uint record = 2u * (at * ProbeRaySlots + slot);
+                        vec4 second = raw.v[record + 1u];
+                        if (!(second.w > 0.0))
+                            break;
+                        ray = raw.v[record];
+                        direction = second.xyz;
+                        perDensity = second.w;
+                    }
+                    else
+                    {
+                        if (slot > 0u)
+                            break;
+                        ray = raw.v[at];
+                        float coverage = uintBitsToFloat(ProbeUints(probe.coverage).u[at]);
+                        if (!(coverage > 0.0))
+                            break;
+                        ray.rgb /= coverage;
+                        direction = pointDirection(points.u[at]);
+                        perDensity = 1.0;
+                    }
+                    vec3 toward = normalize(q.position + direction * ray.a - s.position);
+                    vec3 w = probeWeight * perDensity * specularResponse(lobes, s.normal, V, toward, 0.0);
+                    weights += w;
+                    if (dot(toward, s.geometricNormal) > 0.0)
+                        light += w * ray.rgb;
                 }
-                vec3 toward = normalize(q.position + pointDirection(points.u[at]) * cell.a - s.position);
-                vec3 w = probeWeight * specularResponse(lobes, s.normal, V, toward, 0.0);
-                weights += w;
-                if (dot(toward, s.geometricNormal) > 0.0)
-                    light += w * cell.rgb;
             }
         }
     reflection = light / max(weights, vec3(1e-30));
