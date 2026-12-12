@@ -39,7 +39,9 @@ public sealed class ResolveSharedReflectionTests
             if (!InsideAGroupOnTheFloor(shared, at / 4))
                 continue;
             for (int channel = 0; channel < 3; channel++)
-                shared[at + channel].Should().BeApproximately(1, 1e-5f, "every ray that the pixel takes brings a light of 1");
+                shared[at + channel]
+                    .Should()
+                    .BeApproximately(1, 1e-5f, "every ray that the pixel takes brings a light of 1");
             compared++;
         }
         compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");

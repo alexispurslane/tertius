@@ -54,7 +54,9 @@ public sealed partial class AccumulatorRenderTests
                         .Be(SignalParameters.Specular(0).FastCap + 1, "the cut keeps the fast cap, then blends");
                     // The filter's 9 taps count as one independent sample (IndependentShare), so the box reaches 1.5
                     // spreads of the samples.
-                    light.X.Should().BeInRange(2 - 1.5f * 0.01f, 2, "the clamp moved the history to the step's edge of the box");
+                    light
+                        .X.Should()
+                        .BeInRange(2 - 1.5f * 0.01f, 2, "the clamp moved the history to the step's edge of the box");
                 }
             );
 
@@ -178,7 +180,7 @@ public sealed partial class AccumulatorRenderTests
         /// </summary>
         private static void Turn(VulkanRenderer renderer, RenderSnapshot scene, int frames)
         {
-            Quaternion step = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.5f * Gpu.Fov / Height);
+            var step = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.5f * Gpu.Fov / Height);
             for (int frame = 0; frame < frames; frame++)
             {
                 scene.Camera.PreviousRotation = scene.Camera.Rotation;
@@ -204,7 +206,9 @@ public sealed partial class AccumulatorRenderTests
 
                     float[] history = HistoryOf(renderer, sample, part: 0);
                     float LightAt(int x, int y) => history[4 * ((Height / 2 + y) * Width + Width / 2 + x)];
-                    LightAt(1, 0).Should().BeGreaterThan(1.5f * LightAt(1, 1), "the sparkle's light fades with distance");
+                    LightAt(1, 0)
+                        .Should()
+                        .BeGreaterThan(1.5f * LightAt(1, 1), "the sparkle's light fades with distance");
                     LightAt(1, 1).Should().BeGreaterThan(0, "the filter reaches the diagonal neighbor");
                     LightAt(2, 0).Should().Be(0, "the filter reaches 1 pixel at every roughness");
                 }

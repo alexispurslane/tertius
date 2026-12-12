@@ -578,7 +578,9 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         int shards = DarkShardsOf(StillFrames(roughness255 / 255f));
         TestReport.Write($"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main's walk {main}");
         output.WriteLine($"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}, main's walk {main}");
-        shards.Should().BeLessThanOrEqualTo(main / 4, $"main's walk held {main} dark shard pixels, on its sparkles' rims");
+        shards
+            .Should()
+            .BeLessThanOrEqualTo(main / 4, $"main's walk held {main} dark shard pixels, on its sparkles' rims");
     }
 
     /// <summary>The still frames after which <see cref="StillFrames"/> reads a pose's still frame, and over which it then averages.</summary>
@@ -832,13 +834,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     private static bool ShowsFloor(int x, int y)
     {
         float tanY = MathF.Tan(Gpu.Fov / 2);
-        Vector3 view = new(((x + 0.5f) / Width * 2 - 1) * tanY * Width / Height, (1 - (y + 0.5f) / Height * 2) * tanY, -1);
-        Vector3 direction = Vector3.Normalize(Vector3.Transform(view, WalkerLook));
+        Vector3 view = new(
+            ((x + 0.5f) / Width * 2 - 1) * tanY * Width / Height,
+            (1 - (y + 0.5f) / Height * 2) * tanY,
+            -1
+        );
+        var direction = Vector3.Normalize(Vector3.Transform(view, WalkerLook));
         Vector3 eye = EyeAt(SharpnessFrame);
         if (direction.Y >= 0)
             return false;
         float toFloor = (FloorHeight - eye.Y) / direction.Y;
-        (Vector3 Low, Vector3 High) door = (DoorFoot + new Vector3(-1.2f, 0, -0.2f), DoorFoot + new Vector3(1.2f, 2.5f, 0));
+        (Vector3 Low, Vector3 High) door = (
+            DoorFoot + new Vector3(-1.2f, 0, -0.2f),
+            DoorFoot + new Vector3(1.2f, 2.5f, 0)
+        );
         IEnumerable<(Vector3 Low, Vector3 High)> lamps = LampSides.Select(side =>
             (DoorFoot + new Vector3(side - 0.075f, 0, -0.075f), DoorFoot + new Vector3(side + 0.075f, 0.15f, 0.075f))
         );
@@ -850,8 +859,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     {
         Vector3 toLow = (box.Low - eye) / direction;
         Vector3 toHigh = (box.High - eye) / direction;
-        Vector3 near = Vector3.Min(toLow, toHigh);
-        Vector3 far = Vector3.Max(toLow, toHigh);
+        var near = Vector3.Min(toLow, toHigh);
+        var far = Vector3.Max(toLow, toHigh);
         float enter = MathF.Max(near.X, MathF.Max(near.Y, near.Z));
         float leave = MathF.Min(far.X, MathF.Min(far.Y, far.Z));
         return enter <= leave && leave > 0 ? enter : float.PositiveInfinity;
@@ -906,10 +915,18 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         [Theory]
         [InlineData(26, PathTraceSideEdge10, PathTraceHalo10)]
         [InlineData(51, PathTraceSideEdge20, PathTraceHalo20)]
-        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(int roughness255, float sideEdge, int halo)
+        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
+            int roughness255,
+            float sideEdge,
+            int halo
+        )
         {
             (float[,] walked, float[,] still) = ReflectionHistoriesAt(roughness255 / 255f);
-            (string Pose, float[,] Image, float Slack)[] poses = [("walk", walked, SideEdgeSlack), ("still", still, StillSideEdgeSlack)];
+            (string Pose, float[,] Image, float Slack)[] poses =
+            [
+                ("walk", walked, SideEdgeSlack),
+                ("still", still, StillSideEdgeSlack),
+            ];
             foreach ((string pose, float[,] image, float slack) in poses)
             {
                 float edge = SideEdgeOf(image);
@@ -919,10 +936,18 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 TestReport.Write(measured);
                 output.WriteLine(measured);
                 edge.Should()
-                    .BeInRange(sideEdge - slack, sideEdge + slack, $"the path trace's side edge is {sideEdge} px ({pose})");
+                    .BeInRange(
+                        sideEdge - slack,
+                        sideEdge + slack,
+                        $"the path trace's side edge is {sideEdge} px ({pose})"
+                    );
                 ((float)lit)
                     .Should()
-                    .BeInRange(halo * (1 - HaloSlack), halo * (1 + HaloSlack), $"the path trace's halo holds {halo} pixels ({pose})");
+                    .BeInRange(
+                        halo * (1 - HaloSlack),
+                        halo * (1 + HaloSlack),
+                        $"the path trace's halo holds {halo} pixels ({pose})"
+                    );
             }
         }
     }
