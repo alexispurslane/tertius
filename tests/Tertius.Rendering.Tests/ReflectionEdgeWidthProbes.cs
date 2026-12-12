@@ -21,6 +21,8 @@ public sealed class ReflectionEdgeWidthProbes
 
     private const string SplitVariable = "TERTIUS_LOBE_SPLIT";
 
+    private const string ProbeRaysVariable = "TERTIUS_PROBE_RAYS";
+
     private const int EdgeWidth = 640,
         EdgeHeight = 360;
 
@@ -41,8 +43,10 @@ public sealed class ReflectionEdgeWidthProbes
     /// <summary>A renderer of the probes' configuration <paramref name="kind"/> at <paramref name="width"/> × <paramref name="height"/>.</summary>
     internal static VulkanRenderer Renderer(string kind, int width, int height)
     {
-        ScreenTrace trace = kind == "current" ? ScreenTrace.Default : ScreenTrace.Default with { MaxRoughness = RaysMaxRoughness };
+        ScreenTrace trace = kind is "current" or "probe-rays" or "probe-rays-sum" ? ScreenTrace.Default : ScreenTrace.Default with { MaxRoughness = RaysMaxRoughness };
         string? previous = Environment.GetEnvironmentVariable(SplitVariable);
+        string? previousRays = Environment.GetEnvironmentVariable(ProbeRaysVariable);
+        Environment.SetEnvironmentVariable(ProbeRaysVariable, kind switch { "probe-rays" => "1", "probe-rays-sum" => "3", _ => null });
         Environment.SetEnvironmentVariable(SplitVariable, kind switch
         {
             "split" => "1",
@@ -64,6 +68,7 @@ public sealed class ReflectionEdgeWidthProbes
         finally
         {
             Environment.SetEnvironmentVariable(SplitVariable, previous);
+            Environment.SetEnvironmentVariable(ProbeRaysVariable, previousRays);
         }
     }
 

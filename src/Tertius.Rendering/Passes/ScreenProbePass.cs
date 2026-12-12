@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 176 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 184 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -33,6 +33,7 @@ internal struct ScreenProbePush
     public ulong LastHolds;
     public ulong Holds;
     public ulong Coverage;
+    public ulong RawCells;
 }
 
 /// <summary>
@@ -226,6 +227,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
+
+    // RESEARCH (#281 C, TERTIUS_PROBE_RAYS=1): a copy of this frame's cells after the trace, before the filter
+    // overwrites them, which the integration reads in place of the filtered cells. Null without the switch.
+    private GpuBuffer? rawCopy;
+    private readonly bool keepsRawCells = Environment.GetEnvironmentVariable("TERTIUS_PROBE_RAYS") is "1" or "3";
     private RenderTargets targets;
     private SurfaceHistory surfaces;
     private uint frameIndex;
@@ -366,6 +372,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Harmonics = harmonicsBuffer.Address,
             Points = points.Address,
             Coverage = coverage.Address,
+            RawCells = rawCopy?.Address ?? 0,
             Moved = movedCells.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
@@ -390,6 +397,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             WarmCache(context: context, push: ref push, probesX: probesX, probesY: probesY);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
+
+        if (rawCopy is not null)
+        {
+            // RESEARCH (#281 C): keep this frame's cells for the integration.
+            CopyBarrier(context);
+            var region = new BufferCopy(0, 0, radiance[0].Size);
+            context.Vk.CmdCopyBuffer(
+                commandBuffer: context.CommandBuffer,
+                srcBuffer: radiance[0].Handle,
+                dstBuffer: rawCopy.Handle,
+                regionCount: 1,
+                pRegions: &region
+            );
+            CopyBarrier(context);
+        }
 
         if (UsesCache)
             RecordCache(context, ref push);
@@ -707,6 +729,26 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// A barrier between every use of the cache: its clear and its header's write, the shaders that read and write it, and
     /// the indirect dispatch that reads its header, in the frame and across frames.
     /// </summary>
+    /// <summary>RESEARCH (#281 C): a full barrier around the copy of the raw cells.</summary>
+    private static void CopyBarrier(FrameContext context)
+    {
+        var barrier = new MemoryBarrier2
+        {
+            SType = StructureType.MemoryBarrier2,
+            SrcStageMask = PipelineStageFlags2.AllCommandsBit,
+            SrcAccessMask = AccessFlags2.MemoryWriteBit,
+            DstStageMask = PipelineStageFlags2.AllCommandsBit,
+            DstAccessMask = AccessFlags2.MemoryReadBit | AccessFlags2.MemoryWriteBit,
+        };
+        var dependency = new DependencyInfo
+        {
+            SType = StructureType.DependencyInfo,
+            MemoryBarrierCount = 1,
+            PMemoryBarriers = &barrier,
+        };
+        context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
+    }
+
     private static void TransferBarrier(FrameContext context)
     {
         const PipelineStageFlags2 stages =
@@ -842,6 +884,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
+        rawCopy = keepsRawCells
+            ? Buffer(probes * Cells * 16, "probe raw cells (research)")
+            : null;
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
     }
@@ -869,6 +914,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         movedCells.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
+        rawCopy?.Dispose();
     }
 
     public override void Dispose()

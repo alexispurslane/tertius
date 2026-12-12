@@ -57,6 +57,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
+    uvec2 rawCells;    // RESEARCH (#281 C): a copy of this frame's cells before the filter, or 0
 } probe;
 #define RAY_SCENE_PUSH probe
 

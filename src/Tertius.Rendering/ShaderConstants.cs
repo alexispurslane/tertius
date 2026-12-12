@@ -43,6 +43,12 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
     /// </summary>
     public int LobeSplit { get; init; }
 
+    /// <summary>The constant_id of probeRaysMode in lobe_split.glsl (research prototype of #281's design C).</summary>
+    public const uint ProbeRaysId = 17;
+
+    /// <summary>RESEARCH PROTOTYPE (#281, design C): TERTIUS_PROBE_RAYS, 1 for the probes' rays in place of their cells.</summary>
+    public int ProbeRays { get; init; }
+
     /// <summary>
     /// True in the pipeline of the probes' cache update that a cut's warm-up runs (<see cref="ScreenProbePass"/>): each
     /// listed cell traces 4 rays and replaces its light. False in the update of every frame, whose one ray stays a
@@ -173,6 +179,7 @@ internal readonly record struct ShaderConstants(bool EnvironmentMap)
             (ContactOcclusionBlendId, VkBool(values.ContactOcclusionBlend)),
             (CacheWarmUpId, VkBool(values.CacheWarmUp)),
             (LobeSplitId, (uint)values.LobeSplit),
+            (ProbeRaysId, (uint)values.ProbeRays),
         ];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -204,7 +211,7 @@ internal struct SpecializationStorage
     /// The number of constants: one per field of <see cref="ShaderConstants"/>, the subsurface setting's being its taps per
     /// side. <see cref="ShaderConstants.Specialization"/> writes one row per constant, and a row past this count throws.
     /// </summary>
-    public const int Count = 16;
+    public const int Count = 17;
 
     public SpecializationValues Data;
     public SpecializationEntries Entries;

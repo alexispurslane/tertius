@@ -2547,6 +2547,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 && int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_LOBE_SPLIT"), out int split)
                     ? split
                     : 0,
+            ProbeRays =
+                options.ScreenTrace is ScreenTrace
+                && int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_PROBE_RAYS"), out int probeRays)
+                    ? probeRays
+                    : 0,
             ContactOcclusionOn = options.ScreenTrace is ScreenTrace && options.ContactOcclusion,
             ContactOcclusionSlices = options.ContactOcclusionSlices,
         };
