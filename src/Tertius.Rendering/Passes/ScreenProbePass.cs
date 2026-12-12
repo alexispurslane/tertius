@@ -536,7 +536,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         // The eye's place in the cache, and the cache's axes, as the shaders read them (probe_cache.glsl's CacheHeader).
         Double3 offset = cacheAxes.Rotate(eye - cacheOrigin);
-        Quaternion axes = cacheAxes.ToQuaternion();
+        var axes = cacheAxes.ToQuaternion();
         uint* header = stackalloc uint[16];
         header[0] = 0;
         header[1] = 1;

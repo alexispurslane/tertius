@@ -394,7 +394,8 @@ public sealed class RenderSnapshot
     public Quaternion RootRotation => Chain.Count > 0 ? (Quaternion)Chain[^1].Rotation : Quaternion.Identity;
 
     /// <summary><see cref="RootRotation"/> at the tick before, by the rule of <see cref="RenderChainFrame.PreviousRotation"/>.</summary>
-    public Quaternion PreviousRootRotation => Chain.Count > 0 ? (Quaternion)Chain[^1].PreviousRotation : Quaternion.Identity;
+    public Quaternion PreviousRootRotation =>
+        Chain.Count > 0 ? (Quaternion)Chain[^1].PreviousRotation : Quaternion.Identity;
 
     public readonly List<RenderInstance> Instances = [];
     public readonly List<RenderLight> Lights = [];

@@ -483,7 +483,7 @@ public sealed class SurfaceTestRenderTests
             TestChains.Of(scene, (1, Quaternion.Identity));
             renderer.Render(scene, 1f);
             scene.Time += Tick;
-            Quaternion quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+            var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
             TestChains.Of(scene, (2, Quaternion.Identity), (1, quarter));
             TestChains.TurnTheView(scene, quarter);
 

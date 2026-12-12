@@ -48,11 +48,7 @@ public sealed class FrameHistoryTests
 
     /// <summary>The surface's frame as the chain of a camera in the shuttle with its eye at <see cref="EyeInShuttle"/> holds it.</summary>
     private static DrawnChainFrame SurfaceAboveTheShuttle(DQuaternion axes) =>
-        new(
-            FrameId: Surface,
-            Axes: axes,
-            Origin: -axes.Rotate(new Double3(9.95, 6_371_002.45, 0))
-        );
+        new(FrameId: Surface, Axes: axes, Origin: -axes.Rotate(new Double3(9.95, 6_371_002.45, 0)));
 
     /// <summary>The camera that a batch would write for <paramref name="snapshot"/>, with its eye at <paramref name="offset"/> from the origin.</summary>
     private static DrawnCamera CameraOf(RenderSnapshot snapshot, Vector3 offset = default) =>
@@ -294,7 +290,10 @@ public sealed class FrameHistoryTests
     public void AHandOffIntoAxesTurnedAQuarterResetsNoHistoryAndTheLastEyeComesToAMillimeter()
     {
         var history = new FrameHistory(StillRule.Window);
-        FrameHistory.PendingFrame first = BeginThroughTheBatch(history, Snapshot(origin: EyeInSurface, frameId: Surface));
+        FrameHistory.PendingFrame first = BeginThroughTheBatch(
+            history,
+            Snapshot(origin: EyeInSurface, frameId: Surface)
+        );
         first.Place(
             Placement(slot: 3) with
             {
@@ -303,7 +302,7 @@ public sealed class FrameHistoryTests
             }
         );
         history.Drew(first);
-        DQuaternion quarter = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2);
+        var quarter = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2);
         RenderSnapshot inShuttle = Snapshot(
             origin: EyeInShuttle,
             frameId: Shuttle,
@@ -316,7 +315,7 @@ public sealed class FrameHistoryTests
         pending.Reset.Should().BeFalse("a hand-off changes the coordinates, not the world, at any turn of the axes");
         pending.KeepsTheLastAxes.Should().BeFalse("the old camera's map lies in the surface's axes");
         // The eye walked 0.05 m along the surface's -x, which the quarter turn makes the shuttle's +z.
-        Vector3 expected = quarter.Rotate(new Double3(0.05, 0, 0)).ToVector3();
+        var expected = quarter.Rotate(new Double3(0.05, 0, 0)).ToVector3();
         Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-3f, $"the last eye is {previous.Eye}");
         Vector3
             .Distance(Vector3.Transform(Vector3.UnitX, previous.Rotation), quarter.Rotate(Vector3.UnitX))

@@ -91,7 +91,9 @@ public sealed class RenderSnapshotChainTests
         test.Run(1);
         RenderSnapshot snapshot = test.World.Latest();
 
-        snapshot.RootRotation.Should().Be((Quaternion)snapshot.Chain[^1].Rotation, "the root's axes, narrowed to float");
+        snapshot
+            .RootRotation.Should()
+            .Be((Quaternion)snapshot.Chain[^1].Rotation, "the root's axes, narrowed to float");
         ExpectSame(snapshot.RootRotation, (QuarterTurnAboutY * TiltAboutX * TiltAboutZ).Conjugate());
     }
 

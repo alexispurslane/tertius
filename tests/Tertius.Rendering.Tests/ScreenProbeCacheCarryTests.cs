@@ -46,7 +46,8 @@ public sealed class ScreenProbeCacheCarryTests
     public void TheCarriedFixedPointAndAxesNameTheSamePlaceAndDirectionsInTheWorldAcrossATurnOfTheAxes()
     {
         Quaternion turn =
-            Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 6) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+            Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 6)
+            * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
         var exact = DQuaternion.FromQuaternion(turn);
         Double3 newFromWorld = new(5, -2, 7);
         Double3 lastEyeInWorld = new(10, 3, -4);
@@ -62,7 +63,7 @@ public sealed class ScreenProbeCacheCarryTests
             lastEyeFromEye: exact.Rotate(lastEyeInWorld - eyeInWorld).ToVector3(),
             turn: turn
         );
-        DQuaternion axes = DQuaternion.FromAxisAngle(new Double3(0, 0, 1), 0.3);
+        var axes = DQuaternion.FromAxisAngle(new Double3(0, 0, 1), 0.3);
         DQuaternion carriedAxes = ScreenProbePass.CarriedCacheAxes(axes: axes, turn: turn);
 
         (carried - InNew(pointInWorld)).Length.Should().BeLessThan(1e-5, $"the fixed point is {carried}");
