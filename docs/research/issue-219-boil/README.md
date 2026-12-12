@@ -7,7 +7,8 @@
 - Before #258, a frozen hash grid cache took off only 4% of the boil, which came from the probes' own rays. With #258's longer history, the cache's slow drift is what remains (see "The map of the boil with #258's filter").
 - #219 paused on 2026-12-12 behind #258, which owns the probes' per-pixel filter. The table below is the start for #258's fourth criterion.
 - With #258's filter, the Earth-lit ceiling boils at 0.479 and the lamps-only ceiling at 0.125, each at its own exposure (see "After #258's filter").
-- The bar of criterion 1 is 0.25. The pixels' long history at 192 frames with a box that never cuts reaches 0.149: the box cuts the long history on the cache's slow drift (see "The map of the boil with #258's filter").
+- Criterion 1 is met by the user's judgment of 2026-12-12: the ceiling's boil of 0.479 is invisible, and the bar is now at or under 0.50. On main 512e4158a the ceiling reads 1.163 against the path trace's 1.171 (−0.7%). The orbit cabin's frame takes 4.758 ms, and the deck's 8.682 ms, 0.08 ms over #254's budget of 8.6 ms (see "The other criteria on main 512e4158a").
+- The earlier bar of criterion 1 was 0.25. The pixels' long history at 192 frames with a box that never cuts reaches 0.149: the box cuts the long history on the cache's slow drift (see "The map of the boil with #258's filter").
 
 ## Terms
 
@@ -128,6 +129,36 @@ What the map shows:
 - **The probes' own rays make most of it.** With the cache frozen and the box never cutting, the ceiling still boils at 0.384. That is the noise of the probes' rays after the 48-frame history. Its square is 59% of the full image's square, 0.147 of 0.249.
 - **The cache's drift makes the rest, partly through the box.** The cache's drift alone adds 0.053 to the square with the box off (0.448 against 0.384), 21%. With the box on it adds 0.092 (0.499 against 0.396), 37%. So 16% of the square comes from box cuts that the cache's drift triggers. With the cache frozen, the box's cuts add only 4% (0.396 against 0.384).
 - **No single part reaches the bar.** The bar of 0.25 is a square of 0.0625. The probes' own rays alone give 0.147, 2.4 times as much. A cure must cut the noise of the probes' diffuse light on the ceiling to about two thirds of its amplitude even with a still cache, and it must also hold the cache's drift.
+
+## The other criteria on main 512e4158a
+
+On 2026-12-12 the user watched `videos/orbit-ceiling-lamps-top-earth-bottom.mp4` (boil 0.479) and could not see the boil. So criterion 1 is met, and its bar is now a boil at or under 0.50. This branch builds no cure. The map above stays as the record.
+
+### The ceiling's level against the path trace (criterion 2)
+
+The take is #242's `docs/research/issue-242/scripts/orbitcabin.json` at −1.6 stops with `TERTIUS_PROBE_VIEW=1`, `--in-flight 1` and `--bloom off`. `docs/research/issue-242/scripts/patches.py` gives the ceiling patch's mean over stills 8 to 23. The trace is #242's trace of the same script (main 3a6eeca63's scene, which has not changed since).
+
+| Light on the ceiling patch | Main 512e4158a | Path trace | Engine against trace |
+|---|---|---|---|
+| Every bounce | 1.163 ± 0.025 | 1.171 ± 0.013 | −0.7% |
+| First bounce (`TERTIUS_PROBE_CACHE=0`) | 0.432 ± 0.005 | 0.531 | −19% |
+
+The total is within 3% of the trace. The first bounce is still 19% under the trace's, and the cache's later bounces make up for it. #248 owns that split. `results/level-patches-512e4158a.txt` has the floor and back wall as well.
+
+### The frame (criterion 3)
+
+#254's timing on aleph (RX 9060 XT, RADV): `tools/ab-timing/ab_run.sh`, the ReadyToRun publish of main 512e4158a, 5 runs with the exclusive GPU lock, and `docs/research/issue-254/scripts/shares.py`. The deck is `scripts/temporal-upscale-timing.json` at −0.04 stops, and the orbit cabin `scripts/ter-kh4g-rect-lamps-timing.json` at −2.3. Both run at 1920 × 1080 and 2/3 render scale.
+
+| Scene | Frame span without capture | Runs | Budget |
+|---|---|---|---|
+| Deck | 8.682 ms | 8.639 to 8.709 | 8.6 ms |
+| Orbit cabin | 4.758 ms | 4.752 to 4.767 | 8.6 ms |
+
+The orbit cabin is well inside the budget. The deck is 0.08 ms (1%) over it. #219 adds nothing to main's frame, because this branch holds only research switches that are off by default. The deck's remaining 0.08 ms belongs to #254, which is still open. The full share tables are in `results/deck-main-512e4158a.md` and `results/orbit-main-512e4158a.md`. Against #254's table after its static depth (8.767 ms), the probes' integration grew from 0.444 to 0.532 ms with #258's filter.
+
+### No authored openings (criterion 4)
+
+The Earth's light reaches the ceiling through #243's guiding and #227's hash grid cache. Neither reads marked openings, rooms or per-scene data. This branch's diff against main adds only research switches (`TERTIUS_PROBE_VIEW` 5 and 6, `TERTIUS_PROBE_CACHE_FREEZE`, `TERTIUS_SUN`) and this record.
 
 ## Reproduction
 
