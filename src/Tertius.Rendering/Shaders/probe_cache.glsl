@@ -57,14 +57,17 @@ const uint CacheAnchored = 1u;
 // One cell: head (x the last frame that a probe ray read it, y the last frame that a read kept it alive, z the ticket,
 // w the flags), the anchor (xyz its place from
 // the cache's fixed point, w its normal by packCacheNormal), its irradiance in the two parities of the frames (rgb,
-// a the samples), its guide (THE GUIDE in probe_guide.glsl) and the sums from which this frame's rays teach the guide.
+// a the samples), its guide's lobes (THE GUIDE in probe_guide.glsl) and the sums from which this frame's rays teach them.
+// The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
+const uint GuideLobes = 4u;
+
 struct CacheCell
 {
     uvec4 head;
     vec4 anchor;
     vec4 light[2];
-    vec4 guide;
-    ivec4 learn;
+    vec4 guide[GuideLobes];
+    ivec4 learn[GuideLobes];
 };
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the offset

@@ -2707,6 +2707,67 @@ A cell lives while it lights the view. A probe ray's read keeps it alive, and so
 
 The tests `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` (all bounces in a closed box) and `ALitRoomLeavesTheDarkRoomBehindAThinWallDark` (a wall 2 cm thick, off the grid of the cells) hold the two rules. `TheSameFramesDrawTheSameImageTwiceWithTheCacheOn` holds the determinism, and `TheCellsOfARoomThatTheCameraLeftAreFreed` the life of a cell.
 
+#### The screen probes' guide
+
+Light that comes in through a small opening, such as a window, reaches a probe through a few of its 64 rays. Which rays find the opening changes from frame to frame, so a ceiling under the opening boiled: its light wandered slowly by more than the temporal filter could hide. The guide of issue #243 (`probe_guide.glsl`, `docs/research/issue-243/README.md`) lets each cache cell learn from which directions its light arrived, and aims part of the rays there. `TERTIUS_PROBE_GUIDING=0` turns it off. The guide knows nothing of windows, openings or rooms. A direction is bright whatever makes it so, and no scene marks an opening.
+
+The guide of a cell is four von Mises-Fisher lobes (vMF), one for each quarter of the hemisphere above the cell's side. The side is the normal rounded as the cache's key rounds it, so every probe and every ray of a cell agrees on the quarters. Two tangents of the side split the hemisphere by their signs (`guideQuarter`). A lobe has a mean direction μ and a sharpness κ, and learns only from the rays that leave in its quarter. The cell keeps each lobe as two sums over the rays that taught it (`guide[k]`): xyz the weighted directions R, and w the weights W. The mean resultant vector is m = R / W. Its length r grows from 0 to 1 as the directions gather into a narrower cone. μ = m / r, and κ = r (3 − r²) / (1 − r²) (Banerjee and others 2005), with r at most 0.995. This is the store of MCPG (Alber, Hanika and Dachsbacher 2025) without its Markov chains. The README's situation check says why.
+
+The first guide had one lobe per cell. In the orbit cabin, the ceiling sees windows in the port and in the starboard wall, and their directions cancel in one mean. The ceiling's lobes had r of about 0.5 and pointed down at the floor, so the guide aimed at nothing, and the slow boil fell only from 1.360 to 1.295. Four quarters keep the two walls apart (`UnderTwoOppositeOpeningsTheCeilingsGuideLearnsBothDirections`).
+
+Each probe ray aims by the guide of the cache cell at the probe's own surface point (`guideCell`, slot 0 of the point's key):
+
+```glsl
+    Guide guide = guideOf(probeGuide);
+    ...
+    bool aimed = float(aimHash >> 8) / 16777216.0 < guide.share;
+    ...
+    vec3 direction = aimed ? guideSample(guide, aim) : rayDirection(rays[cell], index);
+    ...
+    float plan = planDensity(kinds[ends]);
+    float density = (1.0 - guide.share) * plan
+        + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
+    results[cell] = vec4(light / density, h.t);
+```
+
+where
+
+- `probeGuide` = the four lobes of the guide of the probe's cell, as the cell stores them.
+- `aimHash` = a hash of the probe, the ray and the frame, independent of the hash that places the plain rays in their cells.
+- `aim` = three numbers from 0 to 1, from further hashes of `aimHash`.
+- `guide` = the cell's four lobes, read once per probe (`guideOf`). A lobe aims only when its r is at least 0.3 (`GuideMinLength`). An aimed ray takes lobe k with the chance W_k over the sum of the aiming lobes' W.
+- `guide.share` = the chance that a ray aims: 0.5 (`GuideShare`) when at least one lobe aims, else 0.
+- `guideSample(guide, aim)` = a direction drawn from the guide for three numbers from 0 to 1: one picks the lobe, and two draw from it (Wood 1994).
+- `rayDirection(rays[cell], index)` = the direction of the ray that the steering plan gives this lane (see "Screen probes").
+- `ends` = the octahedral cell in which the ray's direction ends.
+- `planDensity(kind)` = the plan's rays per sr in that cell: 1 / Ω for a cell with its own ray, 4 / Ω for a split cell and 1 / (4 Ω) for a block's cell, where Ω = 4π / 64 is a cell's solid angle.
+- `guideDensity(guide, d)` = the density of the aimed rays at d, per sr: the sum over the aiming lobes of each lobe's chance times its density κ / (2π (1 − e^(−2κ))) e^(κ (μ·d − 1)).
+- `density` = the density q of all 64 rays together at the ray's direction, aimed and plain, per sr.
+- `results[cell]` = the ray's light over q, and its hit distance.
+
+A cell of the probe's map then sums the weighted light of every ray that ended in it, and divides by Ω. That is the balance heuristic of multiple importance sampling: the mean of a cell's light does not depend on the guide, only its noise does. At a share of 0 it gives the cells of #242 exactly. The cell's point, which the harmonics and the filter read, is now the direction of one of those rays, packed as two 16-bit numbers. The ray is chosen by its share of the cell's light.
+
+The guide learns from the same rays. A ray of direction ω, light L and cosine c to the surface's normal brings f = lum(L) c. The plain rays' noise comes from where f² / D is large, so each ray weighs its direction by f² / (D q). After the rays, lane 0 sums the 64 weighted directions and weights by quarter, in a fixed order, and divides them by the probe's total weight. It adds the four results to the cell's sums (`teachGuide`, `learn[k]`), in fixed point of 1 / 4096, with integer atomics. Integer sums do not depend on the order of the probes, so the same frames give the same guide. A probe's four weights add up to 1, so the sum of a cell's weights counts the probes that taught it. Each frame's cache update folds the sums into the guide before its parity check (`foldGuide`): it moves each lobe's R and W toward their mean over the probes by 0.2 (`GuideRate`), or takes them whole if the guide is new. So the guide follows a change of the light within a few frames. The sweep clears the guide and the sums when it frees a cell and when it anchors one.
+
+The cache update's ray aims by the guide of its own cell too, with the same share and with the cosine density of the plain ray in place of the plan's:
+
+```glsl
+        float density = (1.0 - guide.share) * cosine / PI
+            + (guide.share > 0.0 ? guide.share * guideDensity(guide, direction) : 0.0);
+        sum += density > 0.0 ? light * cosine / density : vec3(0.0);
+```
+
+where `cosine` is the cosine of the ray to the anchor's normal, `light` the ray's light, and `sum` the irradiance of the cell's rays before the division by their count. The update's rays do not teach the guide. A cell that no probe stands in learns nothing, so its rays stay plain.
+
+The cache runs under the guide even when its bounces are off (`ScreenProbePass.UsesCache`), because the guide lives in its cells. Then `cachedIrradiance` returns 0 before its guard ray, so the hits keep one bounce. A cell holds 192 bytes with the guide (`CacheCellBytes`), so the table takes 48 MB.
+
+`ProbeLevelRenderTests` hold the guide in a box lit through an opening without glass and without any mark, and through two openings in opposite walls:
+
+- The ceiling's lobes point at the opening within 15°. Under two openings, 9 cells in 10 hold a lobe at each.
+- The guided ceiling flickers less than 0.7 times the plain one, under one opening and under two. Under two, the one-lobe guide flickered more than plain rays (3.1% against 2.2%).
+- The guided ceiling's level matches the plain rays' within 2%.
+- When the opening closes, the ceiling falls below 2% of its old light within 20 frames and stays there.
+
 ### Contact occlusion
 
 `RendererOptions.ContactOcclusion` darkens the diffuse indirect light in creases and contacts within 0.25 m of a surface point (issue #70). It is on by default. It reads the screen tracer's depth pyramid, so it needs `ScreenTrace`: without the screen tracer the renderer adds no pass and changes no pixel. The headless runner sets it with `--contact-occlusion on|off`. The design and its measurements are on the wiki page https://github.com/alexispurslane/tertius/wiki/contact-occlusion.

@@ -9,45 +9,106 @@ namespace Tertius.Rendering.Tests;
 public sealed partial class ProbeLevelRenderTests
 {
     /// <summary>
-    /// After the probes settle, the cache cells of the ceiling above the camera aim their guide at the opening: the
-    /// guide's mean direction lies within 15° of the direction from the cell to the opening's center, and its mean
-    /// resultant length, which grows as the light comes from a narrower cone, is over a half. Only the cells that hold a
-    /// probe learn: the probes stand about 0.4 m apart here, and the cells are 0.125 m wide.
+    /// After the probes settle, the cache cells of the ceiling above the camera aim their guide at the opening: every
+    /// lobe that holds a tenth of the cell's weight points within 15° of the opening's center, and its mean resultant
+    /// length, which grows as the light comes from a narrower cone, is over a half. Only the cells that hold a probe
+    /// learn: the probes stand about 0.4 m apart here, and the cells are 0.125 m wide.
     /// </summary>
     [Fact]
     public void UnderAnOpeningTheCeilingsGuideLearnsTheOpeningsDirectionFromTheRaysAlone()
     {
+        (Vector3 Place, Vector3[] Aims)[] ceiling = CeilingAims(both: false);
+        ceiling.Should().NotBeEmpty("the probes on the ceiling above the camera teach the guides of their cells");
+        foreach ((Vector3 place, Vector3[] aims) in ceiling)
+            foreach (Vector3 aim in aims)
+                Degrees(aim, OpeningCenter - place)
+                    .Should()
+                    .BeLessThan(15, $"a lobe of the cell at {place} points at the opening");
+    }
+
+    /// <summary>
+    /// With an opening in each of two opposite walls, the light comes to the ceiling from two opposite sides. One lobe
+    /// would point between them, at the floor. The lobes of the quarters of the hemisphere point at both openings: every
+    /// lobe that holds a tenth of the cell's weight points within 15° of one of them, and 9 cells in 10 have a lobe at
+    /// each. The rest learned from a single frame: a probe moves to another pixel of its tile in each frame, so it may
+    /// teach a cell once, and one frame's rays can find one opening alone.
+    /// </summary>
+    [Fact]
+    public void UnderTwoOppositeOpeningsTheCeilingsGuideLearnsBothDirections()
+    {
+        Vector3 mirror = OpeningCenter with { X = -OpeningCenter.X };
+        (Vector3 Place, Vector3[] Aims)[] ceiling = CeilingAims(both: true);
+        ceiling.Should().NotBeEmpty("the probes on the ceiling above the camera teach the guides of their cells");
+        int both = 0;
+        foreach ((Vector3 place, Vector3[] aims) in ceiling)
+        {
+            float[] near = [.. aims.Select(a => Degrees(a, OpeningCenter - place))];
+            float[] far = [.. aims.Select(a => Degrees(a, mirror - place))];
+            near.Zip(far, Math.Min)
+                .Should()
+                .OnlyContain(d => d < 15, $"every lobe of the cell at {place} points at an opening");
+            if (near.Min() < 15 && far.Min() < 15)
+                both++;
+        }
+        both.Should()
+            .BeGreaterThanOrEqualTo((int)(0.9 * ceiling.Length), $"{both} of {ceiling.Length} cells aim at both openings");
+    }
+
+    /// <summary>The two openings: guided rays quiet the ceiling's flicker as they do under one opening.</summary>
+    [Fact]
+    public void UnderTwoOppositeOpeningsGuidedRaysQuietTheFlickerOfTheCeiling()
+    {
+        double guided = CeilingFlicker(reach: 2, guiding: true, both: true);
+        double plain = CeilingFlicker(reach: 2, guiding: false, both: true);
+        guided
+            .Should()
+            .BeLessThan(
+                0.7 * plain,
+                $"the patch's light changes by {guided:P1} with guided rays and {plain:P1} with plain rays"
+            );
+    }
+
+    /// <summary>
+    /// The cells of the ceiling within 0.5 m of the point above the camera that have learned, after 60 frames: each
+    /// cell's place in the room, and the mean directions of its lobes that hold a tenth of its weight or more, each with
+    /// a mean resultant length over a half.
+    /// </summary>
+    private static (Vector3 Place, Vector3[] Aims)[] CeilingAims(bool both)
+    {
         Vector3 eye = CeilingPoint with { Y = RoomLow.Y + 0.1f };
-        (Vector3 Place, Vector4 Guide)[] guides = WithRenderer(renderer =>
+        (Vector3 Place, Vector4[] Lobes)[] guides = WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
-            RenderSnapshot scene = RoomWithAnOpening(renderer);
+            RenderSnapshot scene = RoomWithAnOpening(renderer: renderer, both: both);
             LookUp(scene: scene, at: eye);
             PatchMeans(renderer: renderer, scene: scene, settle: 60, frames: 1);
             return renderer.ReadScreenProbeCacheGuides();
         });
-        (Vector3 Place, Vector4 Guide)[] ceiling =
-        [
-            .. guides.Where(g =>
-            {
-                Vector3 place = g.Place + eye;
-                return g.Guide.W > 0
-                    && MathF.Abs(place.Y - RoomHigh.Y) < 0.05f
-                    && MathF.Abs(place.X - CeilingPoint.X) < 0.5f
-                    && MathF.Abs(place.Z - CeilingPoint.Z) < 0.5f;
-            }),
-        ];
-        ceiling.Should().NotBeEmpty("the probes on the ceiling above the camera teach the guides of their cells");
-        foreach ((Vector3 place, Vector4 guide) in ceiling)
+        List<(Vector3 Place, Vector3[] Aims)> ceiling = [];
+        foreach ((Vector3 place, Vector4[] lobes) in guides)
         {
-            Vector3 mean = new(guide.X, guide.Y, guide.Z);
-            var toOpening = Vector3.Normalize(OpeningCenter - (place + eye));
-            float length = mean.Length();
-            length.Should().BeGreaterThan(0.5f, $"the guide of the cell at {place + eye} has learned a narrow cone");
-            float degrees = MathF.Acos(Math.Clamp(Vector3.Dot(mean / length, toOpening), -1, 1)) * 180 / MathF.PI;
-            degrees.Should().BeLessThan(15, $"the guide of the cell at {place + eye} points at the opening");
+            Vector3 room = place + eye;
+            float weight = lobes.Sum(l => l.W);
+            if (
+                weight <= 0
+                || MathF.Abs(room.Y - RoomHigh.Y) > 0.05f
+                || MathF.Abs(room.X - CeilingPoint.X) > 0.5f
+                || MathF.Abs(room.Z - CeilingPoint.Z) > 0.5f
+            )
+                continue;
+            Vector4[] held = [.. lobes.Where(l => l.W >= 0.1f * weight)];
+            foreach (Vector4 lobe in held)
+                (new Vector3(lobe.X, lobe.Y, lobe.Z).Length() / lobe.W)
+                    .Should()
+                    .BeGreaterThan(0.5f, $"a lobe of the cell at {room} has learned a narrow cone");
+            ceiling.Add((Place: room, Aims: [.. held.Select(l => new Vector3(l.X, l.Y, l.Z))]));
         }
+        return [.. ceiling];
     }
+
+    /// <summary>The angle between two directions, in degrees.</summary>
+    private static float Degrees(Vector3 a, Vector3 b) =>
+        MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)), -1, 1)) * 180 / MathF.PI;
 
     /// <summary>
     /// The same ceiling under the opening, read in each frame. Half of the rays aim where the guide learned the light,

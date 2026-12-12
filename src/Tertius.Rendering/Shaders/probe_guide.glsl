@@ -4,75 +4,121 @@
 // light does not depend on the guide. The guide knows nothing of windows, openings or rooms: a bright direction is
 // bright whatever makes it so.
 //
-// THE GUIDE. One von Mises-Fisher lobe (vMF): a mean direction μ and a sharpness κ, with density
-// κ / (2π (1 - e^(-2κ))) e^(κ (μ·ω - 1)). The cell keeps the lobe as its mean resultant vector m (guide.xyz): the mean of
-// the directions of its samples, each weighed by its share, whose length r grows from 0 to 1 as the samples gather in a
-// narrower cone. μ = m / r, and κ follows from r (Banerjee and others 2005). guide.w counts the frames that taught it, up
-// to GuideMemory. This is the store of MCPG (Alber, Hanika and Dachsbacher 2025) with one lobe per cell and without its
-// Markov chains, which serve 2 to 4 paths per pixel (README, "The situation check").
+// THE GUIDE. Four von Mises-Fisher lobes (vMF), one for each quarter of the hemisphere above the cell's side (its normal
+// rounded as the key rounds it, cacheSide): the quarters split the hemisphere by the signs of two tangents. A lobe has a
+// mean direction μ and a sharpness κ, with density κ / (2π (1 - e^(-2κ))) e^(κ (μ·ω - 1)). Each lobe learns only from
+// the rays that leave in its quarter, so light from two opposite walls makes two lobes, where one lobe for the cell
+// pointed between them, at the floor (README, "One lobe per quarter"). The cell keeps each lobe as two sums over its
+// samples, each weighed by its share (guide[k]): xyz the weighed directions R and w the weights W. The mean resultant
+// vector is m = R / W, whose length r grows from 0 to 1 as the samples gather in a narrower cone. μ = m / r, κ follows
+// from r (Banerjee and others 2005), and an aimed ray takes lobe k with the chance W_k / ΣW. This is the store of MCPG
+// (Alber, Hanika and Dachsbacher 2025) without its Markov chains, which serve 2 to 4 paths per pixel (README, "The
+// situation check").
 //
 // THE SAMPLES' WEIGHTS. A ray of direction ω, light L and cosine c to the surface's normal brings f = lum(L) c. Plain rays
 // alone sample ω with the density p(ω), and their noise comes from where f² / p is large. So the guide learns the
 // directions weighed by f² / (p q), where q is the density of all the rays that were cast (aimed and plain): an estimate
 // of f² / p over the sphere, whatever rays found it.
 //
-// THE LEARNING. Each probe sums its rays' weighed directions in a fixed order and adds its mean resultant vector to the
-// cell's sums in fixed point (learn): integer additions give the same sum in any order, so the same frames give the same
-// guide. The cache update folds the frame's sums into the guide, moving it a share GuideRate toward them, so the guide
-// follows a change of the light, such as an opening that closes, in a few frames.
+// THE LEARNING. Each probe sums its rays' weighed directions and weights by quarter in a fixed order, divides them by its
+// total weight, and adds them to the cell's sums in fixed point (learn): integer additions give the same sum in any
+// order, so the same frames give the same guide. The cache update folds the frame's sums into the guide, moving it a
+// share GuideRate toward their mean over the probes, so the guide follows a change of the light, such as an opening that
+// closes, in a few frames.
 #ifndef TERTIUS_PROBE_GUIDE_GLSL
 #define TERTIUS_PROBE_GUIDE_GLSL
 
 // The share of the rays that the guide aims, where it holds a lobe. The aim experiment of #219 found 50% best.
 const float GuideShare = 0.5;
-// The shortest mean resultant vector that aims: a cell whose light comes from all around has nothing to aim at.
+// The shortest mean resultant vector of a lobe that aims: a quarter whose light comes from all over it has nothing to aim at.
 const float GuideMinLength = 0.3;
 // The longest mean resultant vector that counts, which bounds κ near 200 (a cone of about 4°).
 const float GuideMaxLength = 0.995;
-// The fixed point of the sums of the probes' vectors (components from -1 to 1).
+// The fixed point of the sums of the probes' lessons (components from -1 to 1).
 const float GuideFixedPoint = 4096.0;
-// How far a frame's sums move the guide, and the frames of memory that bound it from below.
+// How far a frame's lessons move a guide that has learned before. A new guide takes its first lesson whole.
 const float GuideRate = 0.2;
-const float GuideMemory = 1.0 / GuideRate;
 
-// The lobe of a guide: its direction, its sharpness and the share of the rays that it aims (0 for none).
-struct GuideLobe
+// The lobes of a guide: their directions and sharpness, the chance that an aimed ray takes each, and the share of the
+// rays that the guide aims (0 for none).
+struct Guide
 {
-    vec3 mean;
-    float kappa;
+    vec3 mean[GuideLobes];
+    float kappa[GuideLobes];
+    float chance[GuideLobes];
     float share;
 };
 
-GuideLobe guideLobe(vec4 guide)
+Guide guideOf(vec4 lobes[GuideLobes])
 {
-    float r = length(guide.xyz);
-    GuideLobe lobe;
-    lobe.share = guide.w > 0.0 && r >= GuideMinLength ? GuideShare : 0.0;
-    lobe.mean = r > 0.0 ? guide.xyz / r : vec3(0.0, 0.0, 1.0);
-    r = min(r, GuideMaxLength);
-    lobe.kappa = r * (3.0 - r * r) / (1.0 - r * r);
-    return lobe;
+    Guide g;
+    float total = 0.0;
+    for (uint k = 0u; k < GuideLobes; k++)
+    {
+        float weight = lobes[k].w;
+        float r = weight > 0.0 ? length(lobes[k].xyz) / weight : 0.0;
+        g.mean[k] = r > 0.0 ? lobes[k].xyz / (r * weight) : vec3(0.0, 0.0, 1.0);
+        g.chance[k] = r >= GuideMinLength ? weight : 0.0;
+        r = min(r, GuideMaxLength);
+        g.kappa[k] = r * (3.0 - r * r) / (1.0 - r * r);
+        total += g.chance[k];
+    }
+    for (uint k = 0u; k < GuideLobes; k++)
+        g.chance[k] = total > 0.0 ? g.chance[k] / total : 0.0;
+    g.share = total > 0.0 ? GuideShare : 0.0;
+    return g;
 }
 
-// The lobe's density at the unit direction d, per sr.
-float guideDensity(GuideLobe lobe, vec3 d)
+// One lobe's density at the unit direction d, per sr.
+float lobeDensity(vec3 mean, float k, vec3 d)
 {
-    float k = lobe.kappa;
-    return k / (2.0 * PI * (1.0 - exp(-2.0 * k))) * exp(k * (dot(lobe.mean, d) - 1.0));
+    return k / (2.0 * PI * (1.0 - exp(-2.0 * k))) * exp(k * (dot(mean, d) - 1.0));
 }
 
-// A direction drawn from the lobe for two numbers from 0 to 1 (Wood 1994, for the sphere).
-vec3 guideSample(GuideLobe lobe, vec2 u)
+// The density of the guide's aimed rays at the unit direction d, per sr.
+float guideDensity(Guide g, vec3 d)
 {
-    float k = lobe.kappa;
+    float density = 0.0;
+    for (uint k = 0u; k < GuideLobes; k++)
+        if (g.chance[k] > 0.0)
+            density += g.chance[k] * lobeDensity(g.mean[k], g.kappa[k], d);
+    return density;
+}
+
+// A direction drawn from the guide for three numbers from 0 to 1: u.z picks the lobe by its chance, and u.xy draws from
+// the lobe (Wood 1994, for the sphere).
+vec3 guideSample(Guide g, vec3 u)
+{
+    uint lobe = 0u;
+    float below = 0.0;
+    for (uint k = 0u; k < GuideLobes; k++)
+        if (g.chance[k] > 0.0)
+        {
+            lobe = k;
+            below += g.chance[k];
+            if (u.z < below)
+                break;
+        }
+    float k = g.kappa[lobe];
     // u.x of 0 would take the log of e^(-2κ), which is 0 in floats for a sharp lobe: the cosine is at least -1.
     float w = max(1.0 + log(max(u.x + (1.0 - u.x) * exp(-2.0 * k), 1.0e-30)) / k, -1.0);
     float phi = 2.0 * PI * u.y;
-    vec3 m = lobe.mean;
+    vec3 m = g.mean[lobe];
     vec3 t = normalize(abs(m.y) < 0.9 ? cross(m, vec3(0.0, 1.0, 0.0)) : cross(m, vec3(1.0, 0.0, 0.0)));
     vec3 b = cross(m, t);
     float s = sqrt(max(1.0 - w * w, 0.0));
     return normalize(m * w + (t * cos(phi) + b * sin(phi)) * s);
+}
+
+// The quarter of the hemisphere above a cell's side in which the unit direction d lies, 0 to 3. `normal` is any normal
+// of the side: the quarters follow the side's rounded normal, so every probe and ray of a cell agrees on them.
+uint guideQuarter(vec3 normal, vec3 d)
+{
+    uint side = cacheSide(normal);
+    vec3 n = normalize(vec3(side % 3u, (side / 3u) % 3u, side / 9u) - 1.0);
+    vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+    vec3 b = cross(n, t);
+    return (dot(d, t) >= 0.0 ? 1u : 0u) + (dot(d, b) >= 0.0 ? 2u : 0u);
 }
 
 // The cell of the guide at a probe's surface point: slot 0 of its key, made if the table lacks it. `claimSlot` is the
@@ -94,29 +140,42 @@ uint guideCell(vec3 position, vec3 normal, uint claimSlot)
     return at;
 }
 
-// Adds a mean resultant vector to the sums of the cell at `at` for this frame.
-void teachGuide(uint at, vec3 resultant)
+// Adds a probe's lessons to the sums of the cell at `at` for this frame: for each quarter, its weighed directions and its
+// weight, both over the probe's total weight.
+void teachGuide(uint at, vec4 lessons[GuideLobes])
 {
     CacheCells_ cells = cacheCells();
-    ivec3 fixedPoint = ivec3(round(clamp(resultant, vec3(-1.0), vec3(1.0)) * GuideFixedPoint));
-    atomicAdd(cells.cells[at].learn.x, fixedPoint.x);
-    atomicAdd(cells.cells[at].learn.y, fixedPoint.y);
-    atomicAdd(cells.cells[at].learn.z, fixedPoint.z);
-    atomicAdd(cells.cells[at].learn.w, 1);
+    for (uint k = 0u; k < GuideLobes; k++)
+    {
+        ivec4 fixedPoint = ivec4(round(clamp(lessons[k], vec4(-1.0), vec4(1.0)) * GuideFixedPoint));
+        atomicAdd(cells.cells[at].learn[k].x, fixedPoint.x);
+        atomicAdd(cells.cells[at].learn[k].y, fixedPoint.y);
+        atomicAdd(cells.cells[at].learn[k].z, fixedPoint.z);
+        atomicAdd(cells.cells[at].learn[k].w, fixedPoint.w);
+    }
 }
 
-// Folds the frame's sums of the cell at `at` into its guide and clears them (THE LEARNING).
+// Folds the frame's sums of the cell at `at` into its guide and clears them (THE LEARNING). Each probe's weights add up
+// to 1, so the weights' sum counts the probes that taught.
 void foldGuide(uint at)
 {
     CacheCells_ cells = cacheCells();
-    ivec4 learn = cells.cells[at].learn;
-    if (learn.w == 0)
+    float probes = 0.0;
+    float known = 0.0;
+    for (uint k = 0u; k < GuideLobes; k++)
+    {
+        probes += float(cells.cells[at].learn[k].w);
+        known += cells.cells[at].guide[k].w;
+    }
+    if (probes <= 0.0)
         return;
-    vec3 taught = vec3(learn.xyz) / (GuideFixedPoint * float(learn.w));
-    vec4 guide = cells.cells[at].guide;
-    float rate = max(1.0 / (guide.w + 1.0), GuideRate);
-    cells.cells[at].guide = vec4(mix(guide.xyz, taught, rate), min(guide.w + 1.0, GuideMemory));
-    cells.cells[at].learn = ivec4(0);
+    float rate = known > 0.0 ? GuideRate : 1.0;
+    for (uint k = 0u; k < GuideLobes; k++)
+    {
+        vec4 taught = vec4(cells.cells[at].learn[k]) / probes;
+        cells.cells[at].guide[k] = mix(cells.cells[at].guide[k], taught, rate);
+        cells.cells[at].learn[k] = ivec4(0);
+    }
 }
 
 #endif

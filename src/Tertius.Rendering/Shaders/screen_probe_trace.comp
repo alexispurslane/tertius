@@ -56,7 +56,7 @@ shared vec4 rayDirections[CellCount];
 shared float teachWeights[CellCount];
 // The probe's cell in the cache and its guide, or CacheNone and no guide.
 shared uint guideAt;
-shared vec4 probeGuide;
+shared vec4 probeGuide[GuideLobes];
 // The hemisphere of the probe's own instance, which the rays that leave the ray scene read.
 shared vec4 probeHemisphere;
 
@@ -193,7 +193,8 @@ void main()
         uint claimSlot = probe.probes.x * probe.probes.y * CellCount + index;
         guideAt = (probe.flags & ProbeGuiding) != 0u && probe.cache != uvec2(0u)
             ? guideCell(r.position, r.normal, claimSlot) : CacheNone;
-        probeGuide = guideAt != CacheNone ? cacheCells().cells[guideAt].guide : vec4(0.0);
+        for (uint k = 0u; k < GuideLobes; k++)
+            probeGuide[k] = guideAt != CacheNone ? cacheCells().cells[guideAt].guide[k] : vec4(0.0);
     }
     vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
@@ -216,16 +217,16 @@ void main()
         barrier();
     }
 
-    // THE AIM (probe_guide.glsl). Each ray of the plan above turns into a ray drawn from the guide's lobe with the chance
-    // lobe.share, by a number independent of the rays' places. Every ray then counts by the density of all the rays at
+    // THE AIM (probe_guide.glsl). Each ray of the plan above turns into a ray drawn from the guide with the chance
+    // guide.share, by a number independent of the rays' places. Every ray then counts by the density of all the rays at
     // its direction (balance heuristic): q = (1 - share) D + 64 share p, where D is the plan's rays per sr there.
-    GuideLobe lobe = guideLobe(probeGuide);
+    Guide guide = guideOf(probeGuide);
     uint aimHash = probeHash((index * CellCount + cell) ^ probeHash(probe.frameIndex ^ AimSalt));
-    bool aimed = float(aimHash >> 8) / 16777216.0 < lobe.share;
+    bool aimed = float(aimHash >> 8) / 16777216.0 < guide.share;
     uint sampleHash = probeHash(aimHash);
-    vec3 direction = aimed
-        ? guideSample(lobe, vec2(float(sampleHash & 0xffffu), float(sampleHash >> 16)) / 65536.0)
-        : rayDirection(rays[cell], index);
+    vec3 aim = vec3(float(sampleHash & 0xffffu) / 65536.0, float(sampleHash >> 16) / 65536.0,
+        float(probeHash(sampleHash) >> 8) / 16777216.0);
+    vec3 direction = aimed ? guideSample(guide, aim) : rayDirection(rays[cell], index);
     vec3 origin = r.position + r.normal * originOffsetAt(r.position);
     RayHit h = traceRay(origin, direction, MissDistance);
     vec3 light = h.hit
@@ -235,8 +236,8 @@ void main()
     light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
     uint ends = cellOf(direction);
     float plan = planDensity(kinds[ends]);
-    float density = (1.0 - lobe.share) * plan
-        + (lobe.share > 0.0 ? float(CellCount) * lobe.share * guideDensity(lobe, direction) : 0.0);
+    float density = (1.0 - guide.share) * plan
+        + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
     results[cell] = vec4(light / density, h.t);
     rayCells[cell] = ends;
     rayDirections[cell] = vec4(direction, 0.0);
@@ -245,18 +246,25 @@ void main()
     teachWeights[cell] = f * f / (plan * density);
     barrier();
 
-    // The probe teaches its cell's guide its rays' mean resultant vector, summed in a fixed order.
+    // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order.
     if (cell == 0u && guideAt != CacheNone)
     {
-        vec3 resultant = vec3(0.0);
+        vec4 lessons[GuideLobes];
+        for (uint k = 0u; k < GuideLobes; k++)
+            lessons[k] = vec4(0.0);
         float weight = 0.0;
         for (uint j = 0u; j < CellCount; j++)
         {
-            resultant += teachWeights[j] * rayDirections[j].xyz;
+            vec3 d = rayDirections[j].xyz;
+            lessons[guideQuarter(r.normal, d)] += teachWeights[j] * vec4(d, 1.0);
             weight += teachWeights[j];
         }
         if (weight > 0.0 && !isinf(weight))
-            teachGuide(guideAt, resultant / weight);
+        {
+            for (uint k = 0u; k < GuideLobes; k++)
+                lessons[k] /= weight;
+            teachGuide(guideAt, lessons);
+        }
     }
 
     // Each cell gathers the rays that ended in it, each at its weight, and takes its point (THE CELL'S POINT in

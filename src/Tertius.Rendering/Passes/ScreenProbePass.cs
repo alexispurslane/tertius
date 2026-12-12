@@ -104,13 +104,16 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ? view
         : 0u;
 
-    /// <summary>The cells of the hash grid cache's table: 24 MB of cells, as probe_cache.glsl's CacheCells.</summary>
+    /// <summary>The cells of the hash grid cache's table: 48 MB of cells, as probe_cache.glsl's CacheCells.</summary>
     public const int CacheCells = 262144;
 
     // The bytes of the cache's header, of its keys or its list of active cells, and of one cell (probe_cache.glsl).
     private const ulong CacheHeaderBytes = 32;
     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
-    private const ulong CacheCellBytes = 96;
+    private const ulong CacheCellBytes = 64 + (32 * (ulong)GuideLobes);
+
+    /// <summary>The lobes of a cache cell's guide (probe_cache.glsl's GuideLobes).</summary>
+    internal const int GuideLobes = 4;
 
     /// <summary>Where the cells start in the cache's table, in bytes (probe_cache.glsl's cacheCells).</summary>
     internal const ulong CacheCellsOffset = CacheHeaderBytes + 2 * CacheWordsBytes;

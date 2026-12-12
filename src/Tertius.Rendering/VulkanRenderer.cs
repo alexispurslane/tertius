@@ -1401,11 +1401,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The guides of the hash grid cache's cells that hold an anchor (issue #243): each cell's anchor, camera-relative in
-    /// m, and its guide (THE GUIDE in probe_guide.glsl). A test hook: it waits for the device to be idle and submits its
+    /// m, and its guide's lobes, one per quarter of its hemisphere (THE GUIDE in probe_guide.glsl): xyz the sum of the
+    /// weighed directions and w the sum of the weights. A test hook: it waits for the device to be idle and submits its
     /// own copy.
     /// </summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
-    internal (System.Numerics.Vector3 Place, System.Numerics.Vector4 Guide)[] ReadScreenProbeCacheGuides()
+    internal (System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes)[] ReadScreenProbeCacheGuides()
     {
         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
         float[] header =
@@ -1419,15 +1420,21 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
         const int Words = ScreenProbePass.CacheCellWords;
-        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4 Guide)> guides = [];
+        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes)> guides = [];
         for (int at = 0; at + Words <= cells.Length; at += Words)
         {
             // head.w holds the flags as bits, and bit 0 marks a cell with an anchor (probe_cache.glsl's CacheAnchored).
             if ((BitConverter.SingleToUInt32Bits(cells[at + 3]) & 1u) == 0)
                 continue;
             System.Numerics.Vector3 anchor = new(cells.AsSpan(at + 4, 3));
-            System.Numerics.Vector4 guide = new(cells.AsSpan(at + 16, 4));
-            guides.Add((Place: anchor - offset, Guide: guide));
+            // The lobes follow the head, the anchor and the two lights: 16 words.
+            System.Numerics.Vector4[] lobes =
+            [
+                .. Enumerable
+                    .Range(0, ScreenProbePass.GuideLobes)
+                    .Select(k => new System.Numerics.Vector4(cells.AsSpan(at + 16 + (4 * k), 4))),
+            ];
+            guides.Add((Place: anchor - offset, Lobes: lobes));
         }
         return [.. guides];
     }
