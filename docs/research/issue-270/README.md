@@ -77,6 +77,17 @@ The bounds of `GlossyFloorRenderTests` are 2 frames of lag and a third frame of 
 
 The review found that the first hold was not the largest share of the last 4 frames. It kept one share and its age, so a smaller share that came after a larger one was lost, and an object's trailing edge fell back to its long history up to 3 frames early. Its tie of two equal shares also compared two dequantizations of one byte. The record now keeps the least weight of each of the next 3 frames, so each frame follows by the exact largest weight of its last 4 frames. The sliding block's lag fell from 0.53 to 0.46 frames, and from 0.78 to 0.74 under FSR.
 
+#272 then packed each pixel's counts record into 16 bytes, with 12 free bits, and the holds of the two lights fill 30. So each pixel keeps its holds in a word of a holds buffer. A bit of the counts record says whether the holds hold any weight, and the filter reads and writes the holds word only where it does. Deck timing at 2/3 scale on aleph, against main 95d8a4937, 5 runs each:
+
+| Filter variant | Temporal filter step | Over main's 0.317 ms |
+|---|---:|---:|
+| Holds read at 4 taps and written at every pixel | 0.371 ms | +0.053 ms |
+| Holds behind the held bit, 4 taps (the fix) | 0.352 ms | +0.035 ms |
+| Holds behind the held bit, only the tap of the largest weight | 0.354 ms | +0.037 ms |
+| No holds | 0.322 ms | +0.005 ms |
+
+A read at fewer taps saves nothing. So the rest of the cost probably comes from the second blend that `followed` runs in the frames that the hold keeps following, and not from the reads. Without the holds, the sliding block's lag at roughness 0.38 rose from 0.46 to 0.74 frames, but only the bound of a new block's light at its third frame failed, by 0.011. `AHeldReflectionLetsGoOfTheMovingBlocksOldPlacesWithinItsHold` now bounds that lag at 0.6 frames.
+
 ## Results
 
 ![Frame 60, main left, fix right](pictures/deck-floor-frame60-main-left-fix-right.jpg)
@@ -103,7 +114,7 @@ The floor shows no edge that follows the probe grid. Where the Earth's light mar
 | Orbit ceiling's 7-window boil, own exposure | 0.479 (standard error 0.019) | 0.484 (0.012) |
 | Orbit ceiling's reflection alone (research view 4) | 2.682 (0.081) | 2.719 (0.195) |
 
-All 72 GPU tests of `ProbeLevelRenderTests`, `ScreenProbeRenderTests`, `EnvironmentLightingTests+ReflectedStars`, `WalkerTrailRenderTests`, `ProbeHistoryRenderTests` and `GlossyFloorRenderTests` pass.
+All 73 GPU tests of `ProbeLevelRenderTests`, `ScreenProbeRenderTests`, `EnvironmentLightingTests+ReflectedStars`, `WalkerTrailRenderTests`, `ProbeHistoryRenderTests` and `GlossyFloorRenderTests` pass.
 
 ## The ceiling's reflection (#219)
 

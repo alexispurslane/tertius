@@ -24,7 +24,7 @@
 //
 // THE COUNTS RECORD (#271). Beside its long histories in the history, each pixel keeps a record of 4 words, 16 bytes:
 //  - word 0: the frames of the diffuse light's long history and of the reflection's, in 10 bits each, in steps of
-//    1 / FrameSteps of a frame; its bits 20 to 31 are free;
+//    1 / FrameSteps of a frame; then in bit 20, HeldBit, whether the pixel's holds hold any weight; bits 21 to 31 are free;
 //  - word 1: the noise of the two lights, in two halves;
 //  - words 2 and 3: the short histories of the diffuse light and of the reflection, each in a shared exponent.
 // The filter reads the record at each of its 4 taps, so its size is most of the filter's time. In 32 bytes, with the
@@ -32,7 +32,10 @@
 // 16 bytes 0.318 ms, with stills that differ by 0.001 display levels on average. The long history keeps its diffuse light
 // in full floats: in a shared exponent, its blend of 1 / LongCap would round away a change of the light under 5 % to 10 %.
 // The two lights' holds (THE HOLD) fill 30 bits, more than word 0's free 12, so each pixel keeps them in a word of
-// their own, in the holds buffer.
+// their own, in the holds buffer. The filter reads a tap's holds and writes the pixel's only where HeldBit says that they
+// hold a weight, since most pixels hold none. On the deck, the filter took 0.371 ms with the holds read and written at
+// every pixel, 0.352 ms with HeldBit, and 0.322 ms with no holds at all, against main's 0.317 ms. A read at only the
+// tap of the largest weight took as long as at all 4.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -131,22 +134,26 @@ const float FrameSteps = 16.0;
 struct Counts
 {
     vec2 frames;
+    bool held;
     vec2 noise;
     vec3 lightShort;
     vec3 reflectionShort;
 };
 
+// The bit of word 0 that says whether the pixel's holds hold any weight (THE COUNTS RECORD).
+const uint HeldBit = 1u << 20;
+
 Counts unpackCounts(uvec4 word)
 {
     uvec2 frames = uvec2(word.x, word.x >> 10) & 0x3FFu;
-    return Counts(vec2(frames) / FrameSteps, unpackHalf2x16(word.y),
+    return Counts(vec2(frames) / FrameSteps, (word.x & HeldBit) != 0u, unpackHalf2x16(word.y),
         unpackSharedExponent(word.z), unpackSharedExponent(word.w));
 }
 
 uvec4 packCounts(Counts c)
 {
     uvec2 frames = uvec2(round(c.frames * FrameSteps));
-    return uvec4(frames.x | (frames.y << 10), packHalf2x16(c.noise),
+    return uvec4(frames.x | (frames.y << 10) | (c.held ? HeldBit : 0u), packHalf2x16(c.noise),
         packSharedExponent(c.lightShort), packSharedExponent(c.reflectionShort));
 }
 
@@ -255,9 +262,12 @@ void main()
             reflection.short_ += w * counts.reflectionShort;
             reflection.noise += w * counts.noise.y;
             reflection.frames += w * counts.frames.y;
-            uint holds = lastHolds.u[t];
-            lightHold = max(lightHold, holdOf(holds, 0u));
-            reflectionHold = max(reflectionHold, holdOf(holds, 3u * HoldBits));
+            if (counts.held)
+            {
+                uint holds = lastHolds.u[t];
+                lightHold = max(lightHold, holdOf(holds, 0u));
+                reflectionHold = max(reflectionHold, holdOf(holds, 3u * HoldBits));
+            }
             weights += w;
         }
         light = Light(light.long_ / weights, light.short_ / weights, light.noise / weights, light.frames / weights);
@@ -269,8 +279,10 @@ void main()
     light = followed(light, fresh.rgb, max(follow.x, lightHold.x));
     reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x));
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
-    Counts counts = Counts(vec2(light.frames, reflection.frames), vec2(light.noise, reflection.noise), light.short_,
-        reflection.short_);
+    uint holds = holdWord(nextHold(lightHold, follow.x), nextHold(reflectionHold, follow.y));
+    Counts counts = Counts(vec2(light.frames, reflection.frames), holds != 0u, vec2(light.noise, reflection.noise),
+        light.short_, reflection.short_);
     ProbeVectors(probe.counts).v[at] = uintBitsToFloat(packCounts(counts));
-    ProbeUints(probe.holds).u[at] = holdWord(nextHold(lightHold, follow.x), nextHold(reflectionHold, follow.y));
+    if (counts.held)
+        ProbeUints(probe.holds).u[at] = holds;
 }
