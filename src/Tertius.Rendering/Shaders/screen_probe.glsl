@@ -39,10 +39,11 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uint flags;        // ProbeSteering, ProbeGuiding and ProbeBounces
     uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
-    uvec2 lastCounts;  // the frames that the last frame's history holds per pixel: a float
-    uvec2 counts;      // the frames that this frame's history holds per pixel
+    uvec2 lastCounts;  // per pixel, the frames and noise of the last frame's histories, then its short histories: 2 vec4
+    uvec2 counts;      // the same for this frame's history
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
     uint unused;       // pads the block to 8 bytes
+    uvec2 moved;       // 2 uints per probe: the bits of the cells whose rays found new light this frame (MOVED CELLS)
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -96,6 +97,21 @@ vec2 cellJitter(uint frameIndex, uint index)
 {
     uint h = probeHash(index ^ probeHash(frameIndex));
     return vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
+}
+
+// MOVED CELLS (#258). A ray marks the cell where it ends where the light that it found is new: it met a new instance or
+// one whose mesh deforms (RayMoved), or a hit that moved apart from the probe's own surface faster than the box follows
+// (THE MOVED HITS in screen_probe_trace.comp). A history that reads the cell must then follow it quickly
+// (screen_probe_temporal.comp, THE MOTION). Bit c of a probe's 2 words is cell c.
+bool cellMoved(uvec2 mask, uint cell)
+{
+    return (mask[cell >> 5u] & (1u << (cell & 31u))) != 0u;
+}
+
+uvec2 movedMaskOf(uint index)
+{
+    ProbeUints words = ProbeUints(probe.moved);
+    return uvec2(words.u[2u * index], words.u[2u * index + 1u]);
 }
 
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the

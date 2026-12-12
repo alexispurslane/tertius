@@ -13,9 +13,16 @@
 //    so that a neighbor that saw past a near blocker cannot fill this probe's contact shadow. The neighbor counts in full
 //    where this probe sees that hit inside this cell, and not at all outside it: there the neighbor's ray stands for
 //    directions that this probe's cell does not hold.
+// Each cell, its own too, also counts by its sparkle weight (exposure.glsl), by its display level (#258). A probe whose one
+// ray met a small bright light, such as a lamp, held that light in its cell alone, and the 2 passes spread it over the
+// probes 2 tiles around, so its reflection came and went from frame to frame as a bright blotch. Without the weight, a
+// metal floor of roughness 0.6 under two lamps boiled at 0.058 against 0.033 (ProbeHistoryRenderTests), and a walk over
+// a floor of roughness 0.38 showed grain of 0.0101 against 0.0075 and mottle of 0.123 against 0.059
+// (GlossyFloorRenderTests). The weight takes a little of the mean of cells that differ near a level of 1 and above.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
+#include "exposure.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -35,8 +42,9 @@ void main()
         target.v[index * CellCount + cell] = own;
         return;
     }
-    vec3 sum = own.rgb;
-    float weights = 1.0;
+    float ownWeight = sparkleWeight(own.rgb);
+    vec3 sum = ownWeight * own.rgb;
+    float weights = ownWeight;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++)
         {
@@ -55,7 +63,7 @@ void main()
             vec3 hit = q.position + pointDirection(point) * min(theirs.a, own.a);
             vec3 seen = hit - r.position;
             float seenLength = length(seen);
-            float weight = seenLength > 0.0 && cellOf(seen / seenLength) == cell ? place : 0.0;
+            float weight = seenLength > 0.0 && cellOf(seen / seenLength) == cell ? place * sparkleWeight(theirs.rgb) : 0.0;
             sum += weight * theirs.rgb;
             weights += weight;
         }

@@ -3,6 +3,7 @@
 #define TERTIUS_EXPOSURE_GLSL
 
 #include "frame.glsl"
+#include "meter.glsl"
 
 // The retained half-float indirect-estimator budget per channel. Original scene radiance uses RGBA32F,
 // without this cap. ShaderInput.MaxRadiance is the CPU copy for the retained estimator helpers.
@@ -47,6 +48,15 @@ vec3 exposed(vec3 radiance, float exposure)
 vec3 preExposed(vec3 radiance)
 {
     return exposed(radiance, exposureScale());
+}
+
+// The weight of a sample of light `light` against sparkles: 1 / (1 + its luminance at the frame's exposure), after Karis
+// (2014). A mean by these weights keeps the mean of equal samples, and a few rays that met a small bright light, the
+// sparkles, count about as much as a sample at 1 on the display, so they do not light the samples around them. Samples
+// that differ near and above a level of 1 lose some of their mean to the dark ones.
+float sparkleWeight(vec3 light)
+{
+    return 1.0 / (1.0 + luminance(light) * exposureScale());
 }
 
 // Apply display exposure after metering, bounding the operand before its potentially overflowing product.

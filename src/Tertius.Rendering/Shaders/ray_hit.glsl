@@ -35,6 +35,11 @@ struct RayInstance
     float hemisphereX;
     float hemisphereY;
     float hemisphereZ;
+    // The rows of the instance's step back (GpuRayInstance.BackRow0 to BackRow2): from a point's place of this frame to its
+    // place of the last frame, both relative to this frame's eye.
+    vec4 back0;
+    vec4 back1;
+    vec4 back2;
 };
 
 const uint RayHoldsLight = 1u;
@@ -42,6 +47,7 @@ const uint RayCutout = 2u;
 const uint RayTwoSided = 4u;
 const uint RayHemisphereAlong = 8u;
 const uint RayHemisphereAway = 16u;
+const uint RayMoved = 32u;
 // The instance mask's bits (RayScenePass.SeenMask and CasterMask): the probes' rays see the drawn instances, and the shadow
 // rays see the shadow casters, as the shadow maps do.
 const uint RaySeenMask = 1u;
