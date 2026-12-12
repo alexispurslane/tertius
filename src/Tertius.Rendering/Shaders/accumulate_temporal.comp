@@ -53,13 +53,8 @@ const int CentreRadius = 2;
 // the weight 1 / e.
 const float EdgeStopSpreads = 4.0;
 
-// The share of the filter's effective samples, (Σw)² / Σw², that the box counts as independent: neighboring pixels share
-// most of their rays (#255), so the samples of a whole square are far from independent. Measured on the glossy floor
-// walks (#268) with every pixel of the square as a tap.
-const float IndependentShare = 0.06;
-
-// The share of the centre's samples that the edge stop counts as independent: four times IndependentShare. Measured
-// with it.
+// The share of the centre's samples that the edge stop counts as independent: neighboring pixels share most of their
+// rays (#255), so the samples of a square are far from independent. Measured on the glossy floor walks (#268).
 const float CentreIndependentShare = 0.24;
 
 // The least scale of the clamp's move, in standard deviations of the filtered sample: a move smaller than this many
@@ -217,7 +212,6 @@ struct FilteredSample
 {
     vec3 light;         // the edge-stopped mean of the finite samples of the pixel's surface around it
     float spread;       // the root mean square of the samples' spread over the filter's square, in luminance
-    float independent;  // the independent samples that the mean counts as, at least 1
     vec2 gradient;      // the change of the samples' luminance per render pixel, a weighted fit over the filter's taps
 };
 
@@ -260,7 +254,6 @@ FilteredSample filteredSampleAt(ivec2 pixel)
     vec3 own = imageLoad(sampleImage, pixel).rgb;
     vec3 steps = vec3(0.0);
     float weights = 0.0;
-    float squaredWeights = 0.0;
     // The moments of the fit of the luminance steps against the taps' offsets.
     vec2 offsets = vec2(0.0);
     vec2 squaredOffsets = vec2(0.0);
@@ -280,7 +273,6 @@ FilteredSample filteredSampleAt(ivec2 pixel)
             - dot(vec2(offset), vec2(offset)) / (2.0 * footprint * footprint));
         steps += weight * (sampled - own);
         weights += weight;
-        squaredWeights += weight * weight;
         float step = luminance(sampled - own);
         offsets += weight * vec2(offset);
         squaredOffsets += weight * vec2(offset * offset);
@@ -291,8 +283,6 @@ FilteredSample filteredSampleAt(ivec2 pixel)
     FilteredSample filtered;
     filtered.light = weights > 0.0 ? own + steps / weights : own;
     filtered.spread = spread;
-    // Where the spread is 0, a tap's weight can be so small that its square underflows to 0: the count is then 1.
-    filtered.independent = squaredWeights > 0.0 ? max(weights * weights / squaredWeights * IndependentShare, 1.0) : 1.0;
     filtered.gradient = vec2(0.0);
     if (weights > 0.0)
     {
@@ -517,7 +507,7 @@ void main()
         // A pixel too rough for the trace has no rays, and its sample no spread: the filter would weigh only its own
         // sample, so it reads no taps.
         bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
-        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, 1.0, vec2(0.0));
+        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, vec2(0.0));
         slowSample = filtered.light;
     }
 #endif
@@ -575,8 +565,8 @@ void main()
     // standard deviation, smoothed over up to NoiseFrames frames as it rises and with at least NoiseFallWeight, or
     // StillFallShare of it in a still view, as it falls, restarts from this frame's for HoldFrames frames after a ray of
     // the pixel's sample hit a moved surface. The clamp holds the reprojected slow history within spreadSigmas standard
-    // deviations of the filtered sample, over the square root of its independent samples, and the anti-lag shortens the
-    // length by the clamp's move as the spatial clamp does.
+    // deviations of the filtered sample, and the anti-lag shortens the length by the clamp's move as the spatial clamp
+    // does. The filter's 9 taps count as one independent sample, because neighboring pixels share most of their rays.
     vec2 noise = vec2(0.0);
     if (keepsSpreadBox() && parameters.light == SpecularLight)
     {
@@ -604,7 +594,7 @@ void main()
             noise.r = noiseScale * sqrt(mix(lastShare * lastShare, spreadShare * spreadShare, weight));
             if (historyLength > 0.0)
             {
-                float deviations = max(filtered.spread, noise.r) / sqrt(filtered.independent);
+                float deviations = max(filtered.spread, noise.r);
                 // The history stands for its pixel averaged over all jitter offsets, and this draw's filtered sample lies
                 // at the jitter's offset from it. So the box widens by the light's change over that offset: on a steep
                 // reflection the jitter alone moved the filtered sample past the box, and the anti-lag cut a still

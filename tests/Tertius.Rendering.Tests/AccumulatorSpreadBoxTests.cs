@@ -52,7 +52,7 @@ public sealed partial class AccumulatorRenderTests
                     length
                         .Should()
                         .Be(SignalParameters.Specular(0).FastCap + 1, "the cut keeps the fast cap, then blends");
-                    // The filter's 9 taps count as one independent sample (IndependentShare), so the box reaches 1.5
+                    // The filter's 9 taps count as one independent sample, so the box reaches 1.5
                     // spreads of the samples.
                     light
                         .X.Should()
