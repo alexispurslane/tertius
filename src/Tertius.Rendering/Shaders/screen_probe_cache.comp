@@ -1,8 +1,8 @@
 #version 460
 // The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
-// that the sweep counted. Each cell traces 1 to CacheReadRays rays from its anchor, spread by the cosine around the anchor's
-// normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes' rays do (ray_hit.glsl): its direct light, its glow, and the cache's own
-// light at the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
+// that the sweep counted. Each cell traces CacheRays rays from its anchor, spread by the cosine around the anchor's
+// normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes' rays do (ray_hit.glsl): its
+// direct light, its glow, and the cache's own light at the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
 // irradiance that the rays carry back holds one bounce more than the cache held before, and the frames add the bounces
 // one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and
 // writes it to this frame's parity.
@@ -18,18 +18,14 @@
 layout(local_size_x = 64) in;
 
 // True in the update of a frame of a cut's warm-up (ScreenProbePass.WarmCache, ShaderConstants.CacheWarmUp): every listed
-// cell traces CacheReadRays rays and replaces its light with their mean, so that each such frame adds one whole bounce.
+// cell traces 4 rays and replaces its light with their mean, so that each such frame adds one whole bounce. A constant,
+// so that the update of every frame keeps its one ray unrolled.
 layout(constant_id = 15) const bool cacheWarmUp = false;
-// The rays of an updated cell that a probe ray read, or a probe stood in (guideCell), in this frame or the last: head.x
-// holds the last such frame. A probe ray's read puts the cell's light into the probes' light as it is, so its noise
-// shows. A cell that only other cells' rays read traces one ray: its light reaches the view through more averages. With
-// one ray in every cell, the cells' light wandered over the frames by more than the probes' aimed rays could quiet: in
-// the orbit cabin, 63% of the ceiling's light passes through the cache. With the guide, the ceiling's slow boil was
-// 1.064 with one ray and 0.866 with four in every cell, in one window of 150 frames each, and 0.925 over seven windows
-// with four in the cells that the probes read (#243, README "The orbit ceiling's slow boil"). By distance, four rays
-// within 16 m of the eye gave 1.052: the probe rays through the windows read far cells. A longer mean of one-ray updates
-// quieted it too, but let the light of a closed room linger.
-const uint CacheReadRays = 4u;
+// The rays of each updated cell. In the orbit cabin, 63% of the ceiling's light passes through the cache, and the
+// cache's noise limits the guide's gain (#243, README "The cache's noise"). Four rays in the cells that the probes read
+// quieted the ceiling most, but cost 0.97 ms on the deck. The cache keeps one ray, and its running mean of 8 updates
+// (CacheMaxSamples) quiets it nearly as much for 0.04 ms.
+const uint CacheRays = cacheWarmUp ? 4u : 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 // Mixes the frame into the hash of each ray's choice to aim, apart from the rays' places.
@@ -82,12 +78,10 @@ void main()
     for (uint k = 0u; k < GuideLobes; k++)
         lobes[k] = guiding ? cells.cells[at].guide[k] : vec4(0.0);
     Guide guide = guideOf(lobes);
-    uint rays = cacheWarmUp || probe.frameIndex - cells.cells[at].head.x <= 1u ? CacheReadRays : 1u;
     // The first point of the R2 sequence for this update. A cell updates every other frame, except in a warm-up, so
-    // frameIndex / 2 counts its updates, and each update takes the next `rays` points. A stride of CacheReadRays points
-    // per frame left a 1-ray cell 8 points apart between its updates, and 8 steps of R2 turn the elevation by only 0.039.
-    uint first = cacheWarmUp ? probe.frameIndex * CacheReadRays : (probe.frameIndex >> 1u) * rays;
-    for (uint k = 0u; k < rays; k++)
+    // frameIndex / 2 counts its updates, and each update takes the next CacheRays points.
+    uint first = cacheWarmUp ? probe.frameIndex * CacheRays : (probe.frameIndex >> 1u) * CacheRays;
+    for (uint k = 0u; k < CacheRays; k++)
     {
         uint index = first + k;
         vec2 u = fract(shift + float(index % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
@@ -107,7 +101,7 @@ void main()
             + (guide.share > 0.0 ? guide.share * guideDensity(guide, direction) : 0.0);
         sum += density > 0.0 ? light * cosine / density : vec3(0.0);
     }
-    vec3 irradiance = sum / float(rays);
+    vec3 irradiance = sum / float(CacheRays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
     float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);

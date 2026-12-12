@@ -48,7 +48,10 @@ const float CacheCellPerMeter = 1.0 / 16.0;
 const float CacheMinCell = 1.0 / 8.0;
 // The most samples that a cell's light averages; each later update blends in at 1 / CacheMaxSamples. A cell updates
 // every other frame (screen_probe_cache.comp), so its light follows a change over about 2 * CacheMaxSamples frames.
-const float CacheMaxSamples = 4.0;
+// With the guide and 1 update ray, 8 gave the orbit ceiling a slow boil of 0.74 of main's, and the airlock darkened
+// in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
+// "The cache's noise").
+const float CacheMaxSamples = 8.0;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;

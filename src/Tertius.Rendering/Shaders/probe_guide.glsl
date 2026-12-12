@@ -121,32 +121,25 @@ uint guideQuarter(vec3 normal, vec3 d)
     return (dot(d, t) >= 0.0 ? 1u : 0u) + (dot(d, b) >= 0.0 ? 2u : 0u);
 }
 
-// The cell of the guide at a probe's surface point, made if the table lacks it: the slot of its key whose anchor the
-// point sees, as cachedIrradiance picks it, so that a probe behind a thin wall neither reads nor teaches the guide of
-// the other side. `claimSlot` is the probe's own slot in the claims, after the rays' slots, so a ray's claim wins over a
-// probe's. CacheNone if the bucket is full or the point sees neither anchor.
+// The cell of the guide at a probe's surface point: slot 0 of its key, made if the table lacks it. `claimSlot` is the
+// probe's own slot in the claims, after the rays' slots, so a ray's claim wins over a probe's. CacheNone if the bucket
+// is full. Unlike cachedIrradiance, it does not check that the point sees the cell's anchor: that check's guard ray
+// cost about 0.12 ms on the deck. So a probe behind a thin wall that splits a cell reads and teaches the guide of the
+// other side. The balance heuristic keeps its light right, and only its noise can grow.
 uint guideCell(vec3 position, vec3 normal, uint claimSlot)
 {
     CacheCells_ cells = cacheCells();
-    for (uint slot = 0u; slot < 2u; slot++)
+    uint at = cacheFind(cacheKey(position, normal, 0u), true);
+    if (at == CacheNone)
+        return CacheNone;
+    cells.cells[at].head.x = probe.frameIndex;
+    cells.cells[at].head.y = probe.frameIndex;
+    if ((cells.cells[at].head.w & CacheAnchored) == 0u)
     {
-        uint at = cacheFind(cacheKey(position, normal, slot), true);
-        if (at == CacheNone)
-            return CacheNone;
-        cells.cells[at].head.y = probe.frameIndex;
-        bool anchored = (cells.cells[at].head.w & CacheAnchored) != 0u;
-        vec4 anchor = cells.cells[at].anchor;
-        if (anchored && !cacheSees(position, normal, anchor.xyz - cacheHeader().offset.xyz, unpackCacheNormal(anchor.w)))
-            continue;
-        cells.cells[at].head.x = probe.frameIndex;
-        if (!anchored)
-        {
-            ProbeVectors(probe.claims).v[claimSlot] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
-            atomicMax(cells.cells[at].head.z, ~claimSlot);
-        }
-        return at;
+        ProbeVectors(probe.claims).v[claimSlot] = vec4(position + cacheHeader().offset.xyz, packCacheNormal(normal));
+        atomicMax(cells.cells[at].head.z, ~claimSlot);
     }
-    return CacheNone;
+    return at;
 }
 
 // Adds a probe's lessons to the sums of the cell at `at` for this frame: for each quarter, its weighed directions and its

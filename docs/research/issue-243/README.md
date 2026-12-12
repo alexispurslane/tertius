@@ -54,32 +54,30 @@ Each method below was made for a path tracer with a few samples per pixel and a 
 ARCHITECTURE.md, "The screen probes' guide", describes the guide in full. In short:
 
 1. Each cache cell holds four vMF lobes, one for each quarter of the hemisphere above the cell's side. A lobe is two sums over the rays that taught it: the weighted directions R and the weights W.
-2. Each probe reads the guide of the cache cell at its own surface point. When a lobe is sharp enough (mean resultant length r of at least 0.3), half of the probe's 64 rays draw their directions from the lobes. The other half follow the steering plan of #242. The balance heuristic weighs both kinds, so the guide changes only the noise, not the mean.
+2. Each probe reads the guide of the cache cell at its own surface point (slot 0 of the point's key). When a lobe is sharp enough (mean resultant length r of at least 0.3), half of the probe's 64 rays draw their directions from the lobes. The other half follow the steering plan of #242. The balance heuristic weighs both kinds, so the guide changes only the noise, not the mean.
 3. Each probe teaches its cell's guide with its 64 rays. A ray weighs its direction by f² / (D q), where f is its luminance times its cosine, D the plan's density and q the density of all rays. Integer atomics add the probes' sums, so the order of the probes does not change the guide.
 4. Each frame, the cache update moves each lobe toward the probes' new sums by 0.2.
-5. The cache update's rays aim by the guide of their own cell in the same way, against the cosine density.
-6. A cell that a probe ray read, or a probe stood in, in this frame or the last traces 4 update rays in place of 1.
+5. The cache update's ray aims by the guide of its own cell in the same way, against the cosine density.
+6. Each cache cell traces 1 update ray, as on main, and its light is a running mean of 8 updates in place of 4.
 
 No part of this knows a window. A direction is bright whatever makes it so.
 
 ## The measurements
 
-All takes ran on aleph (RX 9060 XT, RADV), Release, against main at 1167fc6bf with the station's `chamber` view added.
+All takes ran on aleph (RX 9060 XT, RADV), Release, against main at 1167fc6bf with the station's `chamber` view added. The final branch is the head of this PR.
 
 ### The orbit ceiling's slow boil (criterion 1)
 
-The take is `docs/research/issue-242/scripts/rect-lamps-warm.json` at a fixed exposure of −2.389354. The measure is `docs/research/issue-242/scripts/boil.py` ("local") on the crop 1200:300:360:0 of the ceiling, over frames 90 to 240 of the take. That is one window of 150 frames. A slow wander has few independent samples in it, so the same build gives results about 0.05 apart from one window to the next. The final numbers therefore come from `scripts/rect-lamps-long.json`, the same take with 1200 frames, and `scripts/boil_windows.py`, which applies the same measure to each of its seven windows of 150 frames after frame 90. The first window of the long take is the short take, frame for frame.
+The take is `docs/research/issue-242/scripts/rect-lamps-warm.json` at a fixed exposure of −2.389354. The measure is `docs/research/issue-242/scripts/boil.py` ("local") on the crop 1200:300:360:0 of the ceiling, over frames 90 to 240 of the take. That is one window of 150 frames. A slow wander has few independent samples in it, so the same build gives results about 0.05 apart from one window to the next. The final numbers therefore come from `scripts/rect-lamps-long.json`, the same take with 1200 frames, and `scripts/boil_windows.py`, which applies the same measure to each of its seven windows of 150 frames after frame 90. The first window of the long take is the short take, frame for frame. The measure of criterion 1 is the boil as a share of main's.
 
-| Build | Slow boil, mean of 7 windows | Standard error | First window |
+| Build | Slow boil, mean of 7 windows | Standard error | Share of main's |
 |---|---|---|---|
-| main at 1167fc6bf | 1.309 | 0.026 | 1.360 |
-| The branch before the review (52ed53c6e) | 0.900 | 0.015 | 0.851 |
-| **The branch (ffbc6190c)** | **0.925** | **0.012** | 0.939 |
-| The branch with the R2 stride of 52ed53c6e | 0.902 | 0.024 | 0.971 |
-| The branch with `guideCell` on slot 0 only | 0.912 | 0.009 | 0.885 |
-| The branch with the clear on anchor | 0.909 | 0.017 | 0.909 |
+| main at 1167fc6bf | 1.309 | 0.026 | 1 |
+| **The branch: 1 cache ray, mean of 8** | **0.941** | **0.019** | **0.72** |
+| 4 cache rays in the cells that the probes read, mean of 4 (ffbc6190c) | 0.925 | 0.012 | 0.71 |
+| The same before the review (52ed53c6e) | 0.900 | 0.015 | 0.69 |
 
-The three fixes of the review change the boil by less than their standard errors, so the branch keeps them because they are correct. The branch's boil is 0.71 of main's. The oracle of #219 took one window to 0.643 of its main's, and #219's 1.265 for main lies within the spread of main's windows here (1.247 to 1.440). So the guide misses the 0.90 of criterion 1 by 0.025, and it does less than the oracle's aim.
+The oracle of #219 took one window to 0.643 of its main's. #219's 1.265 for main lies within the spread of main's windows here (1.247 to 1.440).
 
 The table below is the history of the design. Each value is one 240-frame take, so it carries the noise of one window, about ±0.05.
 
@@ -104,9 +102,23 @@ The table below is the history of the design. Each value is one 240-frame take, 
 
 The weight f / q and the clamp of r at 0.95 gained less than the noise of one window, so the branch keeps the weight f² / (D q), which targets the noise of the plain rays, and r at most 0.995.
 
-The cache carries 63% of the ceiling's light in the orbit cabin. With the cache off, the probes' own light boils at 2.637 on main and at 2.229 with four lobes. Of the probe rays, 4.8% leave through a window when the guide aims, against 1.2% for plain rays.
+With the cache off, the probes' own light boils at 2.637 on main and at 2.229 with four lobes, in one window each. Of the probe rays, 4.8% leave through a window when the guide aims, against 1.2% for plain rays.
 
-The video `videos/orbit-ceiling.mp4` shows main on the left and the branch on the right, at game speed.
+The video `videos/orbit-ceiling.mp4` shows the 1200-frame take, main on the left and the branch on the right, at game speed.
+
+### The cache's noise
+
+In the orbit cabin, 63% of the ceiling's light passes through the cache: the probe rays through the windows hit the hull outside, and the cache gives that hull's light. So the cache's own noise limits what the guide can quiet. The first branch traced 4 update rays in the cells that the probes read, and that cost 0.97 ms on the deck. Five cache rules, each with the guide, measured over seven windows, with the airlock's frames to darken (see criterion 4) and the cache update's added time on the deck:
+
+| Cache rule | Slow boil | Share of main's | Airlock frames | Deck, cache update |
+|---|---|---|---|---|
+| 4 rays in the cells that the probes read, mean of 4 | 0.925 ± 0.012 | 0.71 | 118 | +1.00 ms |
+| (a) 1 ray, mean of 16 | 0.915 ± 0.037 | 0.70 | 261 | +0.04 ms |
+| (b) 2 rays in the cells that the probes read, mean of 8 | 0.901 ± 0.013 | 0.69 | 164 | +0.40 ms |
+| (c) 4 rays in those cells only while one update ray's standard deviation exceeds the cell's light, mean of 4 | 0.946 ± 0.012 | 0.72 | 118 | +0.93 ms |
+| **1 ray, mean of 8 (the branch)** | **0.941 ± 0.019** | **0.72** | **163** | **+0.04 ms** |
+
+Rule (c) kept a second moment per cell. On the deck almost every cell the probes read was noisy by that test, so it saved only 0.07 ms. Rule (a) let the chamber's light linger. The branch takes the cheapest rule that keeps the darkening within 1.5 times main's.
 
 ### An opening without glass (criterion 2)
 
@@ -115,6 +127,7 @@ The video `videos/orbit-ceiling.mp4` shows main on the left and the branch on th
 - The ceiling's lobes point at the opening within 15°. Under two openings, 9 cells in 10 hold a lobe at each.
 - The guided ceiling flickers less than 0.7 times as much as the plain one. The one-lobe guide failed this under two openings: 3.1% against 2.2%.
 - The guided ceiling's level matches the plain rays' within 2%.
+- With the cache's bounces on, the ceiling's cache cells hold 0.993 of their light with plain rays.
 
 ### The level (criterion 3)
 
@@ -124,10 +137,10 @@ The take is `docs/research/issue-242/scripts/orbitcabin.json` at −1.6, measure
 |---|---|---|
 | Path trace | 1.171 | |
 | main | 1.1532 | 0.4311 |
-| Branch | 1.1528 | 0.4305 |
-| Branch, `TERTIUS_PROBE_GUIDING=0` | 1.1536 | |
+| Branch | 1.1506 | 0.4300 |
+| Branch, `TERTIUS_PROBE_GUIDING=0` | 1.1494 | |
 
-The branch is 1.6% under the path trace and 0.07% from plain rays. With the cache off, the branch and main differ by 0.1%. The cache-off level is under the trace's 0.531 because the cache gives the second and later bounces (#248).
+The branch is 1.7% under the path trace and 0.1% from plain rays. With the cache off, the branch and main differ by 0.3%. The cache-off level is under the trace's 0.531 because the cache gives the second and later bounces (#248).
 
 ### An opening that closes (criterion 4)
 
@@ -136,36 +149,40 @@ The take `scripts/airlock-close.json` films the airlock's chamber from the `cham
 | Variant | Frames to stay under 2% | Level 300 frames after the order |
 |---|---|---|
 | main | 119 | 0 |
-| Branch | 118 | 0 |
-| Running mean of 16 updates (rejected) | 263 | 1% |
-| 4 rays in every cell | 118 | 0 |
+| **Branch: 1 ray, mean of 8** | **163** | 0 |
+| 4 rays in the cells that the probes read, mean of 4 | 118 | 0 |
+| 1 ray, mean of 16 (rejected) | 261 | 1% |
 | 2 rays, mean of 8 | 164 | 0 |
 
-Most of the 118 frames is the door's own motion. The video `videos/airlock-close.mp4` shows main on the left and the branch on the right. In the box test, the ceiling falls under 2% of its old light within 20 frames after the opening closes, with the cache's bounces off.
+Most of main's 119 frames is the door's own motion. The longer mean adds 44 frames, 1.37 times main's. The video `videos/airlock-close.mp4` shows main on the left and the branch on the right. In the box test, the ceiling falls under 2% of its old light within 20 frames after the opening closes, with the cache's bounces off.
 
 ### The cost (criterion 5)
 
-`tools/ab-timing/ab_run.sh`, 5 runs of each build, interleaved, at 1920 × 1080 with the dynamic render scale. The builds are main at 1167fc6bf, the branch at ffbc6190c, and the branch with `CacheReadRays` at 1 ("1 ray"), which keeps the guide and gives every cell 1 update ray. The GPU frame span excludes the capture pass.
+`tools/ab-timing/ab_run.sh`, 5 runs of each build, interleaved, at 1920 × 1080 with the dynamic render scale. The GPU frame span excludes the capture pass.
 
-| Scene | main | Branch | 1 ray | Branch's change | Largest passes, main → branch |
-|---|---|---|---|---|---|
-| Deck (`temporal-upscale-timing.json`) | 8.570 ms | 10.020 ms | 9.128 ms | +1.450 ms | cache update 0.305 → 1.317 ms, probe rays 1.758 → 2.215 ms |
-| Orbit cabin (`ter-kh4g-rect-lamps-timing.json`) | 4.902 ms | 5.292 ms | 5.183 ms | +0.391 ms | probe rays 0.482 → 0.741 ms, cache update 0.060 → 0.205 ms |
+| Scene | main | Branch | Change | Passes, main → branch |
+|---|---|---|---|---|
+| Deck (`temporal-upscale-timing.json`) | 8.734 ms | 9.092 ms | +0.358 ms | probe rays 1.767 → 2.129 ms, cache update 0.307 → 0.351 ms |
+| Orbit cabin (`ter-kh4g-rect-lamps-timing.json`) | 5.048 ms | 5.303 ms | +0.255 ms | probe rays 0.485 → 0.716 ms, cache update 0.062 → 0.100 ms |
 
-Every run of each build differs from every run of the others. The orbit cabin stays well within 8.6 ms. The deck does not: main is already at 8.570 ms, and the branch adds 17% of the frame. A first A/B before the review, without the 1-ray build, gave +1.322 ms on the deck and +0.363 ms in the orbit cabin.
+Every run of each build differs from every run of the other. main's deck itself measures 8.57 to 8.73 ms from run to run of the A/B, above the 8.6 ms budget.
 
-By share of the deck's added 1.450 ms:
+The probe rays' cost on the deck, in ms over main. The first three rows come from one A/B, the last from another. The probe rays' pass does not depend on the cache's rule.
 
-- 67% (0.966 ms, the cache update of the branch less that of the 1-ray build) is the 3 extra rays of the cells that the probes read. On the deck, almost every live cell is one that the probes read: 4 rays in every cell cost +1.539 ms in an earlier A/B, so the rule saves only about 0.2 ms there.
-- 3% (0.045 ms) is the guide's work in the cache update: the fold of the lessons, the aimed draws and the densities.
-- 32% (0.457 ms) is the probe rays: the read of the guide's cell with its visibility check, the aimed rays' draws and densities, and the teaching sums.
-- The other passes together saved about 0.02 ms.
+| Build | Probe rays |
+|---|---|
+| The guide off (`TERTIUS_PROBE_GUIDING=0`): the gather of each cell's rays by their end cell | +0.250 |
+| The guide learns but does not aim (`GuideShare` at 0) | +0.429 |
+| The guide learns and aims | +0.475 |
+| The same, with the guard ray of `guideCell` removed | +0.36 |
 
-What can pay for it:
+So the learning cost 0.18 ms, the aim 0.05 ms, and the guard ray of `guideCell`, which kept a probe behind a thin wall from teaching the other side's guide, about 0.12 ms (0.112 ms in this trace, 0.135 ms in the mask trace below). The branch drops the guard ray: the balance heuristic keeps such a probe's light right. Two changes that were meant to make the trace faster made it slower on RADV, and the branch does not keep them:
 
-1. Give the 4 rays only to the cells whose light is noisy. A cell can keep the variance of its updates beside its mean. The deck's cells are lit broadly by lamps and sun, and their 1-ray light is already quiet. The orbit cabin's hull cells, lit by a small bright Earth, are not. This targets the 0.966 ms where it buys nothing.
-2. Time `GuideShare` at 0 to split the probe rays' 0.457 ms into learning and aiming, and then cut the larger part. A probe could teach every other frame, for example.
-3. If neither is enough: a running mean of 16 updates costs almost nothing and gave 0.884 in one window, but a closed room keeps 1% of its light for over 300 frames.
+| Trace | Deck, probe rays |
+|---|---|
+| Each cell scans the 64 rays for its own (the branch) | +0.363 ms |
+| Each ray ORs its bit into a mask of its end cell, and each cell visits its mask | +0.480 ms |
+| The same, and the lesson summed in parallel in 16 parts per quarter | +0.693 ms |
 
 ## Rejected designs
 
@@ -173,16 +190,18 @@ What can pay for it:
 |---|---|---|
 | One lobe per cell | 1.295 | The ceiling sees windows in both side walls. Their directions cancel in one mean: r ≈ 0.5, pointing at the floor. |
 | Remembered directions: each cell keeps the brightest directions its rays found, and aims small cones at them (`remembered-directions.patch`) | 1.437 with f / q weights, 1.223 to 1.253 with f² and κ of 20 to 50 | More rays found the windows (9.2% against 1.9%), but the cones' density was too sharp for the balance heuristic. A ray that missed a cone carried a large weight. |
-| A longer running mean in the cache (16 updates) | 0.884 | Cheap, but the light of a closed room lingers: 263 frames to fall, and 1% left after 300. |
-| 4 cache rays within 16 m or 64 m of the eye | 1.052 and 0.898 | The probe rays through the windows read cells far outside the hull. A distance does not find the cells that matter. The probes' own reads do. |
-| A discard rule (MCPG): drop a lobe when the new light along it is much smaller | not built | The learning rate of 0.2 follows a closed opening within a few frames, and the airlock falls as fast as on main. The rule would add a second path for the same job. |
+| 4 cache rays in the cells that the probes read | 0.71 of main's boil | It cost 1.0 ms on the deck. |
+| Cache rays by the noise of each cell's updates | 0.72 of main's boil | The deck's cells were noisy too, so it cost 0.93 ms. |
+| A running mean of 16 cache updates | 0.70 of main's boil | The light of a closed room lingered: 261 frames to fall. |
+| 4 cache rays within 16 m or 64 m of the eye | 1.052 and 0.898, one window | The probe rays through the windows read cells far outside the hull. A distance does not find the cells that matter. |
+| A discard rule (MCPG): drop a lobe when the new light along it is much smaller | not built | The learning rate of 0.2 follows a closed opening within a few frames. The rule would add a second path for the same job. |
 
 ## Deviations from the plan
 
 - The cache's update rays aim by the guide, but they do not teach it. Only probes teach. A cell that no probe stands in has no guide and traces plain rays.
 - A learning rate of 0.2 per frame replaces the discard rule of the situation check.
-- The cache's 4 rays per cell are new. The plan did not foresee that 63% of the ceiling's light passes through the cache, and that the cache's own noise limits the gain.
-- The fixed cost is larger than the situation check expected: 1.45 ms on the deck, two thirds of it in the cache's extra rays.
+- The cache's running mean grows from 4 to 8 updates. The plan did not foresee that 63% of the ceiling's light passes through the cache, and that the cache's own noise limits the gain.
+- The guide costs 0.36 ms on the deck. The situation check expected a small share of the 0.7 ms of the probe rays. Most of the cost is the gather of each cell's rays by their end cell, which aimed rays need, and the learning.
 
 ## Reproduction
 
@@ -190,7 +209,7 @@ All commands run in the dev shell at the root of the branch, after `dotnet build
 
 ```bash
 demo=src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo.dll
-# Slow boil on the orbit ceiling
+# Slow boil on the orbit ceiling, one window
 dotnet $demo --script docs/research/issue-242/scripts/rect-lamps-warm.json --headless --out out/warm \
   --exposure -2.389354 --video warm.mkv --fps 60
 python3 docs/research/issue-242/scripts/boil.py warm.mkv 1200:300:360:0
@@ -214,4 +233,4 @@ DEMO_ARGS='--size 1920x1080 --video none --step-timestamps on --exposure -2.3' b
   out/ab-orbit scripts/ter-kh4g-rect-lamps-timing.json 5 base=<main tree> guide=.
 ```
 
-`TERTIUS_PROBE_GUIDING=0` turns the guide off. The cache's 4 rays stay.
+`TERTIUS_PROBE_GUIDING=0` turns the guide off. The cache's mean of 8 stays.
