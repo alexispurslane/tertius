@@ -6,7 +6,8 @@
 // point passes through within Radius, and integrates the cosine over the arc between the horizons in closed form
 // (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"). It divides by the same
 // integral without any blocker, so a pixel with no blocker gets exactly 1. Then it blends the share into its history,
-// reprojected through the surface test's taps, and writes the result for the composite.
+// reprojected through the surface test's taps and clamped to the range of its neighbors' shares (THE CLAMP), and writes
+// the result for the composite.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -167,30 +168,58 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
 // The last frame's share and length at a reprojection, or 0 and 0 without history.
 HISTORY_READER(lastShareAt, lastHistory)
 
+// Each invocation's share of this draw, for its neighbors' clamp: NoShare for a pixel without a surface.
+const float NoShare = -1.0;
+shared float freshShares[8][8];
+
 void main()
 {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy))))
-        return;
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
     vec2 center = vec2(pixel) + 0.5;
-    float eyeDistance = texelFetch(gbufferDistance, pixel, 0).r;
-    if (eyeDistance <= 0.0)
+    bool inside = all(lessThan(pixel, ivec2(frame.viewport.xy)));
+    float eyeDistance = inside ? texelFetch(gbufferDistance, pixel, 0).r : 0.0;
+    float fresh = NoShare;
+    if (eyeDistance > 0.0)
+    {
+        vec3 ray = viewRayThrough(center);
+        vec3 point = ray * (eyeDistance / length(ray));
+        vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+        vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
+        fresh = openShareAt(center, point, normal, noise.y, noise.x);
+    }
+    freshShares[local.y][local.x] = fresh;
+    barrier();
+    if (!inside)
+        return;
+    if (fresh == NoShare)
     {
         imageStore(history, pixel, vec4(1.0, 0.0, 0.0, 0.0));
         imageStore(openShare, pixel, vec4(1.0, 0.0, 0.0, 0.0));
         return;
     }
-    vec3 ray = viewRayThrough(center);
-    vec3 point = ray * (eyeDistance / length(ray));
-    vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
-    vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
-    float fresh = openShareAt(center, point, normal, noise.y, noise.x);
 
+    // THE CLAMP. The history keeps the share of the surface point, but a blocker that moves changes the share without
+    // changing the surface, so the surface test keeps a history that no longer holds: the dark trail of a walking boot
+    // (issue #260). So the history first moves into the range of this draw's shares of the pixel and its neighbors in
+    // the 3 x 3 around it, inside the invocation's group of 8 x 8. Each draw turns the slices by the blue noise, so the
+    // neighbors sample other directions, and their range holds the share of a still blocker.
+    float low = fresh, high = fresh;
+    for (int y = max(local.y - 1, 0); y <= min(local.y + 1, 7); y++)
+        for (int x = max(local.x - 1, 0); x <= min(local.x + 1, 7); x++)
+        {
+            float neighbor = freshShares[y][x];
+            if (neighbor != NoShare)
+            {
+                low = min(low, neighbor);
+                high = max(high, neighbor);
+            }
+        }
     vec4 motion = imageLoad(motionTarget, pixel);
     Reprojection r = reprojectionOf(readPlace(center, motion), surfacePassBits(imageLoad(surfaceTest, pixel).r));
     vec2 last = lastShareAt(r).rg;
     float frames = min(last.y + 1.0, Cap);
-    float share = mix(last.x, fresh, 1.0 / frames);
+    float share = mix(clamp(last.x, low, high), fresh, 1.0 / frames);
     imageStore(history, pixel, vec4(share, frames, 0.0, 0.0));
     imageStore(openShare, pixel, vec4(share, frames, 0.0, 0.0));
 }

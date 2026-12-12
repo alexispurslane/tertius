@@ -449,6 +449,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>The probe records that the last frame placed: 2 float4 per probe (see screen_probe.glsl).</summary>
     internal GpuBuffer PlacedRecords => records[placedParity];
 
+    /// <summary>The pixel histories that the last frame wrote: the probes' diffuse light per render pixel, a float4 each.</summary>
+    internal GpuBuffer WrittenHistory => histories[placedParity];
+
     /// <summary>
     /// The cells that the last frame's rays filled, 64 float4 per probe (light, hit distance), while
     /// <see cref="FilterPasses"/> is 0. With steering on, a merged block holds 4 times its ray's light in one cell and

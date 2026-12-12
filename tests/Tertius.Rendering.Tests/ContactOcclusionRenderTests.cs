@@ -510,22 +510,22 @@ public sealed class ContactOcclusionRenderTests
     }
 
     [Fact]
-    public void AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway()
+    public void AContactShadowFadesWithinTwoDrawsAfterItsBlockerMovesAway()
     {
-        float main = RedAround(FilmTheBoxMovingAway(contactOcclusion: false, drawsAfter: 24), FootPoint, ContactCamera);
+        float main = RedAround(FilmTheBoxMovingAway(contactOcclusion: false, drawsAfter: 2), FootPoint, ContactCamera);
         float shared = RedAround(
-            FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 24),
+            FilmTheBoxMovingAway(contactOcclusion: true, drawsAfter: 2),
             FootPoint,
             ContactCamera
         );
 
-        TestReport.Write($"the old foot 24 draws after the box left: {shared:G4} against {main:G4} without the share");
+        TestReport.Write($"the old foot 2 draws after the box left: {shared:G4} against {main:G4} without the share");
         shared
             .Should()
             .BeApproximately(
                 main,
                 0.02f * main,
-                "the share's history keeps at most 8 draws, so the shadow of the box's old place fades by 7/8 in each draw"
+                "the history moves into the range of its neighbors' new shares, which the box no longer darkens (issue #260)"
             );
     }
 
