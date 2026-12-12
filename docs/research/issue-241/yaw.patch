@@ -1,0 +1,43 @@
+diff --git a/src/Tertius.Demo/DemoScenes.DemoSurface.cs b/src/Tertius.Demo/DemoScenes.DemoSurface.cs
+index 3db8154a5..9a46d6866 100644
+--- a/src/Tertius.Demo/DemoScenes.DemoSurface.cs
++++ b/src/Tertius.Demo/DemoScenes.DemoSurface.cs
+@@ -215,8 +215,12 @@ public static partial class DemoScenes
+         /// Where the shuttle stands parked, in <c>earth-surface</c>: over the north pole, on the axis of the ground's turn,
+         /// unturned, with its hull's bottom on the launch ramp's bed (<see cref="LaunchRamp.BedTop"/>).
+         /// </summary>
++        // RESEARCH #241: the shuttle parked at a yaw of -90 degrees, 20 m along -X from the pole so that the person starts outside its bubble about the pole, with its stair, so that the boarding is a
++        // hand-off into turned axes.
++        public static DQuaternion ParkedYaw { get; } = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), -Math.PI / 2);
++
+         public static DPose ShuttleParked { get; } =
+-            new(new(0, LaunchRamp.BedTop - Shuttle.Hull.Min.Y, 0), DQuaternion.Identity);
++            new(new(-20, LaunchRamp.BedTop - Shuttle.Hull.Min.Y, 0), ParkedYaw);
+ 
+         /// <summary>
+         /// Where the pad's boarding stair stands in <c>earth-surface</c>: the middle of its landing's edge, on its top face,
+@@ -224,11 +228,11 @@ public static partial class DemoScenes
+         /// </summary>
+         public static Double3 PadStairPlace { get; } =
+             ShuttleParked.Position
+-            + new Double3(
++            + ParkedYaw.Rotate(new Double3(
+                 Shuttle.Hull.Max.X + BoardingStair.Gap,
+                 Shuttle.Hatch.Min.Y - BoardingStair.LipDrop,
+                 Shuttle.Hatch.Center.Z
+-            );
++            ));
+ 
+         /// <summary>
+         /// The pad's boarding stair from the slab up to the porch, 3.22 m, toward the terminal along +X: the person climbs
+@@ -238,8 +242,8 @@ public static partial class DemoScenes
+             new(
+                 Top: Vector3.Zero,
+                 Up: Vector3.UnitY,
+-                Out: Vector3.UnitX,
+-                Down: Vector3.UnitX,
++                Out: ParkedYaw.Rotate(Vector3.UnitX),
++                Down: ParkedYaw.Rotate(Vector3.UnitX),
+                 Height: (float)(PadStairPlace.Y - EarthRadius)
+             );
+ 
