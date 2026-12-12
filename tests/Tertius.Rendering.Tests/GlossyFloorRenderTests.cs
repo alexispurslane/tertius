@@ -289,7 +289,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     {
         float lag = ReflectionLag(roughness: 97 / 255f, upscaling: false);
         output.WriteLine($"lag {lag:F2} frames at roughness 0.38 with the hold");
-        lag.Should().BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
+        lag.Should()
+            .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
     }
 
     /// <summary>The most lag, in frames, of the sliding block's reflection at roughness 0.38 with the hold.</summary>
