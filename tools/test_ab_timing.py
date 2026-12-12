@@ -105,6 +105,10 @@ class Runner(unittest.TestCase):
             "  if [[ \"$1\" == '--out' ]]; then out=\"$2\"; shift 2; else shift; fi\n"
             "done\n"
             "mkdir -p \"$out\"\n"
+            # With AB_TEST_CLOCKS, the run lasts until the clock log holds its header and two samples, or 5 s.
+            "if [[ -n \"${AB_TEST_CLOCKS:-}\" ]]; then\n"
+            "  for _ in $(seq 500); do (( $(wc -l < \"$AB_TEST_CLOCKS\") >= 3 )) && break; sleep 0.01; done\n"
+            "fi\n"
             f"echo \"{name} $out\" >> \"{order_log}\"\n"
             f"cat > \"$out/gpu-timings.json\" <<'JSON'\n"
             + json.dumps(timings(span_ms + 0.3, {"direct light": span_ms, "capture": 0.3}))
@@ -212,31 +216,56 @@ class Runner(unittest.TestCase):
             }.items():
                 (hwmon / sensor).write_text(f"{value}\n")
 
+    def run_with_cards(self, root: Path, extra_env: dict[str, str]) -> tuple[subprocess.CompletedProcess, Path, Path]:
+        """
+        Runs one fake tree once over a fake DRM tree: two AMD cards and an NVIDIA card with more VRAM than either. The
+        larger AMD card, card1, is the discrete GPU that the demo renders on. An AMD card without a hwmon folder,
+        card3, has no clocks to read. The run lasts until the clock log holds two samples, taken every 0.01 s.
+        """
+        drm = root / "drm"
+        self.make_card(drm, "card0", "0x1002", 512 * 2**20, sclk_hz=600_000_000)
+        self.make_card(drm, "card1", "0x1002", 16 * 2**30, sclk_hz=2_910_000_000)
+        self.make_card(drm, "card2", "0x10de", 24 * 2**30, sclk_hz=1_800_000_000)
+        self.make_card(drm, "card3", "0x1002", 32 * 2**30, sclk_hz=None)
+        base = self.make_tree(root, "base-dir", 5.0, root / "order.txt")
+        out_dir = root / "results"
+        env = {
+            **os.environ,
+            "AB_SKIP_BUILD": "1",
+            "AB_NO_LOCK": "1",
+            "AB_DRM_ROOT": str(drm),
+            "AB_CLOCK_INTERVAL": "0.01",
+            "AB_TEST_CLOCKS": str(out_dir / "out" / "clocks.csv"),
+            **extra_env,
+        }
+        result = subprocess.run(
+            ["bash", str(AB_DIR / "ab_run.sh"), str(out_dir), "scripts/fake.json", "1", f"main={base}"],
+            env=env, capture_output=True, text=True, check=False, timeout=30,
+        )
+        return result, out_dir / "out" / "clocks.csv", drm
+
+    CARD1_SAMPLE = ["2910.0", "1250.0", "61.0", "74.0", "152.0", "97"]
+
     def test_the_clock_log_samples_the_amd_card_with_the_most_vram_from_the_start(self):
-        # Two AMD cards and an NVIDIA card with more VRAM than either. The larger AMD card, the discrete GPU, is the
-        # one that the demo renders on. An AMD card without a hwmon folder has no clocks to read.
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            drm = root / "drm"
-            self.make_card(drm, "card0", "0x1002", 512 * 2**20, sclk_hz=600_000_000)
-            self.make_card(drm, "card1", "0x1002", 16 * 2**30, sclk_hz=2_910_000_000)
-            self.make_card(drm, "card2", "0x10de", 24 * 2**30, sclk_hz=1_800_000_000)
-            self.make_card(drm, "card3", "0x1002", 32 * 2**30, sclk_hz=None)
-            order_log = root / "order.txt"
-            base = self.make_tree(root, "base-dir", 5.0, order_log)
-            out_dir = root / "results"
-            env = {**os.environ, "AB_SKIP_BUILD": "1", "AB_NO_LOCK": "1", "AB_DRM_ROOT": str(drm)}
-            result = subprocess.run(
-                ["bash", str(AB_DIR / "ab_run.sh"), str(out_dir), "scripts/fake.json", "1", f"main={base}"],
-                env=env, capture_output=True, text=True, check=False, timeout=30,
-            )
+            result, clocks, drm = self.run_with_cards(Path(folder), {})
 
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             self.assertEqual(result.stderr, "", "the card search runs in any bash, also one without compgen")
-            rows = (out_dir / "out" / "clocks.csv").read_text().splitlines()
+            rows = clocks.read_text().splitlines()
             self.assertEqual(rows[0], "timestamp,phase,sclk_mhz,mclk_mhz,edge_c,junction_c,power_w,busy_pct")
-            self.assertGreaterEqual(len(rows), 2, "the log holds a sample from the run's start")
-            self.assertEqual(rows[1].split(",")[2:], ["2910.0", "1250.0", "61.0", "74.0", "152.0", "97"])
+            self.assertEqual(rows[1].split(",")[1:], ["idle", *self.CARD1_SAMPLE], "a sample from before the warm-up")
+            self.assertEqual(rows[2].split(",")[2:], self.CARD1_SAMPLE, "the samples go on through the runs")
+            self.assertIn(f"clocks: {drm}/card1/device", result.stdout)
+
+    def test_a_named_card_without_a_clock_sensor_falls_back_to_the_search(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            result, clocks, drm = self.run_with_cards(root, {"AB_AMD_CARD": str(root / "drm" / "card3" / "device")})
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("has no clock sensor", result.stderr)
+            self.assertEqual(clocks.read_text().splitlines()[1].split(",")[2:], self.CARD1_SAMPLE)
             self.assertIn(f"clocks: {drm}/card1/device", result.stdout)
 
 

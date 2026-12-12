@@ -21,6 +21,7 @@
 #   DEMO_ARGS      replaces the demo options after --headless and --out (default: '--size 1920x1080 --video none')
 #   AB_AMD_CARD    explicit AMD DRM device folder (for example /sys/class/drm/card1/device)
 #   AB_DRM_ROOT    the folder of the DRM cards that the AMD card search reads (default /sys/class/drm), for the tests
+#   AB_CLOCK_INTERVAL  the seconds between two AMD clock samples (default 0.5), for the tests
 #   AB_SKIP_BUILD  set to 1 to skip the publish and run each tree's last published demo
 #   AB_NO_LOCK     set to 1 to skip tools/gpu-lock.sh (also skipped when TERTIUS_GPU_LOCK_HELD is set)
 #   AB_NO_CLOCKS   set to 1 to skip clocks.csv sampling
@@ -105,7 +106,7 @@ if [[ "$locked" -eq 0 ]]; then
             tail -30 "$lock_log" >&2
             exit 1
         fi
-        grep -E '^(warming up|[^ ]+ run [0-9]+:)' "$lock_log" || true
+        grep -E '^(clocks:|warming up|[^ ]+ run [0-9]+:)' "$lock_log" || true
         exit 0
     fi
 fi
@@ -124,10 +125,14 @@ first_existing() {
 }
 
 # The AMD card with the most VRAM among those with a shader clock sensor: the discrete GPU that the demo renders on.
+# AB_AMD_CARD names the card in place of the search, if it has the sensor.
 find_amd_card() {
-    if [[ -n "${AB_AMD_CARD:-}" && -d "${AB_AMD_CARD}" ]]; then
-        echo "$AB_AMD_CARD"
-        return 0
+    if [[ -n "${AB_AMD_CARD:-}" ]]; then
+        if first_existing "$AB_AMD_CARD"/hwmon/hwmon*/freq1_input > /dev/null; then
+            echo "$AB_AMD_CARD"
+            return 0
+        fi
+        echo "ab_run: AB_AMD_CARD $AB_AMD_CARD has no clock sensor, so the script searches for a card" >&2
     fi
     local best="" best_vram=-1 card vendor vram
     for card in "${AB_DRM_ROOT:-/sys/class/drm}"/card[0-9]*/device; do
@@ -171,14 +176,15 @@ start_clock_logger() {
         local hwmon
         hwmon=$(first_existing "$amd_card"/hwmon/hwmon*/freq1_input)
         hwmon=${hwmon%/freq1_input}
-        echo "clocks: $amd_card every 0.5 s into $csv"
+        local interval=${AB_CLOCK_INTERVAL:-0.5}
+        echo "clocks: $amd_card every $interval s into $csv"
         # The first sample is written before the run starts, so that even a short run has one.
         {
             echo "timestamp,phase,sclk_mhz,mclk_mhz,edge_c,junction_c,power_w,busy_pct"
             sample_amd_clocks "$hwmon" "$amd_card" "$phase_file"
         } > "$csv" 2>&1
         (
-            while sleep 0.5; do
+            while sleep "$interval"; do
                 sample_amd_clocks "$hwmon" "$amd_card" "$phase_file"
             done
         ) >> "$csv" 2>&1 &

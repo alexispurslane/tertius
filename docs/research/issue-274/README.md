@@ -4,7 +4,8 @@
 non-interactive build, which has no `compgen`, so every A/B run printed "compgen: command not found" and wrote no
 clock samples. The fix searches with plain globs. It also writes the first sample before the warm-up run, so that
 even a short run has one. `tools/test_ab_timing.py` runs the script against a fake `/sys/class/drm` tree
-(`AB_DRM_ROOT`) and checks that it samples the AMD card with the most VRAM.
+(`AB_DRM_ROOT`) and checks that it samples the AMD card with the most VRAM, before the warm-up and after it. A card
+named by `AB_AMD_CARD` that has no clock sensor gives a warning, and the search picks the card.
 
 ## One A/B of main against itself
 
@@ -24,7 +25,16 @@ starting at idle clocks and about 1.5 s rendering, so it holds 1 to 3 samples at
 
 The shader clock (sclk) ran at 2207 to 3197 MHz while the GPU was busy. The memory clock (mclk) read 1258 MHz in 30
 of the 32 busy samples. The other 2 read 1124 MHz, and both lie in main-a's run 5, the one slow run (8.624 ms, about
-0.24 ms over the others).
+0.24 ms over the others). That run's three busy samples:
+
+| Time (UTC) | sclk, MHz | mclk, MHz |
+|---|---|---|
+| 17:05:32.632 | 2556 | 1124 |
+| 17:05:33.147 | 3107 | 1124 |
+| 17:05:33.662 | 3127 | 1258 |
+
+So the run's shader clock also read low once, while it rose. But main-b's run 6 dipped lower, to 2207 MHz, with its
+memory clock at 1258 MHz, and it was the fastest run (8.365 ms).
 
 That run's time went to the passes that read and write much memory (`results/passes-slow-run-against-the-others.txt`):
 
@@ -38,17 +48,20 @@ That run's time went to the passes that read and write much memory (`results/pas
 | screen probes: integration | 0.532 | 0.532 | +0.0% |
 
 The probes' rays, the largest pass, did not move. They are compute work, so a lower shader clock would most likely
-slow them too. A lower memory clock fits the pattern better: it slows the raster passes and leaves the rays alone.
+slow them too. A lower memory clock fits the pattern better: it slows the raster passes and leaves the rays alone. The
+dip of main-b's run 6 points the same way.
 
 ## The earlier slow session
 
 An A/B for #286 earlier the same day read main at 8.639 ms, against 8.393 ms in #279's A/B on fafcc3939 and 8.380 to
-8.402 ms here. Its first five main runs were slow and its sixth was not (`results/passes-slow-session-against-this-one.txt`): the
-same passes were 5 to 8% slower (shadow maps +7.7%, G-buffer +6.1%, back faces +7.3%), and the probes' rays only
-+0.4%. It ran with the broken script, so it has no clocks. Its pattern matches this session's slow run, where the
-memory clock read 1124 MHz. So the session-to-session spread of the deck's time is most likely the memory clock
-staying below its top state for whole runs. Two samples in one run are thin evidence, and #82 already records two
-timing modes per process from the cloud workbench.
+8.402 ms here. Its first five main runs were slow. Its sixth was not. Against this A/B, the same passes were 5 to 8%
+slower in the five slow runs: shadow maps +7.7%, G-buffer +6.1% and back faces +7.3%. The probes' rays were only
++0.4% slower (`results/passes-slow-session-against-this-one.txt`). That A/B ran with the broken script, so it has no
+clocks. Its pattern matches this session's slow run, where the memory clock read 1124 MHz. So the session-to-session
+spread of the deck's time is most likely the memory clock below its top state. In this session's slow run it stayed
+there for two of the three busy samples. The earlier session's runs lost about the same time as that run, but no
+clocks show how long their memory clock stayed low. Two samples in one run are thin evidence, and #82 already records
+two timing modes per process from the cloud workbench.
 
 ## Scripts
 
