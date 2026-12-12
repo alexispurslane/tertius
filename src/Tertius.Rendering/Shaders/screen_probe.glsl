@@ -184,6 +184,14 @@ uint cellOf(vec3 direction)
     return c.y * ProbeCells + c.x;
 }
 
+// The share above the plane of unit normal n of the cell whose middle is the unit direction middle: a cell spans about
+// CellAngle, so the share grows from 0 to 1 as the middle rises from half of that angle below the plane to half of it
+// above (THE HORIZON in screen_probe_integrate.comp).
+float shareAbove(vec3 middle, vec3 n)
+{
+    return clamp(0.5 + asin(clamp(dot(middle, n), -1.0, 1.0)) / CellAngle, 0.0, 1.0);
+}
+
 // The 9 real spherical harmonics of bands 0 to 2 at a unit direction.
 void harmonicsAt(vec3 d, out float y[9])
 {
