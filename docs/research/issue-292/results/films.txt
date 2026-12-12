@@ -1,0 +1,11 @@
+deck floor quarter
+frames 100 level 228.07 grain 0.614 (0.0027) step 0.593 flicker 0.0258 (0.00011)
+frames 100 level 228.30 grain 0.619 (0.0027) step 0.594 flicker 0.0257 (0.00011)
+against the other film: mean |a - b| 0.793, 99th percentile 10.00 levels
+boarding floor
+frames 160 level 75.72 grain 0.676 (0.0089) step 2.562 flicker 2.4046 (0.03175)
+frames 160 level 75.83 grain 0.697 (0.0092) step 2.591 flicker 2.4927 (0.03287)
+against the other film: mean |a - b| 1.149, 99th percentile 7.93 levels
+ceiling
+windows 7, mean 0.447, standard error 0.007
+windows 7, mean 0.438, standard error 0.013

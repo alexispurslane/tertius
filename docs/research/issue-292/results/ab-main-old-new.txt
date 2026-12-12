@@ -1,0 +1,24 @@
+GPU frame span without the capture pass, ms, per run:
+  main: median 8.545, runs 8.443, 8.497, 8.532, 11.495, 8.578, 8.557, spread 3.053
+  new: median 8.795, runs 8.637, 8.616, 8.824, 10.792, 8.765, 9.360, spread 2.176
+  old: median 8.922, runs 8.830, 8.887, 8.908, 12.664, 8.936, 8.936, spread 3.834
+
+new against main: +0.250 ms (+2.9%), the runs overlap: within the noise.
+  screen probes: integration: 0.559 -> 0.648 ms (+0.089)
+  screen probes: rays: 2.330 -> 2.411 ms (+0.081)
+  screen probes: filter: 0.096 -> 0.116 ms (+0.019)
+  screen probes: harmonics: 0.081 -> 0.094 ms (+0.013)
+  direct light: 0.442 -> 0.452 ms (+0.009)
+  reflection rays: 0.194 -> 0.202 ms (+0.008)
+  ray scene: bottom levels: 0.216 -> 0.223 ms (+0.007)
+  contact occlusion: 0.294 -> 0.298 ms (+0.005)
+
+old against main: +0.377 ms (+4.4%), the runs overlap: within the noise.
+  screen probes: integration: 0.559 -> 0.745 ms (+0.186)
+  screen probes: rays: 2.330 -> 2.479 ms (+0.149)
+  screen probes: filter: 0.096 -> 0.115 ms (+0.019)
+  composite: 0.186 -> 0.172 ms (-0.014)
+  screen probes: harmonics: 0.081 -> 0.093 ms (+0.012)
+  reflection rays: 0.194 -> 0.196 ms (+0.003)
+  G-buffer: 0.544 -> 0.546 ms (+0.002)
+  screen probes: 0.285 -> 0.287 ms (+0.002)
