@@ -19,7 +19,9 @@
 `HeldCascades` decides which layers a frame holds. The batcher calls it when it fits the sets, and the renderer commits the drawn layers once the frame is submitted.
 
 - A frame holds the far cascade that the last submitted frame drew, and draws the other one. At most one far cascade per set is held, so the frames cost alike. #254's first version held both far cascades on every other frame, and its frames that drew both cost as before (the shadow pass's 95th percentile stayed at 0.858 ms).
-- A held cascade keeps the matrix, the box and the texels of its draw. The matrices take positions relative to the eye, so the held matrix moves by the eye's step since the draw. #254's scratch patch kept the matrix as it was, and so moved every shadow of the held layer by the eye's step.
+- A held cascade keeps the matrix, the light space, the box and the texels of its draw. The shadow pass culls the casters of each cascade in that cascade's own light space, because near the zenith the light space of a set turns by about 143° in one frame.
+- A frame that resets every history holds nothing: a camera cut, and the first draw of a headless still.
+- The matrices take positions relative to the eye, so the held matrix moves by the eye's step since the draw. #254's scratch patch kept the matrix as it was, and so moved every shadow of the held layer by the eye's step.
 - A frame draws a far cascade instead of holding it when a hold would not cover what a draw covers. That happens when the last submitted frame did not draw the cascade, when another light holds the set, or when the eye stepped into another reference frame. It also happens when this frame's fit has other texels (the lens changed). Last, it happens when this frame's slice of the view leaves the held box with less clearance than the shadow filter and the normal offset need. The fit leaves 4 texels around the slice's sphere and the filter needs 3. So a hold survives about a texel of motion of the slice: about 0.1° of turn per frame for cascade 2 and 0.06° for cascade 3. A turning view draws every cascade and saves nothing. On the deck the shadow pass falls by about one far cascade's cost, so its frames hold.
 
 ## The cost
@@ -30,6 +32,7 @@ Interleaved A/Bs on aleph (RX 9060 XT, RADV), the ReadyToRun publish, `tools/ab-
 |---|---:|---:|---:|
 | 5 runs ([results/ab-5runs.txt](results/ab-5runs.txt)) | 8.737 ms | 8.524 ms | −0.213 ms, every run |
 | 7 runs ([results/ab-7runs.txt](results/ab-7runs.txt)) | 8.734 ms | 8.531 ms | −0.204 ms |
+| 3 runs after the review, head 4615b7d02 ([results/ab-3runs-after-review.txt](results/ab-3runs-after-review.txt)) | 8.754 ms | 8.504 ms | −0.250 ms, every run. Shadow pass 0.789 → 0.608 ms |
 
 The shadow pass over the runs of both A/Bs ([results/shadow-pass.txt](results/shadow-pass.txt)):
 
@@ -61,12 +64,18 @@ The deck's changes are soft patches on the near floor, in the probes' indirect l
 | `HeldCascadeTests.AFarCascadeIsDrawnAgainWhenTheViewTurnsOutOfItsHeldBox` | A turn of 1° per frame holds nothing |
 | `HeldCascadeTests.EveryHeldCascadeHoldsTheViewsSliceWithTheClearanceOfTheShadowFilter` | Over 300 random steps and turns, every held box covers the slice with the filter's clearance |
 | `HeldCascadeTests.NothingIsHeldOnTheFrameAfterAChangeOfReferenceFrameLightOrLens` | A new reference frame, a new light, a new lens or a frame that drew no map breaks the hold |
+| `HeldCascadeTests.NothingIsHeldOnTheFrameOfACameraCut` | A cut, with the eye in place, holds nothing |
+| `HeldCascadeTests.AFrameThatThrewBeforeItsSubmissionChangesNoHold` | Only a submitted frame changes what the layers hold |
+| `HeldCascadeTests.AHeldCascadeTakesTheCastersOfItsOwnBoxWhenTheLightSpaceTurns` | Across the light space's switch near the zenith, a held cascade culls in the space that drew it |
 | `HeldCascadeTests.AHeldCascadeKeepsTheLightDirectionOfItsDraw` | Under a turning sun, a held matrix stays the one of its draw |
-| `ShadowTests.AStillViewDrawsThreeOfTheSunsFourCascadesInEveryFrameAfterTheFirst` | The frame draws 4, then 3 cascades |
+| `ShadowTests.AStandingCameraDrawsThreeOfTheSunsFourCascadesInEveryFrameAfterTheFirst` | The frame draws 4, then 3 cascades |
+| `ShadowTests.ACameraCutDrawsAllFourCascades` | Ticks with a cut on tick 3 draw 4, 3, 4, 3 |
+| `ShadowTests.EveryDrawOfAHeadlessStillDrawsAllFourCascades` | At a fixed time every render is a still and draws 4 |
+| `ShadowTests.AFrameKeepsTheMapsWhenItsOnlyCasterIsInAHeldCascade` | The maps stay, and count the caster, when only a held layer takes it |
 | `ShadowTests.TheFrameAfterOneWithoutAShadowMapDrawsAllFourCascades` | A frame without casters breaks the hold |
-| `ShadowTests.AFarMovingCastersShadowLagsItByAtMostOneFrame` | At 180 m and 600 m, a moving box's shadow is where this frame or the one before puts it, never older |
+| `ShadowTests.AFarMovingCastersShadowLagsItByAtMostOneFrame` | At 180 m and 600 m, ticks 2 to 7 hold a cascade, and a moving box's shadow is where this frame or the one before puts it, never older |
 
-Tests that render two scenes one after the other on one renderer now render each scene twice (`RenderSettled`), because the first draw holds one far cascade of the scene before. The six Host tests that fail on this branch fail on main 512e4158a too.
+A GPU test that renders at a fixed snapshot time renders stills, whose first draw resets every history and so holds nothing. Tests that render one scene after another therefore see each scene alone. The tests of the holds advance the time by 1/60 s a frame. The six Host tests that fail on this branch fail on main 512e4158a too.
 
 ## Reproduction
 
