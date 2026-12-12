@@ -40,6 +40,10 @@ const float CoreViewCosine = 0.1305;
 const float CoreFromRoughness = 0.25;
 const float CoreFromAlpha = 0.0625;
 
+// Fallback A (research, #281): below CoreFromRoughness the rays still draw the whole lobe, and c follows main's hand-over
+// before #281 (1b6a83776): 1 to 0.15, then down linearly to 0 at 0.25, over this width of perceptual roughness.
+const float WholeLobeHandOver = 0.1;
+
 // A pixel's lobe core, in the tangent frame (t, b, n).
 struct ReflectionCore
 {
@@ -149,15 +153,18 @@ float coreDensity(ReflectionCore core, vec3 V, vec3 l)
         / (2.0 * lambdaPart * core.share * vh);
 }
 
-// c, the weight of the rays' core light in a pixel's reflection of perceptual roughness `roughness`: 1 below
-// CoreFromRoughness, and from there the core's share at normal incidence, tan²θc / (α² + tan²θc), each faded out over
+// c, the weight of the rays' core light in a pixel's reflection of perceptual roughness `roughness`: below
+// CoreFromRoughness main's hand-over ramp (fallback A), and from there the core's share at normal incidence,
+// tan²θc / (α² + tan²θc), each faded out over
 // the hand-over band below the trace's MaxRoughness (glossyShare), above which the probes' read alone gives the
 // reflection.
 float rayCoreWeightOf(float roughness)
 {
     float r = flooredRoughness(roughness);
     float alphaSq = r * r * r * r;
-    return glossyShare(roughness) * (r * r < CoreFromAlpha ? 1.0 : CoreTanSquared / (alphaSq + CoreTanSquared));
+    return glossyShare(roughness)
+        * (r * r < CoreFromAlpha ? clamp((CoreFromRoughness - r) / WholeLobeHandOver, 0.0, 1.0)
+                                 : CoreTanSquared / (alphaSq + CoreTanSquared));
 }
 
 #endif
