@@ -141,7 +141,9 @@ public sealed partial class AccumulatorRenderTests
 
                     Continue(renderer, scene, frames: 8);
 
-                    NoiseAtCenter(renderer, sample).Should().BeLessThan(0.5f, "the noise history falls within a few frames");
+                    NoiseAtCenter(renderer, sample)
+                        .Should()
+                        .BeLessThan(0.5f, "the noise history falls within a few frames");
                 }
             );
 

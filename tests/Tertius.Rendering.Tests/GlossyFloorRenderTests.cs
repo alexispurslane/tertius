@@ -278,10 +278,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         FringeMost = 0.4f;
 
     /// <summary>The floor's pixels of the measured frames in a fixed order: rows, then columns.</summary>
-    private static IEnumerable<(int X, int Y)> FloorPixels()
-    {
-        return FloorPixels(MeasuredFrames[^1]);
-    }
+    private static IEnumerable<(int X, int Y)> FloorPixels() => FloorPixels(MeasuredFrames[^1]);
 
     /// <summary>The floor's pixels nearer than the doorway's foot at <paramref name="lastFrame"/>, rows, then columns.</summary>
     private static IEnumerable<(int X, int Y)> FloorPixels(int lastFrame)
@@ -582,7 +579,9 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         float trail = TrailOf(Walk(26 / 255f, readsReflection: true, measured: LateFrames));
         TestReport.Write($"trail on the dark floor {trail:F4} at roughness 0.10; at most {TrailMost:F4}");
         output.WriteLine($"trail on the dark floor {trail:F4} at roughness 0.10, at most {TrailMost:F4}");
-        trail.Should().BeLessThanOrEqualTo(TrailMost, "a history that the box keeps after its light moved on is a trail");
+        trail
+            .Should()
+            .BeLessThanOrEqualTo(TrailMost, "a history that the box keeps after its light moved on is a trail");
     }
 
     /// <summary>The most light that the walked dark floor may hold above the truth, as a share of the floor's true mean light.</summary>
@@ -601,10 +600,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         {
             float[,] truth = frames.TrueReflection[frame];
             float[,] walked = frames.WalkedReflection[frame];
-            Dictionary<(int X, int Y), float> trueMeans = floor.ToDictionary(
-                p => p,
-                p => BoxMean(image: truth, x: p.X, y: p.Y, radius: 7)
-            );
+            var trueMeans = floor.ToDictionary(p => p, p => BoxMean(image: truth, x: p.X, y: p.Y, radius: 7));
             float brightest = Percentile([.. trueMeans.Values], 0.99f);
             float light = floor.Average(p => truth[p.Y, p.X]);
             float excess = floor
