@@ -312,6 +312,9 @@ internal sealed class ScreenTraceImages : IDisposable
         layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceHitLightBinding, image: HitLight);
         layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceShareBinding, image: ReflectionShare);
         layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceBlockGuideBinding, image: BlockGuide);
+        // The spread of the specular sample's rays, which the resolve writes beside a precise history.
+        if (Specular.SampleSpread(0) is { } spread)
+            layouts.WriteStorageImage(set: set, binding: DescriptorLayouts.ScreenTraceSpreadBinding, image: spread);
     }
 
     /// <summary>

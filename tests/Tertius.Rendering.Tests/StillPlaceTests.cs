@@ -21,6 +21,8 @@ public sealed class StillPlaceTests
     private const int Weights = 1;
     private const int Place = 2;
     private const int AntiLag = 4;
+    private const int Unclamped = 5;
+    private const int Deviation = 7;
     private const int SurfacePixel = 1 << 9;
     private const int PixelPlaceRead = 1 << 10;
 
@@ -170,15 +172,21 @@ public sealed class StillPlaceTests
             {
                 // The anti-lag cuts some young histories from draw 4 on. A neighbor whose history it cut must not pull a
                 // still pixel's length under its schedule, or the leaving light pass's test of FullRateFrames fails at
-                // a history as good as one of 8 draws (ticket t0-y88b).
+                // a history as good as one of 8 draws (ticket t0-y88b). The spread box cuts in the temporal dispatch:
+                // layer 7 holds the length before its anti-lag where the clamp ran, and layer 0 the length after it.
                 bool[] cut = new bool[TracedWidth * TracedHeight];
                 float[] antiLag = [];
                 for (int draw = 0; draw < FullRateFrames; draw++)
                 {
                     Draw(renderer, scene, 1);
                     antiLag = TraceLayer(renderer, AntiLag);
+                    float[] clamped = TraceLayer(renderer, Unclamped);
+                    float[] before = TraceLayer(renderer, Deviation);
+                    float[] after = TraceLayer(renderer, Lengths);
                     for (int pixel = 0; pixel < cut.Length; pixel++)
-                        cut[pixel] |= antiLag[4 * pixel + 1] < antiLag[4 * pixel];
+                        cut[pixel] |=
+                            antiLag[4 * pixel + 1] < antiLag[4 * pixel]
+                            || clamped[4 * pixel + 3] == 1 && after[4 * pixel + 1] < before[4 * pixel + 3];
                 }
 
                 float[] lengths = TraceLayer(renderer, Lengths);

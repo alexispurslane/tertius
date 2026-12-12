@@ -15,9 +15,6 @@
 layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
 #include "blue_noise.glsl"
 
-// The least luminance by which the clamp divides: the lag's share and the chroma of the widening.
-const float LeastLuminance = 1e-4;
-
 // The specular fix's turned squares at spacings 4 and 2 (ticket t1-3er4, docs/research/cut-grid-probe). Each word holds
 // the representatives u, v, u + v and u − v of one turn θ of the 3 × 3 square, with u = spacing × (cos θ, sin θ) and v
 // = u turned by 90 degrees, each rounded to whole pixels: their x and y as signed 4-bit numbers, u.x in bits 0 to 3, u.y
@@ -133,8 +130,9 @@ void accumulateAt(ivec2 pixel, uint evidence)
 
     // Step 3, the fix: a weighted mean over a 3 × 3 square of pixels 2^(HistoryFixFrames − 1 − n) apart, each neighbor
     // weighted by its length where it shows the same surface. The specular light turns the square per pixel at spacings 4
-    // and 2 (fixTurnAt). The pixel's own length is at least 1 after the blend, so the sum is never 0.
-    if (historyLength < min(parameters.fixFrames, cap))
+    // and 2 (fixTurnAt). The pixel's own length is at least 1 after the blend, so the sum is never 0. The spread box's
+    // filter already holds the neighbors' light (accumulate_temporal.comp), so it takes no fix.
+    if (parameters.spreadSigmas == 0.0 && historyLength < min(parameters.fixFrames, cap))
     {
         int spacing = 1 << int(max(parameters.fixFrames - 1.0 - floor(historyLength), 0.0));
         uint turn = fixTurnAt(pixel, spacing);
@@ -170,9 +168,16 @@ void accumulateAt(ivec2 pixel, uint evidence)
         guide = guideSum / weights;
     }
 
+    // Under the spread box, the temporal dispatch already clamped the history and shortened its length by the move. Only
+    // the light evidence acts here, as below.
+    if (parameters.spreadSigmas > 0.0)
+    {
+        if (historyLength > fastCap && evidence == LightEvidence)
+            historyLength = min(historyLength, FullRateFrames);
+    }
     // Step 4, the clamp and the anti-lag, only past the fast cap: until then the slow history holds no more frames than the
     // fast history, so it has no lag to remove.
-    if (historyLength > fastCap)
+    else if (historyLength > fastCap)
     {
         // The moments are taken around the pixel's own fast history. Equal neighbors then give offsets of exactly 0, so
         // a flat box has a σ of exactly 0 under any driver's rounding. The plain moments cancel to a few ulps of the
@@ -234,7 +239,8 @@ void accumulateAt(ivec2 pixel, uint evidence)
     }
 
 #ifdef TERTIUS_ACCUMULATION_TRACE
-    else
+    // Under the spread box the temporal dispatch traced the clamp in layers 5 to 7.
+    else if (parameters.spreadSigmas == 0.0)
     {
         storeTrace(pixel, 5, vec4(slow, 0.0));
         storeTrace(pixel, 6, vec4(0.0));
