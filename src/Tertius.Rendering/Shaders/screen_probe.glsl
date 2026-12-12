@@ -53,6 +53,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
 const uint ProbeSteering = 1u;
 const uint ProbeGuiding = 2u;
 const uint ProbeBounces = 4u;
+// RESEARCH (issue #219): the cache carries every cell's light over and updates none (TERTIUS_PROBE_CACHE_FREEZE).
+const uint ProbeCacheFrozen = 8u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its

@@ -159,6 +159,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const uint FlagSteering = 1;
     private const uint FlagGuiding = 2;
     private const uint FlagBounces = 4;
+    private const uint FlagCacheFrozen = 8;
+
+    /// <summary>
+    /// RESEARCH (issue #219): TERTIUS_PROBE_CACHE_FREEZE = N freezes the cache's light after the pass's frame N: every
+    /// cell carries its light over instead of updating it, so only the probes' own rays change the light. The guides
+    /// still learn.
+    /// </summary>
+    private static readonly long CacheFreezeFrame = long.TryParse(
+        Environment.GetEnvironmentVariable("TERTIUS_PROBE_CACHE_FREEZE"),
+        out long frame
+    )
+        ? frame
+        : long.MaxValue;
 
     /// <summary>
     /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
@@ -363,7 +376,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesY = probesY,
             FrameIndex = frameIndex,
             Cache = UsesCache ? CacheTable.Address : 0,
-            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
+            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0)
+                | (frameIndex > CacheFreezeFrame ? FlagCacheFrozen : 0),
             Claims = claims.Address,
         };
 
