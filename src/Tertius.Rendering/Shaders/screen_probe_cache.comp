@@ -54,7 +54,7 @@ void main()
     // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
     // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts. A frame of a
     // cut's warm-up updates every cell.
-    if (!cacheWarmUp && (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u || (probe.flags & ProbeCacheFrozen) != 0u))
+    if (!cacheWarmUp && ((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
     {
         cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
         return;

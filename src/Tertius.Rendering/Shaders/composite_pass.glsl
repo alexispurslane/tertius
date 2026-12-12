@@ -108,17 +108,8 @@ void main()
     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
     if (frame.screenProbes.w == 1u)
         outColor = vec4(indirectDiffuse, 1.0);
-    // RESEARCH (issue #219): TERTIUS_PROBE_VIEW=4 shows the indirect reflection alone.
-    else if (frame.screenProbes.w == 4u)
-        outColor = vec4(indirectSpecular, 1.0);
     else if (frame.screenProbes.w == 2u)
         outColor = vec4(directDiffuse + directSpecular, 1.0);
-    // RESEARCH (issue #219): TERTIUS_PROBE_VIEW=5 leaves the indirect reflection out of the full image, and 6 the
-    // indirect diffuse light.
-    else if (frame.screenProbes.w == 5u)
-        outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + emissive, 1.0);
-    else if (frame.screenProbes.w == 6u)
-        outColor = vec4(directDiffuse + directSpecular + indirectSpecular + emissive, 1.0);
     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
     bool skin = s.model == ShadingSkin;
     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));

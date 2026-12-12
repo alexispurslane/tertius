@@ -1,5 +1,7 @@
 # Issue 219: what boils on the orbit ceiling
 
+The takes of this record use research switches that main does not hold. Commit e326bd04a on branch `issue-219-earth-boil` holds them (see "Reproduction").
+
 ## Summary
 
 - The Earth's light makes the orbit cabin's ceiling boil 5 times as much as the lamps' light alone, measured at each take's own exposure.
@@ -103,7 +105,7 @@ What the map shows:
 
 ## The map by part on main 512e4158a
 
-Main 512e4158a holds #258's filter, #270's holds, #272's packed counts and #277's follow weight. The map takes every variant at the full image's settled exposure, −2.409131 stops, so that each part's boil reads in the same units as the whole. The earlier map took each view at its own exposure: the reflection alone at +2.17 stops boiled at 2.682, but that view brightened a small part of the light to the full image's gray level. The views are research switches of this branch: `TERTIUS_PROBE_VIEW` 1 shows the probes' diffuse light alone, 2 the direct light alone, 4 the indirect reflection alone, 5 the full image without the indirect reflection, and 6 the full image without the indirect diffuse light.
+Main 512e4158a holds #258's filter, #270's holds, #272's packed counts and #277's follow weight. The map takes every variant at the full image's settled exposure, −2.409131 stops, so that each part's boil reads in the same units as the whole. The earlier map took each view at its own exposure: the reflection alone at +2.17 stops boiled at 2.682, but that view brightened a small part of the light to the full image's gray level. Main has views 1, 2 and 4. Views 5 and 6 are research switches of commit e326bd04a. With `TERTIUS_PROBE_VIEW`, 1 shows the probes' diffuse light alone, 2 the direct light alone, 4 the indirect reflection alone, 5 the full image without the indirect reflection, and 6 the full image without the indirect diffuse light.
 
 | Take | Boil | Standard error | Mean level |
 |---|---|---|---|
@@ -132,7 +134,7 @@ What the map shows:
 
 ## The other criteria on main 512e4158a
 
-On 2026-12-12 the user watched `videos/orbit-ceiling-lamps-top-earth-bottom.mp4` (boil 0.479) and could not see the boil. So criterion 1 is met, and its bar is now a boil at or under 0.50. This branch builds no cure. The map above stays as the record.
+On 2026-12-12 the user watched `videos/orbit-ceiling-lamps-top-earth-bottom.mp4` (boil 0.479) and could not see the boil. So criterion 1 is met, and its bar is now a boil at or under 0.50. #219 builds no cure. The map above stays as the record.
 
 ### The ceiling's level against the path trace (criterion 2)
 
@@ -154,15 +156,15 @@ The total is within 3% of the trace. The first bounce is still 19% under the tra
 | Deck | 8.682 ms | 8.639 to 8.709 | 8.6 ms |
 | Orbit cabin | 4.758 ms | 4.752 to 4.767 | 8.6 ms |
 
-The orbit cabin is well inside the budget. The deck is 0.08 ms (1%) over it. #219 adds nothing to main's frame, because this branch holds only research switches that are off by default. The deck's remaining 0.08 ms belongs to #254, which is still open. The full share tables are in `results/deck-main-512e4158a.md` and `results/orbit-main-512e4158a.md`. Against #254's table after its static depth (8.767 ms), the probes' integration grew from 0.444 to 0.532 ms with #258's filter.
+The orbit cabin is well inside the budget. The deck is 0.08 ms (1%) over it. #219 adds nothing to main's frame: it merges only this record, and its research switches stay on commit e326bd04a. The deck's remaining 0.08 ms belongs to #254, which is still open. The full share tables are in `results/deck-main-512e4158a.md` and `results/orbit-main-512e4158a.md`. Against #254's table after its static depth (8.767 ms), the probes' integration grew from 0.444 to 0.532 ms with #258's filter.
 
 ### No authored openings (criterion 4)
 
-The Earth's light reaches the ceiling through #243's guiding and #227's hash grid cache. Neither reads marked openings, rooms or per-scene data. This branch's diff against main adds only research switches (`TERTIUS_PROBE_VIEW` 5 and 6, `TERTIUS_PROBE_CACHE_FREEZE`, `TERTIUS_SUN`) and this record.
+The Earth's light reaches the ceiling through #243's guiding and #227's hash grid cache. Neither reads marked openings, rooms or per-scene data. #219 merges only this record. Its research switches (`TERTIUS_PROBE_VIEW` 5 and 6, `TERTIUS_PROBE_CACHE_FREEZE`, `TERTIUS_SUN`) stay on commit e326bd04a.
 
 ## Reproduction
 
-In the dev shell at the root of this branch, after `dotnet build src/Tertius.Demo -c Release`:
+Main holds this record but not the research switches that its takes use (`TERTIUS_PROBE_VIEW` 5 and 6, `TERTIUS_PROBE_CACHE_FREEZE`, `TERTIUS_SUN`). Commit e326bd04a on branch `issue-219-earth-boil` holds them. To take the measurements again, check out that commit. Then, in the dev shell at the root of the tree, after `dotnet build src/Tertius.Demo -c Release`:
 
 ```bash
 bash docs/research/issue-219-boil/scripts/take.sh $SCRATCH/main

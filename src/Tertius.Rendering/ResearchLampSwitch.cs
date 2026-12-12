@@ -10,14 +10,10 @@ namespace Tertius.Rendering;
 /// whose place relative to the camera lies in that range on that axis, in the camera's frame. Without it, every light of
 /// reach under 10^6 m is selected. A light that is off keeps its entity and shines with power 0, so its panel's glow stays
 /// drawn and sends no bounce, as before the switch.
-/// RESEARCH (issue #219): TERTIUS_SUN = "off" turns the sun off in every render: each point light of reach 10^6 m or more
-/// shines with power 0. The Earth and the hull then send no light, so the orbit cabin is lit by its lamps alone.
 /// </summary>
 internal static class ResearchLampSwitch
 {
     private const float SunReach = 1e6f;
-
-    private static readonly bool SunOff = Environment.GetEnvironmentVariable("TERTIUS_SUN") == "off";
 
     private static readonly (int From, int To)? Range = ParseRange(
         Environment.GetEnvironmentVariable("TERTIUS_LAMP_SWITCH")
@@ -32,13 +28,6 @@ internal static class ResearchLampSwitch
     /// <summary>Counts one render and turns the selected lights of <paramref name="snapshot"/> off if it falls in the range.</summary>
     public static void Apply(RenderSnapshot snapshot)
     {
-        if (SunOff)
-        {
-            for (int i = 0; i < snapshot.Lights.Count; i++)
-                if (snapshot.Lights[i] is PointRenderLight point && IsSun(point.Position, point.Radius))
-                    snapshot.Lights[i] = point with { Power = 0 };
-        }
-
         int render = renders++;
         if (Range is not { } range || render < range.From || render >= range.To)
             return;
@@ -59,11 +48,9 @@ internal static class ResearchLampSwitch
             };
     }
 
-    private static bool IsSun(Vector3 place, float radius) => radius >= SunReach || place.Length() >= SunReach;
-
     private static bool Selected(Vector3 place, float radius)
     {
-        if (IsSun(place, radius))
+        if (radius >= SunReach || place.Length() >= SunReach)
             return false;
         if (Selection is not { } s)
             return true;
