@@ -29,8 +29,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 radiance;    // the dispatch's input cells: vec4 per cell, rgb light and a the hit distance
     uvec2 filtered;    // the dispatch's output cells
     uvec2 harmonics;   // 7 vec4 per probe: the irradiance's SH, 9 rgb coefficients
-    uvec2 pixelLight;  // this frame's light per pixel: vec4, rgb irradiance / π, a the reflection's share
-    uvec2 lastHistory; // the last frame's history per pixel: a vec4, the light
+    uvec2 pixelLight;  // this frame's light per pixel: vec4, rgb irradiance / π, a the reflection (shared_exponent.glsl)
+    uvec2 lastHistory; // the last frame's history per pixel: a vec4 as pixelLight's
     uvec2 history;     // this frame's history per pixel
     uvec2 lastRecords; // the last frame's probes
     uvec2 points;      // a uint per cell: its point of this frame (cellPoint)

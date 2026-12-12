@@ -440,7 +440,7 @@ public sealed class ShuttleCabinFitTests
                 .Should()
                 .BeGreaterThanOrEqualTo(
                     0.54f,
-                    "every interior cabin material must stay above ScreenTrace.MaxRoughness (0.50) to prevent reflection firefly snow"
+                    "every interior cabin material must stay above 0.50, the reflection rays' MaxRoughness when the cabin was made, to prevent reflection firefly snow"
                 );
         }
 

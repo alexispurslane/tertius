@@ -1,0 +1,8 @@
+120-131 m38  floor within 12 m  mean  0.929  step  0.229 (0.246)  grain  0.090 (0.097)  mottle  0.251 (0.270)
+120-131 m38  ground beyond 12 m mean  0.101  step  0.065 (0.646)  grain  0.033 (0.329)  mottle  0.095 (0.950)
+120-131 p38  floor within 12 m  mean  0.836  step  0.041 (0.049)  grain  0.004 (0.004)  mottle  0.149 (0.178)
+120-131 p38  ground beyond 12 m mean  0.335  step  0.047 (0.140)  grain  0.014 (0.042)  mottle  0.132 (0.393)
+120-131 m25  floor within 12 m  mean  1.282  step  0.283 (0.221)  grain  0.092 (0.072)  mottle  0.458 (0.357)
+120-131 m25  ground beyond 12 m mean  0.111  step  0.082 (0.741)  grain  0.032 (0.287)  mottle  0.118 (1.069)
+120-131 p25  floor within 12 m  mean  0.876  step  0.046 (0.052)  grain  0.004 (0.004)  mottle  0.162 (0.186)
+120-131 p25  ground beyond 12 m mean  1.271  step  0.173 (0.136)  grain  0.028 (0.022)  mottle  0.450 (0.354)

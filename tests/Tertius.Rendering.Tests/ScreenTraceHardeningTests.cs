@@ -291,7 +291,7 @@ public sealed class ScreenTraceHardeningTests
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);

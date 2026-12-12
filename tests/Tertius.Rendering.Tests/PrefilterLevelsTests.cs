@@ -49,8 +49,8 @@ public sealed class PrefilterLevelsTests
     [Fact]
     public void TheTargetsHoldEveryEasedTexelOfEveryMapAfterTheEndDrawOfEachFace()
     {
-        // A map of 128 texels eases its levels of 32, 16, 8 and 4 texels.
-        const ulong Texels = 6 * (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4);
+        // A map of 128 texels eases its levels of 64, 32, 16, 8 and 4 texels.
+        const ulong Texels = 6 * (64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4);
 
         PrefilterLevels.TargetBytes(maps: 3, faceSize: 128).Should().Be(6 * 42 * 4 + 3 * Texels * 8);
     }

@@ -16,6 +16,13 @@ internal static class ReflectionTesting
     public const int Width = 640,
         Height = 360;
 
+    /// <summary>
+    /// The tracer of the tests of the reflection rays' own machinery: rays alone up to roughness 0.4 and the hand-over band
+    /// up to 0.5, as the design's default was before #253. Their surfaces, from roughness 0.2 to 0.45, lie inside that
+    /// range. The default now gives them to the probes' reflection.
+    /// </summary>
+    public static readonly ScreenTrace RaysToHalf = ScreenTrace.Default with { MaxRoughness = 0.5f };
+
     /// <summary>The height of the floor's top, in m: 1.5 m below the eye.</summary>
     public const float FloorHeight = -1.5f;
 

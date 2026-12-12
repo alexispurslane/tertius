@@ -78,7 +78,7 @@ struct IndirectLight
 
 // ShaderConstants.ScreenTraceOn: whether the screen tracer's signals hold the indirect light, so that the composite reads
 // their slow histories rather than the closed form.
-layout(constant_id = 5) const float maxTraceRoughness = 0.5;
+layout(constant_id = 5) const float maxTraceRoughness = 0.25;
 
 // ScreenTrace.HandOverWidth, in perceptual roughness units.
 float glossyShare(float roughness)
@@ -112,16 +112,6 @@ IndirectLight closedFormScene(ShadingInput s, vec3 V)
     if (s.model == ShadingHair)
         light.specular *= specularWeight(lobesOf(s, V));
     return light;
-}
-
-// The environment's light around the direction at which closedFormScene reads its specular term: the irradiance over π of
-// a surface that faces along it, with every direction open, in scene units. The hemisphere's is the specular term itself.
-vec3 environmentAroundReflection(ShadingInput s, vec3 V)
-{
-    return environmentMapOn
-        ? environmentDiffuseInMapAxes(
-            s.map, environmentLookup(s.map, s.position, ambientSpecularDirection(s, V), s.geometricNormal))
-        : mix(frame.ambientGround.rgb, frame.ambientSky.rgb, s.lobeSkyFraction);
 }
 
 // The closed form in the bounded, pre-exposed encoding of indirect samples and histories.
