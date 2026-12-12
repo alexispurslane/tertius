@@ -216,3 +216,10 @@ Finding 3, ter-fe63's specks. Its orbit corridor (nose-film.json) is now every s
 0.25, and the cone [0:500, 480:1880] holds 6 specks on both. With a research switch that sets every surface below 0.6
 to 0.2 (98.1 % of the frame then lies at 0.10 to 0.25), specks (luma above its 7 x 7 median by more than 12, outside
 the lamps) over frames 120 to 359: main e0cf1a686 median 76 (mean 74.3), production median 76 (mean 72.3).
+
+The final A/B on 400d50769 (the review's changes, merged with main e0cf1a686) against main e0cf1a686, with main's
+ab_run.sh, 4 runs each, the memory clock at 1258 MHz in every busy sample. The deck: main 8.418 ms, production 8.314 ms
+(-0.104 ms, every run differs): the light pyramid (0.104 ms) and the share pass (0.015 ms) no longer run under the
+default trace; the resolve +0.011, the leaving light +0.016. The worst case (the research switch above in both trees):
+main 8.609 ms, production 8.681 ms (+0.071 ms, the runs overlap): the resolve +0.124, composite +0.044, reflection rays
++0.038, accumulate specular -0.037, light pyramid -0.104, share pass -0.015.
