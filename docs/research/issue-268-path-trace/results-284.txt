@@ -1,0 +1,58 @@
+#284 step 1: a prototype of the lobe rule, measured against the path trace (2026-12-12, aleph, main fafcc3939)
+
+The prototype is scripts/prototype-284.patch, research only. Its switches are #defines in the shaders:
+  P284_RESOLVE  1: the resolve counts each ray by the ratio rule. A ray from the tracing pixel c counts with the weight
+                w = f_p(toward) cos / (pdf_c(d) E_p), where toward = the direction from p's ray origin to the ray's hit
+                (c's origin + d times the hit distance in light.a; a miss keeps d), pdf_c = the record's density (the
+                density that drew the ray). specular = sum(w L) / sum(w).
+  P284_NORM     0: the unnormalized form sum(min(w, MostRayWeight) L) / N instead of the ratio.
+  P284_BLOCKS   2: the 4 nearest blocks (main). 3 or 4: the 3 x 3 or 4 x 4 blocks around the pixel.
+  P284_TAPS     1: each spread-box tap also weighs D_p(h(toward the tap's hit)) / D_p(n), toward = the direction from p
+                to the tap's mirror direction times its sample's hit distance.
+  P284_RADIUS   >= 0: the spread box's filter radius, fixed. -1: main's 25 x roughness, 1 to 5.
+  P284_FOOT     the spread box's Gaussian footprint share (main 0.75).
+  P284_OWNBELOW the plan gives every pixel below this roughness its own ray (PlanOwnReflection). 0: main's plan.
+  P284_OWNALONE 1: the resolve takes the own ray alone (the old `oneray`).
+Grain: #268's criterion tests (GlossyFloorRenderTests) with the normal hand-over. Widths: frame 100 of the walk and the
+still after 256 frames, r20 with handover0 (rays only), the README's windows. Halo = lamps10 (pixels above 10 % of the
+lamp window's peak).
+
+Expected 1 bounds: side edge r10 3.2 to 4.2, r20 11.1 to 12.1; halo r10 171 to 231, r20 226 to 306.
+Expected 2 bounds: grain r10 <= 0.0028, r20 <= 0.0069, edge error <= #268's (0.4974 r10, 0.6702 r20), all 14 tests pass.
+
+variant                         r10 side    r10 halo    r20 side    r20 halo   grain r10/r20   tests
+                                walk/still  walk/still  walk/still  walk/still                 failed
+path trace                      3.7         201         11.6        266
+main fafcc3939 (= #268)         6.1/6.6     291/293     13.4/13.7   402/362    0.0008/0.0039   0
+R   rule in the resolve         5.5/6.1     197/199     12.9/13.4   280/270    0.0011/0.0036   1 (fringe r10)
+T   rule in the taps            6.1/6.2     275/254     13.0/13.3   369/301    -               -
+RT  rule in both                5.6/6.0     156/141     12.6/13.2   210/209    0.0017/0.0044   0
+R0  R, no taps (radius 0)       3.5/4.3     158/159      8.9/10.7   184/183    0.0020/0.0090   5
+R4_1 R, 4x4 blocks, radius 1    4.4/4.8     146/151     10.8/11.2   212/236    0.0012/0.0030   1 (fringe r10)
+U   unnormalized, 4 blocks      5.3/6.0     349/342     13.0/13.4   551/453    0.0029/0.0061   2
+U4_1 unnormalized, 4x4, r 1     4.1/4.0     309/280     11.1/11.5   481/289    0.0032/0.0071   4
+OR1 own ray + 4 blocks, R, r 1  4.5/4.6     206/199     10.8/11.3   244/243    0.0011/0.0046   0
+OR0 own ray + 4 blocks, R, r 0  3.5/4.0     165/163      9.0/10.5   188/200    0.0017/0.0092   3
+OR1f5 OR1, footprint 0.5        4.5/4.7     210/190     11.2/11.9   241/230    0.0019/0.0062   1 (shards r20)
+
+Ray means (still frames 4 to 255), r10 side / halo: main 5.0/265, R 4.4/166, U 3.9/202, OR1 4.2/177, oneray 3.7/180.
+The lamps' reflected energy in the ray mean (sum over both windows): path trace 7246, main 6528, oneray 6534, R 4796.
+
+Findings
+- The rule cut the resolve's side edge only in part: the ray mean's 5.0 px fell to 4.4 (path trace 3.7).
+- The ratio form shrinks the lamps: R's ray mean loses 27 % of the lamps' reflected energy and its halo falls to 166.
+  The unnormalized form keeps them (U: 3.9 px, halo 202), but its walk is noisy and fails 2 to 4 grain tests.
+- In the spread box's taps the rule does not discriminate at r10: T and RT keep main's 6 px side edge. A tap holds a
+  lobe-wide estimate, so a lobe weight on it blurs twice.
+- The side edge reaches the path trace only with no taps (R0, OR0: 3.5 to 4.0 px). Then r20's grain (0.009) and the dark
+  shards fail.
+- No variant met Expected 1 and 2 together. The nearest is OR1: all 14 #268 tests pass, the halos lie within 15 % at both
+  roughnesses, and the side edge misses by 0.8 to 0.9 px at r10 and by 0.8 px on the r20 walk.
+
+Strokes (dark floor band: floor rows from the mirror of the door's top + 25 to the bottom, r10 display levels, 15-px
+box high-pass std, frames 60 to 116 step 8): path trace 2.66 (4096 rays per pixel; its own noise is in it), main 1.71,
+OR1 1.52. At frame 100: path trace 16384 rays 1.88, 4096 rays 2.73, so about 1.50 without the trace's noise; main 1.80,
+OR1 1.53. The gate's band of #268 (main 0.55, fix 0.74) is not recorded and these numbers do not reproduce it.
+
+Deck, interleaved A/B, 4 runs each, temporal-upscale-timing.json at 1920x1080: main 8.411 ms, OR1 8.366 ms (-0.045,
+accumulate specular -0.021), own rays below 0.25 alone 8.521 ms (one run of 11.5 ms; reflection rays +0.010 ms).
