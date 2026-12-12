@@ -608,10 +608,10 @@ internal sealed class PreparedScene
     /// </summary>
     public readonly OpaqueRuns[] ShadowCommands = new OpaqueRuns[ShadowCascades.MaxSets * ShadowCascades.Count];
 
-    /// <summary>Distinct instances selected as shadow casters.</summary>
+    /// <summary>Distinct instances selected as shadow casters, those that only a held cascade takes among them.</summary>
     public int ShadowCasters;
 
-    /// <summary>Caster instances over all cascades: a caster in two cascades counts twice.</summary>
+    /// <summary>Caster instances that this frame draws, over the drawn cascades: a caster in two cascades counts twice.</summary>
     public int ShadowInstances;
 
     /// <summary>

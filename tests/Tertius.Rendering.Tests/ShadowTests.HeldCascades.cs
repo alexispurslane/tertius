@@ -53,6 +53,47 @@ public sealed partial class ShadowTests
             .Equal([4, 3, 3, 3, 3, 3], "after the first frame, each frame holds one far cascade");
 
     [Fact]
+    public void AFrameKeepsTheMapsWhenItsOnlyCasterIsInAHeldCascade()
+    {
+        // The box is 1 km ahead, so only the fourth cascade takes it. The frame that holds that cascade draws no caster,
+        // and its held layer still shadows with the box, so the maps stay and count it.
+        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        try
+        {
+            var kit = Kit.Create(renderer);
+            var stats = new List<RenderStats>();
+            for (int tick = 1; tick <= 3; tick++)
+            {
+                PreparedScene scene = RenderTick(
+                    renderer: renderer,
+                    kit: kit,
+                    tick: tick,
+                    frameId: 1,
+                    eye: Double3.Zero,
+                    previousEye: Double3.Zero,
+                    rotation: Quaternion.Identity,
+                    alpha: 1f,
+                    casterInFrame: new(0, -2, -1_000),
+                    time: tick * FrameStep
+                );
+                (ShadowPass.CascadeMask(scene, scene.PlacedSpan[0]) & 0xF).Should().Be(1 << 3, "only cascade 3 takes it");
+                stats.Add(renderer.LastFrameStats);
+            }
+
+            stats.Select(s => s.ShadowCascades).Should().Equal([4, 3, 3]);
+            stats.Select(s => s.ShadowCasters).Should().Equal([1, 1, 1], "every frame keeps the maps with the box");
+            stats
+                .Select(s => s.ShadowInstances)
+                .Should()
+                .Equal([1, 0, 1], "tick 2 holds cascade 3 and draws no caster, tick 3 draws it again");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
     public void ACameraCutDrawsAllFourCascades() =>
         CascadesDrawn(0, 0, 1, 1)
             .Should()

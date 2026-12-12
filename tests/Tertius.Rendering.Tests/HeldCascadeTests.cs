@@ -162,19 +162,25 @@ public sealed class HeldCascadeTests
     {
         // The eye walks and turns by random steps, some small enough for a hold and some too large. A held box must
         // cover what a fresh fit covers: the bounding sphere of the cascade's slice of the view, with the filter's reach
-        // and the normal offset inside the map.
+        // and the normal offset inside the map. Only the held matrix says where the layer's texels lie, so the oracle
+        // reads the slice through it and through nothing else that the hold carried.
         var random = new Random(282);
         var run = new Run();
         Double3 eye = default;
         float yaw = 0f;
         int holds = 0,
             draws = 0;
+        // The clearance in clip units: a texel is 2 / size of the clip square.
+        const float clearance =
+            (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * 2f / ShadowMap.DefaultSize;
         for (long tick = 1; tick <= 300; tick++)
         {
-            double step = random.Next(3) switch
+            // From none to several texels of the second cascade, then a step that leaves every box.
+            double step = random.Next(4) switch
             {
                 0 => 0,
                 1 => 0.05,
+                2 => 0.5,
                 _ => 1.5,
             };
             eye +=
@@ -201,28 +207,30 @@ public sealed class HeldCascadeTests
                 }
 
                 holds++;
-                ShadowCascade cascade = scene.CascadeSets[0][c];
+                Matrix4x4 m = scene.CascadeSets[0][c].ViewProjection;
                 (float centerDepth, float radius) = ShadowCascades.BoundingSphere(
                     near: ShadowCascades.BlendStart(c - 1),
                     far: ShadowCascades.Split(c),
                     tanHalfX: scene.Camera.TanHalfX,
                     tanHalfY: scene.Camera.TanHalfY
                 );
-                Vector3 slice = cascade.Basis.ToLight(scene.Camera.Forward * centerDepth);
-                float clearance =
-                    (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * cascade.TexelSize;
-                float across = MathF.Max(MathF.Abs(slice.X - cascade.Center.X), MathF.Abs(slice.Y - cascade.Center.Y));
-                (across + radius)
+                // The map is orthographic, so the sphere spans its center's clip position ± its radius times the clip
+                // scale of each axis.
+                Vector4 center = Vector4.Transform(new Vector4(scene.Camera.Forward * centerDepth, 1f), m);
+                float acrossX = MathF.Abs(center.X) + radius * new Vector3(m.M11, m.M21, m.M31).Length();
+                float acrossY = MathF.Abs(center.Y) + radius * new Vector3(m.M12, m.M22, m.M32).Length();
+                float along = radius * new Vector3(m.M13, m.M23, m.M33).Length();
+                MathF
+                    .Max(acrossX, acrossY)
                     .Should()
                     .BeLessThanOrEqualTo(
-                        cascade.HalfExtent - clearance + 1e-3f * cascade.TexelSize,
-                        "tick {0}: the held box of cascade {1} covers the slice across the light",
+                        1f - clearance + 1e-5f,
+                        "tick {0}: the held layer of cascade {1} covers the slice across the light",
                         tick,
                         c
                     );
-                (MathF.Abs(slice.Z - cascade.Center.Z) + radius)
-                    .Should()
-                    .BeLessThanOrEqualTo(cascade.DepthHalfRange, "tick {0}: and along it, for cascade {1}", tick, c);
+                (center.Z - along).Should().BeGreaterThanOrEqualTo(-1e-5f, "tick {0}: cascade {1}, far face", tick, c);
+                (center.Z + along).Should().BeLessThanOrEqualTo(1f + 1e-5f, "tick {0}: cascade {1}, light's face", tick, c);
             }
         }
 
