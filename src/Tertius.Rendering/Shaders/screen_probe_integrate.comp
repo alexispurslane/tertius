@@ -31,6 +31,13 @@
 // lifts it with the sky's. Under a uniform sky of 0.05, the floor's rows just below the horizon read 1.52 times the sky
 // with the division, against 1.43 where the probes' rays below the plane bring no light and 1.38 on main. Issue #292
 // follows those rays up.
+//
+// THE CORE'S CORRECTION (#281). Below the trace's MaxRoughness the reflection rays carry the lobe's core, and the
+// composite takes mix(X, L_rays(core), c), with c the core's weight rayCoreWeightOf (reflection_core.glsl). So the read
+// stored here is X = (L_lobe − c L_core) / (1 − c): L_lobe the read of the whole lobe above, and L_core the probes' light
+// in the core, the cells' read around the dominant direction. The composite then gives L_lobe + c (L_rays(core) − L_core).
+// L_lobe mixes the cells' read and the harmonics' by wide, so X mixes them by wide / (1 − c). wide is above 0 only above
+// roughness 0.447, where c is at most 0.15 under the default MaxRoughness of 0.5, so X never falls below 0.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -299,8 +306,10 @@ void main()
     vec3 irradiance = harmonicIrradiance(c, s.normal);
     // THE HORIZON.
     float lobeAbove = 0.5 + 0.5 * dot(dominant, s.geometricNormal);
+    // THE CORE'S CORRECTION.
+    float core = screenTraceOn ? rayCoreWeightOf(s.roughness) : 0.0;
     reflection = mix(reflection / (total * max(above, LeastShareAbove)),
-        harmonicIrradiance(c, dominant) / max(lobeAbove, LeastShareAbove), wide);
+        harmonicIrradiance(c, dominant) / max(lobeAbove, LeastShareAbove), min(wide / max(1.0 - core, 1e-6), 1.0));
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));

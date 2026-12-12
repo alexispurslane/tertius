@@ -419,16 +419,6 @@ bool fits(TracingPixel p, TracingPixel c)
     return fit;
 }
 
-// The unit tangent and bitangent of a unit normal (Duff et al. 2017), with no branch on the pole.
-void basisOf(vec3 n, out vec3 tangent, out vec3 bitangent)
-{
-    float s = n.z >= 0.0 ? 1.0 : -1.0;
-    float a = -1.0 / (s + n.z);
-    float b = n.x * n.y * a;
-    tangent = vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
-    bitangent = vec3(b, s + n.y * n.y * a, -n.y);
-}
-
 // What a pixel's lobe draw of reflection rays depends on: its lobe normal, its view direction and its alpha (TracingPixel).
 struct ReflectionLobe
 {
@@ -442,15 +432,11 @@ ReflectionLobe reflectionLobeOf(TracingPixel p)
     return ReflectionLobe(p.normal, p.V, p.alpha);
 }
 
-// The density per steradian of a lobe draw along `direction`: GGX's visible normals at the lobe's alpha,
-// D(h) G1(v) / (4 n·v), with n·v floored at MinNdotV.
+// The density per steradian of a lobe draw along `direction`: the lobe's core draw (reflection_core.glsl), 0 outside
+// the core.
 float lobeDensity(ReflectionLobe lobe, vec3 direction)
 {
-    float nv = max(dot(lobe.normal, lobe.V), MinNdotV);
-    vec3 h = halfVectorOf(direction, lobe.V, lobe.normal);
-    float alphaSq = lobe.alpha * lobe.alpha;
-    float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
-    return ggxDistribution(lobe.normal, h, lobe.alpha) / (2.0 * lambdaPart);
+    return coreDensity(reflectionCoreOf(lobe.normal, lobe.V, lobe.alpha), lobe.V, direction);
 }
 
 // The density per steradian of a reflection ray along `direction` from the pixel (lobeDensity).
@@ -459,22 +445,10 @@ float reflectionDensity(TracingPixel p, vec3 direction)
     return lobeDensity(reflectionLobeOf(p), direction);
 }
 
-// A reflection ray: the view direction reflected about a half vector from GGX's visible normals at alpha, sampled by
-// spherical caps (Dupuy and Benyoub 2023).
+// A reflection ray: the view direction reflected about a half vector of the lobe's core (reflection_core.glsl).
 vec3 reflectionDirection(TracingPixel p, vec2 u)
 {
-    vec3 tangent, bitangent;
-    basisOf(p.normal, tangent, bitangent);
-    // A normal map can turn the shading normal from the eye: the floor keeps the sample in the upper hemisphere.
-    float nv = max(dot(p.normal, p.V), MinNdotV);
-    vec3 v = normalize(vec3(dot(p.V, tangent), dot(p.V, bitangent), nv));
-    vec3 stretched = normalize(vec3(v.xy * p.alpha, v.z));
-    float phi = 2.0 * PI * u.x;
-    float z = (1.0 - u.y) * (1.0 + stretched.z) - stretched.z;
-    float sine = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
-    vec3 cap = vec3(sine * cos(phi), sine * sin(phi), z) + stretched;
-    vec3 h = normalize(vec3(cap.xy * p.alpha, max(cap.z, 0.0)));
-    return reflect(-p.V, h.x * tangent + h.y * bitangent + h.z * p.normal);
+    return reflect(-p.V, coreHalfVector(reflectionCoreOf(p.normal, p.V, p.alpha), u));
 }
 
 // On a walk's miss, the environment's light along the sampled reflection direction. The environment holds the light at
@@ -527,7 +501,8 @@ SignalReprojections reprojectionsAt(ivec2 pixel)
 }
 
 // Radiance available at a screen-space hit, including its reprojected glossy reflection. Its indirect light is the
-// composite's (sceneIndirectLight), so a reflected surface shows the light that the surface itself shows.
+// composite's (sceneIndirectLight), so a reflected surface shows the light that the surface itself shows. Its glossy
+// reflection mixes the probes' read and the rays' core by c, as the composite's does (reflection_core.glsl).
 vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
 {
     MaterialFactors factors = materialFactors(s, lobesOf(s, V));
@@ -536,7 +511,7 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
     vec3 indirectSpecular = factors.specular * indirect.specular;
     vec3 light = sentDiffuseLight(q, imageLoad(directDiffuseLight, q).rgb, r.diffuse)
         + indirectDiffuse;
-    float share = glossyShare(s.roughness);
+    float share = rayCoreWeightOf(s.roughness);
     vec3 specular = indirectSpecular;
     if (share > 0.0 && holdsHistory(r.specular))
         specular = mix(specular, factors.specular * lastLightOf(r.specular), share);

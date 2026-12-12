@@ -2714,9 +2714,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 surfaces: surfaceHistory,
                 pyramid: pyramid,
                 specular: specular,
-                // A pixel takes guided reflection rays only above GuidedShares.RampStart, so a trace that stops there
-                // builds no light pyramid and runs no share pass.
-                guided: LightPyramidPass.SwitchedOn() && trace.MaxRoughness > GuidedShares.RampStart
+                // The reflection rays draw only the lobe's core (#281), whose 7.2° leave the guided draw toward the light
+                // pyramid no part, so the tracer builds no light pyramid and runs no share pass.
+                guided: false
             )
         );
         if (images.Guided)

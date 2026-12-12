@@ -10,13 +10,13 @@ public readonly record struct NoScreenTrace;
 /// <summary>
 /// Stochastic screen-space reflections from glossy surfaces.
 /// </summary>
-/// <param name="MaxRoughness">The perceptual roughness at which the environment fully supplies the reflection.</param>
+/// <param name="MaxRoughness">The perceptual roughness at which the reflection rays stop: above it the probes' read alone gives the reflection.</param>
 /// <param name="ReflectionSteps">The most steps of a reflection ray's walk, 1 to <see cref="MaxStepsLimit"/>. A walk that takes them all misses.</param>
 public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionSteps)
 {
     /// <summary>
-    /// The width of the roughness band below <see cref="MaxRoughness"/> in which the specular sample blends the
-    /// reflection ray's estimate into the environment reflection, linearly by the roughness, so that no edge shows.
+    /// The width of the roughness band below <see cref="MaxRoughness"/> in which the rays' core correction of the
+    /// reflection fades out, linearly by the roughness, so that no edge shows (reflection_core.glsl).
     /// </summary>
     public const float HandOverWidth = 0.1f;
 
@@ -24,14 +24,15 @@ public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionStep
     public const int MaxStepsLimit = 4096;
 
     /// <summary>
-    /// The design's setting: a MaxRoughness of 0.25, and a limit of 96 steps per reflection ray. Above 0.25 the probes'
-    /// reflection is still and clean where a ray per pixel grains and sparkles, and it showed better at the demo's usual
-    /// roughness of 0.38 and at 0.25 (#253, docs/research/issue-253/README.md). Below 0.15 a lobe is less than half as wide
-    /// as a probe's cell, so the rays keep the gloss there.
+    /// The design's setting: a MaxRoughness of 0.5, and a limit of 96 steps per reflection ray. Below it the rays carry
+    /// the lobe's core and correct the probes' read of the whole lobe by c = tan²θc / (α² + tan²θc) of the core's light
+    /// (#281, reflection_core.glsl). Above 0.25 the probes' cells alone blurred a reflected edge to about 90 px, against
+    /// the path trace's 27 px at 0.25 and 55 px at 0.38. c falls to 0.2 at 0.5, and a ceiling of 0.6 cost 0.13 ms more
+    /// on the deck than 0.5, over the deck's 8.6 ms (docs/research/issue-281).
     /// </summary>
-    public static ScreenTrace Default => new(MaxRoughness: 0.25f, ReflectionSteps: 96);
+    public static ScreenTrace Default => new(MaxRoughness: 0.5f, ReflectionSteps: 96);
 
-    /// <summary>The roughness below which the specular sample is the reflection ray's alone: the start of the hand-over band.</summary>
+    /// <summary>The roughness below which the rays' core takes its full weight c: the start of the hand-over band.</summary>
     internal float HandOverStart => MaxRoughness - HandOverWidth;
 }
 

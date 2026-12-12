@@ -88,6 +88,8 @@ float glossyShare(float roughness)
 
 layout(constant_id = 6) const bool screenTraceOn = false;
 
+#include "reflection_core.glsl"
+
 // The environment's closed form at a surface, with every direction open (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 8,
 // "The zero cases"): the irradiance term at the shading normal and the specular term along the lobe's dominant direction,
 // from the map while it is on and from the hemisphere while it is off, in scene units. A pixel without a sample and without
