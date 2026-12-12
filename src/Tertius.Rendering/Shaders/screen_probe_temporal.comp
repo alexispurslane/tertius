@@ -85,8 +85,9 @@ const float NeverMoved = 1.0e4;
 // which must stay above LongCap.
 const float FrameSteps = 16.0;
 
-// The most frames since the last marked frame that the counts record holds. THE MOTION compares them only with
-// MovedHold, so a pixel at MostSince follows its light as one that never had a marked frame.
+// The most frames since the last marked frame that the counts record holds: the 6 bits hold up to 63. THE MOTION adds 1
+// to the frames read and compares them only with MovedHold, so any value of MovedHold − 1 or more acts as one that never
+// had a marked frame. A pixel at MostSince follows its light as such a pixel.
 const float MostSince = 63.0;
 
 // The counts record of a pixel (THE COUNTS RECORD): its lights' frames, frames since their last marked frame, noise
