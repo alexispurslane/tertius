@@ -143,6 +143,37 @@ public sealed class ReflectionEdgeWidthProbes
         }
     }
 
+    /// <summary>
+    /// The path tracer's dump (pt268, VulkanRenderer.DumpResearch) of the panel's still pose at each roughness, frame 63,
+    /// into TERTIUS_R281_OUT/pt/r&lt;roughness255&gt;/scene.
+    /// </summary>
+    [Fact]
+    public void ThePanelsSceneDump()
+    {
+        if (Environment.GetEnvironmentVariable(OutVariable) is not { Length: > 0 } root)
+            return;
+        foreach (int roughness255 in new[] { 64, 77, 97, 115, 128 })
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "pt", $"r{roughness255}/scene")).FullName;
+            VulkanRenderer renderer = Renderer("current", EdgeWidth, EdgeHeight);
+            try
+            {
+                RenderSnapshot scene = PanelOverAFloor(renderer, roughness255 / 255f);
+                for (int still = 0; still < StillFrames; still++)
+                {
+                    scene.Time += FrameHistoryTesting.FilmStep;
+                    renderer.Render(scene, 1f);
+                }
+                renderer.DumpResearch(folder, StillFrames - 1, scene: true);
+            }
+            finally
+            {
+                // The dump reads G-buffer images without the transfer usage, which the validation layers report.
+                renderer.Dispose();
+            }
+        }
+    }
+
     /// <summary>The pixel of the panel's reflected left edge for mirror heights 0 to 3 m, by 1 cm.</summary>
     private static void WriteGeometry(string folder)
     {

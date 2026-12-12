@@ -13,7 +13,7 @@ namespace Tertius.Rendering.Tests;
 /// and the lag also reads 0.6.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
+public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
 {
     /// <summary>The roughness of the bound: the probes' reflection gives it without grain, mottle or trail.</summary>
     private const float SmoothRoughness = 153 / 255f;
