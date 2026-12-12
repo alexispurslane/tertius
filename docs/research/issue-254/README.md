@@ -5,6 +5,7 @@
 - The deck's GPU frame on main 9b2bdf1ca takes 9.466 ms without the capture pass, against the budget of 8.6 ms. #258's denoise will add about 0.3 to 0.5 ms, so the cuts must find about 1.2 to 1.4 ms.
 - Two parts of the frame are worth most of that: the light loop at the probes' and the cache's ray hits (1.25 ms) and the local shadow tiles (1.0 ms).
 - The local shadow tiles are spent on one walking person. Its pose changes in every frame, so every tile that holds it is drawn again with all its casters: 11 to 13 of the 60 tiles in every frame.
+- Cut 1, a static depth per shadow tile, takes the local shadows from 1.03 to 0.13 ms and the frame to 8.767 ms, for 64 MiB more GPU memory. The image does not change, bit for bit. The light at the hits has no cheap cut: neither its shadow rays nor its filter taps cost anything that the runs show.
 
 ## Terms
 
@@ -62,6 +63,19 @@ A count of the deck's frames (a print of `RenderStats` in a scratch build): 19 l
 
 A probe ray's hit and a cache ray's hit run the direct pass's light loop over the 19 lights (`directLight` with `ShadowMapsRays`). A light out of reach adds nothing. A light that holds tiles but is not in the main view takes a shadow ray from each hit (`rayLightVisibility`).
 
+Four research views of `ray_hit.glsl` (`TERTIUS_PROBE_VIEW`, a scratch patch on 74c80dbac, not committed) took one part of that loop away at a time, 3 runs each on the deck, with the unchanged loop run first and last:
+
+| View | Frame span | Change | Rays, cache update |
+|---|---:|---:|---|
+| The unchanged loop, first and last | 8.962, 8.946 ms | | 2.142, 0.353 ms |
+| No shadow rays: such a light counts as unshadowed (view 5) | 8.988 ms | about 0 | 2.134, 0.354 ms |
+| No shadow lookups: every light counts as unshadowed (view 4) | 8.428 ms | −0.53 ms | 1.712, 0.287 ms |
+| One tap of the tile instead of the filter (view 6) | 9.043 ms | about 0 | 2.133, 0.351 ms |
+| One tap of the tile and of the cascade (view 7) | 8.918 ms | about 0 | 2.131, 0.350 ms |
+| No light at the hits (view 3) | 7.615 ms | −1.34 ms | 1.197, 0.065 ms |
+
+A second set of the unchanged loop for views 6 and 7 gave 8.951 and 9.087 ms. So the shadow rays cost nothing that the runs can see, and neither do the filter's taps. The 0.53 ms of the shadows at the hits is most probably the lookup's memory reads, the tile's record and its bounds, for each light at each hit. The other 0.8 ms of the 1.34 ms is the rest of the light loop. A cut here must read less per light, for example by a list of the lights that can reach each cell of the hash grid, and that is its own piece of work.
+
 ## Cut 1: the static depth of each tile (74c80dbac)
 
 Each layer of the local shadow atlas keeps a second depth of only its still casters: those that the record of the frame that last drew the layer holds unchanged. A stale tile copies its static depth into its layer and draws only its moving casters over it. Depth testing keeps the nearest depth of each texel whatever the order of the draws, so the layer holds what a draw of every caster from nothing holds, bit for bit. ARCHITECTURE.md, "Local shadows", "The static depth", gives the rules.
@@ -75,10 +89,28 @@ The image does not change. `LocalShadowRenderTests.ATileOverItsStaticDepthHoldsW
 | **Frame span** | **9.434 ms** | **8.944 ms** | **−0.490 ms** |
 | GPU memory | | +64 MiB | the second depth atlas: 64 tiles of 512² texels in D32 |
 
-5 interleaved runs of each tree, [results/deck-static-depth-74c80dbac.md](results/deck-static-depth-74c80dbac.md). The shadow maps' rise sits in the pass before the tiles and may be the copy's work that its end stamp latched. The deck still needs 0.34 ms of cuts now, and 0.6 to 0.8 ms with #258's denoise.
+5 interleaved runs of each tree, [results/deck-static-depth-74c80dbac.md](results/deck-static-depth-74c80dbac.md). The shadow maps' rise sits in the pass before the tiles and may be the copy's work that its end stamp latched.
+
+### The join rule and the anchor (237269aba)
+
+A print of `RenderStats.StaticShadowTilesDrawn` showed that 74c80dbac drew 1 to 4 static depths again in most frames: 223 of the 272 printed frames, a warm-up and a timed run, drew at least one. Almost all of them came from one caster that creeps by less than a quarter of a texel a frame. Against the frame before, it counted as unchanged in every frame, so it stayed in the static depth, but after two frames it lay a quarter of a texel from where the static depth drew it. Two rules fix it (ARCHITECTURE.md, "The static depth"):
+
+- A caster joins the static depth only after it stays unchanged through `ShadowTiles.JoinFrames` (8) frames that draw the tile, so a caster that moves in every other frame stays out.
+- A caster's stillness is measured from its anchor: the place where its still run began, or the place where the static depth drew it. The creeping caster leaves the static depth once and stays out while it creeps.
+
+With them, 267 of the 272 frames draw no static depth. The other 5 are one frame that draws all 60, two that draw 12, at the start and at the camera cut, and two that draw 3.
+
+| | main 9b2bdf1ca | 237269aba | Change |
+|---|---:|---:|---:|
+| local shadows | 1.027 ms | 0.134 ms | −0.893 ms |
+| shadow maps | 0.795 ms | 0.854 ms | +0.059 ms |
+| **Frame span** | **9.631 ms** | **8.767 ms** | **−0.864 ms** |
+| GPU memory | | +64 MiB | the second depth atlas: 64 tiles of 512² texels in D32 |
+
+5 interleaved runs of each tree, [results/deck-static-depth-join-237269aba.md](results/deck-static-depth-join-237269aba.md). Main's runs spread from 9.437 to 10.269 ms this time, against 9.342 to 9.499 ms in the run of 74c80dbac, so the change of the frame span is less sure than the change of the local shadows. Against main's earlier median of 9.434 ms, the frame span fell by 0.667 ms. The deck still needs about 0.17 ms of cuts now, and 0.5 to 0.7 ms with #258's denoise.
 
 ## Plan
 
-1. Done: the static depth (see Cut 1), 0.49 ms.
-2. The light at the hits: measure the shadow rays per hit, then find a cut that keeps the probes' level and the orbit ceiling's boil.
+1. Done: the static depth (see Cut 1), with the join rule and the anchor, 0.89 ms of local shadows.
+2. Measured: the light at the hits (see "The light at the ray hits"). Neither the shadow rays nor the filter's taps cost anything that the runs show, so no cheap cut is left there.
 3. Binary searches of parameters (bloom, contact occlusion, the cache update), each checked against the deck's image, the orbit ceiling's boil (`docs/research/issue-219-boil/scripts/take.sh` on branch `issue-219-earth-boil`) and the boarding floor's grain.
