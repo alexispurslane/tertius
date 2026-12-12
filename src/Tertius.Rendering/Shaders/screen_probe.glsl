@@ -219,10 +219,15 @@ uint cellBeside(ivec2 base, ivec2 offset)
 
 // The share above the plane of unit normal n of the cell whose middle is the unit direction middle: a cell spans about
 // CellAngle, so the share grows from 0 to 1 as the middle rises from half of that angle below the plane to half of it
-// above (THE HORIZON in screen_probe_integrate.comp).
+// above (THE HORIZON in screen_probe_integrate.comp). The share is clamped wherever |sin| reaches sin(CellAngle / 2),
+// 0.2197, and below that the series x + x³/6 + 3x⁵/40 is asin to within 1.2e-6 rad. It rises with x, so it clamps
+// where asin does. The integration reads 9 cells of each probe off the pixel's plane, and with asin it took 0.645 ms
+// on the deck at 2/3 scale on aleph, against 0.617 ms with the series and 0.564 ms on main.
 float shareAbove(vec3 middle, vec3 n)
 {
-    return clamp(0.5 + asin(clamp(dot(middle, n), -1.0, 1.0)) / CellAngle, 0.0, 1.0);
+    float x = clamp(dot(middle, n), -0.25, 0.25);
+    float x2 = x * x;
+    return clamp(0.5 + x * (1.0 + x2 * (1.0 / 6.0 + x2 * (3.0 / 40.0))) / CellAngle, 0.0, 1.0);
 }
 
 // THE KNOWN SHARE (#292). A probe traces no ray below its own plane (THE SURFACE BELOW in screen_probe_trace.comp), so

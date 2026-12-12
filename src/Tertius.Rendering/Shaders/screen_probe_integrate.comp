@@ -169,8 +169,7 @@ vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
 // octahedron's lower faces meet there, and a corner's onto the opposite corner. Near a border's middle a fold can land
 // on a cell that the 3 × 3 cells already hold, and that copy takes no weight, so each cell counts once. above is the
 // share of the weights above the plane of the unit normal (THE HORIZON).
-void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weights[9], out vec3 middles[9],
-    out float above)
+void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weights[9], out float above)
 {
     ivec2 base = min(ivec2(equalAreaSquare(direction) * float(ProbeCells)), ivec2(ProbeCells - 1u));
     float total = 0.0;
@@ -182,10 +181,10 @@ void cellsAround(vec3 direction, vec3 normal, out uint cells[9], out float weigh
         bool counted = false;
         for (int j = 0; j < k; j++)
             counted = counted || cells[j] == cells[k];
-        middles[k] = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
-        weights[k] = counted ? 0.0 : exp((dot(middles[k], direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
+        vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
+        weights[k] = counted ? 0.0 : exp((dot(middle, direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
         total += weights[k];
-        above += weights[k] * shareAbove(middles[k], normal);
+        above += weights[k] * shareAbove(middle, normal);
     }
     for (int k = 0; k < 9; k++)
         weights[k] /= total;
@@ -214,19 +213,24 @@ struct Gathered
 };
 
 // Adds probe n, of record q, to g at `weight`, for the pixel's shading s, its reflection's dominant direction and the
-// cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane.
+// cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane. The cells' middles
+// are found again only for a probe off the pixel's plane. Kept for every pixel, with pow for the power, they took the
+// integration to 0.745 ms on the deck at 2/3 scale on aleph, against 0.645 ms without them and 0.559 ms on main.
 void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
-    float cellWeights[9], vec3 middles[9], float above, float diffuseOwn)
+    float cellWeights[9], float above, float diffuseOwn)
 {
     float diffuse = lobeShare(s.normal, q.normal);
-    weight *= pow(min(diffuse / max(diffuseOwn, 1e-3), 1.0), KnownSharePower);
+    // The power 4 as two squares, which pow does not compile to.
+    float known = min(diffuse / max(diffuseOwn, 1e-3), 1.0);
+    float squared = known * known;
+    weight *= KnownSharePower == 4.0 ? squared * squared : pow(known, KnownSharePower);
     // On the pixel's own plane each cell's share is the pixel's, and their sum is the share above the plane.
     float cell = above;
     if (dot(q.normal, s.geometricNormal) < 0.9999)
     {
         cell = 0.0;
         for (int k = 0; k < 9; k++)
-            cell += cellWeights[k] * shareAbove(middles[k], q.normal);
+            cell += cellWeights[k] * shareAbove(cellMiddle(cells[k]), q.normal);
     }
     vec3 h[9];
     readHarmonics(n, h);
@@ -256,9 +260,8 @@ void main()
     vec3 dominant = ambientSpecularDirection(s, V);
     uint cells[9];
     float cellWeights[9];
-    vec3 middles[9];
     float above;
-    cellsAround(dominant, s.geometricNormal, cells, cellWeights, middles, above);
+    cellsAround(dominant, s.geometricNormal, cells, cellWeights, above);
     float diffuseOwn = lobeShare(s.normal, s.geometricNormal);
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
@@ -324,7 +327,7 @@ void main()
             float weight = place * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
             if (weight <= 1e-4)
                 continue;
-            addProbe(g, n, q, weight, s, dominant, cells, cellWeights, middles, above, diffuseOwn);
+            addProbe(g, n, q, weight, s, dominant, cells, cellWeights, above, diffuseOwn);
         }
     if (g.total <= 1e-4)
     {
@@ -333,8 +336,7 @@ void main()
             out_.v[at] = vec4(0.0);
             return;
         }
-        addProbe(g, best, readProbe(probe.probeRecords, best), 1.0, s, dominant, cells, cellWeights, middles, above,
-            diffuseOwn);
+        addProbe(g, best, readProbe(probe.probeRecords, best), 1.0, s, dominant, cells, cellWeights, above, diffuseOwn);
         uvec2 mask = movedMaskOf(best);
         marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
         changes = marked * changesOf(best, diffuseMarks, reflectionMarks);

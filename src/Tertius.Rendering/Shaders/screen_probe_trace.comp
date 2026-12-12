@@ -220,14 +220,16 @@ vec3 rayDirection(uint ray, uint index)
 // probeHemisphere and probeBack. A ray that meets nothing, where the pixel's instance is not in the ray scene, gives no
 // up and the step back of a still instance.
 //
-// THE OWN CELL (#292). The read also lights the hit as a probe ray of slot `claimSlot` would, so that it makes and keeps
-// the cache's cell of the probe's own surface (THE LIFE OF A CELL in probe_cache.glsl). Before #292 the rays below the
-// probe's plane did that, as they met that surface. Without either, a surface that no other probe's ray met had no
-// cell, and the cache's rays that met it read no bounce from it: a pillar's face over a white floor under a uniform sky
-// read 0.93 of the shading model's closed form, against 0.995 on main. The cell's key rounds the point to the cache's
-// lattice, and the rays that read the cell key the point that their hit's vertices give. A read at the probe's point,
-// which the depth gives, rounded to the next cell where a face lies on a lattice plane, and the pillar's face kept
-// reading 0.93. So the read keys the hit's point, as hitRadiance does, and drops the light.
+// THE OWN CELL (#292). The read also reads the cache at the hit as a probe ray of slot `claimSlot` would, so that it
+// makes and keeps the cache's cell of the probe's own surface (THE LIFE OF A CELL in probe_cache.glsl). Before #292 the
+// rays below the probe's plane did that, as they met that surface. Without either, a surface that no other probe's ray
+// met had no cell, and the cache's rays that met it read no bounce from it: a pillar's face over a white floor under a
+// uniform sky read 0.93 of the shading model's closed form, against 0.995 on main. The cell's key rounds the point to
+// the cache's lattice, and the rays that read the cell key the point that their hit's vertices give. A read at the
+// probe's point, which the depth gives, rounded to the next cell where a face lies on a lattice plane, and the pillar's
+// face kept reading 0.93. So the read keys the hit's place (hitPlaceOf), as hitRadiance does. It needs no light of the
+// hit: when it lit the hit with hitRadiance and dropped the light, the rays took 2.479 ms on the deck at 2/3 scale on
+// aleph, against 2.411 ms with the cache's read alone and 2.330 ms on main.
 void readInstanceUnder(vec3 position, uint claimSlot)
 {
     float distance = length(position);
@@ -243,7 +245,9 @@ void readInstanceUnder(vec3 position, uint claimSlot)
     probeBack[0] = instance.back0;
     probeBack[1] = instance.back1;
     probeBack[2] = instance.back2;
-    hitRadiance(h, vec3(0.0), position / distance, CellSpread, claimSlot);
+    HitPlace place = hitPlaceOf(h, instance, RayVertexWords(instance.vertices), position / distance);
+    if (!place.hidden)
+        cachedIrradiance(place.position, place.normal, claimSlot);
 }
 
 // THE MOVED HITS (#258, #277). A ray's hit gives the change of its light per frame, as a share of the light. The two
