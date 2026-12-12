@@ -62,8 +62,23 @@ A count of the deck's frames (a print of `RenderStats` in a scratch build): 19 l
 
 A probe ray's hit and a cache ray's hit run the direct pass's light loop over the 19 lights (`directLight` with `ShadowMapsRays`). A light out of reach adds nothing. A light that holds tiles but is not in the main view takes a shadow ray from each hit (`rayLightVisibility`).
 
+## Cut 1: the static depth of each tile (74c80dbac)
+
+Each layer of the local shadow atlas keeps a second depth of only its still casters: those that the record of the frame that last drew the layer holds unchanged. A stale tile copies its static depth into its layer and draws only its moving casters over it. Depth testing keeps the nearest depth of each texel whatever the order of the draws, so the layer holds what a draw of every caster from nothing holds, bit for bit. ARCHITECTURE.md, "Local shadows", "The static depth", gives the rules.
+
+The image does not change. `LocalShadowRenderTests.ATileOverItsStaticDepthHoldsWhatADrawFromNothingHoldsBitForBit` compares the atlas, bit for bit, with a fresh renderer that draws only the last frame, after ten sequences: a walker, a door that opens, a door that stops, a still caster removed, a caster added, a light that moves, a cone that widens, a light that comes back on another layer, a hand-off that keeps every place, and a hand-off into turned axes. A model test runs 8 seeds of 60 random frames against a fresh `ShadowTiles`. A mutant that always keeps an existing static depth fails all 18 of them.
+
+| | main 9b2bdf1ca | static depth 74c80dbac | Change |
+|---|---:|---:|---:|
+| local shadows | 1.006 ms | 0.453 ms | −0.553 ms |
+| shadow maps | 0.790 ms | 0.851 ms | +0.061 ms |
+| **Frame span** | **9.434 ms** | **8.944 ms** | **−0.490 ms** |
+| GPU memory | | +64 MiB | the second depth atlas: 64 tiles of 512² texels in D32 |
+
+5 interleaved runs of each tree, [results/deck-static-depth-74c80dbac.md](results/deck-static-depth-74c80dbac.md). The shadow maps' rise sits in the pass before the tiles and may be the copy's work that its end stamp latched. The deck still needs 0.34 ms of cuts now, and 0.6 to 0.8 ms with #258's denoise.
+
 ## Plan
 
-1. The local shadow tiles: keep a tile's static casters apart from its moving ones. When only moving casters made a tile stale, the tile starts from its static depth and draws only the moving casters. The image does not change. The knockout bounds the saving at 1.0 ms.
+1. Done: the static depth (see Cut 1), 0.49 ms.
 2. The light at the hits: measure the shadow rays per hit, then find a cut that keeps the probes' level and the orbit ceiling's boil.
 3. Binary searches of parameters (bloom, contact occlusion, the cache update), each checked against the deck's image, the orbit ceiling's boil (`docs/research/issue-219-boil/scripts/take.sh` on branch `issue-219-earth-boil`) and the boarding floor's grain.
