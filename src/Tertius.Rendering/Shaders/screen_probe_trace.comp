@@ -90,8 +90,10 @@ uint blockOf(uint cell)
 
 // THE BLOCK'S SPREAD. A merged block's ray stands for its whole 2 × 2 block of cells, so its light counts for each cell
 // of the block on its side of the probe's plane, by that cell's share of the block's part on that side (shareAbove in
-// screen_probe.glsl). Each cell then holds the light of its own part of the block once: no cell holds 4 times the
-// block's light and the others none. Before #298, the cell where the ray ended took 4 times its light, and the spatial
+// screen_probe.glsl). Where the plane does not cut the block, each cell then holds the light of its own part of the
+// block once. Where it cuts the block, a cell can still take a side's whole share, as when only one cell's middle lies
+// above the plane: that cell holds 4 times the light above, which THE FOUND LEVEL in screen_probe_filter.comp reads at
+// its coverage. Before #298, the cell where the ray ended took 4 times its light, and the spatial
 // filter's sparkle weight read that cell as a bright sample, so a floor turned 20° under a uniform sky of 1 reflected
 // 0.896 of it. The plane matters at the horizon: a block that the plane cuts gives its light above the plane only to
 // its cells above. Spread over all 4 cells alike, a floor of roughness 0.25 under a sky of 0.05 reflected 0.93 of it.
@@ -397,9 +399,9 @@ void main()
     }
 
     // Each cell gathers the rays that it takes, each at its weight and its share (THE BLOCK'S SPREAD), and takes its
-    // point (THE CELL'S POINT in screen_probe.glsl): one of those rays, chosen by its share of their light. At a share of
-    // 0 this gives #242's cells: a cell's own ray, a split cell's 4 quarters' mean, and a block's cells, each with its
-    // share of the block's ray. The cell also sums its rays' coverage (THE CELL'S COVERAGE in screen_probe.glsl).
+    // point (THE CELL'S POINT in screen_probe.glsl): one of those rays, chosen by its share of their light. At a share
+    // of 0 this gives #242's cells: a cell's own ray, a split cell's 4 quarters' mean, and a block's cells, each with
+    // its share of the block's ray. The cell also sums its rays' coverage (THE CELL'S COVERAGE in screen_probe.glsl).
     vec3 sum = vec3(0.0);
     float total = 0.0;
     float covered = 0.0;

@@ -44,12 +44,12 @@
 //
 // THE FOUND LEVEL (#298). A cell's light is the sum of its rays' light over their density, so a cell that a guided ray
 // left empty holds 0, and a merged block's cell or a cell that a guided ray met twice holds up to 4 times its light
-// (THE RAYS' SHARE in screen_probe_trace.comp). The harmonics need those unbiased sums (#242), so the samples keep them,
-// and the average reads them. The sparkle weight instead judges each sample by the luminance that its rays found: in
-// the first pass, the cell's light over its rays' coverage (THE CELL'S COVERAGE in screen_probe.glsl). A sample that is
-// 4 times the light because few rays covered it is then not read as a sparkle. In the second pass each cell already
-// holds a mean, so its luminance is the level. Without the found level, a white metal floor turned 20° under a
-// uniform sky of 1 reflected 0.962 of it at roughness 0.25 (UniformSkyReflectionTests), and with it 0.973.
+// (THE RAYS' SHARE in screen_probe_trace.comp). The harmonics need those unbiased sums (#242), so the samples keep
+// them, and the average reads them. The sparkle weight instead judges each sample by the luminance that its rays found:
+// in the first pass, the cell's light over its rays' coverage (THE CELL'S COVERAGE in screen_probe.glsl). A sample that
+// is 4 times the light because few rays covered it is then not read as a sparkle. In the second pass each cell already
+// holds a mean, so its luminance is the level. Without the found level, a white metal floor turned 20° under a uniform
+// sky of 1 reflected 0.962 of it at roughness 0.25 (UniformSkyReflectionTests), and with it 0.973.
 //
 // THE BESIDE ROOM (#298). The room is at least BesideRoom times the mean luminance of the 8 cells beside this one in
 // the same probe. A small bright opening, such as a doorway, lights a few cells of a probe: they barely raise the

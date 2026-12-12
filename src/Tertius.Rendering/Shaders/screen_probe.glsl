@@ -164,17 +164,23 @@ vec2 takeFollowWeights(inout vec4 light)
 }
 
 // THE CELL'S COVERAGE (#298). With its light, the trace writes each cell's coverage: the sum, over the rays that the
-// cell takes, of the cell's share of each ray over the density of all the rays at that ray's direction, over the
-// cell's solid angle (screen_probe_trace.comp). The cell's light has the same form, with each ray's light in place of 1,
-// so the light over the coverage is the mean light that the cell's rays found. It is about 1 for a cell whose rays came
-// as planned, 0 for a cell that a guided ray left empty, and above 1 for a cell that guided rays met more often than
+// cell takes, of the cell's share of each ray over the density of all the rays at that ray's direction, over the cell's
+// solid angle (screen_probe_trace.comp). The cell's light has the same form, with each ray's light in place of 1, so
+// the light over the coverage is the mean light that the cell's rays found. It is about 1 for a cell whose rays came as
+// planned, 0 for a cell that a guided ray left empty, and above 1 for a cell that guided rays met more often than
 // planned. The spatial filter's sparkle weight reads it (THE FOUND LEVEL in screen_probe_filter.comp).
 //
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the
 // light at that direction. A fair projection needs the light at the place where the rays found it, so the point is the
-// direction of one of the rays that ended in the cell, chosen by its share of their light (#242, #243). The light times
-// the chosen direction's harmonics is then, on average, the sum of each ray's light times its own direction's harmonics.
-// A point is the direction's place in the equal-area square, packed as two 16-bit numbers.
+// direction of one of the rays that the cell takes, chosen by its share of their light (#242, #243). The light times
+// the chosen direction's harmonics is then, on average, the sum of each ray's light times its own direction's
+// harmonics. A merged block's cell takes the block's rays on each side of the probe's plane (THE BLOCK'S SPREAD in
+// screen_probe_trace.comp), so its point can lie in another cell of the block. The spatial filter then drops a
+// neighbor's sample whose hit it sees outside the cell, so a merged cell keeps fewer of its neighbors' samples. With
+// each merged cell's point at its own middle where no ray that it takes ended in it, the walked glossy floor's grain
+// fell from 0.0074 to main's 0.0068, but the floor turned 20° under a sky of 1 read 1.035 of the sky at roughness
+// 0.25, and the walk's mottle rose past that of a floor of roughness 0.6 (#298). A point is the direction's place in
+// the equal-area square, packed as two 16-bit numbers.
 uint packPoint(vec3 direction)
 {
     return packUnorm2x16(equalAreaSquare(direction));

@@ -471,11 +471,11 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The most grain of the walk over the glossy floor, as a share of the mean light: main e0cf1a686's 0.0068 plus 10%.
-    /// The bound was the grain of the same walk over a floor of roughness 0.6, 0.0074 on main. #298 cut that floor's
-    /// grain to 0.0069: a merged block's cell no longer takes its point from a ray below the probe's plane, so the
-    /// harmonics no longer put light from below the plane above it. The glossy floor read 0.0074, and the walk's video
-    /// beside main's showed no visible change of its grain.
+    /// The most grain of the walk over the glossy floor, as a share of the mean light: main e0cf1a686's 0.0068 plus
+    /// 10%. The bound was the grain of the same walk over a floor of roughness 0.6, 0.0074 on main. #298 cut that
+    /// floor's grain to 0.0069: a merged block's cell no longer takes its point from a ray below the probe's plane, so
+    /// the harmonics no longer put light from below the plane above it. The glossy floor read 0.0074, and the walk's
+    /// video beside main's showed no visible change of its grain.
     /// </summary>
     private const float WalkGrainBound = 0.0075f;
 

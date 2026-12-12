@@ -455,10 +455,11 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The most flicker of the floor with its lamps under the turning light (<see cref="UnderATurningDistantLight"/>).
     /// Main e0cf1a686 flickers at most at 0.0236, at 2.5 times the deck's rate with the block swinging, and the bound
-    /// is that plus the run-to-run spread, which is 0: two runs of each tree give the same flicker. #277's fault, the follow ramp to 0.4, put back on #286's
-    /// head, flickered at 0.0741 at 2.5 times the deck's rate. A bound as a share of the still view's flicker failed
-    /// #298's fix: its sparkle room kept more of the lamps' light whole and halved the still view's flicker, from 0.0141
-    /// to 0.0071, while the turning views fell from 0.0213 and 0.0236 to 0.0124 and 0.0137.
+    /// is that plus the run-to-run spread, which is 0: two runs of each tree give the same flicker. #277's fault, the
+    /// follow ramp to 0.4, put back on #286's head, flickered at 0.0741 at 2.5 times the deck's rate. A bound as a
+    /// share of the still view's flicker failed #298's fix: its sparkle room kept more of the lamps' light whole and
+    /// halved the still view's flicker, from 0.0141 to 0.0071, while the turning views fell from 0.0213 and 0.0236 to
+    /// 0.0124 and 0.0137.
     /// </summary>
     private const float LampFlickerBound = 0.0236f;
 
@@ -664,13 +665,14 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The most change across the tiles' edges, as a share of that around them, on either axis (<see cref="TileEdgeRatios"/>).
-    /// Main e0cf1a686 reads 1.107 in columns and 1.043 in rows on the metal floor, and #298's fix 1.115 and 1.047. The
-    /// excess of about 8% comes from the probes' tent (screen_probe_integrate.comp): each tile holds one probe at a
-    /// jittered pixel, so the middles between neighbor probes gather at the tiles' edges, and the tent's blend changes
-    /// fastest at those middles. The bound is main's worse axis plus 0.03, the larger of that and the run-to-run spread,
-    /// which is 0. The fault that this test catches, #270's tiles before its fix (4b9ef6718), reads 3.56 on the matte
-    /// floor's worse axis and 4.01 on the metal one's, and read 3.54 and 4.03 by the earlier measure.
+    /// The most change across the tiles' edges, as a share of that around them, on either axis
+    /// (<see cref="TileEdgeRatios"/>). Main e0cf1a686 reads 1.107 in columns and 1.043 in rows on the metal floor, and
+    /// #298's fix 1.115 and 1.047. The excess of about 8% comes from the probes' tent (screen_probe_integrate.comp):
+    /// each tile holds one probe at a jittered pixel, so the middles between neighbor probes gather at the tiles'
+    /// edges, and the tent's blend changes fastest at those middles. The bound is main's worse axis plus 0.03, the
+    /// larger of that and the run-to-run spread, which is 0. The fault that this test catches, #270's tiles before its
+    /// fix (4b9ef6718), reads 3.56 on the matte floor's worse axis and 4.01 on the metal one's, and read 3.54 and 4.03
+    /// by the earlier measure.
     /// </summary>
     private const float TileEdgeBound = 1.137f;
 

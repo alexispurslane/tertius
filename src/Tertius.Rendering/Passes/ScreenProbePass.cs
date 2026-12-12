@@ -500,8 +500,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The cells that the last frame's rays filled, 64 float4 per probe (light, hit distance), while
-    /// <see cref="FilterPasses"/> is 0. With steering on, a merged block holds 4 times its ray's light in one cell and
-    /// none in the other 3, so a test that reads single cells turns steering off. With filter passes the buffer holds a filtered pass.
+    /// <see cref="FilterPasses"/> is 0. With steering on, a merged block's ray lights each cell of the block on its
+    /// side of the probe's plane by the cell's share (THE BLOCK'S SPREAD in screen_probe_trace.comp), so a test that
+    /// reads single cells turns steering off. With filter passes the buffer holds a filtered pass.
     /// </summary>
     internal GpuBuffer RawCells => radiance[0];
 
