@@ -109,8 +109,26 @@ With them, 267 of the 272 frames draw no static depth. The other 5 are one frame
 
 5 interleaved runs of each tree, [results/deck-static-depth-join-237269aba.md](results/deck-static-depth-join-237269aba.md). Main's runs spread from 9.437 to 10.269 ms this time, against 9.342 to 9.499 ms in the run of 74c80dbac, so the change of the frame span is less sure than the change of the local shadows. Against main's earlier median of 9.434 ms, the frame span fell by 0.667 ms. The deck still needs about 0.17 ms of cuts now, and 0.5 to 0.7 ms with #258's denoise.
 
+## The parameters and the sun's cascades (2629e9efd)
+
+A scratch patch read each parameter from an environment variable, 3 runs each on the deck, in two sets. The unchanged tree ran at 8.697 ms in the first set and 8.728 ms in the second.
+
+| Variant | Frame span | Pass |
+|---|---:|---|
+| Cascades of 1536² texels, not 2048² | 8.619 ms | shadow maps 0.853 → 0.762 ms |
+| Cascades of 1024² texels | 8.545 ms | shadow maps 0.853 → 0.686 ms |
+| 1 contact occlusion slice per draw, not 2 | 8.615 ms | contact occlusion 0.286 → 0.172 ms |
+| Bloom of 5 levels, not 6 | 8.690 ms | bloom 0.219 ms, no change |
+| Bloom of 4 levels | 8.831 ms | bloom 0.221 ms, no change |
+| No sun cascades (`--cascaded-lights 0`) | 8.111 ms | shadow maps 0, direct light 0.437 → 0.596 ms |
+
+- The bloom's cost does not depend on its smallest levels, so its levels give nothing.
+- The sun's cascade set is worth about 0.6 ms of the frame, but a quarter of the texels saves only 0.17 ms of it. Most of its cost is the casters' geometry, drawn into four cascades.
+- A static depth per cascade, as for the tiles, gives nothing on the deck: a print of the fitted cascades shows that the sun's direction in the camera's frame turns in every frame of the film, by about 0.0008 rad, so every cascade's lens changes in every frame.
+- One contact occlusion slice saves about 0.08 to 0.11 ms. Its history averages 8 draws, so the average takes 8 slices, not 16. It is a cut only if the boarding floor's grain does not change visibly.
+
 ## Plan
 
 1. Done: the static depth (see Cut 1), with the join rule and the anchor, 0.89 ms of local shadows.
-2. Measured: the light at the hits (see "The light at the ray hits"). Neither the shadow rays nor the filter's taps cost anything that the runs show, so no cheap cut is left there.
-3. Binary searches of parameters (bloom, contact occlusion, the cache update), each checked against the deck's image, the orbit ceiling's boil (`docs/research/issue-219-boil/scripts/take.sh` on branch `issue-219-earth-boil`) and the boarding floor's grain.
+2. Measured: the light at the hits (see "The light at the ray hits"). Neither the shadow rays nor the filter's taps cost anything that the runs show, so no cheap cut is left there. A cut must read fewer lights per hit.
+3. Measured: the parameters (see "The parameters and the sun's cascades"). Only one contact occlusion slice is a candidate, and it must pass the grain check.
