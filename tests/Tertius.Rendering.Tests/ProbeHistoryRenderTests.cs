@@ -188,13 +188,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     {
         List<float[]> frames =
         [
-            .. StillFrames(
-                    metal: metal,
-                    turn: turn,
-                    stillDoorway: stillDoorway,
-                    roughness: roughness,
-                    swing: swing
-                )
+            .. StillFrames(metal: metal, turn: turn, stillDoorway: stillDoorway, roughness: roughness, swing: swing)
                 .Select(BlockMeans),
         ];
         int blocks = frames[0].Length;
@@ -392,9 +386,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AMovedLightDrawsNoProbeTilesOnTheFloor(bool metal)
     {
-        float ratio = TileEdgeRatio(
-            StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView)
-        );
+        float ratio = TileEdgeRatio(StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView));
         output.WriteLine(
             $"change across the tiles' edges {ratio:F4} times that inside them, {(metal ? "metal 0.38" : "matte")} floor"
         );
