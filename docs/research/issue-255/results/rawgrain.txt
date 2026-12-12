@@ -1,0 +1,2 @@
+gmain  ray mean  17.734  ray grain  20.443 (1.153)  rays with a hit 0.37
+gU     ray mean  22.279  ray grain  29.479 (1.323)  rays with a hit 0.43
