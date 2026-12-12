@@ -867,7 +867,10 @@ public sealed class ScreenProbeRenderTests
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
-            environmentMap: SceneEnvironmentMap.Default with { FaceSize = 32 },
+            environmentMap: SceneEnvironmentMap.Default with
+            {
+                FaceSize = 32,
+            },
             screenTrace: ScreenTrace.Default,
             screenProbes: screenProbes
         );
