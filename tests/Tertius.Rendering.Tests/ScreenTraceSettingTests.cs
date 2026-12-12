@@ -46,7 +46,7 @@ public sealed class ScreenTraceSettingTests
 
         options
             .ScreenTrace.Should()
-            .Be(new ScreenTraceSetting(new ScreenTrace(MaxRoughness: 0.5f, ReflectionSteps: 96)));
+            .Be(new ScreenTraceSetting(new ScreenTrace(MaxRoughness: 0.25f, ReflectionSteps: 96)));
         options.WarmUpFrames.Should().Be(32);
     }
 

@@ -14,7 +14,7 @@ public sealed class ScreenTraceRecordTests
         VulkanRenderer renderer = Gpu.Headless(
             width: 160,
             height: 90,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         try
@@ -55,7 +55,7 @@ public sealed class ScreenTraceRecordTests
         VulkanRenderer renderer = Gpu.Headless(
             width: width,
             height: height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         try
@@ -96,7 +96,7 @@ public sealed class ScreenTraceRecordTests
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         try

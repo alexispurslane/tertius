@@ -24,7 +24,7 @@ public sealed class ScreenTraceRenderTests
         Gpu.Headless(
             width: Width,
             height: Height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0,
             upscaling: upscaling ? new Fsr3Upscaling(new FixedRenderScale(1), 0) : new NoUpscaling()
         );
@@ -698,7 +698,7 @@ public sealed class ScreenTraceRenderTests
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0,
             impostors: true,
             exposure: new FixedExposure(stops)
@@ -832,7 +832,7 @@ public sealed class ScreenTraceRenderTests
         VulkanRenderer renderer = Gpu.Headless(
             width: 64,
             height: 36,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: warmUpFrames
         );
         try
@@ -858,7 +858,7 @@ public sealed class ScreenTraceRenderTests
                     Gpu.Headless(
                         width: 64,
                         height: 36,
-                        screenTrace: ScreenTrace.Default,
+                        screenTrace: ReflectionTesting.RaysToHalf,
                         warmUpFrames: RendererOptions.MaxWarmUpFrames
                     )
                 )

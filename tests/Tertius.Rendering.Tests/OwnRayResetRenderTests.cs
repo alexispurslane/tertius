@@ -13,7 +13,7 @@ public sealed class OwnRayResetRenderTests
         VulkanRenderer renderer = Gpu.Headless(
             width: 64,
             height: 36,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         try

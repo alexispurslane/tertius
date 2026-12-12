@@ -663,6 +663,129 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
+    /// The hand-over from the reflection rays to the probes' reflection lies below the demo's usual roughness of 0.38
+    /// (#253): there the rays, a quarter ray per pixel over a lobe about 22° wide, gave the boarding floor grain and
+    /// sparkles, and the probes' reflection is still. A metal floor of roughness 0.38, 3 m below the eye, reflects a
+    /// panel that glows 1 m above it. The panel's mirror image lies just below the image's middle. The grain of the floor's
+    /// image, the mean of |luminance − its 5 × 5 box mean| over the rows from the middle to the bottom quarter, stays under
+    /// 2 % of its mean after 16 frames. Rays at this roughness leave several times that.
+    /// </summary>
+    [Fact]
+    public void AFloorAtTheDemosUsualRoughnessReflectsWithoutGrain()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(5, 5, 5))
+            );
+            MaterialId metal = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0.38f, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(Slab(box: box, material: metal, min: new(-20, -3.1f, -30), max: new(20, -3, 10), entity: 10));
+            scene.Instances.Add(Slab(box: box, material: glow, min: new(-1, -2.1f, -7), max: new(1, -2, -5), entity: 11));
+            Look(scene, Vector3.Zero, yaw: 0);
+            for (int frame = 0; frame < 16; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            var luminance = new float[Height, Width];
+            for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                luminance[y, x] = Luminance(hdr, 4 * (y * Width + x));
+            float sum = 0,
+                grain = 0;
+            int count = 0;
+            for (int y = Height / 2; y < 3 * Height / 4; y++)
+            for (int x = 2; x < Width - 2; x++)
+            {
+                float mean = 0;
+                for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                    mean += luminance[y + dy, x + dx] / 25;
+                grain += MathF.Abs(luminance[y, x] - mean);
+                sum += luminance[y, x];
+                count++;
+            }
+            (sum / count).Should().BeGreaterThan(0.01f, "the floor reflects the panel's light");
+            (grain / sum).Should().BeLessThan(0.02f, "the probes' reflection holds no grain of rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A rough reflection reads only the probes' light above its surface (#253). The camera stands 1 m above a metal floor
+    /// of roughness 0.25, under a black roof that ends 12 m ahead, and looks 8° down. Beyond the roof, the ground glows, as
+    /// sunlit ground beyond a hull's shadow does. The floor between the image's middle and its bottom quarter lies 8° to
+    /// 23° below the eye, so its reflections go 8° to 23° up and meet the black roof or the black sky: no light. A cell of
+    /// the probes spans about 14°, so the bilinear read of a cell next to the floor's horizon takes cells below it. A
+    /// probe's ray below the horizon meets the floor itself, not the glowing ground, so those cells hold no glow. The
+    /// screen tracer is off, so the probes give every reflection.
+    /// </summary>
+    [Fact]
+    public void AFloorUnderARoofReflectsNoneOfTheGlowingGroundThatLiesBelowItsHorizon()
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: new NoScreenTrace(),
+            screenProbes: true
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(5, 5, 5))
+            );
+            MaterialId metal = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0.25f, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(Slab(box: box, material: metal, min: new(-20, -1.1f, -12), max: new(20, -1, 10), entity: 10));
+            scene.Instances.Add(Slab(box: box, material: glow, min: new(-60, -1.1f, -80), max: new(60, -1, -12), entity: 11));
+            scene.Instances.Add(
+                Slab(box: box, material: renderer.CreateMaterial(Black), min: new(-20, 0.5f, -12), max: new(20, 0.6f, 10), entity: 12)
+            );
+            Quaternion rotation = Gpu.PitchDown(8 * MathF.PI / 180);
+            scene.Camera.Rotation = rotation;
+            scene.Camera.PreviousRotation = rotation;
+            for (int frame = 0; frame < 16; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            float sum = 0;
+            int count = 0;
+            for (int y = Height / 2 + 4; y < 3 * Height / 4; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                sum += Luminance(hdr, 4 * (y * Width + x));
+                count++;
+            }
+            (sum / count).Should().BeLessThan(0.02f * 5, "the floor's reflections meet only the black roof and sky");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// The mean luminance of the image of a floor of <paramref name="floor"/> under the glowing panel, after 16 filmed
     /// frames.
     /// </summary>

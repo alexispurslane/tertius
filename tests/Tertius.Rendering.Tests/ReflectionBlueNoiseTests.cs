@@ -20,7 +20,7 @@ public sealed class ReflectionBlueNoiseTests
         VulkanRenderer renderer = Gpu.Headless(
             width: width,
             height: height,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         try
@@ -145,7 +145,7 @@ public sealed class ReflectionBlueNoiseTests
         VulkanRenderer renderer = Gpu.Headless(
             width: FloorWidth,
             height: FloorHeight,
-            screenTrace: ScreenTrace.Default,
+            screenTrace: ReflectionTesting.RaysToHalf,
             warmUpFrames: 0
         );
         try

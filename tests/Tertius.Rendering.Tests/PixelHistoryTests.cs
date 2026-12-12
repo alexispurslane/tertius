@@ -443,7 +443,7 @@ public sealed class PixelHistoryTests(ITestOutputHelper output)
                 height: Height,
                 framesInFlight: 1,
                 cascadedLights: 0,
-                screenTrace: ScreenTrace.Default,
+                screenTrace: ReflectionTesting.RaysToHalf,
                 warmUpFrames: 0,
                 upscaling: upscaling
             );

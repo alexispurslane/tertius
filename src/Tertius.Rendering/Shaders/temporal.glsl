@@ -78,7 +78,7 @@ struct IndirectLight
 
 // ShaderConstants.ScreenTraceOn: whether the screen tracer's signals hold the indirect light, so that the composite reads
 // their slow histories rather than the closed form.
-layout(constant_id = 5) const float maxTraceRoughness = 0.5;
+layout(constant_id = 5) const float maxTraceRoughness = 0.25;
 
 // ScreenTrace.HandOverWidth, in perceptual roughness units.
 float glossyShare(float roughness)
