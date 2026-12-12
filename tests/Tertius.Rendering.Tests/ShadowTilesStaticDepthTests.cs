@@ -299,7 +299,10 @@ public sealed partial class ShadowTilesTests
                 lights: lights,
                 casters: casters
             );
-            views.Select(view => (view.Light, view.Aim)).Should().Equal(expected.Select(e => (e.View.Light, e.View.Aim)));
+            views
+                .Select(view => (view.Light, view.Aim))
+                .Should()
+                .Equal(expected.Select(e => (e.View.Light, e.View.Aim)));
             for (int i = 0; i < views.Count; i++)
                 model
                     .Full[views[i].Layer]
@@ -338,12 +341,10 @@ public sealed partial class ShadowTilesTests
                 PreparedLight light = lights[views[draw.View].Light];
                 return (
                     views[draw.View],
-                    new HashSet<(Entity Entity, Vector3 Place)>(
-                        [
-                            .. ContentOf(tiles: fresh, casters: casters, run: draw.Static ?? default, light: light),
-                            .. ContentOf(tiles: fresh, casters: casters, run: draw.Moving, light: light),
-                        ]
-                    )
+                    new HashSet<(Entity Entity, Vector3 Place)>([
+                        .. ContentOf(tiles: fresh, casters: casters, run: draw.Static ?? default, light: light),
+                        .. ContentOf(tiles: fresh, casters: casters, run: draw.Moving, light: light),
+                    ])
                 );
             }),
         ];
@@ -368,7 +369,10 @@ public sealed partial class ShadowTilesTests
     /// </summary>
     private sealed class RandomWorld(Random random)
     {
-        private readonly Vector3[] places = [.. Enumerable.Range(0, 6).Select(i => new Vector3(10 + i, 0.2f * i, -0.3f * i))];
+        private readonly Vector3[] places =
+        [
+            .. Enumerable.Range(0, 6).Select(i => new Vector3(10 + i, 0.2f * i, -0.3f * i)),
+        ];
         private readonly bool[] present = [.. Enumerable.Repeat(true, 6)];
         private Vector3 spot = Vector3.Zero;
         private float cone = Narrow;
@@ -406,9 +410,13 @@ public sealed partial class ShadowTilesTests
     /// </summary>
     private sealed class LayerModel(int layers)
     {
-        private readonly HashSet<(Entity Entity, Vector3 Place)>[] staticDepth = new HashSet<(Entity Entity, Vector3 Place)>[layers];
+        private readonly HashSet<(Entity Entity, Vector3 Place)>[] staticDepth = new HashSet<(
+            Entity Entity,
+            Vector3 Place
+        )>[layers];
 
-        public HashSet<(Entity Entity, Vector3 Place)>[] Full { get; } = new HashSet<(Entity Entity, Vector3 Place)>[layers];
+        public HashSet<(Entity Entity, Vector3 Place)>[] Full { get; } =
+            new HashSet<(Entity Entity, Vector3 Place)>[layers];
 
         /// <summary>Draws the static depth that a draw names, then copies it into the layer and adds the moving casters.</summary>
         public void Apply(
@@ -425,7 +433,11 @@ public sealed partial class ShadowTilesTests
                 PreparedLight light = lights[views[draw.View].Light];
                 if (draw.Static is { } run)
                     staticDepth[layer] = [.. ContentOf(tiles: tiles, casters: casters, run: run, light: light)];
-                Full[layer] = [.. staticDepth[layer], .. ContentOf(tiles: tiles, casters: casters, run: draw.Moving, light: light)];
+                Full[layer] =
+                [
+                    .. staticDepth[layer],
+                    .. ContentOf(tiles: tiles, casters: casters, run: draw.Moving, light: light),
+                ];
             }
         }
     }
