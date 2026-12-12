@@ -56,13 +56,17 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
 }
 
 // The sum of the light of the rays that fit a pixel, each weighed at the pixel, with their count, the youngest age code
-// of the rays that bring light (0 where none brings an age) and whether one of them hit a moved surface.
+// of the rays that bring light (0 where none brings an age) and whether one of them hit a moved surface. Under the
+// diagnostic, also the fewest frames seen plus 1 of the never-changed surfaces that those rays hit (0 where none hits one).
 struct FittingRays
 {
     vec3 light;
     float count;
     uint ageCode;
     bool moved;
+#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+    uint seenCode;
+#endif
 };
 
 // Adds one ray that fits the pixel. A ray that brings no light, such as one below the pixel's plane, counts as a ray of
@@ -80,6 +84,11 @@ void addRay(inout FittingRays rays, TracingPixel p, SurfaceLobes lobes, Material
         rays.ageCode = code;
     rays.moved = rays.moved || movedHitOfRecord(record.ray);
 #endif
+#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+    uint seen = seenCodeOfRecord(record.ray);
+    if (seen != 0u && (rays.seenCode == 0u || seen < rays.seenCode))
+        rays.seenCode = seen;
+#endif
 }
 
 // The rays that fit the pixel: its own ray where the plan gave it one, and the ray of each of its four nearest blocks,
@@ -87,7 +96,14 @@ void addRay(inout FittingRays rays, TracingPixel p, SurfaceLobes lobes, Material
 // counts with the pixel's own density along it, at the share that drew it (weighedRayOf).
 FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, uint plan)
 {
-    FittingRays rays = FittingRays(vec3(0.0), 0.0, 0u, false);
+    FittingRays rays;
+    rays.light = vec3(0.0);
+    rays.count = 0.0;
+    rays.ageCode = 0u;
+    rays.moved = false;
+#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+    rays.seenCode = 0u;
+#endif
     if ((plan & PlanOwnReflection) != 0u)
     {
         RayRecord own = recordAt(pixel, plan);
@@ -157,14 +173,11 @@ void main()
         ageCode = rays.ageCode;
         moved = rays.moved;
 #endif
-        // The history reprojects the sample by the hit distance of the pixel's own ray, or of its block's.
-        RayRecord reflection = recordAt(pixel, plan);
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
-        vec4 guide = trace.reflectionCeiling > 0.0 ? imageLoad(blockGuide, pixel / 2) : vec4(0.0);
-        if (weighedRayOf(p, reflection, guide, plan).brings)
-            seenCode = seenCodeOfRecord(reflection.ray);
+        seenCode = rays.seenCode;
 #endif
-        hitDistance = reflection.light.a;
+        // The history reprojects the sample by the hit distance of the pixel's own ray, or of its block's.
+        hitDistance = recordAt(pixel, plan).light.a;
     }
     imageStore(specularSample, pixel, vec4(specularLight, hitDistance));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY

@@ -1490,6 +1490,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                 Draw(renderer, scene, 32);
 
                 float[] sample = renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0));
+                float[] blocks = renderer.ReadImage(renderer.ScreenTraceImages.BlockLight);
                 float[] diagnostic = UncoveredDiagnostic(renderer);
                 int[] receivers = [.. Enumerable.Range(Height / 2 * Width, Width * Height / 2)];
                 receivers
@@ -1497,9 +1498,21 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
                     .Should()
                     .BeGreaterThan(30, "rays that hit the emitter see a surface that the reset frame first showed");
                 receivers
-                    .Where(pixel => sample[4 * pixel + 3] == 0)
+                    .Where(pixel =>
+                        sample[4 * pixel + 3] == 0 && NearestBlocks(pixel).All(block => blocks[4 * block + 3] == 0)
+                    )
                     .Should()
                     .OnlyContain(pixel => SeenByRaysAt(diagnostic, pixel) == -1, "a miss sees no surface");
+                // The specular sample takes the light of every ray that fits the receiver (#255), so the diagnostic sees
+                // the surface that a neighbor block's ray hits where the receiver's own ray misses.
+                receivers
+                    .Count(pixel =>
+                        sample[4 * pixel + 3] == 0
+                        && NearestBlocks(pixel).Any(block => blocks[4 * block + 3] > 0)
+                        && SeenByRaysAt(diagnostic, pixel) == 31
+                    )
+                    .Should()
+                    .BeGreaterThan(0, "a receiver whose own ray misses sees what the rays that fit it hit");
                 receivers
                     .Should()
                     .OnlyContain(pixel =>
@@ -1806,7 +1819,6 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
     private static float[] Slow(VulkanRenderer renderer) =>
         renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0));
 
-    /// <summary>The specular sample's light age per pixel: 0 for no evidence, else the age plus 1.</summary>
     /// <summary>
     /// The blocks whose rays the resolve weighs for <paramref name="pixel"/> where they fit it: its own block and the three
     /// beside its corner of it, inside the image.
@@ -1828,6 +1840,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>The specular sample's light age per pixel: 0 for no evidence, else the age plus 1.</summary>
     private static float[] SampleAges(VulkanRenderer renderer) =>
         renderer.ReadImage(
             renderer.ScreenTraceImages.Specular.SampleAge(0)
