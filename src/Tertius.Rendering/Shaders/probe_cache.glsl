@@ -23,8 +23,9 @@
 // cell. A bucket holds 16 of 262,144 cells, and the scenes measured fill a small share of the table.
 //
 // THE LIFE OF A CELL. A probe ray's read keeps a cell alive, and so does the read of the update ray of a cell that a
-// probe ray read in the last CacheDecay frames. So the cells that light the view, and the cells one bounce behind them,
-// stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
+// probe ray read in the last CacheDecay frames. A probe that stands in a cell reads it too (guideCell in
+// probe_guide.glsl), and keeps it alive while it stands there. So the cells that light the view, and the cells one
+// bounce behind them, stay. The cells of a room that the camera left stay at most 2 CacheDecay frames after the last probe ray's read: the
 // update rays keep them alive for CacheDecay frames, and the sweep frees them CacheDecay frames later.
 //
 // Every position here is camera-relative in world axes, as in frame.glsl. The cache stores places and normals in its own
@@ -38,6 +39,13 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 
+// Whether a hit adds the light of the bounces. The probes' cells also live for the guides alone (probe_guide.glsl), so the
+// probes define it from their flags (screen_probe.glsl). Another reader gets the cache's address only with the bounces on
+// (RaySceneReads.Cache), so it reads them whenever it has the cache.
+#ifndef RAY_SCENE_BOUNCES
+#define RAY_SCENE_BOUNCES true
+#endif
+
 // The cells of the table (ScreenProbePass.CacheCells), a power of two, and the cells of one bucket that a key may take.
 const uint CacheCells = 262144u;
 const uint CacheBucket = 16u;
@@ -49,22 +57,30 @@ const float CacheCellPerMeter = 1.0 / 16.0;
 const float CacheMinCell = 1.0 / 8.0;
 // The most samples that a cell's light averages; each later update blends in at 1 / CacheMaxSamples. A cell updates
 // every other frame (screen_probe_cache.comp), so its light follows a change over about 2 * CacheMaxSamples frames.
-const float CacheMaxSamples = 4.0;
+// With the guide and 1 update ray, 8 gave the orbit ceiling a slow boil of 0.74 of main's, and the airlock darkened
+// in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
+// "The cache's noise").
+const float CacheMaxSamples = 8.0;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
 
-// One cell: head (x the last frame that a probe ray read it, y the last frame that a read kept it alive, z the ticket,
-// w the flags), the anchor (xyz its place from
-// the cache's fixed point, w its normal by packCacheNormal), and its irradiance in the two parities of the frames (rgb,
-// a the samples).
+// The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
+const uint GuideLobes = 4u;
+
+// One cell: head (x the last frame that a probe ray read it or a probe stood in it, y the last frame that a read kept
+// it alive, z the ticket, w the flags), the anchor (xyz its place from the cache's fixed point, w its normal by
+// packCacheNormal), its irradiance in the two parities of the frames (rgb, a the samples), its guide's lobes (THE GUIDE
+// in probe_guide.glsl) and the sums from which this frame's probes teach them.
 struct CacheCell
 {
     uvec4 head;
     vec4 anchor;
     vec4 light[2];
+    vec4 guide[GuideLobes];
+    ivec4 learn[GuideLobes];
 };
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
@@ -248,6 +264,9 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
             }
             return vec3(0.0);
         }
+        // Without the bounces, the probe rays still make and keep the cells, which hold the guides (ProbeGuiding).
+        if (!(RAY_SCENE_BOUNCES))
+            return vec3(0.0);
         vec4 anchor = cells.cells[at].anchor;
         if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w))))
             return cells.cells[at].light[lastParity].rgb;

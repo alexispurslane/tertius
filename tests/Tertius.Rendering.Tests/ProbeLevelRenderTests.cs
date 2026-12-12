@@ -11,7 +11,7 @@ namespace Tertius.Rendering.Tests;
 /// that the rays bring.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class ProbeLevelRenderTests
+public sealed partial class ProbeLevelRenderTests
 {
     private const int Width = 320;
     private const int Height = 180;
@@ -81,15 +81,16 @@ public sealed class ProbeLevelRenderTests
 
     /// <summary>
     /// The same ceiling under the opening, read in each frame. One probe's 64 rays see the small opening in a few cells,
-    /// so its light changes much from frame to frame. The harmonics also gather the rays of the probes 2 tiles around,
+    /// so its light changes much from frame to frame. With plain rays (the guide of #243 off), the harmonics also gather
+    /// the rays of the probes 2 tiles around,
     /// and the patch's light then changes by about a fifth as much as with each probe's own rays alone (2.9% against
     /// 12.8%). Without the gather the ratio is about a half, so the bound of 0.35 keeps a margin on both sides.
     /// </summary>
     [Fact]
     public void TheNeighborsRaysQuietTheFlickerOfTheCeilingUnderTheOpening()
     {
-        double gathered = CeilingFlicker(reach: 2);
-        double alone = CeilingFlicker(reach: 0);
+        double gathered = CeilingFlicker(reach: 2, guiding: false);
+        double alone = CeilingFlicker(reach: 0, guiding: false);
         gathered
             .Should()
             .BeLessThan(
@@ -102,12 +103,13 @@ public sealed class ProbeLevelRenderTests
     /// The standard deviation of the ceiling patch's mean luminance from frame to frame, over its mean, with the harmonics
     /// gathering the rays of the probes <paramref name="reach"/> tiles around.
     /// </summary>
-    private static double CeilingFlicker(int reach) =>
+    private static double CeilingFlicker(int reach, bool guiding = true, bool both = false) =>
         WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
+            renderer.ScreenProbeGuiding = guiding;
             renderer.ScreenProbeFilterPasses = reach;
-            RenderSnapshot scene = RoomWithAnOpening(renderer);
+            RenderSnapshot scene = RoomWithAnOpening(renderer: renderer, both: both);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             double[] means = PatchMeans(renderer: renderer, scene: scene, settle: 40, frames: 60);
             double mean = means.Average();
@@ -127,11 +129,12 @@ public sealed class ProbeLevelRenderTests
         share.Should().BeInRange(0.92, 0.95);
     }
 
-    private static double CeilingUnderTheOpening(bool steering) =>
+    private static double CeilingUnderTheOpening(bool steering, bool guiding = true) =>
         WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
             renderer.ScreenProbeSteering = steering;
+            renderer.ScreenProbeGuiding = guiding;
             RenderSnapshot scene = RoomWithAnOpening(renderer);
             LookUp(scene: scene, at: CeilingPoint with { Y = RoomLow.Y + 0.1f });
             return MeanPatchLuminance(renderer: renderer, scene: scene, settle: 40, frames: 160);
@@ -249,7 +252,12 @@ public sealed class ProbeLevelRenderTests
     /// The room's six walls with the opening in the +x wall, and the glowing floor outside below the opening, 5 cm thick,
     /// whose own albedo is 0.
     /// </summary>
-    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer)
+    /// <summary>
+    /// The room with its opening in the +x wall. With <paramref name="both"/>, the -x wall has the mirror opening at
+    /// -<see cref="OpeningCenter"/>.X with its own glow below it, so the ceiling above the camera takes light from two
+    /// opposite sides, as the orbit cabin's ceiling takes it from its port and starboard windows.
+    /// </summary>
+    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer, bool both = false)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId white = renderer.CreateMaterial(White);
@@ -268,10 +276,9 @@ public sealed class ProbeLevelRenderTests
             z1 = OpeningCenter.Z + OpeningHalfZ;
         float y0 = OpeningCenter.Y - OpeningHalfY,
             y1 = OpeningCenter.Y + OpeningHalfY;
-        // The floor, the ceiling, and the -x, -z and +z walls.
+        // The floor, the ceiling, and the -z and +z walls.
         Add(white, outer0, outer1 with { Y = RoomLow.Y });
         Add(white, outer0 with { Y = RoomHigh.Y }, outer1);
-        Add(white, outer0, outer1 with { X = RoomLow.X });
         Add(white, outer0, outer1 with { Z = RoomLow.Z });
         Add(white, outer0 with { Z = RoomHigh.Z }, outer1);
         // The +x wall in four pieces around the opening.
@@ -280,6 +287,19 @@ public sealed class ProbeLevelRenderTests
         Add(white, new(x0, outer0.Y, z0), new(x1, y0, z1));
         Add(white, new(x0, y1, z0), new(x1, outer1.Y, z1));
         Add(glow, new(GlowX0, GlowY - 0.05f, -GlowHalfZ), new(GlowX1, GlowY, GlowHalfZ));
+        if (both)
+        {
+            // The -x wall in four pieces around the mirror opening, and the mirror glow.
+            float w0 = RoomLow.X - Wall,
+                w1 = RoomLow.X;
+            Add(white, new(w0, outer0.Y, outer0.Z), new(w1, outer1.Y, z0));
+            Add(white, new(w0, outer0.Y, z1), new(w1, outer1.Y, outer1.Z));
+            Add(white, new(w0, outer0.Y, z0), new(w1, y0, z1));
+            Add(white, new(w0, y1, z0), new(w1, outer1.Y, z1));
+            Add(glow, new(-GlowX1, GlowY - 0.05f, -GlowHalfZ), new(-GlowX0, GlowY, GlowHalfZ));
+        }
+        else
+            Add(white, outer0, outer1 with { X = RoomLow.X });
         return scene;
     }
 

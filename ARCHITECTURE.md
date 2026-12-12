@@ -2715,7 +2715,7 @@ The parts:
 Each frame, after the probes' rays and before the pixels' integration (`ScreenProbePass.Record`):
 
 1. "cache sweep" (`screen_probe_cache_sweep.comp`), one invocation per cell: it frees a cell that no read kept alive for 30 frames (`CacheDecay`), sets the anchor of a cell that has a claim, and lists the anchored cells with the arguments of the next dispatch.
-2. "cache update" (`screen_probe_cache.comp`), an indirect dispatch over the listed cells: half of the listed cells, by the parity of their key, trace one cosine-weighted ray from their anchor, lit as a probe ray's hit, cache read included. An update ray that misses reads `missRadiance` with the hemisphere of the anchor's instance, which a short ray from the anchor into its own surface finds. The other half carry their light over. Each update thus adds one more bounce. The cell's light is a running mean of at most 4 updates. The light has two copies by the parity of the frame, so the update reads last frame's light and writes this frame's.
+2. "cache update" (`screen_probe_cache.comp`), an indirect dispatch over the listed cells: half of the listed cells, by the parity of their key, trace cosine-weighted rays from their anchor, lit as a probe ray's hit, cache read included: 1 ray per cell (`CacheRays`), 4 in a warm-up. An update ray that misses reads `missRadiance` with the hemisphere of the anchor's instance, which a short ray from the anchor into its own surface finds. The other half carry their light over. Each update thus adds one more bounce. The cell's light is a running mean of at most 8 updates (`CacheMaxSamples`), 4 until #243 (see "The screen probes' guide"). The light has two copies by the parity of the frame, so the update reads last frame's light and writes this frame's.
 
 A hit adds `diffuseColor / π` times the cache's irradiance at its point to its direct light. The cache's light lags its sources by its loop: a bounce waits for the cell that lights it. The orbit cabin's floor reaches its level in about 80 frames. In the lamp hall, the probes' light reaches 90% of a lamp switch's change in 28 and 30 frames, against 28 and 26 without the cache.
 
@@ -2723,13 +2723,89 @@ A cold cache holds no light for the view: the cache started over, or the frame r
 
 1. The first 8 of them (`CutWarmUpTraces`) trace the probes' rays, each with the jitter of its frame. These rays make and claim the cells that the next frames' rays meet. A single trace left the floor at 71%, because the next frames' rays met cells that did not exist yet.
 2. The sweep anchors the claims of that one trace. Two traces before one sweep would let the second overwrite a claim whose ticket the first set, and the cell would keep an anchor in the wrong place.
-3. The update runs over every listed cell with 4 rays, the samples of a settled cell, and replaces its light, so each frame adds one whole bounce. It is a pipeline of its own, `screen_probe_cache.comp` under the specialization constant `ShaderConstants.CacheWarmUp`, so the update of every frame keeps its one ray a constant of its shader. With a count of rays read from the push constants, the update of every frame cost 0.03 ms more on the deck. Then the list of active cells starts empty again for the next sweep.
+3. The update runs over every listed cell with 4 rays and replaces its light, so each frame adds one whole bounce. It is a pipeline of its own, `screen_probe_cache.comp` under the specialization constant `ShaderConstants.CacheWarmUp`. Then the list of active cells starts empty again for the next sweep.
 
 Then the frame traces its own rays, which read the warm cache, and runs its own sweep and update. 32 bounces leave 0.8^33 of the light of a closed room of albedo 0.8. In the orbit cabin, the floor shows 102% of its long-run mean on the first frame after the cut, within the ±5% by which the settled floor itself wanders. The cut frame costs 18.2 ms on aleph at 1920 × 1080, against 7.1 ms for a cut frame without the warm-up and 5.2 ms for an ordinary frame (`docs/research/issue-234/README.md`). The frames after it cost what they did. `TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight` holds the first frame after a teleport within 10% of the settled frame, with the cache started over and with the cache kept.
 
-A cell lives while it lights the view. A probe ray's read keeps it alive, and so does the read of the update ray of a cell that a probe ray read in the last 30 frames. So the cells one bounce behind the view stay too. The cells of a room that the camera left are freed at most 60 frames after the last probe ray's read. Without that limit, the cells of a closed room kept each other alive through their update rays, and their update cost stayed.
+A cell lives while it lights the view. A probe ray's read keeps it alive, and so does a probe that stands in it (the guide's cell, `guideCell`), and the read of the update ray of a cell that a probe ray read, or a probe stood in, in the last 30 frames. So the cells one bounce behind the view stay too. The cells of a room that the camera left are freed at most 60 frames after the last probe ray's read. Without that limit, the cells of a closed room kept each other alive through their update rays, and their update cost stayed.
 
 The tests `InsideAGlowingClosedBoxEverySurfaceTakesTheGlowOfAllBouncesAsItsDiffuseLight` (all bounces in a closed box) and `ALitRoomLeavesTheDarkRoomBehindAThinWallDark` (a wall 2 cm thick, off the grid of the cells) hold the two rules. `TheSameFramesDrawTheSameImageTwiceWithTheCacheOn` holds the determinism, and `TheCellsOfARoomThatTheCameraLeftAreFreed` the life of a cell.
+
+#### The screen probes' guide
+
+Light that comes in through a small opening, such as a window, reaches a probe through a few of its 64 rays. Which rays find the opening changes from frame to frame, so a ceiling under the opening boiled: its light wandered slowly by more than the temporal filter could hide. The guide of issue #243 (`probe_guide.glsl`, `docs/research/issue-243/README.md`) lets each cache cell learn from which directions its light arrived, and aims part of the rays there. `TERTIUS_PROBE_GUIDING=0` turns it off. The guide knows nothing of windows, openings or rooms. A direction is bright whatever makes it so, and no scene marks an opening.
+
+The guide of a cell is four von Mises-Fisher lobes (vMF), one for each quarter of the hemisphere above the cell's side. The side is the normal rounded as the cache's key rounds it, so every probe and every ray of a cell agrees on the quarters. Two tangents of the side split the hemisphere by their signs (`guideQuarter`). A lobe has a mean direction μ and a sharpness κ, and learns only from the rays that leave in its quarter. The cell keeps each lobe as two sums over the rays that taught it (`guide[k]`): xyz the weighted directions R, and w the weights W. The mean resultant vector is m = R / W. Its length r grows from 0 to 1 as the directions gather into a narrower cone. μ = m / r, and κ = r (3 − r²) / (1 − r²) (Banerjee and others 2005), with r at most 0.995. This is the store of MCPG (Alber, Hanika and Dachsbacher 2025) without its Markov chains. The README's situation check says why.
+
+The sums lie in the cache's own axes, as the anchors do (see "The screen probes' cache"), so a hand-off into turned axes keeps every guide (#241). `teachGuide` turns each quarter's sum into those axes once, which a turn's linearity allows, and `guideOf` turns the lobes back into world axes. The quarters' two tangents follow the side in the cache's axes, and `guideQuarters` turns them into world axes once per probe. With the lobes in the frame's axes, the turned boarding test of #241 split 169 cells at the hand-off, under its bar of 175.
+
+The first guide had one lobe per cell. In the orbit cabin, the ceiling sees windows in the port and in the starboard wall, and their directions cancel in one mean. The ceiling's lobes had r of about 0.5 and pointed down at the floor, so the guide aimed at nothing, and the slow boil fell only from 1.360 to 1.295. Four quarters keep the two walls apart (`UnderTwoOppositeOpeningsTheCeilingsGuideLearnsBothDirections`).
+
+Each probe ray aims by the guide of the cache cell at the probe's own surface point (`guideCell`, slot 0 of the point's key):
+
+```glsl
+    Guide guide = guideOf(probeGuide);
+    ...
+    bool aimed = float(aimHash >> 8) / 16777216.0 < guide.share;
+    ...
+    vec3 direction = aimed ? guideSample(guide, aim) : rayDirection(rays[cell], index);
+    ...
+    float plan = planDensity(kinds[ends]);
+    float density = (1.0 - guide.share) * plan
+        + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
+    results[cell] = vec4(light / density, h.t);
+```
+
+where
+
+- `probeGuide` = the four lobes of the guide of the probe's cell, as the cell stores them.
+- `aimHash` = a hash of the probe, the ray and the frame, independent of the hash that places the plain rays in their cells.
+- `aim` = three numbers from 0 to 1, from further hashes of `aimHash`.
+- `guide` = the cell's four lobes, read once per probe (`guideOf`). A lobe aims only when its r is at least 0.3 (`GuideMinLength`). An aimed ray takes lobe k with the chance W_k over the sum of the aiming lobes' W.
+- `guide.share` = the chance that a ray aims: 0.5 (`GuideShare`) when at least one lobe aims, else 0.
+- `guideSample(guide, aim)` = a direction drawn from the guide for three numbers from 0 to 1: one picks the lobe, and two draw from it (Wood 1994).
+- `rayDirection(rays[cell], index)` = the direction of the ray that the steering plan gives this lane (see "Screen probes").
+- `ends` = the octahedral cell in which the ray's direction ends.
+- `planDensity(kind)` = the plan's rays per sr in that cell: 1 / Ω for a cell with its own ray, 4 / Ω for a split cell and 1 / (4 Ω) for a block's cell, where Ω = 4π / 64 is a cell's solid angle.
+- `guideDensity(guide, d)` = the density of the aimed rays at d, per sr: the sum over the aiming lobes of each lobe's chance times its density κ / (2π (1 − e^(−2κ))) e^(κ (μ·d − 1)).
+- `density` = the density q of all 64 rays together at the ray's direction, aimed and plain, per sr.
+- `results[cell]` = the ray's light over q, and its hit distance.
+
+A cell of the probe's map then sums the weighted light of every ray that ended in it, and divides by Ω. That is the balance heuristic of multiple importance sampling: the mean of a cell's light does not depend on the guide, only its noise does. At a share of 0 it gives the light of the cells of #242. A cell that no ray ended in now stores the miss distance and its own center as its point, where #242 kept the block ray's, so the filtered cells that steer the next frame can differ a little. The cell's point, which the harmonics and the filter read, is now the direction of one of those rays, packed as two 16-bit numbers. The ray is chosen by its share of the cell's light.
+
+The guide learns from the same rays. A ray of direction ω, light L and cosine c to the surface's normal brings f = lum(L) c. The plain rays' noise comes from where f² / D is large, so each ray weighs its direction by f² / (D q). After the rays, lane 0 sums the 64 weighted directions and weights by quarter, in a fixed order, and divides them by the probe's total weight. It adds the four results to the cell's sums (`teachGuide`, `learn[k]`), in fixed point of 1 / 4096, with integer atomics. Integer sums do not depend on the order of the probes, so the same frames give the same guide. A probe's four weights add up to 1, so the sum of a cell's weights counts the probes that taught it. Each frame's cache update folds the sums into the guide before its parity check (`foldGuide`): it moves each lobe's R and W toward their mean over the probes by 0.2 (`GuideRate`), or takes them whole if the guide is new. So the guide follows a change of the light within a few frames. The sweep clears the guide and the sums when it frees a cell. A probe's cell is slot 0 of its key. Unlike a read of the cache, `guideCell` does not check that the probe's point sees the cell's anchor, because that check's guard ray cost about 0.12 ms on the deck. So a probe behind a thin wall that splits a cell reads and teaches the guide of the other side. The balance heuristic keeps its light right, and only its noise can grow.
+
+The cache update's ray aims by the guide of its own cell too, with the same share and with the cosine density of the plain ray in place of the plan's:
+
+```glsl
+        float density = (1.0 - guide.share) * cosine / PI
+            + (guide.share > 0.0 ? guide.share * guideDensity(guide, direction) : 0.0);
+        sum += density > 0.0 ? light * cosine / density : vec3(0.0);
+```
+
+where `cosine` is the cosine of the ray to the anchor's normal, `light` the ray's light, and `sum` the irradiance of the cell's rays before the division by their count. The update's rays do not teach the guide. A cell that no probe stands in learns nothing, so its rays stay plain.
+
+In the orbit cabin, 63% of the ceiling's light comes through the cache: the probe rays through the windows hit the hull outside, and the cache gives that hull's light. So the cache's own noise limits what the guide can quiet. #243 measured four ways to quiet it, with the slow boil over seven windows of 150 frames as a share of main's, the frames after the airlock's outer door closes until the chamber stays under 2% of its open light (main 119), and the added GPU time on the deck:
+
+| Cache rule | Slow boil | Airlock | Deck |
+|---|---|---|---|
+| 4 rays in the cells that the probes read, mean of 4 | 0.71 | 118 | +0.97 ms |
+| 2 rays in those cells, mean of 8 | 0.69 | 164 | +0.40 ms |
+| 4 rays in those cells only while their updates vary, mean of 4 | 0.72 | 118 | +0.93 ms |
+| 1 ray, mean of 16 | 0.70 | 261 | +0.04 ms |
+| **1 ray, mean of 8** | **0.72** | **163** | **+0.04 ms** |
+
+The cache keeps 1 ray (`CacheRays`) and a running mean of 8 updates (`CacheMaxSamples`). On the deck almost every cell varies, so the variance rule saved nothing there. With this rule the guide adds 0.36 ms to the deck and 0.26 ms to the orbit cabin. The README's section "The cache's noise" gives the measurements.
+
+The cache runs under the guide even when its bounces are off (`ScreenProbePass.UsesCache`), because the guide lives in its cells. Then `cachedIrradiance` returns 0 before its guard ray, so the hits keep one bounce. A cell holds 192 bytes with the guide (`CacheCellBytes`), so the table takes 48 MB.
+
+`ProbeLevelRenderTests` hold the guide in a box lit through an opening without glass and without any mark, and through two openings in opposite walls:
+
+- The ceiling's lobes point at the opening within 15°. Under two openings, 9 cells in 10 hold a lobe at each.
+- The guided ceiling flickers less than 0.7 times the plain one, under one opening and under two. Under two, the one-lobe guide flickered more than plain rays (3.1% against 2.2%).
+- The guided ceiling's level matches the plain rays' within 2%.
+- With the cache's bounces on, the ceiling's cache cells hold within 3% of their light with plain rays (`UnderAnOpeningTheCeilingsCacheCellsTakeTheLevelOfPlainRaysWithTheGuide`).
+- When the opening closes, the ceiling falls below 2% of its old light within 20 frames and stays there.
 
 ### Contact occlusion
 
