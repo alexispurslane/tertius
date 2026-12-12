@@ -427,6 +427,29 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The glossy floor and the eye turn at half the deck's rate past the distant doorway alone, with no lamps, and the
+    /// floor flickers at most <see cref="CalmShare"/> times as much as when nothing turns (#279). Without the lamps'
+    /// sparkles, whose noise widens each pixel's box and raises the still view's flicker, the doorway's slowly moving
+    /// edge leaves the box. Where the long history then moved to the box's edge and held ShortCap frames, its light
+    /// followed in steps, and the floor flickered 2.2 times as much as the still view, and 3.3 times at the deck's rate.
+    /// With the history cut in the share by which it left the box, 1.25 times, and 1.6 times at the deck's rate. So this
+    /// test does not cover the deck's own rate at this scene's contrast. The doorway's edge against the black changes the
+    /// light faster than any shape on the deck's floor, whose flicker under the spin is 1.12 times the spin-stopped view's
+    /// with the cut. No measure ties half the rate to the deck. It is a rate at which main fails the bound and the cut
+    /// passes it.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorUnderADistantLightWithoutSparklesThatTurnsAtHalfTheDecksRateStaysCalm()
+    {
+        float still = UnderATurningDistantLight(turn: 0, lamps: false).Flicker;
+        float flicker = UnderATurningDistantLight(turn: DeckTurn / 2, lamps: false).Flicker;
+        output.WriteLine(
+            $"flicker {flicker:F4} against {still:F4} still, the light without lamps turning at half the deck's rate"
+        );
+        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the long history carries the slow edge of the light");
+    }
+
+    /// <summary>
     /// The rate, in rad per frame, at which the station's deck sees the Earth turn: the station's spin (#270). The deck's
     /// probes see the Earth's light move by this angle per frame.
     /// </summary>
