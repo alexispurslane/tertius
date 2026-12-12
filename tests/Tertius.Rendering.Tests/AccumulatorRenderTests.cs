@@ -44,6 +44,19 @@ public sealed partial class AccumulatorRenderTests
     /// </summary>
     private static readonly SignalParameters NarrowParameters = Parameters with { Confidence = new NarrowBox() };
 
+    /// <summary>
+    /// The reflections' parameters under the narrow box (<see cref="NarrowBox"/>), for the tests of its own rules: the
+    /// short-history fix, the clamp to the fast histories' spread and the reflected place's hit test. The reflections'
+    /// spread box (<see cref="SpreadBox"/>) reads the spread of the sample's rays instead, and these tests' samples carry
+    /// none, so that box would hold the history to the sample.
+    /// </summary>
+    /// <param name="reflectedPlaceBelow">The roughness below which reprojection also tests the reflected point.</param>
+    internal static SignalParameters NarrowSpecular(float reflectedPlaceBelow) =>
+        SignalParameters.Specular(reflectedPlaceBelow) with
+        {
+            Confidence = new NarrowBox(),
+        };
+
     /// <summary>The ambient light of the scenes, the same from the sky and from the ground, so that the environment's
     /// closed form is this light in every direction.</summary>
     private static readonly Vector3 Ambient = new(0.2f, 0.3f, 0.4f);
@@ -705,8 +718,8 @@ public sealed partial class AccumulatorRenderTests
         // The camera steps 1 m to the right along a mirror 20 m away, whose hits lie 20 m behind it. The mirror's points
         // move 1.56 px to the left, the reflected points 40 m away 0.78 px. So the surface point of the column before the
         // last lay past the last image's edge, and its reflected point inside it. The diffuse signal has the surface
-        // place alone.
-        SignalParameters parameters = specular ? SignalParameters.Specular(0.4f) : Parameters;
+        // place alone. The narrow box chooses one place and tests the hit distance there.
+        SignalParameters parameters = specular ? NarrowSpecular(0.4f) : Parameters;
         (VulkanRenderer renderer, SamplePass sample, RenderSnapshot scene) = Accumulating(
             parameters: parameters with
             {
@@ -780,7 +793,7 @@ public sealed partial class AccumulatorRenderTests
     public void OneBrightSampleDoesNotRestartAnOtherwiseUnchangedRoughReflectionsHistory()
     {
         (VulkanRenderer renderer, SamplePass sample, RenderSnapshot scene) = Accumulating(
-            parameters: SignalParameters.Specular(0.4f),
+            parameters: NarrowSpecular(0.4f),
             roughness: 0.38f
         );
         try
@@ -2190,7 +2203,7 @@ public sealed partial class AccumulatorRenderTests
 
         [Fact]
         public void BrighterSamplesDoNotReceiveExtraDistanceWeight() =>
-            WithHistory(
+            WithNarrowHistory(
                 (renderer, sample, scene) =>
                 {
                     sample.Value = new(x: 1, y: 1, z: 1, w: 8);
@@ -2324,10 +2337,21 @@ public sealed partial class AccumulatorRenderTests
             return (support > 0 ? guide[center] / support : 0, support);
         }
 
+        /// <summary>Runs <paramref name="action"/> under the narrow box (<see cref="NarrowSpecular"/>).</summary>
+        private static void WithNarrowHistory(Action<VulkanRenderer, SamplePass, RenderSnapshot> action) =>
+            Run(action: action, enabled: true, repair: false, narrow: true);
+
         private static void WithHistory(
             Action<VulkanRenderer, SamplePass, RenderSnapshot> action,
             bool enabled = true,
             bool repair = false
+        ) => Run(action: action, enabled: enabled, repair: repair, narrow: repair);
+
+        private static void Run(
+            Action<VulkanRenderer, SamplePass, RenderSnapshot> action,
+            bool enabled,
+            bool repair,
+            bool narrow
         )
         {
             string? previous = Environment.GetEnvironmentVariable("TERTIUS_REFLECTION_SHARING");
@@ -2336,7 +2360,7 @@ public sealed partial class AccumulatorRenderTests
             {
                 Environment.SetEnvironmentVariable("TERTIUS_REFLECTION_SHARING", enabled ? "1" : null);
                 (VulkanRenderer created, SamplePass sample, RenderSnapshot scene) = Accumulating(
-                    parameters: SignalParameters.Specular(0) with
+                    parameters: (narrow ? NarrowSpecular(0) : SignalParameters.Specular(0)) with
                     {
                         Cap = 4,
                         SmoothCap = 4,
@@ -2399,7 +2423,7 @@ public sealed partial class AccumulatorRenderTests
         [InlineData("")]
         [InlineData("precise-uncapped")]
         public void ALongAcceptedHistoryRetainsRadianceUpdatesSmallerThanHalfPrecisionCanStore(string? mode) =>
-            WithHistory(
+            WithNarrowHistory(
                 mode,
                 0.8f,
                 (renderer, sample, scene) =>
@@ -2529,6 +2553,20 @@ public sealed partial class AccumulatorRenderTests
             string? mode,
             float roughness,
             Action<VulkanRenderer, SamplePass, RenderSnapshot> action
+        ) => Run(mode: mode, roughness: roughness, action: action, parameters: SignalParameters.Specular(0));
+
+        /// <summary>Runs <paramref name="action"/> under the narrow box (<see cref="NarrowSpecular"/>).</summary>
+        private static void WithNarrowHistory(
+            string? mode,
+            float roughness,
+            Action<VulkanRenderer, SamplePass, RenderSnapshot> action
+        ) => Run(mode: mode, roughness: roughness, action: action, parameters: NarrowSpecular(0));
+
+        private static void Run(
+            string? mode,
+            float roughness,
+            Action<VulkanRenderer, SamplePass, RenderSnapshot> action,
+            SignalParameters parameters
         )
         {
             string? previous = Environment.GetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY");
@@ -2537,7 +2575,7 @@ public sealed partial class AccumulatorRenderTests
             {
                 Environment.SetEnvironmentVariable("TERTIUS_SPECULAR_HISTORY", mode);
                 (VulkanRenderer created, SamplePass sample, RenderSnapshot scene) = Accumulating(
-                    parameters: SignalParameters.Specular(0),
+                    parameters: parameters,
                     roughness: roughness
                 );
                 renderer = created;
@@ -2627,7 +2665,7 @@ public sealed partial class AccumulatorRenderTests
         public void AReflectionWithARecentLightCodeIsCutToFullRateFrames(string? mode) =>
             WithHistory(
                 mode,
-                parameters: SignalParameters.Specular(0),
+                parameters: NarrowSpecular(0),
                 (renderer, sample, scene) =>
                 {
                     // The reflected light doubles, and the top left pixel of each block brings the light code 3. The rise
