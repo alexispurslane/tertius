@@ -3,8 +3,9 @@
 #
 #   nix develop --command bash tools/ab-timing/ab_run.sh <out-dir> <script> <runs> <tree>...
 #
-# Each <tree> is either <name>=<path> or <path> (using the folder's basename as <name>). The script builds the Release
-# demo of each tree once before taking the GPU lock. Then it holds the exclusive GPU lock through tools/gpu-lock.sh,
+# Each <tree> is either <name>=<path> or <path> (using the folder's basename as <name>). The script publishes the demo
+# of each tree once with ReadyToRun (tools/demo-publish.sh) before taking the GPU lock, so that no first-time code path
+# of a run waits for the JIT. Then it holds the exclusive GPU lock through tools/gpu-lock.sh,
 # warms up the GPU with one discarded run of the first tree, and runs each tree <runs> times on its own copy of
 # <script>. Even rounds reverse the tree order (A B, B A, A B, ...) so clock or thermal drift falls on all sides alike.
 #
@@ -14,11 +15,12 @@
 #   warm-up.log                          stdout and stderr of the discarded warm-up run
 #   clocks.csv                           GPU clocks, temperatures, power and load sampled every 500 ms (AMD sysfs or nvidia-smi)
 #   trees.txt                            name, absolute path and git commit of each timed tree
+#   publish-<name>.log                   the output of each tree's publish
 #
 # Environment options:
 #   DEMO_ARGS      replaces the demo options after --headless and --out (default: '--size 1920x1080 --video none')
 #   AB_AMD_CARD    explicit AMD DRM device folder (for example /sys/class/drm/card1/device)
-#   AB_SKIP_BUILD  set to 1 to skip `dotnet build src/Tertius.Demo -c Release`
+#   AB_SKIP_BUILD  set to 1 to skip the publish and run each tree's last published demo
 #   AB_NO_LOCK     set to 1 to skip tools/gpu-lock.sh (also skipped when TERTIUS_GPU_LOCK_HELD is set)
 #   AB_NO_CLOCKS   set to 1 to skip clocks.csv sampling
 set -euo pipefail
@@ -78,6 +80,7 @@ done
 demo_args=${DEMO_ARGS:---size 1920x1080 --video none}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tools_dir=$(cd "$script_dir/.." && pwd)
+source "$tools_dir/demo-publish.sh"
 
 mkdir -p "$out_dir/out"
 
@@ -89,8 +92,9 @@ if [[ "$locked" -eq 0 ]]; then
         commit=$(git -C "$path" rev-parse HEAD 2> /dev/null || echo "unknown")
         echo "$name $path $commit" >> "$out_dir/out/trees.txt"
         if [[ "${AB_SKIP_BUILD:-0}" != "1" ]]; then
-            echo "building $name ($path @ ${commit:0:9})"
-            (cd "$path" && dotnet build src/Tertius.Demo -c Release -nologo -v:q | tail -3)
+            echo "publishing $name ($path @ ${commit:0:9})"
+            publish_log="$out_dir/out/publish-$name.log"
+            (cd "$path" && publish_demo "$publish_log") || { tail -20 "$publish_log" >&2; exit 1; }
         fi
     done
 
@@ -179,7 +183,7 @@ start_clock_logger
 echo "warming up with ${names[0]}"
 echo "warm-up" > "$out_dir/out/.phase"
 # shellcheck disable=SC2086 # DEMO_ARGS holds several options.
-(cd "${paths[0]}" && src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo --script "$script" --headless \
+(cd "${paths[0]}" && "$demo_binary" --script "$script" --headless \
     --out "$out_dir/out/warm-up" $demo_args) > "$out_dir/out/warm-up.log" 2>&1 || {
     tail -20 "$out_dir/out/warm-up.log" >&2
     exit 1
@@ -200,7 +204,7 @@ for ((round = 1; round <= runs; round++)); do
         log="$out_dir/out/$name/run-$round.log"
         echo "${name}-run-${round}" > "$out_dir/out/.phase"
         # shellcheck disable=SC2086 # DEMO_ARGS holds several options.
-        if ! (cd "$path" && src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo --script "$script" --headless \
+        if ! (cd "$path" && "$demo_binary" --script "$script" --headless \
             --out "$out_dir/out/$name/run-$round" $demo_args) > "$log" 2>&1; then
             echo "run $round of $name failed:" >&2
             tail -20 "$log" >&2
