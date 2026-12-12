@@ -228,6 +228,9 @@ public sealed class FrameHistoryTests
 
         pending.Reset.Should().BeFalse("a hand-off changes the coordinates, not the world (issue #237)");
         pending
+            .KeepsTheLastAxes.Should()
+            .BeTrue("the shuttle has the surface's axes, so the new camera's map takes the old one without a refresh");
+        pending
             .RefreshesEveryFace.Should()
             .BeFalse("the chain's Keeps refreshes the maps whose frames changed, and a doorway hides no extra cost");
     }
@@ -370,6 +373,9 @@ public sealed class FrameHistoryTests
         PreviousView previous = pending.PreviousViewOf(CameraOf(inShuttle));
 
         pending.Reset.Should().BeFalse("a hand-off changes the coordinates, not the world");
+        pending
+            .KeepsTheLastAxes.Should()
+            .BeTrue("a turn of 8 µrad moves a face of the map by less than a texel, so the map can take the old one");
         var expected = exact.Rotate(new Double3(0.05, 0, 0)).ToVector3();
         Vector3.Distance(previous.Eye, expected).Should().BeLessThan(1e-3f, $"the last eye is {previous.Eye}");
         previous.Turn.Should().Be(axes);
