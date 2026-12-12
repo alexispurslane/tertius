@@ -38,8 +38,8 @@ public sealed class ResolveSharedReflectionTests
                 shared[at + channel]
                     .Should()
                     .BeApproximately(
-                        own[at + channel],
-                        RecordedDensityShare * own[at + channel],
+                        OwnRayAlone(own[at + channel], shared[at + channel]),
+                        RecordedDensityShare * OwnRayAlone(own[at + channel], shared[at + channel]),
                         "the shared ray counts with the pixel's own density, which the own ray records to 1/128 stop"
                     );
             compared++;
@@ -61,8 +61,8 @@ public sealed class ResolveSharedReflectionTests
             shared[at]
                 .Should()
                 .BeApproximately(
-                    own[at],
-                    RecordedDensityShare * own[at],
+                    OwnRayAlone(own[at], shared[at]),
+                    RecordedDensityShare * OwnRayAlone(own[at], shared[at]),
                     "the block's ray was drawn at a share of 1/8, which the pixel's mixture takes from the block guide, "
                         + "though the pixel's own share is 0 in this unlit scene"
                 );
@@ -70,6 +70,15 @@ public sealed class ResolveSharedReflectionTests
         }
         compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
     }
+
+    /// <summary>
+    /// The own ray's weighed light alone, from the own setup's sample <paramref name="own"/> and the shared setup's
+    /// <paramref name="shared"/>. Inside a group on the floor, the own setup's sample is the mean of the pixel's own ray
+    /// and its four nearest blocks' rays, and each block's ray weighs as in the shared setup, whose sample is that ray
+    /// alone. So own = (ownRay + 4 shared) / 5, and a difference between the two rays' weights keeps its full size here
+    /// instead of a fifth of it.
+    /// </summary>
+    private static float OwnRayAlone(float own, float shared) => 5 * own - 4 * shared;
 
     /// <summary>
     /// Whether the four nearest blocks of <paramref name="pixel"/>, whose rays its sample takes where they fit it, all lie
