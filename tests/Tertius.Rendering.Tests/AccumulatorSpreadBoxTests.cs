@@ -107,6 +107,25 @@ public sealed partial class AccumulatorRenderTests
             );
 
         [Theory]
+        [InlineData(true, 1.2f, 2)]
+        [InlineData(false, 1, 1)]
+        public void OnlyAPixelThatTracesRaysFiltersItsSample(bool traced, float least, float most) =>
+            WithSpreadBox(
+                (renderer, sample, scene) =>
+                {
+                    // The samples alternate between 1 and 2 by column, and the center pixel's is 1. The filter mixes in
+                    // its neighbors' 2. A pixel too rough for the trace has no rays, and keeps its own sample.
+                    sample.Spread = 1;
+                    sample.Traced = traced;
+                    sample.Samples = (column, _) => new(new Vector3(1 + column % 2), 1);
+
+                    renderer.Render(scene, 1);
+
+                    CenterOf(renderer, sample, part: 0).Light.X.Should().BeInRange(least, most);
+                }
+            );
+
+        [Theory]
         [InlineData(1e-30f)]
         [InlineData(1e30f)]
         public void TheSpreadBoxKeepsThePhysicalSpreadOfVerySmallAndLargeSamples(float radiance) =>

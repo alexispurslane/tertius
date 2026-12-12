@@ -54,7 +54,8 @@ const int CentreRadius = 2;
 const float EdgeStopSpreads = 4.0;
 
 // The share of the filter's effective samples, (Σw)² / Σw², that the box counts as independent: neighboring pixels share
-// most of their rays (#255), so their samples are far from independent. Measured on the glossy floor walks (#268).
+// most of their rays (#255), so the samples of a whole square are far from independent. Measured on the glossy floor
+// walks (#268) with every pixel of the square as a tap. The sparse taps of a wider square stand for all of its pixels.
 const float IndependentShare = 0.06;
 
 // The share of the centre's samples that the edge stop counts as independent: four times IndependentShare. Measured
@@ -156,24 +157,42 @@ HISTORY_READER(lastFastAt, lastFast)
 HISTORY_READER(lastSlowAt, slowHistory)
 HISTORY_READER(lastReflectionGuideAt, reflectionGuide)
 
-// The mean luminance of this frame's finite samples on the same surface over the square of `radius` around the pixel.
+// The taps of a square of `radius` around a pixel (filterTapOf): the whole square up to a radius of WholeSquareRadius,
+// else 5 × 5 places at 0, half the radius and the radius on each side of the pixel, rounded away from it. So a filter
+// reads at most 49 taps, where the whole square of radius 5 read 121. A sparse grid at a radius of 3 raised the edge
+// error at roughness 0.1 past main's.
+const int WholeSquareRadius = 3;
+
+int filterTapCount(int radius)
+{
+    return radius <= WholeSquareRadius ? (2 * radius + 1) * (2 * radius + 1) : 25;
+}
+
+ivec2 filterTapOf(int tap, int radius)
+{
+    if (radius <= WholeSquareRadius)
+        return ivec2(tap % (2 * radius + 1) - radius, tap / (2 * radius + 1) - radius);
+    vec2 place = vec2(float(tap % 5 - 2), float(tap / 5 - 2)) * float(radius) / 2.0;
+    return ivec2(sign(place) * floor(abs(place) + 0.5));
+}
+
+// The mean luminance of the finite samples of the pixel's surface at the taps of a square of `radius`, 0 without one.
 float meanSampleLuminance(ivec2 pixel, int radius)
 {
     SurfaceKey key = surfaceKeyAt(pixel);
     float sum = 0.0;
     float count = 0.0;
-    for (int y = -radius; y <= radius; y++)
-        for (int x = -radius; x <= radius; x++)
-        {
-            ivec2 neighbor = pixel + ivec2(x, y);
-            if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
-                continue;
-            vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
-            if (!finiteSample(sampled))
-                continue;
-            sum += luminance(sampled);
-            count += 1.0;
-        }
+    for (int tap = 0; tap < filterTapCount(radius); tap++)
+    {
+        ivec2 neighbor = pixel + filterTapOf(tap, radius);
+        if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+            continue;
+        vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
+        if (!finiteSample(sampled))
+            continue;
+        sum += luminance(sampled);
+        count += 1.0;
+    }
     return count > 0.0 ? sum / count : 0.0;
 }
 
@@ -202,34 +221,33 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
     SurfaceKey key = surfaceKeyAt(pixel);
     ScaledSquares variances = noSquares();
     float taps = 0.0;
-    for (int y = -radius; y <= radius; y++)
-        for (int x = -radius; x <= radius; x++)
-        {
-            ivec2 neighbor = pixel + ivec2(x, y);
-            if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
-                continue;
-            float spread = imageLoad(sampleSpread, neighbor).r;
-            addSquare(variances, spread);
-            taps += 1.0;
-        }
+    for (int tap = 0; tap < filterTapCount(radius); tap++)
+    {
+        ivec2 neighbor = pixel + filterTapOf(tap, radius);
+        if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+            continue;
+        addSquare(variances, imageLoad(sampleSpread, neighbor).r);
+        taps += 1.0;
+    }
     float spread = rootMeanSquareOf(variances, taps);
 
     float centre = 0.0;
     float centreTaps = 0.0;
-    for (int y = -CentreRadius; y <= CentreRadius; y++)
-        for (int x = -CentreRadius; x <= CentreRadius; x++)
-        {
-            ivec2 neighbor = pixel + ivec2(x, y);
-            if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
-                continue;
-            vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
-            if (!finiteSample(sampled))
-                continue;
-            centre += luminance(sampled);
-            centreTaps += 1.0;
-        }
+    for (int tap = 0; tap < filterTapCount(CentreRadius); tap++)
+    {
+        ivec2 neighbor = pixel + filterTapOf(tap, CentreRadius);
+        if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+            continue;
+        vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
+        if (!finiteSample(sampled))
+            continue;
+        centre += luminance(sampled);
+        centreTaps += 1.0;
+    }
     centre /= max(centreTaps, 1.0);
-    float centreSpread = spread / sqrt(max(centreTaps * CentreIndependentShare, 1.0));
+    float centreSquarePixels = float((2 * CentreRadius + 1) * (2 * CentreRadius + 1));
+    float centreSpread = spread
+        / sqrt(max(centreTaps * CentreIndependentShare * centreSquarePixels / float(filterTapCount(CentreRadius)), 1.0));
 
     // The mean is a step from the pixel's own sample, so that equal samples give exactly that sample.
     vec3 own = imageLoad(sampleImage, pixel).rgb;
@@ -241,32 +259,32 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
     vec2 squaredOffsets = vec2(0.0);
     vec2 offsetSteps = vec2(0.0);
     float luminanceSteps = 0.0;
-    for (int y = -radius; y <= radius; y++)
-        for (int x = -radius; x <= radius; x++)
-        {
-            ivec2 neighbor = pixel + ivec2(x, y);
-            if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
-                continue;
-            vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
-            if (!finiteSample(sampled))
-                continue;
-            float weight =
-                exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6));
-            steps += weight * (sampled - own);
-            weights += weight;
-            squaredWeights += weight * weight;
-            vec2 offset = vec2(x, y);
-            float step = luminance(sampled - own);
-            offsets += weight * offset;
-            squaredOffsets += weight * offset * offset;
-            offsetSteps += weight * offset * step;
-            luminanceSteps += weight * step;
-        }
+    for (int tap = 0; tap < filterTapCount(radius); tap++)
+    {
+        ivec2 offset = filterTapOf(tap, radius);
+        ivec2 neighbor = pixel + offset;
+        if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+            continue;
+        vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
+        if (!finiteSample(sampled))
+            continue;
+        float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6));
+        steps += weight * (sampled - own);
+        weights += weight;
+        squaredWeights += weight * weight;
+        float step = luminance(sampled - own);
+        offsets += weight * vec2(offset);
+        squaredOffsets += weight * vec2(offset * offset);
+        offsetSteps += weight * vec2(offset) * step;
+        luminanceSteps += weight * step;
+    }
     // Where the spread is 0, every sample off the centre weighs 0, and the pixel keeps its own sample.
     FilteredSample filtered;
     filtered.light = weights > 0.0 ? own + steps / weights : own;
     filtered.spread = spread;
-    filtered.independent = weights > 0.0 ? max(weights * weights / squaredWeights * IndependentShare, 1.0) : 1.0;
+    float squarePixels = float((2 * radius + 1) * (2 * radius + 1));
+    float share = IndependentShare * squarePixels / float(filterTapCount(radius));
+    filtered.independent = weights > 0.0 ? max(weights * weights / squaredWeights * share, 1.0) : 1.0;
     filtered.gradient = vec2(0.0);
     if (weights > 0.0)
     {
@@ -487,7 +505,10 @@ void main()
     FilteredSample filtered;
     if (filters)
     {
-        filtered = filteredSampleAt(pixel, filterRadiusOf(roughness));
+        // A pixel too rough for the trace has no rays, and its sample no spread: the filter would weigh only its own
+        // sample, so it reads no taps.
+        bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
+        filtered = traced ? filteredSampleAt(pixel, filterRadiusOf(roughness)) : FilteredSample(sampled, 0.0, 1.0, vec2(0.0));
         slowSample = filtered.light;
     }
 #endif

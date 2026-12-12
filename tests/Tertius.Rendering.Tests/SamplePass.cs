@@ -34,6 +34,12 @@ internal sealed unsafe class SamplePass(TemporalSignal signal, DeviceAllocator a
     /// </summary>
     public float Spread { get; set; }
 
+    /// <summary>
+    /// Whether every pixel traces rays (TemporalSignal.SpreadFormat): true, the default, as the resolve writes it below the
+    /// trace's top roughness. False writes −1 in the spread's g, as above it.
+    /// </summary>
+    public bool Traced { get; set; } = true;
+
     /// <summary>The signal whose samples the pass writes.</summary>
     public TemporalSignal Signal => signal;
 
@@ -102,10 +108,10 @@ internal sealed unsafe class SamplePass(TemporalSignal signal, DeviceAllocator a
                 );
     }
 
-    /// <summary>Clears each part's sample spread to <see cref="Spread"/>.</summary>
+    /// <summary>Clears each part's sample spread to <see cref="Spread"/> and <see cref="Traced"/>.</summary>
     private void ClearSpreads(FrameContext context)
     {
-        var spread = new ClearColorValue(float32_0: Spread);
+        var spread = new ClearColorValue(float32_0: Spread, float32_1: Traced ? 0 : -1);
         var whole = new ImageSubresourceRange(
             aspectMask: ImageAspectFlags.ColorBit,
             baseMipLevel: 0,

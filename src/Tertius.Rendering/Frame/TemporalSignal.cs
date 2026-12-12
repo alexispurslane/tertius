@@ -61,7 +61,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
     /// <summary>
     /// The format of the specular sample's spread (<see cref="SampleSpread(int)"/>): r the standard deviation of the
     /// luminance of the sample, the mean of its rays, in scene radiance; g 1 where one of those rays hit a moved surface,
-    /// else 0.
+    /// 0 where none did, and −1 where the pixel traces no rays.
     /// </summary>
     public const Format SpreadFormat = Format.R32G32Sfloat;
 

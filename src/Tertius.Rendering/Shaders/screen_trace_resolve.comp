@@ -147,7 +147,7 @@ void main()
         imageStore(specularSample, pixel, vec4(0.0));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
         imageStore(specularSampleAge, pixel, uvec4(0u));
-        imageStore(specularSpread, pixel, vec4(0.0));
+        imageStore(specularSpread, pixel, vec4(0.0, -1.0, 0.0, 0.0));
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
         imageStore(uncoveredDiagnostic, pixel, vec4(-1.0, 0.0, 0.0, 0.0));
@@ -197,7 +197,9 @@ void main()
     imageStore(specularSample, pixel, vec4(specularLight, hitDistance));
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     imageStore(specularSampleAge, pixel, uvec4(sampleAgeOf(ageCode, movesOnScreenAt(pixel) || moved)));
-    imageStore(specularSpread, pixel, vec4(spread, moved ? 1.0 : 0.0, 0.0, 0.0));
+    // g: 1 where a ray hit a moved surface, 0 where none did, −1 where the pixel traces no rays.
+    float rayHits = startsReflection(p) ? (moved ? 1.0 : 0.0) : -1.0;
+    imageStore(specularSpread, pixel, vec4(spread, rayHits, 0.0, 0.0));
 #endif
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
     imageStore(uncoveredDiagnostic, pixel, vec4(float(seenCode) - 1.0, 0.0, 0.0, 0.0));
