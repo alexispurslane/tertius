@@ -623,15 +623,16 @@ public sealed class ScreenProbeRenderTests
 
     /// <summary>
     /// The camera inside the closed box looks straight down at the mirror floor, so every ray of the mirror leaves the
-    /// screen toward the ceiling behind the camera. A miss reads the environment, which holds the light at the eye, and
-    /// takes the probes' share of it at the floor, as the composite's broad reflection does: the probes see no light where
-    /// the environment sees the sky, so the share is near 0.
+    /// screen toward the ceiling behind the camera. Without the hardware reflections, the rays walk the screen. A miss
+    /// reads the environment, which holds the light at the eye, and takes the probes' share of it at the floor, as the
+    /// composite's broad reflection does: the probes see no light where the environment sees the sky, so the share is
+    /// near 0.
     /// </summary>
     [Fact]
     public void InsideAClosedBoxAMirrorFloorWhoseRaysLeaveTheScreenTakesTheProbesShareOfTheEnvironment()
     {
-        float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90);
-        float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90);
+        float lit = MeanLuminanceOverAMirrorFloor(screenProbes: false, pitch: -90, hardwareReflections: false);
+        float probed = MeanLuminanceOverAMirrorFloor(screenProbes: true, pitch: -90, hardwareReflections: false);
         lit.Should().BeGreaterThan(0.02f, "a miss reads the environment's light without the probes");
         probed
             .Should()
@@ -642,14 +643,15 @@ public sealed class ScreenProbeRenderTests
     /// The mean luminance of the image of the closed box with a mirror floor, under the screen tracer, with the camera
     /// turned <paramref name="pitch"/> degrees about the x axis, negative down.
     /// </summary>
-    private static float MeanLuminanceOverAMirrorFloor(bool screenProbes, float pitch)
+    private static float MeanLuminanceOverAMirrorFloor(bool screenProbes, float pitch, bool hardwareReflections = true)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
-            screenProbes: screenProbes
+            screenProbes: screenProbes,
+            hardwareReflections: hardwareReflections
         );
         try
         {
@@ -730,9 +732,10 @@ public sealed class ScreenProbeRenderTests
     /// <summary>
     /// A mirror floor under the open sky of the hemisphere, seen straight down: every ray of the mirror leaves the screen
     /// toward the sky. The scene has no star, so the sky alone lights the mirror: a star's highlight would outshine the
-    /// sky's reflection. The probes on the floor see the same sky as the environment, so their share is near 1 and a
-    /// miss keeps the environment's reflection whole, as it does without the probes. A miss that read no probe share
-    /// would be black.
+    /// sky's reflection. Without the hardware reflections, the rays walk the screen, and a miss takes the probes' share of
+    /// the environment. The probes on the floor see the same sky as the environment, so their share is near 1 and a miss
+    /// keeps the environment's reflection whole, as it does without the probes. A miss that read no probe share would be
+    /// black.
     /// </summary>
     [Fact]
     public void UnderAnOpenSkyAMirrorFloorWhoseRaysLeaveTheScreenKeepsTheEnvironmentsReflection()
@@ -980,7 +983,8 @@ public sealed class ScreenProbeRenderTests
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
-            screenProbes: screenProbes
+            screenProbes: screenProbes,
+            hardwareReflections: false
         );
         try
         {

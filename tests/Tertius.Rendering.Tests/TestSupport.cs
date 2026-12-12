@@ -75,7 +75,8 @@ internal static class Gpu
         bool stepTimestamps = false,
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
-        bool screenProbes = false
+        bool screenProbes = false,
+        bool hardwareReflections = true
     ) =>
         CreateHeadless(
             new()
@@ -104,6 +105,8 @@ internal static class Gpu
                 ContactOcclusion = contactOcclusion,
                 ContactOcclusionSlices = contactOcclusionSlices,
                 ScreenProbes = screenProbes,
+                // Set here, so that TERTIUS_HARDWARE_REFLECTIONS in the environment does not switch the tests' path.
+                HardwareReflections = hardwareReflections,
             }
         );
 
