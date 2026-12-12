@@ -3,8 +3,9 @@
 // reprojected through the surface test's taps (signals.glsl), as the contact occlusion's history does. The surface test
 // rejects a tap of another surface by its depth and its normal, so a pixel that newly shows a surface starts from this
 // frame's light alone. No neighborhood clamp. The history holds at most HistoryCap frames, a choice by eye between the
-// probes' noise and the lag behind a change of light. The record's rgb holds the diffuse irradiance over π, and its alpha
-// the probes' reflection in a shared-exponent word (screen_probe_integrate.comp), which the filter blends as light.
+// probes' noise and the lag behind a change of light. The reflection's history holds fewer near a moving object (THE
+// REFLECTION'S MOTION). The record's rgb holds the diffuse irradiance over π, and its alpha the probes' reflection in a
+// shared-exponent word (screen_probe_integrate.comp), which the filter blends as light.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -21,6 +22,18 @@ layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 
 const float HistoryCap = 12.0;
 
+// THE REFLECTION'S MOTION (#258). A reflection of a moving object changes at once, and a history of HistoryCap frames
+// showed it 8 to 9 frames late, as a trail behind the object. A pixel whose reflection reads a cell that a moved instance
+// lit (THE MOVED MARK in screen_probe_integrate.comp) holds at most MovedCap frames of its reflection, so the reflection
+// lags the object by about MovedCap − 1 frames. The short cap holds for MovedHold frames after the last marked frame, so
+// that the light of an object that has left the pixel's lobe fades as fast as it came: to (1 − 1 / MovedCap)^MovedHold
+// of itself, 6 %. Elsewhere the long cap keeps the reflection as still as before.
+const float MovedCap = 2.0;
+const float MovedHold = 4.0;
+
+// The frames since the last marked frame of a history without one.
+const float NeverMoved = 1.0e4;
+
 void main()
 {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -29,16 +42,21 @@ void main()
         return;
     uint at = uint(pixel.y * viewport.x + pixel.x);
     vec4 fresh = ProbeVectors(probe.pixelLight).v[at];
+    bool moved = (floatBitsToUint(fresh.r) & 0x80000000u) != 0u;
+    fresh.r = abs(fresh.r);
     vec3 freshReflection = unpackSharedExponent(floatBitsToUint(fresh.a));
     vec2 center = vec2(pixel) + 0.5;
     Reprojection r = reprojectionOf(readPlace(center, imageLoad(motionTarget, pixel)),
         surfacePassBits(imageLoad(surfaceTest, pixel).r));
     ivec2 last = ivec2(frame.previousViewport.xy);
     ProbeVectors lastHistory = ProbeVectors(probe.lastHistory);
-    ProbeFloats lastCounts = ProbeFloats(probe.lastCounts);
+    ProbeVectors lastCounts = ProbeVectors(probe.lastCounts);
     vec3 light = vec3(0.0);
     vec3 reflection = vec3(0.0);
+    // The frames that the history holds, those that its reflection holds, and the frames since its last marked frame.
     float count = 0.0;
+    float reflectionCount = 0.0;
+    float sinceMoved = NeverMoved;
     if (holdsHistory(r))
     {
         float weights = 0.0;
@@ -49,19 +67,25 @@ void main()
             ivec2 texel = clamp(tapTexel(r, tap), ivec2(0), last - 1);
             uint t = uint(texel.y * last.x + texel.x);
             vec4 record = lastHistory.v[t];
+            vec4 counts = lastCounts.v[t];
             light += r.weights[tap] * record.rgb;
             reflection += r.weights[tap] * unpackSharedExponent(floatBitsToUint(record.a));
-            count += r.weights[tap] * lastCounts.f[t];
+            count += r.weights[tap] * counts.x;
+            reflectionCount += r.weights[tap] * counts.y;
+            sinceMoved = min(sinceMoved, counts.z + 1.0);
             weights += r.weights[tap];
         }
         light /= weights;
         reflection /= weights;
         count /= weights;
+        reflectionCount /= weights;
     }
+    sinceMoved = moved ? 0.0 : sinceMoved;
     float frames = min(count + 1.0, HistoryCap);
+    float reflectionFrames = min(reflectionCount + 1.0, sinceMoved < MovedHold ? MovedCap : HistoryCap);
     vec3 blended = mix(light, fresh.rgb, 1.0 / frames);
-    vec3 blendedReflection = mix(reflection, freshReflection, 1.0 / frames);
+    vec3 blendedReflection = mix(reflection, freshReflection, 1.0 / reflectionFrames);
     ProbeVectors history = ProbeVectors(probe.history);
     history.v[at] = vec4(blended, uintBitsToFloat(packSharedExponent(blendedReflection)));
-    ProbeFloats(probe.counts).f[at] = frames;
+    ProbeVectors(probe.counts).v[at] = vec4(frames, reflectionFrames, min(sinceMoved, NeverMoved), 0.0);
 }

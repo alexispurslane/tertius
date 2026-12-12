@@ -29,6 +29,7 @@ internal struct ScreenProbePush
     public ulong Counts;
     public uint Reach;
     public uint Unused;
+    public ulong Moved;
 }
 
 /// <summary>
@@ -215,6 +216,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // Each cell's point of this frame (THE CELL'S POINT in screen_probe.glsl): a uint per cell, which the trace writes and
     // the filter and the harmonics read.
     private GpuBuffer points;
+
+    // Each probe's mask of the cells whose rays met a moved instance this frame (MOVED CELLS in screen_probe.glsl): 2
+    // uints per probe, which the trace writes and the integration reads.
+    private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
@@ -354,6 +359,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             LastRecords = records[1 - parity].Address,
             Harmonics = harmonicsBuffer.Address,
             Points = points.Address,
+            Moved = movedCells.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
             LastHistory = histories[1 - parity].Address,
@@ -789,6 +795,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     [System.Diagnostics.CodeAnalysis.MemberNotNull(
         nameof(harmonicsBuffer),
         nameof(points),
+        nameof(movedCells),
         nameof(pixelLight),
         nameof(claims)
     )]
@@ -803,11 +810,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             records[i] = Buffer(probes * 32, $"probe records {i}");
             radiance[i] = Buffer(probes * Cells * 16, $"probe cells {i}");
             histories[i] = Buffer(pixels * 16, $"probe history {i}");
-            counts[i] = Buffer(pixels * 4, $"probe history frames {i}");
+            counts[i] = Buffer(pixels * 16, $"probe history frames and moments {i}");
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
+        movedCells = Buffer(probes * 8, "probe moved cells");
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
@@ -834,6 +842,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             buffer.Dispose();
         harmonicsBuffer.Dispose();
         points.Dispose();
+        movedCells.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
     }

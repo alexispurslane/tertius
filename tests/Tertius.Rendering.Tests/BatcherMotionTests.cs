@@ -488,4 +488,61 @@ public sealed class BatcherMotionTests
 
         history.Invoking(h => h.AssertInvariants()).Should().NotThrow();
     }
+
+    /// <summary>Whether the first placed instance of <paramref name="scene"/> moved in the world since the last frame (#258).</summary>
+    private static bool MovedSinceLastFrame(PreparedScene scene)
+    {
+        PreparedInstance placed = scene.Placed[0];
+        return scene
+            .Motions[placed.PlacedIndex]
+            .MovedSinceLastFrame(
+                GpuInstance.RowsOf(position: placed.Position, rotation: placed.Rotation, scale: placed.Scale),
+                scene.PreviousView.Eye
+            );
+    }
+
+    [Fact]
+    public void AStillObjectSeenByAMovingEyeHasNotMovedSinceTheLastFrame()
+    {
+        Draw(WithInstance(position: new(0, 0, -10)));
+
+        PreparedScene scene = Draw(WithInstance(position: new(0, -1, -10), origin: new(0, 1, 0)));
+
+        MovedSinceLastFrame(scene).Should().BeFalse("only the eye rose, by 1 m");
+    }
+
+    [Fact]
+    public void AnObjectThatTheLastFrameDrewElsewhereHasMovedSinceTheLastFrame()
+    {
+        Draw(WithInstance(position: new(0, 0, -10)));
+
+        PreparedScene scene = Draw(WithInstance(position: new(0.01f, 0, -10)));
+
+        MovedSinceLastFrame(scene).Should().BeTrue("the object slid 1 cm under a still eye");
+    }
+
+    [Fact]
+    public void AnObjectThatTheLastFrameDrewTurnedHasMovedSinceTheLastFrame()
+    {
+        Draw(WithInstance(position: new(0, 0, -10)));
+        RenderSnapshot turned = WithInstance(position: new(0, 0, -10));
+        RenderInstance instance = turned.Instances[0];
+        instance.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.01f);
+        instance.PreviousRotation = instance.Rotation;
+        turned.Instances[0] = instance;
+
+        PreparedScene scene = Draw(turned);
+
+        MovedSinceLastFrame(scene).Should().BeTrue("the object turned by 0.01 rad in place");
+    }
+
+    [Fact]
+    public void ANewObjectHasMovedSinceTheLastFrame()
+    {
+        Draw(WithInstance(position: new(0, 0, -10), slot: 3));
+
+        PreparedScene scene = Draw(WithInstance(position: new(0, 0, -10), slot: 4));
+
+        MovedSinceLastFrame(scene).Should().BeTrue("the last frame held none of its light");
+    }
 }

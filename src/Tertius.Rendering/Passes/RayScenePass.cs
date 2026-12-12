@@ -26,6 +26,12 @@ internal struct GpuRayInstance
     public const uint HemisphereAlongFlag = 8;
     public const uint HemisphereAwayFlag = 16;
 
+    /// <summary>
+    /// The instance moved in the world since the last frame, or its mesh deforms (#258): the light that a ray finds on it
+    /// is new, so a history that holds it must follow it quickly (screen_probe_temporal.comp, THE REFLECTION'S MOTION).
+    /// </summary>
+    public const uint MovedFlag = 32;
+
     /// <summary>The rows of the camera-relative world-from-mesh matrix, as <see cref="GpuInstance"/> holds them.</summary>
     public Vector4 Row0;
     public Vector4 Row1;
@@ -139,14 +145,16 @@ internal sealed unsafe class RayScenePass : RenderPass
     private static GpuRayInstance RayInstanceOf(
         in PreparedInstance p,
         (ulong Indices, ulong Vertices) geometry,
-        bool cutout
+        bool cutout,
+        bool moved
     )
     {
         (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
         uint flags =
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
-            | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0);
+            | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0)
+            | (moved ? GpuRayInstance.MovedFlag : 0);
         Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
         flags |= hemisphere.W switch
         {
@@ -190,7 +198,17 @@ internal sealed unsafe class RayScenePass : RenderPass
             if (mesh.IndexCount == 0)
                 continue;
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
-            GpuRayInstance ray = RayInstanceOf(p, context.Geometry.AddressesOf(mesh: mesh, level: 0), cutout);
+            bool moved =
+                scene.IsDeformed(p.Mesh)
+                || scene
+                    .Motions[p.PlacedIndex]
+                    .MovedSinceLastFrame(GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale), scene.PreviousView.Eye);
+            GpuRayInstance ray = RayInstanceOf(
+                p: p,
+                geometry: context.Geometry.AddressesOf(mesh: mesh, level: 0),
+                cutout: cutout,
+                moved: moved
+            );
             slot.Rays.Add(ray);
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
             uint instanceFlags = 1u | (cutout ? 8u : 4u);

@@ -75,6 +75,36 @@ internal struct GpuMotion
 
     /// <summary>The first vertex of this frame's frame mesh in the vertex buffer, from which a vertex finds its place in its copy.</summary>
     public uint FirstVertex;
+
+    /// <summary>How far, in m, a place may differ from the last frame's and still count as still: float rounding of camera-relative places.</summary>
+    private const float PlaceTolerance = 1e-3f;
+
+    /// <summary>How far, as a share of the entry, a turn or scale entry may differ from the last frame's and still count as still.</summary>
+    private const float AxisTolerance = 1e-5f;
+
+    /// <summary>
+    /// Whether the instance moved in the world since the last frame (#258): it is new, or its rows of this frame,
+    /// <paramref name="rows"/>, differ from the last frame's rows moved by the eye's step, as an instance without an
+    /// identity's do (<see cref="MotionJoin"/>). <paramref name="previousEye"/> is the last frame's eye relative to this
+    /// frame's. The camera's own motion moves no instance.
+    /// </summary>
+    public readonly bool MovedSinceLastFrame((Vector4 Row0, Vector4 Row1, Vector4 Row2) rows, Vector3 previousEye) =>
+        Kind == (uint)MotionKind.New
+        || Kind == (uint)MotionKind.Moved
+            && (
+                RowMoved(PreviousRow0, rows.Row0, previousEye.X)
+                || RowMoved(PreviousRow1, rows.Row1, previousEye.Y)
+                || RowMoved(PreviousRow2, rows.Row2, previousEye.Z)
+            );
+
+    private static bool RowMoved(Vector4 previous, Vector4 row, float eyeStep) =>
+        MathF.Abs(previous.W - (row.W - eyeStep)) > PlaceTolerance
+        || AxisMoved(previous.X, row.X)
+        || AxisMoved(previous.Y, row.Y)
+        || AxisMoved(previous.Z, row.Z);
+
+    private static bool AxisMoved(float previous, float entry) =>
+        MathF.Abs(previous - entry) > AxisTolerance * MathF.Max(MathF.Abs(entry), 1);
 }
 
 /// <summary>One drawn instance in the instance storage buffer. 92 bytes of fields, padded to 96, the struct's alignment of 16.</summary>

@@ -35,6 +35,19 @@ const float CellLobeAlpha = 0.2;
 // blocks, and a wider one, of 0.25, let a floor of roughness 0.25 reflect a glow at its horizon.
 const float CellKernelWidth = 0.2;
 
+// The least weight of a read cell whose moved mark marks the pixel's reflection (MOVED CELLS in screen_probe.glsl): the
+// cell next to the direction's cell weighs about a tenth, and a cell two cells away nearly nothing.
+const float MovedCellWeight = 0.05;
+
+// THE MOVED MARK (#258). The pixel's reflection is marked moved where one of the cells that it reads holds a moved mark
+// in one of the probes of the 5 × 5 tiles around it: the spatial filter's 2 passes bring each probe the cells of the
+// probes 2 tiles away, so the filtered cells that the pixel reads may hold light of any of them. The mark rides in the
+// sign bit of the irradiance's red channel, which is never negative (harmonicIrradiance), so pixelLight keeps its size.
+vec4 markedMoved(vec4 light, bool moved)
+{
+    return moved ? vec4(uintBitsToFloat(floatBitsToUint(light.r) | 0x80000000u), light.gba) : light;
+}
+
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
 // direction and each cell's middle, a Gaussian of width CellKernelWidth, so that the read follows the sphere and not the
 // map's axes. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, as the
@@ -109,6 +122,7 @@ void main()
     float total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
+    uvec2 movedCells = uvec2(0u);
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++)
         {
@@ -121,6 +135,7 @@ void main()
                 continue;
             float plane = dot(q.position - s.position, s.geometricNormal) / (PlaneWidth * distanceToEye);
             float place = exp(-0.5 * plane * plane);
+            movedCells |= movedMaskOf(n);
             if (place > bestPlace)
             {
                 bestPlace = place;
@@ -157,5 +172,16 @@ void main()
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
     reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
-    out_.v[at] = vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection)));
+    bool moved = false;
+    for (int k = 0; k < 9; k++)
+        moved = moved || cellWeights[k] >= MovedCellWeight && cellMoved(movedCells, cells[k]);
+    // A wide lobe also takes the harmonics' light around the dominant direction, which every cell of that hemisphere lights.
+    for (uint word = 0u; word < 2u && wide > 0.0; word++)
+        for (uint bits = movedCells[word]; bits != 0u; bits &= bits - 1u)
+        {
+            uint cell = 32u * word + uint(findLSB(bits));
+            vec2 middle = (vec2(cell % ProbeCells, cell / ProbeCells) + 0.5) / float(ProbeCells);
+            moved = moved || dot(equalAreaDirection(middle), dominant) > 0.0;
+        }
+    out_.v[at] = markedMoved(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))), moved);
 }
