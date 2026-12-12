@@ -154,8 +154,7 @@ internal sealed class RenderTargets : IDisposable
                 layouts: layouts,
                 extent: Extent,
                 format: PyramidImages.DepthFormat,
-                name: "depth pyramid",
-                levelOneReadsFinest: false
+                name: "depth pyramid"
             );
         CreateBackShare();
     }
@@ -344,8 +343,8 @@ internal sealed class RenderTargets : IDisposable
     }
 
     /// <summary>
-    /// A direct light image at <paramref name="extent"/>. The direct pass draws it, the composite and the tracer read it as
-    /// a storage image, and the light pyramid samples the diffuse one.
+    /// A direct light image at <paramref name="extent"/>. The direct pass draws it, and the composite and the tracer read it
+    /// as a storage image.
     /// </summary>
     private GpuImage DirectImage(Extent2D extent, string name) =>
         GpuImage.Create(
@@ -353,10 +352,7 @@ internal sealed class RenderTargets : IDisposable
             allocator: allocator,
             extent: extent,
             format: DirectFormat,
-            usage: ImageUsageFlags.ColorAttachmentBit
-                | ImageUsageFlags.StorageBit
-                | ImageUsageFlags.SampledBit
-                | ImageUsageFlags.TransferSrcBit,
+            usage: ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit,
             mipLevels: 1,
             name: name
         );
@@ -487,15 +483,13 @@ internal sealed class RenderTargets : IDisposable
         if (depthPyramid)
             CheckPyramidFormats(device);
         // The spec requires all three of RGBA16F on every device (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "Required device
-        // features"). The light pyramid samples the direct light.
+        // features").
         const FormatFeatureFlags drawnAndStored =
-            FormatFeatureFlags.ColorAttachmentBit
-            | FormatFeatureFlags.StorageImageBit
-            | FormatFeatureFlags.SampledImageBit;
+            FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.StorageImageBit;
         foreach (Format format in diffuse ? (Format[])[DirectFormat, DiffuseFormat] : [DirectFormat])
             if ((device.FormatProperties(format).OptimalTilingFeatures & drawnAndStored) != drawnAndStored)
                 throw new NotSupportedException(
-                    $"{format} cannot be a sampled color attachment and a storage image on {device.DeviceName}."
+                    $"{format} cannot be a color attachment and a storage image on {device.DeviceName}."
                 );
     }
 
@@ -511,9 +505,10 @@ internal sealed class RenderTargets : IDisposable
         )
             throw new NotSupportedException($"{storageImages} ({device.DeviceName})");
         const FormatFeatureFlags pyramid = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.StorageImageBit;
-        foreach (Format format in (Format[])[PyramidImages.DepthFormat, PyramidImages.LightFormat])
-            if ((device.FormatProperties(format).OptimalTilingFeatures & pyramid) != pyramid)
-                throw new NotSupportedException($"{format} cannot be sampled and stored on {device.DeviceName}.");
+        if ((device.FormatProperties(PyramidImages.DepthFormat).OptimalTilingFeatures & pyramid) != pyramid)
+            throw new NotSupportedException(
+                $"{PyramidImages.DepthFormat} cannot be sampled and stored on {device.DeviceName}."
+            );
     }
 
     private void DestroyImages()

@@ -329,7 +329,7 @@ public sealed class GpuTimingTests
             string[] passes = [.. renderer.LastFrameStats.GpuTimings!.Value.Passes.ToArray().Select(pass => pass.Pass)];
             passes
                 .SkipWhile(pass => pass != "G-buffer")
-                .Take(12)
+                .Take(10)
                 .Should()
                 .Equal(
                     [
@@ -338,18 +338,15 @@ public sealed class GpuTimingTests
                         "surface test",
                         "depth pyramid",
                         "direct light",
-                        "light pyramid",
                         "leaving light",
                         "reflection rays",
                         "screen trace resolve",
-                        "reflection share",
                         "accumulate indirect specular",
                         "composite",
                     ],
-                    "under a trace that guides reflection rays, the back-face pass reads the G-buffer's distance, the light pyramid sums the direct light, the rays read the pyramids and the direct light, the "
-                        + "reflection share reads the block guides after the resolve read the share, the "
-                        + "accumulations read the resolve's samples, the filter reads the diffuse histories, and the "
-                        + "composite reads the filtered light and the slow specular history"
+                    "the back-face pass reads the G-buffer's distance, the rays read the depth pyramid and the direct "
+                        + "light, the accumulations read the resolve's samples, the filter reads the diffuse histories, "
+                        + "and the composite reads the filtered light and the slow specular history"
                 );
         }
         finally

@@ -10,11 +10,9 @@ namespace Tertius.Rendering.Tests;
 /// again. The scene is a sunlit glossy metal floor before a white wall with a glowing panel, under the camera of <see
 /// cref="Gpu.Snapshot"/>, which stands still, and each frame steps one tick.
 /// </summary>
-[Collection(ProcessEnvironmentCollection.Name)]
+[Collection(GpuCollection.Name)]
 public sealed class HitLightImageTests
 {
-    private const string GuidedSwitch = "TERTIUS_GUIDED_RAYS";
-
     private const int Width = 160,
         Height = 90;
 
@@ -25,25 +23,20 @@ public sealed class HitLightImageTests
     private const float ReflectionMarker = 1000;
 
     /// <summary>
-    /// After <paramref name="frames"/> frames, with the guided rays' switch at <paramref name="guided"/> and with or without
-    /// an environment map: the first frame takes the closed form everywhere, and without the guided rays no light pyramid
-    /// reads the direct light before the leaving light pass.
+    /// After <paramref name="frames"/> frames, with or without an environment map: the first frame takes the closed form
+    /// everywhere.
     /// </summary>
     [Theory]
-    [InlineData(1, null, false)]
-    [InlineData(8, null, false)]
-    [InlineData(8, "off", false)]
-    [InlineData(1, null, true)]
+    [InlineData(1, false)]
+    [InlineData(8, false)]
+    [InlineData(1, true)]
     public void TheHitLightImageHoldsTheLightThatLeavesEachHittablePixelTowardAReflectionRay(
         int frames,
-        string? guided,
         bool environmentMap
     )
     {
         // Without the filter, a hit reads the last fast history, which no pass of the frame writes again, so the probe after
         // the tracer's stage computes the light from the same images as the leaving light pass.
-        string? previousGuided = Environment.GetEnvironmentVariable(GuidedSwitch);
-        Environment.SetEnvironmentVariable(GuidedSwitch, guided);
         (VulkanRenderer renderer, RenderSnapshot scene) = GlossyFloorBeforeAWall(environmentMap: environmentMap);
         try
         {
@@ -71,7 +64,6 @@ public sealed class HitLightImageTests
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
-            Environment.SetEnvironmentVariable(GuidedSwitch, previousGuided);
         }
     }
 

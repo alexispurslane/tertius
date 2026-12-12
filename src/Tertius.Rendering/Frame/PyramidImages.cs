@@ -6,8 +6,7 @@ namespace Tertius.Rendering;
 /// <summary>
 /// A pyramid of the screen tracer and its sets: the finest level, one value of the pyramid's format per pixel, and levels
 /// 1 to L, each cell from the up to four cells under it. The depth pyramid holds slabs
-/// (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer), the light pyramid sums (ARCHITECTURE.md, "Guided rays"). The images
-/// stay in General.
+/// (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer). The images stay in General.
 /// </summary>
 /// <remarks>
 /// A Vulkan mip halves its image and rounds down. A level halves the screen and rounds up, so the levels image is padded
@@ -18,9 +17,6 @@ internal sealed unsafe class PyramidImages : IDisposable
     /// <summary>The depth pyramid's format, at every level: R the front w, G the back w, in 1/m. depth_pyramid.glsl declares rg32f.</summary>
     public const Format DepthFormat = Format.R32G32Sfloat;
 
-    /// <summary>The light pyramid's format, at every level: the sum of the guide light under a cell. light_pyramid.glsl declares r32f.</summary>
-    public const Format LightFormat = Format.R32Sfloat;
-
     /// <summary>The longest side of a screen with the pyramids, in px: the sets are allocated for <see cref="DepthPyramid.MaxLevels"/> levels.</summary>
     public const int MaxSide = 1 << DepthPyramid.MaxLevels;
 
@@ -30,9 +26,6 @@ internal sealed unsafe class PyramidImages : IDisposable
     private readonly Format format;
     private readonly string name;
 
-    /// <summary>Whether the dispatch of level 1 reads the finest level at binding 0, as the light pyramid's does.</summary>
-    private readonly bool levelOneReadsFinest;
-
     /// <summary>The set of each level from 1 to <see cref="DepthPyramid.MaxLevels"/>, at index level − 1.</summary>
     private readonly DescriptorSet[] levelSets = new DescriptorSet[DepthPyramid.MaxLevels];
 
@@ -40,21 +33,15 @@ internal sealed unsafe class PyramidImages : IDisposable
     private ImageView[] mipViews = [];
 
     /// <summary>Allocates the sets for the largest pyramid, and makes the images for a screen of <paramref name="extent"/>.</summary>
-    /// <param name="format">The format of every level, the finest included: <see cref="DepthFormat"/> or <see cref="LightFormat"/>.</param>
+    /// <param name="format">The format of every level, the finest included, such as <see cref="DepthFormat"/>.</param>
     /// <param name="name">The pyramid's name in its images' names, such as "depth pyramid".</param>
-    /// <param name="levelOneReadsFinest">
-    /// Whether the dispatch of level 1 reads the finest level at binding 0 of its set, as the light pyramid's down shader
-    /// does. The depth pyramid's level 1 reads the G-buffer and the back share instead, and its owner writes that
-    /// binding.
-    /// </param>
     public PyramidImages(
         VulkanDevice device,
         DeviceAllocator allocator,
         DescriptorLayouts layouts,
         Extent2D extent,
         Format format,
-        string name,
-        bool levelOneReadsFinest
+        string name
     )
     {
         this.device = device;
@@ -62,7 +49,6 @@ internal sealed unsafe class PyramidImages : IDisposable
         this.layouts = layouts;
         this.format = format;
         this.name = name;
-        this.levelOneReadsFinest = levelOneReadsFinest;
         for (int i = 0; i < levelSets.Length; i++)
             levelSets[i] = layouts.AllocatePyramidLevelSet();
         TailSet = layouts.AllocatePyramidTailSet();
@@ -75,15 +61,13 @@ internal sealed unsafe class PyramidImages : IDisposable
 
     /// <summary>
     /// The finest level, in the pyramid's format at the screen's size. The depth pyramid's holds each pixel's slab, its
-    /// center w and its back w, (0, 0) for sky (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer, "The model"). The light pyramid's
-    /// holds each pixel's guide light.
+    /// center w and its back w, (0, 0) for sky (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer, "The model").
     /// </summary>
     public GpuImage Finest { get; private set; }
 
     /// <summary>Set 3 of <see cref="DescriptorLayouts.PyramidLayout"/> for the finest level's dispatch: its image at
     /// binding 1, as a level set holds its level. Binding 0 holds the image that the finest shader reads, which the
-    /// pyramid's owner writes. The light pyramid's owner, <see cref="ScreenTraceImages"/>, writes the direct diffuse
-    /// light there, and the depth pyramid's owner, <see cref="RenderTargets"/>, the back share.</summary>
+    /// pyramid's owner, <see cref="RenderTargets"/>, writes: the back share.</summary>
     public DescriptorSet FinestSet { get; }
 
     /// <summary>The top level L, whose one cell covers the screen (<see cref="DepthPyramid.LevelCount"/>).</summary>
@@ -147,14 +131,14 @@ internal sealed unsafe class PyramidImages : IDisposable
     /// <summary>Writes the level sets over the mip views of <see cref="Create"/>.</summary>
     private void WriteLevelSets()
     {
-        // Each level above 1 reads the level below. Level 1 reads the finest level, or what its owner writes there.
+        // Each level above 1 reads the level below. Level 1 reads what the pyramid's owner writes there.
         for (int level = 1; level <= TopLevel; level++)
         {
-            if (level > 1 || levelOneReadsFinest)
+            if (level > 1)
                 layouts.WriteImage(
                     set: levelSets[level - 1],
                     binding: 0,
-                    view: level > 1 ? mipViews[level - 2] : Finest.View,
+                    view: mipViews[level - 2],
                     layout: ImageLayout.General
                 );
             layouts.WriteStorageImage(set: levelSets[level - 1], binding: 1, view: mipViews[level - 1]);

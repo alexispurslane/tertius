@@ -8,7 +8,7 @@ namespace Tertius.Rendering.Tests;
 /// The surface share (ARCHITECTURE.md, "Surface share", ticket t1-wl7c): a pixel sends its fresh light, its glow and its
 /// direct light times its material factors, in full only where the last draw showed the same surface there. Elsewhere it
 /// sends one part in the spread, min(P, draws since the reset + 1), where P is the jitter's phase count. The hit light
-/// and the guide's finest level read the same share. Every draw jitters by FSR's sequence (TERTIUS_DEBUG_JITTER=always)
+/// reads that share. Every draw jitters by FSR's sequence (TERTIUS_DEBUG_JITTER=always)
 /// at 160 × 90 without an upscale, so P is 8.
 /// </summary>
 [Collection(ProcessEnvironmentCollection.Name)]
@@ -88,19 +88,6 @@ public sealed class SurfaceShareTests
     }
 
     /// <summary>
-    /// The guide aims by the same share of the direct diffuse light as the hit light: in the sunlit panel's first draw, its
-    /// guide light is a third of the guide light of the same draw without jitter.
-    /// </summary>
-    [Fact]
-    public void TheGuideSharesTheDirectDiffuseLightOfASurfaceInTheDrawThatFirstShowsIt()
-    {
-        float[] jittered = LightOfASunlitPanel(jitter: "always", metallic: 0, drawsShowingIt: 1, read: GuideLight);
-        float[] still = LightOfASunlitPanel(jitter: "none", metallic: 0, drawsShowingIt: 1, read: GuideLight);
-
-        AssertShareOf(jittered: jittered, still: still, share: 1f / 3, channels: 1);
-    }
-
-    /// <summary>
     /// In its second draw the sunlit panel passes the surface test, so it sends all of its direct diffuse light, as the same
     /// draw without jitter does. The black wall sends no bounce to the panel, so its history holds no light in either run.
     /// </summary>
@@ -157,9 +144,6 @@ public sealed class SurfaceShareTests
     /// <summary>The hit light's reflection layer: four floats per pixel.</summary>
     private static float[] ReflectionHitLight(VulkanRenderer renderer) =>
         renderer.ReadImageLayer(renderer.ScreenTraceImages.HitLight, 0);
-
-    /// <summary>The guide's finest level: one float per pixel, the luminance of the light that the guide aims by.</summary>
-    private static float[] GuideLight(VulkanRenderer renderer) => renderer.ReadLightPyramidLevel(0).Lights;
 
     /// <summary>
     /// What <paramref name="read"/> gives after a white panel of roughness 0.5 and <paramref name="metallic"/> joins a black
@@ -228,36 +212,6 @@ public sealed class SurfaceShareTests
         );
         return light;
     }
-
-    [Fact]
-    public void TheGuideAimsByTheSameShareOfTheFreshLightAsTheHitLight() =>
-        WithJitter(
-            "always",
-            () =>
-            {
-                (VulkanRenderer renderer, RenderSnapshot scene) = WallBehindAPanel();
-                try
-                {
-                    Draw(renderer, scene, draws: 2);
-                    scene.Instances.Add(Panel(renderer, PanelCenter));
-                    Draw(renderer, scene, draws: 1);
-
-                    (float[] guide, _, _) = renderer.ReadLightPyramidLevel(0);
-                    foreach ((int x, int y) in InsideThePanel(PanelCenter))
-                        guide[y * Width + x]
-                            .Should()
-                            .BeApproximately(
-                                PanelGlow / 3,
-                                1e-3f * PanelGlow,
-                                "the gray glow's luminance, in the third draw"
-                            );
-                }
-                finally
-                {
-                    Gpu.DisposeAndAssertClean(renderer);
-                }
-            }
-        );
 
     [Fact]
     public void ASurfaceSendsAllOfItsGlowFromItsSecondDraw() =>
