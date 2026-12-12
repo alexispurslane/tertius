@@ -7,10 +7,10 @@
 //
 // The pixel also takes the probes' reflection (#253), from the same probes at the same weights, so a rough surface
 // reflects the light found at its own place, as its diffuse light does, and not the light at the eye. A lobe about as
-// wide as a cell reads the probes' filtered cells along its dominant direction, bilinearly, and the widest lobe, of α = 1,
-// reads the probes' irradiance over π around that direction: with the normal, the eye and the reflection aligned, GGX's
-// D is 1/π at α = 1, so the lobe weights the directions by their cosine alone. Lobes between them mix the two by α. The
-// read has no random part, so the reflection holds no noise of its own.
+// wide as a cell reads the probes' filtered cells around its dominant direction, by the angle to each cell, and the
+// widest lobe, of α = 1, reads the probes' irradiance over π around that direction: with the normal, the eye and the
+// reflection aligned, GGX's D is 1/π at α = 1, so the lobe weights the directions by their cosine alone. Lobes between
+// them mix the two by α. The read has no random part, so the reflection holds no noise of its own.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -28,19 +28,25 @@ const float PlaneWidth = 0.03;
 // reflected lobe's width at roughness 0.45.
 const float CellLobeAlpha = 0.2;
 
-// The four cells around a direction's place on the probes' octahedral map, and their bilinear weights. A neighbour past
-// the map's border folds back onto the cell mirrored about the border's middle, as the octahedron's lower faces meet
-// there, and a corner's onto the opposite corner.
-void cellsAround(vec3 direction, out uint cells[4], out float weights[4])
+// The width of the Gaussian that reads the cells around a direction, in rad, against the 0.44 rad between two cells'
+// middles. A direction on a cell's middle gives each next cell about a tenth of that cell's weight, and a cell two cells
+// away nearly nothing, so the 3 × 3 cells hold nearly all of the kernel. A bilinear read on the map's own axes drew the
+// cells' shapes into a curved mirror's image, as stars on the roughness row's balls. A narrower kernel left the cells'
+// blocks, and a wider one, of 0.25, let a floor of roughness 0.25 reflect a glow at its horizon.
+const float CellKernelWidth = 0.2;
+
+// The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
+// direction and each cell's middle, a Gaussian of width CellKernelWidth, so that the read follows the sphere and not the
+// map's axes. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, as the
+// octahedron's lower faces meet there, and a corner's onto the opposite corner.
+void cellsAround(vec3 direction, out uint cells[9], out float weights[9])
 {
-    vec2 place = equalAreaSquare(direction) * float(ProbeCells) - 0.5;
-    ivec2 base = ivec2(floor(place));
-    vec2 f = place - vec2(base);
+    ivec2 base = min(ivec2(equalAreaSquare(direction) * float(ProbeCells)), ivec2(ProbeCells - 1u));
     int last = int(ProbeCells) - 1;
-    for (int k = 0; k < 4; k++)
+    float total = 0.0;
+    for (int k = 0; k < 9; k++)
     {
-        ivec2 corner = ivec2(k & 1, k >> 1);
-        ivec2 c = base + corner;
+        ivec2 c = base + ivec2(k % 3 - 1, k / 3 - 1);
         if (c.x < 0 || c.x > last)
         {
             c.x = clamp(c.x, 0, last);
@@ -52,17 +58,20 @@ void cellsAround(vec3 direction, out uint cells[4], out float weights[4])
             c.x = last - c.x;
         }
         cells[k] = uint(c.y) * ProbeCells + uint(c.x);
-        vec2 w = mix(1.0 - f, f, vec2(corner));
-        weights[k] = w.x * w.y;
+        vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(ProbeCells));
+        weights[k] = exp((dot(middle, direction) - 1.0) / (CellKernelWidth * CellKernelWidth));
+        total += weights[k];
     }
+    for (int k = 0; k < 9; k++)
+        weights[k] /= total;
 }
 
 // Probe n's filtered cell light at the four cells, weighted.
-vec3 cellLight(uint n, uint cells[4], float weights[4])
+vec3 cellLight(uint n, uint cells[9], float weights[9])
 {
     ProbeVectors filtered = ProbeVectors(probe.filtered);
     vec3 light = vec3(0.0);
-    for (int k = 0; k < 4; k++)
+    for (int k = 0; k < 9; k++)
         light += weights[k] * filtered.v[n * CellCount + cells[k]].rgb;
     return light;
 }
@@ -84,8 +93,8 @@ void main()
     ShadingInput s = materialAt(pixel);
     vec3 V = -normalize(s.position);
     vec3 dominant = ambientSpecularDirection(s, V);
-    uint cells[4];
-    float cellWeights[4];
+    uint cells[9];
+    float cellWeights[9];
     cellsAround(dominant, cells, cellWeights);
     vec3 reflection = vec3(0.0);
     vec2 center = vec2(pixel) + 0.5;

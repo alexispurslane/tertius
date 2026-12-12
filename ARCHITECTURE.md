@@ -2649,7 +2649,7 @@ where
 
 - `n` = one probe of the 3 × 3 tiles around the pixel, or the best probe of the 5 × 5 tiles where none of those counts.
 - `weight` = the probe's weight at the pixel: a tent of 24 render pixels times a Gaussian of the pixel's distance from the probe's plane.
-- `cellLight(n, cells, cellWeights)` = probe `n`'s filtered cell light at the four cells around the lobe's dominant direction `dominant` (`ambientSpecularDirection`), weighted bilinearly on the octahedral map. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, where the octahedron's lower faces meet.
+- `cellLight(n, cells, cellWeights)` = probe `n`'s filtered cell light at the 3 × 3 cells around the cell of the lobe's dominant direction `dominant` (`ambientSpecularDirection`). Each cell weighs a Gaussian of the angle between `dominant` and the cell's middle, of width `CellKernelWidth` = 0.2 rad, against the 0.44 rad between two cells' middles, and the weights sum to 1. A neighbour past the map's border folds back onto the cell mirrored about the border's middle, where the octahedron's lower faces meet.
 - `total` = the sum of the probes' weights.
 - `alpha` = the lobe's GGX α, the square of the floored roughness.
 - `CellLobeAlpha` = 0.2, the α of a lobe about as wide as one cell. A cell of the 8 × 8 map spans about 0.2 sr, a cone of about 14°.
@@ -2658,11 +2658,12 @@ where
 - `irradiance` = the diffuse irradiance over π, from the harmonics.
 - `packSharedExponent` = a packing of the reflection's RGB into one 32-bit word, 9 bits of mantissa per channel and a shared 5-bit exponent (`shared_exponent.glsl`). So the per-pixel record stays 16 bytes.
 
-Five choices matter:
+Six choices matter:
 
 - The reflection reads the probes, not the environment map. The map holds the light at the eye, so a floor in a darker or brighter place than the eye showed the eye's light. The probes hold the light at their own place, as the diffuse light does.
 - The widest lobe, of α = 1, reads the harmonics' irradiance around its direction. With the normal, the eye and the reflection aligned, as an environment map's prefilter assumes, GGX's D is 1/π at α = 1, so the lobe weights the directions by their cosine alone, which is the irradiance over π. Lobes between one cell and α = 1 mix the cells and the irradiance by α.
 - The read has no random part. An earlier draft drew 4 GGX directions per pixel and frame, and a single frame of a rough sphere then varied by 16 % between neighbouring pixels.
+- The cells' weights follow the angle on the sphere, not the map's axes. A bilinear read on the octahedral map drew the cells' shapes into a curved mirror's image: the balls of the roughness row showed stars at roughness 0.3 to 0.6, and a ball level with the eye bent the edge between a glowing ceiling and a black floor by 1.9 pixels. The Gaussian takes that bend to 0.1 pixels (`ARoughBallLevelWithTheEyeReflectsTheHorizonAsAStraightLine`). A wider one, of 0.25 rad, let a floor of roughness 0.25 reflect the glowing ground at its horizon (`AFloorUnderARoofReflectsNoneOfTheGlowingGroundThatLiesBelowItsHorizon`).
 - The temporal filter blends the reflection with the diffuse light, at the same history, and unpacks each tap's word to blend it as light. So the reflection is as stable as the diffuse light, and costs no history of its own.
 - Below the hand-over band the tracer's rays give the sharp reflection, and the probes' reflection is only the light that a tracer's hit shows of a rough surface and the light of a walk's miss. A mirror's lobe is far narrower than a cell, so the probes' reflection is a coarse image of it.
 

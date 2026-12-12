@@ -663,6 +663,92 @@ public sealed class ScreenProbeRenderTests
     }
 
     /// <summary>
+    /// A rough metal ball level with the eye, under a glowing ceiling and over a black floor, reflects the edge between
+    /// them as a level line (#253). The light around the ball changes with the height of a direction alone, bright above
+    /// the horizon and black below it, and the plane level with the eye and the ball's middle holds every ray that it
+    /// reflects, so the reflections cross the horizon on the ball's middle row, and the dark edge just under it runs
+    /// level near the middle. The probes keep their light in cells about 25° wide on an octahedral map, and a bilinear
+    /// read on the map's own axes bent that edge into the cells' shapes, by 1.9 pixels, as the stars on the roughness
+    /// row's balls at roughness 0.3 to 0.6 showed. The ball, of radius 0.4 m and roughness 0.4, lies 1.2 m ahead of the
+    /// eye. In each column across the middle 60 % of the ball, the place under the middle where the light falls to 15 %
+    /// of the light just above it, found to a fraction of a pixel, lies within 1 pixel of every other column's after 16
+    /// frames.
+    /// </summary>
+    [Fact]
+    public void ARoughBallLevelWithTheEyeReflectsTheHorizonAsAStraightLine()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId ball = renderer.CreateMesh(Primitives.Sphere(1f, 128, 64));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(0.5f, 0.5f, 0.5f))
+            );
+            MaterialId black = renderer.CreateMaterial(Black);
+            MaterialId metal = renderer.CreateMaterial(
+                new(BaseColor: Vector4.One, Roughness: 0.4f, Model: new StandardShading(Metallic: 1))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Slab(box: box, material: black, min: new(-100, -1.2f, -100), max: new(100, -1, 100), entity: 10)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-100, 3, -100), max: new(100, 3.2f, 100), entity: 11)
+            );
+            const float radius = 0.4f,
+                distance = 1.2f;
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: ball,
+                    material: metal,
+                    position: Vector3.Zero,
+                    scale: new(radius),
+                    chainDepth: TestChains.CamerasFrame,
+                    radius: radius,
+                    entity: 30
+                )
+            );
+            var eye = new Vector3(0, 0, distance);
+            scene.Camera.Position = eye;
+            scene.Camera.PreviousPosition = eye;
+            scene.Camera.Rotation = Quaternion.Identity;
+            scene.Camera.PreviousRotation = Quaternion.Identity;
+            for (int frame = 0; frame < 16; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            int discPixels = (int)(MathF.Tan(MathF.Asin(radius / distance)) / MathF.Tan(Gpu.Fov / 2) * Height / 2);
+            int middle = Height / 2;
+            int half = (int)(0.3f * discPixels);
+            var crossings = new List<float>();
+            for (int x = Width / 2 - half; x < Width / 2 + half; x++)
+            {
+                float bright = Luminance(hdr, 4 * ((middle - discPixels / 4) * Width + x));
+                float level = 0.15f * bright;
+                int y = middle - discPixels / 4;
+                while (y < middle + discPixels / 2 && Luminance(hdr, 4 * (y * Width + x)) >= level)
+                    y++;
+                float over = Luminance(hdr, 4 * ((y - 1) * Width + x));
+                float under = Luminance(hdr, 4 * (y * Width + x));
+                crossings.Add(y - 1 + (over - level) / MathF.Max(over - under, 1e-6f));
+            }
+            (crossings.Max() - crossings.Min())
+                .Should()
+                .BeLessThan(
+                    1f,
+                    $"the dark edge runs level across the ball's middle; rows {string.Join(' ', crossings.Select(c => c.ToString("F1")))}"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// The hand-over from the reflection rays to the probes' reflection lies below the demo's usual roughness of 0.38
     /// (#253): there the rays, a quarter ray per pixel over a lobe about 22° wide, gave the boarding floor grain and
     /// sparkles, and the probes' reflection is still. A metal floor of roughness 0.38, 3 m below the eye, reflects a

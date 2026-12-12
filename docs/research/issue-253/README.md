@@ -5,7 +5,7 @@ Issue #253 says that rough reflections must take their light from their own plac
 ## Summary
 
 - Design P, the screen probes' own light around the lobe, won over design R, reflection rays at every roughness. Both bring the rough floor's level near the path trace. R cost 2.1 to 2.2 ms more than main, and P's prototype 0.58 ms.
-- The production P reads the probes' filtered cells around the lobe's dominant direction, bilinearly, and mixes toward the probes' irradiance as the lobe widens. The read has no random part.
+- The production P reads the probes' filtered cells around the lobe's dominant direction, each by its angle to that direction, and mixes toward the probes' irradiance as the lobe widens. The read has no random part.
 - The hand-over moved from 0.40 to 0.50 down to 0.15 to 0.25. At the demo's usual roughness of 0.38 and at 0.25, P cut the boarding floor's grain from 0.08 to 0.11 of the mean light to 0.006, and the slow mottle to a third.
 - P keeps two faults. It reads 2 to 30 times the trace's light on the far ground in the hull's shadow, which is near black (0.04 to 0.2) and shows as a light haze. And it shares the probes' trail behind the walker's boots (#260).
 
@@ -43,11 +43,21 @@ R brought the level nearer the trace, but it grained on rough walls and fell low
 
 The prototype drew 8 GGX directions per pixel and frame from the cells. A single frame of a rough sphere then varied by up to 16 % between neighbouring pixels (`ARoughSurfaceShowsNoSingleStars` with the probes on). The production read has no random part:
 
-- A lobe about as wide as one cell (α = 0.2, roughness 0.45) reads the filtered cells around its dominant direction, bilinearly on the octahedral map.
+- A lobe about as wide as one cell (α = 0.2, roughness 0.45) reads the 3 × 3 filtered cells around its dominant direction. Each cell weighs a Gaussian of its angle to that direction, of width 0.2 rad ("The cell read on curved mirrors").
 - The widest lobe (α = 1) reads the probes' irradiance over π around that direction. With the normal, the eye and the reflection aligned, GGX's D is 1/π at α = 1, so the lobe weights the directions by their cosine alone.
 - Lobes between them mix the two by α.
 
 ARCHITECTURE.md, "Screen probes", gives the code.
+
+### The cell read on curved mirrors
+
+The first production read was bilinear on the probes' octahedral map. The cells are about 0.44 rad (25°) apart, and the map's axes are not the sphere's. So a curved mirror showed the cells' shapes: the balls of the `roughness-row` scene showed dark stars at roughness 0.3 to 0.6, which main's map did not show.
+
+The read now weighs the 3 × 3 cells around the direction's cell by a Gaussian of the angle between the direction and each cell's middle, of width 0.2 rad. Widths of 0.2, 0.25 and 0.32 rad all removed the stars, and the wider ones blurred more. A width of 0.15 rad left blocky shapes. A width of 0.25 rad also let a floor of roughness 0.25 reflect a glow at its horizon: `AFloorUnderARoofReflectsNoneOfTheGlowingGroundThatLiesBelowItsHorizon` read 0.115 against its bar of 0.1, and reads 0.056 at 0.2 rad.
+
+![The roughness row's balls at roughness 0.3 to 0.6. Rows: main, the bilinear read, the Gaussian of 0.2 rad, the Gaussian of 0.32 rad](pictures/row-balls-rows-main-bilinear-kernel020-kernel032.jpg)
+
+`ARoughBallLevelWithTheEyeReflectsTheHorizonAsAStraightLine` holds it. A ball of roughness 0.4, level with the eye, reflects a glowing ceiling over a black floor. The dark edge under the ball's middle, at 15 % of the light above it, ran 1.9 pixels out of level with the bilinear read, with a notch at the middle. It runs 0.4 pixels out of level at 0.25 rad and 0.1 pixels at 0.2 rad.
 
 ## The hand-over
 
@@ -89,7 +99,7 @@ The far ground in the hull's shadow. P reads 2 to 30 times the trace's light the
 
 Two first guesses were wrong:
 
-- The bilinear read of cells below the floor's horizon does not bring the sunlit ground in. A probe's ray below its surface meets the surface itself (`AFloorUnderARoofReflectsNoneOfTheGlowingGroundThatLiesBelowItsHorizon` holds without a change).
+- The read of cells below the floor's horizon does not bring the sunlit ground in. A probe's ray below its surface meets the surface itself (`AFloorUnderARoofReflectsNoneOfTheGlowingGroundThatLiesBelowItsHorizon` holds without a change).
 - The spatial filter does not cause it alone. Cells filtered once in place of twice took the excess at 0.25 from 9.5 and 31.7 times to 7.1 and 22.1 times ([results/once-filtered-level.txt](results/once-filtered-level.txt)).
 
 The boots' trail. The walker's boots leave light copies of their outline on the floor for about 8 frames. The trail is in the probes' diffuse light on main and on P alike, so it does not decide the hand-over. In P the reflection shares the probes' temporal history, so it shows the same trail, dark. #260 holds the fault.
