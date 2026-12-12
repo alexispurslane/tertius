@@ -55,7 +55,7 @@ const float EdgeStopSpreads = 4.0;
 
 // The share of the filter's effective samples, (Σw)² / Σw², that the box counts as independent: neighboring pixels share
 // most of their rays (#255), so the samples of a whole square are far from independent. Measured on the glossy floor
-// walks (#268) with every pixel of the square as a tap. The sparse taps of a wider square stand for all of its pixels.
+// walks (#268) with every pixel of the square as a tap.
 const float IndependentShare = 0.06;
 
 // The share of the centre's samples that the edge stop counts as independent: four times IndependentShare. Measured
@@ -76,6 +76,14 @@ const float NoiseFrames = 32.0;
 // holds no ray of the sparkle, so the box keeps its light and leaves no dark shard.
 const float NoiseFallWeight = 0.25;
 
+// The share of NoiseFallWeight at which the noise history falls in a still view, rising to all of it where the pixel's
+// history place moves a render pixel or more per frame. A still view's noise is stationary, so a slow fall estimates it
+// better: a lamp's glossy tail holds sparse sparkles that the 3 × 3 filter misses for a few frames, and a history that
+// fell at the full weight let the box clamp the tail's light dark in shards, 37 pixels on the still frames of the
+// doorway walk at roughness 0.2 against 11 at half the weight (#284). Under a moving eye the fall keeps its full weight,
+// so the box follows a reflection that slides past.
+const float StillFallShare = 0.5;
+
 // The standard deviation of the filter's Gaussian footprint, as a share of its radius. A sparkle's ray widens the
 // spread of every tap in its square, so the edge stop passes it everywhere there: under equal weights it made a square
 // of uniform light with hard edges, and the footprint makes it a round bump that fades smoothly (#268).
@@ -92,10 +100,12 @@ const float MostFramesSinceMotion = 255.0;
 
 #endif
 
-// The spread box's filter radius in pixels per unit of roughness, rounded, from 1 up to MostFilterRadius: 3 at roughness
-// 0.1 and 5 at 0.2, whose samples are about 2.4 times noisier.
-const float FilterRadiusPerRoughness = 25.0;
-const int MostFilterRadius = 5;
+// The radius in pixels of the spread box's filter at every roughness. Each sample already weighs the rays of its four
+// nearest blocks by its own lobe (screen_trace_resolve.comp), so a wider filter blurs a sharp reflection again: the
+// radius of 3 at roughness 0.1 and 5 at 0.2 kept most of a smooth floor's extra width over the path trace's, and a
+// radius of 0 left a lamp's reflection at 0.2 grainy and with dark shards (#284). The place rule measures each place
+// against the mean sample over the same square (historyPlaceOf).
+const int FilterRadius = 1;
 
 // The roughness at which the reflected place's share in a spread box's history reaches 0 (historyPlaceOf). Below
 // SmoothRoughness it takes its full share.
@@ -170,34 +180,26 @@ HISTORY_READER(lastFastAt, lastFast)
 HISTORY_READER(lastSlowAt, slowHistory)
 HISTORY_READER(lastReflectionGuideAt, reflectionGuide)
 
-// The taps of a square of `radius` around a pixel (filterTapOf): the whole square up to a radius of WholeSquareRadius,
-// else 5 × 5 places at 0, half the radius and the radius on each side of the pixel, rounded away from it. So a filter
-// reads at most 49 taps, where the whole square of radius 5 read 121. A sparse grid at a radius of 3 raised the edge
-// error at roughness 0.1 past main's.
-const int WholeSquareRadius = 3;
-
+// The taps of the square of `radius` around a pixel (filterTapOf): every pixel of the square, row by row.
 int filterTapCount(int radius)
 {
-    return radius <= WholeSquareRadius ? (2 * radius + 1) * (2 * radius + 1) : 25;
+    return (2 * radius + 1) * (2 * radius + 1);
 }
 
 ivec2 filterTapOf(int tap, int radius)
 {
-    if (radius <= WholeSquareRadius)
-        return ivec2(tap % (2 * radius + 1) - radius, tap / (2 * radius + 1) - radius);
-    vec2 place = vec2(float(tap % 5 - 2), float(tap / 5 - 2)) * float(radius) / 2.0;
-    return ivec2(sign(place) * floor(abs(place) + 0.5));
+    return ivec2(tap % (2 * radius + 1) - radius, tap / (2 * radius + 1) - radius);
 }
 
-// The mean luminance of the finite samples of the pixel's surface at the taps of a square of `radius`, 0 without one.
-float meanSampleLuminance(ivec2 pixel, int radius)
+// The mean luminance of the finite samples of the pixel's surface over the filter's square, 0 without one.
+float meanSampleLuminance(ivec2 pixel)
 {
     SurfaceKey key = surfaceKeyAt(pixel);
     float sum = 0.0;
     float count = 0.0;
-    for (int tap = 0; tap < filterTapCount(radius); tap++)
+    for (int tap = 0; tap < filterTapCount(FilterRadius); tap++)
     {
-        ivec2 neighbor = pixel + filterTapOf(tap, radius);
+        ivec2 neighbor = pixel + filterTapOf(tap, FilterRadius);
         if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
             continue;
         vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
@@ -207,12 +209,6 @@ float meanSampleLuminance(ivec2 pixel, int radius)
         count += 1.0;
     }
     return count > 0.0 ? sum / count : 0.0;
-}
-
-// The radius in pixels of the spread box's filter at `roughness`.
-int filterRadiusOf(float roughness)
-{
-    return clamp(int(roughness * FilterRadiusPerRoughness + 0.5), 1, MostFilterRadius);
 }
 
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
@@ -225,18 +221,18 @@ struct FilteredSample
     vec2 gradient;      // the change of the samples' luminance per render pixel, a weighted fit over the filter's taps
 };
 
-// The filtered sample over the square of `radius` around the pixel. Each finite sample of the pixel's surface weighs
+// The filtered sample over the square of FilterRadius around the pixel. Each finite sample of the pixel's surface weighs
 // exp(−|its luminance − the centre| / (EdgeStopSpreads × (spread + the centre's spread))), where the centre is the mean
 // sample luminance over CentreRadius. So a bright lamp's reflection keeps its edge, and the noise of a flat area
 // averages out.
-FilteredSample filteredSampleAt(ivec2 pixel, int radius)
+FilteredSample filteredSampleAt(ivec2 pixel)
 {
     SurfaceKey key = surfaceKeyAt(pixel);
     ScaledSquares variances = noSquares();
     float taps = 0.0;
-    for (int tap = 0; tap < filterTapCount(radius); tap++)
+    for (int tap = 0; tap < filterTapCount(FilterRadius); tap++)
     {
-        ivec2 neighbor = pixel + filterTapOf(tap, radius);
+        ivec2 neighbor = pixel + filterTapOf(tap, FilterRadius);
         if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
             continue;
         addSquare(variances, imageLoad(sampleSpread, neighbor).r);
@@ -258,9 +254,7 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
         centreTaps += 1.0;
     }
     centre /= max(centreTaps, 1.0);
-    float centreSquarePixels = float((2 * CentreRadius + 1) * (2 * CentreRadius + 1));
-    float centreSpread = spread
-        / sqrt(max(centreTaps * CentreIndependentShare * centreSquarePixels / float(filterTapCount(CentreRadius)), 1.0));
+    float centreSpread = spread / sqrt(max(centreTaps * CentreIndependentShare, 1.0));
 
     // The mean is a step from the pixel's own sample, so that equal samples give exactly that sample.
     vec3 own = imageLoad(sampleImage, pixel).rgb;
@@ -272,10 +266,10 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
     vec2 squaredOffsets = vec2(0.0);
     vec2 offsetSteps = vec2(0.0);
     float luminanceSteps = 0.0;
-    float footprint = FootprintShare * float(radius);
-    for (int tap = 0; tap < filterTapCount(radius); tap++)
+    float footprint = FootprintShare * float(FilterRadius);
+    for (int tap = 0; tap < filterTapCount(FilterRadius); tap++)
     {
-        ivec2 offset = filterTapOf(tap, radius);
+        ivec2 offset = filterTapOf(tap, FilterRadius);
         ivec2 neighbor = pixel + offset;
         if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
             continue;
@@ -297,10 +291,8 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
     FilteredSample filtered;
     filtered.light = weights > 0.0 ? own + steps / weights : own;
     filtered.spread = spread;
-    float squarePixels = float((2 * radius + 1) * (2 * radius + 1));
-    float share = IndependentShare * squarePixels / float(filterTapCount(radius));
     // Where the spread is 0, a tap's weight can be so small that its square underflows to 0: the count is then 1.
-    filtered.independent = squaredWeights > 0.0 ? max(weights * weights / squaredWeights * share, 1.0) : 1.0;
+    filtered.independent = squaredWeights > 0.0 ? max(weights * weights / squaredWeights * IndependentShare, 1.0) : 1.0;
     filtered.gradient = vec2(0.0);
     if (weights > 0.0)
     {
@@ -355,10 +347,11 @@ HistoryPlaces onlyPlace(Reprojection r)
 // frame's samples, and the spread box blends both (keepsSpreadBox). There the reflected place takes the share
 // surfaceOff / (surfaceOff + reflectedOff) of the history, times a share that falls from 1 at SmoothRoughness to 0 at
 // ReflectedShareTop, where surfaceOff and reflectedOff are how far each place's fast history lies from the mean sample
-// luminance over `meanRadius`. A choice per pixel left jagged dark shards in a lamp's glossy tail, where neighbors took
-// different places (#268). The spread box tests no hit distance: its blend already weighs a place by how well it fits.
+// luminance over the filter's square (meanSampleLuminance). A choice per pixel left jagged dark shards in a lamp's
+// glossy tail, where neighbors took different places (#268). The spread box tests no hit distance: its blend already
+// weighs a place by how well it fits.
 // A pixel without a sample has no hit distance to test, so it takes the surface place.
-HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float hitDistance, int meanRadius)
+HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float hitDistance)
 {
     uint bits = imageLoad(surfaceTest, pixel).r;
     vec4 motion = imageLoad(motionTarget, pixel);
@@ -407,7 +400,7 @@ HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float
 #endif
         return onlyPlace(reflected);
     }
-    float mean = meanSampleLuminance(pixel, meanRadius);
+    float mean = meanSampleLuminance(pixel);
     float surfaceOff = abs(luminance(lastFastAt(surface).rgb) - mean);
     float reflectedOff = abs(luminance(lastFastAt(reflected).rgb) - mean);
     if (keepsSpreadBox())
@@ -524,17 +517,14 @@ void main()
         // A pixel too rough for the trace has no rays, and its sample no spread: the filter would weigh only its own
         // sample, so it reads no taps.
         bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
-        filtered = traced ? filteredSampleAt(pixel, filterRadiusOf(roughness)) : FilteredSample(sampled, 0.0, 1.0, vec2(0.0));
+        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, 1.0, vec2(0.0));
         slowSample = filtered.light;
     }
 #endif
 
     // Step 1: the bilinear weights of the places over the 2 × 2 texels of the last frame's images around them, times the
-    // pass bits. A failing tap and a tap outside the last image hold no weight: the surface test fails it. The spread box
-    // measures the places against the mean over a square 2 pixels smaller than its filter's, so that the mean follows
-    // the reflection's edges as the filter does.
-    int meanRadius = keepsSpreadBox() ? max(1, filterRadiusOf(roughness) - 2) : 1;
-    HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, hitDistance, meanRadius);
+    // pass bits. A failing tap and a tap outside the last image hold no weight: the surface test fails it.
+    HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, hitDistance);
     Reprojection r = places.first;
     vec4 slow = lastSlowOf(places);
     vec4 lastFast4 = lastFastOf(places);
@@ -582,11 +572,11 @@ void main()
 
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     // The spread box's noise history and clamp (ARCHITECTURE.md, "The reflections' spread box"). The filtered sample's
-    // standard deviation, smoothed over up to NoiseFrames frames as it rises and with at least NoiseFallWeight as it
-    // falls, restarts from this frame's for HoldFrames frames after a ray of the pixel's sample hit a moved surface. The
-    // clamp holds the reprojected slow history within spreadSigmas standard deviations of the filtered sample, over the
-    // square root of its independent samples, and the anti-lag shortens the length by the clamp's move as the spatial
-    // clamp does.
+    // standard deviation, smoothed over up to NoiseFrames frames as it rises and with at least NoiseFallWeight, or
+    // StillFallShare of it in a still view, as it falls, restarts from this frame's for HoldFrames frames after a ray of
+    // the pixel's sample hit a moved surface. The clamp holds the reprojected slow history within spreadSigmas standard
+    // deviations of the filtered sample, over the square root of its independent samples, and the anti-lag shortens the
+    // length by the clamp's move as the spatial clamp does.
     vec2 noise = vec2(0.0);
     if (keepsSpreadBox() && parameters.light == SpecularLight)
     {
@@ -603,7 +593,10 @@ void main()
         if (filters)
         {
             float weight = 1.0 / clamp(sinceMotion - HoldFrames + 1.0, 1.0, NoiseFrames);
-            weight = filtered.spread < lastNoise2.r ? max(weight, NoiseFallWeight) : weight;
+            // The motion of the pixel's history place in render pixels per frame, up to 1.
+            float slide = min(length(imageLoad(motionTarget, pixel).xy * frame.viewport.xy), 1.0);
+            float fall = NoiseFallWeight * mix(StillFallShare, 1.0, slide);
+            weight = filtered.spread < lastNoise2.r ? max(weight, fall) : weight;
             // Squared over the larger of the two, so that no square overflows.
             float noiseScale = max(lastNoise2.r, filtered.spread);
             float lastShare = noiseScale > 0.0 ? lastNoise2.r / noiseScale : 0.0;

@@ -13,7 +13,7 @@ public sealed partial class AccumulatorRenderTests
     [Collection(ProcessEnvironmentCollection.Name)]
     public sealed class SpreadBoxHistory
     {
-        /// <summary>A glossy receiver: the spread box's filter reaches 5 pixels at this roughness.</summary>
+        /// <summary>A glossy receiver, below the trace's top roughness: its rays' samples take the spread box.</summary>
         private const float Glossy = 0.2f;
 
         [Fact]
@@ -52,7 +52,9 @@ public sealed partial class AccumulatorRenderTests
                     length
                         .Should()
                         .Be(SignalParameters.Specular(0).FastCap + 1, "the cut keeps the fast cap, then blends");
-                    light.X.Should().BeInRange(1.99f, 2, "the clamp moved the history to the step's edge of the box");
+                    // The filter's 9 taps count as one independent sample (IndependentShare), so the box reaches 1.5
+                    // spreads of the samples.
+                    light.X.Should().BeInRange(2 - 1.5f * 0.01f, 2, "the clamp moved the history to the step's edge of the box");
                 }
             );
 
@@ -126,13 +128,36 @@ public sealed partial class AccumulatorRenderTests
             );
 
         [Fact]
-        public void TheNoiseHistoryFallsWithinAFewFramesWhenTheRaysSpreadFalls() =>
+        public void TheNoiseHistoryFallsWithinAFewFramesWhenTheRaysSpreadFallsUnderAMovingEye() =>
             WithSpreadBox(
                 (renderer, sample, scene) =>
                 {
-                    // A lamp's reflection slides past the pixel: the rays' spread was wide for 40 frames, then falls. A
-                    // history that fell over NoiseFrames frames still held 0.88 of the wide spread 8 frames later, and the
-                    // box kept the lamp's light in a streak behind it.
+                    // A lamp's reflection slides past the pixel as the eye turns: the rays' spread was wide for 40
+                    // frames, then falls. A history that fell over NoiseFrames frames still held 0.88 of the wide spread
+                    // 8 frames later, and the box kept the lamp's light in a streak behind it.
+                    sample.Spread = 1;
+                    sample.Value = Vector4.One;
+                    renderer.Render(scene, 1);
+                    Continue(renderer, scene, frames: 39);
+                    sample.Spread = 0.01f;
+
+                    Turn(renderer, scene, frames: 8);
+
+                    NoiseAtCenter(renderer, sample)
+                        .Should()
+                        .BeLessThan(0.5f, "the noise history falls within a few frames");
+                }
+            );
+
+        [Fact]
+        public void InAStillViewTheNoiseHistoryFallsMoreSlowlyThanUnderAMovingEye() =>
+            WithSpreadBox(
+                (renderer, sample, scene) =>
+                {
+                    // A still view's noise is stationary: a lamp's glossy tail holds sparse sparkles that a 3 x 3
+                    // filter misses for a few frames, and a history that fell as fast as under a moving eye let the
+                    // box clamp the tail's light dark in shards (#284, still frames at roughness 0.2: 37 shard
+                    // pixels, against 11 at half the fall).
                     sample.Spread = 1;
                     sample.Value = Vector4.One;
                     renderer.Render(scene, 1);
@@ -143,9 +168,25 @@ public sealed partial class AccumulatorRenderTests
 
                     NoiseAtCenter(renderer, sample)
                         .Should()
-                        .BeLessThan(0.5f, "the noise history falls within a few frames");
+                        .BeGreaterThan(0.5f, "a still view keeps more of its noise history than a moving one");
                 }
             );
+
+        /// <summary>
+        /// Draws <paramref name="frames"/> frames of <paramref name="scene"/>, each one tick after the last, while the eye
+        /// turns to its left by 1.5 render pixels per frame, so that every pixel's history place moves by more than a pixel.
+        /// </summary>
+        private static void Turn(VulkanRenderer renderer, RenderSnapshot scene, int frames)
+        {
+            Quaternion step = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.5f * Gpu.Fov / Height);
+            for (int frame = 0; frame < frames; frame++)
+            {
+                scene.Camera.PreviousRotation = scene.Camera.Rotation;
+                scene.Camera.Rotation = Quaternion.Normalize(step * scene.Camera.Rotation);
+                scene.Time += Tick;
+                renderer.Render(scene, 1f);
+            }
+        }
 
         [Fact]
         public void TheFilteredLightOfALoneBrightRayFadesWithDistanceFromIt() =>
@@ -162,9 +203,10 @@ public sealed partial class AccumulatorRenderTests
                     renderer.Render(scene, 1);
 
                     float[] history = HistoryOf(renderer, sample, part: 0);
-                    float LightAt(int offset) => history[4 * (Height / 2 * Width + Width / 2 - offset)];
-                    LightAt(3).Should().BeGreaterThan(1.5f * LightAt(5), "the sparkle's light fades with distance");
-                    LightAt(5).Should().BeGreaterThan(0, "the filter still reaches 5 pixels at this roughness");
+                    float LightAt(int x, int y) => history[4 * ((Height / 2 + y) * Width + Width / 2 + x)];
+                    LightAt(1, 0).Should().BeGreaterThan(1.5f * LightAt(1, 1), "the sparkle's light fades with distance");
+                    LightAt(1, 1).Should().BeGreaterThan(0, "the filter reaches the diagonal neighbor");
+                    LightAt(2, 0).Should().Be(0, "the filter reaches 1 pixel at every roughness");
                 }
             );
 

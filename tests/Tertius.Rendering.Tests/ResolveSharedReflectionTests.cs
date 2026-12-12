@@ -3,9 +3,8 @@ using static Tertius.Rendering.Tests.ReflectionTesting;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The resolve's weight of a block's reflection ray at a pixel that shares it: the pixel's own density along the ray, not
-/// the density that the tracing pixel recorded (ticket ter-xo83), and for a guided ray the pixel's own mixture at the share
-/// that drew the ray (ter-fe63).
+/// The resolve's weight of a reflection ray at a pixel that takes it (#284): the pixel's own lobe toward the ray's hit
+/// over the density with which the tracing pixel drew it, in the ratio estimate Σ w L / Σ w.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ResolveSharedReflectionTests
@@ -14,61 +13,70 @@ public sealed class ResolveSharedReflectionTests
     private const float Roughness = 51 / 255f;
 
     /// <summary>
-    /// How far the own ray's sample can lie from the shared ray's, as a share of it. The own ray's record holds log2 of the
-    /// pixel's density as a half float, whose step is 1/128 stop at the floor's log2 densities, from 8 to 16. The Vulkan
-    /// spec lets packHalf2x16 round toward zero, as RADV does (issue #131), so the record can lie one whole step, 0.54 %,
-    /// from the density. The rest is room for the float rounding of the weights.
+    /// How far a sample may lie from the one that the recorded densities predict, as a share of it. A record holds log2
+    /// of its density as a half float, whose step is 1/128 stop at the floor's log2 densities, from 8 to 16. The Vulkan
+    /// spec lets packHalf2x16 round toward zero, as RADV does (issue #131), so each record can lie one whole step, 0.54 %,
+    /// from its density, and the own ray's and the shared ray's records can lie apart by two steps. The rest is room for
+    /// the float rounding of the weights.
     /// </summary>
-    private const float RecordedDensityShare = 0.006f;
+    private const float RecordedDensityShare = 0.015f;
 
+    /// <summary>
+    /// The ratio estimate cancels the weights' scale: rays of one light give that light, whatever density the tracer
+    /// recorded for them and whatever the pixel's material factor. A mean of weighed rays gave the light times the
+    /// weight, which a recorded density 4 times too high made 4 times too dark.
+    /// </summary>
     [Theory]
     [InlineData("shared_reflection_setup_low.comp")]
     [InlineData("shared_reflection_setup_high.comp")]
-    public void APixelWeighsASharedReflectionRayAsItsOwnRayWhateverDensityTheTracerRecorded(string sharedSetup)
+    public void APixelsSampleOfRaysOfOneLightIsThatLightWhateverDensityTheTracerRecorded(string sharedSetup)
     {
-        float[] own = SpecularSamples("shared_reflection_setup_own.comp");
         float[] shared = SpecularSamples(sharedSetup);
 
         int compared = 0;
-        for (int at = 0; at < own.Length; at += 4)
+        for (int at = 0; at < shared.Length; at += 4)
         {
-            if (!InsideAGroupOnTheFloor(own, at / 4))
+            if (!InsideAGroupOnTheFloor(shared, at / 4))
                 continue;
             for (int channel = 0; channel < 3; channel++)
-                shared[at + channel]
-                    .Should()
-                    .BeApproximately(
-                        OwnRayAlone(own[at + channel], shared[at + channel]),
-                        RecordedDensityShare * OwnRayAlone(own[at + channel], shared[at + channel]),
-                        "the shared ray counts with the pixel's own density, which the own ray records to 1/128 stop"
-                    );
+                shared[at + channel].Should().BeApproximately(1, 1e-5f, "every ray that the pixel takes brings a light of 1");
             compared++;
         }
         compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
     }
 
+    /// <summary>
+    /// A ray counts over the density with which its sender drew it: shared rays recorded at 16 times the density weigh 16
+    /// times less against the pixel's own ray. Each floor pixel inside a group takes its own ray of light 1 and four
+    /// shared rays of no light, so its sample is 1 / (1 + B), where B is the shared rays' weight over the own ray's. At a
+    /// quarter of the density B is 16 times what it is at 4 times the density, and the one sample predicts the other.
+    /// </summary>
     [Fact]
-    public void APixelWeighsAGuidedBlockRayByItsOwnMixtureAtTheShareThatDrewTheRay()
+    public void APixelWeighsASharedRayOverTheDensityThatItsSenderRecorded()
     {
-        float[] own = SpecularSamples("shared_reflection_setup_own_guided.comp");
-        float[] shared = SpecularSamples("shared_reflection_setup_guided.comp");
+        float[] low = SpecularSamples("shared_reflection_setup_own_dark_low.comp");
+        float[] high = SpecularSamples("shared_reflection_setup_own_dark_high.comp");
 
-        int compared = 0;
-        for (int at = 0; at < own.Length; at += 4)
+        int compared = 0,
+            apart = 0;
+        for (int at = 0; at < low.Length; at += 4)
         {
-            if (!InsideAGroupOnTheFloor(own, at / 4))
+            if (!InsideAGroupOnTheFloor(low, at / 4))
                 continue;
-            shared[at]
+            float predicted = 1 / (1 + (1 / low[at] - 1) / 16);
+            high[at]
                 .Should()
                 .BeApproximately(
-                    OwnRayAlone(own[at], shared[at]),
-                    RecordedDensityShare * OwnRayAlone(own[at], shared[at]),
-                    "the block's ray was drawn at a share of 1/8, which the pixel's mixture takes from the block guide, "
-                        + "though the pixel's own share is 0 in this unlit scene"
+                    predicted,
+                    RecordedDensityShare * predicted,
+                    "the shared rays' weight falls 16 times from a quarter of the density to 4 times it"
                 );
+            if (high[at] - low[at] > 0.1f)
+                apart++;
             compared++;
         }
         compared.Should().BeGreaterThan(12_000, "the floor fills the lower half of the image");
+        apart.Should().BeGreaterThan(compared / 2, "the shared rays count far more at a quarter of the density");
     }
 
     /// <summary>
@@ -88,21 +96,12 @@ public sealed class ResolveSharedReflectionTests
     }
 
     /// <summary>
-    /// The own ray's weighed light alone, from the own setup's sample <paramref name="own"/> and the shared setup's
-    /// <paramref name="shared"/>. Inside a group on the floor, the own setup's sample is the mean of the pixel's own ray
-    /// and its four nearest blocks' rays, and each block's ray weighs as in the shared setup, whose sample is that ray
-    /// alone. So own = (ownRay + 4 shared) / 5, and a difference between the two rays' weights keeps its full size here
-    /// instead of a fifth of it.
-    /// </summary>
-    private static float OwnRayAlone(float own, float shared) => 5 * own - 4 * shared;
-
-    /// <summary>
     /// Whether the four nearest blocks of <paramref name="pixel"/>, whose rays its sample takes where they fit it, all lie
     /// in its group of 2 x 2 blocks, which hold one ray (shared_reflection_setup.glsl): its column and its row are 1 or 2
-    /// modulo 4. The whole group must lie on the floor, where every pixel's own ray brings light in
-    /// <paramref name="own"/>: the setup writes no ray for a group whose first pixel lies off the floor.
+    /// modulo 4. The whole group must lie on the floor, where every pixel's sample in <paramref name="samples"/> holds
+    /// light: the setup writes no ray for a group whose first pixel lies off the floor.
     /// </summary>
-    private static bool InsideAGroupOnTheFloor(float[] own, int pixel)
+    private static bool InsideAGroupOnTheFloor(float[] samples, int pixel)
     {
         int x = pixel % Width,
             y = pixel / Width;
@@ -110,7 +109,7 @@ public sealed class ResolveSharedReflectionTests
             return false;
         for (int row = y - y % 4; row < y - y % 4 + 4; row++)
         for (int column = x - x % 4; column < x - x % 4 + 4; column++)
-            if (own[4 * (row * Width + column)] <= 0)
+            if (samples[4 * (row * Width + column)] <= 0)
                 return false;
         return true;
     }

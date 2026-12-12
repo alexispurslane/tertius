@@ -57,8 +57,8 @@ layout(set = 3, binding = 22, rgba32f) uniform image2D hitLight;
 // size.
 layout(set = 3, binding = 23, r32f) uniform image2D reflectionShare;
 // The guide of each block's reflection ray (ScreenTraceImages.BlockGuide), which the block pass writes while the rays are
-// guided: x its guided density along its direction, y and z its evidence for its tile's share (shareEvidenceOf), and w
-// the share at which it was drawn. The resolve weighs the ray at each pixel of the block by that share's mixture.
+// guided: x its guided density along its direction, y and z its evidence for its tile's share (shareEvidenceOf), which
+// the share pass sums, and w the share at which it was drawn.
 layout(set = 3, binding = 24, rgba32f) uniform image2D blockGuide;
 // The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).
 const int TileBlocks = 8;
@@ -271,9 +271,6 @@ layout(push_constant, std430) uniform ScreenTracePush
 // Set for a pixel with an individual ray.
 const uint PlanOwnReflection = 1u;
 
-// The largest weight of a ray at a pixel, which trades a small bias for no fireflies (section 6, "The resolve").
-const float MostRayWeight = 4.0;
-
 // The least cosine of a block ray at its chosen pixel, 2^-14, by which the resolve divides.
 const float LeastRayCosine = 0.00006103515625;
 
@@ -409,9 +406,9 @@ bool insideLobe(TracingPixel p, TracingPixel c)
 const float PlaneFitShare = 0.1;
 
 // Whether the block's ray of the kind from its chosen pixel c fits the pixel p, so that p may take its light (the leaving
-// light pass's plan, and the resolve's mean of the rays that fit a pixel, #255): c's plane passes p's surface point
-// within PlaneFitShare of p's view depth, and their geometric normals lie within 25°. With the precise specular
-// history, a reflection ray must also lie inside p's reflection lobe.
+// light pass's plan, and the resolve's estimate from the rays that fit a pixel, #255, #284): c's plane passes p's
+// surface point within PlaneFitShare of p's view depth, and their geometric normals lie within 25°. With the precise
+// specular history, a reflection ray must also lie inside p's reflection lobe.
 bool fits(TracingPixel p, TracingPixel c)
 {
     bool fit = abs(dot(p.point - c.point, c.s.geometricNormal)) <= PlaneFitShare * p.viewDepth
@@ -432,15 +429,34 @@ void basisOf(vec3 n, out vec3 tangent, out vec3 bitangent)
     bitangent = vec3(b, s + n.y * n.y * a, -n.y);
 }
 
-// The density per steradian of a reflection ray along `direction` from the pixel: GGX's visible normals at the pixel's
-// alpha, D(h) G1(v) / (4 n·v), with n·v floored at MinNdotV.
+// What a pixel's lobe draw of reflection rays depends on: its lobe normal, its view direction and its alpha (TracingPixel).
+struct ReflectionLobe
+{
+    vec3 normal;
+    vec3 V;
+    float alpha;
+};
+
+ReflectionLobe reflectionLobeOf(TracingPixel p)
+{
+    return ReflectionLobe(p.normal, p.V, p.alpha);
+}
+
+// The density per steradian of a lobe draw along `direction`: GGX's visible normals at the lobe's alpha,
+// D(h) G1(v) / (4 n·v), with n·v floored at MinNdotV.
+float lobeDensity(ReflectionLobe lobe, vec3 direction)
+{
+    float nv = max(dot(lobe.normal, lobe.V), MinNdotV);
+    vec3 h = halfVectorOf(direction, lobe.V, lobe.normal);
+    float alphaSq = lobe.alpha * lobe.alpha;
+    float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
+    return ggxDistribution(lobe.normal, h, lobe.alpha) / (2.0 * lambdaPart);
+}
+
+// The density per steradian of a reflection ray along `direction` from the pixel (lobeDensity).
 float reflectionDensity(TracingPixel p, vec3 direction)
 {
-    float nv = max(dot(p.normal, p.V), MinNdotV);
-    vec3 h = halfVectorOf(direction, p.V, p.normal);
-    float alphaSq = p.alpha * p.alpha;
-    float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
-    return ggxDistribution(p.normal, h, p.alpha) / (2.0 * lambdaPart);
+    return lobeDensity(reflectionLobeOf(p), direction);
 }
 
 // A reflection ray: the view direction reflected about a half vector from GGX's visible normals at alpha, sampled by
@@ -970,29 +986,49 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     return result;
 }
 
-// The weight of a ray's light in the pixel's specular sample before the cap MostRayWeight: the pixel's f_s(ω) cos θ along
-// the direction over the ray's density, divided by the specular factor (Stachowiak 2015). For the pixel's own reflection
-// ray it is F(v·h) G2 / (G1 E), whose mean over the lobe is 1.
-vec3 uncappedSpecularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, vec3 direction, float density)
+// The weight of light from `direction` in the pixel's specular sample, for a ray drawn at `density` per steradian: the
+// pixel's f_s(ω) cos θ along the direction over the density, divided by the specular factor (Stachowiak 2015). For the
+// pixel's own reflection ray it is F(v·h) G2 / (G1 E), whose mean over the lobe is 1.
+vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, vec3 direction, float density)
 {
     vec3 response = p.s.model == ShadingHair ? hairResponse(p.s, lobes, p.V, direction).specular
         : specularResponse(lobes, p.s.normal, p.V, direction, 0.0);
     return response / (density * max(factors.specular, vec3(LeastFactor)));
 }
 
+// The weight of a reflection ray's light at a receiving pixel that takes the rays of several senders, one ray from each
+// (#284): the receiver's specularWeightOf toward the ray's hit, over `sendersDensity`. The receiver and the senders can
+// be any tracing pixels, the receiver itself among them for its own ray. The direction toward the hit runs from the
+// receiver's own origin to the sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps
+// `direction`. A ray of density 0 weighs 0. The caller chooses the density by its estimate:
+// 1. For a ratio estimate Σ w L / Σ w, the density with which the ray's own sender drew it. A ray that the receiver's
+//    lobe would rarely draw counts little against the rays that its lobe favors, however near its sender lies. Where
+//    every ray comes from an unguided lobe, below the guided ramp's start, its bias is small and its variance lower
+//    than the sum's. The sum there widened a smooth floor's lamp halos to 265 pixels, against the path trace's 201.
+// 2. For Veach's multi-sample importance sampling with the balance heuristic, Σ w L, the sum of every sender's density
+//    toward the ray's hit: each sender's lobe density (lobeDensity, from its ReflectionLobe) and guided density, mixed
+//    at its guided share. Its mean is the receiver's reflection whatever lobes and guides the senders drew from, as long
+//    as their densities cover the receiver's lobe. The ratio drifts toward guided rays' light: a glowing panel's
+//    reflection at roughness 0.4 came out 0.591 against the lobe alone's 0.422, and 0.401 with the sum.
+vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
+    vec3 direction, float hitDistance, float sendersDensity)
+{
+    vec3 toward = hitDistance > 0.0 ? normalize(senderOrigin + direction * hitDistance - receiver.origin) : direction;
+    return sendersDensity > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, sendersDensity) : vec3(0.0);
+}
+
 // The evidence of a block's reflection ray from the pixel for its tile's share (GuidedShares.EvidenceOf): x the slope in
 // the share of the mean of w², w² (l − g) / q, and y the moment w². w is the luminance that the ray adds to the pixel's
-// specular sample before the cap of a ray's weight, at most mostEvidenceWeight; l, g and q are its lobe, guided and
-// mixture densities, q at the share max(share, shareGuard). Zero where the ray brings no light, where the pixel's
-// reflection rays take no part in the guiding (guidesReflectionsOf), and at the top of the hand-over band, above which no
-// pixel traces a reflection ray. The sums of a tile stay finite: |l − g| / q is at most 1 / shareGuard, and w² at most
-// mostEvidenceWeight².
+// specular sample, at most mostEvidenceWeight; l, g and q are its lobe, guided and mixture densities, q at the share
+// max(share, shareGuard). Zero where the ray brings no light, where the pixel's reflection rays take no part in the
+// guiding (guidesReflectionsOf), and at the top of the hand-over band, above which no pixel traces a reflection ray. The
+// sums of a tile stay finite: |l − g| / q is at most 1 / shareGuard, and w² at most mostEvidenceWeight².
 vec2 shareEvidenceOf(TracingPixel p, TracedRay ray)
 {
     if (!ray.traced || ray.density <= 0.0 || !guidesReflectionsOf(p))
         return vec2(0.0);
     SurfaceLobes lobes = lobesOf(p.s, p.V);
-    vec3 weight = uncappedSpecularWeightOf(p, lobes, materialFactors(p.s, lobes), ray.direction, ray.density);
+    vec3 weight = specularWeightOf(p, lobes, materialFactors(p.s, lobes), ray.direction, ray.density);
     float w = luminance(glossyShare(sqrt(p.alpha)) * ray.light * weight);
     if (!(w > 0.0))
         return vec2(0.0);

@@ -140,8 +140,8 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>
     /// The guide of each block's reflection ray, which the block pass writes while <see cref="Guided"/>: x the ray's guided
     /// density along its direction, y and z its evidence for its tile's share, the slope and the squared weight of
-    /// <see cref="GuidedShares.EvidenceOf"/>, and w the share that drew it. The resolve weighs the ray at each pixel of the
-    /// block by the mixture at that share of the pixel's lobe density and the ray's guided density.
+    /// <see cref="GuidedShares.EvidenceOf"/>, and w the share that drew it. The share pass sums y and z. The resolve reads x and
+    /// w for the sum of the senders' mixture densities along each ray that a pixel takes.
     /// </summary>
     public GpuImage BlockGuide { get; private set; }
 

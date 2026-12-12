@@ -22,10 +22,12 @@ internal static class GuidedShares
     public const float ReflectionCeiling = 0.25f;
 
     /// <summary>
-    /// The roughness, the square root of the floored alpha, up to which a pixel takes no guided reflection ray: the
-    /// mirror plate's 0.05 stays below it, so its reflections are those of the lobe alone.
+    /// The roughness, the square root of the floored alpha, up to which a pixel takes no guided reflection ray. Below it,
+    /// every pixel traces its own reflection ray, and the resolve's ratio estimate keeps a smooth floor's reflection as
+    /// sharp as the path trace's. That estimate drifts toward guided rays' light, so guiding starts here (#284): at 0.1,
+    /// a glowing panel's reflection came out 7 to 13 % too bright at roughness 0.15 to 0.24.
     /// </summary>
-    public const float RampStart = 0.1f;
+    public const float RampStart = 0.25f;
 
     /// <summary>
     /// The roughness from which a pixel's reflection share is its tile's share: the roughness of the bay's walls and of
