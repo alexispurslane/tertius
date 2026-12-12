@@ -53,7 +53,6 @@ layout(set = 3, binding = 0, r16ui) uniform readonly uimage2D surfaceTest;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 
 // The most frames of a long history and of a short one.
-const float LongCap = 48.0;
 const float ShortCap = 4.0;
 
 // The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend, the
@@ -74,30 +73,22 @@ const float HighestLevel = 0.999;
 // The largest noise, as a variance relative to the short history's level, that its half-float word holds.
 const float MostNoise = 60000.0;
 
-// THE MOTION (#258, #270). A reflection of a moving object changes at once, and a history of 12 frames showed it 8 to 9
-// frames late, as a trail behind the object. THE MOVED MARK in screen_probe_integrate.comp gives each light of a pixel its
-// moved share, the share of its probes that found new light for it. A light whose share is MovedFull or more holds at
-// most MovedCap frames, so it lags the object by about MovedCap − 1 frames, and blends alone, with no box. A light whose
-// share is 0 blends with its long history and its box, and a share between them mixes the two blends by its share of
-// MovedFull, so the light changes smoothly from pixel to pixel as its share does. Each frame a light follows by the
-// largest of the weights, min(share / MovedFull, 1), of its last MovedHold frames (THE HOLD). So the light of an object
-// that has left the pixel's view fades about as fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
-//
-// MovedFull, by eye on the deck (#270) and by GlossyFloorRenderTests: at the edge of an object's reflection only some
-// of the probes see the object, so a light that follows in full only at a share of 1 let the reflection of a block that
-// slid over a floor of roughness 0.38 lag it by 0.88 frames, against 0.53 at 0.5 and 0.39 at 0.25, with a hold of one
-// slot (THE HOLD), and 0.46 at 0.5 with this hold. A lower MovedFull narrows the band where the light passes from its
-// long history to its fresh light: at 0.25 the deck's floor showed soft patches of the fresh light's noise where the
-// turning Earth's light marked its probes, and at 0.5 hardly any.
+// THE MOTION (#258, #270, #277). A reflection of a moving object changes at once, and a history of 12 frames showed it 8
+// to 9 frames late, as a trail behind the object. THE FOLLOW WEIGHT in screen_probe_integrate.comp gives each light of a
+// pixel its follow weight, from 0 to 1, by the share of its probes that see its light change fast. A light whose weight
+// is 1 holds at most MovedCap frames, so it lags the object by about MovedCap − 1 frames, and blends alone, with no box.
+// A light whose weight is 0 blends with its long history and its box, and a weight between them mixes the two blends by
+// itself, so the light changes smoothly from pixel to pixel as its weight does. Each frame a light follows by the largest
+// weight of its last MovedHold frames (THE HOLD). So the light of an object that has left the pixel's view fades about as
+// fast as it came: to (1 − 1 / MovedCap)^(MovedHold − 1) of itself, 13 %.
 const float MovedCap = 2.0;
-const float MovedFull = 0.5;
 
 // THE HOLD. A light's hold is the least weight that each of its next MovedHold − 1 = 3 frames follows by: x the next
 // frame's, the largest weight of this frame and the 2 before it, y the frame's after, and z the third frame's, this
 // frame's weight. Each next frame follows by the larger of its own weight and x, and shifts the hold by one frame, so it
 // follows by the largest weight of its last MovedHold frames. A weight of 1 so holds on its frame and the 3 after it, as
 // #258's mark did. A hold keeps HoldLevels levels in 5 bits per weight: the two lights' 6 weights fill 30 bits of a word.
-// When one slot held the largest share and its age, a smaller share that came after a larger one was lost, and the light
+// When one slot held the largest weight and its age, a smaller weight that came after a larger one was lost, and the light
 // of an object's trailing edge fell back to its long history up to 3 frames early.
 const float MovedHold = 4.0;
 const uint HoldBits = 5u;
@@ -228,7 +219,7 @@ void main()
         return;
     uint at = uint(pixel.y * viewport.x + pixel.x);
     vec4 fresh = ProbeVectors(probe.pixelLight).v[at];
-    vec2 shares = takeMovedShares(fresh);
+    vec2 follow = takeFollowWeights(fresh);
     vec3 freshReflection = unpackSharedExponent(floatBitsToUint(fresh.a));
     vec2 center = vec2(pixel) + 0.5;
     Reprojection r = reprojectionOf(readPlace(center, imageLoad(motionTarget, pixel)),
@@ -274,8 +265,6 @@ void main()
         reflection = Light(reflection.long_ / weights, reflection.short_ / weights, reflection.noise / weights,
             reflection.frames / weights);
     }
-    // The weights that this frame's moved shares give the two lights.
-    vec2 follow = min(shares / MovedFull, 1.0);
     light = followed(light, fresh.rgb, max(follow.x, lightHold.x));
     reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x));
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));

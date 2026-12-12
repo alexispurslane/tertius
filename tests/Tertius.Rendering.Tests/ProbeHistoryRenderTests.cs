@@ -356,6 +356,172 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     private const float SlowTurn = 5e-5f;
 
     /// <summary>
+    /// A glossy metal floor of roughness 0.38, the deck's, its lamps and the eye turn past a distant glowing doorway at
+    /// twice the rate at which the station's deck sees the Earth turn (#277). The doorway's light moves on the floor
+    /// slowly against the long history, so the history carries it: the floor flickers at most <see cref="CalmShare"/>
+    /// times as much as when nothing turns, and with the doorway alone, its light lags the doorway's by at most
+    /// <see cref="TurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame marked its light as
+    /// new, the floor flickered as the deck's floor mottled where the Earth's light marked its probes.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorUnderADistantLightThatTurnsAtTwiceTheDecksRateStaysCalmAndFollows()
+    {
+        float still = UnderATurningDistantLight(turn: 0, lamps: true).Flicker;
+        float flicker = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true).Flicker;
+        float lag = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false).Lag;
+        output.WriteLine(
+            $"flicker {flicker:F4} against {still:F4} still, lag {lag:F4} rad, the light turning at 2 times the deck's rate"
+        );
+        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the long history carries a slow change of the light");
+        lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
+    }
+
+    /// <summary>
+    /// The glossy floor and the eye turn past the distant doorway at 10 times the deck's rate, and the floor's light lags
+    /// the doorway's by at most <see cref="TurnLagBound"/> rad: the doorway's light moves on the floor faster than the
+    /// long history can carry, so the history follows it within a few frames (#277). With the long history and its box
+    /// alone, it lagged by 0.098 rad.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorUnderADistantLightThatTurnsAtTenTimesTheDecksRateFollows()
+    {
+        float lag = UnderATurningDistantLight(turn: 10 * DeckTurn, lamps: false).Lag;
+        output.WriteLine($"lag {lag:F4} rad, the light turning at 10 times the deck's rate");
+        lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the history follows a fast change of the light");
+    }
+
+    /// <summary>
+    /// The glossy floor, its lamps and the eye turn past the distant doorway at 2.5 times the deck's rate, where the
+    /// doorway's light changes by about 0.32 over the long history, just past where the history starts to follow it, and
+    /// the floor flickers at most <see cref="CalmShare"/> times as much as when nothing turns (#277). The history's weight
+    /// rises smoothly with the change, so a light near that edge follows a little. Where any change past the edge
+    /// followed in full, the probes' marks came and went from frame to frame, and the floor flickered.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalm()
+    {
+        float still = UnderATurningDistantLight(turn: 0, lamps: true).Flicker;
+        float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true).Flicker;
+        output.WriteLine($"flicker {flicker:F4} against {still:F4} still, the light turning at 2.5 times the deck's rate");
+        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the history's weight rises smoothly with the change");
+    }
+
+    /// <summary>
+    /// The rate, in rad per frame, at which the station's deck sees the Earth turn: the station's spin (#270). The deck's
+    /// probes see the Earth's light move by this angle per frame.
+    /// </summary>
+    private const float DeckTurn = 1.19e-3f;
+
+    /// <summary>The most flicker of the floor under the turning light, as a share of its flicker when nothing turns.</summary>
+    private const float CalmShare = 1.5f;
+
+    /// <summary>
+    /// The most angle, in rad, by which the turning floor's light may lag the doorway's: about a tenth of the reflection's
+    /// lobe at roughness 0.38, and 3 frames at 10 times the deck's rate.
+    /// </summary>
+    private const float TurnLagBound = 0.04f;
+
+    /// <summary>
+    /// Turns the glossy floor, with <paramref name="lamps"/> its lamps, and the eye by <paramref name="turn"/> rad per
+    /// frame for <see cref="SettlingFrames"/> and <see cref="BoilFrames"/> frames past the doorway, which stands still in
+    /// the world <see cref="FarDoorway"/> times as far from the eye and as large, so that the eye sees it as before and
+    /// every probe sees its light move by the turn, as the deck's probes see the Earth's. The doorway stands straight ahead
+    /// in the last frame, and the view then holds still for <see cref="SettlingFrames"/> frames. The flicker is the root
+    /// mean square of each block's second difference from frame to frame over the last <see cref="BoilFrames"/> turning
+    /// frames, over √6, so that a smooth change of the light drops out and a light that holds gives its spread, summed
+    /// over the blocks as a share of the floor's light. The lag is the angle by which the floor's light-weighted middle
+    /// column in the last turning frame lies from that of the settled still view: the columns between them over the
+    /// columns that the light moved per frame, a line's slope over the last <see cref="LagFitFrames"/> frames, times
+    /// <paramref name="turn"/>. With no turn, it is 0.
+    /// </summary>
+    private static (float Flicker, float Lag) UnderATurningDistantLight(float turn, bool lamps)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            RenderSnapshot scene = DoorwayOverAFloor(
+                renderer: renderer,
+                floor: FloorMaterial(metal: true, GlossyRoughness),
+                lamps: lamps
+            );
+            RenderInstance doorway = scene.Instances[1];
+            doorway.Position *= FarDoorway;
+            doorway.PositionInHome = doorway.Position;
+            doorway.PreviousPosition = doorway.Position;
+            doorway.Scale *= FarDoorway;
+            doorway.PreviousScale = doorway.Scale;
+            doorway.BoundingRadius *= FarDoorway;
+            scene.Instances[1] = doorway;
+            RenderInstance[] start = [.. scene.Instances];
+            const int turning = SettlingFrames + BoilFrames;
+            var frames = new List<float[]>();
+            var middles = new List<float>();
+            for (int drawn = 0; drawn < turning; drawn++)
+            {
+                Turn(scene: scene, start: start, angle: turn * (drawn - (turning - 1)), step: drawn == 0 ? 0 : turn);
+                scene.Instances[1] = start[1];
+                Step(renderer, scene);
+                if (drawn < SettlingFrames)
+                    continue;
+                float[,] luminance = LuminanceOf(renderer.ReadHdr());
+                frames.Add(BlockMeans(luminance));
+                middles.Add(MiddleColumn(luminance));
+            }
+            float light = frames.Sum(f => f.Sum()) / frames.Count;
+            float flicker = 0;
+            for (int b = 0; b < frames[0].Length; b++)
+            {
+                double squares = 0;
+                for (int t = 1; t + 1 < frames.Count; t++)
+                    squares += Math.Pow(frames[t + 1][b] - 2 * frames[t][b] + frames[t - 1][b], 2);
+                flicker += (float)Math.Sqrt(squares / (frames.Count - 2) / 6);
+            }
+            if (turn == 0)
+                return (flicker / light, 0);
+            for (int drawn = 0; drawn < SettlingFrames; drawn++)
+            {
+                Turn(scene: scene, start: start, angle: 0, step: 0);
+                scene.Instances[1] = start[1];
+                Step(renderer, scene);
+            }
+            float[] fitted = [.. middles.TakeLast(LagFitFrames)];
+            double centre = (fitted.Length - 1) / 2.0;
+            double motion =
+                fitted.Select((m, i) => (i - centre) * m).Sum() / fitted.Select((_, i) => (i - centre) * (i - centre)).Sum();
+            double columns = middles[^1] - MiddleColumn(LuminanceOf(renderer.ReadHdr()));
+            return (flicker / light, (float)Math.Abs(columns / motion * turn));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// How many times as far from the eye and as large as the doorway the turning light stands: 200 m away, where a floor
+    /// probe's distance from the eye and from the doorway's points differ by a few hundredths.
+    /// </summary>
+    private const float FarDoorway = 25;
+
+    /// <summary>The frames whose middle columns give the turning light's motion on the screen.</summary>
+    private const int LagFitFrames = 20;
+
+    /// <summary>The light-weighted mean column of the floor's rows of <paramref name="luminance"/>.</summary>
+    private static float MiddleColumn(float[,] luminance)
+    {
+        (int top, int bottom) = FloorRows();
+        double weighted = 0,
+            sum = 0;
+        for (int y = top; y <= bottom; y++)
+        for (int x = 0; x < Width; x++)
+        {
+            weighted += x * (double)luminance[y, x];
+            sum += luminance[y, x];
+        }
+        return (float)(weighted / sum);
+    }
+
+    /// <summary>
     /// A black block swings behind the eye, where the floor's probes find it in their hemisphere but no floor pixel's mirror
     /// direction meets it, and the glossy metal floor boils at most <see cref="StillBoilBound"/>, as under a still eye: the
     /// block's moved cells mark the floor's diffuse light, whose hemisphere holds them, and not its reflection, whose lobe

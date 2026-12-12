@@ -19,6 +19,16 @@ const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
 const uint CellCount = ProbeCells * ProbeCells;
 const float CellSolidAngle = 4.0 * 3.14159265358979 / float(CellCount);
+// The width of a cell, in rad.
+const float CellAngle = sqrt(CellSolidAngle);
+
+// The most frames of a light's long history (screen_probe_temporal.comp).
+const float LongCap = 48.0;
+
+// The change of a light over its long history, as a share of the light, where its history starts to follow it, and
+// where it follows in full (THE FOLLOW WEIGHT in screen_probe_integrate.comp).
+const float FollowFrom = 0.3;
+const float FollowFull = 0.6;
 
 // ScreenProbePush in C#.
 layout(push_constant, std430) uniform ScreenProbePushBlock
@@ -43,7 +53,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 counts;      // the same for this frame's history
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
     uint unused;       // pads the block to 8 bytes
-    uvec2 moved;       // 2 uints per probe: the bits of the cells whose rays found new light this frame (MOVED CELLS)
+    uvec2 moved;       // 3 uints per probe: the bits of its moved cells and their fastest change (MOVED CELLS)
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame
 } probe;
@@ -101,10 +111,11 @@ vec2 cellJitter(uint frameIndex, uint index)
     return vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
 }
 
-// MOVED CELLS (#258). A ray marks the cell where it ends where the light that it found is new: it met a new instance or
-// one whose mesh deforms (RayMoved), or a hit that moved apart from the probe's own surface faster than the box follows
-// (THE MOVED HITS in screen_probe_trace.comp). A history that reads the cell must then follow it quickly
-// (screen_probe_temporal.comp, THE MOTION). Bit c of a probe's 2 words is cell c.
+// MOVED CELLS (#258, #277). A ray marks the cell where it ends where its light changes fast enough that a history that
+// reads the cell must follow it quickly (screen_probe_temporal.comp, THE MOTION): it met a new instance or one whose mesh
+// deforms (RayMoved), or its hit moved apart from the probe's own surface fast enough for the contrast of the light there
+// (THE MOVED HITS in screen_probe_trace.comp). Each probe keeps 3 words: bit c of the first 2 is cell c, and the third
+// holds, as a float's bits, the fastest change of the light that its marking rays found, per frame as a share of the light.
 bool cellMoved(uvec2 mask, uint cell)
 {
     return (mask[cell >> 5u] & (1u << (cell & 31u))) != 0u;
@@ -113,28 +124,34 @@ bool cellMoved(uvec2 mask, uint cell)
 uvec2 movedMaskOf(uint index)
 {
     ProbeUints words = ProbeUints(probe.moved);
-    return uvec2(words.u[2u * index], words.u[2u * index + 1u]);
+    return uvec2(words.u[3u * index], words.u[3u * index + 1u]);
 }
 
-// A pixel's moved shares (THE MOVED MARK in screen_probe_integrate.comp) ride in the lowest MovedShareBits bits of its
-// light's red and green words, red the diffuse light's and green the reflection's: the light keeps 15 bits of its
-// mantissa, a relative step of 3 · 10⁻⁵, and pixelLight keeps its size.
-const uint MovedShareBits = 8u;
-const uint MovedShareMask = (1u << MovedShareBits) - 1u;
-
-vec4 withMovedShares(vec4 light, vec2 shares)
+// The fastest change of the light that the probe's marking rays found, per frame as a share of the light (MOVED CELLS).
+float movedChangeOf(uint index)
 {
-    uvec2 bits = floatBitsToUint(light.rg) & ~MovedShareMask;
-    bits |= uvec2(round(clamp(shares, 0.0, 1.0) * float(MovedShareMask)));
+    return uintBitsToFloat(ProbeUints(probe.moved).u[3u * index + 2u]);
+}
+
+// A pixel's follow weights (THE FOLLOW WEIGHT in screen_probe_integrate.comp) ride in the lowest FollowWeightBits bits of
+// its light's red and green words, red the diffuse light's and green the reflection's: the light keeps 15 bits of its
+// mantissa, a relative step of 3 · 10⁻⁵, and pixelLight keeps its size.
+const uint FollowWeightBits = 8u;
+const uint FollowWeightMask = (1u << FollowWeightBits) - 1u;
+
+vec4 withFollowWeights(vec4 light, vec2 weights)
+{
+    uvec2 bits = floatBitsToUint(light.rg) & ~FollowWeightMask;
+    bits |= uvec2(round(clamp(weights, 0.0, 1.0) * float(FollowWeightMask)));
     return vec4(uintBitsToFloat(bits), light.ba);
 }
 
-// The moved shares of `light`, which keeps its light alone.
-vec2 takeMovedShares(inout vec4 light)
+// The follow weights of `light`, which keeps its light alone.
+vec2 takeFollowWeights(inout vec4 light)
 {
     uvec2 bits = floatBitsToUint(light.rg);
-    light.rg = uintBitsToFloat(bits & ~MovedShareMask);
-    return vec2(bits & MovedShareMask) / float(MovedShareMask);
+    light.rg = uintBitsToFloat(bits & ~FollowWeightMask);
+    return vec2(bits & FollowWeightMask) / float(FollowWeightMask);
 }
 
 // THE CELL'S POINT. A cell holds one light and one direction, the direction of its point, and the harmonics project the

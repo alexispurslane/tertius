@@ -46,7 +46,7 @@ const float CellKernelWidth = 0.2;
 // cell next to the direction's cell weighs about a tenth, and a cell two cells away nearly nothing.
 const float MovedCellWeight = 0.05;
 
-// THE MOVED MARK (#258, #270). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
+// THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
 // moved mark in the probe, and its diffuse light where a marked cell lies in the hemisphere around its normal. The
 // pixel's moved share of each light is the share of the probes around it that mark it, each by a tent of MovedReach
 // around its pixel times its place, as the light weighs it. The spatial filter's 2 passes bring each probe the cells of
@@ -57,8 +57,32 @@ const float MovedCellWeight = 0.05;
 // marked showed the tiles' squares on the deck's floor: the marked tiles showed the noise of the fresh light, and the
 // tiles beside them their long history. The pixel first finds which of the cells that any of those probes marked mark
 // each of its lights, once, and then tests each probe's mask against them. When each probe's mask went through the
-// tests of its cells' directions, the integration took 0.22 ms more on the deck, whose probes the Earth marks.
+// tests of its cells' directions, the integration took 0.22 ms more on the deck, whose probes the Earth marked then.
 const float MovedReach = 2.0 * float(ProbeTile);
+
+// THE FOLLOW WEIGHT (#270, #277). How fast a light of the pixel follows its fresh light depends on two things: how many of
+// its probes see the light change, its moved share, and how fast it changes, the mean of the marking probes' fastest
+// changes (MOVED CELLS in screen_probe.glsl) over the long history's LongCap frames. The follow weight is
+// min(share / MovedFull, 1) times smoothstep(FollowFrom, FollowFull, change), from 0 to 1, and the temporal filter blends
+// by it (screen_probe_temporal.comp, THE MOTION).
+//  - The share's part keeps the edge of an object's reflection, where only some of the probes see the object, following.
+//    When one number, the share times the change, met the ramp, the reflection of a block that slid over a floor of
+//    roughness 0.38 lagged it by 0.90 frames, against 0.46 with the two parts. MovedFull, by eye on the deck (#270) and
+//    by GlossyFloorRenderTests: a light that followed in full only at a share of 1 lagged the block by 0.88 frames, against
+//    0.53 at 0.5 and 0.39 at 0.25, with a hold of one slot (THE HOLD in screen_probe_temporal.comp). A lower MovedFull
+//    narrows the band where the light passes from its long history to its fresh light.
+//  - The change's part leaves light that changes slowly to the box (THE BOX in screen_probe_temporal.comp), whatever moves
+//    it. ProbeHistoryRenderTests turn a distant light over a glossy floor. At twice the deck's rate the light changes by
+//    about 0.26 over the long history, so the floor stays with the box and flickers at 0.0295, against 0.0384 when the
+//    light stands still, and its light lags the turn by 0.020 rad: the box lags by about 8.5 frames of the turn, so it
+//    holds the lag under the tests' 0.04 rad up to a change of about 0.5. At 10 times the deck's rate the change is about
+//    1.3, the floor follows, and its light lags the turn by 0.016 rad, against 0.128 rad with no follow at all.
+//  - The ramp's width keeps a light near FollowFrom calm. At 2.5 times the deck's rate, a change of about 0.32, the floor
+//    flickered at 0.161 when the light followed in full from FollowFrom, at 0.074 with a ramp to 0.4, and at 0.032 with
+//    the ramp to 0.6. A ramp to 0.8 gave 0.034, and the sliding block's lag rose from 0.46 to 0.48 frames.
+// The weighting of #277's first draft, the change against the fresh light's noise, could not part the two turns: where
+// the light moves fast the box caps the long history's error at its half width, about twice the noise of the moved blend.
+const float MovedFull = 0.5;
 
 // The cells of `mask` that lie in the hemisphere around `direction`.
 uvec2 cellsFacing(uvec2 mask, vec3 direction)
@@ -183,8 +207,11 @@ void main()
     // The cells that mark the diffuse light and the reflection.
     uvec2 diffuseMarks = marks ? cellsFacing(anyMoved, s.normal) : uvec2(0u);
     uvec2 reflectionMarks = marks ? reflectionCells(anyMoved, cells, cellWeights, dominant, wide) : uvec2(0u);
-    // The moved shares' weights: the diffuse light's, the reflection's, and all of them.
-    vec3 moved = vec3(0.0);
+    // The weights of the probes that mark the diffuse light and the reflection, their changes times those weights, and
+    // the weight of all the probes.
+    vec2 marked = vec2(0.0);
+    vec2 changes = vec2(0.0);
+    float markTotal = 0.0;
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++)
         {
@@ -208,7 +235,10 @@ void main()
             if (marks)
             {
                 uvec2 mask = movedMaskOf(n);
-                moved += markWeight * vec3(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks), 1.0);
+                vec2 found = markWeight * vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
+                marked += found;
+                changes += found * movedChangeOf(n);
+                markTotal += markWeight;
             }
             if (abs(dx) > 1 || abs(dy) > 1)
                 continue;
@@ -234,12 +264,17 @@ void main()
         reflection = cellLight(best, cells, cellWeights);
         total = 1.0;
         uvec2 mask = movedMaskOf(best);
-        moved = vec3(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks), 1.0);
+        marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
+        changes = marked * movedChangeOf(best);
+        markTotal = 1.0;
     }
     for (int i = 0; i < 9; i++)
         c[i] /= total;
     vec3 irradiance = harmonicIrradiance(c, s.normal);
     reflection = mix(reflection / total, harmonicIrradiance(c, dominant), wide);
-    out_.v[at] = withMovedShares(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))),
-        moved.z > 0.0 ? moved.xy / moved.z : vec2(0.0));
+    // THE FOLLOW WEIGHT.
+    vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
+    vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));
+    out_.v[at] = withFollowWeights(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))),
+        min(shares / MovedFull, 1.0) * smoothstep(FollowFrom, FollowFull, longChanges));
 }
