@@ -33,6 +33,10 @@ const float CoreCosine = 0.9921147;
 // cap's reach of 82.8°.
 const float CoreViewCosine = 0.1305;
 
+// Research D + A (#281): the rays draw the core at every roughness, and below this roughness c also follows main's
+// hand-over before #281 (1b6a83776), 1 to 0.15 and down linearly to 0 at 0.25: c is 0.5 at roughness 0.2.
+const float WholeLobeRoughness = 0.25;
+
 // A pixel's lobe core, in the tangent frame (t, b, n).
 struct ReflectionCore
 {
@@ -130,7 +134,9 @@ float rayCoreWeightOf(float roughness)
 {
     float r = flooredRoughness(roughness);
     float alphaSq = r * r * r * r;
-    return glossyShare(roughness) * CoreTanSquared / (alphaSq + CoreTanSquared);
+    float share = CoreTanSquared / (alphaSq + CoreTanSquared);
+    float ramp = r < WholeLobeRoughness ? clamp((WholeLobeRoughness - r) / 0.1, 0.0, 1.0) : 1.0;
+    return glossyShare(roughness) * min(share, ramp);
 }
 
 #endif
