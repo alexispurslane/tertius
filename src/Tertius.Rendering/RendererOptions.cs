@@ -94,8 +94,18 @@ public sealed class RendererOptions
     /// <summary>
     /// Glossy screen-space reflections. The screen probes (<see cref="ScreenProbes"/>) supply diffuse light.
     /// A screen-space miss takes the environment. The default is <see cref="ScreenTrace.Default"/>.
+    /// RESEARCH (#281): the environment variable TERTIUS_TRACE_MAX_ROUGHNESS replaces the default's MaxRoughness.
     /// </summary>
-    public ScreenTraceSetting ScreenTrace { get; set; } = Rendering.ScreenTrace.Default;
+    public ScreenTraceSetting ScreenTrace { get; set; } = DefaultScreenTrace();
+
+    private static ScreenTraceSetting DefaultScreenTrace() =>
+        float.TryParse(
+            Environment.GetEnvironmentVariable("TERTIUS_TRACE_MAX_ROUGHNESS"),
+            System.Globalization.CultureInfo.InvariantCulture,
+            out float roughness
+        )
+            ? Rendering.ScreenTrace.Default with { MaxRoughness = roughness }
+            : Rendering.ScreenTrace.Default;
 
     /// <summary>
     /// The screen probe gather (issue #223), the renderer's diffuse light: probes on the screen trace hardware rays, and

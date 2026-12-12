@@ -68,7 +68,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     private const float WalkStep = 1.4f * FrameHistoryTesting.FilmStep;
 
     /// <summary>The frames of the walk whose pose the measures read: 4 frames apart, after the history runs under motion.</summary>
-    private static readonly int[] MeasuredFrames = [48, 52, 56];
+    internal static readonly int[] MeasuredFrames = [48, 52, 56];
 
     /// <summary>
     /// The late frame of the walk that the trail measure reads: by then the lamps' reflections have slid across the floor
@@ -148,7 +148,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// plain mean of the resolved reflection samples over the settling frames from <see cref="TruthFrom"/>, which no history
     /// clamps or reprojects.
     /// </summary>
-    private sealed record WalkFrames(
+    internal sealed record WalkFrames(
         Dictionary<int, float[,]> Walked,
         Dictionary<int, float[,]> Settled,
         Dictionary<int, float[,]> WalkedReflection,
@@ -162,10 +162,19 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// The walk over the floor of <paramref name="roughness"/>, and the settled poses (<see cref="WalkFrames"/>) of the
     /// <paramref name="measured"/> frames, by default <see cref="MeasuredFrames"/>.
     /// </summary>
-    private static WalkFrames Walk(float roughness, bool readsReflection, int[]? measured = null)
+    private static WalkFrames Walk(float roughness, bool readsReflection, int[]? measured = null) =>
+        WalkOn(demo: () => Demo(), roughness: roughness, readsReflection: readsReflection, measured: measured);
+
+    /// <summary><see cref="Walk"/> under the renderer that <paramref name="demo"/> makes (#281's probes).</summary>
+    internal static WalkFrames WalkOn(
+        Func<VulkanRenderer> demo,
+        float roughness,
+        bool readsReflection,
+        int[]? measured = null
+    )
     {
         measured ??= MeasuredFrames;
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = demo();
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
@@ -355,7 +364,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// pixel's error from its mean over 5 × 5 pixels, over the floor's pixels that are not edges (<see cref="EdgesOf"/>),
     /// as a share of the floor's mean light (#268, criterion 1).
     /// </summary>
-    private static float GrainOffEdgesOf(WalkFrames frames)
+    internal static float GrainOffEdgesOf(WalkFrames frames)
     {
         float sum = 0;
         int count = 0;
