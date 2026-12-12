@@ -13,7 +13,7 @@ namespace Tertius.Rendering.Tests;
 [Collection(GpuCollection.Name)]
 public sealed class ReflectionCoreTests(ITestOutputHelper output)
 {
-    private static readonly float[] Roughnesses = [0.25f, 0.3f, 0.38f, 0.5f, 0.6f];
+    private static readonly float[] Roughnesses = [0.1f, 0.2f, 0.25f, 0.3f, 0.38f, 0.5f, 0.6f];
 
     private static readonly float[] ViewDegrees = [0, 30, 60, 75, 82, 84, 88];
 
@@ -90,7 +90,7 @@ public sealed class ReflectionCoreTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// At roughness 0.25 to 0.6, where the core is the 7.2° cap, and views from the normal to 88° from it, every core draw lies in the core, the draws'
+    /// At roughness 0.1 to 0.6, where the core is the 7.2° cap (design D, #281: no whole lobe below 0.25), and views from the normal to 88° from it, every core draw lies in the core, the draws'
     /// density integrates to the reflected core's solid angle and moment, and the core's share is the visible normals'
     /// mass in the cap. At the normal the share is tan²θc / (α² + tan²θc), the c of #281's Expected 2.
     /// </summary>

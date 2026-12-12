@@ -9,7 +9,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 const uint CoreDraws = 16384u;
-const float Roughnesses[5] = float[5](0.25, 0.3, 0.38, 0.5, 0.6);
+const float Roughnesses[7] = float[7](0.1, 0.2, 0.25, 0.3, 0.38, 0.5, 0.6);
 const float ViewDegrees[7] = float[7](0.0, 30.0, 60.0, 75.0, 82.0, 84.0, 88.0);
 
 void main()
@@ -18,7 +18,7 @@ void main()
     if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
         return;
     uint index = uint(pixel.x) + uint(pixel.y) * uint(frame.viewport.x);
-    if (index >= 35u)
+    if (index >= 49u)
     {
         imageStore(specularSample, pixel, vec4(0.0));
         return;
