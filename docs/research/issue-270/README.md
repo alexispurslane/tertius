@@ -54,7 +54,7 @@ The new test `ProbeHistoryRenderTests.AMovedLightDrawsNoProbeTilesOnTheFloor` me
 
 1. **The tent is one tile wide (16 pixels).** A probe 2 tiles away then lies at least 17 pixels away, outside the tent, so the 3 × 3 tiles hold every probe that reaches the pixel. A probe's weight falls to 0 before the pixel's tiles let it go. A tent of 24 pixels over the 5 × 5 tiles was continuous too. But it cost 0.11 ms more on the deck, and it mottled the walked floor more (0.059 against 0.051).
 2. **Each light has a moved share.** A probe marks a light where its mask holds a cell that marks the light. The share is the weight of the marking probes over the weight of all probes of the 5 × 5 tiles. Each probe weighs a tent of 32 pixels around its pixel times its place, the Gaussian of its distance from the pixel's plane. The 5 × 5 tiles hold a tent of 32 pixels whole. It reaches as far as the spatial filter's 2 passes carry a probe's cells. So the share changes smoothly from pixel to pixel.
-3. **The temporal filter mixes by the share.** A light whose share is `MovedFull` = 0.5 or more takes the moved blend (2 frames, no box). A light whose share is 0 takes the long blend with its box. Between them, the filter mixes the two blends by the share over `MovedFull`. The held share keeps #258's hold: the largest share of the last 4 frames.
+3. **The temporal filter mixes by the share.** A light whose share is `MovedFull` = 0.5 or more takes the moved blend (2 frames, no box). A light whose share is 0 takes the long blend with its box. Between them, the filter mixes the two blends by the share over `MovedFull`, the light's weight. Each frame, a light follows by the largest weight of its last 4 frames, as #258's mark held on its frame and the 3 after it. The record keeps the least weight of each of the next 3 frames, 5 bits each (THE HOLD in `screen_probe_temporal.comp`).
 4. **The shares ride in the lowest 8 bits** of the irradiance's red and green words, in place of #258's sign bits. The light keeps 15 bits of mantissa, and the per-pixel record stays 16 bytes.
 5. **The pixel finds its marking cells once.** It joins the masks of its 25 probes and finds which of those cells mark each light. Then each probe takes two bit tests. With the direction tests per probe, the integration took 0.22 ms more on the deck.
 
@@ -71,7 +71,11 @@ At the edge of an object's reflection, only some of the probes see the object. S
 | 0.25 | 0.39 frames | 0.62 frames | 0.688 | soft patches |
 | main's whole-tile mark | 0.15 frames | 0.40 frames | 0.718 | tile squares |
 
-The bounds of `GlossyFloorRenderTests` are 2 frames of lag and a third frame of at least 0.5.
+The bounds of `GlossyFloorRenderTests` are 2 frames of lag and a third frame of at least 0.5. These takes held a light's largest share in one slot with its age, before the review's fix of the hold (below).
+
+### The hold
+
+The review found that the first hold was not the largest share of the last 4 frames. It kept one share and its age, so a smaller share that came after a larger one was lost, and an object's trailing edge fell back to its long history up to 3 frames early. Its tie of two equal shares also compared two dequantizations of one byte. The record now keeps the least weight of each of the next 3 frames, so each frame follows by the exact largest weight of its last 4 frames. The sliding block's lag fell from 0.53 to 0.46 frames, and from 0.78 to 0.74 under FSR.
 
 ## Results
 
@@ -93,7 +97,7 @@ The floor shows no edge that follows the probe grid. Where the Earth's light mar
 | Integration step on the deck | 0.499 ms | 0.567 ms |
 | Boarding floor's grain at roughness 0.38 (`GlossyFloorRenderTests`) | 0.0075 | 0.0070 |
 | Walked floor's mottle at roughness 0.38 | 0.059 | 0.051 |
-| Sliding block's lag, roughness 0.38 / under FSR | 0.15 / 0.40 frames | 0.53 / 0.78 frames |
+| Sliding block's lag, roughness 0.38 / under FSR | 0.15 / 0.40 frames | 0.46 / 0.74 frames |
 | Still floors' boil (`ProbeHistoryRenderTests`), matte / metal 0.6 | 0.036 / 0.034 | 0.036 / 0.027 |
 | Doorway going dark, matte / metal 0.6 | 17 / 16 frames | 17 / 16 frames |
 | Orbit ceiling's 7-window boil, own exposure | 0.479 (standard error 0.019) | 0.484 (0.012) |
