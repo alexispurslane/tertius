@@ -1,0 +1,639 @@
+diff --git a/src/Tertius.Rendering/Passes/ScreenProbePass.cs b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+index c3177ef86..09e2789ad 100644
+--- a/src/Tertius.Rendering/Passes/ScreenProbePass.cs
++++ b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+@@ -104,16 +104,16 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+         ? view
+         : 0u;
+ 
+-    /// <summary>The cells of the hash grid cache's table: 48 MB of cells, as probe_cache.glsl's CacheCells.</summary>
++    /// <summary>The cells of the hash grid cache's table: 32 MB of cells, as probe_cache.glsl's CacheCells.</summary>
+     public const int CacheCells = 262144;
+ 
+     // The bytes of the cache's header, of its keys or its list of active cells, and of one cell (probe_cache.glsl).
+     private const ulong CacheHeaderBytes = 32;
+     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
+-    private const ulong CacheCellBytes = 64 + (32 * (ulong)GuideLobes);
++    private const ulong CacheCellBytes = 64 + (8 * (ulong)GuideAims);
+ 
+-    /// <summary>The lobes of a cache cell's guide (probe_cache.glsl's GuideLobes).</summary>
+-    internal const int GuideLobes = 4;
++    /// <summary>The remembered directions of a cache cell's guide (probe_cache.glsl's GuideAims).</summary>
++    internal const int GuideAims = 8;
+ 
+     /// <summary>Where the cells start in the cache's table, in bytes (probe_cache.glsl's cacheCells).</summary>
+     internal const ulong CacheCellsOffset = CacheHeaderBytes + 2 * CacheWordsBytes;
+@@ -759,8 +759,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+ 
+         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
+         points = Buffer(probes * Cells * 4, "probe cell points");
+-        // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
+-        claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
++        // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell), then each
++        // probe's offered direction for each slot of that guide (offerGuide).
++        claims = Buffer((probes * (Cells + 1) * 16) + (probes * (ulong)GuideAims * 4), "probe cache claims");
+         pixelLight = Buffer(pixels * 16, "probe light per pixel");
+         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
+         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
+diff --git a/src/Tertius.Rendering/Shaders/probe_cache.glsl b/src/Tertius.Rendering/Shaders/probe_cache.glsl
+index 5d2000da0..21ba577e9 100644
+--- a/src/Tertius.Rendering/Shaders/probe_cache.glsl
++++ b/src/Tertius.Rendering/Shaders/probe_cache.glsl
+@@ -57,17 +57,17 @@ const uint CacheAnchored = 1u;
+ // One cell: head (x the last frame that a probe ray read it, y the last frame that a read kept it alive, z the ticket,
+ // w the flags), the anchor (xyz its place from
+ // the cache's fixed point, w its normal by packCacheNormal), its irradiance in the two parities of the frames (rgb,
+-// a the samples), its guide's lobes (THE GUIDE in probe_guide.glsl) and the sums from which this frame's rays teach them.
+-// The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
+-const uint GuideLobes = 4u;
++// a the samples), its guide's remembered directions (THE GUIDE in probe_guide.glsl) and this frame's offers of new ones.
++// The remembered directions of a cell's guide (THE GUIDE in probe_guide.glsl), two uvec4 of them.
++const uint GuideAims = 8u;
+ 
+ struct CacheCell
+ {
+     uvec4 head;
+     vec4 anchor;
+     vec4 light[2];
+-    vec4 guide[GuideLobes];
+-    ivec4 learn[GuideLobes];
++    uvec4 aims[2];
++    uvec4 offers[2];
+ };
+ 
+ // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the offset
+diff --git a/src/Tertius.Rendering/Shaders/probe_guide.glsl b/src/Tertius.Rendering/Shaders/probe_guide.glsl
+index fcaed36af..e67abd771 100644
+--- a/src/Tertius.Rendering/Shaders/probe_guide.glsl
++++ b/src/Tertius.Rendering/Shaders/probe_guide.glsl
+@@ -4,121 +4,87 @@
+ // light does not depend on the guide. The guide knows nothing of windows, openings or rooms: a bright direction is
+ // bright whatever makes it so.
+ //
+-// THE GUIDE. Four von Mises-Fisher lobes (vMF), one for each quarter of the hemisphere above the cell's side (its normal
+-// rounded as the key rounds it, cacheSide): the quarters split the hemisphere by the signs of two tangents. A lobe has a
+-// mean direction μ and a sharpness κ, with density κ / (2π (1 - e^(-2κ))) e^(κ (μ·ω - 1)). Each lobe learns only from
+-// the rays that leave in its quarter, so light from two opposite walls makes two lobes, where one lobe for the cell
+-// pointed between them, at the floor (README, "One lobe per quarter"). The cell keeps each lobe as two sums over its
+-// samples, each weighed by its share (guide[k]): xyz the weighed directions R and w the weights W. The mean resultant
+-// vector is m = R / W, whose length r grows from 0 to 1 as the samples gather in a narrower cone. μ = m / r, κ follows
+-// from r (Banerjee and others 2005), and an aimed ray takes lobe k with the chance W_k / ΣW. This is the store of MCPG
+-// (Alber, Hanika and Dachsbacher 2025) without its Markov chains, which serve 2 to 4 paths per pixel (README, "The
+-// situation check").
++// THE GUIDE. The cell remembers GuideAims directions of rays that brought light to it (aims), each drawn with a chance in
++// proportion to the light that its ray brought. An aimed ray picks one of them evenly and leaves in a von Mises-Fisher
++// lobe (vMF) of fixed sharpness GuideKappa around it, of density κ / (2π (1 - e^(-2κ))) e^(κ (μ·ω - 1)). So the guide is
++// a kernel estimate of the light's directions, made of the rays themselves: a row of small windows keeps one kernel on
++// each window that a ray found, where a lobe fitted to the light's mean direction points at the wall between them
++// (README, "A few lobes miss the windows").
+ //
+-// THE SAMPLES' WEIGHTS. A ray of direction ω, light L and cosine c to the surface's normal brings f = lum(L) c. Plain rays
+-// alone sample ω with the density p(ω), and their noise comes from where f² / p is large. So the guide learns the
+-// directions weighed by f² / (p q), where q is the density of all the rays that were cast (aimed and plain): an estimate
+-// of f² / p over the sphere, whatever rays found it.
++// THE SAMPLES' WEIGHTS. A ray of direction ω, light L and cosine c to the surface's normal brings f = lum(L) c. It was cast
++// with the density q(ω) of all the probe's rays, aimed and plain, so its weight f / q makes the rays a sample of f over
++// the sphere, whatever rays found it.
+ //
+-// THE LEARNING. Each probe sums its rays' weighed directions and weights by quarter in a fixed order, divides them by its
+-// total weight, and adds them to the cell's sums in fixed point (learn): integer additions give the same sum in any
+-// order, so the same frames give the same guide. The cache update folds the frame's sums into the guide, moving it a
+-// share GuideRate toward their mean over the probes, so the guide follows a change of the light, such as an opening that
+-// closes, in a few frames.
++// THE LEARNING. Each slot of the guide is a weighted reservoir over the frames. In each frame, each probe draws one of its
++// rays for each slot by its weight (resampling), and offers it with a key -ln(u) / W, where W is the sum of the probe's
++// weights: the least key wins, so a probe wins with a chance in proportion to its W (Efraimidis and Spirakis 2006). An
++// atomic minimum picks the winner whatever the order of the probes, so the same frames give the same guide. The cache
++// update then takes the winner's direction into the slot with the chance GuideRate, or always into an empty slot, so the
++// guide follows a change of the light, such as an opening that closes, within a few frames.
+ #ifndef TERTIUS_PROBE_GUIDE_GLSL
+ #define TERTIUS_PROBE_GUIDE_GLSL
+ 
+-// The share of the rays that the guide aims, where it holds a lobe. The aim experiment of #219 found 50% best.
++// The share of the rays that the guide aims, where it holds a direction. The aim experiment of #219 found 50% best.
+ const float GuideShare = 0.5;
+-// The shortest mean resultant vector of a lobe that aims: a quarter whose light comes from all over it has nothing to aim at.
+-const float GuideMinLength = 0.3;
+-// The longest mean resultant vector that counts, which bounds κ near 200 (a cone of about 4°).
+-const float GuideMaxLength = 0.995;
+-// The fixed point of the sums of the probes' lessons (components from -1 to 1).
+-const float GuideFixedPoint = 4096.0;
+-// How far a frame's lessons move a guide that has learned before. A new guide takes its first lesson whole.
++// The sharpness of each remembered direction's lobe: an angular spread of about 1 / sqrt(κ), 8°.
++const float GuideKappa = 50.0;
++// The chance that a frame's offer replaces a slot's direction.
+ const float GuideRate = 0.2;
++// A slot without an offer in this frame.
++const uint GuideNoOffer = 0xffffffffu;
+ 
+-// The lobes of a guide: their directions and sharpness, the chance that an aimed ray takes each, and the share of the
+-// rays that the guide aims (0 for none).
++// The remembered directions of a guide, packed as packPoint packs them, and their count.
+ struct Guide
+ {
+-    vec3 mean[GuideLobes];
+-    float kappa[GuideLobes];
+-    float chance[GuideLobes];
++    vec3 aims[GuideAims];
++    uint count;
+     float share;
+ };
+ 
+-Guide guideOf(vec4 lobes[GuideLobes])
++Guide guideOf(uvec4 packed[2])
+ {
+     Guide g;
+-    float total = 0.0;
+-    for (uint k = 0u; k < GuideLobes; k++)
++    g.count = 0u;
++    for (uint j = 0u; j < GuideAims; j++)
+     {
+-        float weight = lobes[k].w;
+-        float r = weight > 0.0 ? length(lobes[k].xyz) / weight : 0.0;
+-        g.mean[k] = r > 0.0 ? lobes[k].xyz / (r * weight) : vec3(0.0, 0.0, 1.0);
+-        g.chance[k] = r >= GuideMinLength ? weight : 0.0;
+-        r = min(r, GuideMaxLength);
+-        g.kappa[k] = r * (3.0 - r * r) / (1.0 - r * r);
+-        total += g.chance[k];
++        uint point = packed[j >> 2][j & 3u];
++        if (point != 0u)
++        {
++            g.aims[g.count] = pointDirection(point);
++            g.count++;
++        }
+     }
+-    for (uint k = 0u; k < GuideLobes; k++)
+-        g.chance[k] = total > 0.0 ? g.chance[k] / total : 0.0;
+-    g.share = total > 0.0 ? GuideShare : 0.0;
++    g.share = g.count > 0u ? GuideShare : 0.0;
+     return g;
+ }
+ 
+-// One lobe's density at the unit direction d, per sr.
+-float lobeDensity(vec3 mean, float k, vec3 d)
+-{
+-    return k / (2.0 * PI * (1.0 - exp(-2.0 * k))) * exp(k * (dot(mean, d) - 1.0));
+-}
+-
+ // The density of the guide's aimed rays at the unit direction d, per sr.
+ float guideDensity(Guide g, vec3 d)
+ {
+     float density = 0.0;
+-    for (uint k = 0u; k < GuideLobes; k++)
+-        if (g.chance[k] > 0.0)
+-            density += g.chance[k] * lobeDensity(g.mean[k], g.kappa[k], d);
+-    return density;
++    for (uint j = 0u; j < g.count; j++)
++        density += exp(GuideKappa * (dot(g.aims[j], d) - 1.0));
++    return g.count > 0u ? density * GuideKappa / (2.0 * PI * (1.0 - exp(-2.0 * GuideKappa)) * float(g.count)) : 0.0;
+ }
+ 
+-// A direction drawn from the guide for three numbers from 0 to 1: u.z picks the lobe by its chance, and u.xy draws from
+-// the lobe (Wood 1994, for the sphere).
++// A direction drawn from the guide for three numbers from 0 to 1: u.z picks the remembered direction, and u.xy draws from
++// its lobe (Wood 1994, for the sphere).
+ vec3 guideSample(Guide g, vec3 u)
+ {
+-    uint lobe = 0u;
+-    float below = 0.0;
+-    for (uint k = 0u; k < GuideLobes; k++)
+-        if (g.chance[k] > 0.0)
+-        {
+-            lobe = k;
+-            below += g.chance[k];
+-            if (u.z < below)
+-                break;
+-        }
+-    float k = g.kappa[lobe];
+-    // u.x of 0 would take the log of e^(-2κ), which is 0 in floats for a sharp lobe: the cosine is at least -1.
+-    float w = max(1.0 + log(max(u.x + (1.0 - u.x) * exp(-2.0 * k), 1.0e-30)) / k, -1.0);
++    vec3 m = g.aims[min(uint(u.z * float(g.count)), g.count - 1u)];
++    // u.x of 0 would take the log of e^(-2κ): the cosine is at least -1.
++    float w = max(1.0 + log(max(u.x + (1.0 - u.x) * exp(-2.0 * GuideKappa), 1.0e-30)) / GuideKappa, -1.0);
+     float phi = 2.0 * PI * u.y;
+-    vec3 m = g.mean[lobe];
+     vec3 t = normalize(abs(m.y) < 0.9 ? cross(m, vec3(0.0, 1.0, 0.0)) : cross(m, vec3(1.0, 0.0, 0.0)));
+     vec3 b = cross(m, t);
+     float s = sqrt(max(1.0 - w * w, 0.0));
+     return normalize(m * w + (t * cos(phi) + b * sin(phi)) * s);
+ }
+ 
+-// The quarter of the hemisphere above a cell's side in which the unit direction d lies, 0 to 3. `normal` is any normal
+-// of the side: the quarters follow the side's rounded normal, so every probe and ray of a cell agrees on them.
+-uint guideQuarter(vec3 normal, vec3 d)
++// Where the probes' offered directions start in the claims buffer, in uints: after the claims of the rays and probes.
++uint guideOffersBase()
+ {
+-    uint side = cacheSide(normal);
+-    vec3 n = normalize(vec3(side % 3u, (side / 3u) % 3u, side / 9u) - 1.0);
+-    vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+-    vec3 b = cross(n, t);
+-    return (dot(d, t) >= 0.0 ? 1u : 0u) + (dot(d, b) >= 0.0 ? 2u : 0u);
++    return probe.probes.x * probe.probes.y * (CellCount + 1u) * 4u;
+ }
+ 
+ // The cell of the guide at a probe's surface point: slot 0 of its key, made if the table lacks it. `claimSlot` is the
+@@ -140,42 +106,43 @@ uint guideCell(vec3 position, vec3 normal, uint claimSlot)
+     return at;
+ }
+ 
+-// Adds a probe's lessons to the sums of the cell at `at` for this frame: for each quarter, its weighed directions and its
+-// weight, both over the probe's total weight.
+-void teachGuide(uint at, vec4 lessons[GuideLobes])
++// Offers a probe's direction for slot `slot` of the guide of the cell at `at` (THE LEARNING). `weight` is the sum of
++// the probe's weights and `u` a number from 0 to 1 for the slot; a probe without light offers nothing. The probe's index
++// rides in the key's low 16 bits, so more than 65,536 probes would read another probe's direction.
++void offerGuide(uint at, uint slot, uint index, vec3 direction, float weight, float u)
+ {
+-    CacheCells_ cells = cacheCells();
+-    for (uint k = 0u; k < GuideLobes; k++)
+-    {
+-        ivec4 fixedPoint = ivec4(round(clamp(lessons[k], vec4(-1.0), vec4(1.0)) * GuideFixedPoint));
+-        atomicAdd(cells.cells[at].learn[k].x, fixedPoint.x);
+-        atomicAdd(cells.cells[at].learn[k].y, fixedPoint.y);
+-        atomicAdd(cells.cells[at].learn[k].z, fixedPoint.z);
+-        atomicAdd(cells.cells[at].learn[k].w, fixedPoint.w);
+-    }
++    if (!(weight > 0.0) || isinf(weight))
++        return;
++    float key = -log(max(u, 1.0e-30)) / weight;
++    ProbeUints(probe.claims).u[guideOffersBase() + index * GuideAims + slot] = max(packPoint(direction), 1u);
++    atomicMin(cacheCells().cells[at].offers[slot >> 2][slot & 3u], (floatBitsToUint(key) & 0xffff0000u) | (index & 0xffffu));
+ }
+ 
+-// Folds the frame's sums of the cell at `at` into its guide and clears them (THE LEARNING). Each probe's weights add up
+-// to 1, so the weights' sum counts the probes that taught.
+-void foldGuide(uint at)
++// Takes this frame's winning offers into the guide of the cell at `at` and clears them (THE LEARNING). `h` is a hash of
++// the cell's key, independent of the order of the cells in the table.
++void foldGuide(uint at, uint h)
+ {
+     CacheCells_ cells = cacheCells();
+-    float probes = 0.0;
+-    float known = 0.0;
+-    for (uint k = 0u; k < GuideLobes; k++)
+-    {
+-        probes += float(cells.cells[at].learn[k].w);
+-        known += cells.cells[at].guide[k].w;
+-    }
+-    if (probes <= 0.0)
+-        return;
+-    float rate = known > 0.0 ? GuideRate : 1.0;
+-    for (uint k = 0u; k < GuideLobes; k++)
++    for (uint j = 0u; j < GuideAims; j++)
+     {
+-        vec4 taught = vec4(cells.cells[at].learn[k]) / probes;
+-        cells.cells[at].guide[k] = mix(cells.cells[at].guide[k], taught, rate);
+-        cells.cells[at].learn[k] = ivec4(0);
++        uint offer = cells.cells[at].offers[j >> 2][j & 3u];
++        if (offer == GuideNoOffer)
++            continue;
++        cells.cells[at].offers[j >> 2][j & 3u] = GuideNoOffer;
++        float u = float(probeHash(h ^ probeHash(probe.frameIndex * GuideAims + j)) >> 8) / 16777216.0;
++        if (cells.cells[at].aims[j >> 2][j & 3u] == 0u || u < GuideRate)
++            cells.cells[at].aims[j >> 2][j & 3u] =
++                ProbeUints(probe.claims).u[guideOffersBase() + (offer & 0xffffu) * GuideAims + j];
+     }
+ }
+ 
++// Empties the guide of the cell at `at`, for a cell that the sweep frees or anchors.
++void clearGuide(uint at)
++{
++    cacheCells().cells[at].aims[0] = uvec4(0u);
++    cacheCells().cells[at].aims[1] = uvec4(0u);
++    cacheCells().cells[at].offers[0] = uvec4(GuideNoOffer);
++    cacheCells().cells[at].offers[1] = uvec4(GuideNoOffer);
++}
++
+ #endif
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_cache.comp b/src/Tertius.Rendering/Shaders/screen_probe_cache.comp
+index e55bcfb32..51081dff3 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_cache.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_cache.comp
+@@ -47,7 +47,7 @@ void main()
+     // Every cell folds its guide's lesson in each frame, so the guide follows the probes' rays of every frame.
+     bool guiding = (probe.flags & ProbeGuiding) != 0u;
+     if (guiding)
+-        foldGuide(at);
++        foldGuide(at, probeHash(cacheKeys().words[at] ^ 0x9e3779b9u));
+     // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
+     // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts. A frame of a
+     // cut's warm-up updates every cell.
+@@ -71,10 +71,8 @@ void main()
+     vec3 sum = vec3(0.0);
+     // Each ray aims by the guide with the chance guide.share, and every ray counts by the balance heuristic over the
+     // cosine rays and the aimed rays (probe_guide.glsl).
+-    vec4 lobes[GuideLobes];
+-    for (uint k = 0u; k < GuideLobes; k++)
+-        lobes[k] = guiding ? cells.cells[at].guide[k] : vec4(0.0);
+-    Guide guide = guideOf(lobes);
++    uvec4 aims[2] = uvec4[2](guiding ? cells.cells[at].aims[0] : uvec4(0u), guiding ? cells.cells[at].aims[1] : uvec4(0u));
++    Guide guide = guideOf(aims);
+     for (uint k = 0u; k < CacheRays; k++)
+     {
+         vec2 u = fract(shift + float((probe.frameIndex * CacheRays + k) % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_cache_sweep.comp b/src/Tertius.Rendering/Shaders/screen_probe_cache_sweep.comp
+index 0537853c4..e601b0c39 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_cache_sweep.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_cache_sweep.comp
+@@ -10,6 +10,7 @@
+ #include "gbuffer_surface.glsl"
+ #include "sky.glsl"
+ #include "ray_hit.glsl"
++#include "probe_guide.glsl"
+ 
+ layout(local_size_x = 64) in;
+ 
+@@ -27,11 +28,7 @@ void main()
+         cells.cells[at].head = uvec4(0u);
+         cells.cells[at].light[0] = vec4(0.0);
+         cells.cells[at].light[1] = vec4(0.0);
+-        for (uint k = 0u; k < GuideLobes; k++)
+-        {
+-            cells.cells[at].guide[k] = vec4(0.0);
+-            cells.cells[at].learn[k] = ivec4(0);
+-        }
++        clearGuide(at);
+         return;
+     }
+     if ((head.w & CacheAnchored) == 0u)
+@@ -40,12 +37,8 @@ void main()
+             return;
+         cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
+         cells.cells[at].head.w = head.w | CacheAnchored;
+-        // A new cell learns its guide from nothing: the lessons of the frame before its anchor may come from another place.
+-        for (uint k = 0u; k < GuideLobes; k++)
+-        {
+-            cells.cells[at].guide[k] = vec4(0.0);
+-            cells.cells[at].learn[k] = ivec4(0);
+-        }
++        // A new cell learns its guide from nothing: the offers of the frame before its anchor may come from another place.
++        clearGuide(at);
+     }
+     CacheHeader header = cacheHeader();
+     uint place = atomicAdd(header.dispatch.w, 1u);
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_trace.comp b/src/Tertius.Rendering/Shaders/screen_probe_trace.comp
+index 67ae983ee..33d29eed2 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_trace.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_trace.comp
+@@ -35,6 +35,8 @@ const uint None = 0xffffffffu;
+ const uint PickSalt = 0x5bd1e995u;
+ // Mixes the frame into the hash of each ray's choice to aim, apart from the other hashes.
+ const uint AimSalt = 0x68e31da4u;
++// Mixes the frame into the hash of each slot's offer of the guide.
++const uint OfferSalt = 0x3c6ef372u;
+ 
+ shared float importance[CellCount];
+ shared float blockImportance[BlockCount];
+@@ -56,7 +58,7 @@ shared vec4 rayDirections[CellCount];
+ shared float teachWeights[CellCount];
+ // The probe's cell in the cache and its guide, or CacheNone and no guide.
+ shared uint guideAt;
+-shared vec4 probeGuide[GuideLobes];
++shared uvec4 probeGuide[2];
+ // The hemisphere of the probe's own instance, which the rays that leave the ray scene read.
+ shared vec4 probeHemisphere;
+ 
+@@ -193,8 +195,8 @@ void main()
+         uint claimSlot = probe.probes.x * probe.probes.y * CellCount + index;
+         guideAt = (probe.flags & ProbeGuiding) != 0u && probe.cache != uvec2(0u)
+             ? guideCell(r.position, r.normal, claimSlot) : CacheNone;
+-        for (uint k = 0u; k < GuideLobes; k++)
+-            probeGuide[k] = guideAt != CacheNone ? cacheCells().cells[guideAt].guide[k] : vec4(0.0);
++        probeGuide[0] = guideAt != CacheNone ? cacheCells().cells[guideAt].aims[0] : uvec4(0u);
++        probeGuide[1] = guideAt != CacheNone ? cacheCells().cells[guideAt].aims[1] : uvec4(0u);
+     }
+     vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
+     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
+@@ -241,30 +243,31 @@ void main()
+     results[cell] = vec4(light / density, h.t);
+     rayCells[cell] = ends;
+     rayDirections[cell] = vec4(direction, 0.0);
+-    // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
++    // THE SAMPLES' WEIGHTS (probe_guide.glsl): f / q, with f the light's luminance times its cosine.
+     float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);
+-    teachWeights[cell] = f * f / (plan * density);
++    teachWeights[cell] = f / density;
+     barrier();
+ 
+-    // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order.
+-    if (cell == 0u && guideAt != CacheNone)
++    // The probe offers its cell's guide one of its rays for each slot, drawn by the rays' weights (THE LEARNING).
++    if (cell < GuideAims && guideAt != CacheNone)
+     {
+-        vec4 lessons[GuideLobes];
+-        for (uint k = 0u; k < GuideLobes; k++)
+-            lessons[k] = vec4(0.0);
+         float weight = 0.0;
+         for (uint j = 0u; j < CellCount; j++)
+-        {
+-            vec3 d = rayDirections[j].xyz;
+-            lessons[guideQuarter(r.normal, d)] += teachWeights[j] * vec4(d, 1.0);
+             weight += teachWeights[j];
+-        }
+-        if (weight > 0.0 && !isinf(weight))
+-        {
+-            for (uint k = 0u; k < GuideLobes; k++)
+-                lessons[k] /= weight;
+-            teachGuide(guideAt, lessons);
+-        }
++        uint slotHash = probeHash((index * GuideAims + cell) ^ probeHash(probe.frameIndex ^ OfferSalt));
++        float pick = float(slotHash >> 8) / 16777216.0 * weight;
++        uint chosen = 0u;
++        float below = 0.0;
++        for (uint j = 0u; j < CellCount; j++)
++            if (teachWeights[j] > 0.0)
++            {
++                below += teachWeights[j];
++                chosen = j;
++                if (pick < below)
++                    break;
++            }
++        offerGuide(guideAt, cell, index, rayDirections[chosen].xyz, weight,
++            float(probeHash(slotHash) >> 8) / 16777216.0 + 1.0 / 33554432.0);
+     }
+ 
+     // Each cell gathers the rays that ended in it, each at its weight, and takes its point (THE CELL'S POINT in
+diff --git a/src/Tertius.Rendering/VulkanRenderer.cs b/src/Tertius.Rendering/VulkanRenderer.cs
+index fb5ba1571..89f66a41e 100644
+--- a/src/Tertius.Rendering/VulkanRenderer.cs
++++ b/src/Tertius.Rendering/VulkanRenderer.cs
+@@ -1401,12 +1401,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
+ 
+     /// <summary>
+     /// The guides of the hash grid cache's cells that hold an anchor (issue #243): each cell's anchor, camera-relative in
+-    /// m, and its guide's lobes, one per quarter of its hemisphere (THE GUIDE in probe_guide.glsl): xyz the sum of the
+-    /// weighed directions and w the sum of the weights. A test hook: it waits for the device to be idle and submits its
+-    /// own copy.
++    /// m, and the unit directions that its guide remembers (THE GUIDE in probe_guide.glsl). A test hook: it waits for the
++    /// device to be idle and submits its own copy.
+     /// </summary>
+     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+-    internal (System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes)[] ReadScreenProbeCacheGuides()
++    internal (System.Numerics.Vector3 Place, System.Numerics.Vector3[] Aims)[] ReadScreenProbeCacheGuides()
+     {
+         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+         float[] header =
+@@ -1414,31 +1413,48 @@ public sealed unsafe class VulkanRenderer : IRenderer
+             .. ReadBufferWords(pass.CacheTable, offset: 0, bytes: 32).Select(BitConverter.UInt32BitsToSingle),
+         ];
+         System.Numerics.Vector3 offset = new(header[4], header[5], header[6]);
+-        float[] cells =
+-        [
+-            .. ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset)
+-                .Select(BitConverter.UInt32BitsToSingle),
+-        ];
++        uint[] words = ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset);
++        float[] cells = [.. words.Select(BitConverter.UInt32BitsToSingle)];
+         const int Words = ScreenProbePass.CacheCellWords;
+-        List<(System.Numerics.Vector3 Place, System.Numerics.Vector4[] Lobes)> guides = [];
++        List<(System.Numerics.Vector3 Place, System.Numerics.Vector3[] Aims)> guides = [];
+         for (int at = 0; at + Words <= cells.Length; at += Words)
+         {
+             // head.w holds the flags as bits, and bit 0 marks a cell with an anchor (probe_cache.glsl's CacheAnchored).
+             if ((BitConverter.SingleToUInt32Bits(cells[at + 3]) & 1u) == 0)
+                 continue;
+             System.Numerics.Vector3 anchor = new(cells.AsSpan(at + 4, 3));
+-            // The lobes follow the head, the anchor and the two lights: 16 words.
+-            System.Numerics.Vector4[] lobes =
++            // The remembered directions follow the head, the anchor and the two lights: 16 words. 0 is an empty slot.
++            System.Numerics.Vector3[] aims =
+             [
+-                .. Enumerable
+-                    .Range(0, ScreenProbePass.GuideLobes)
+-                    .Select(k => new System.Numerics.Vector4(cells.AsSpan(at + 16 + (4 * k), 4))),
++                .. words
++                    .AsSpan(at + 16, ScreenProbePass.GuideAims)
++                    .ToArray()
++                    .Where(point => point != 0)
++                    .Select(PointDirection),
+             ];
+-            guides.Add((Place: anchor - offset, Lobes: lobes));
++            guides.Add((Place: anchor - offset, Aims: aims));
+         }
+         return [.. guides];
+     }
+ 
++    /// <summary>
++    /// The unit direction of a packed point, as screen_probe.glsl's pointDirection gives it: two 16-bit numbers from 0 to
++    /// 1, a place in the equal-area octahedral square (Clarberg 2008).
++    /// </summary>
++    private static System.Numerics.Vector3 PointDirection(uint point)
++    {
++        float px = ((point & 0xffff) / 65535f * 2) - 1,
++            py = ((point >> 16) / 65535f * 2) - 1;
++        float ax = MathF.Abs(px),
++            ay = MathF.Abs(py);
++        float signedDistance = 1 - (ax + ay);
++        float r = 1 - MathF.Abs(signedDistance);
++        float phi = (r == 0 ? 1 : ((ay - ax) / r) + 1) * (MathF.PI / 4);
++        float z = signedDistance >= 0 ? 1 - (r * r) : -(1 - (r * r));
++        float sine = r * MathF.Sqrt(MathF.Max(2 - (r * r), 0));
++        return new(MathF.CopySign(MathF.Cos(phi) * sine, px), MathF.CopySign(MathF.Sin(phi) * sine, py), z);
++    }
++
+     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
+     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+     internal int ScreenProbeFilterPasses
+diff --git a/tests/Tertius.Rendering.Tests/ProbeLevelRenderTests.Guiding.cs b/tests/Tertius.Rendering.Tests/ProbeLevelRenderTests.Guiding.cs
+index 47f47a532..44dc79527 100644
+--- a/tests/Tertius.Rendering.Tests/ProbeLevelRenderTests.Guiding.cs
++++ b/tests/Tertius.Rendering.Tests/ProbeLevelRenderTests.Guiding.cs
+@@ -10,9 +10,8 @@ public sealed partial class ProbeLevelRenderTests
+ {
+     /// <summary>
+     /// After the probes settle, the cache cells of the ceiling above the camera aim their guide at the opening: every
+-    /// lobe that holds a tenth of the cell's weight points within 15° of the opening's center, and its mean resultant
+-    /// length, which grows as the light comes from a narrower cone, is over a half. Only the cells that hold a probe
+-    /// learn: the probes stand about 0.4 m apart here, and the cells are 0.125 m wide.
++    /// direction that a guide remembers lies within 15° of the direction to the opening's center. Only the cells that
++    /// hold a probe learn: the probes stand about 0.4 m apart here, and the cells are 0.125 m wide.
+     /// </summary>
+     [Fact]
+     public void UnderAnOpeningTheCeilingsGuideLearnsTheOpeningsDirectionFromTheRaysAlone()
+@@ -23,15 +22,15 @@ public sealed partial class ProbeLevelRenderTests
+             foreach (Vector3 aim in aims)
+                 Degrees(aim, OpeningCenter - place)
+                     .Should()
+-                    .BeLessThan(15, $"a lobe of the cell at {place} points at the opening");
++                    .BeLessThan(15, $"a direction of the cell at {place} points at the opening");
+     }
+ 
+     /// <summary>
+     /// With an opening in each of two opposite walls, the light comes to the ceiling from two opposite sides. One lobe
+-    /// would point between them, at the floor. The lobes of the quarters of the hemisphere point at both openings: every
+-    /// lobe that holds a tenth of the cell's weight points within 15° of one of them, and 9 cells in 10 have a lobe at
+-    /// each. The rest learned from a single frame: a probe moves to another pixel of its tile in each frame, so it may
+-    /// teach a cell once, and one frame's rays can find one opening alone.
++    /// fitted to the light's mean direction would point between them, at the floor. The guide remembers directions of
++    /// rays that brought light, so each lies within 15° of one opening, and 9 cells in 10 remember both. The rest learned
++    /// from a single frame: a probe moves to another pixel of its tile in each frame, so it may teach a cell once, and
++    /// one frame's rays can find one opening alone.
+     /// </summary>
+     [Fact]
+     public void UnderTwoOppositeOpeningsTheCeilingsGuideLearnsBothDirections()
+@@ -46,7 +45,7 @@ public sealed partial class ProbeLevelRenderTests
+             float[] far = [.. aims.Select(a => Degrees(a, mirror - place))];
+             near.Zip(far, Math.Min)
+                 .Should()
+-                .OnlyContain(d => d < 15, $"every lobe of the cell at {place} points at an opening");
++                .OnlyContain(d => d < 15, $"every direction of the cell at {place} points at an opening");
+             if (near.Min() < 15 && far.Min() < 15)
+                 both++;
+         }
+@@ -69,14 +68,13 @@ public sealed partial class ProbeLevelRenderTests
+     }
+ 
+     /// <summary>
+-    /// The cells of the ceiling within 0.5 m of the point above the camera that have learned, after 60 frames: each
+-    /// cell's place in the room, and the mean directions of its lobes that hold a tenth of its weight or more, each with
+-    /// a mean resultant length over a half.
++    /// The cells of the ceiling within 0.5 m of the point above the camera whose guide remembers a direction, after 60
++    /// frames: each cell's place in the room, and those directions.
+     /// </summary>
+     private static (Vector3 Place, Vector3[] Aims)[] CeilingAims(bool both)
+     {
+         Vector3 eye = CeilingPoint with { Y = RoomLow.Y + 0.1f };
+-        (Vector3 Place, Vector4[] Lobes)[] guides = WithRenderer(renderer =>
++        (Vector3 Place, Vector3[] Aims)[] guides = WithRenderer(renderer =>
+         {
+             renderer.ScreenProbeCacheBounces = false;
+             RenderSnapshot scene = RoomWithAnOpening(renderer: renderer, both: both);
+@@ -84,26 +82,17 @@ public sealed partial class ProbeLevelRenderTests
+             PatchMeans(renderer: renderer, scene: scene, settle: 60, frames: 1);
+             return renderer.ReadScreenProbeCacheGuides();
+         });
+-        List<(Vector3 Place, Vector3[] Aims)> ceiling = [];
+-        foreach ((Vector3 place, Vector4[] lobes) in guides)
+-        {
+-            Vector3 room = place + eye;
+-            float weight = lobes.Sum(l => l.W);
+-            if (
+-                weight <= 0
+-                || MathF.Abs(room.Y - RoomHigh.Y) > 0.05f
+-                || MathF.Abs(room.X - CeilingPoint.X) > 0.5f
+-                || MathF.Abs(room.Z - CeilingPoint.Z) > 0.5f
+-            )
+-                continue;
+-            Vector4[] held = [.. lobes.Where(l => l.W >= 0.1f * weight)];
+-            foreach (Vector4 lobe in held)
+-                (new Vector3(lobe.X, lobe.Y, lobe.Z).Length() / lobe.W)
+-                    .Should()
+-                    .BeGreaterThan(0.5f, $"a lobe of the cell at {room} has learned a narrow cone");
+-            ceiling.Add((Place: room, Aims: [.. held.Select(l => new Vector3(l.X, l.Y, l.Z))]));
+-        }
+-        return [.. ceiling];
++        return
++        [
++            .. guides
++                .Select(g => (Place: g.Place + eye, g.Aims))
++                .Where(g =>
++                    g.Aims.Length > 0
++                    && MathF.Abs(g.Place.Y - RoomHigh.Y) < 0.05f
++                    && MathF.Abs(g.Place.X - CeilingPoint.X) < 0.5f
++                    && MathF.Abs(g.Place.Z - CeilingPoint.Z) < 0.5f
++                ),
++        ];
+     }
+ 
+     /// <summary>The angle between two directions, in degrees.</summary>
