@@ -517,22 +517,23 @@ public sealed class BatcherMotionTests
 
     /// <summary>The step back of each placed instance of <paramref name="scene"/>, by the x of its place, from left to right.</summary>
     private static StepBack?[] StepsBackOf(PreparedScene scene) =>
-        scene
-            .PlacedSpan.ToArray()
-            .OrderBy(p => p.Position.X)
-            .Select(p =>
-                scene
-                    .Motions[p.PlacedIndex]
-                    .StepBackSinceLastFrame(
-                        GpuInstance.RowsOf(position: p.Position, rotation: p.Rotation, scale: p.Scale),
-                        scene.PreviousView.Eye
-                    )
-            )
-            .ToArray();
+        [
+            .. scene
+                .PlacedSpan.ToArray()
+                .OrderBy(p => p.Position.X)
+                .Select(p =>
+                    scene
+                        .Motions[p.PlacedIndex]
+                        .StepBackSinceLastFrame(
+                            GpuInstance.RowsOf(position: p.Position, rotation: p.Rotation, scale: p.Scale),
+                            scene.PreviousView.Eye
+                        )
+                ),
+        ];
 
     /// <summary>The camera-relative places of <paramref name="scene"/>'s placed instances, by their x, from left to right.</summary>
     private static Vector3[] PlacesOf(PreparedScene scene) =>
-        scene.PlacedSpan.ToArray().OrderBy(p => p.Position.X).Select(p => p.Position).ToArray();
+        [.. scene.PlacedSpan.ToArray().OrderBy(p => p.Position.X).Select(p => p.Position)];
 
     [Fact]
     public void AnObjectThatSlidStepsItsPointsBackToTheirLastPlaces()
@@ -543,8 +544,14 @@ public sealed class BatcherMotionTests
         StepBack?[] steps = StepsBackOf(scene);
         Vector3 point = PlacesOf(scene)[1] + new Vector3(0.2f, 0.3f, 0);
 
-        Vector3.Distance(steps[1]!.Value.LastPlaceOf(point), point - new Vector3(0.01f, 0, 0)).Should().BeLessThan(1e-4f, "the object slid 1 cm");
-        Vector3.Distance(steps[0]!.Value.LastPlaceOf(point), point).Should().BeLessThan(1e-4f, "the left object stood still");
+        Vector3
+            .Distance(steps[1]!.Value.LastPlaceOf(point), point - new Vector3(0.01f, 0, 0))
+            .Should()
+            .BeLessThan(1e-4f, "the object slid 1 cm");
+        Vector3
+            .Distance(steps[0]!.Value.LastPlaceOf(point), point)
+            .Should()
+            .BeLessThan(1e-4f, "the left object stood still");
     }
 
     [Fact]
@@ -553,7 +560,7 @@ public sealed class BatcherMotionTests
         Vector3 pivot = new(0, 0, -10);
         Vector3[] places = [new(-1, 0, -10), new(1, 0, -10), new(5, 0, -20)];
         Draw(WithInstances(Quaternion.Identity, places));
-        Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.01f);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.01f);
         Vector3 Turned(Vector3 place) => pivot + Vector3.Transform(place - pivot, turn);
 
         RenderSnapshot turned = WithInstances(turn, Turned(places[0]), Turned(places[1]), places[2]);
@@ -565,11 +572,18 @@ public sealed class BatcherMotionTests
         StepBack?[] steps = StepsBackOf(scene);
         Vector3 point = PlacesOf(scene)[2] + new Vector3(0, 1, 0);
 
-        Vector3.Distance(steps[0]!.Value.LastPlaceOf(point), steps[1]!.Value.LastPlaceOf(point)).Should().BeLessThan(1e-4f,
-            "the two objects turned by 0.01 rad together, as the parts of a ship do");
-        Vector3.Distance(steps[0]!.Value.LastPlaceOf(point), point).Should().BeGreaterThan(0.05f,
-            "a point 11 m from the pivot moved about 11 cm by the turn");
-        Vector3.Distance(steps[2]!.Value.LastPlaceOf(point), point).Should().BeLessThan(1e-4f, "the third object stood still");
+        Vector3
+            .Distance(steps[0]!.Value.LastPlaceOf(point), steps[1]!.Value.LastPlaceOf(point))
+            .Should()
+            .BeLessThan(1e-4f, "the two objects turned by 0.01 rad together, as the parts of a ship do");
+        Vector3
+            .Distance(steps[0]!.Value.LastPlaceOf(point), point)
+            .Should()
+            .BeGreaterThan(0.05f, "a point 11 m from the pivot moved about 11 cm by the turn");
+        Vector3
+            .Distance(steps[2]!.Value.LastPlaceOf(point), point)
+            .Should()
+            .BeLessThan(1e-4f, "the third object stood still");
     }
 
     [Fact]
@@ -580,7 +594,10 @@ public sealed class BatcherMotionTests
         PreparedScene scene = Draw(WithInstance(position: new(0, -1, -10), origin: new(0, 1, 0)));
         Vector3 point = PlacesOf(scene)[0] + new Vector3(0.5f, 0, 0);
 
-        Vector3.Distance(StepsBackOf(scene)[0]!.Value.LastPlaceOf(point), point).Should().BeLessThan(1e-4f, "only the eye rose, by 1 m");
+        Vector3
+            .Distance(StepsBackOf(scene)[0]!.Value.LastPlaceOf(point), point)
+            .Should()
+            .BeLessThan(1e-4f, "only the eye rose, by 1 m");
     }
 
     [Fact]

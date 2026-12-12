@@ -1,5 +1,4 @@
 using System.Numerics;
-using Tertius.Testing;
 using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;
@@ -87,8 +86,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// </summary>
     private static void Turn(RenderSnapshot scene, IReadOnlyList<RenderInstance> start, float angle, float step)
     {
-        Quaternion now = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
-        Quaternion last = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle - step);
+        var now = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
+        var last = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle - step);
         for (int i = 0; i < start.Count; i++)
         {
             RenderInstance instance = start[i];
@@ -258,7 +257,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     public void AFloorThatTurnsWithTheEyeAndItsLightsBoilsLittle(bool metal)
     {
         float boil = StillBoil(metal, turn: ShipTurn);
-        output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye");
+        output.WriteLine(
+            $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye"
+        );
         boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the turning scene shows the eye a still view");
     }
 
@@ -278,7 +279,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     public void AFloorThatTurnsSlowlyPastAStillDoorwayBoilsLittle(bool metal)
     {
         float boil = StillBoil(metal, turn: SlowTurn, stillDoorway: true);
-        output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway");
+        output.WriteLine(
+            $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway"
+        );
         boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the doorway's light changes slowly");
     }
 

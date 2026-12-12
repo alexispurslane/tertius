@@ -179,7 +179,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         float light = 0;
         foreach (int frame in MeasuredFrames)
         {
-            var error = new float[Height, Width];
+            float[,] error = new float[Height, Width];
             for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
                 error[y, x] = walked[frame][y, x] - settled[frame][y, x];
@@ -198,12 +198,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         grain /= pixels * MeasuredFrames.Length;
         float mottle = 0;
         for (int step = 1; step < MeasuredFrames.Length; step++)
-            for (int y = top; y <= bottom; y++)
-            for (int x = 0; x < Width; x++)
-                mottle += MathF.Abs(
-                    BoxMean(image: errors[MeasuredFrames[step]], x: x, y: y, radius: 7)
-                        - BoxMean(image: errors[MeasuredFrames[step - 1]], x: x, y: y, radius: 7)
-                );
+        for (int y = top; y <= bottom; y++)
+        for (int x = 0; x < Width; x++)
+            mottle += MathF.Abs(
+                BoxMean(image: errors[MeasuredFrames[step]], x: x, y: y, radius: 7)
+                    - BoxMean(image: errors[MeasuredFrames[step - 1]], x: x, y: y, radius: 7)
+            );
         mottle /= pixels * (MeasuredFrames.Length - 1);
         return (grain / light, mottle / light);
     }
@@ -296,7 +296,10 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                     chainDepth: TestChains.CamerasFrame
                 )
             );
-            (int top, int bottom) blockRows = RowsBetween(MoverStart.Y + MoverSize.Y / 2, MoverStart.Y - MoverSize.Y / 2);
+            (int top, int bottom) blockRows = RowsBetween(
+                MoverStart.Y + MoverSize.Y / 2,
+                MoverStart.Y - MoverSize.Y / 2
+            );
             (int top, int bottom) mirrorRows = (RowsBetween(FloorHeight, FloorHeight).top + 2, Height - 1);
             float behind = 0;
             float? lastMiddle = null;

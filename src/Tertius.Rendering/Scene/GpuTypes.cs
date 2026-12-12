@@ -83,18 +83,24 @@ internal struct GpuMotion
     /// motion moves no point. An instance without an identity stands still, as <see cref="MotionJoin"/> holds it, and a new
     /// instance, or one whose rows do not invert, has no last places: null.
     /// </summary>
-    public readonly StepBack? StepBackSinceLastFrame((Vector4 Row0, Vector4 Row1, Vector4 Row2) rows, Vector3 previousEye)
+    public readonly StepBack? StepBackSinceLastFrame(
+        (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows,
+        Vector3 previousEye
+    )
     {
         if (Kind == (uint)MotionKind.Still)
             return StepBack.None;
-        if (Kind == (uint)MotionKind.New || !Matrix4x4.Invert(MatrixOf(rows.Row0, rows.Row1, rows.Row2), out Matrix4x4 inverse))
+        if (
+            Kind == (uint)MotionKind.New
+            || !Matrix4x4.Invert(MatrixOf(rows.Row0, rows.Row1, rows.Row2), out Matrix4x4 inverse)
+        )
             return null;
         Matrix4x4 last = MatrixOf(
             PreviousRow0 + Vector4.UnitW * previousEye.X,
             PreviousRow1 + Vector4.UnitW * previousEye.Y,
             PreviousRow2 + Vector4.UnitW * previousEye.Z
         );
-        Matrix4x4 back = Matrix4x4.Multiply(last, inverse);
+        var back = Matrix4x4.Multiply(last, inverse);
         return new StepBack(
             new(x: back.M11, y: back.M12, z: back.M13, w: back.M14),
             new(x: back.M21, y: back.M22, z: back.M23, w: back.M24),
