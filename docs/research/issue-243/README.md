@@ -68,9 +68,22 @@ All takes ran on aleph (RX 9060 XT, RADV), Release, against main at 1167fc6bf wi
 
 ### The orbit ceiling's slow boil (criterion 1)
 
-The take is `docs/research/issue-242/scripts/rect-lamps-warm.json` at a fixed exposure of −2.389354. The measure is `docs/research/issue-242/scripts/boil.py` on the crop 1200:300:360:0 of the ceiling. Main at 1167fc6bf gives 1.360 on this take and crop. #219 measured 1.265 on its own main. So the ratio to main is the fair comparison: the oracle's aim took the boil to 0.643 of main's, and the guide takes it to 0.626.
+The take is `docs/research/issue-242/scripts/rect-lamps-warm.json` at a fixed exposure of −2.389354. The measure is `docs/research/issue-242/scripts/boil.py` ("local") on the crop 1200:300:360:0 of the ceiling, over frames 90 to 240 of the take. That is one window of 150 frames. A slow wander has few independent samples in it, so the same build gives results about 0.05 apart from one window to the next. The final numbers therefore come from `scripts/rect-lamps-long.json`, the same take with 1200 frames, and `scripts/boil_windows.py`, which applies the same measure to each of its seven windows of 150 frames after frame 90. The first window of the long take is the short take, frame for frame.
 
-| Variant | Slow boil |
+| Build | Slow boil, mean of 7 windows | Standard error | First window |
+|---|---|---|---|
+| main at 1167fc6bf | 1.309 | 0.026 | 1.360 |
+| The branch before the review (52ed53c6e) | 0.900 | 0.015 | 0.851 |
+| **The branch (ffbc6190c)** | **0.925** | **0.012** | 0.939 |
+| The branch with the R2 stride of 52ed53c6e | 0.902 | 0.024 | 0.971 |
+| The branch with `guideCell` on slot 0 only | 0.912 | 0.009 | 0.885 |
+| The branch with the clear on anchor | 0.909 | 0.017 | 0.909 |
+
+The three fixes of the review change the boil by less than their standard errors, so the branch keeps them because they are correct. The branch's boil is 0.71 of main's. The oracle of #219 took one window to 0.643 of its main's, and #219's 1.265 for main lies within the spread of main's windows here (1.247 to 1.440). So the guide misses the 0.90 of criterion 1 by 0.025, and it does less than the oracle's aim.
+
+The table below is the history of the design. Each value is one 240-frame take, so it carries the noise of one window, about ±0.05.
+
+| Variant | Slow boil, one window |
 |---|---|
 | main | 1.360 |
 | One lobe per cell | 1.295 |
@@ -87,9 +100,9 @@ The take is `docs/research/issue-242/scripts/rect-lamps-warm.json` at a fixed ex
 | Four lobes, 2 rays, mean of 8 | 0.903 |
 | Four lobes, 4 rays within 16 m of the eye | 1.052 |
 | Four lobes, 4 rays within 64 m of the eye | 0.898 |
-| **Four lobes, 4 rays in the cells that the probes read (the branch)** | **0.851** |
+| Four lobes, 4 rays in the cells that the probes read (52ed53c6e) | 0.851 |
 
-The running mean of 16 updates gave 0.884 and 0.858 in two builds with small differences, so a difference under about 0.03 can be noise. The weight f / q and the clamp of r at 0.95 gained less than that, so the branch keeps the weight f² / (D q), which targets the noise of the plain rays, and r at most 0.995.
+The weight f / q and the clamp of r at 0.95 gained less than the noise of one window, so the branch keeps the weight f² / (D q), which targets the noise of the plain rays, and r at most 0.995.
 
 The cache carries 63% of the ceiling's light in the orbit cabin. With the cache off, the probes' own light boils at 2.637 on main and at 2.229 with four lobes. Of the probe rays, 4.8% leave through a window when the guide aims, against 1.2% for plain rays.
 
@@ -111,10 +124,10 @@ The take is `docs/research/issue-242/scripts/orbitcabin.json` at −1.6, measure
 |---|---|---|
 | Path trace | 1.171 | |
 | main | 1.1532 | 0.4311 |
-| Branch | 1.1528 | 0.4306 |
-| Branch, `TERTIUS_PROBE_GUIDING=0` | 1.1526 | |
+| Branch | 1.1528 | 0.4305 |
+| Branch, `TERTIUS_PROBE_GUIDING=0` | 1.1536 | |
 
-The branch is 1.6% under the path trace and 0.02% from plain rays. With the cache off, the branch and main differ by 0.1%. The cache-off level is under the trace's 0.531 because the cache gives the second and later bounces (#248).
+The branch is 1.6% under the path trace and 0.07% from plain rays. With the cache off, the branch and main differ by 0.1%. The cache-off level is under the trace's 0.531 because the cache gives the second and later bounces (#248).
 
 ### An opening that closes (criterion 4)
 
@@ -132,26 +145,27 @@ Most of the 118 frames is the door's own motion. The video `videos/airlock-close
 
 ### The cost (criterion 5)
 
-`tools/ab-timing/ab_run.sh`, 5 runs each, at 1920 × 1080 with the dynamic render scale, against main at 1167fc6bf. The GPU frame span excludes the capture pass.
+`tools/ab-timing/ab_run.sh`, 5 runs of each build, interleaved, at 1920 × 1080 with the dynamic render scale. The builds are main at 1167fc6bf, the branch at ffbc6190c, and the branch with `CacheReadRays` at 1 ("1 ray"), which keeps the guide and gives every cell 1 update ray. The GPU frame span excludes the capture pass.
 
-| Scene | main | Branch | Change | Largest passes |
-|---|---|---|---|---|
-| Deck (`temporal-upscale-timing.json`) | 8.622 ms | 9.944 ms | +1.322 ms | cache update 0.308 → 1.325 ms, probe rays 1.772 → 2.123 ms |
-| Orbit cabin (`ter-kh4g-rect-lamps-timing.json`) | 4.897 ms | 5.260 ms | +0.363 ms | probe rays 0.482 → 0.712 ms, cache update 0.060 → 0.205 ms |
+| Scene | main | Branch | 1 ray | Branch's change | Largest passes, main → branch |
+|---|---|---|---|---|---|
+| Deck (`temporal-upscale-timing.json`) | 8.570 ms | 10.020 ms | 9.128 ms | +1.450 ms | cache update 0.305 → 1.317 ms, probe rays 1.758 → 2.215 ms |
+| Orbit cabin (`ter-kh4g-rect-lamps-timing.json`) | 4.902 ms | 5.292 ms | 5.183 ms | +0.391 ms | probe rays 0.482 → 0.741 ms, cache update 0.060 → 0.205 ms |
 
-One run on each side of the deck was an outlier (11.3 and 13.3 ms), and the medians are steady. The orbit cabin stays well within 8.6 ms. The deck does not: main is already at 8.622 ms, and the guide adds 15% of the frame.
+Every run of each build differs from every run of the others. The orbit cabin stays well within 8.6 ms. The deck does not: main is already at 8.570 ms, and the branch adds 17% of the frame. A first A/B before the review, without the 1-ray build, gave +1.322 ms on the deck and +0.363 ms in the orbit cabin.
 
-By share of the deck's added 1.322 ms:
+By share of the deck's added 1.450 ms:
 
-- 77% (1.017 ms) is the 4 cache rays. On the deck, almost every live cell is one that the probes read: 4 rays in every cell cost +1.539 ms, so the rule saves only 0.2 ms there.
-- 27% (0.351 ms) is the probe rays: the read of the guide, the aimed rays' draws and densities, and the teaching sums.
-- The other passes together saved 0.04 ms.
+- 67% (0.966 ms, the cache update of the branch less that of the 1-ray build) is the 3 extra rays of the cells that the probes read. On the deck, almost every live cell is one that the probes read: 4 rays in every cell cost +1.539 ms in an earlier A/B, so the rule saves only about 0.2 ms there.
+- 3% (0.045 ms) is the guide's work in the cache update: the fold of the lessons, the aimed draws and the densities.
+- 32% (0.457 ms) is the probe rays: the read of the guide's cell with its visibility check, the aimed rays' draws and densities, and the teaching sums.
+- The other passes together saved about 0.02 ms.
 
 What can pay for it:
 
-1. Give the 4 rays only to the cells whose light is noisy. A cell can keep the variance of its updates beside its mean. The deck's cells are lit broadly by lamps and sun, and their 1-ray light is already quiet. The orbit cabin's hull cells, lit by a small bright Earth, are not. This targets the 1.017 ms where it buys nothing.
-2. Time `GuideShare` at 0 to split the probe rays' 0.351 ms into learning and aiming, and then cut the larger part. A probe could teach every other frame, for example.
-3. If neither is enough: a running mean of 16 updates costs almost nothing and gives 0.884, but a closed room keeps 1% of its light for over 300 frames.
+1. Give the 4 rays only to the cells whose light is noisy. A cell can keep the variance of its updates beside its mean. The deck's cells are lit broadly by lamps and sun, and their 1-ray light is already quiet. The orbit cabin's hull cells, lit by a small bright Earth, are not. This targets the 0.966 ms where it buys nothing.
+2. Time `GuideShare` at 0 to split the probe rays' 0.457 ms into learning and aiming, and then cut the larger part. A probe could teach every other frame, for example.
+3. If neither is enough: a running mean of 16 updates costs almost nothing and gave 0.884 in one window, but a closed room keeps 1% of its light for over 300 frames.
 
 ## Rejected designs
 
@@ -168,7 +182,7 @@ What can pay for it:
 - The cache's update rays aim by the guide, but they do not teach it. Only probes teach. A cell that no probe stands in has no guide and traces plain rays.
 - A learning rate of 0.2 per frame replaces the discard rule of the situation check.
 - The cache's 4 rays per cell are new. The plan did not foresee that 63% of the ceiling's light passes through the cache, and that the cache's own noise limits the gain.
-- The fixed cost is larger than the situation check expected: 1.3 ms on the deck, mostly in the cache, not the probe rays.
+- The fixed cost is larger than the situation check expected: 1.45 ms on the deck, two thirds of it in the cache's extra rays.
 
 ## Reproduction
 
@@ -180,6 +194,10 @@ demo=src/Tertius.Demo/bin/Release/net11.0/Tertius.Demo.dll
 dotnet $demo --script docs/research/issue-242/scripts/rect-lamps-warm.json --headless --out out/warm \
   --exposure -2.389354 --video warm.mkv --fps 60
 python3 docs/research/issue-242/scripts/boil.py warm.mkv 1200:300:360:0
+# The same over seven windows of a 1200-frame take
+dotnet $demo --script docs/research/issue-243/scripts/rect-lamps-long.json --headless --out out/long \
+  --exposure -2.389354 --video long.mkv --fps 60
+python3 docs/research/issue-243/scripts/boil_windows.py long.mkv 1200:300:360:0
 # Level on the ceiling, cache on and off
 TERTIUS_PROBE_VIEW=1 dotnet $demo --script docs/research/issue-242/scripts/orbitcabin.json --headless --out out/patch \
   --exposure -1.6 --in-flight 1 --bloom off

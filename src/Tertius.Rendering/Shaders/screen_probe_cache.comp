@@ -21,13 +21,14 @@ layout(local_size_x = 64) in;
 // cell traces CacheReadRays rays and replaces its light with their mean, so that each such frame adds one whole bounce.
 layout(constant_id = 15) const bool cacheWarmUp = false;
 // The rays of an updated cell that a probe ray read, or a probe stood in (guideCell), in this frame or the last: head.x
-// holds the last such frame. A probe ray's read puts the cell's light into the probes' light as it is, so its noise shows. A cell that only other cells' rays read traces one ray: its light reaches the view through
-// more averages. With one ray in every cell, the cells' light wandered over the frames by more than the probes' aimed
-// rays could quiet: in the orbit cabin, 63% of the ceiling's light passes through the cache, and with the guide the
-// ceiling's slow boil was 1.064 with one ray, 0.866 with four in every cell and 0.851 with four in the cells that the
-// probes read (#243, README "The cache's noise"). By distance, four rays within 16 m of the eye gave 1.052: the probe
-// rays through the windows read far cells. A longer mean of one-ray updates quieted it too, but let the light of a closed
-// room linger.
+// holds the last such frame. A probe ray's read puts the cell's light into the probes' light as it is, so its noise
+// shows. A cell that only other cells' rays read traces one ray: its light reaches the view through more averages. With
+// one ray in every cell, the cells' light wandered over the frames by more than the probes' aimed rays could quiet: in
+// the orbit cabin, 63% of the ceiling's light passes through the cache. With the guide, the ceiling's slow boil was
+// 1.064 with one ray and 0.866 with four in every cell, in one window of 150 frames each, and 0.925 over seven windows
+// with four in the cells that the probes read (#243, README "The orbit ceiling's slow boil"). By distance, four rays
+// within 16 m of the eye gave 1.052: the probe rays through the windows read far cells. A longer mean of one-ray updates
+// quieted it too, but let the light of a closed room linger.
 const uint CacheReadRays = 4u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;

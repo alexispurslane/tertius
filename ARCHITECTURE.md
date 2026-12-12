@@ -2771,7 +2771,7 @@ where
 - `probe.frameIndex` = the number of the frame.
 - `cells.cells[at].head.x` = the last frame in which a probe ray read the cell (`cachedIrradiance`) or a probe stood in it (`guideCell`).
 
-The light of a cell that only other cells' rays read reaches the view through more averages, so 1 ray is enough there. The slow boil fell to 0.851, against 0.813 for the oracle's aim. A longer running mean of 1-ray updates quieted the ceiling too (16 updates: 0.884), but left 1% of a closed room's light after 300 frames. The README's section "The cache's noise" gives all the variants.
+The light of a cell that only other cells' rays read reaches the view through more averages, so 1 ray is enough there. Over seven windows of 150 frames, the slow boil fell to 0.925 against 1.309 on main (README, "The orbit ceiling's slow boil"). A longer running mean of 1-ray updates quieted the ceiling too (16 updates: 0.884 in one window), but left 1% of a closed room's light after 300 frames. The same README section gives all the variants.
 
 The cache runs under the guide even when its bounces are off (`ScreenProbePass.UsesCache`), because the guide lives in its cells. Then `cachedIrradiance` returns 0 before its guard ray, so the hits keep one bounce. A cell holds 192 bytes with the guide (`CacheCellBytes`), so the table takes 48 MB.
 
