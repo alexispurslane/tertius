@@ -898,7 +898,11 @@ public sealed class ScreenProbeRenderTests
             hidden.Should().BeLessThan(0.05f * panel, "the black slab hides the hit from the eye");
             (reflection / panel)
                 .Should()
-                .BeInRange(0.8f, 1.1f, "the screen shows the slab at the hit's pixel, so the ray lights the panel itself");
+                .BeInRange(
+                    0.8f,
+                    1.1f,
+                    "the screen shows the slab at the hit's pixel, so the ray lights the panel itself"
+                );
         }
         finally
         {
