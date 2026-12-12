@@ -1476,9 +1476,8 @@ public sealed class EnvironmentLightingTests
             // there. 7 stops more show M at a display level of about 0.09: the probes' spatial filter weighs each cell by
             // 1 / (1 + its level) against sparkles (#258), and at 10 stops more, a level of 0.75, it took 16% of the
             // stars' mean, whose cells differ from probe to probe. The center's light swings from frame to frame by about
-            // 3.5% of M (its standard deviation from frame 17 to 96), so the test reads its mean over the 32 frames after
-            // 15 frames of settling. One frame read 0.897 of M at the 16th frame on main d702b4210 and 0.903 before #279,
-            // while the mean over the 32 frames read 0.936 and 0.938 (#294).
+            // 3.5% of M (#296), so the test reads its mean over the 32 frames after 15 frames of settling
+            // (docs/research/issue-294).
             float stops = PhysicalStars + 7;
             var diagonal = Vector3.Normalize(Vector3.One);
             Vector3[,] rough = Sphere(
