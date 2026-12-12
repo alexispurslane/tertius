@@ -30,9 +30,10 @@
 // (probe_guide.glsl), so a cell that the guide seldom aims at holds nothing in one frame and about twice its light in
 // the next. #258's weight, by the luminance alone, gave the empty samples the most weight wherever the light was near 1
 // on the display and above. On main before #286, a white metal floor under a uniform sky of 1 reflected as little as
-// 0.49 of the sky's light (UniformSkyReflectionTests). That 0.49 had two causes. With #286's division by the share
-// above the horizon (THE HORIZON in screen_probe_integrate.comp) and #258's weight, the floor read 0.75, so the
-// weight took it from 0.75 to 0.49. The room keeps such samples whole: several of a cell's samples hold its light,
+// 0.49 of the sky's light at roughness 0.25 (UniformSkyReflectionTests). That 0.49 had two causes, #258's weight and
+// the cells that the horizon cuts. With an early form of #286's division by the share above the horizon (THE HORIZON
+// in screen_probe_integrate.comp) and #258's weight, the floor read 0.65. With the division and the room, it reads
+// 0.97. The room keeps such samples whole: several of a cell's samples hold its light,
 // so its second brightest is near twice the light, and the probe's mean holds the light of its cells. Each room alone
 // failed one test:
 //  - The second brightest alone let a walked floor of roughness 0.38 grain at 0.0098, against 0.0062 on main.
