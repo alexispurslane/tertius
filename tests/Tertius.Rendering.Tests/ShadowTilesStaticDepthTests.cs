@@ -477,7 +477,13 @@ public sealed partial class ShadowTilesTests
     /// A caster as a layer holds it: the light, its spread and the aim of the tile that drew it, the caster's entity, and
     /// its place relative to the light.
     /// </summary>
-    private readonly record struct LensCaster(Entity Light, LightSpread Spread, TileAim Aim, Entity Caster, Vector3 Place);
+    private readonly record struct LensCaster(
+        Entity Light,
+        LightSpread Spread,
+        TileAim Aim,
+        Entity Caster,
+        Vector3 Place
+    );
 
     /// <summary>The casters of <paramref name="run"/>, drawn by <paramref name="light"/> along <paramref name="aim"/>.</summary>
     private static IEnumerable<LensCaster> ContentOf(
