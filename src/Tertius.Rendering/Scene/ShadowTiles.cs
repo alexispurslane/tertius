@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -29,12 +30,14 @@ internal readonly record struct TileDraw(int View, CasterRun? Static, CasterRun 
 /// <summary>
 /// The CPU side of the local shadow atlas (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, "The budget", "The cache"): which light holds
 /// which layer, and what each layer holds, as of the last submitted frame. <see cref="Update"/> chooses a frame's layers
-/// and draws; <see cref="Drew"/> keeps them once the frame is submitted. Each layer also keeps a static depth (#254): the depth of
-/// only the casters that were still, unchanged since the frame that last drew the layer, when that depth was drawn. A
-/// stale layer starts from its static depth and draws its moving casters over it. Depth testing keeps the nearest depth
-/// of each texel whatever the order of the draws, so the layer holds what a draw of every caster from nothing holds, bit
-/// for bit. The static depth is drawn again when the set of still casters differs from its casters, when one of them
-/// changed since it was drawn, or when the lens of the tile changed. Invariants, checked by AssertInvariants after Drew:
+/// and draws; <see cref="Drew"/> keeps them once the frame is submitted. Each layer also keeps a static depth (#254): the
+/// depth of only its still casters, those that stayed unchanged from their anchor through the last
+/// <see cref="JoinFrames"/> frames that drew the layer. A stale layer starts from its static depth and draws its moving
+/// casters over it. Depth testing keeps the nearest depth of each texel whatever the order of the draws, so the layer
+/// holds what a draw of every caster from nothing holds, bit for bit. The static depth is drawn again when the set of
+/// still casters differs from its casters, when one of them changed since it was drawn, or when the lens of the tile
+/// changed. A cached layer stays within a quarter of a texel of both: of the frame that drew it and of its static depth.
+/// Invariants, checked by AssertInvariants after Drew:
 /// <list type="bullet">
 /// <item>A layer belongs to at most one light.</item>
 /// <item>A light holds 1 or 6 layers.</item>
@@ -43,6 +46,8 @@ internal readonly record struct TileDraw(int View, CasterRun? Static, CasterRun 
 /// <item>A layer without a view of the last submitted frame holds no record.</item>
 /// <item>A record's casters' pose ranges follow one another in caster order from 0 and end at the end of its pose rows.</item>
 /// <item>A layer holds a static record exactly when it holds a record, and both name the same light's entity.</item>
+/// <item>The still casters of a layer's record are its static record's casters, in order, each anchored where the static
+/// depth drew it.</item>
 /// </list>
 /// </summary>
 internal sealed class ShadowTiles
@@ -528,8 +533,12 @@ internal sealed class ShadowTiles
             var frustum = TileFrustum.Of(light: lights[light], aim: aim, tileSize: TileSize);
             CollectSeen(frustum: frustum, light: lights[light], placed: placed);
             ReadOnlySpan<int> seen = CollectionsMarshal.AsSpan(tileCasters);
+            // The still casters were drawn through the static depth's lens, which the record's may differ from by
+            // less than a quarter of a texel, so the cache measures the aim from both.
             bool cached =
                 records[layer] is { } record
+                && staticRecords[layer] is { } kept
+                && SameLens(record: kept, frustum: frustum, light: lights[light], tileSize: TileSize)
                 && !IsStale(
                     record: record,
                     frustum: frustum,
@@ -578,15 +587,8 @@ internal sealed class ShadowTiles
             seen: seen
         );
         CasterRun? staticRun = null;
-        if (
-            !KeepsStaticDepth(
-                kept: staticRecords[layer],
-                frustum: frustum,
-                light: light,
-                placed: placed,
-                deformed: deformed
-            )
-        )
+        TileRecord? held = staticRecords[layer];
+        if (!KeepsStaticDepth(kept: held, frustum: frustum, light: light, placed: placed, deformed: deformed))
         {
             Record(
                 into: drawnStaticRecords,
@@ -599,9 +601,11 @@ internal sealed class ShadowTiles
                 stillFrames: [],
                 anchors: []
             );
+            held = drawnStaticRecords[^1].Record;
             staticRun = AppendInMeshOrder(placed: placed, casters: CollectionsMarshal.AsSpan(stillCasters));
-            AnchorWhereDrawn(light: light, placed: placed, seen: seen);
         }
+
+        AnchorWhereHeld(held);
 
         Record(
             into: drawnRecords,
@@ -684,14 +688,16 @@ internal sealed class ShadowTiles
     }
 
     /// <summary>
-    /// Anchors each still caster of <paramref name="seen"/> where the static depth drew it this frame, so that its
-    /// stillness and the static depth measure its movement from the same place.
+    /// Anchors each still caster where the static depth <paramref name="held"/>, kept or drawn this frame, holds it, so
+    /// that its stillness, the static depth and the cache measure its movement from the place where the layer holds it.
+    /// The static record holds the still casters in the order of <see cref="stillness"/>.
     /// </summary>
-    private void AnchorWhereDrawn(in PreparedLight light, ReadOnlySpan<PreparedInstance> placed, ReadOnlySpan<int> seen)
+    private void AnchorWhereHeld(TileRecord held)
     {
-        for (int i = 0; i < seen.Length; i++)
+        int next = 0;
+        for (int i = 0; i < stillness.Count; i++)
             if (stillness[i] >= JoinFrames)
-                anchors[i] = CasterPlace.Of(caster: placed[seen[i]], light: light);
+                anchors[i] = held.Casters[next++].Place;
     }
 
     /// <summary>
@@ -699,7 +705,7 @@ internal sealed class ShadowTiles
     /// <see cref="stillCasters"/>: the same lens, the same casters in the same order, and each one unchanged.
     /// </summary>
     private bool KeepsStaticDepth(
-        TileRecord? kept,
+        [NotNullWhen(true)] TileRecord? kept,
         in TileFrustum frustum,
         in PreparedLight light,
         ReadOnlySpan<PreparedInstance> placed,
@@ -868,13 +874,15 @@ internal sealed class ShadowTiles
             ref readonly PreparedInstance caster = ref placed[casters[i]];
             ReadOnlySpan<Vector4> pose = deformed.PoseOf(caster.Mesh);
             var place = CasterPlace.Of(caster: caster, light: light);
+            // A still caster's depth comes from the static depth, which holds it at its anchor.
+            bool still = !stillFrames.IsEmpty && stillFrames[i] >= JoinFrames;
             record.Casters.Add(
                 new(
                     Entity: caster.Entity,
                     Part: caster.Part,
                     Mesh: deformed.SourceOf(caster.Mesh),
                     Material: caster.Material,
-                    Place: place,
+                    Place: still ? anchors[i] : place,
                     PoseStart: record.Poses.Count,
                     PoseCount: pose.Length,
                     Stillness: stillFrames.IsEmpty ? 0 : stillFrames[i],

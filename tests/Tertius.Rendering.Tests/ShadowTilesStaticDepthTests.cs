@@ -142,8 +142,9 @@ public sealed partial class ShadowTilesTests
     [Fact]
     public void ACasterThatCreepsByLessThanAQuarterTexelAFrameLeavesTheStaticDepthOnceAndStaysOut()
     {
-        // The walker steps back and forth, so the tile is drawn in every frame. Each frame the room creeps 0.6 of a quarter texel: unchanged against the frame before, but a quarter texel away
-        // from where the static depth drew it after two frames, and never still for JoinFrames frames in a row.
+        // The walker steps back and forth, so the tile is drawn in every frame. Each frame the room creeps 0.6 of a
+        // quarter texel: unchanged against the frame before, but a quarter texel away from where the static depth drew
+        // it after two frames, and never still for JoinFrames frames in a row.
         ShadowTiles tiles = SplitTile();
 
         List<TileDraw> draws =
@@ -178,6 +179,42 @@ public sealed partial class ShadowTilesTests
         draws
             .Should()
             .AllSatisfy(draw => draw.Static.Should().BeNull("the room stays within a quarter texel of its place"));
+    }
+
+    [Fact]
+    public void ACachedTileMeasuresAStillCasterFromWhereItsStaticDepthHoldsIt()
+    {
+        // The room creeps 0.9 of a quarter texel in a frame that keeps the static depth, so the layer still holds the
+        // room where the static depth drew it. Then the walker stops, and the room creeps 0.9 more: 1.8 from there.
+        ShadowTiles tiles = SplitTile();
+        Frame(tiles, [Spot(entity: 1)], [RoomMovedBy(0.9f), Door, Walker(0)]).Draws.Single().Static.Should().BeNull();
+
+        List<TileDraw> draws = Frame(tiles, [Spot(entity: 1)], [RoomMovedBy(1.8f), Door, Walker(0)]).Draws;
+
+        draws.Should().ContainSingle("the layer holds the room 1.8 quarters of a texel from where it is");
+    }
+
+    [Fact]
+    public void ACachedTileMeasuresTheAimFromTheLensOfItsStaticDepth()
+    {
+        // The light turns 0.9 of a quarter of a rim texel's angle in a frame that keeps the static depth, then the
+        // walker stops and the light turns 0.9 more: 1.8 from the lens that drew the static depth.
+        ShadowTiles tiles = SplitTile();
+        float tangent = ShadowTiles.TexelPerMeter(Spot(entity: 1), new ConeAim(), TileSize) * TileSize / 2;
+        float quarter = 0.5f * tangent / TileSize / (1 + tangent * tangent);
+        PreparedLight Turned(float quarters) =>
+            Spot(
+                entity: 1,
+                axis: Vector3.Transform(
+                    Vector3.UnitX,
+                    Quaternion.CreateFromAxisAngle(Vector3.UnitY, quarters * quarter)
+                )
+            );
+        Frame(tiles, [Turned(0.9f)], [Room, Door, Walker(0)]).Draws.Single().Static.Should().BeNull();
+
+        List<TileDraw> draws = Frame(tiles, [Turned(1.8f)], [Room, Door, Walker(0)]).Draws;
+
+        draws.Should().ContainSingle("the static depth was drawn 1.8 quarters of a rim texel's angle away");
     }
 
     [Fact]
@@ -242,6 +279,18 @@ public sealed partial class ShadowTilesTests
             .Draws.Single();
 
         StaticOf(tiles, draw).Should().Equal(0, 1, 2);
+    }
+
+    [Fact]
+    public void AConeThatWidensOverOnlyStillCastersDrawsTheStaticDepthAgain()
+    {
+        // The same casters are still before and after, so only the lens tells the old static depth from the new one.
+        var tiles = new ShadowTiles(layers: 1, tileSize: TileSize);
+        Frame(tiles, [Spot(entity: 1)], [Room, Door]);
+
+        TileDraw draw = Frame(tiles, [Spot(entity: 1, outerAngle: Narrow + 1e-3f)], [Room, Door]).Draws.Single();
+
+        StaticOf(tiles, draw).Should().Equal(0, 1);
     }
 
     [Fact]
@@ -335,10 +384,12 @@ public sealed partial class ShadowTilesTests
 
     /// <summary>
     /// A model of the layers' contents: whatever the frames do, each layer holds what a tile drawn from nothing in that
-    /// frame would hold. The model keeps, per layer, the casters, with their places relative to the light, that the static
-    /// depth and the full depth hold, and applies each submitted frame's draws. The oracle is a new
-    /// <see cref="ShadowTiles"/> that draws the same frame from nothing. The casters either stay bit for bit or move far
-    /// more than a quarter of a texel, so the places compare exactly.
+    /// frame would hold. The model keeps, per layer, the casters that the static depth and the full depth hold, each with
+    /// the lens that drew it and its place relative to the light, and applies each submitted frame's draws. The oracle
+    /// draws each lit light alone from nothing in a new <see cref="ShadowTiles"/>, so that the holders' margin of the
+    /// ranking does not change which layers it fills, and matches views by light and aim. Lights come and go, and 7 layers
+    /// serve up to 13 tiles, so layers pass between lights. The casters either stay bit for bit or move far more than a
+    /// quarter of a texel, so the places compare exactly.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -356,7 +407,7 @@ public sealed partial class ShadowTilesTests
         var tiles = new ShadowTiles(layers: layers, tileSize: TileSize);
         var world = new RandomWorld(random);
         var model = new LayerModel(layers);
-        for (int frame = 0; frame < 60; frame++)
+        for (int frame = 0; frame < 200; frame++)
         {
             (PreparedLight[] lights, PreparedInstance[] casters) = world.Step();
             var views = new List<TileView>();
@@ -376,30 +427,28 @@ public sealed partial class ShadowTilesTests
             tiles.AssertInvariants();
             model.Apply(tiles: tiles, views: views, draws: draws, lights: lights, casters: casters);
 
-            List<(TileView View, HashSet<(Entity Entity, Vector3 Place)> Casters)> expected = DrawnFromNothing(
-                layers: layers,
-                lights: lights,
-                casters: casters
-            );
-            views
-                .Select(view => (view.Light, view.Aim))
-                .Should()
-                .Equal(expected.Select(e => (e.View.Light, e.View.Aim)));
-            for (int i = 0; i < views.Count; i++)
+            foreach (TileView view in views)
                 model
-                    .Full[views[i].Layer]
+                    .Full[view.Layer]
                     .Should()
-                    .BeEquivalentTo(expected[i].Casters, "frame {0}, view {1} of seed {2}", frame, i, seed);
+                    .BeEquivalentTo(
+                        DrawnFromNothing(layers: layers, light: lights[view.Light], aim: view.Aim, casters: casters),
+                        "frame {0}, layer {1} of seed {2}",
+                        frame,
+                        view.Layer,
+                        seed
+                    );
         }
     }
 
     /// <summary>
-    /// The casters, with their places relative to the light, that a new <see cref="ShadowTiles"/> draws into each view of
-    /// one frame, in view order.
+    /// The casters, each with its lens and its place relative to the light, that a new <see cref="ShadowTiles"/> with
+    /// only <paramref name="light"/> draws into its view along <paramref name="aim"/>.
     /// </summary>
-    private static List<(TileView View, HashSet<(Entity Entity, Vector3 Place)> Casters)> DrawnFromNothing(
+    private static HashSet<LensCaster> DrawnFromNothing(
         int layers,
-        PreparedLight[] lights,
+        PreparedLight light,
+        TileAim aim,
         PreparedInstance[] casters
     )
     {
@@ -407,7 +456,7 @@ public sealed partial class ShadowTilesTests
         var views = new List<TileView>();
         var draws = new List<TileDraw>();
         fresh.Update(
-            lights: lights,
+            lights: [light],
             camera: Eye,
             placed: casters,
             deformed: FrameMeshes.Static.Deformed,
@@ -416,66 +465,87 @@ public sealed partial class ShadowTilesTests
         );
         // A new tile is drawn in every view.
         draws.Should().HaveCount(views.Count);
+        TileDraw draw = draws.Single(draw => views[draw.View].Aim == aim);
         return
         [
-            .. draws.Select(draw =>
-            {
-                PreparedLight light = lights[views[draw.View].Light];
-                return (
-                    views[draw.View],
-                    new HashSet<(Entity Entity, Vector3 Place)>([
-                        .. ContentOf(tiles: fresh, casters: casters, run: draw.Static ?? default, light: light),
-                        .. ContentOf(tiles: fresh, casters: casters, run: draw.Moving, light: light),
-                    ])
-                );
-            }),
+            .. ContentOf(tiles: fresh, casters: casters, run: draw.Static ?? default, light: light, aim: aim),
+            .. ContentOf(tiles: fresh, casters: casters, run: draw.Moving, light: light, aim: aim),
         ];
     }
 
-    /// <summary>The casters of <paramref name="run"/>, each by its entity and its place relative to <paramref name="light"/>.</summary>
-    private static IEnumerable<(Entity Entity, Vector3 Place)> ContentOf(
+    /// <summary>
+    /// A caster as a layer holds it: the light, its spread and the aim of the tile that drew it, the caster's entity, and
+    /// its place relative to the light.
+    /// </summary>
+    private readonly record struct LensCaster(Entity Light, LightSpread Spread, TileAim Aim, Entity Caster, Vector3 Place);
+
+    /// <summary>The casters of <paramref name="run"/>, drawn by <paramref name="light"/> along <paramref name="aim"/>.</summary>
+    private static IEnumerable<LensCaster> ContentOf(
         ShadowTiles tiles,
         PreparedInstance[] casters,
         CasterRun run,
-        in PreparedLight light
-    )
-    {
-        Vector3 lightPlace = light.Position;
-        return RunOf(tiles, run).Select(index => (casters[index].Entity, casters[index].Position - lightPlace));
-    }
+        PreparedLight light,
+        TileAim aim
+    ) =>
+        RunOf(tiles, run)
+            .Select(index => new LensCaster(
+                Light: light.Entity,
+                Spread: light.Spread,
+                Aim: aim,
+                Caster: casters[index].Entity,
+                Place: casters[index].Position - light.Position
+            ));
 
     /// <summary>
-    /// Six casters before a spot light at the origin and around a point light among them. In each frame, each caster
-    /// takes a step of 0.5 m up or down with odds 1 in 4, or else comes or goes with odds 1 in 10. The spot light rises
-    /// 0.5 m with odds 1 in 10 and widens or narrows its cone with odds 1 in 20.
+    /// Six casters before two spot lights at the origin and around a point light among them. In each frame, each of the
+    /// first three casters takes a step of 0.5 m up or down with odds 1 in 4, or else comes or goes with odds 1 in 10, and
+    /// each of the other three, which stay still long enough to join the static depths, with odds 1 in 30 and 1 in 60.
+    /// The first spot light
+    /// rises 0.5 m with odds 1 in 10, and with odds 1 in 20 its cone turns to the next of three: narrow, a little wider,
+    /// and wider than <see cref="ShadowTiles.WidestCone"/>, which takes six tiles. The second spot light and the point
+    /// light each come or go with odds 1 in 10.
     /// </summary>
     private sealed class RandomWorld(Random random)
     {
+        private static readonly float[] Cones = [Narrow, Narrow + 0.01f, ShadowTiles.WidestCone + 0.1f];
+
         private readonly Vector3[] places =
         [
             .. Enumerable.Range(0, 6).Select(i => new Vector3(10 + i, 0.2f * i, -0.3f * i)),
         ];
         private readonly bool[] present = [.. Enumerable.Repeat(true, 6)];
         private Vector3 spot = Vector3.Zero;
-        private float cone = Narrow;
+        private int cone;
+        private bool secondSpot = true;
+        private bool point = true;
 
         public (PreparedLight[] Lights, PreparedInstance[] Casters) Step()
         {
             for (int i = 0; i < places.Length; i++)
             {
                 double roll = random.NextDouble();
-                if (roll < 0.25)
+                (double step, double comeOrGo) = i < 3 ? (0.25, 0.1) : (1 / 30.0, 1 / 60.0);
+                if (roll < step)
                     places[i] += new Vector3(0, random.Next(2) == 0 ? 0.5f : -0.5f, 0);
-                else if (roll < 0.35)
+                else if (roll < step + comeOrGo)
                     present[i] = !present[i];
             }
 
             if (random.NextDouble() < 0.1)
                 spot += new Vector3(0, 0.5f, 0);
             if (random.NextDouble() < 0.05)
-                cone = cone == Narrow ? Narrow + 0.01f : Narrow;
+                cone = (cone + 1) % Cones.Length;
+            if (random.NextDouble() < 0.1)
+                secondSpot = !secondSpot;
+            if (random.NextDouble() < 0.1)
+                point = !point;
+            List<PreparedLight> lights = [Spot(entity: 1, position: spot, outerAngle: Cones[cone])];
+            if (secondSpot)
+                lights.Add(Spot(entity: 3, position: new(0, 1, 0)));
+            if (point)
+                lights.Add(Point(entity: 2, position: new(12, 3, 0)));
             return (
-                [Spot(entity: 1, position: spot, outerAngle: cone), Point(entity: 2, position: new(12, 3, 0))],
+                [.. lights],
                 [
                     .. Enumerable
                         .Range(0, places.Length)
@@ -487,18 +557,14 @@ public sealed partial class ShadowTilesTests
     }
 
     /// <summary>
-    /// What each layer's static depth and full depth hold, as the casters with their places relative to the light, after
-    /// the draws of every submitted frame.
+    /// What each layer's static depth and full depth hold, as the casters with their lenses and places relative to the
+    /// light, after the draws of every submitted frame.
     /// </summary>
     private sealed class LayerModel(int layers)
     {
-        private readonly HashSet<(Entity Entity, Vector3 Place)>[] staticDepth = new HashSet<(
-            Entity Entity,
-            Vector3 Place
-        )>[layers];
+        private readonly HashSet<LensCaster>[] staticDepth = new HashSet<LensCaster>[layers];
 
-        public HashSet<(Entity Entity, Vector3 Place)>[] Full { get; } =
-            new HashSet<(Entity Entity, Vector3 Place)>[layers];
+        public HashSet<LensCaster>[] Full { get; } = new HashSet<LensCaster>[layers];
 
         /// <summary>Draws the static depth that a draw names, then copies it into the layer and adds the moving casters.</summary>
         public void Apply(
@@ -511,14 +577,17 @@ public sealed partial class ShadowTilesTests
         {
             foreach (TileDraw draw in draws)
             {
-                int layer = views[draw.View].Layer;
-                PreparedLight light = lights[views[draw.View].Light];
+                TileView view = views[draw.View];
+                PreparedLight light = lights[view.Light];
                 if (draw.Static is { } run)
-                    staticDepth[layer] = [.. ContentOf(tiles: tiles, casters: casters, run: run, light: light)];
-                Full[layer] =
+                    staticDepth[view.Layer] =
+                    [
+                        .. ContentOf(tiles: tiles, casters: casters, run: run, light: light, aim: view.Aim),
+                    ];
+                Full[view.Layer] =
                 [
-                    .. staticDepth[layer],
-                    .. ContentOf(tiles: tiles, casters: casters, run: draw.Moving, light: light),
+                    .. staticDepth[view.Layer],
+                    .. ContentOf(tiles: tiles, casters: casters, run: draw.Moving, light: light, aim: view.Aim),
                 ];
             }
         }
