@@ -1,0 +1,3 @@
+base /home/alexis/.t3/worktrees/tertius/ab-281-base 8a1b5edb9c94008dab465e59f5f1e1438d2bcf4b
+K6 /home/alexis/.t3/worktrees/tertius/ab-281-K6 4fd864a9bc9477b81d9c90bf40b00e4a03e5a391
+K5 /home/alexis/.t3/worktrees/tertius/ab-281-K5 587baaca7d443c2332dfd71fd6be17d143058a19

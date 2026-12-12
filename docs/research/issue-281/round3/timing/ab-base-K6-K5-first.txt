@@ -1,0 +1,24 @@
+GPU frame span without the capture pass, ms, per run:
+  K5: median 8.733, runs 8.705, 8.744, 8.723, 8.743, spread 0.039
+  K6: median 8.835, runs 8.826, 8.849, 8.804, 8.844, spread 0.045
+  base: median 8.324, runs 8.333, 8.325, 8.324, 8.302, spread 0.031
+
+K5 against base: +0.409 ms (+4.9%), every run differs.
+  screen probes: rays: 2.247 -> 2.480 ms (+0.234)
+  reflection rays: 0.188 -> 0.276 ms (+0.089)
+  screen trace resolve: 0.052 -> 0.101 ms (+0.049)
+  composite: 0.178 -> 0.200 ms (+0.022)
+  accumulate indirect specular: 0.122 -> 0.136 ms (+0.015)
+  screen probes: integration: 0.551 -> 0.554 ms (+0.003)
+  contact occlusion: 0.286 -> 0.289 ms (+0.002)
+  FSR 3.1: 0.546 -> 0.547 ms (+0.001)
+
+K6 against base: +0.511 ms (+6.1%), every run differs.
+  screen probes: rays: 2.247 -> 2.471 ms (+0.224)
+  reflection rays: 0.188 -> 0.291 ms (+0.104)
+  screen trace resolve: 0.052 -> 0.149 ms (+0.097)
+  accumulate indirect specular: 0.122 -> 0.169 ms (+0.048)
+  composite: 0.178 -> 0.214 ms (+0.037)
+  leaving light: 0.236 -> 0.239 ms (+0.003)
+  direct light: 0.381 -> 0.379 ms (-0.002)
+  screen probes: cache update: 0.339 -> 0.338 ms (-0.001)

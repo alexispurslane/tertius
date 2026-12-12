@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  K6off: median 8.560, runs 8.560, 8.551, 8.590, spread 0.038
+  base: median 8.340, runs 8.340, 8.328, 8.366, spread 0.039
+
+K6off against base: +0.221 ms (+2.6%), every run differs.
+  screen probes: rays: 2.252 -> 2.486 ms (+0.234)
+  composite: 0.170 -> 0.187 ms (+0.017)
+  direct light: 0.383 -> 0.378 ms (-0.004)
+  screen probes: integration: 0.552 -> 0.549 ms (-0.003)
+  contact occlusion: 0.288 -> 0.285 ms (-0.002)
+  FSR 3.1: 0.547 -> 0.545 ms (-0.002)
+  screen probes: cache update: 0.339 -> 0.338 ms (-0.002)
+  bloom: 0.219 -> 0.218 ms (-0.001)

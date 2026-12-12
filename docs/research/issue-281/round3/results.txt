@@ -1,0 +1,36 @@
+#281 round 3: the cost of the correction form, and its ray ceiling (2026-12-12, aleph, RX 9060 XT RADV)
+
+The form: L = L_probes(lobe) + c (L_rays(core) - L_probes(core)), as mix(X, L_rays(core), c) with
+X = (L_lobe - c L_core) / (1 - c), stored by the probes' integration. Prototype: TERTIUS_LOBE_SPLIT=4 (d9fa7d4ba).
+The prototype's c was the core's share of the visible normals at the pixel's view, faded by the hand-over band.
+Production takes Expected 2's c = tan^2(7.2 deg) / (alpha^2 + tan^2(7.2 deg)), the share at normal incidence.
+
+1. The cost split of round 2's B with the rays to 0.6 (+0.974 ms, timing/../round2/timing/ab-base-B06.txt)
+   - the tail's 64 probe samples per pixel (probe integration): +0.616 ms
+   - the core rays and what they feed: +0.275 ms (reflection rays +0.106, resolve +0.080, accumulate +0.048,
+     composite +0.041)
+   - the light pyramid, which B built but did not use: +0.101 ms
+
+2. The correction form against the base at 8a1b5edb9 (the same tree as main 58eee5bde), 4 interleaved runs each,
+   temporal-upscale-timing.json at 1920 x 1080, alone on the GPU, memory clock 1258 MHz in every busy sample
+   (timing/ab-base-K6-K5.txt). Guiding and the light pyramid off.
+     base            8.320 ms
+     K5 (rays to 0.5)  8.744 ms (+0.423)
+     K6 (rays to 0.6)  8.865 ms (+0.545)
+   The probe rays pass reads +0.234 ms in the research tree with every switch off (timing/ab-base-K6off.txt): a cost
+   of the research tree's C code, not of the correction. Without it:
+     K5: +0.17 ms (reflection rays +0.088, resolve +0.049, composite +0.016, accumulate +0.015) -> about 8.49 ms
+     K6: +0.31 ms (reflection rays +0.104, resolve +0.097, composite +0.052, accumulate +0.048) -> about 8.63 ms
+   So the ceiling is 0.5. At 0.5, c fades to 0 over 0.4 to 0.5, so the reflection at 0.5 is the probes' read alone,
+   as before, and has no step.
+
+3. The prototype's panel edge widths (widths-prototype.txt; c06 = rays to 0.6, c05 = rays to 0.5), in px:
+     r      path trace  current  B      c06    c05     (far edge)
+     0.25   27.2        87.6     25.8   28.4   28.4
+     0.38   55.0        88.7     65.1   61.8   61.8
+     0.50   82.2        92.9     100.8  79.6   92.9
+     r      path trace  current  B      c06    c05     (contact)
+     0.25   2.8         28.8     5.4    6.1    6.1
+     0.38   8.2         29.3     24.4   21.5   21.5
+     0.50   19.3        31.7     36.7   28.7   31.7
+   Uniform sky (uniform-correction.txt): the correction within 0.6 % of the whole lobe's rays in every band.
