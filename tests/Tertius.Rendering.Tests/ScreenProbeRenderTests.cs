@@ -690,8 +690,12 @@ public sealed class ScreenProbeRenderTests
                 new(BaseColor: Vector4.One, Roughness: 0.38f, Model: new StandardShading(Metallic: 1))
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(Slab(box: box, material: metal, min: new(-20, -3.1f, -30), max: new(20, -3, 10), entity: 10));
-            scene.Instances.Add(Slab(box: box, material: glow, min: new(-1, -2.1f, -7), max: new(1, -2, -5), entity: 11));
+            scene.Instances.Add(
+                Slab(box: box, material: metal, min: new(-20, -3.1f, -30), max: new(20, -3, 10), entity: 10)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-1, -2.1f, -7), max: new(1, -2, -5), entity: 11)
+            );
             Look(scene, Vector3.Zero, yaw: 0);
             for (int frame = 0; frame < 16; frame++)
             {
@@ -699,7 +703,7 @@ public sealed class ScreenProbeRenderTests
                 renderer.Render(scene, 1f);
             }
             float[] hdr = renderer.ReadHdr();
-            var luminance = new float[Height, Width];
+            float[,] luminance = new float[Height, Width];
             for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
                 luminance[y, x] = Luminance(hdr, 4 * (y * Width + x));
@@ -755,10 +759,20 @@ public sealed class ScreenProbeRenderTests
                 new(BaseColor: Vector4.One, Roughness: 0.25f, Model: new StandardShading(Metallic: 1))
             );
             RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Instances.Add(Slab(box: box, material: metal, min: new(-20, -1.1f, -12), max: new(20, -1, 10), entity: 10));
-            scene.Instances.Add(Slab(box: box, material: glow, min: new(-60, -1.1f, -80), max: new(60, -1, -12), entity: 11));
             scene.Instances.Add(
-                Slab(box: box, material: renderer.CreateMaterial(Black), min: new(-20, 0.5f, -12), max: new(20, 0.6f, 10), entity: 12)
+                Slab(box: box, material: metal, min: new(-20, -1.1f, -12), max: new(20, -1, 10), entity: 10)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: new(-60, -1.1f, -80), max: new(60, -1, -12), entity: 11)
+            );
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: renderer.CreateMaterial(Black),
+                    min: new(-20, 0.5f, -12),
+                    max: new(20, 0.6f, 10),
+                    entity: 12
+                )
             );
             Quaternion rotation = Gpu.PitchDown(8 * MathF.PI / 180);
             scene.Camera.Rotation = rotation;

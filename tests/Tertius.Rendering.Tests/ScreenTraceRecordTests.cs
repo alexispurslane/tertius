@@ -11,12 +11,7 @@ public sealed class ScreenTraceRecordTests
     [Fact]
     public void DensityCodesPreserveTheirDensityAndDecodeAZeroDensityAsExactlyZero()
     {
-        VulkanRenderer renderer = Gpu.Headless(
-            width: 160,
-            height: 90,
-            screenTrace: ReflectionTesting.RaysToHalf,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: 160, height: 90, screenTrace: RaysToHalf, warmUpFrames: 0);
         try
         {
             var probe = ScreenTraceProbe.On(renderer, "screen_trace_density_probe.comp");
@@ -52,12 +47,7 @@ public sealed class ScreenTraceRecordTests
     {
         const int width = 160,
             height = 90;
-        VulkanRenderer renderer = Gpu.Headless(
-            width: width,
-            height: height,
-            screenTrace: ReflectionTesting.RaysToHalf,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: width, height: height, screenTrace: RaysToHalf, warmUpFrames: 0);
         try
         {
             var probe = ScreenTraceProbe.On(renderer, "screen_trace_hair_probe.comp");
@@ -93,12 +83,7 @@ public sealed class ScreenTraceRecordTests
     public void ABlocksRecordedDensityMatchesItsRecordedDirection()
     {
         const float roughness = 77 / 255f;
-        VulkanRenderer renderer = Gpu.Headless(
-            width: Width,
-            height: Height,
-            screenTrace: ReflectionTesting.RaysToHalf,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: RaysToHalf, warmUpFrames: 0);
         try
         {
             RenderSnapshot scene = Dark();

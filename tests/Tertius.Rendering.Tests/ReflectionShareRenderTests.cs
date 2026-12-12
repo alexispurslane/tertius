@@ -667,12 +667,7 @@ public sealed class ReflectionShareRenderTests
     /// <summary>The specular sample of the first frame of a glossy metal floor under an ambient gray sky alone.</summary>
     private static float[] GrayFloorSpecularSample()
     {
-        VulkanRenderer renderer = Gpu.Headless(
-            width: Width,
-            height: Height,
-            screenTrace: ReflectionTesting.RaysToHalf,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: RaysToHalf, warmUpFrames: 0);
         try
         {
             RenderSnapshot scene = Gray(0.5f);
@@ -745,12 +740,7 @@ public sealed class ReflectionShareRenderTests
     /// </summary>
     private static (VulkanRenderer Renderer, RenderSnapshot Scene) PanelOverFloor(float roughness)
     {
-        VulkanRenderer renderer = Gpu.Headless(
-            width: Width,
-            height: Height,
-            screenTrace: ReflectionTesting.RaysToHalf,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: RaysToHalf, warmUpFrames: 0);
         RenderSnapshot scene = Dark();
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         scene.Instances.Add(Floor(renderer, Mirror(roughness)));
@@ -774,12 +764,7 @@ public sealed class ReflectionShareRenderTests
     /// </summary>
     private static (VulkanRenderer Renderer, RenderSnapshot Scene) SunlitFloorAlone()
     {
-        VulkanRenderer renderer = Gpu.Headless(
-            width: Width,
-            height: Height,
-            screenTrace: ReflectionTesting.RaysToHalf,
-            warmUpFrames: 0
-        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: RaysToHalf, warmUpFrames: 0);
         RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
         scene.Instances.Add(Floor(renderer, MaterialDesc.Color(Vector4.One, roughness: Glossy)));
         return (renderer, scene);

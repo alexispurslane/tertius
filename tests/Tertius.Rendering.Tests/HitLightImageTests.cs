@@ -291,7 +291,7 @@ public sealed class HitLightImageTests
             height: height,
             impostors: impostors,
             environmentMap: environmentMap ? SceneEnvironmentMap.Default : null,
-            screenTrace: ReflectionTesting.RaysToHalf,
+            screenTrace: RaysToHalf,
             warmUpFrames: 0
         );
         RenderSnapshot scene = Gpu.Snapshot(new(0.3f, 1f, 0.4f), starIrradiance);
