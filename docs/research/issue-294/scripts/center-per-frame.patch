@@ -1,0 +1,44 @@
+diff --git a/tests/Tertius.Rendering.Tests/EnvironmentLightingTests.cs b/tests/Tertius.Rendering.Tests/EnvironmentLightingTests.cs
+index 7c37c0806..ed96160bb 100644
+--- a/tests/Tertius.Rendering.Tests/EnvironmentLightingTests.cs
++++ b/tests/Tertius.Rendering.Tests/EnvironmentLightingTests.cs
+@@ -1488,6 +1488,39 @@ public sealed class EnvironmentLightingTests
+             center.Should().BeInRange(0.9f * expected, 1.1f * expected, "a probe ray that leaves the scene reads M");
+         }
+ 
++        [Fact]
++        public void ScratchCurve()
++        {
++            float stops = PhysicalStars + 7;
++            var diagonal = Vector3.Normalize(Vector3.One);
++            float expected = Luma(StarField.MeanRadiance(diagonal, PixelAngle));
++            VulkanRenderer renderer = StarRenderer(stops, screenProbes: true);
++            try
++            {
++                RenderSnapshot snapshot = OpenSky(Toward(diagonal));
++                AddSphere(
++                    snapshot: snapshot,
++                    mesh: EnvironmentLightingTests.Sphere(renderer),
++                    material: Metal(renderer, 0.45f),
++                    position: new(0, 0, -4),
++                    radius: 2
++                );
++                for (int frame = 1; frame <= 96; frame++)
++                {
++                    Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "scratch-curve");
++                    float center = 0;
++                    for (int y = -10; y <= 10; y++)
++                    for (int x = -10; x <= 10; x++)
++                        center += Luma(RadianceAt(image: image, x: Width / 2 + x, y: Height / 2 + y, exposureStops: stops)) / (21 * 21);
++                    TestContext.Current.TestOutputHelper!.WriteLine($"CURVE {frame} {center / expected:F4}");
++                }
++            }
++            finally
++            {
++                Gpu.DisposeAndAssertClean(renderer);
++            }
++        }
++
+         [Fact]
+         public void ACurvedMirrorShowsTheStarsMeanWhereAPixelSpansMoreThanACell()
+         {

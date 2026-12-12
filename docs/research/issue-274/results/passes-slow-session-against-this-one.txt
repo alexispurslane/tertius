@@ -1,0 +1,13 @@
+sum of pass differences +0.232 ms
+shadow maps                      slow 0.660 fast 0.613 diff +0.047 (+7.7%)
+G-buffer                         slow 0.577 fast 0.544 diff +0.033 (+6.1%)
+screen probes                    slow 0.316 fast 0.294 diff +0.022 (+7.5%)
+leaving light                    slow 0.242 fast 0.225 diff +0.017 (+7.5%)
+back faces                       slow 0.233 fast 0.217 diff +0.016 (+7.3%)
+composite                        slow 0.194 fast 0.181 diff +0.013 (+7.4%)
+FSR 3.1                          slow 0.561 fast 0.548 diff +0.013 (+2.4%)
+screen probes: rays              slow 2.170 fast 2.162 diff +0.008 (+0.4%)
+local shadows                    slow 0.134 fast 0.128 diff +0.006 (+4.9%)
+light pyramid                    slow 0.110 fast 0.104 diff +0.005 (+5.2%)
+accumulate indirect specular     slow 0.145 fast 0.140 diff +0.005 (+3.6%)
+surface test                     slow 0.101 fast 0.096 diff +0.005 (+4.9%)

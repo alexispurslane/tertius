@@ -1,0 +1,16 @@
+deck floor quarter (rows 0.5-1, columns 0-0.5), from frame 20
+frames 100 level 212.37 grain 0.743 (0.0035) step 0.601 flicker 0.0383 (0.00018)
+frames 100 level 223.72 grain 0.637 (0.0028) step 0.593 flicker 0.0261 (0.00012)
+against the other film: mean |a - b| 11.349, 99th percentile 32.00 levels
+deck whole frame, from frame 20
+frames 100 level 211.20 grain 1.078 (0.0051) step 0.610 flicker 0.0578 (0.00027)
+frames 100 level 218.51 grain 0.986 (0.0045) step 0.605 flicker 0.0528 (0.00024)
+against the other film: mean |a - b| 7.312, 99th percentile 29.93 levels
+boarding floor (rows 0.6-1, columns 0-1), from frame 20
+frames 160 level 73.14 grain 0.669 (0.0091) step 2.530 flicker 2.4115 (0.03297)
+frames 160 level 74.51 grain 0.671 (0.0090) step 2.534 flicker 2.4100 (0.03234)
+against the other film: mean |a - b| 1.734, 99th percentile 6.93 levels
+boarding whole frame, from frame 20
+frames 160 level 112.40 grain 1.193 (0.0106) step 5.155 flicker 5.9980 (0.05336)
+frames 160 level 113.52 grain 1.189 (0.0105) step 5.139 flicker 5.9782 (0.05266)
+against the other film: mean |a - b| 1.377, 99th percentile 7.90 levels

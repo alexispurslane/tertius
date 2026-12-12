@@ -1,0 +1,254 @@
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index e032acff8..c0a829140 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -79,7 +79,8 @@ const float NoiseFallWeight = 0.25;
+ // The standard deviation of the filter's Gaussian footprint, as a share of its radius. A sparkle's ray widens the
+ // spread of every tap in its square, so the edge stop passes it everywhere there: under equal weights it made a square
+ // of uniform light with hard edges, and the footprint makes it a round bump that fades smoothly (#268).
+-const float FootprintShare = 0.75;
++#define P284_FOOT 0.75
++const float FootprintShare = P284_FOOT;
+ 
+ // The frames after a ray of the pixel's sample hit a moved surface in which the noise history restarts from this frame's
+ // spread. The box then follows a moved reflection, such as a block's, without the width of the noise that the motion
+@@ -210,8 +211,10 @@ float meanSampleLuminance(ivec2 pixel, int radius)
+ }
+ 
+ // The radius in pixels of the spread box's filter at `roughness`.
++#define P284_RADIUS 1
+ int filterRadiusOf(float roughness)
+ {
++    if (P284_RADIUS >= 0) return P284_RADIUS;
+     return clamp(int(roughness * FilterRadiusPerRoughness + 0.5), 1, MostFilterRadius);
+ }
+ 
+@@ -229,9 +232,28 @@ struct FilteredSample
+ // exp(−|its luminance − the centre| / (EdgeStopSpreads × (spread + the centre's spread))), where the centre is the mean
+ // sample luminance over CentreRadius. So a bright lamp's reflection keeps its edge, and the noise of a flat area
+ // averages out.
++#define P284_TAPS 0
++#define P284_GAUSS 1
++#define P284_WIDEN 1.0
++// P284: a tap's weight by the pixel's own lobe toward the tap's reflected hit, relative to the lobe's peak.
++float tapLobeOf(ivec2 neighbor, vec3 pPos, vec3 pN, vec3 pV, float alpha)
++{
++    vec3 tPos = normalize(viewRayThrough(vec2(neighbor) + 0.5)) * texelFetch(gbufferDistance, neighbor, 0).r;
++    vec3 tN = octDecode(texelFetch(gbufferNormal, neighbor, 0).rg);
++    vec3 m = reflect(normalize(tPos), tN);
++    float dist = imageLoad(sampleImage, neighbor).a;
++    vec3 toward = dist > 0.0 && !isnan(dist) ? normalize(tPos + m * dist - pPos) : m;
++    vec3 h = normalize(toward + pV);
++    return ggxDistribution(pN, h, alpha) / ggxDistribution(pN, pN, alpha);
++}
++
+ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
+ {
+     SurfaceKey key = surfaceKeyAt(pixel);
++    vec3 pPos = normalize(viewRayThrough(vec2(pixel) + 0.5)) * texelFetch(gbufferDistance, pixel, 0).r;
++    vec3 pN = octDecode(texelFetch(gbufferNormal, pixel, 0).rg);
++    vec3 pV = -normalize(pPos);
++    float pAlpha = roughnessAt(pixel) * roughnessAt(pixel) * P284_WIDEN;
+     ScaledSquares variances = noSquares();
+     float taps = 0.0;
+     for (int tap = 0; tap < filterTapCount(radius); tap++)
+@@ -283,7 +305,10 @@ FilteredSample filteredSampleAt(ivec2 pixel, int radius)
+         if (!finiteSample(sampled))
+             continue;
+         float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6)
+-            - dot(vec2(offset), vec2(offset)) / (2.0 * footprint * footprint));
++            - (P284_GAUSS != 0 ? dot(vec2(offset), vec2(offset)) / (2.0 * footprint * footprint) : 0.0));
++#if P284_TAPS
++        weight *= tapLobeOf(neighbor, pPos, pN, pV, pAlpha);
++#endif
+         steps += weight * (sampled - own);
+         weights += weight;
+         squaredWeights += weight * weight;
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_leaving_light.comp b/src/Tertius.Rendering/Shaders/screen_trace_leaving_light.comp
+index d2f6817bc..e5a4094e0 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_leaving_light.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_leaving_light.comp
+@@ -8,6 +8,7 @@
+ //    block's shared ray would lose detail: the ray does not fit the pixel, or the pixel's history is shorter than
+ //    FullRateFrames.
+ #extension GL_GOOGLE_include_directive : require
++#define P284_OWNBELOW 0.25
+ #include "screen_trace.glsl"
+ 
+ layout(local_size_x = 8, local_size_y = 8) in;
+@@ -181,7 +182,7 @@ void main()
+         ivec2 chosen;
+         TracingPixel c;
+         if (startsReflection(p) && chosenPixelOf(pixel / 2, chosen, c) && any(notEqual(chosen, pixel))
+-            && (slowSpecularAt(r.specular).a < FullRateFrames || !fits(p, c)))
++            && (slowSpecularAt(r.specular).a < FullRateFrames || !fits(p, c) || sqrt(p.alpha) < P284_OWNBELOW))
+         {
+             plan = PlanOwnReflection;
+             APPEND_OWN_RAY(reflectionOwnRays, pixel)
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+index ea72ad7b7..59b1e9f9e 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+@@ -5,6 +5,10 @@
+ // jumps between the two, so a pixel that took one ray alone showed that jump as grain.
+ #extension GL_GOOGLE_include_directive : require
+ #include "screen_trace.glsl"
++#define P284_RESOLVE 1
++#define P284_NORM 1
++#define P284_BLOCKS 2
++#define P284_OWNALONE 0
+ 
+ layout(local_size_x = 8, local_size_y = 8) in;
+ 
+@@ -69,19 +73,38 @@ struct FittingRays
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+     uint seenCode;
+ #endif
++    vec3 weights;   // P284: the sum of the ratio weights
++    float w1, w2, w2L, w2LL;  // P284: luminance-weight moments for the spread
+ };
+ 
+ // Adds one ray that fits the pixel. A ray that brings no light, such as one below the pixel's plane, counts as a ray of
+ // no light, as it did when the pixel took that ray alone.
+ void addRay(inout FittingRays rays, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, RayRecord record,
+-    WeighedRay ray)
++    WeighedRay ray, vec3 origin)
+ {
+     rays.count += 1.0;
++#if P284_RESOLVE
++    {
++        // P284: the pixel's own lobe toward the ray's hit, over the density with which the tracing pixel drew it.
++        float drawn = densityOfCode(record.ray.z);
++        vec3 toward = record.light.a > 0.0 ? normalize(origin + ray.direction * record.light.a - p.origin) : ray.direction;
++        bool brings = (record.ray.w & RayTraced) != 0u && dot(ray.direction, p.s.geometricNormal) > 0.0 && drawn > 0.0;
++        vec3 w = drawn > 0.0 ? specularResponse(lobes, p.s.normal, p.V, toward, 0.0) / (drawn * max(factors.specular, vec3(LeastFactor))) : vec3(0.0);
++        rays.weights += w;
++        float wl = luminance(w);
++        float L = brings ? luminance(record.light.rgb) : 0.0;
++        rays.w1 += wl; rays.w2 += wl * wl; rays.w2L += wl * wl * L; rays.w2LL += wl * wl * L * L;
++        if (!brings)
++            return;
++        rays.light += record.light.rgb * (P284_NORM != 0 ? w : min(w, vec3(MostRayWeight)));
++    }
++#else
+     if (!ray.brings)
+         return;
+     vec3 added = record.light.rgb * specularWeightOf(p, lobes, factors, ray);
+     rays.light += added;
+     addSquare(rays.squares, luminance(added));
++#endif
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     uint code = ageCodeOfRecord(record.ray);
+     if (code != 0u && (rays.ageCode == 0u || code < rays.ageCode))
+@@ -109,26 +132,30 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+     rays.seenCode = 0u;
+ #endif
++    rays.weights = vec3(0.0); rays.w1 = 0.0; rays.w2 = 0.0; rays.w2L = 0.0; rays.w2LL = 0.0;
+     if ((plan & PlanOwnReflection) != 0u)
+     {
+         RayRecord own = recordAt(pixel, plan);
+-        addRay(rays, p, lobes, factors, own, weighedRayOf(p, own, vec4(0.0), plan));
++        addRay(rays, p, lobes, factors, own, weighedRayOf(p, own, vec4(0.0), plan), p.origin);
++        if (P284_OWNALONE != 0)
++            return rays;
+     }
+     ivec2 side = ivec2(pixel.x % 2 == 0 ? -1 : 1, pixel.y % 2 == 0 ? -1 : 1);
+     ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
+-    for (int k = 0; k < 4; k++)
++    for (int k = 0; k < P284_BLOCKS * P284_BLOCKS; k++)
+     {
+-        ivec2 block = pixel / 2 + ivec2(k & 1, k >> 1) * side;
++        ivec2 block = P284_BLOCKS == 2 ? pixel / 2 + ivec2(k & 1, k >> 1) * side
++            : pixel / 2 + ivec2(k % P284_BLOCKS, k / P284_BLOCKS) - (P284_BLOCKS == 3 ? ivec2(1) : ivec2(2) - (side + 1) / 2);
+         if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, blocks)))
+             continue;
+         ivec2 chosen;
+         TracingPixel c;
+-        if (!chosenPixelOf(block, chosen, c) || (any(notEqual(chosen, pixel)) && !fits(p, c)))
++        if (!chosenPixelOf(block, chosen, c) || (any(notEqual(chosen, pixel)) && (P284_OWNALONE != 0 || !fits(p, c))))
+             continue;
+         RayRecord record = RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block));
+         // The block guide holds the share that drew the block's ray while the reflection rays are guided.
+         vec4 guide = trace.reflectionCeiling > 0.0 ? imageLoad(blockGuide, block) : vec4(0.0);
+-        addRay(rays, p, lobes, factors, record, weighedRayOf(p, record, guide, 0u));
++        addRay(rays, p, lobes, factors, record, weighedRayOf(p, record, guide, 0u), c.origin);
+     }
+     return rays;
+ }
+@@ -176,18 +203,30 @@ void main()
+     if (startsReflection(p))
+     {
+         FittingRays rays = fittingRaysOf(pixel, p, lobes, factors, plan);
++#if P284_RESOLVE
++        specularLight = P284_NORM != 0 ? rays.light / max(rays.weights, vec3(1e-30)) : rays.light / max(rays.count, 1.0);
++#else
+         specularLight = rays.count > 0.0 ? rays.light / rays.count : vec3(0.0);
++#endif
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+         ageCode = rays.ageCode;
+         moved = rays.moved;
+         // The standard deviation of the mean of the rays' luminance: their own spread over the square root of their
+         // count. The moments are taken over the brightest ray's luminance, so that no square overflows.
++#if P284_RESOLVE
++        if (rays.w1 > 0.0)
++        {
++            float m = luminance(specularLight);
++            spread = sqrt(max(rays.w2LL - 2.0 * m * rays.w2L + m * m * rays.w2, 0.0)) / rays.w1;
++        }
++#else
+         if (rays.count > 0.0 && rays.squares.scale > 0.0)
+         {
+             float meanShare = luminance(rays.light) / rays.count / rays.squares.scale;
+             spread = rays.squares.scale * sqrt(max(rays.squares.sum / rays.count - meanShare * meanShare, 0.0) / rays.count);
+         }
+ #endif
++#endif
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+         seenCode = rays.seenCode;
+ #endif
+--- a/tests/Tertius.Rendering.Tests/GlossyFloorResearchDump.cs	2026-12-12 09:09:48.381842066 -0500
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorResearchDump.cs	2026-12-12 09:22:27.449637380 -0500
+@@ -1,6 +1,7 @@
+ using System.Numerics;
+-using System.Runtime.InteropServices;
++using Tertius.Testing;
+ using static Tertius.Rendering.Tests.ReflectionTesting;
++using System.Runtime.InteropServices;
+ 
+ namespace Tertius.Rendering.Tests;
+ 
+@@ -23,13 +24,14 @@
+         string? root = Environment.GetEnvironmentVariable("P268_DUMP");
+         if (root is null)
+             return;
+-        int[] roughnesses =
+-        [
+-            .. (Environment.GetEnvironmentVariable("P268_ROUGHNESS255") ?? "26,51").Split(',').Select(int.Parse),
+-        ];
++        int[] roughnesses = (Environment.GetEnvironmentVariable("P268_ROUGHNESS255") ?? "26,51").Split(',').Select(int.Parse).ToArray();
+         int poseFrame = int.Parse(Environment.GetEnvironmentVariable("P268_FRAME") ?? "100");
+         int settle = int.Parse(Environment.GetEnvironmentVariable("P268_SETTLE") ?? "256");
+         bool sceneDump = (Environment.GetEnvironmentVariable("P268_SCENE") ?? "1") == "1";
++        // P284: P268_FRAMES=lo,hi writes the HDR of every walk frame in [lo, hi] as f<frame>.raw; P268_SCENEFRAMES=lo,hi,step
++        // writes the scene dump of those walk frames into scene/.
++        int[] frames = (Environment.GetEnvironmentVariable("P268_FRAMES") ?? "-1,-2").Split(',').Select(int.Parse).ToArray();
++        int[] sceneFrames = (Environment.GetEnvironmentVariable("P268_SCENEFRAMES") ?? "-1,-2,1").Split(',').Select(int.Parse).ToArray();
+         foreach (int r255 in roughnesses)
+         {
+             string dir = Path.Combine(root, $"r{r255}");
+@@ -48,6 +50,14 @@
+                     previous = EyeAt(frame);
+                     scene.Time += FrameHistoryTesting.FilmStep;
+                     renderer.Render(scene, 1f);
++                    if (frame >= frames[0] && frame <= frames[1])
++                        Write($"f{frame:D3}.raw", renderer.ReadHdr());
++                    if (frame >= sceneFrames[0] && frame <= sceneFrames[1] && (frame - sceneFrames[0]) % sceneFrames[2] == 0)
++                    {
++                        string framesDir = Path.Combine(dir, "scene");
++                        Directory.CreateDirectory(framesDir);
++                        renderer.DumpResearch(framesDir, frame, scene: true);
++                    }
+                 }
+                 float[] walk = renderer.ReadHdr();
+                 Write("walk.raw", walk);

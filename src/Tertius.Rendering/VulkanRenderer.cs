@@ -785,6 +785,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
         localShadows?.Tiles.Drew();
+        Batcher.Cascades.Drew(LastScene);
         Exposure.Drew(frame: number, step: pending.ExposureStep);
         ScaleController?.Drew(
             frame: number,
@@ -1119,7 +1120,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
             NearCommands = scene.Opaque[DepthRanges.Near].Count,
             TransparentCommands = scene.TransparentCommandCount,
             ShadowCommands = ShadowCommandsOf(scene),
-            ShadowCascades = scene.CascadeSetCount * ShadowCascades.Count,
+            ShadowCascades =
+                scene.CascadeSetCount * ShadowCascades.Count
+                - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
             CascadeSets = scene.CascadeSetCount,
             ShadowCasters = scene.ShadowCasters,
             ShadowInstances = scene.ShadowInstances,
@@ -2825,7 +2828,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 surfaces: surfaceHistory,
                 pyramid: pyramid,
                 specular: specular,
-                guided: LightPyramidPass.SwitchedOn()
+                // A pixel takes guided reflection rays only above GuidedShares.RampStart, so a trace that stops there
+                // builds no light pyramid and runs no share pass.
+                guided: LightPyramidPass.SwitchedOn() && trace.MaxRoughness > GuidedShares.RampStart
             )
         );
         if (images.Guided)

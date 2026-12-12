@@ -6,7 +6,7 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>Cascaded sun shadow maps on the GPU: what they shadow, how far, and that lit surfaces stay clean.</summary>
 [Collection(GpuCollection.Name)]
-public sealed class ShadowTests
+public sealed partial class ShadowTests
 {
     private const RenderFlags Caster = RenderFlags.CastsShadow;
 
@@ -2176,7 +2176,9 @@ public sealed class ShadowTests
     /// Renders one tick seen from a camera at <paramref name="eye"/> in its reference frame, with a caster fixed in
     /// the frame so that the cascades are drawn, and returns the prepared scene (valid until the next render). The
     /// camera's previous position is <paramref name="previousEye"/>, in the same frame: where it was on the tick
-    /// before, which the renderer need not have seen.
+    /// before, which the renderer need not have seen. Without a <paramref name="time"/>, every tick is a still, whose
+    /// first draw resets every history; at a time that advances, a tick continues the one before unless
+    /// <paramref name="cuts"/> changed.
     /// </summary>
     private static PreparedScene RenderTick(
         VulkanRenderer renderer,
@@ -2187,11 +2189,15 @@ public sealed class ShadowTests
         Double3 previousEye,
         Quaternion rotation,
         float alpha,
-        Double3 casterInFrame
+        Double3 casterInFrame,
+        double time = 0,
+        long cuts = 0
     )
     {
         RenderSnapshot snapshot = Gpu.Snapshot(new(0.4f, 0.8f, -0.3f));
         snapshot.Tick = tick;
+        snapshot.Time = time;
+        snapshot.CameraCuts = cuts;
         TestChains.Of(snapshot, (frameId, Quaternion.Identity));
         snapshot.OriginInFrame = eye;
         snapshot.Camera.Rotation = rotation;

@@ -66,15 +66,17 @@ public sealed class LobeSplitUniformTests(ITestOutputHelper output)
         var ratios = new List<float>();
         for (int top = FirstRow; top + BandRows <= Height; top += BandRows)
         {
-            float ratio = BandMean(split, top) / SkyLight;
+            // Against the whole lobe's rays of the same band: since #284 the band at the horizon reads 1.4 % under the sky for
+            // every renderer.
+            float ratio = BandMean(split, top) / BandMean(rays, top);
             ratios.Add(ratio);
             string line =
-                $"roughness {roughness255 / 255f:F2} rows {top}-{top + BandRows - 1}: split {BandMean(split, top):F4}, rays {BandMean(rays, top):F4}, current {BandMean(current, top):F4}, split on the cells {BandMean(cells, top):F4}, split/sky {ratio:F4}";
+                $"roughness {roughness255 / 255f:F2} rows {top}-{top + BandRows - 1}: split {BandMean(split, top):F4}, rays {BandMean(rays, top):F4}, current {BandMean(current, top):F4}, split on the cells {BandMean(cells, top):F4}, split/rays {ratio:F4}, split/sky {BandMean(split, top) / SkyLight:F4}";
             output.WriteLine(line);
             TestReport.Write(line);
         }
         ratios
             .Should()
-            .OnlyContain(r => r >= 0.99f && r <= 1.01f, "the core and the tail together are the whole lobe's light, the sky's");
+            .OnlyContain(r => r >= 0.99f && r <= 1.01f, "the core and the tail together are the whole lobe's light, the rays'");
     }
 }

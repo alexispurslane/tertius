@@ -2,6 +2,7 @@
 
 ## Summary
 
+- Done: on main fafcc3939 the deck's frame takes 8.404 ms, under the budget of 8.6 ms (see "The deck fits: main fafcc3939"). The screen probes' rays are the largest share left, at 2.165 ms. The rest of this summary is the state on main 9b2bdf1ca, where the work started.
 - The deck's GPU frame on main 9b2bdf1ca takes 9.466 ms without the capture pass, against the budget of 8.6 ms. #258's denoise will add about 0.3 to 0.5 ms, so the cuts must find about 1.2 to 1.4 ms.
 - Two parts of the frame are worth most of that: the light loop at the probes' and the cache's ray hits (1.25 ms) and the local shadow tiles (1.0 ms).
 - The local shadow tiles are spent on one walking person. Its pose changes in every frame, so every tile that holds it is drawn again with all its casters: 11 to 13 of the 60 tiles in every frame.
@@ -126,6 +127,76 @@ A scratch patch read each parameter from an environment variable, 3 runs each on
 - The sun's cascade set is worth about 0.6 ms of the frame, but a quarter of the texels saves only 0.17 ms of it. Most of its cost is the casters' geometry, drawn into four cascades.
 - A static depth per cascade, as for the tiles, gives nothing on the deck: a print of the fitted cascades shows that the sun's direction in the camera's frame turns in every frame of the film, by about 0.0008 rad, so every cascade's lens changes in every frame.
 - One contact occlusion slice saves about 0.08 to 0.11 ms. Its history averages 8 draws, so the average takes 8 slices, not 16. It is a cut only if the boarding floor's grain does not change visibly.
+
+## The deck fits: main fafcc3939
+
+On main fafcc3939 the deck's frame span is 8.404 ms, under the budget of 8.6 ms by 0.196 ms. Main 512e4158a, before #268 and #282, took 8.685 ms in the same A/B.
+
+The measure is the one of "Terms": the median over a run's 120 frames of the GPU frame span without the `capture` pass, then the median over the runs. The settings are `tools/ab-timing/ab_run.sh` with the ReadyToRun publish and the exclusive GPU lock, `scripts/temporal-upscale-timing.json`, and `DEMO_ARGS='--size 1920x1080 --video none --step-timestamps on --exposure -0.04'`, at 2/3 render scale. The runs were on aleph (RX 9060 XT, RADV) on 2026-12-12, 5 interleaved runs per tree, at a load average of 5 to 11. Because the runs alternate, both trees ran at the same load.
+
+| Tree | Median | Runs 1 to 5 |
+|---|---:|---|
+| 512e4158a | 8.685 ms | 8.685, 8.691, 8.702, 8.657, 8.648 |
+| fafcc3939 | 8.404 ms | 8.364, 8.436, 8.404, 8.389, 8.426 |
+
+Every run of fafcc3939 is faster than the run of 512e4158a beside it, by 0.222 to 0.321 ms. Even the slowest run of fafcc3939, 8.436 ms, is under the budget. The runs are in [results/ab-fafcc3939-512e4158a.txt](results/ab-fafcc3939-512e4158a.txt). [results/deck-main-fafcc3939.md](results/deck-main-fafcc3939.md) and [results/deck-main-512e4158a.md](results/deck-main-512e4158a.md) hold the share tables, made by `scripts/shares.py`. Both tables, side by side:
+
+| Pass | 512e4158a, ms | 512e4158a share | fafcc3939, ms | fafcc3939 share | Change, ms |
+|---|---:|---:|---:|---:|---:|
+| screen probes: rays | 2.157 | 24.8% | 2.165 | 25.8% | +0.008 |
+| shadow maps | 0.788 | 9.1% | 0.609 | 7.2% | -0.179 |
+| FSR 3.1 | 0.547 | 6.3% | 0.548 | 6.5% | +0.001 |
+| G-buffer | 0.542 | 6.2% | 0.542 | 6.4% | +0.000 |
+| screen probes: integration | 0.531 | 6.1% | 0.534 | 6.4% | +0.003 |
+| direct light | 0.430 | 4.9% | 0.434 | 5.2% | +0.004 |
+| screen probes: cache update | 0.352 | 4.1% | 0.353 | 4.2% | +0.001 |
+| screen probes | 0.290 | 3.3% | 0.290 | 3.5% | +0.000 |
+| contact occlusion | 0.286 | 3.3% | 0.289 | 3.4% | +0.003 |
+| leaving light | 0.224 | 2.6% | 0.224 | 2.7% | +0.000 |
+| bloom | 0.221 | 2.5% | 0.221 | 2.6% | +0.000 |
+| back faces | 0.215 | 2.5% | 0.215 | 2.6% | +0.000 |
+| ray scene: bottom levels | 0.212 | 2.4% | 0.214 | 2.5% | +0.002 |
+| reflection rays | 0.201 | 2.3% | 0.200 | 2.4% | -0.001 |
+| composite | 0.186 | 2.1% | 0.189 | 2.3% | +0.003 |
+| accumulate indirect specular | 0.270 | 3.1% | 0.138 | 1.6% | -0.132 |
+| local shadows | 0.127 | 1.5% | 0.128 | 1.5% | +0.001 |
+| environment faces | 0.123 | 1.4% | 0.124 | 1.5% | +0.001 |
+| depth pyramid | 0.110 | 1.3% | 0.111 | 1.3% | +0.001 |
+| light pyramid | 0.104 | 1.2% | 0.104 | 1.2% | +0.000 |
+| key and fill | 0.099 | 1.1% | 0.099 | 1.2% | +0.000 |
+| surface test | 0.096 | 1.1% | 0.096 | 1.1% | +0.000 |
+| ray scene | 0.095 | 1.1% | 0.096 | 1.1% | +0.001 |
+| transparent | 0.090 | 1.0% | 0.090 | 1.1% | +0.000 |
+| screen probes: harmonics | 0.080 | 0.9% | 0.081 | 1.0% | +0.001 |
+| screen probes: filter | 0.064 | 0.7% | 0.064 | 0.8% | +0.000 |
+| tone map | 0.059 | 0.7% | 0.059 | 0.7% | +0.000 |
+| environment prefilter | 0.051 | 0.6% | 0.051 | 0.6% | +0.000 |
+| screen trace resolve | 0.047 | 0.5% | 0.049 | 0.6% | +0.002 |
+| screen probes: cache sweep | 0.035 | 0.4% | 0.035 | 0.4% | +0.000 |
+| scatter rows | 0.017 | 0.2% | 0.017 | 0.2% | +0.000 |
+| reflection share | 0.014 | 0.2% | 0.015 | 0.2% | +0.001 |
+| scatter columns | 0.012 | 0.1% | 0.012 | 0.1% | +0.000 |
+| screen probes: placement | 0.010 | 0.1% | 0.010 | 0.1% | +0.000 |
+| deformation | 0.006 | 0.1% | 0.006 | 0.1% | +0.000 |
+| outlines | 0.002 | 0.0% | 0.002 | 0.0% | +0.000 |
+| haze | 0.002 | 0.0% | 0.002 | 0.0% | +0.000 |
+| sum of the passes | 8.692 | | 8.414 | | -0.278 |
+| **Frame span** | **8.685** | | **8.404** | | **−0.281** |
+
+The screen probes' rays are the largest share left: 2.165 ms, 25.8% of the frame. The next change to the deck's time should start there.
+
+### What each merged cut gave
+
+Each PR measured its own cut in its own interleaved A/B, against the main of its day. So the numbers do not add up to the change from 9.466 ms on 9b2bdf1ca to 8.404 ms. Between those mains, #258's reflection denoise added its own cost.
+
+| Cut | Issue, PR | What changed in the PR's A/B |
+|---|---|---|
+| A stale local shadow tile draws only its moving casters over a static depth | #266, PR #265 | Local shadows 1.027 → 0.134 ms, frame span 9.631 → 8.767 ms (−0.864 ms) |
+| The probes' per-pixel counts record packs into 16 bytes | #271, PR #272 | The probes' temporal filter 0.403 → 0.318 ms, frame span 8.995 → 8.907 ms (−0.088 ms) |
+| The sun's far cascades redraw on alternate frames | #282, PR #283 | Shadow maps 0.789 → 0.608 ms, frame span 8.754 → 8.504 ms (−0.250 ms) |
+| The indirect specular accumulation, outside this epic | #268, PR #280 | Accumulate indirect specular 0.276 → 0.140 ms |
+
+In the A/B above, #282 and #268 together take 0.281 ms off the frame: the shadow maps 0.179 ms, and the indirect specular accumulation 0.132 ms. #267 measured the light at the ray hits and found no exact cut, so it changed no code.
 
 ## Plan
 

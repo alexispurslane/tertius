@@ -1,0 +1,18 @@
+Deck A/B, fafcc3939 against 512e4158a: tools/ab-timing/ab_run.sh, 5 interleaved runs per tree, aleph (RX 9060 XT, RADV), 2026-12-12.
+DEMO_ARGS='--size 1920x1080 --video none --step-timestamps on --exposure -0.04', scripts/temporal-upscale-timing.json.
+
+GPU frame span without the capture pass, median over each run's frames, ms, run 1 to 5:
+main512 8.685 8.691 8.702 8.657 8.648
+mainfaf 8.364 8.436 8.404 8.389 8.426
+
+The runner's log (its frame span includes the capture pass):
+main512 run 1: GPU frame span: mean 8.985 ms, median 8.980 ms, p95 9.160 ms over 120 frames
+mainfaf run 1: GPU frame span: mean 8.677 ms, median 8.659 ms, p95 8.851 ms over 120 frames
+mainfaf run 2: GPU frame span: mean 9.100 ms, median 8.731 ms, p95 11.890 ms over 120 frames
+main512 run 2: GPU frame span: mean 8.998 ms, median 8.985 ms, p95 9.196 ms over 120 frames
+main512 run 3: GPU frame span: mean 9.012 ms, median 8.996 ms, p95 9.204 ms over 120 frames
+mainfaf run 3: GPU frame span: mean 8.706 ms, median 8.699 ms, p95 8.892 ms over 120 frames
+mainfaf run 4: GPU frame span: mean 8.684 ms, median 8.679 ms, p95 8.839 ms over 120 frames
+main512 run 4: GPU frame span: mean 8.959 ms, median 8.952 ms, p95 9.122 ms over 120 frames
+main512 run 5: GPU frame span: mean 8.959 ms, median 8.943 ms, p95 9.160 ms over 120 frames
+mainfaf run 5: GPU frame span: mean 8.732 ms, median 8.722 ms, p95 8.933 ms over 120 frames

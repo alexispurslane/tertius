@@ -1,0 +1,3 @@
+120 frames: mean |diff| 0.265 levels (largest frame 0.394 at frame 119), pixels over 8 levels 0.052% (largest 0.334%)
+180 frames: mean |diff| 0.000 levels (largest frame 0.001 at frame 172), pixels over 8 levels 0.000% (largest 0.000%)
+1200 frames: mean |diff| 0.000 levels (largest frame 0.000 at frame 0), pixels over 8 levels 0.000% (largest 0.000%)

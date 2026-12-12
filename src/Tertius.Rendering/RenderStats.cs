@@ -30,16 +30,22 @@ public readonly record struct RenderStats
     /// <summary>Shadow caster indirect commands over all cascades.</summary>
     public int ShadowCommands { get; init; }
 
-    /// <summary>Shadow cascades drawn: 4 for each cascade set.</summary>
+    /// <summary>Shadow cascades drawn: 4 for each cascade set, less the far cascades that the frame holds from the frame before (#282).</summary>
     public int ShadowCascades { get; init; }
 
     /// <summary>Cascade sets drawn: one for each far light whose slot is a cascade set.</summary>
     public int CascadeSets { get; init; }
 
-    /// <summary>Instances selected as shadow casters: <see cref="RenderFlags.CastsShadow"/>, within 2 km and inside a cascade.</summary>
+    /// <summary>
+    /// Instances selected as shadow casters: <see cref="RenderFlags.CastsShadow"/>, within 2 km and inside a cascade. A
+    /// caster that only a held cascade takes counts too, because the held layer still shadows the frame with it.
+    /// </summary>
     public int ShadowCasters { get; init; }
 
-    /// <summary>Caster instances over all cascades. A caster in two cascades counts twice.</summary>
+    /// <summary>
+    /// Caster instances that this frame draws, over all drawn cascades. A caster in two cascades counts twice, and a held
+    /// cascade adds none.
+    /// </summary>
     public int ShadowInstances { get; init; }
 
     /// <summary>Tiles of the local shadow atlas that the frame's near lights use: 1 per spot light, 6 per point light.</summary>

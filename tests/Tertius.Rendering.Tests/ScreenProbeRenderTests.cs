@@ -1379,8 +1379,8 @@ public sealed class ScreenProbeRenderTests
     /// A white wall 4 m ahead faces the camera and the star behind it, over a black floor. The rays of the floor's probes
     /// that meet the wall carry the light that the direct pass gives the wall's pixels: the hit is lit as a pixel is. A
     /// cell holds the mean of its rays, so a cell on the wall's edge holds less, and no cell holds more. The rays go one per
-    /// cell: a steered block's cell holds 4 times its ray's light, and a guided cell holds its rays' light over their
-    /// density (screen_probe_trace.comp).
+    /// cell: a steered block's cell holds its share of the block's ray, and a guided cell holds its rays' light over
+    /// their density (screen_probe_trace.comp).
     /// </summary>
     [Fact]
     public void ARayThatHitsALitWallCarriesTheLightThatTheDirectPassGivesTheWall()

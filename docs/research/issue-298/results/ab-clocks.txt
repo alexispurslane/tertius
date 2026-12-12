@@ -1,0 +1,13 @@
+warm-up: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3075-3175 MHz
+main-run-1: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3111-3187 MHz
+fix-run-1: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1691-3156 MHz
+fix-run-2: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2828-3169 MHz
+main-run-2: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3094-3153 MHz
+main-run-3: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1566-3141 MHz
+fix-run-3: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2692-3111 MHz
+fix-run-4: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3006-3167 MHz
+main-run-4: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1527-3107 MHz
+main-run-5: 2 busy samples, memory clock {1258: 2} MHz, shader clock 3116-3173 MHz
+fix-run-5: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1976-3144 MHz
+fix-run-6: 2 busy samples, memory clock {1258: 2} MHz, shader clock 1819-3157 MHz
+main-run-6: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3062-3178 MHz
