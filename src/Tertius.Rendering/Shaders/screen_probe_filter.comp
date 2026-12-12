@@ -51,7 +51,7 @@ void main()
             float place = exp(-0.5 * plane * plane);
             vec4 theirs = source.v[n * CellCount + cell];
             uint point = ProbeUints(probe.points).u[n * CellCount + cell];
-            vec3 hit = q.position + cellDirection(cell, point, probe.frameIndex, n) * min(theirs.a, own.a);
+            vec3 hit = q.position + pointDirection(point) * min(theirs.a, own.a);
             vec3 seen = hit - r.position;
             float seenLength = length(seen);
             float weight = seenLength > 0.0 && cellOf(seen / seenLength) == cell ? place : 0.0;

@@ -33,7 +33,7 @@ void main()
     ProbeUints points = ProbeUints(probe.points);
     vec4 own = cells.v[index * CellCount + cell];
     float y[9];
-    harmonicsAt(cellDirection(cell, points.u[index * CellCount + cell], probe.frameIndex, index), y);
+    harmonicsAt(pointDirection(points.u[index * CellCount + cell]), y);
     int reach = int(probe.reach);
     float ownWeight = float((reach + 1) * (reach + 1));
     vec3 sums[9];
@@ -55,7 +55,7 @@ void main()
                 float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
                 float place = exp(-0.5 * plane * plane);
                 vec4 theirs = cells.v[n * CellCount + cell];
-                vec3 direction = cellDirection(cell, points.u[n * CellCount + cell], probe.frameIndex, n);
+                vec3 direction = pointDirection(points.u[n * CellCount + cell]);
                 float weight = place * float((reach + 1 - abs(dx)) * (reach + 1 - abs(dy)));
                 harmonicsAt(direction, y);
                 for (int i = 0; i < 9; i++)

@@ -241,9 +241,12 @@ public static partial class DemoScenes
             scene.Add("watch", world.Spawn(View(frame, eye: new(-13, -1, 23), target: new(-8, -1, 3))));
             scene.Add("radiator-view", world.Spawn(View(frame, eye: new(-12, 7, 9), target: new(-19, -0.9, -2.5))));
             scene.Add("cabin", world.Spawn(View(frame, eye: new(-2.6, 1.6, -3.5), target: new(2, -0.4, -9.6))));
+            // Inside the airlock's chamber, from the corner above the inner doorway toward the cargo hatch's sill.
+            scene.Add("chamber", world.Spawn(View(frame, eye: new(-0.9, 2.2, 10.7), target: new(-3.4, -2.3, 8))));
             scene.AddView("watch");
             scene.AddView("radiator-view");
             scene.AddView("cabin");
+            scene.AddView("chamber");
             world.Camera = scene["watch"];
             return scene;
         }
