@@ -1,5 +1,4 @@
 using System.Numerics;
-using Tertius.Testing;
 using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;
@@ -38,7 +37,11 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
     [InlineData(64, 25.8f * 1.1f, 5.4f * 1.1f)]
     [InlineData(97, 65.1f * 1.1f, 24.4f * 1.1f)]
     [InlineData(128, 92.94f, 31.78f)]
-    public void ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(int roughness255, float farBound, float contactBound)
+    public void ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(
+        int roughness255,
+        float farBound,
+        float contactBound
+    )
     {
         float[,] image = StillPanel(roughness255 / 255f);
         float far = WidthOf(image, lowest: 1.2f, highest: 2.0f);
@@ -99,7 +102,12 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
 
     /// <summary>The pixel of the left edge's mirror image at <paramref name="height"/> m below the floor.</summary>
     private static Vector2 MirrorPixelOf(float height) =>
-        Gpu.Project(point: new(EdgeX, FloorHeight - height, FrontZ), cameraRotation: Look, width: Width, height: Height);
+        Gpu.Project(
+            point: new(EdgeX, FloorHeight - height, FrontZ),
+            cameraRotation: Look,
+            width: Width,
+            height: Height
+        );
 
     /// <summary>
     /// The 10-to-90 % width, in px, of the reflected left edge over the rows where the mirror image lies from

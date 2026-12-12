@@ -1,4 +1,3 @@
-using Tertius.Testing;
 using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;
@@ -70,7 +69,7 @@ public sealed class ReflectionCoreTests(ITestOutputHelper output)
         {
             double theta = (i + 0.5) / thetaSteps * cap;
             double cosTheta = Math.Cos(theta);
-            double d = (cosTheta * cosTheta * (alphaSq - 1) + 1);
+            double d = cosTheta * cosTheta * (alphaSq - 1) + 1;
             double distribution = alphaSq / (Math.PI * d * d);
             for (int j = 0; j < phiSteps; j++)
             {
