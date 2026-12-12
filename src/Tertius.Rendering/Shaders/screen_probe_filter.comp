@@ -42,6 +42,10 @@
 // A neighbor off this probe's plane, of place under 0.5, gives the second brightest no level, since it may see another
 // light.
 //
+// THE KNOWN SHARE (screen_probe.glsl). A neighbor on another plane knows a different share of the cell. Each sample
+// counts by its probe's share of the cell above that probe's plane, the sum becomes the light of the known part, and
+// the cell keeps that light over this probe's own share. On one plane the shares cancel.
+//
 // THE FOUND LEVEL (#298). A cell's light is the sum of its rays' light over their density, so a cell that a guided ray
 // left empty holds 0, and a merged block's cell or a cell that a guided ray met twice holds up to 4 times its light
 // (THE RAYS' SHARE in screen_probe_trace.comp). The harmonics need those unbiased sums (#242), so the samples keep
@@ -133,12 +137,16 @@ void main()
     besideLevel /= besides;
     // The cell's samples, its own first, with their weights by place and hit, the luminances that their rays found,
     // and the two brightest of those.
+    vec3 middle = cellMiddle(cell);
+    float ownShare = shareAbove(middle, r.normal);
     vec3 lights[9];
     float counts[9];
+    float shares[9];
     float found[9];
     uint samples = 1u;
     lights[0] = own.rgb;
     counts[0] = 1.0;
+    shares[0] = ownShare;
     found[0] = foundLevel(own.rgb, index * CellCount + cell);
     float brightest = found[0];
     float second = 0.0;
@@ -164,6 +172,7 @@ void main()
                 continue;
             lights[samples] = theirs.rgb;
             counts[samples] = place;
+            shares[samples] = shareAbove(middle, q.normal);
             found[samples] = foundLevel(theirs.rgb, n * CellCount + cell);
             float level = found[samples];
             samples++;
@@ -176,12 +185,13 @@ void main()
     // THE SPARKLE WEIGHT.
     float room = max(min(SparkleRoom * second, ProbeRoom * probeLevel), BesideRoom * besideLevel);
     vec3 sum = vec3(0.0);
-    float weights = 0.0;
+    float known = 0.0;
     for (uint k = 0u; k < samples; k++)
     {
         float weight = counts[k] / (1.0 + max(found[k] - room, 0.0) * exposureScale());
         sum += weight * lights[k];
-        weights += weight;
+        known += weight * shares[k];
     }
-    target.v[index * CellCount + cell] = vec4(sum / weights, own.a);
+    // THE KNOWN SHARE.
+    target.v[index * CellCount + cell] = vec4(known > 1e-6 ? sum * (ownShare / known) : vec3(0.0), own.a);
 }

@@ -260,10 +260,23 @@ vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
 // place of the ambient. `spread` is the ray's cone, in rad, which picks the texture's level. `claimRay` is the index of
 // a probe ray, which may make the hit's cell and propose the hit as its anchor, or CacheKeep or CacheNone for the cache's
 // update rays (probe_cache.glsl, THE LIFE OF A CELL). Needs h.hit: a miss reads missRadiance.
-vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
+// A hit's place on its triangle: its corners, its barycentrics, its point, its unit normal on the side that the ray
+// came from, and the triangle's area in world units. hidden says that the ray met the back of a one-sided face, which
+// sends no light.
+struct HitPlace
 {
-    RayInstance instance = rayInstance(h.instance);
-    RayVertexWords mesh = RayVertexWords(instance.vertices);
+    uvec3 corners;
+    vec3 b;
+    vec3 position;
+    vec3 normal;
+    float worldArea;
+    bool hidden;
+};
+
+// The place of hit h of a ray in `direction` on instance `instance`, whose vertices are `mesh`.
+HitPlace hitPlaceOf(RayHit h, RayInstance instance, RayVertexWords mesh, vec3 direction)
+{
+    HitPlace place;
     uvec3 c = triangleCorners(instance, h.primitive);
     vec3 b = vec3(1.0 - h.barycentrics.x - h.barycentrics.y, h.barycentrics);
     vec3 p0 = placed(instance, vertexVector(mesh, c.x));
@@ -273,17 +286,31 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     vec3 meshNormal = vertexVector(mesh, c.x + 3u) * b.x + vertexVector(mesh, c.y + 3u) * b.y
         + vertexVector(mesh, c.z + 3u) * b.z;
     vec3 face = cross(p1 - p0, p2 - p0);
-    float worldArea = 0.5 * length(face);
-    vec3 normal = normalizedOr(linear * (meshNormal * instance.inverseScaleSq), normalizedOr(face, -direction));
+    place.corners = c;
+    place.b = b;
+    place.position = p0 * b.x + p1 * b.y + p2 * b.z;
+    place.worldArea = 0.5 * length(face);
+    place.normal = normalizedOr(linear * (meshNormal * instance.inverseScaleSq), normalizedOr(face, -direction));
     // The face's side by its vertex normals, so that a mirrored instance keeps its front.
-    face = dot(face, normal) < 0.0 ? -face : face;
+    face = dot(face, place.normal) < 0.0 ? -face : face;
     bool back = dot(face, direction) > 0.0;
+    place.hidden = back && (instance.flags & RayTwoSided) == 0u;
     if (back)
-    {
-        if ((instance.flags & RayTwoSided) == 0u)
-            return vec3(0.0);
-        normal = -normal;
-    }
+        place.normal = -place.normal;
+    return place;
+}
+
+vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
+{
+    RayInstance instance = rayInstance(h.instance);
+    RayVertexWords mesh = RayVertexWords(instance.vertices);
+    HitPlace place = hitPlaceOf(h, instance, mesh, direction);
+    if (place.hidden)
+        return vec3(0.0);
+    uvec3 c = place.corners;
+    vec3 b = place.b;
+    vec3 normal = place.normal;
+    float worldArea = place.worldArea;
 
     vec2 uv0 = vertexUv(mesh, c.x), uv1 = vertexUv(mesh, c.y), uv2 = vertexUv(mesh, c.z);
     vec2 uv = uv0 * b.x + uv1 * b.y + uv2 * b.z;
@@ -294,7 +321,7 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     vec4 metallicRoughness = hitTexture(m.metallicRoughnessMap, uv, spread, h.t, uvArea, worldArea);
 
     ShadingInput s;
-    s.position = p0 * b.x + p1 * b.y + p2 * b.z;
+    s.position = place.position;
     s.baseColor = baseColor.rgb;
     s.normal = normal;
     s.geometricNormal = normal;
