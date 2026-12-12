@@ -820,7 +820,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             records[i] = Buffer(probes * 32, $"probe records {i}");
             radiance[i] = Buffer(probes * Cells * 16, $"probe cells {i}");
             histories[i] = Buffer(pixels * 16, $"probe history {i}");
-            counts[i] = Buffer(pixels * 32, $"probe history frames, noise and short histories {i}");
+            counts[i] = Buffer(pixels * 16, $"probe counts records {i}");
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
