@@ -98,18 +98,34 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The storage images of a contact occlusion set: the surface test image, the motion target, the last and this frame's
-    /// histories, the composite's open share and the fresh shares. Binding 0, the depth pyramid's finest level, is sampled.
+    /// histories, the composite's open share, the fresh shares and the blockers' albedo. Binding 0, the depth pyramid's
+    /// finest level, is sampled.
     /// </summary>
-    private const uint ContactOcclusionStorageImages = 6;
+    private const uint ContactOcclusionStorageImages = 7;
 
     /// <summary>The screen probe sets (issue #223): one, whose images do not alternate (<see cref="ScreenProbePass"/>).</summary>
     private const uint ScreenProbeSets = 1;
 
-    /// <summary>The storage images of the screen probe set: the surface test image and the motion target.</summary>
-    private const uint ScreenProbeStorageImages = 2;
+    /// <summary>
+    /// The storage images of the screen probe set: the surface test image, the motion target, the open share
+    /// (<see cref="ScreenProbeSetOpenShareBinding"/>) and the blockers' albedo.
+    /// </summary>
+    private const uint ScreenProbeStorageImages = 4;
+
+    /// <summary>
+    /// The binding of the open share in the screen probe set (<see cref="ContactOcclusionPass.OpenShare"/>), after the
+    /// surface test image and the motion target.
+    /// </summary>
+    public const uint ScreenProbeSetOpenShareBinding = 2;
+
+    /// <summary>The binding of the blockers' albedo in the screen probe set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).</summary>
+    public const uint ScreenProbeSetBlockerAlbedoBinding = ScreenProbeSetOpenShareBinding + 1;
 
     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after its images.</summary>
     public const uint LightSetOpenShareBinding = LightSetImages;
+
+    /// <summary>The binding of the blockers' albedo in the light set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).</summary>
+    public const uint LightSetBlockerAlbedoBinding = LightSetOpenShareBinding + 1;
 
     /// <summary>The sampled images of a screen tracer set: the depth pyramid's finest level and its bounds.</summary>
     private const uint ScreenTraceSampledImages = 2;
@@ -311,7 +327,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
         ScreenProbeSet = CreateLayout(
-            bindings: [StorageImage(binding: 0), StorageImage(binding: 1)],
+            bindings:
+            [
+                StorageImage(binding: 0),
+                StorageImage(binding: 1),
+                StorageImage(binding: ScreenProbeSetOpenShareBinding),
+                StorageImage(binding: ScreenProbeSetBlockerAlbedoBinding),
+            ],
             name: "screen probe set"
         );
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
@@ -1074,7 +1096,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // Two for the meter set, one per pyramid level set, each tail set's mips, four per environment levels
             // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
             // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
-            // plus the open share for the light set, and the screen tracer's storage images (including age, hit light
+            // plus the open share and the blockers' albedo for the light set, and the screen tracer's storage images (including age, hit light
             // and spread) per tracer set.
             new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
@@ -1091,7 +1113,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         + ScreenProbeStorageImages * ScreenProbeSets
         + SignalSetImages * SignalSets
         + LightSetImages
-        + 1
+        + 2
         + (ScreenTraceStorageImages + ScreenTraceAgeImages + ScreenTraceHitLightImages + ScreenTraceSpreadImages)
             * ScreenTraceSets;
 
@@ -1307,6 +1329,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageImage(binding: 4),
             StorageImage(binding: 5),
             StorageImage(binding: 6),
+            StorageImage(binding: 7),
         ];
         return CreateLayout(bindings: bindings, name: "contact occlusion set");
     }
@@ -1351,11 +1374,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 signal[count++] = binding is 7 or 8
                     ? Image(binding: binding, stages: ShaderStageFlags.ComputeBit)
                     : StorageImage(binding);
-        Span<DescriptorSetLayoutBinding> light = stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 1];
+        Span<DescriptorSetLayoutBinding> light = stackalloc DescriptorSetLayoutBinding[(int)LightSetImages + 2];
         for (uint binding = 0; binding < LightSetImages; binding++)
             light[(int)binding] = StorageImage(binding: binding, stages: ShaderStageFlags.FragmentBit);
         light[(int)LightSetImages] = StorageImage(
             binding: LightSetOpenShareBinding,
+            stages: ShaderStageFlags.FragmentBit
+        );
+        light[(int)LightSetImages + 1] = StorageImage(
+            binding: LightSetBlockerAlbedoBinding,
             stages: ShaderStageFlags.FragmentBit
         );
         return (CreateLayout(bindings: signal, name: "signal set"), CreateLayout(bindings: light, name: "light set"));

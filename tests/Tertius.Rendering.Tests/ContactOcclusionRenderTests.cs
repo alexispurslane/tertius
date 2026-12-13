@@ -59,6 +59,17 @@ public sealed class ContactOcclusionRenderTests
 
     private static readonly MaterialDesc White = new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0);
 
+    /// <summary>
+    /// A dark blocker, of albedo 0.05: it reflects little of the light that it blocks, so its foot keeps a contact shadow.
+    /// A white box on a white floor under the ambient light is a white furnace instead, where every surface has the sky's
+    /// radiance and the foot keeps all of its light (#308).
+    /// </summary>
+    private static readonly MaterialDesc Dark = new(
+        BaseColor: new(x: 0.05f, y: 0.05f, z: 0.05f, w: 1),
+        Roughness: 1,
+        Reflectance: 0
+    );
+
     private static VulkanRenderer Renderer(
         bool contactOcclusion,
         bool screenProbes = false,
@@ -193,7 +204,8 @@ public sealed class ContactOcclusionRenderTests
     [InlineData(SceneLight.Emitter, 2)]
     public void AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(SceneLight light, int slices)
     {
-        ContactMaterials materials = new(Floor: White, Box: White);
+        // A dark box since #308: a white box reflects the light that it blocks, and its foot keeps most of that light.
+        ContactMaterials materials = new(Floor: White, Box: Dark);
         float main = RedAround(
             RenderContactScene(contactOcclusion: false, light: light, materials: materials),
             FootPoint,
@@ -215,6 +227,31 @@ public sealed class ContactOcclusionRenderTests
                 0.85f * main,
                 "the box's face blocks much of the light that reaches the floor 5 cm in front of it"
             );
+    }
+
+    /// <summary>
+    /// A white box on a white floor under the ambient light is a white furnace: the box's face has the sky's radiance, so
+    /// the light that it blocks at its foot comes back from the face, and a path trace shows no contact shadow there.
+    /// Contact occlusion counts the blocker's own light (THE BLOCKERS' OWN LIGHT in contact_occlusion.comp), so the foot
+    /// keeps nearly all of its light (#308).
+    /// </summary>
+    [Fact]
+    public void TheFootOfAWhiteBoxUnderTheAmbientLightKeepsItsLight()
+    {
+        ContactMaterials materials = new(Floor: White, Box: White);
+        float main = RedAround(
+            RenderContactScene(contactOcclusion: false, light: SceneLight.Ambient, materials: materials),
+            FootPoint,
+            ContactCamera
+        );
+        float shared = RedAround(
+            RenderContactScene(contactOcclusion: true, light: SceneLight.Ambient, materials: materials),
+            FootPoint,
+            ContactCamera
+        );
+
+        TestReport.Write($"foot of the white box: {main:G4} without the open share, {shared:G4} with it");
+        shared.Should().BeGreaterThan(0.92f * main, "the white face gives back the sky's light that it blocks");
     }
 
     [Theory]
@@ -245,7 +282,8 @@ public sealed class ContactOcclusionRenderTests
     [InlineData(2)]
     public void ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint(int slices)
     {
-        ContactMaterials materials = new(Floor: White, Box: White);
+        // A dark box since #308, whose contact shadow the radius must cut: a white box casts almost none.
+        ContactMaterials materials = new(Floor: White, Box: Dark);
         // 0.30 m in front of the box's front face, so every point of the box lies more than 0.25 m away, but within twice
         // that.
         Vector3 point = new(0, FloorTop, -BoxFront + 0.30f);
@@ -375,9 +413,11 @@ public sealed class ContactOcclusionRenderTests
             {
                 MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
                 MaterialId white = renderer.CreateMaterial(White);
+                // A dark box since #308, as in AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight.
+                MaterialId dark = renderer.CreateMaterial(Dark);
                 RenderSnapshot scene = Lit(SceneLight.Ambient, camera);
                 scene.Instances.Add(ContactFloor(box, white));
-                scene.Instances.Add(ContactBox(box, white));
+                scene.Instances.Add(ContactBox(box, dark));
                 renderer.Render(scene, 1f);
                 return RedAround(renderer.ReadHdr(), FootPoint, camera);
             }
@@ -420,12 +460,14 @@ public sealed class ContactOcclusionRenderTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
+            // A dark pole since #308: a halo of a white pole would carry the pole's albedo and hardly show.
+            MaterialId dark = renderer.CreateMaterial(Dark);
             RenderSnapshot scene = Lit(SceneLight.Ambient, Quaternion.Identity);
             scene.Instances.Add(
                 Slab(box: box, material: white, min: new(-8, -6, -5.2f), max: new(8, 6, -5), entity: 1)
             );
             scene.Instances.Add(
-                Slab(box: box, material: white, min: new(-0.02f, -3, -2.02f), max: new(0.02f, 3, -1.98f), entity: 2)
+                Slab(box: box, material: dark, min: new(-0.02f, -3, -2.02f), max: new(0.02f, 3, -1.98f), entity: 2)
             );
             renderer.Render(scene, 1f);
             return renderer.ReadHdr();
@@ -487,11 +529,13 @@ public sealed class ContactOcclusionRenderTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
-            RenderInstance standing = ContactBox(box, white);
+            // A dark box since #308, whose contact shadow the history must drop: a white box casts almost none.
+            MaterialId dark = renderer.CreateMaterial(Dark);
+            RenderInstance standing = ContactBox(box, dark);
             // The same entity, 1 m along +x: it jumps there in one tick.
             RenderInstance moved = Slab(
                 box: box,
-                material: white,
+                material: dark,
                 min: new(0.75f, FloorTop, -BoxFront - 0.5f),
                 max: new(1.25f, FloorTop + 0.5f, -BoxFront),
                 entity: 2
@@ -543,10 +587,12 @@ public sealed class ContactOcclusionRenderTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
+            // A dark box since #308, whose contact shadow the history must follow: a white box casts almost none.
+            MaterialId dark = renderer.CreateMaterial(Dark);
             RenderInstance At(Vector3 offset) =>
                 Slab(
                     box: box,
-                    material: white,
+                    material: dark,
                     min: new Vector3(-0.25f, FloorTop, -BoxFront - 0.5f) + offset,
                     max: new Vector3(0.25f, FloorTop + 0.5f, -BoxFront) + offset,
                     entity: 2

@@ -74,6 +74,12 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
 /// Every buffer is a device address in the push constants, sized for the targets' largest extent. The probe records and
 /// the pixel histories alternate by the parity of the drawn frames.
 /// </para>
+/// <para>
+/// The integration reads the contact occlusion pass's open share and blockers' albedo, which the pass writes earlier
+/// in the frame, so the composite takes away only the blockers that the probes could not see (THE BLOCKERS THAT THE
+/// PROBES SEE in screen_probe_integrate.comp). Invariant, checked by <see cref="AssertInvariants"/>: the probe set binds
+/// that pass's current open share and blockers' albedo (or the empty images without that pass).
+/// </para>
 /// </remarks>
 internal sealed unsafe class ScreenProbePass : RenderPass
 {
@@ -188,6 +194,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly DeviceAllocator allocator;
     private readonly DescriptorLayouts layouts;
     private readonly RayScenePass scene;
+    private readonly ContactOcclusionPass? contact;
+    private readonly GpuImage emptyShare;
+    private readonly GpuImage emptyAlbedo;
+
+    /// <summary>The open share that the probe set binds, as <see cref="Create"/> wrote it.</summary>
+    private GpuImage boundShare;
+
+    /// <summary>The blockers' albedo that the probe set binds, as <see cref="Create"/> wrote it.</summary>
+    private GpuImage boundAlbedo;
     private readonly DescriptorSet set;
     private readonly Pipeline place;
     private readonly Pipeline trace;
@@ -239,7 +254,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         RenderTargets targets,
         SurfaceHistory surfaces,
         ShaderConstants constants,
-        RayScenePass scene
+        RayScenePass scene,
+        ContactOcclusionPass? contact
     )
     {
         this.device = device;
@@ -248,7 +264,20 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         this.targets = targets;
         this.surfaces = surfaces;
         this.scene = scene;
+        this.contact = contact;
         set = layouts.AllocateScreenProbeSet();
+        emptyShare = CompositePass.CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: ContactOcclusionPass.ShareFormat,
+            name: "probes' unused open share"
+        );
+        emptyAlbedo = CompositePass.CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: ContactOcclusionPass.AlbedoFormat,
+            name: "probes' unused blockers' albedo"
+        );
         Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
@@ -324,6 +353,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ScreenTraceKernel.DeclareEnvironment(context);
         barriers.Image(surfaces.Test, ImageUse.StorageCompute);
         barriers.Image(targets.Motion, ImageUse.StorageCompute);
+        // After the contact occlusion pass's write.
+        if (contact is null)
+        {
+            CompositePass.PrepareEmpty(context: context, image: emptyShare, use: ImageUse.StorageCompute);
+            CompositePass.PrepareEmpty(context: context, image: emptyAlbedo, use: ImageUse.StorageCompute);
+        }
+        else
+        {
+            barriers.Image(contact.OpenShare, ImageUse.StorageCompute);
+            barriers.Image(contact.BlockerAlbedo, ImageUse.StorageCompute);
+        }
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
         barriers.Flush(context.Vk, context.CommandBuffer);
         // A frame that resets every history starts the probes from nothing, as the first frame does: the cells of the last
@@ -818,7 +858,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         nameof(coverage),
         nameof(movedCells),
         nameof(pixelLight),
-        nameof(claims)
+        nameof(claims),
+        nameof(boundShare),
+        nameof(boundAlbedo)
     )]
     private void Create()
     {
@@ -844,7 +886,26 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
+        boundShare = contact?.OpenShare ?? emptyShare;
+        layouts.WriteStorageImage(
+            set: set,
+            binding: DescriptorLayouts.ScreenProbeSetOpenShareBinding,
+            image: boundShare
+        );
+        boundAlbedo = contact?.BlockerAlbedo ?? emptyAlbedo;
+        layouts.WriteStorageImage(
+            set: set,
+            binding: DescriptorLayouts.ScreenProbeSetBlockerAlbedoBinding,
+            image: boundAlbedo
+        );
+        Contract.Ensures(BindsOpenShare());
     }
+
+    /// <summary>Checks the invariant in the class remarks.</summary>
+    internal void AssertInvariants() => Contract.Invariant(BindsOpenShare());
+
+    private bool BindsOpenShare() =>
+        boundShare == (contact?.OpenShare ?? emptyShare) && boundAlbedo == (contact?.BlockerAlbedo ?? emptyAlbedo);
 
     private GpuBuffer Buffer(ulong size, string name) =>
         GpuBuffer.Create(
@@ -875,5 +936,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     {
         DestroyBuffers();
         CacheTable.Dispose();
+        emptyShare.Dispose();
+        emptyAlbedo.Dispose();
     }
 }

@@ -1333,12 +1333,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
         contactOcclusion is { } pass ? ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values : null;
 
     /// <summary>
-    /// Checks the invariants of the contact occlusion pass and of the composite, which binds the pass's open share. A test
-    /// hook, for any build.
+    /// Checks the invariants of the contact occlusion pass and of the screen probes and the composite, which bind the
+    /// pass's open share. A test hook, for any build.
     /// </summary>
     internal void AssertContactOcclusionInvariants()
     {
         contactOcclusion?.AssertInvariants();
+        screenProbes?.AssertInvariants();
         compositePass.AssertInvariants();
     }
 
@@ -2621,17 +2622,21 @@ public sealed unsafe class VulkanRenderer : IRenderer
             shaders,
             options
         );
+        // Before the probes, whose integration reads its open share. The graph runs it after the depth pyramid.
+        ContactOcclusionPass? contact = CreateContactOcclusionPass(shaders);
         // Before the tracer's passes, in their stage, and the composite: the tracer's leaving light and misses and the
         // composite read the probes' light of this frame.
         if (options.ScreenProbes)
-            AddScreenProbePasses(shaders, options);
+            AddScreenProbePasses(shaders: shaders, options: options, contact: contact);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(
             shaders: shaders,
             setting: options.ScreenTrace,
             hardwareReflections: options.HardwareReflections
         );
-        ContactOcclusionPass? contact = AddContactOcclusionPass(shaders);
+        // After the depth pyramid, which the tracer's passes add in the same stage.
+        if (contact is not null)
+            Graph.Add(FrameGraph.Stage.DepthPyramid, contact);
         // After the tracer, whose light-change mask FSR reads.
         UpscalePass? upscale = AddUpscalePass(shaders, options.FramesInFlight, trace);
         CompositePass composite = AddPassesAfterGeometry(
@@ -2649,7 +2654,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// The ray scene and the screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the
     /// deform pass, the shadow maps and the G-buffer, which they read.
     /// </summary>
-    private void AddScreenProbePasses(ShaderLibrary shaders, RendererOptions options)
+    private void AddScreenProbePasses(ShaderLibrary shaders, RendererOptions options, ContactOcclusionPass? contact)
     {
         var rays = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
         Graph.Add(FrameGraph.Stage.ScreenTrace, rays);
@@ -2661,7 +2666,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             targets: targets,
             surfaces: surfaceHistory,
             constants: ShadingConstants,
-            scene: rays
+            scene: rays,
+            contact: contact
         );
         Graph.Add(FrameGraph.Stage.ScreenTrace, screenProbes);
     }
@@ -2767,7 +2773,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// and the open share is 1. The composite reads the same constant, so the pass exists exactly when the composite
     /// multiplies by its share. The graph owns the pass.
     /// </summary>
-    private ContactOcclusionPass? AddContactOcclusionPass(ShaderLibrary shaders)
+    private ContactOcclusionPass? CreateContactOcclusionPass(ShaderLibrary shaders)
     {
         if (!ShadingConstants.ContactOcclusionOn)
             return null;
@@ -2780,7 +2786,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
             surfaces: surfaceHistory,
             constants: ShadingConstants
         );
-        Graph.Add(FrameGraph.Stage.DepthPyramid, pass);
         return pass;
     }
 

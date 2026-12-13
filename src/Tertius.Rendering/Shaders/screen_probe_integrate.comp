@@ -40,6 +40,21 @@
 // in the core, the cells' read around the dominant direction. The composite then gives L_lobe + c (L_rays(core) − L_core).
 // L_lobe mixes the cells' read and the harmonics' by wide, so X mixes them by wide / (1 − c). wide is above 0 only above
 // roughness 0.447, where c is at most 0.15 under the default MaxRoughness of 0.5, so X never falls below 0.
+//
+// THE BLOCKERS THAT THE PROBES SEE (#308). The composite multiplies the diffuse light by the pixel's kept share
+// (contact_share.glsl): its open share from the contact occlusion (contact_occlusion.comp), the share of its hemisphere
+// that no surface within 0.25 m blocks, and the blocked rest times the blockers' albedo. But the probes' rays already
+// found the blockers that they see from their own places, with those blockers' own light, so their light already holds
+// what those blockers hide and give back. Contact occlusion must take away only what the probes could not see blocked.
+// So the diffuse light stored here divides by the larger of the pixel's kept share and the probes' kept share, the mean
+// of the kept shares at the probes' pixels at the probes' weights, for each color: the composite's multiply then leaves
+// the light times the pixel's kept share over the probes', at most 1. A blocker smaller than a probe's tile, as a boot
+// on a floor, closes the pixel's share but not the probes', whose rays pass by it, and the composite darkens the pixel
+// as before. A large blocker near the pixel closes the probes' shares too, though less than the pixel's, since the
+// probes sit farther from it than the contact occlusion's reach: alone, the division lifted the junction of a white
+// wall and a white floor from 0.48 to 0.57 to 0.71 of the light without contact occlusion
+// (ContactOcclusionJunctionRenderTests). The blockers' own light lifts it the rest of the way, to the clean edge of the
+// path trace.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -47,8 +62,13 @@
 #include "temporal.glsl"
 #include "meter.glsl"
 #include "shared_exponent.glsl"
+#include "contact_share.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(constant_id = 13) const bool contactOcclusionOn = false;
+layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
+layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
 
 const float TentPixels = float(ProbeTile);
 const float PlaneWidth = 0.03;
@@ -216,6 +236,8 @@ struct Gathered
     vec3 c[9];
     vec3 reflection;
     vec3 known;
+    // The kept shares at the probes' pixels, at their weights (THE BLOCKERS THAT THE PROBES SEE).
+    vec3 kept;
     float total;
 };
 
@@ -245,6 +267,8 @@ void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInpu
         g.c[i] += weight * h[i];
     g.reflection += weight * cellLight(n, cells, cellWeights);
     g.known += weight * vec3(diffuse, cell, lobeShare(dominant, q.normal));
+    if (contactOcclusionOn)
+        g.kept += weight * keptShare(imageLoad(openShare, q.pixel).r, imageLoad(blockerAlbedo, q.pixel).rgb);
     g.total += weight;
 }
 
@@ -285,6 +309,7 @@ void main()
         g.c[i] = vec3(0.0);
     g.reflection = vec3(0.0);
     g.known = vec3(0.0);
+    g.kept = vec3(0.0);
     g.total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
@@ -357,6 +382,9 @@ void main()
     // THE KNOWN SHARE and THE HORIZON. On the pixel's own plane, the diffuse light's known share is diffuseOwn.
     vec3 known = max(g.known * vec3(1.0 / max(diffuseOwn, LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
     vec3 irradiance = harmonicIrradiance(g.c, s.normal) / known.x;
+    // THE BLOCKERS THAT THE PROBES SEE.
+    if (contactOcclusionOn)
+        irradiance /= max(g.kept / g.total, keptShare(imageLoad(openShare, pixel).r, imageLoad(blockerAlbedo, pixel).rgb));
     // THE CORE'S CORRECTION.
     vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, harmonicsShare);
     // THE FOLLOW WEIGHT.
