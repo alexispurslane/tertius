@@ -12,29 +12,21 @@ namespace Tertius.Rendering;
 /// renderer's one signal, the reflections, has one part, so a renderer keeps one image of each format, and a renderer
 /// without the screen tracer keeps none (#8). Only a test's signal of two parts makes the second.
 /// </remarks>
-internal sealed class SignalScratch : IDisposable
+/// <param name="targets">The render targets, whose size the images take.</param>
+/// <param name="layouts">The renderer's layouts, which own its specular history and its instrumentation.</param>
+internal sealed class SignalScratch(
+    VulkanDevice device,
+    DeviceAllocator allocator,
+    RenderTargets targets,
+    DescriptorLayouts layouts
+) : IDisposable
 {
-    private readonly VulkanDevice device;
-    private readonly DeviceAllocator allocator;
-    private readonly RenderTargets targets;
-    private readonly DescriptorLayouts layouts;
+    private readonly VulkanDevice device = device;
+    private readonly DeviceAllocator allocator = allocator;
+    private readonly RenderTargets targets = targets;
+    private readonly DescriptorLayouts layouts = layouts;
     private readonly List<GpuImage> images = [];
     private readonly List<GpuImage> sceneImages = [];
-
-    /// <param name="targets">The render targets, whose size the images take.</param>
-    /// <param name="layouts">The renderer's layouts, which own its specular history and its instrumentation.</param>
-    public SignalScratch(
-        VulkanDevice device,
-        DeviceAllocator allocator,
-        RenderTargets targets,
-        DescriptorLayouts layouts
-    )
-    {
-        this.device = device;
-        this.allocator = allocator;
-        this.targets = targets;
-        this.layouts = layouts;
-    }
 
     /// <summary>The renderer's specular history, which the layouts own (<see cref="DescriptorLayouts.HistoryMode"/>).</summary>
     public SpecularHistoryMode HistoryMode => layouts.HistoryMode;
