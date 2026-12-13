@@ -3844,6 +3844,16 @@ The puffs have one switch, `WorldOptions.PuffCapacity`: the most puffs that live
 
 A switch that makes rendering deterministic for snapshot tests is planned, not built (ticket `ter-rtxu`, `https://github.com/alexispurslane/tertius/wiki/renderer-snapshot-tests`).
 
+### The scene dump
+
+The scene dump writes chosen shown frames for the CPU path tracer of `tools/pathtrace` (#291, tools/README.md, "Path-trace a frame"). It is a research tool, not a feature of the game, and it is off unless a run asks for it.
+
+- The switch is `TERTIUS_SCENE_DUMP=<frames>:<folder>`. `SceneDump.FromEnvironment` reads it once when a renderer is made, into `VulkanRenderer.SceneDump`, which is null without it. A test sets the property itself.
+- The hook is one line at the end of `Render`, after the draws of the call: `SceneDump?.AfterShownFrame(this)`. A call that the output skipped returns earlier and counts no frame. So a shown frame is one call of `Render` that drew, and a headless still's warm-up draws do not count.
+- `SceneDump` counts the shown frames from 0 and gives each renderer that dumps into a folder its number. For a listed frame it calls `VulkanRenderer.WriteSceneDump` (`VulkanRenderer.SceneDump.cs`), which reads the last frame through the same copies as the test hooks: the index, vertex and material buffers, every texture at a mip of at most 512 texels, and the HDR, direct, emission, normal and distance targets. Each copy waits for the device and leaves its resource in the state that the next frame's barriers expect, so the frames after a dump are the same to the bit (`DumpingFramesLeavesEveryFrameAsItWouldBe`).
+- The dump writes the GPU's material and light records as they are, so `pt` reads the shaders' units. `SceneDumpFiles` in the tests reads them by the offsets of the README, so a change of `GpuMaterial` or `GpuLight` fails the read-back tests until the README, `pt.cpp` and the tests follow it.
+- With the switch off, the dump costs one null check per `Render` call. Its cost when on (seconds per dumped frame for the buffer reads and the files) does not matter, because a dumped frame is never a timed one.
+
 ### Snapshot tests
 
 A snapshot test renders a scene headlessly and compares the image with its approved reference image through FLIP, a perceptual image difference from NVIDIA (Andersson et al. 2020, in its form for display-encoded images). FLIP gives each pixel a value from 0 to 1: how much the pixel seems to change when a viewer flips between the two images. It blurs both images as the eye does at a given viewing distance, measures the color difference of the blurred images in CIELAB, and makes that difference count more where an edge or a point changed. The tests use the paper's default viewer, who sees 67 pixels in each degree of view. `Flip` in `tests/Tertius.Rendering.Tests` is a C# port, written from the paper, so the project needs no native build and no package for it. It uses no code from NVIDIA's reference implementation. Tests on hand-made images pin its values, each derived by hand from the paper: black against white, green against blue, two close grays, a checker of one-pixel squares at two viewing distances, a step edge and a line.

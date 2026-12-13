@@ -1039,6 +1039,86 @@ python3 -I tools/gpu_clock.py compare captures/gpu-base/gpu-timings.json capture
 nix develop --command python3 -I tools/test_gpu_clock.py
 ```
 
+## Path-trace a frame
+
+The scene dump and `tools/pathtrace` compare the renderer's light with a CPU path trace of the same frame (#291). Issues that judge reflections and probe light use them: #242, #247, #268, #281, #284 and their follow-ups. The dump is part of the renderer on `main`, so any branch can dump a test scene or a demo take without a patch.
+
+### Dump a frame
+
+The switch is one environment variable, read when a renderer is made:
+
+```sh
+TERTIUS_SCENE_DUMP=<frames>:<folder>      # for example 100,356:/tmp/dump
+```
+
+`<frames>` lists shown frames, counted from 0. A shown frame is one call of `VulkanRenderer.Render` that drew. In a demo take, it is the still's number. In a test, it is the frame of the test's loop, because each test makes a new renderer. After each listed frame, the renderer waits for the GPU and writes the frame to `<folder>/renderer-<n>/frame-<k>/`. `n` counts the renderers of the process that dump into `<folder>`, from 0 in the order of their first dump. A theory with two cases therefore writes `renderer-0` and `renderer-1`.
+
+Without the variable, `VulkanRenderer.SceneDump` is null, and `Render` checks only that. A test can set the property itself, as `SceneDumpRenderTests` does. A malformed value stops the renderer when it is made.
+
+A demo take:
+
+```sh
+TERTIUS_SCENE_DUMP=23:/tmp/dump dotnet run -c Release --project src/Tertius.Demo -- --script docs/research/issue-242/scripts/orbitcabin.json --headless --out /tmp/orbit --exposure 0
+```
+
+A test, here the first case of #284's sharpness theory (roughness 0.1). Build the tests first, then:
+
+```sh
+TERTIUS_SCENE_DUMP=100:/tmp/r10 bash tools/gpu-lock.sh --shared /tmp/r10/lock.log \
+  tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests \
+  -method 'Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo'
+```
+
+### The dump's files
+
+Each frame's folder holds these files. Every place is relative to the camera, in m, in the camera's frame. Every number is little-endian. Light is in the shaders' units, the scene radiance that the HDR image holds before exposure.
+
+| File | Contents |
+|---|---|
+| `dump.json` | The format's version (1), the frame, the renderer's number, the render size and the count of each record. |
+| `triangles.f32` | 27 floats per triangle of the placed instances, in the order of the instances and of each mesh's indices: the three corners, then per corner its normal and its texture coordinates (5 floats), then the instance's index in `instances.f32`, its material slot and 1 if its mesh deforms. A deformed mesh is at the pose of the frame. |
+| `materials.f32` | The GPU's material records, 16 words each, by slot (`GpuMaterial`): base color rgba 0 to 3, glow 4 to 6, metallic 7, roughness 8, reflectance 9, the texture slots of base color 10, normal map 11 (all ones for none) and metallic-roughness 12, shading model 13, alpha cutoff 14. |
+| `lights.f32` | The GPU's light records, 32 words each (`GpuLight`): place 0 to 2, reach 3, intensity rgb 4 to 6, kind 7 (0 point, 1 spot, 2 tube, 3 rectangle), axis or half width 8 to 10, cos outer 11, cos inner 12, radius 13, half height 16 to 18, shadow slot 20. The sun is the light whose reach passes 10¹². |
+| `instances.f32` | 16 floats per placed instance: place 0 to 2, bounding radius 3, mesh 4, material slot 5, render flags 6, alpha 7 (0 opaque, 1 glass, 2 cutout, 3 fringed), 1 if its entity holds a light 8, map 9, hemisphere 10 to 13 as the shaders read it, placed index 14, 1 if two-sided 15. |
+| `textures.i32`, `texels.u8` | 4 ints per texture slot (first byte in `texels.u8`, width, height, 1 for sRGB), and the RGBA8 texels of each texture's first mip of at most 512 texels a side. |
+| `camera.f32` | 9 float4: right × tan(half width angle), up × tan(half height angle), forward, the render viewport (width, height, 1 / width, 1 / height), the output viewport, and the rows of the near range's view-projection. |
+| `sky.f32` | 4 float4: the hemisphere's sky and ground (0 while the environment map lights the scene), the painted sky, and 1 in x while the environment map is on. |
+| `hdr.f32` | The HDR image, RGBA float per pixel at the render size, rows from the top. |
+| `direct-diffuse.f32`, `direct-specular.f32`, `emission.f32` | The direct pass's light images and the emission, RGBA float. |
+| `normal.f32`, `distance.f32` | The G-buffer's octahedral normals (RGBA float) and the distance from the eye in m (one float, 0 for sky). |
+
+The base color target cannot be copied out, so the dump leaves it out. A script that needs a pixel's albedo traces the pixel's first surface with `pt`.
+
+### Build and run the tracer
+
+```sh
+bash tools/pathtrace/build.sh /tmp/pt          # g++ from the dev shell, about 5 s
+/tmp/pt/pt <frame folder> <mode> <input or window> <output> <samples>
+```
+
+The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `irr` (E/π at the first surface of each input ray, split by path length, with standard errors), `img`, `hit`, `spec` (#247's GGX reflection) and `cam` (#268's camera image with the renderer's GGX model). An input ray is 6 doubles, an origin and a direction. `cam` takes a window `x0,y0,x1,y1` or `-` and writes the frame's size of RGBA floats: radiance, and the standard error of the luminance in alpha. `pt` uses every core.
+
+A path that meets nothing reads the engine's sky (`missRadiance` in `ray_hit.glsl`): the painted sky while the environment map is on, and otherwise the hemisphere's sky or ground by the up of the surface that it leaves. `NOSKY=1` restores #242's black sky. `NOSUN`, `NOPLANET`, `NOSLOT`, `NODIFFUSE` and `NOSPEC` are in the header. #242's volume modes `cells`, `lobes`, `split` and `rad` read the retired light volume's box, so the tool leaves them out.
+
+The model's limits: glass is left out, paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and a light that the main view drops still lights the trace.
+
+### Reproduce #284's comparison at roughness 0.1
+
+From `main`, after the test dump above:
+
+```sh
+bash tools/pathtrace/build.sh /tmp/pt
+/tmp/pt/pt /tmp/r10/renderer-0/frame-100 cam - /tmp/r10/trace.raw 16384
+python3 docs/research/issue-268-path-trace/scripts/measure.py 26 trace=/tmp/r10/trace.raw
+python3 docs/research/issue-268-path-trace/scripts/lampshape.py trace=/tmp/r10/trace.raw
+```
+
+The trace takes about 15 s on aleph. `measure.py`'s `left` is the side edge, and `lampshape.py`'s count above 10 % is the lamps' halo. The test prints the engine's side edge and halo of the walk and of the still pose. The test's `PathTraceSideEdge10` and `PathTraceHalo10` hold the trace's numbers.
+
+### Tests
+
+`SceneDumpRenderTests` checks that a dump reads back to the scene's triangles, materials, lights, image and camera, that dumping leaves every frame as it would be, and that the trace of a white metal floor under an even sky gives the sky's radiance within 1 %. `ProbeLevelRenderTests.TheTraceOfTheDumpedRoomGivesTheCeilingTheGlowThatTheOpeningShows` checks the trace against #242's exact answer for the room with one opening. `SceneDumpSwitchTests` checks the switch. The GPU tests build `pt` once per test process.
+
 ## The screen walk's buffer reads
 
 After each change to `walkScreen`, dump the final ray kernels with `MVK_CONFIG_SHADER_DUMP_DIR` set to a fresh directory. Run the renderer inside the Nix dev shell. Keep both the block and own ray kernels, for both ray kinds. MoltenVK names the dumps by hash and strips the source names. Match each dumped `.spv` byte for byte with `screen_trace_block_rays.comp.spv` or `screen_trace_own_rays.comp.spv` in the engine's build output, then inspect its sibling `.metal` file. Both ray kinds use each kernel, selected by specialization constant 5.
