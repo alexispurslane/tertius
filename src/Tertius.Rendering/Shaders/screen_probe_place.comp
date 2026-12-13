@@ -2,9 +2,9 @@
 // The screen probes' placement (issue #223): one probe per tile of ProbeTile × ProbeTile render pixels, on the pixel
 // that the frame's jitter picks in the tile. Where that pixel shows sky or an impostor, the probe tries a few more of the
 // tile's pixels in an order that the hash gives, and takes none where all show no lit surface. Under contact occlusion
-// it also stores the mean of the colors of the kept share at the probe's pixel (contact_share.glsl), which the
-// integration reads for each probe (THE BLOCKERS THAT THE PROBES SEE in screen_probe_integrate.comp), and 1 for a tile
-// without a probe.
+// it also stores the kept share at the probe's pixel in each color (contact_share.glsl), which the integration mixes
+// bilinearly at each pixel (THE BLOCKERS THAT THE PROBES SEE in screen_probe_integrate.comp), and 1 for a tile without
+// a probe.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "gbuffer_inputs.glsl"
@@ -18,7 +18,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(constant_id = 13) const bool contactOcclusionOn = false;
 layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
-layout(set = 3, binding = 4, r8) uniform writeonly image2D probeKeptShares; // a texel per probe's tile
+layout(set = 3, binding = 4, rgba8) uniform writeonly image2D probeKeptShares; // a texel per probe's tile
 
 // The pixels that a tile tries before it gives up.
 const uint Tries = 8u;
@@ -49,5 +49,5 @@ void main()
         break;
     }
     writeProbe(probeIndex(tile), r);
-    imageStore(probeKeptShares, tile, vec4(dot(kept, vec3(1.0 / 3.0))));
+    imageStore(probeKeptShares, tile, vec4(kept, 1.0));
 }

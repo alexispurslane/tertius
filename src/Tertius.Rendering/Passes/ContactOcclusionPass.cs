@@ -9,7 +9,8 @@ namespace Tertius.Rendering;
 /// #70): two dispatches of contact_occlusion.comp after the depth pyramid. The first writes each pixel's fresh share, the
 /// share of its diffuse indirect light that geometry within 0.25 m lets through in this draw. The second clamps each
 /// pixel's history to the range of the fresh shares in its 3 x 3 and blends the fresh share into it (issue #260). The
-/// composite multiplies the pixel's diffuse indirect light by <see cref="OpenShare"/>.
+/// pixel's diffuse indirect light keeps its kept share (contact_share.glsl): the screen probes' integration applies it,
+/// and with the probes off the composite.
 /// </summary>
 /// <remarks>
 /// <para>

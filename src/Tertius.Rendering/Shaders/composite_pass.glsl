@@ -28,8 +28,9 @@ layout(set = 3, binding = 2, SPECULAR_HISTORY_FORMAT) uniform readonly image2D i
 
 #include "reflection_sharing_prototype.glsl"
 
-// True under the screen tracer and RendererOptions.ContactOcclusion (ShaderConstants.ContactOcclusionOn): the composite
-// multiplies the pixel's diffuse indirect light, the probes' or the environment's, by its kept share (contact_share.glsl).
+// True under the screen tracer and RendererOptions.ContactOcclusion (ShaderConstants.ContactOcclusionOn): the pixel's
+// diffuse indirect light keeps its kept share (contact_share.glsl). The probes' light holds it already, so the
+// composite multiplies only the environment's.
 layout(constant_id = 13) const bool contactOcclusionOn = false;
 // The open share of each pixel (contact_occlusion.comp): r the share, from 0 to 1. Without the switch, a 1 × 1 image
 // that the composite does not read.
@@ -99,7 +100,7 @@ void main()
     IndirectLight indirect = sceneIndirectLight(s, pixel, V);
     vec3 indirectDiffuse = factors.diffuse * indirect.diffuse;
     vec3 indirectSpecular = factors.specular * indirect.specular;
-    if (contactOcclusionOn)
+    if (contactOcclusionOn && !screenProbesOn())
         indirectDiffuse *= keptShare(imageLoad(openShare, pixel).r, imageLoad(blockerAlbedo, pixel).rgb);
     // The rays' core corrects the probes' read: indirect.specular holds X, so the mix is L_lobe + c (L_rays(core) − L_core)
     // (reflection_core.glsl, #281).

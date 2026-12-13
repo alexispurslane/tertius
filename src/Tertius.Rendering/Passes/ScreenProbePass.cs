@@ -77,8 +77,8 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
 /// <para>
 /// The integration reads the contact occlusion pass's open share and blockers' albedo, which the pass writes earlier
 /// in the frame, so the composite takes away only the blockers that the probes could not see (THE BLOCKERS THAT THE
-/// PROBES SEE in screen_probe_integrate.comp). Invariant, checked by <see cref="AssertInvariants"/>: the probe set binds
-/// that pass's current open share and blockers' albedo (or the empty images without that pass).
+/// PROBES SEE in screen_probe_integrate.comp). Invariant, checked by <see cref="AssertInvariants"/>: the probe set
+/// binds that pass's current open share and blockers' albedo (or the empty images without that pass).
 /// </para>
 /// </remarks>
 internal sealed unsafe class ScreenProbePass : RenderPass
@@ -893,7 +893,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         keptShares = GpuImage.Create(
             device: device,
             allocator: allocator,
-            format: Format.R8Unorm,
+            format: Format.R8G8B8A8Unorm,
             extent: new(x, y),
             usage: ImageUsageFlags.StorageBit,
             mipLevels: 1,
