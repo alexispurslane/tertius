@@ -1,0 +1,91 @@
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..651c9bcd9 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -54,6 +54,10 @@ const int CentreRadius = 2;
+ // the weight 1 / e.
+ const float EdgeStopSpreads = 4.0;
+ 
++const int R290Mode = 1; // #290 research: 1 history guide, 2 hit-distance guide, 3 no edge stop
++const float R290GuideNoiseShare = 0.5; // the fast history's noise as a share of one sample's
++const float R290HitStop = 0.1; // the share of the farther hit distance at which a tap keeps the weight 1 / e
++
+ // The share of the centre's samples that the edge stop counts as independent: neighboring pixels share most of their
+ // rays (#255), so the samples of a square are far from independent. Measured on the glossy floor walks (#268).
+ const float CentreIndependentShare = 0.24;
+@@ -233,7 +237,7 @@ struct FilteredSample
+ // exp(−|its luminance − the centre| / (EdgeStopSpreads × (spread + the centre's spread))), where the centre is the mean
+ // sample luminance over CentreRadius. So a bright lamp's reflection keeps its edge, and the noise of a flat area
+ // averages out.
+-FilteredSample filteredSampleAt(ivec2 pixel)
++FilteredSample filteredSampleAt(ivec2 pixel, ivec2 guidePlace, bool hasGuide)
+ {
+     SurfaceKey key = surfaceKeyAt(pixel);
+     ScaledSquares variances = noSquares();
+@@ -274,6 +278,10 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+     vec2 offsetSteps = vec2(0.0);
+     float luminanceSteps = 0.0;
+     float footprint = FootprintShare * float(FilterRadius);
++    bool useHistory = R290Mode == 1 && hasGuide;
++    float ownGuide = useHistory ? luminance(imageLoad(lastFast, guidePlace).rgb) : 0.0;
++    float ownHit = imageLoad(sampleImage, pixel).a;
++    ownHit = isnan(ownHit) ? 0.0 : ownHit;
+     for (int tap = 0; tap < filterTapCount(FilterRadius); tap++)
+     {
+         ivec2 offset = filterTapOf(tap, FilterRadius);
+@@ -283,7 +291,24 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+         vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
+         if (!finiteSample(sampled))
+             continue;
+-        float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6)
++        float stop = abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6);
++        if (useHistory)
++        {
++            ivec2 g = guidePlace + offset;
++            bool inside = all(greaterThanEqual(g, ivec2(0))) && all(lessThan(g, imageSize(lastFast)));
++            float tapGuide = inside ? luminance(imageLoad(lastFast, g).rgb) : ownGuide;
++            stop = abs(tapGuide - ownGuide) / (EdgeStopSpreads * R290GuideNoiseShare * (spread + centreSpread) + 1e-6);
++        }
++        else if (R290Mode == 2)
++        {
++            float tapHit = imageLoad(sampleImage, neighbor).a;
++            tapHit = isnan(tapHit) ? 0.0 : tapHit;
++            float far = max(tapHit, ownHit);
++            stop = far > 0.0 ? abs(tapHit - ownHit) / (R290HitStop * far) : 0.0;
++        }
++        else if (R290Mode == 3)
++            stop = 0.0;
++        float weight = exp(-stop
+             - dot(vec2(offset), vec2(offset)) / (2.0 * footprint * footprint));
+         steps += weight * (sampled - own);
+         weights += weight;
+@@ -523,9 +548,6 @@ void main()
+     {
+         // A pixel too rough for the trace has no rays, and its sample no spread: the filter would weigh only its own
+         // sample, so it reads no taps.
+-        bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
+-        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, vec2(0.0));
+-        slowSample = filtered.light;
+     }
+ #endif
+ 
+@@ -533,6 +555,19 @@ void main()
+     // pass bits. A failing tap and a tap outside the last image hold no weight: the surface test fails it.
+     HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, hitDistance);
+     Reprojection r = places.first;
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++    if (filters)
++    {
++        // #290 research: the filter reads the guide at the pixel's history place, the tap of most weight.
++        bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
++        uint best = 0u;
++        for (uint t = 1u; t < 4u; t++)
++            if (r.weights[t] > r.weights[best])
++                best = t;
++        filtered = traced ? filteredSampleAt(pixel, tapTexel(r, best), holdsHistory(r)) : FilteredSample(sampled, 0.0, vec2(0.0));
++        slowSample = filtered.light;
++    }
++#endif
+     vec4 slow = lastSlowOf(places);
+     vec4 lastFast4 = lastFastOf(places);
+     vec3 fast = lastFast4.rgb;

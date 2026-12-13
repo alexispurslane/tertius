@@ -4,6 +4,8 @@ Every number here is from main c62b19407 or from a research tree on c62b19407, o
 
 Result: the model fails. A box that reads the stratified estimate's real spread (V1) brings the grain back at roughness 0.2 (fringe mottle 0.129 against the bound 0.0742, dark shards 32 against 16). It does not reach #290's walk bar at any roughness, and it does not move #323's 0.1 side edge. The two issues need different mechanisms. Section 5 gives the reasons.
 
+Correction (second pass, section 7): the still's gap at 0.20 and 0.25 is not the 3×3 filter. The slow history keeps the walk's frames from before the streak arrived, because the spread box never cuts its length there. Sections 3 and 5 are corrected where they said otherwise.
+
 ## 1. Pictures
 
 Roughness 0.10, both lamps, frame 79 of the doorway walk, phase 0, 4x nearest, exposure +4 stops over the re-measure's frozen exposure. In each lamp: main, V1, path trace. Top row: walk. Bottom row: 256 still frames later.
@@ -102,7 +104,7 @@ where
 
 What causes the gap:
 
-- **At 0.20 and 0.25, the spread-box path loses about a third, and its clamp is not the cause.** With the clamp opened to 1000σ, or with no box and no clamp at all, the loss stays (0.68 to 0.74). It shrinks when the claimed spread shrinks: V1 gives 1.10 and 0.94. X3 widens only the noise history and changes nothing at 0.20 and 0.25. So the loss comes from the spread box path's 3×3 edge-stopped filtered sample, whose edge stops scale with the claimed spread (`EdgeStopSpreads` 4). A wide claimed spread lets the filter average the streak's peak with its darker neighbours.
+- **Corrected in section 7: this bullet is wrong.** The "no box and no clamp" run sets spreadSigmas to 0, so the 3×3 filter does not run in it either, and it loses as much. The cause is the slow history's memory of the walk (section 7). The original text follows. **At 0.20 and 0.25, the spread-box path loses about a third, and its clamp is not the cause.** With the clamp opened to 1000σ, or with no box and no clamp at all, the loss stays (0.68 to 0.74). It shrinks when the claimed spread shrinks: V1 gives 1.10 and 0.94. X3 widens only the noise history and changes nothing at 0.20 and 0.25. So the loss comes from the spread box path's 3×3 edge-stopped filtered sample, whose edge stops scale with the claimed spread (`EdgeStopSpreads` 4). A wide claimed spread lets the filter average the streak's peak with its darker neighbours.
 - **At 0.10, the resolve loses about half before any history** (ray mean 0.465 of L(core)). This pass did not split that half between the ratio estimate's bias (its comment says about a quarter of a small lamp's light) and the ray set. The history then loses another 30%, and that part is the clamp: with no box and no clamp the history keeps 1.15 of the ray mean.
 - **The composite is not the cause.** The image is 0.89 to 1.10 of the slow mean.
 
@@ -136,12 +138,12 @@ The measures check the predictions as follows:
 2. **0.10 lag (#290): confirmed.** V1's lag glow is unchanged (80 against 80). No one-frame box closes it.
 3. **0.20 and 0.25 (#290): partly wrong.** The peaks rose (0.32 to 0.78 and 0.27 to 0.41), but the lag glow barely moved (11 to 10, 4.6 to 4.4). In the walk the box's half width is spreadSigmas × max(spread, noise history), and the noise history is the larger term, as X3 shows. A smaller spread therefore does not narrow the box in the walk. The peaks rose for another reason: the claimed spread is also the scale of the filtered sample's edge stops. A smaller spread stops the filter from averaging the peak away, and the same change lets single bright and dark rays through to the history. That is the grain that comes back: mottle 0.129, shards 32.
 
-The claimed spread drives two things: the box's width and the filtered sample's edge stops. V1 changes both. The grain gate allows no change to the edge stops, and in the walk the box's width does not follow the spread. So no σ alone can close #290 at 0.20 and 0.25.
+(Corrected in section 7: the filter is not the cause of the loss. V1's smaller spread narrowed the box and cut the walk's memory, which raised the peaks.) The claimed spread drives two things: the box's width and the filtered sample's edge stops. V1 changes both. The grain gate allows no change to the edge stops, and in the walk the box's width does not follow the spread. So no σ alone can close #290 at 0.20 and 0.25.
 
 The two issues need different mechanisms:
 
 - **#290 at 0.10** needs a box centre with less variance than one frame (a temporal mean of the sample), or a reprojection that leaves no lag. The resolve's half loss at 0.10 must also be split between the ratio estimate and the ray set.
-- **#290 at 0.20 and 0.25** needs the filtered sample's edge-stop scale separated from the box's spread. The narrow box path keeps 0.96 and 0.94 of the ray mean. This pass did not find out why, and it did not measure that path's grain.
+- **#290 at 0.20 and 0.25** (superseded by section 7) needs the filtered sample's edge-stop scale separated from the box's spread. The narrow box path keeps 0.96 and 0.94 of the ray mean. This pass did not find out why, and it did not measure that path's grain.
 - **#323** has no stratification gain to take at 0.10. At 0.20 and 0.25 a stratified spread is real (0.51 and 0.39 of the independent one), but it is useful there only if the edge stops do not read it.
 
 ## 6. How to reproduce
@@ -150,3 +152,61 @@ The two issues need different mechanisms:
 - Dumps: `docs/research/issue-268-path-trace/scripts/dump.sh <tree> <out> 26,51,64 79 256` with `P268_PREROLL=<phase>`, through `tools/gpu-lock.sh`.
 - Path trace: `pt` from `docs/research/issue-268-path-trace/scripts`, edited by [scripts/ptedit.py](scripts/ptedit.py) for the core-only light.
 - Measures: [scripts/bar290.py](scripts/bar290.py) (with [scripts/meas.py](scripts/meas.py)), [scripts/stages3.py](scripts/stages3.py), [scripts/crops290.py](scripts/crops290.py). The scripts read `$S`, the scratch folder that holds `d/` (dumps) and `pt/`.
+
+## 7. Second pass: guides for the filter's edge stop, and the real cause
+
+Brief: give the 3×3 filter's edge stop a guide that tells a lasting feature from one frame's noise, test the lag risk first, and stop if no guide clears #290's bar. All numbers are on main c62b19407 or research trees on it, doorway walk, worst of phases 0 to 4.
+
+### 7.1 Variants
+
+The patch for all three is [scripts/gedit.py](scripts/gedit.py) (mode 1, 2 or 3). G1's diff is [scripts/g1-history-guide.patch](scripts/g1-history-guide.patch).
+
+- **G1, history guide.** Each tap's edge stop compares the last frame's fast history at the pixel's history place plus the tap's offset with the pixel's own. The scale is half of today's (the fast history's noise against one sample's).
+- **G3, hit-distance guide (this frame alone).** Each tap's edge stop compares its ray's hit distance with the pixel's own, at 0.1 of the farther distance.
+- **F0, no edge stop.** The Gaussian footprint alone. This is a calibration, not a candidate.
+
+### 7.2 Results
+
+| Measure | Bound | main | G1 | G3 | F0 |
+|---|---|---|---|---|---|
+| Walk streak peak / PT, 0.20 | ≥ 1.0 | 0.32 | 0.34 | 0.69 | 0.33 |
+| Walk streak peak / PT, 0.25 | ≥ 0.73 | 0.27 | 0.29 | 0.30 | 0.29 |
+| Lag glow / PT, 0.20 / 0.25 (max over phases) | ≤ main | 10.7 / 4.6 | 10.6 / 4.6 | 10.7 / 4.6 | 10.7 / 4.6 |
+| Walk peak / PT, 0.10 | — | 0.04 | 0.06 | 0.10 (0.10 to 2.40 by phase) | 0.06 |
+| Fringe mottle at 0.20 | ≤ 0.0742 | 0.0701 | 0.0720 | **0.0762** | 0.0712 |
+| Walk dark shard pixels | ≤ 16 | 15 | **22** | **74** | **17** |
+| Side edge at 0.10, walk / still (test, px) | — | 4.97 / 4.94 | 4.95 / 4.98 | 5.25 / 5.15 | 4.99 / 5.02 |
+| Slow history / ray mean, still, 0.20 / 0.25 | — | 0.685 / 0.680 | 0.723 / 0.743 | 1.159 / 0.805 | 0.724 / 0.740 |
+
+![0.20 crops: main, G1, G3, path trace](media/crop-r51-main-g1-g3-pt.png)
+
+![0.25 crops: main, G1, G3, path trace](media/crop-r64-main-g1-g3-pt.png)
+
+No guide clears the bar. G1 does not lag more than main, but it moves the peak by only 0.02 and adds 7 dark shards. G3's edge stop selects taps whose hit matches the pixel's own: when the own ray hits the lamp, it keeps the taps that also hit it. That selection follows the sample's value, so G3 is biased high (1.16 of the ray mean at 0.20, 2.40 of the path trace in one 0.10 phase) and grainy (74 shards). The crops show G3's speckle.
+
+### 7.3 The real cause: the slow history remembers the walk
+
+F0 removes the edge stop and still keeps only 0.71 and 0.67 of the ray mean in the band (with the box opened, `R290_SIGMAS=1000`). A linear 3×3 Gaussian of the ray mean keeps 1.02 and 0.99 there. So the filter does not cause the loss. Section 3's "no box and no clamp" run had spreadSigmas 0, which turns the filter off. It lost as much, which already showed this.
+
+I dumped the time-mean of the fast history and the slow history's length ([scripts/dumpfast.py](scripts/dumpfast.py), [scripts/fm.py](scripts/fm.py), [results/fast-slow-length.txt](results/fast-slow-length.txt)):
+
+| Roughness | Fast history / ray mean | Slow history / ray mean | Slow length in the band (frames) | Slow / ray mean after 1024 still frames | Slow length then |
+|---|---|---|---|---|---|
+| 0.20 | 0.999 | 0.685 | 272 | 0.829 | 550 |
+| 0.25 | 1.000 | 0.680 | 270 | 0.878 | 616 |
+
+The fast history (about 4 frames) matches the ray mean. The slow history in the streak's band is 270 frames long after 256 still frames. So it still holds the walk's frames, when the streak was elsewhere and the band was dark, and the spread box never cut it. Floor pixels away from the lamps keep 1.00. A history that keeps 80 dark walk frames and then averages every still frame gives (t − 80) / t at still frame t. Its mean over frames 64 to 255 is about 0.64, and over frames 64 to 1023 about 0.83. The measured values are 0.69 and 0.83 at 0.20.
+
+So #290's "still gap" and its walk loss have one cause, the lag:
+
+- Under the walk, the streak arrives at a pixel whose slow history is long and dark. The spread box is wider than the arrival's step, so its clamp moves the history little, and the anti-lag does not cut the length. The streak reads at about a third.
+- Where the streak leaves, the same long history keeps its light. That is the lag glow above the lamps.
+- The box is wide because its half width is spreadSigmas × max(one frame's claimed spread, the noise history). X3 showed that the noise history sets it under the walk.
+
+What this predicts:
+
+- A box that detects the streak's arrival, and cuts the length, should raise the walk peak and lower the lag glow together. A guide in the filter cannot do this, because the filter changes the sample and not the history's length.
+- The fast history is an unbiased, lower-variance reference here (0.999 of the ray mean). A box centred on the fast history's 3×3 neighbourhood, as the narrow box is, gives 0.96 and 0.94 in the still. That box was replaced by the spread box in #268 for its grain. So the next candidate is an anti-lag cut that compares the slow history with the fast history, keeps the spread box's clamp, and is gated by the grain bounds.
+- At 0.10 the same memory adds to the rare-target loss (#329): the slow history there is also 0.71 of the ray mean at 256 frames, and 0.85 at 1024.
+
+#290's issue text names the filter as the cause. That diagnosis comes from my first pass and is wrong. The issue should name the slow history's uncut length under the walk.

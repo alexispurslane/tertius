@@ -1,0 +1,5 @@
+S=$S; W=/home/alexis/.t3/worktrees/tertius
+for n in $VARIANTS; do (cd $W/r290-$n && nix develop --command bash -c "dotnet build tests/Tertius.Rendering.Tests -c Checked -v quiet -nologo -clp:ErrorsOnly -nodeReuse:false > $S/build-$n.log 2>&1"; echo "build $n $?" >> $S/gv.status) & done; wait
+for n in $VARIANTS; do cd $W/r290-$n; for k in 0 1 2 3 4; do nix develop --command bash -c "P268_PREROLL=$k P268_SCENE=0 bash $S/pt/dump.sh $W/r290-$n $S/d/$n-p$k 26,51,64 79 256"; done; echo "dump $n" >> $S/gv.status; done
+for n in $VARIANTS; do cd $W/r290-$n; for k in 0 1 2 3 4; do nix develop --command bash -c "P300_PREROLL=$k TERTIUS_TEST_REPORT=$S/gate/se-$n-p$k.txt bash tools/gpu-lock.sh --shared $S/gate/se-$n-p$k.lock.log tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests -method '*ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo' -method '*ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid' -method '*ASmoothFloorsWalkedReflectionHoldsNoDarkShards' -method '*ASmoothFloorsStillReflectionHoldsNoDarkShards' -parallel none > /dev/null 2>&1"; echo "se $n p$k $?" >> $S/gv.status; done; done
+echo 0 > $S/gv.exit
