@@ -208,14 +208,15 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// With <paramref name="turn"/>, the whole scene turns with the eye by that many rad per frame (<see cref="Turn"/>), so
     /// the eye sees the same view. With <paramref name="stillDoorway"/>, the doorway stands still in the world while the
     /// rest turns. A metal floor has <paramref name="roughness"/>. With <paramref name="swing"/>, a block swings
-    /// (<see cref="Swing"/>).
+    /// (<see cref="Swing"/>). Before all of them, <paramref name="preroll"/> frames draw with nothing moving (<see cref="NoisePhases"/>).
     /// </summary>
     private static List<float[,]> StillFrames(
         bool metal,
         float turn = 0,
         bool stillDoorway = false,
         float roughness = MetalRoughness,
-        SwingingBlock? swing = null
+        SwingingBlock? swing = null,
+        int preroll = 0
     )
     {
         VulkanRenderer renderer = Demo();
@@ -240,6 +241,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
                 drawn++;
                 Step(renderer, scene);
             }
+            for (int frame = 0; frame < preroll; frame++)
+                Step(renderer, scene);
             for (int frame = 0; frame < SettlingFrames; frame++)
                 Next();
             var frames = new List<float[,]>();
@@ -367,11 +370,26 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsAtTwiceTheDecksRateStaysCalmAndFollows()
     {
-        float flicker = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true).Flicker;
-        float lag = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false).Lag;
-        output.WriteLine($"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate");
-        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the long history carries a slow change of the light");
-        lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
+        IReadOnlyList<(int Preroll, (float Flicker, float Lag) Value)> readings = NoisePhases.Read(preroll =>
+            (
+                Flicker: UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true, preroll: preroll).Flicker,
+                Lag: UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false, preroll: preroll).Lag
+            )
+        );
+        foreach ((int preroll, (float flicker, float lag)) in readings)
+            TestReport.Write(
+                $"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate, preroll {preroll}"
+            );
+        foreach ((int preroll, (float flicker, float lag)) in readings)
+        {
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LampFlickerBound,
+                    $"the long history carries a slow change of the light (preroll {preroll})"
+                );
+            lag.Should().BeLessThanOrEqualTo(TurnLagBound, $"the box follows what the long history misses (preroll {preroll})");
+        }
     }
 
     /// <summary>
@@ -398,9 +416,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalm()
     {
-        float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true).Flicker;
-        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate");
-        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the history's weight rises smoothly with the change");
+        IReadOnlyList<(int Preroll, float Value)> flickers = NoisePhases.Read(preroll =>
+            UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, preroll: preroll).Flicker
+        );
+        foreach ((int preroll, float flicker) in flickers)
+            TestReport.Write($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, preroll {preroll}");
+        foreach ((int preroll, float flicker) in flickers)
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LampFlickerBound,
+                    $"the history's weight rises smoothly with the change (preroll {preroll})"
+                );
     }
 
     /// <summary>
@@ -412,9 +439,20 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalmWhileABlockSwingsBehindTheEye()
     {
-        float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true).Flicker;
-        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging");
-        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the reflection reads the change of its own cells");
+        IReadOnlyList<(int Preroll, float Value)> flickers = NoisePhases.Read(preroll =>
+            UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true, preroll: preroll).Flicker
+        );
+        foreach ((int preroll, float flicker) in flickers)
+            TestReport.Write(
+                $"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging, preroll {preroll}"
+            );
+        foreach ((int preroll, float flicker) in flickers)
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LampFlickerBound,
+                    $"the reflection reads the change of its own cells (preroll {preroll})"
+                );
     }
 
     /// <summary>
@@ -482,8 +520,15 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// columns that the light moved per frame, a line's slope over the last <see cref="LagFitFrames"/> frames, times
     /// <paramref name="turn"/>. With no turn, it is 0. With <paramref name="swing"/>, the black block swings behind the
     /// eye all the while.
+    /// Before all of them, <paramref name="preroll"/> frames draw at the first pose with nothing moving
+    /// (<see cref="NoisePhases"/>).
     /// </summary>
-    private static (float Flicker, float Lag) UnderATurningDistantLight(float turn, bool lamps, bool swing = false)
+    private static (float Flicker, float Lag) UnderATurningDistantLight(
+        float turn,
+        bool lamps,
+        bool swing = false,
+        int preroll = 0
+    )
     {
         VulkanRenderer renderer = Demo();
         try
@@ -504,6 +549,12 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             scene.Instances[1] = doorway;
             RenderInstance[] start = [.. scene.Instances];
             const int turning = SettlingFrames + BoilFrames;
+            for (int frame = 0; frame < preroll; frame++)
+            {
+                Turn(scene: scene, start: start, angle: -turn * (turning - 1), step: 0);
+                scene.Instances[1] = start[1];
+                Step(renderer, scene);
+            }
             var frames = new List<float[]>();
             var middles = new List<float>();
             for (int drawn = 0; drawn < turning; drawn++)
@@ -607,14 +658,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AMovedLightDrawsNoProbeTilesOnTheFloor(bool metal)
     {
-        (float columns, float rows) = TileEdgeRatios(
-            StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView)
+        IReadOnlyList<(int Preroll, (float Columns, float Rows) Value)> readings = NoisePhases.Read(preroll =>
+            TileEdgeRatios(StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView, preroll: preroll))
         );
-        output.WriteLine(
-            $"change across the tiles' edges {columns:F4} times that around them in columns and {rows:F4} in rows, "
-                + $"{(metal ? "metal 0.38" : "matte")} floor"
-        );
-        Math.Max(columns, rows).Should().BeLessThanOrEqualTo(TileEdgeBound, "the moved mark follows no tile's edge");
+        foreach ((int preroll, (float columns, float rows)) in readings)
+            TestReport.Write(
+                $"change across the tiles' edges {columns:F4} times that around them in columns and {rows:F4} in rows, "
+                    + $"{(metal ? "metal 0.38" : "matte")} floor, preroll {preroll}"
+            );
+        foreach ((int preroll, (float columns, float rows)) in readings)
+            Math.Max(columns, rows)
+                .Should()
+                .BeLessThanOrEqualTo(TileEdgeBound, $"the moved mark follows no tile's edge (preroll {preroll})");
     }
 
     /// <summary>A block that glows as bright as the doorway and swings 4.5 m above the floor and 8 m ahead of the eye.</summary>

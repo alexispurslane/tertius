@@ -12,7 +12,7 @@ namespace Tertius.Rendering.Tests;
 /// (#281's research record on branch research-281-D2, docs/research/issue-281/round2/results.txt). The rays' core corrects the probes' read.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
+public sealed class RoughReflectionEdgeTests
 {
     /// <summary>The eye pitched 15° down, as a walker looks at the floor ahead.</summary>
     private static readonly Quaternion Look = Gpu.PitchDown(15 * MathF.PI / 180);
@@ -50,19 +50,27 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
         float contactBound
     )
     {
-        float[,] image = StillPanel(roughness255 / 255f);
-        float far = WidthOf(image, lowest: 1.2f, highest: 2.0f);
-        float contact = WidthOf(image, lowest: 0.02f, highest: 0.20f);
-        string line =
-            $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2})";
-        output.WriteLine(line);
-        TestReport.Write(line);
-        far.Should().BeLessThanOrEqualTo(farBound, line);
-        contact.Should().BeLessThanOrEqualTo(contactBound, line);
+        IReadOnlyList<(int Preroll, (float Far, float Contact) Value)> readings = NoisePhases.Read(preroll =>
+        {
+            float[,] image = StillPanel(roughness255 / 255f, preroll);
+            return (Far: WidthOf(image, lowest: 1.2f, highest: 2.0f), Contact: WidthOf(image, lowest: 0.02f, highest: 0.20f));
+        });
+        string LineOf(int preroll, float far, float contact) =>
+            $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2}), preroll {preroll}";
+        foreach ((int preroll, (float far, float contact)) in readings)
+            TestReport.Write(LineOf(preroll, far, contact));
+        foreach ((int preroll, (float far, float contact)) in readings)
+        {
+            far.Should().BeLessThanOrEqualTo(farBound, LineOf(preroll, far, contact));
+            contact.Should().BeLessThanOrEqualTo(contactBound, LineOf(preroll, far, contact));
+        }
     }
 
-    /// <summary>The luminance of the panel over a floor of <paramref name="roughness"/> after <see cref="StillFrames"/> still frames.</summary>
-    private static float[,] StillPanel(float roughness)
+    /// <summary>
+    /// The luminance of the panel over a floor of <paramref name="roughness"/> after <paramref name="preroll"/> and then
+    /// <see cref="StillFrames"/> still frames (<see cref="NoisePhases"/>).
+    /// </summary>
+    private static float[,] StillPanel(float roughness, int preroll)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -86,7 +94,7 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
                     size: new(10, 3, 0.1f)
                 )
             );
-            for (int still = 0; still < StillFrames; still++)
+            for (int still = 0; still < preroll + StillFrames; still++)
             {
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);

@@ -11,7 +11,7 @@ public sealed class NoisePhasesTests
     {
         List<int> ran = [];
 
-        IReadOnlyList<PhaseReading<int>> readings = NoisePhases.Read(
+        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(
             measure: preroll =>
             {
                 ran.Add(preroll);
@@ -21,7 +21,7 @@ public sealed class NoisePhasesTests
         );
 
         ran.Should().Equal([0], "the suite's default phase renders no preroll");
-        readings.Should().Equal([new PhaseReading<int>(Preroll: 0, Value: 0)]);
+        readings.Should().Equal([(Preroll: 0, Value: 0)]);
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class NoisePhasesTests
     {
         List<int> ran = [];
 
-        IReadOnlyList<PhaseReading<int>> readings = NoisePhases.Read(
+        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(
             measure: preroll =>
             {
                 ran.Add(preroll);
@@ -42,20 +42,20 @@ public sealed class NoisePhasesTests
         readings
             .Should()
             .Equal([
-                new PhaseReading<int>(Preroll: 0, Value: 1),
-                new PhaseReading<int>(Preroll: 37, Value: 38),
-                new PhaseReading<int>(Preroll: 101, Value: 102),
-                new PhaseReading<int>(Preroll: 211, Value: 212),
-                new PhaseReading<int>(Preroll: 503, Value: 504),
+                (Preroll: 0, Value: 1),
+                (Preroll: 37, Value: 38),
+                (Preroll: 101, Value: 102),
+                (Preroll: 211, Value: 212),
+                (Preroll: 503, Value: 504),
             ]);
     }
 
     [Fact]
     public void ARunOfOnePhaseMeasuresThatPrerollAlone()
     {
-        IReadOnlyList<PhaseReading<int>> readings = NoisePhases.Read(measure: preroll => preroll, setting: "211");
+        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(measure: preroll => preroll, setting: "211");
 
-        readings.Should().Equal([new PhaseReading<int>(Preroll: 211, Value: 211)]);
+        readings.Should().Equal([(Preroll: 211, Value: 211)]);
     }
 
     [Theory]
