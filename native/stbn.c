@@ -36,10 +36,7 @@ static const double SigmaSpace = 2.1, SigmaTime = 1.9;
 
 static uint8_t radial[Frames][Side][Side], angle[Frames][Side][Side];
 static int64_t spaceWeight[2 * Reach + 1][2 * Reach + 1], timeWeight[TimeReach + 1];
-// exp(-|dv|) of two values whose radial bytes differ by dr and whose angle bytes lie da apart around the circle, each
-// distance over its own range (255 plain, 128 around the circle), so that the swaps spread both bytes. A joint distance
-// of the raw bytes gave the radial byte twice the angle's range, and the swaps left the angle byte near white noise: a
-// neighbour correlation of -0.053 against the radial byte's -0.187 (#281, docs/research/issue-281/design-d2, section 16).|dv|) of two values whose radial bytes differ by dr and whose angle bytes lie da apart around the circle.
+// exp(-|dv|) of two values whose radial bytes differ by dr and whose angle bytes lie da apart around the circle.
 static int64_t valueWeight[256][129];
 
 static uint64_t state = 0x9E3779B97F4A7C15ull;
@@ -136,7 +133,7 @@ static void makeTables(void)
         timeWeight[dt] = llround(1024.0 * exp(-(dt * dt) / (SigmaTime * SigmaTime)));
     for (int dr = 0; dr < 256; dr++)
         for (int da = 0; da <= 128; da++)
-            valueWeight[dr][da] = llround(1048576.0 * exp(-sqrt((dr / 255.0) * (dr / 255.0) + (da / 128.0) * (da / 128.0))));
+            valueWeight[dr][da] = llround(1048576.0 * exp(-sqrt((double)(dr * dr + da * da)) / 256.0));
 }
 
 static void seed(void)
