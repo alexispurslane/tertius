@@ -35,8 +35,9 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
     ///
     /// At 0.25 the contact read 6.09 px from 2026-12-12 until #281's review. A bisect had found the cause in main's #292:
     /// its known share in the probes' filter, harmonics and integrate took the contact from 5.86 px to 6.30 px. Since a
-    /// ray outside a pixel's core weighs 0, the contact reads 5.47 to 5.60 px over five noise phases, so the bound is
-    /// round 2's B plus 10 % again. Main has no rays at 0.25, and its probes' fan reads 26 px there (#281's research
+    /// ray outside a pixel's core weighs 0 where a ray in the core weighs above 0, the contact reads 5.64 to 5.89 px over
+    /// five noise phases, so the bound is round 2's B plus 10 % again. Main has no rays at 0.25, and its probes' fan
+    /// reads 26 px there (#281's research
     /// record on branch research-281-D2, docs/research/issue-281/design-d2).
     /// </summary>
     [Theory]

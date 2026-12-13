@@ -668,22 +668,20 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
 // sender drew it, for the ratio estimate Σ w L / Σ w. The receiver and the senders can be any tracing pixels, the
 // receiver itself among them for its own ray. The direction toward the hit runs from the receiver's own origin to the
 // sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps `direction`. A ray of density 0
-// weighs 0, and so does a ray toward a hit outside the receiver's own core (reflection_core.glsl): the rays estimate the
-// core's light, L_rays(core), and the probes carry the rest of the lobe (#281). A neighbor's core lies beside the
-// receiver's, so some of its rays fall in the receiver's tail. Weighed by the whole lobe, they widened the panel's
-// reflected edge at roughness 0.25 from 27.8 to 28.4 px far up and from 5.6 to 6.0 px at the contact, worst of five
-// noise phases. A ray that the
-// receiver's lobe would rarely draw counts little against the rays that its lobe favors, however near its sender lies.
+// weighs 0. `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl):
+// the rays estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve
+// takes the rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe
+// would rarely draw counts little against the rays that its lobe favors, however near its sender lies.
 // The ratio's variance is lower than that of the sum Σ w L over every sender's density, and the sum widened a smooth
 // floor's lamp halos to 265 pixels, against the path trace's 201. But the ratio's normalization loses light where a few
 // rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at roughness 0.1 and 25.5 % less
 // at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
 vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
-    vec3 direction, float hitDistance, float density)
+    vec3 direction, float hitDistance, float density, out bool inCore)
 {
     vec3 toward = hitDistance > 0.0 ? normalize(senderOrigin + direction * hitDistance - receiver.origin) : direction;
-    bool inCore = reflectionDensity(receiver, toward) > 0.0;
-    return density > 0.0 && inCore ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
+    inCore = reflectionDensity(receiver, toward) > 0.0;
+    return density > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
 }
 
 // The half bits of log2 of a density: a reflection ray's density passes 65,504, the largest half float, at the roughness

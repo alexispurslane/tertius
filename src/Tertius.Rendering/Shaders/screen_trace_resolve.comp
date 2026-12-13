@@ -6,10 +6,10 @@
 // neighbors' rays at its own density along them blurred a smooth floor's reflection: the doorway's edge 2.4 px wider
 // than the path trace's at roughness 0.1, and each lamp a round halo of 45 % more pixels.
 //
-// Each ray counts by the pixel's own lobe toward the ray's hit over the density with which the ray's sender drew it, and
-// not at all where that direction lies outside the pixel's own core (borrowedRayWeight). The sample is the ratio
-// estimate Σ w L / Σ w. It keeps the path trace's sharp edges and halos, but its normalization loses about a quarter of
-// a small lamp's reflected light (borrowedRayWeight).
+// Each ray counts by the pixel's own lobe toward the ray's hit over the density with which the ray's sender drew it
+// (borrowedRayWeight). The sample is the ratio estimate Σ w L / Σ w over the rays toward hits in the pixel's own core,
+// or over the rays outside it where no ray in the core weighs above 0 (fittingRaysOf). It keeps the path trace's sharp
+// edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
 //
 // The rays draw only the lobe's 7.2° core (#281, reflection_core.glsl), and five rays per pixel left the core's estimate
 // grainy at roughness 0.2 and 0.25. So a pixel also takes up to FootprintBlocks block rays from the screen footprint of
@@ -115,16 +115,47 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
 #endif
 }
 
+// No rays yet.
+FittingRays noRays()
+{
+    FittingRays rays;
+    rays.scale = 0.0;
+    rays.weights = vec3(0.0);
+    rays.light = vec3(0.0);
+    rays.luminanceWeights = 0.0;
+    rays.squaredWeights = 0.0;
+    rays.crossMoment = 0.0;
+    rays.squares = noSquares();
+    rays.ageCode = 0u;
+    rays.moved = false;
+#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+    rays.seenCode = 0u;
+#endif
+    return rays;
+}
+
+// The rays that fit a pixel, apart by whether the direction toward their hit lies in the pixel's own core
+// (borrowedRayWeight).
+struct CoreSplit
+{
+    FittingRays core;
+    FittingRays outside;
+};
+
 // Adds the ray of `record`, which the tracing pixel `s` drew, to the rays that fit the pixel p, at ω = w at its sender's
 // density and ℓ = L, and lowers `nearestHit` to the ray's hit distance.
-void addSenderRay(inout FittingRays rays, inout float nearestHit, TracingPixel p, SurfaceLobes lobes,
+void addSenderRay(inout CoreSplit rays, inout float nearestHit, TracingPixel p, SurfaceLobes lobes,
     MaterialFactors factors, TracingPixel s, RayRecord record)
 {
     vec3 direction = directionOfCode(record.ray.xy);
     float h = record.light.a;
-    vec3 weight = borrowedRayWeight(p, lobes, factors, s.origin, direction, h, densityOfCode(record.ray.z));
+    bool inCore;
+    vec3 weight = borrowedRayWeight(p, lobes, factors, s.origin, direction, h, densityOfCode(record.ray.z), inCore);
     bool brings = (record.ray.w & RayTraced) != 0u && dot(direction, p.s.geometricNormal) > 0.0;
-    addRay(rays, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
+    if (inCore)
+        addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
+    else
+        addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
     if (h > 0.0 && (nearestHit == 0.0 || h < nearestHit))
         nearestHit = h;
 }
@@ -139,7 +170,7 @@ void addSenderRay(inout FittingRays rays, inout float nearestHit, TracingPixel p
 // over the pixel's angle. With no hit the share h / (d + h) is 1. Without h, the footprint reached about 14 px along at
 // roughness 0.2, and the lamps' rays spread their reflections from 233 to 344 px above a tenth of the peak, against the
 // path trace's 266.
-void addFootprintRays(inout FittingRays rays, ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors,
+void addFootprintRays(inout CoreSplit rays, ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors,
     float nearestHit)
 {
     ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
@@ -178,21 +209,17 @@ void addFootprintRays(inout FittingRays rays, ivec2 pixel, TracingPixel p, Surfa
 // The rays that fit the pixel: its own ray where the plan gave it one, the ray of each of its four nearest blocks, its own
 // block and the three beside the pixel's corner of it, whose chosen pixel is the pixel or fits it, and the footprint's
 // (addFootprintRays). A block's chosen pixel is the sender of its ray.
+//
+// The pixel takes the rays toward hits in its own core, or the rays outside the core where none in it weighs above 0.
+// Near a contact, as along the foot of #281's doorway, the hits lie about 0.14 m away, so a neighbor's hit lies far
+// outside the pixel's core, and a pixel without its own ray often had no ray of weight above 0. It then held a sample of
+// no light, and the core's correction c (L_rays(core) − L_probes(core)) drew a row of dark specks along the doorway's
+// foot at roughness 0.25 and up, up to 60 in a frame, that crawled from frame to frame. The rays outside the core still
+// see the light near it. Weighed in the core alone where it has rays, the panel's reflected edge at roughness 0.25 is
+// 27.8 px wide far up and 5.9 px at the contact, against 28.4 and 6.0 px with every ray, worst of five noise phases.
 FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, uint plan)
 {
-    FittingRays rays;
-    rays.scale = 0.0;
-    rays.weights = vec3(0.0);
-    rays.light = vec3(0.0);
-    rays.luminanceWeights = 0.0;
-    rays.squaredWeights = 0.0;
-    rays.crossMoment = 0.0;
-    rays.squares = noSquares();
-    rays.ageCode = 0u;
-    rays.moved = false;
-#ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
-    rays.seenCode = 0u;
-#endif
+    CoreSplit rays = CoreSplit(noRays(), noRays());
     float nearestHit = 0.0;
     if ((plan & PlanOwnReflection) != 0u)
         addSenderRay(rays, nearestHit, p, lobes, factors, p, recordAt(pixel, plan));
@@ -210,7 +237,7 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
         addSenderRay(rays, nearestHit, p, lobes, factors, c, RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block)));
     }
     addFootprintRays(rays, pixel, p, lobes, factors, nearestHit);
-    return rays;
+    return rays.core.scale > 0.0 ? rays.core : rays.outside;
 }
 
 // The standard deviation of the ratio estimate's luminance m: √(Σ ω² (ℓ − m)²) / Σ ω, expanded into the sums of
