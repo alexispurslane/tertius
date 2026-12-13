@@ -36,6 +36,7 @@ tools/test_gpu_lock.py tests that each lock judges the other's record as the oth
 """
 
 import argparse
+import contextlib
 import json
 import os
 import secrets
@@ -340,6 +341,37 @@ def _test_projects(root, module, folder):
     return [(project / t).resolve().relative_to(root.resolve()) for t in tests]
 
 
+# The xunit configuration file that a test host reads from its output folder.
+XUNIT_CONFIG = 'xunit.runner.json'
+
+
+@contextlib.contextmanager
+def stop_on_fail(folders):
+    """While the block runs, each output folder in folders holds an xunit.runner.json with stopOnFail, on top of the
+    settings of the project's own file if it has one. A test host then ends a run at its first failing test, so a
+    killed mutant costs the time to its first failure, not the time of all its covering tests: Stryker.NET 5.0.0 has no
+    bail of its own under the MTP runner (issue #115). Afterwards each folder holds what it held before."""
+    saved = {}
+    try:
+        for folder in folders:
+            path = Path(folder) / XUNIT_CONFIG
+            saved[path] = path.read_text() if path.exists() else None
+            settings = json.loads(saved[path]) if saved[path] else {}
+            path.write_text(json.dumps({**settings, 'stopOnFail': True}, indent=1) + '\n')
+        yield
+    finally:
+        for path, text in saved.items():
+            if text is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(text)
+
+
+def _output_folders(root, tests):
+    """The Checked output folders of the test projects, each the folder that holds the project's test assembly."""
+    return [p.parent for t in tests for p in (root / t.parent / 'bin' / config.CONFIGURATION).glob(f'*/{t.stem}.dll')]
+
+
 def _rebuild(root, tests, folder, say):
     """Builds each test project in Checked after a Stryker run. A plain incremental build copies the module's real
     assembly back over Stryker's mutated one."""
@@ -366,9 +398,13 @@ def run_module(root, module, folder, lock, say=_say):
         return [p for t in tests for p in (root / t.parent / 'bin' / config.CONFIGURATION).glob(f'*/Tertius.{module}.dll')]
 
     watch = Watch(folder / 'processes.log', folder / 'out' / 'logs', copies)
+    # The stopOnFail file goes into the output folders, so each test project needs a build first.
+    if len(_output_folders(root, tests)) < len(tests):
+        _rebuild(root, tests, folder, say)
     try:
-        code, _, _, seconds = run_logged(stryker_command(folder), root / 'src' / f'Tertius.{module}', folder / 'run.out',
-                                         started=watch.start)
+        with stop_on_fail(_output_folders(root, tests)):
+            code, _, _, seconds = run_logged(stryker_command(folder), root / 'src' / f'Tertius.{module}',
+                                             folder / 'run.out', started=watch.start)
     finally:
         _rebuild(root, tests, folder, say)
     problems = [f'{Path(p).relative_to(root)} lost Stryker\'s mutated assembly while the mutants ran: a build of this '
