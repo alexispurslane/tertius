@@ -127,6 +127,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
         this.targets = targets;
         this.surfaces = surfaces;
         this.scratch = scratch;
+        scratch.Reserve(parts);
 
         Name = name;
         HistoryMode = parameters.Light == SignalLight.Specular ? scratch.HistoryMode : SpecularHistoryMode.Original;
