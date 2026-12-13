@@ -32,7 +32,8 @@ public sealed class RoughReflectionEdgeTests
     /// The widest contact edge at roughness 0.25 (#314): main c62b19407 reads 5.87, 7.16, 8.73, 7.10 and 5.83 px at seeds
     /// 0, 37, 101, 211 and 503, and its worst plus one deviation (1.06 px) gives 9.79 px. The old bound was #281's
     /// Expected 2, 5.94 px (round 2's design B plus 10 %), whose evidence of 5.64 to 5.89 px came from noise phases 0 to 4,
-    /// one lucky window of draws.
+    /// one lucky window of draws. That feature target is missed by main at seeds 37, 101 and 211, and the orchestrator of
+    /// #314 approved this move on 2026-12-13.
     /// </summary>
     private static readonly float Contact25 = NoisePhases.BoundFromMain(
         locked: 5.4f * 1.1f,
@@ -43,7 +44,7 @@ public sealed class RoughReflectionEdgeTests
     /// The widest far and contact edges at roughness 0.5 (#314): main c62b19407 reads 92.10, 94.69, 97.19, 93.58 and
     /// 92.74 px far and 29.45, 34.96, 29.38, 33.90 and 30.81 px at the contact, at seeds 0, 37, 101, 211 and 503. Its
     /// worst plus one deviation gives 98.98 px far (deviation 1.79 px) and 37.27 px at the contact (deviation 2.31 px).
-    /// The old bounds were main 58eee5bde's 92.89 and 31.73 px at noise phase 0, plus 0.05 px.
+    /// The old bounds were main 58eee5bde's 92.89 and 31.73 px at noise phase 0, plus 0.05 px. The orchestrator of #314 approved this move on 2026-12-13.
     /// </summary>
     private static readonly float Far50 = NoisePhases.BoundFromMain(
             locked: 92.94f,

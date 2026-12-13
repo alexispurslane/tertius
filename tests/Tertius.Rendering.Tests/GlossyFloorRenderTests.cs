@@ -647,7 +647,11 @@ public sealed class GlossyFloorRenderTests
     /// quarter of old main's count speaks of the typical frame. The count scatters from seed to seed: main c62b19407 reads
     /// 15, 6, 12, 8 and 19 pixels at 0.2 (mean 12, deviation 4.7) and 10, 6, 14, 7 and 16 at 0.3 (mean 10.6, deviation
     /// 3.9) at seeds 0, 37, 101, 211 and 503. A worst of five would measure the luckiest window of draws, not the change,
-    /// and a bound of main's worst plus one deviation, 24 at 0.2, would let the typical count double at one seed.
+    /// and a bound of main's worst plus one deviation, 24 at 0.2, would let the typical count double at one seed. Main
+    /// misses the quarter at seed 503 at 0.2 (19 pixels, 16 allowed), so the orchestrator of #314 decided this row on
+    /// 2026-12-13: the walked shards gate on the mean, and the mean reads all five seeds in every run. That costs the
+    /// default suite 20 walks instead of 4, about 25 s against 6 s on aleph. The still shards keep their bound at each
+    /// seed, which main meets at every seed.
     /// </remarks>
     [Theory]
     [InlineData(26, MainDarkShards10)]
@@ -843,8 +847,8 @@ public sealed class GlossyFloorRenderTests
     /// <summary>
     /// On the walk, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more than #281's reflection
     /// did at roughness 0.2 (#300, expected 2): the root mean square of the walked light less its 5 × 5 mean over the
-    /// band, as a share of the reflection's full light above the fade (the plateau, <see cref="FootBandOf"/>). The bound
-    /// <paramref name="foot"/>, <see cref="FootGrainLock20"/> and its neighbors, is a lock against regression at each
+    /// band, as a share of the reflection's full light above the fade (the plateau, <see cref="FootBandOf"/>). The bound,
+    /// <see cref="FootGrainLock20"/> and its neighbors, is a lock against regression at each
     /// roughness, not a claim that the grain is gone. The footprint's ray count (FootprintBlocks in
     /// screen_trace_resolve.comp) decides how far the resolve reduces it. The plain walk videos at 0.2 and 0.25 stay part
     /// of the check (#281's research record on branch research-281-D2, docs/research/issue-281/design-d2).
@@ -858,11 +862,18 @@ public sealed class GlossyFloorRenderTests
     /// no weaker to the eye.
     /// </summary>
     [Theory]
-    [InlineData(51, FootGrainLock20)]
-    [InlineData(64, FootGrainLock25)]
-    [InlineData(77, FootGrainLock30)]
-    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanItsLockUnderAWalkingEye(int roughness255, float foot)
+    [InlineData(51)]
+    [InlineData(64)]
+    [InlineData(77)]
+    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanItsLockUnderAWalkingEye(int roughness255)
     {
+        float foot = roughness255 switch
+        {
+            51 => FootGrainLock20,
+            64 => FootGrainLock25,
+            77 => FootGrainLock30,
+            _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No foot grain lock here."),
+        };
         IReadOnlyList<(int Seed, float Value)> grains = NoisePhases.Read(seed =>
         {
             WalkFrames frames = Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed);
@@ -1031,18 +1042,34 @@ public sealed class GlossyFloorRenderTests
                 );
     }
 
-    /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) at e0cf1a686, before #284, at roughness 0.2.</summary>
+    /// <summary>
+    /// Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) at e0cf1a686, before #284, at roughness 0.2: a feature
+    /// target read in one run at the draw index alone, which is seed 0 (the tests had no noise phases before #314).
+    /// </summary>
     private const float MainDoorEdgeLag20 = 0.4068f;
 
     /// <summary>
-    /// The foot grain locks (<see cref="FootGrainOf"/>) at roughness 0.2, 0.25 and 0.3: the worst of noise phases 0 to 4 on
-    /// #281's final rays, which take the rays outside a pixel's core where none in it weighs above 0, plus about 6.5 %.
-    /// Those rays read 0.0121 to 0.0126 at 0.2, 0.0074 to 0.0080 at 0.25 and 0.0049 to 0.0053 at 0.3. Main 5aa68b372
-    /// reads 0.0080 at 0.2 and 0.0007 at 0.25, where its probes alone reflect.
+    /// The foot grain locks (<see cref="FootGrainOf"/>) at roughness 0.2, 0.25 and 0.3, regression locks on #281's final
+    /// rays, which are main's rays since #281 merged (#314, <see cref="NoisePhases.BoundFromMain"/>). Each is the larger of
+    /// its locked value and main's worst over seeds 0, 37, 101, 211 and 503 plus one deviation. Main c62b19407 and main
+    /// 24ac4fbe9 read the same values: 0.0121, 0.0130, 0.0123, 0.0127 and 0.0122 at 0.2 (worst plus one deviation 0.0133),
+    /// 0.0080, 0.0074, 0.0072, 0.0081 and 0.0072 at 0.25 (0.00849), and 0.0053, 0.0051, 0.0050, 0.0052 and 0.0051 at 0.3
+    /// (0.0054). So the locked values hold: 0.0134, 0.0085 and 0.0057, which were the worst of the old noise phases 0 to 4,
+    /// one window of adjacent draws, plus about 6.5 %. Main 5aa68b372, before #281, reads 0.0080 at 0.2 and 0.0007 at 0.25,
+    /// where its probes alone reflect.
     /// </summary>
-    private const float FootGrainLock20 = 0.0134f,
-        FootGrainLock25 = 0.0085f,
-        FootGrainLock30 = 0.0057f;
+    private static readonly float FootGrainLock20 = NoisePhases.BoundFromMain(
+            locked: 0.0134f,
+            mainAtSeeds: [0.0121f, 0.0130f, 0.0123f, 0.0127f, 0.0122f]
+        ),
+        FootGrainLock25 = NoisePhases.BoundFromMain(
+            locked: 0.0085f,
+            mainAtSeeds: [0.0080f, 0.0074f, 0.0072f, 0.0081f, 0.0072f]
+        ),
+        FootGrainLock30 = NoisePhases.BoundFromMain(
+            locked: 0.0057f,
+            mainAtSeeds: [0.0053f, 0.0051f, 0.0050f, 0.0052f, 0.0051f]
+        );
 
     /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
     private const int DoorMargin = 15;
@@ -1146,14 +1173,23 @@ public sealed class GlossyFloorRenderTests
         return band;
     }
 
-    /// <summary>Main's grain off the edges at d5d57e2e3, before #268, at roughness 0.2.</summary>
+    /// <summary>
+    /// Main's grain off the edges at d5d57e2e3, before #268, at roughness 0.2: a feature target read in one run at the
+    /// draw index alone, which is seed 0 (the tests had no noise phases before #314).
+    /// </summary>
     private const float MainGrainOffEdges20 = 0.0138f;
 
-    /// <summary>Main's dark shard pixels at d5d57e2e3 (<see cref="DarkShardsOf"/>), at roughness 0.1 and 0.2.</summary>
+    /// <summary>
+    /// Main's dark shard pixels at d5d57e2e3 (<see cref="DarkShardsOf"/>), at roughness 0.1 and 0.2: feature targets read
+    /// in one run at the draw index alone, which is seed 0 (the tests had no noise phases before #314).
+    /// </summary>
     private const int MainDarkShards10 = 335,
         MainDarkShards20 = 64;
 
-    /// <summary>Main's measures at d5d57e2e3, before #268, at roughness 0.1 and 0.2.</summary>
+    /// <summary>
+    /// Main's measures at d5d57e2e3, before #268, at roughness 0.1 and 0.2: feature targets read in one run at the draw
+    /// index alone, which is seed 0 (the tests had no noise phases before #314).
+    /// </summary>
     private const float MainEdgeError10 = 0.5827f,
         MainEdgeError20 = 0.7811f,
         MainFringeMottle10 = 0.2118f,
@@ -1260,7 +1296,7 @@ public sealed class GlossyFloorRenderTests
     /// The widest side edge, in px, of the still reflection at roughness 0.1 (#314, <see cref="NoisePhases.BoundFromMain"/>):
     /// main c62b19407 reads 4.90, 4.95, 4.91, 5.07 and 4.95 px at seeds 0, 37, 101, 211 and 503, and its worst plus one
     /// deviation (0.061 px) gives 5.13 px. The old bound was <see cref="WidestSideEdge10"/>, 5.0 px, from noise phases 0
-    /// to 4, one window of draws. The walk keeps 5.0 px: its worst plus one deviation reads 4.86 px.
+    /// to 4, one window of draws. The walk keeps 5.0 px: its worst plus one deviation reads 4.86 px. The orchestrator of #314 approved this move on 2026-12-13.
     /// </summary>
     private static readonly float StillWidestSideEdge10 = NoisePhases.BoundFromMain(
         locked: WidestSideEdge10,
@@ -1271,7 +1307,8 @@ public sealed class GlossyFloorRenderTests
     /// The widest side edge, in px, of the still reflection at roughness 0.2 (#314, <see cref="NoisePhases.BoundFromMain"/>):
     /// main c62b19407 reads 11.16, 11.53, 11.63, 11.59 and 11.43 px at seeds 0, 37, 101, 211 and 503, and its worst plus
     /// one deviation (0.168 px) gives 11.80 px. The old bound was the path trace's 11.6 px, no wider than the path trace
-    /// (#281, criterion 2, design D). The walk keeps 11.6 px: its worst plus one deviation reads 11.24 px.
+    /// (#281, criterion 2, design D), a feature target that main misses at seed 101. The walk keeps 11.6 px: its
+    /// worst plus one deviation reads 11.24 px. The orchestrator of #314 approved this move on 2026-12-13.
     /// </summary>
     private static readonly float StillWidestSideEdge20 = NoisePhases.BoundFromMain(
         locked: PathTraceSideEdge20,
@@ -1282,7 +1319,8 @@ public sealed class GlossyFloorRenderTests
     /// The narrowest walked side edge, in px, in the lit image at roughness 0.25 (#314,
     /// <see cref="NoisePhases.LowerBoundFromMain"/>): main c62b19407 reads 13.87, 13.78, 14.32, 14.02 and 14.24 px at seeds
     /// 0, 37, 101, 211 and 503, and its best less one deviation (0.207 px) gives 13.57 px. The old bound was the path
-    /// trace's 15.3 px less <see cref="WalkedSideEdgeSharpness25"/>, 13.75 px (#281, criterion 2, amended 2026-12-13).
+    /// trace's 15.3 px less <see cref="WalkedSideEdgeSharpness25"/>, 13.75 px (#281, criterion 2, amended 2026-12-13), a
+    /// feature target that main sits on: 0.03 px above it at seed 37, within one deviation. The orchestrator of #314 approved this move on 2026-12-13.
     /// </summary>
     private static readonly float WalkedNarrowestSideEdge25 = NoisePhases.LowerBoundFromMain(
         locked: PathTraceSideEdge25 - WalkedSideEdgeSharpness25,
@@ -1459,9 +1497,10 @@ public sealed class GlossyFloorRenderTests
     /// <summary>
     /// The lamps' 10 % halo (<see cref="LampHaloOf"/>) in main 5aa68b372's lit image at the pose of
     /// <see cref="SharpnessFrame"/>, walked and still, at roughness 0.25, 0.38 and 0.5: the probes' read alone, the hand-over
-    /// before #281. Each number is main's largest halo over the gate's noise phases 0 to 4, because the halo changes with
-    /// the phase: at 0.5 the walked halo reads 4134 to 5251 on main, and the branch, whose core share c is 0 there, reads
-    /// the same number as main in each phase.
+    /// before #281. These are #281's feature targets. Each number is main's largest halo over #281's research phases 0 to
+    /// 4, draw offsets of one window of adjacent draws before #314's seeds, because the halo changes with the phase: at 0.5
+    /// the walked halo reads 4134 to 5251 on main, and the branch, whose core share c is 0 there, reads the same number
+    /// as main in each phase. At 0.25 and 0.38 main 24ac4fbe9 passes them at all five seeds of the gate.
     /// </summary>
     private const int MainWalkedHalo25 = 4411,
         MainStillHalo25 = 6676,
@@ -1475,7 +1514,7 @@ public sealed class GlossyFloorRenderTests
     /// reads 4315, 6723, 6324, 7872 and 6615 pixels walked, and 7355, 5003, 6451, 4436 and 1465 still, at seeds 0, 37, 101,
     /// 211 and 503. Its worst plus one deviation gives 9027 walked (deviation 1155) and 9377 still (deviation 2022). The old
     /// bounds were <see cref="MainWalkedHalo50"/> and <see cref="MainStillHalo50"/>, main 5aa68b372's worst over noise
-    /// phases 0 to 4, one window of draws. At 0.5 the core share c is 0, so the halo is the probes' alone.
+    /// phases 0 to 4, one window of draws. At 0.5 the core share c is 0, so the halo is the probes' alone. The orchestrator of #314 approved this move on 2026-12-13.
     /// </summary>
     private static readonly float WalkedHaloBound50 = NoisePhases.BoundFromMain(
             locked: MainWalkedHalo50,
