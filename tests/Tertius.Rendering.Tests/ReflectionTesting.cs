@@ -17,10 +17,10 @@ internal static class ReflectionTesting
         Height = 360;
 
     /// <summary>
-    /// The tracer of the tests of the reflection rays' own machinery: rays alone up to roughness 0.4 and the hand-over band
-    /// up to 0.5, as the design's default was before #253. Their surfaces, from roughness 0.2 to 0.45, lie inside that
-    /// range. The default now gives them to the probes' reflection. It reaches above <see cref="GuidedShares.RampStart"/>,
-    /// so it guides reflection rays and builds the light pyramid, which the default trace does not (#284).
+    /// The tracer of the tests of the reflection rays' own machinery: rays up to roughness 0.5, which their surfaces, from
+    /// roughness 0.2 to 0.45, lie under. Since #281 the default also stops the rays at 0.5. This setting holds that
+    /// reach for these tests if the default moves. At every roughness the rays carry only the lobe's core, and the
+    /// probes carry the rest (reflection_core.glsl).
     /// </summary>
     public static readonly ScreenTrace RaysToHalf = ScreenTrace.Default with { MaxRoughness = 0.5f };
 

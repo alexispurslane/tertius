@@ -58,11 +58,8 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             }
         );
 
-    /// <summary>
-    /// Records the kernel's dispatch: one invocation per square of <paramref name="side"/> pixels of
-    /// <paramref name="extent"/>, the render size by default.
-    /// </summary>
-    public void Record(FrameContext context, uint side, Extent2D? extent = null)
+    /// <summary>Records the kernel's dispatch: one invocation per square of <paramref name="side"/> pixels of the render size.</summary>
+    public void Record(FrameContext context, uint side)
     {
         context.BeginComputePass(
             pipeline: pipeline,
@@ -72,7 +69,6 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
         var push = ScreenTracePushConstants.Of(
             trace: setting,
             frame: context.History,
-            guided: images.Guided,
             rays: probes?.Reads ?? RaySceneReads.None
         );
         context.Vk.CmdPushConstants(
@@ -83,7 +79,7 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             size: (uint)sizeof(ScreenTracePushConstants),
             pValues: &push
         );
-        Extent2D covered = extent ?? context.Extent;
+        Extent2D covered = context.Extent;
         uint width = (covered.Width + side - 1) / side,
             height = (covered.Height + side - 1) / side;
         context.Vk.CmdDispatch(
@@ -204,11 +200,6 @@ internal sealed class ScreenTraceRaysPass(
         barriers.Image(pyramid.Image, ImageUse.SampledComputeGeneral);
         barriers.Image(pyramid.Finest, ImageUse.SampledComputeGeneral);
 
-        // Without the guiding, no pass writes the light pyramid, and the rays never read it: the barrier only gives it
-        // the layout of the set's descriptors.
-        barriers.Image(images.LightPyramidImages.Image, ImageUse.SampledComputeGeneral);
-        barriers.Image(images.LightPyramidImages.Finest, ImageUse.SampledComputeGeneral);
-
         // A miss reads the exposure and the environment map.
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
@@ -227,9 +218,6 @@ internal sealed class ScreenTraceRaysPass(
         // A hit reads the age that the leaving light pass wrote at its pixel.
         if (images.LightAge(context.History.Parity) is { } lightAge)
             barriers.Image(lightAge, ImageUse.StorageCompute);
-        // The ray reads its tile's share and writes the guide for the resolve.
-        barriers.Image(images.ReflectionShare, ImageUse.StorageCompute);
-        barriers.Image(images.BlockGuide, ImageUse.StorageCompute, discard: true);
     }
 
     public override void Dispose()
@@ -248,9 +236,6 @@ internal sealed class ScreenTraceResolvePass(ScreenTraceKernel kernel, ScreenTra
         ScreenTraceKernel.DeclareSurfaces(context);
         foreach (GpuImage image in images.Records)
             context.Barriers.Image(image, ImageUse.StorageCompute);
-        // Where guiding acts, each pixel weighs a block's reflection ray by every sender's mixture density at the share
-        // that drew it, from the blocks' guides.
-        context.Barriers.Image(images.BlockGuide, ImageUse.StorageCompute);
         context.Barriers.Image(images.Specular.Sample(0), ImageUse.StorageCompute, discard: true);
         if (images.Specular.SampleAge(0) is { } age)
             context.Barriers.Image(age, ImageUse.StorageCompute, discard: true);
@@ -264,26 +249,6 @@ internal sealed class ScreenTraceResolvePass(ScreenTraceKernel kernel, ScreenTra
         if (images.LightChangeMask is { } mask)
             context.Barriers.Image(mask, ImageUse.StorageCompute, discard: true);
         kernel.Record(context, side: 1);
-    }
-
-    public override void Dispose() => kernel.Dispose();
-}
-
-/// <summary>
-/// The reflection share's pass, screen_trace_share.comp (<see cref="GuidedShares"/>), while the rays are guided: after
-/// the resolve, each tile of <see cref="ScreenTraceImages.TileBlocks"/> × <see cref="ScreenTraceImages.TileBlocks"/>
-/// blocks moves its share one step from the evidence of this draw's block reflection rays. Its dispatch covers every
-/// tile of the image, so that a restart reaches the tiles of the largest render size too.
-/// </summary>
-internal sealed class ScreenTraceSharePass(ScreenTraceKernel kernel, ScreenTraceImages images) : RenderPass
-{
-    public override string Name => kernel.Name;
-
-    public override void Record(FrameContext context)
-    {
-        context.Barriers.Image(images.BlockGuide, ImageUse.StorageCompute);
-        context.Barriers.Image(images.ReflectionShare, ImageUse.StorageCompute);
-        kernel.Record(context, side: 1, extent: images.ReflectionShare.Extent);
     }
 
     public override void Dispose() => kernel.Dispose();

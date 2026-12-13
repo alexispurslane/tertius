@@ -1,7 +1,6 @@
 // The fresh light that a pixel sends toward a reflection ray (ARCHITECTURE.md, "Surface share"): the light that this draw
-// computed for the pixel's surface before any history, times the pixel's surface share. Its two readers include it, the
-// leaving light pass's hit light (screen_trace.glsl, leavingLightOf) and the guide's finest level
-// (light_pyramid_finest.comp), so that the guide aims by the light that a hit reads. The share needs the pixel's
+// computed for the pixel's surface before any history, times the pixel's surface share. The leaving light pass's hit
+// light includes it (screen_trace.glsl, leavingLightOf). The share needs the pixel's
 // surface reprojection, so this file also gives it to every reader of a pixel's last place: lastPlaceAt and
 // surfaceReprojectionAt, which the leaving light pass's light age and the tracer's specular reprojection call too.
 // Needs frame.glsl, gbuffer_surface.glsl and signals.glsl, and the includer's two storage images of the surface test

@@ -79,6 +79,41 @@ public sealed class ScreenTraceRecordTests
         }
     }
 
+    /// <summary>
+    /// The density, per sr, of the core draw (reflection_core.glsl, #281) toward <paramref name="direction"/>: the visible
+    /// normals' density for the draw's view w, over the core's share s of them. w is the view, turned toward the normal
+    /// to <see cref="CoreViewCosine"/> where it lies flatter. In GGX's stretched space the core is a cap of
+    /// sin²θ' = tan²θc / (α² + tan²θc) about the pole, and s = 2 w'z sin²θ' / (1 + w'z), w' the stretched w.
+    /// </summary>
+    private static double CoreDensity(GgxLobe lobe, Vector3 normal, Vector3 view, Vector3 direction)
+    {
+        double alphaSquared = lobe.Alpha * lobe.Alpha;
+        double viewCosine = Vector3.Dot(normal, view);
+        Vector3 drawView =
+            viewCosine >= CoreViewCosine
+                ? view
+                : (float)Math.Sqrt(1 - CoreViewCosine * CoreViewCosine)
+                    * Vector3.Normalize(view - (float)viewCosine * normal)
+                    + (float)CoreViewCosine * normal;
+        double cosine = Math.Max(Vector3.Dot(normal, drawView), 1e-4);
+        var half = Vector3.Normalize(view + direction);
+        double stretchedCosine = cosine / Math.Sqrt(alphaSquared * (1 - cosine * cosine) + cosine * cosine);
+        double capSine = CoreTanSquared / (alphaSquared + CoreTanSquared);
+        double share = 2 * stretchedCosine * capSine / (1 + stretchedCosine);
+        return lobe.Distribution(Vector3.Dot(normal, half))
+            * Math.Max(Vector3.Dot(drawView, half), 0)
+            / (
+                2
+                * (cosine + Math.Sqrt(alphaSquared + (1 - alphaSquared) * cosine * cosine))
+                * share
+                * Vector3.Dot(view, half)
+            );
+    }
+
+    /// <summary>The core's tan²θc (θc = 7.2°) and the least view cosine that the core's draw takes, as reflection_core.glsl has them.</summary>
+    private const double CoreTanSquared = 0.0159593,
+        CoreViewCosine = 0.1305;
+
     [Fact]
     public void ABlocksRecordedDensityMatchesItsRecordedDirection()
     {
@@ -111,11 +146,7 @@ public sealed class ScreenTraceRecordTests
                 Vector3 view = -Vector3.Normalize(
                     camera.ViewRayThrough(new(x + chosen % 2 + 0.5f, y + chosen / 2 + 0.5f))
                 );
-                double cosine = Math.Max(Vector3.Dot(normal, view), 1e-4);
-                double alphaSquared = lobe.Alpha * lobe.Alpha;
-                double expected =
-                    lobe.Distribution(Vector3.Dot(normal, Vector3.Normalize(view + direction)))
-                    / (2 * (cosine + Math.Sqrt(alphaSquared + (1 - alphaSquared) * cosine * cosine)));
+                double expected = CoreDensity(lobe: lobe, normal: normal, view: view, direction: direction);
                 int code = (int)records[record + 2];
                 double decoded = Math.Pow(2, (double)BitConverter.UInt16BitsToHalf((ushort)code));
                 decoded.Should().BeApproximately(expected, Math.Max(expected * 0.012, 1e-6));

@@ -98,7 +98,9 @@ void main()
     vec3 indirectSpecular = factors.specular * indirect.specular;
     if (contactOcclusionOn)
         indirectDiffuse *= imageLoad(openShare, pixel).r;
-    float share = glossyShare(s.roughness);
+    // The rays' core corrects the probes' read: indirect.specular holds X, so the mix is L_lobe + c (L_rays(core) − L_core)
+    // (reflection_core.glsl, #281).
+    float share = rayCoreWeightOf(s.roughness);
     if (screenTraceOn && share > 0.0)
     {
         vec3 glossy = factors.specular * imageLoad(indirectSpecularLight, pixel).rgb;

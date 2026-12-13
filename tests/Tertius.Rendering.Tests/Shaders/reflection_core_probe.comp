@@ -1,0 +1,68 @@
+#version 460
+// The core draws of reflection_core.glsl for the cases of ReflectionCoreTests, one case per pixel in reading order:
+// r the mean of 1 / coreDensity, and g the mean of (l·n)² / coreDensity, over the draws whose density is above 0, b the
+// core's share of the visible normals, and a the share of the draws whose half vector lies outside the core. The draws
+// are the Hammersley points of CoreDraws.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint CoreDraws = 16384u;
+const float Roughnesses[7] = float[7](0.1, 0.2, 0.25, 0.3, 0.38, 0.5, 0.6);
+const float ViewDegrees[7] = float[7](0.0, 30.0, 60.0, 75.0, 82.0, 84.0, 88.0);
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    uint index = uint(pixel.x) + uint(pixel.y) * uint(frame.viewport.x);
+    if (index >= 49u)
+    {
+        imageStore(specularSample, pixel, vec4(0.0));
+        return;
+    }
+    // ReflectionCoreTests.CaseOf: a leaning normal, and the view at the case's angle from it and azimuth 37° per case.
+    float roughness = Roughnesses[index / 7u];
+    float alpha = roughness * roughness;
+    float theta = radians(ViewDegrees[index % 7u]);
+    float phi = radians(37.0 * float(index));
+    vec3 n = normalize(vec3(0.3, 1.0, -0.2));
+    vec3 t = normalize(cross(n, vec3(0.0, 0.0, 1.0)));
+    vec3 b = cross(n, t);
+    vec3 V = sin(theta) * (cos(phi) * t + sin(phi) * b) + cos(theta) * n;
+    ReflectionCore core = reflectionCoreOf(n, V, alpha);
+    float solidAngle = 0.0;
+    float moment = 0.0;
+    float outside = 0.0;
+    // Sums of 256 draws each, added in turn, keep the float sums exact enough.
+    float blockSolidAngle = 0.0;
+    float blockMoment = 0.0;
+    for (uint k = 0u; k < CoreDraws; k++)
+    {
+        if ((k & 255u) == 0u)
+        {
+            solidAngle += blockSolidAngle;
+            moment += blockMoment;
+            blockSolidAngle = 0.0;
+            blockMoment = 0.0;
+        }
+        vec2 u = vec2((float(k) + 0.5) / float(CoreDraws), float(bitfieldReverse(k)) * 2.3283064e-10);
+        vec3 h = coreHalfVector(core, u);
+        if (!insideCore(core, h))
+            outside += 1.0;
+        vec3 l = reflect(-V, h);
+        float density = coreDensity(core, V, l);
+        if (density > 0.0)
+        {
+            float cosine = dot(l, n);
+            blockSolidAngle += 1.0 / density;
+            blockMoment += cosine * cosine / density;
+        }
+    }
+    solidAngle += blockSolidAngle;
+    moment += blockMoment;
+    imageStore(specularSample, pixel,
+        vec4(solidAngle / float(CoreDraws), moment / float(CoreDraws), core.share, outside / float(CoreDraws)));
+}

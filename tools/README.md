@@ -1557,19 +1557,6 @@ nix develop --command bash -c 'TERTIUS_DIFFUSE_FILTER=off dotnet run --project s
 
 The auto exposure meters each run's own image, so the two runs can take different exposures. Compare the light of two runs at one fixed exposure.
 
-## The guided rays' switch
-
-The environment variable `TERTIUS_GUIDED_RAYS` turns the guided rays of both kinds on or off (ARCHITECTURE.md, "Guided rays"). The renderer reads it once, when it is made. Unset, empty and `on` keep the guiding. With `off`, the renderer records no "light pyramid" pass and no "reflection share" pass, every diffuse ray takes the cosine draw, as before ticket `ter-05wb`, and every reflection ray its lobe draw, as before ticket `ter-fe63`. The light pyramid's images and the reflection share's stay, because the tracer's sets bind them. Any other value stops the renderer with an `ArgumentException`.
-
-To compare the two, render the same script twice into two folders:
-
-```bash
-nix develop --command bash -c 'dotnet run --project src/Tertius.Demo -c Release -- --script scripts/orbit.json --headless --out captures/guided-on'
-nix develop --command bash -c 'TERTIUS_GUIDED_RAYS=off dotnet run --project src/Tertius.Demo -c Release -- --script scripts/orbit.json --headless --out captures/guided-off'
-```
-
-As with the filter's switch, compare the light of two runs at one fixed exposure.
-
 ## Scripted models in Blender
 
 A scripted model is a model whose only source is a folder of Blender Python scripts, with a name that ends in `.model`. The `.blend` file, the `.glb` file, the baked textures and the views are build outputs. The design is in `https://github.com/alexispurslane/tertius/wiki/asset-pipeline`, "Scripted models". The project skill `.claude/skills/procedural-modeling/` teaches the way of work, with the Nostromo, `content/tertius.demo/assets/ships/nostromo.model/`, as its worked example. `tools/blender/` holds the tools:

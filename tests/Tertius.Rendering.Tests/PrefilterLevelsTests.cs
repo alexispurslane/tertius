@@ -26,8 +26,14 @@ public sealed class PrefilterLevelsTests
     }
 
     /// <summary>
-    /// A surface at the roughness where the reflection rays begin to hand over reads between two levels. Both move with THE
-    /// EASE OF A REDRAWN FACE (face_ease.glsl), and the mirror's level never does.
+    /// The roughness below which the rays' core carries at least 80 % of the reflection, and the map only the lobe's tail
+    /// (rayCoreWeightOf in reflection_core.glsl).
+    /// </summary>
+    private const float TailOnlyBelowRoughness = 0.25f;
+
+    /// <summary>
+    /// A surface at the roughness below which the map gives only the lobe's tail reads between two levels (#281). Both levels
+    /// move with THE EASE OF A REDRAWN FACE (face_ease.glsl), and the mirror's level never does.
     /// </summary>
     [Theory]
     [InlineData(16)]
@@ -35,10 +41,10 @@ public sealed class PrefilterLevelsTests
     [InlineData(128)]
     [InlineData(256)]
     [InlineData(1024)]
-    public void TheFirstEasedLevelIsTheSharpestThatASurfaceWithoutAWholeReflectionRayReads(int faceSize)
+    public void TheFirstEasedLevelIsTheSharpestThatASurfaceReadsForMoreThanItsTail(int faceSize)
     {
         int levels = PrefilterLevels.Count(faceSize);
-        float sharpestRead = PrefilterLevels.Lod(ScreenTrace.Default.HandOverStart, levels);
+        float sharpestRead = PrefilterLevels.Lod(TailOnlyBelowRoughness, levels);
 
         int first = PrefilterLevels.FirstEased(levels);
 

@@ -6,15 +6,15 @@
 // neighbors' rays at its own density along them blurred a smooth floor's reflection: the doorway's edge 2.4 px wider
 // than the path trace's at roughness 0.1, and each lamp a round halo of 45 % more pixels.
 //
-// Each ray counts by the pixel's own lobe toward the ray's hit over a density (borrowedRayWeight):
-// 1. Where the pixel's rays draw from their lobes alone, below the guided ramp's start, the density is the one with
-//    which the ray's sender drew it, and the sample is the ratio estimate Σ w L / Σ w. It keeps the path trace's sharp
-//    edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
-// 2. Where guiding acts, the density is the sum of every sender's mixture density toward the ray's hit, and the sample is
-//    Σ w L, Veach's multi-sample importance sampling with the balance heuristic, whose mean is the pixel's reflection
-//    approximately, for hits far away compared with the senders' spacing. A ratio of single-sender weights drifts
-//    toward the guided rays' light: a glowing panel's reflection came out 40 % too bright at roughness 0.4. The sum
-//    widened a smooth floor's lamp halos by a third, which the ratio does not, so each estimate keeps its own range.
+// Each ray counts by the pixel's own lobe toward the ray's hit over the density with which the ray's sender drew it
+// (borrowedRayWeight). The sample is the ratio estimate Σ w L / Σ w over the rays toward hits in the pixel's own core,
+// or over the rays outside it where no ray in the core weighs above 0 (fittingRaysOf). It keeps the path trace's sharp
+// edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
+//
+// The rays draw only the lobe's 7.2° core (#281, reflection_core.glsl), and five rays per pixel left the core's estimate
+// grainy at roughness 0.2 and 0.25. So a pixel also takes up to FootprintBlocks block rays from the screen footprint of
+// its core (addFootprintRays), with the same weights. The footprint bounds the reuse: it holds only neighbors whose
+// reflections the pixel's own core would blur together.
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace.glsl"
 
@@ -24,12 +24,20 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // only keeps a ray that its sender drew far in its lobe's tail, at a density near LeastDensity, at a finite weight.
 const float MostRatioWeight = 18446744073709551616.0;
 
-// The largest weight of a ray in the sum over every sender's density, times the number of rays that the pixel takes,
-// which trades a small bias for no fireflies (section 6, "The resolve"): a lone ray counts at most 4 times its light.
-const float MostSumWeight = 4.0;
+// The block rays that a pixel takes from its core's footprint beyond its four nearest blocks (#281). At roughness 0.2
+// on the doorway walk, 16 cut the foot's grain from 0.0193 to 0.0123 and 32 to 0.0113. 32 also kept the doorway edges'
+// lag at 0.34 to 0.37, below main's 0.41. Where the footprint is small, two points can fall in one block, and its ray
+// then counts once per point, so the footprint weighs each block by its share of the ellipse. Taking each block once
+// raised that lag to 0.412 to 0.416, past main's 0.4068 (#281's review). At roughness 0.1 the footprint reaches at most
+// about 3.6 px along, so its points fall in the 3 × 3 blocks that it leaves out, and it adds at most 2 or 3 rays.
+const int FootprintBlocks = 32;
 
-// The most rays that a pixel takes: its own and its four nearest blocks'.
-const int MostSenders = 5;
+// The share of the core's footprint over which the pixel takes the footprint's blocks: their mirror directions lie
+// within FootprintShare of the core's width, 2 × 7.2°, of the pixel's own.
+const float FootprintShare = 0.5;
+
+// The core's half angle, 7.2° (reflection_core.glsl), in radians.
+const float CoreAngleRadians = 0.1256637;
 
 // The ray of the kind for the pixel: its own ray's record where the plan gave it one, or else its block's.
 RayRecord recordAt(ivec2 pixel, uint plan)
@@ -40,45 +48,6 @@ RayRecord recordAt(ivec2 pixel, uint plan)
     record.light = own ? imageLoad(ownLight, at) : imageLoad(blockLight, at);
     record.ray = own ? imageLoad(ownRay, at) : imageLoad(blockRay, at);
     return record;
-}
-
-// A ray that the pixel takes, with what its sender's density toward any hit needs.
-struct Sender
-{
-    ReflectionLobe lobe;
-    vec3 origin;
-    float share;    // the guided share that drew the ray, 0 where the rays are not guided
-    RayRecord record;
-    vec3 direction;
-    float density;  // the density that drew the ray along its direction, from the record
-    float guided;   // the ray's guided density along its direction, 0 for a miss
-};
-
-// The sender of `record`, which the tracing pixel `s` drew at the guided share `share`, with the guided density `guided`.
-Sender senderOf(TracingPixel s, RayRecord record, float share, float guided)
-{
-    return Sender(reflectionLobeOf(s), s.origin, share, record, directionOfCode(record.ray.xy),
-        densityOfCode(record.ray.z), record.light.a > 0.0 ? guided : 0.0);
-}
-
-// The guided density of a pixel's own ray: the record's mixture density less the lobe's part at the share, over the
-// share. A block keeps its ray's guided density in the block guide, and an own ray keeps none.
-float ownGuidedDensityOf(TracingPixel p, RayRecord record, float share)
-{
-    if (!(share > 0.0))
-        return 0.0;
-    vec3 direction = directionOfCode(record.ray.xy);
-    return max(densityOfCode(record.ray.z) - (1.0 - share) * reflectionDensity(p, direction), 0.0) / share;
-}
-
-// The density with which sender j draws a ray toward the hit of sender i's ray: the mixture at j's share of j's lobe
-// density along the direction from j's origin to that hit, and of i's guided density, whose guide aims at the same
-// pixels from a nearby origin. A miss keeps i's direction.
-float densityToward(Sender j, Sender i)
-{
-    float distance = i.record.light.a;
-    vec3 toward = distance > 0.0 ? normalize(i.origin + i.direction * distance - j.origin) : i.direction;
-    return mixtureDensity(j.share, lobeDensity(j.lobe, toward), i.guided);
 }
 
 // The rays that fit a pixel, each at a weight ω and a light ℓ, whose ratio estimate Σ ω ℓ / Σ ω is the pixel's sample:
@@ -146,37 +115,9 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
 #endif
 }
 
-// The rays that fit the pixel: its own ray where the plan gave it one, and the ray of each of its four nearest blocks,
-// its own block and the three beside the pixel's corner of it, whose chosen pixel is the pixel or fits it. A block's
-// chosen pixel is the sender of its ray, and while the rays are guided the block guide holds the share and the guided
-// density that drew it. Where the pixel's rays draw from their lobes alone, each ray is ω = w at its sender's density
-// and ℓ = L. Where guiding acts, each ray is ω = 1 and ℓ = n w L at the sum of the n senders' densities, whose ratio
-// estimate is Σ w L.
-FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, uint plan)
+// No rays yet.
+FittingRays noRays()
 {
-    Sender senders[MostSenders];
-    int count = 0;
-    if ((plan & PlanOwnReflection) != 0u)
-    {
-        RayRecord own = recordAt(pixel, plan);
-        float share = guidedShareOf(p, pixel);
-        senders[count++] = senderOf(p, own, share, ownGuidedDensityOf(p, own, share));
-    }
-    ivec2 side = ivec2(pixel.x % 2 == 0 ? -1 : 1, pixel.y % 2 == 0 ? -1 : 1);
-    ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
-    for (int k = 0; k < 4; k++)
-    {
-        ivec2 block = pixel / 2 + ivec2(k & 1, k >> 1) * side;
-        if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, blocks)))
-            continue;
-        ivec2 chosen;
-        TracingPixel c;
-        if (!chosenPixelOf(block, chosen, c) || (any(notEqual(chosen, pixel)) && !fits(p, c)))
-            continue;
-        vec4 guide = trace.reflectionCeiling > 0.0 ? imageLoad(blockGuide, block) : vec4(0.0);
-        senders[count++] = senderOf(c, RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block)), guide.w, guide.x);
-    }
-
     FittingRays rays;
     rays.scale = 0.0;
     rays.weights = vec3(0.0);
@@ -190,26 +131,119 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
 #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
     rays.seenCode = 0u;
 #endif
-    bool summed = guidesReflectionsOf(p);
-    for (int i = 0; i < count; i++)
-    {
-        Sender ray = senders[i];
-        float density = ray.density;
-        for (int j = 0; summed && j < count; j++)
-            density += j != i ? densityToward(senders[j], ray) : 0.0;
-        vec3 weight = borrowedRayWeight(p, lobes, factors, ray.origin, ray.direction, ray.record.light.a, density);
-        bool brings = (ray.record.ray.w & RayTraced) != 0u && dot(ray.direction, p.s.geometricNormal) > 0.0;
-        vec3 summedLight = float(count) * min(weight, vec3(MostSumWeight / float(count))) * ray.record.light.rgb;
-        addRay(rays, ray.record, summed ? vec3(1.0) : min(weight, vec3(MostRatioWeight)),
-            summed ? summedLight : ray.record.light.rgb, brings);
-    }
     return rays;
+}
+
+// The rays that fit a pixel, apart by whether the direction toward their hit lies in the pixel's own core
+// (borrowedRayWeight).
+struct CoreSplit
+{
+    FittingRays core;
+    FittingRays outside;
+};
+
+// Adds the ray of `record`, which the tracing pixel `s` drew, to the rays that fit the pixel p, at ω = w at its sender's
+// density and ℓ = L, and lowers `nearestHit` to the ray's hit distance.
+void addSenderRay(inout CoreSplit rays, inout float nearestHit, TracingPixel p, SurfaceLobes lobes,
+    MaterialFactors factors, TracingPixel s, RayRecord record)
+{
+    vec3 direction = directionOfCode(record.ray.xy);
+    float h = record.light.a;
+    bool inCore;
+    vec3 weight = borrowedRayWeight(p, lobes, factors, s.origin, direction, h, densityOfCode(record.ray.z), inCore);
+    bool brings = (record.ray.w & RayTraced) != 0u && dot(direction, p.s.geometricNormal) > 0.0;
+    if (inCore)
+        addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
+    else
+        addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
+    if (h > 0.0 && (nearestHit == 0.0 || h < nearestHit))
+        nearestHit = h;
+}
+
+// Adds the rays of the blocks in the pixel's core's footprint whose chosen pixel fits it (#281), at FootprintBlocks points.
+// `nearestHit` is the nearest hit of the pixel's own and four nearest blocks' rays, 0 without one.
+//
+// The footprint is an ellipse around the pixel. A half vector off the normal by δ turns the reflection by 2δ in the plane
+// of incidence and by 2δ cos θi across it, and on a plane a turn of the reflection by an angle moves the reflected image
+// by that angle times h / (d + h), with h the hit distance and d the view depth. So the ellipse's long axis follows the
+// screen's image of the plane of incidence, its half widths are FootprintShare × 2δ h / (d + h) and that times cos θi,
+// over the pixel's angle. With no hit the share h / (d + h) is 1. Without h, the footprint reached about 14 px along at
+// roughness 0.2, and the lamps' rays spread their reflections from 233 to 344 px above a tenth of the peak, against the
+// path trace's 266.
+void addFootprintRays(inout CoreSplit rays, ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors,
+    float nearestHit)
+{
+    ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
+    float delta = min(atan(p.alpha), CoreAngleRadians);
+    float imageShare = nearestHit > 0.0 ? nearestHit / (p.viewDepth + nearestHit) : 1.0;
+    float reach = FootprintShare * 2.0 * delta * imageShare / frame.params.z;
+    float reachAcross = reach * clamp(dot(p.V, p.normal), 0.0, 1.0);
+    vec3 along = -p.V - dot(-p.V, p.normal) * p.normal;
+    along = dot(along, along) > 1e-12 ? normalize(along) : vec3(1.0, 0.0, 0.0);
+    vec2 axis = pixelOf(p.point + along * (0.01 * p.viewDepth)) - pixelOf(p.point);
+    axis = dot(axis, axis) > 1e-12 ? normalize(axis) : vec2(0.0, 1.0);
+    float turn = 6.2831853 * unitOf(drawOf(pixel, trace.drawIndex, FootprintDraw).x);
+    vec2 across = vec2(-axis.y, axis.x);
+    float unused = 0.0;
+    for (int k = 0; k < FootprintBlocks; k++)
+    {
+        // A Vogel disk of FootprintBlocks points on the ellipse, turned per pixel and frame. The footprint leaves out the
+        // 3 × 3 blocks around the pixel's own block: the four nearest blocks take 4 of them, and taking the 5 on the far
+        // side too widened the 0.1 walk's side edge from 4.97 to 5.14 px and lifted the 0.2 fringe mottle from 0.070 to
+        // 0.077 (#281's review).
+        float radius = sqrt((float(k) + 0.5) / float(FootprintBlocks));
+        float angle = turn + 2.3999632 * float(k);
+        vec2 offset = radius * (cos(angle) * reach * axis + sin(angle) * reachAcross * across);
+        ivec2 block = ivec2(floor((vec2(pixel) + 0.5 + offset) * 0.5));
+        if (all(lessThanEqual(abs(block - pixel / 2), ivec2(1))) || any(lessThan(block, ivec2(0)))
+            || any(greaterThanEqual(block, blocks)))
+            continue;
+        ivec2 chosen;
+        TracingPixel c;
+        if (!chosenPixelOf(block, chosen, c) || !fits(p, c))
+            continue;
+        addSenderRay(rays, unused, p, lobes, factors, c, RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block)));
+    }
+}
+
+// The rays that fit the pixel: its own ray where the plan gave it one, the ray of each of its four nearest blocks, its own
+// block and the three beside the pixel's corner of it, whose chosen pixel is the pixel or fits it, and the footprint's
+// (addFootprintRays). A block's chosen pixel is the sender of its ray.
+//
+// The pixel takes the rays toward hits in its own core, or the rays outside the core where none in it weighs above 0.
+// Near a contact, as along the foot of #281's doorway, the hits lie about 0.14 m away, so a neighbor's hit lies far
+// outside the pixel's core, and a pixel without its own ray often had no ray of weight above 0. It then held a sample of
+// no light, and the core's correction c (L_rays(core) − L_probes(core)) drew a row of dark specks along the doorway's
+// foot at roughness 0.25 and up, up to 60 in a frame, that crawled from frame to frame. The rays outside the core still
+// see the light near it. Weighed in the core alone where it has rays, the panel's reflected edge at roughness 0.25 is
+// 27.8 px wide far up and 5.9 px at the contact, against 28.4 and 6.0 px with every ray, worst of five noise phases.
+FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, uint plan)
+{
+    CoreSplit rays = CoreSplit(noRays(), noRays());
+    float nearestHit = 0.0;
+    if ((plan & PlanOwnReflection) != 0u)
+        addSenderRay(rays, nearestHit, p, lobes, factors, p, recordAt(pixel, plan));
+    ivec2 side = ivec2(pixel.x % 2 == 0 ? -1 : 1, pixel.y % 2 == 0 ? -1 : 1);
+    ivec2 blocks = ivec2(ceil(frame.viewport.xy * 0.5));
+    for (int k = 0; k < 4; k++)
+    {
+        ivec2 block = pixel / 2 + ivec2(k & 1, k >> 1) * side;
+        if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, blocks)))
+            continue;
+        ivec2 chosen;
+        TracingPixel c;
+        if (!chosenPixelOf(block, chosen, c) || (any(notEqual(chosen, pixel)) && !fits(p, c)))
+            continue;
+        addSenderRay(rays, nearestHit, p, lobes, factors, c, RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block)));
+    }
+    addFootprintRays(rays, pixel, p, lobes, factors, nearestHit);
+    return rays.core.scale > 0.0 ? rays.core : rays.outside;
 }
 
 // The standard deviation of the ratio estimate's luminance m: √(Σ ω² (ℓ − m)²) / Σ ω, expanded into the sums of
 // FittingRays and taken over the largest ω ℓ, S: Σ ω² (ℓ − m)² = S² (Σ (ω ℓ / S)² − 2 (m / S) (Σ ω (ω ℓ) / S) +
-// (m / S)² Σ ω²). Since the largest ω is 1, m is at most 5 S, and no term overflows. For the sum Σ w L, whose ω are
-// all 1, it is √(Σ (w L − m / n)²): the spread of the n estimates n w L of m, over √n.
+// (m / S)² Σ ω²). Since the largest ω is 1, m is at most 5 + FootprintBlocks times S, the most rays that a pixel
+// takes, and no term overflows.
 float spreadOf(FittingRays rays, float m)
 {
     float scale = rays.squares.scale;
