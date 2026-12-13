@@ -102,7 +102,8 @@ public sealed partial class ShadowTests
                 .BeLessThan(
                     0.05f,
                     "each step hides the sun from its floor up to its foot ({0})",
-                    string.Join("; ", shares));
+                    string.Join("; ", shares)
+                );
         }
         finally
         {
