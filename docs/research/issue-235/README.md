@@ -65,7 +65,33 @@ The patch under the large side window shows the three designs. From left to righ
 
 ![The foot of the wall under the large side window: main, fix and the rejected offset](pictures/orbit-wall-foot-main-fix-offset.png)
 
-The face split with the rasterizer's bias, drawn twice, left all 12 level views identical to main's. So none of this patch's light comes through a wall's far side, which the #235 leak needs. The hull's walls are 0.5 m thick and one-sided. The patch is probably sunlight that grazes the side window's blue glass. The fix probably dims it because the vertex stage takes the depth change along the steepest slope. That gives a larger bias than the rasterizer's to a face whose slope runs at an angle to the texel grid. This report does not settle the patch's cause.
+The face split with the rasterizer's bias, drawn twice, left all 12 level views identical to main's. So none of this patch's light comes through a wall's far side, which the #235 leak needs.
+
+The path trace has no patch. It traced this view at 4096 samples per pixel, with main's settled exposure of -3.64 stops. From left to right: main, the fix and the path trace.
+
+![The foot of the wall under the large side window: main, fix and path trace](pictures/orbit-wall-foot-main-fix-trace.png)
+
+| Patch radiance divided by the floor's | Path trace | Main |
+|---|---|---|
+| Floor to the left | 0.991 | 1.124 |
+| Floor to the right | 0.926 | 1.088 |
+
+In the trace, 99% of the light at the patch is sunlight that comes in through the end window and bounces inside the cabin. Direct light is 0.15%. The sun runs along the cabin at a cosine of 0.0004 to the floor, so no sunlight comes through the side window. The earth adds 0.001 of 2.285, which is at the trace's noise level. So main's blue patch is an engine error, not earth light.
+
+The patch also does not last. Each level view films 20 frames after a turn of the camera. A film of 240 frames shows the patch in main and in the fix alike. It moves and fades over about 2 s while the screen probes settle. The frames below are 19, 119 and 239, main on top and the fix below. [The film](pictures/orbit-wall-foot-main-left-fix-right.mp4) shows main on the left and the fix on the right.
+
+![The patch at frames 19, 119 and 239: main on top, fix below](pictures/orbit-wall-foot-frames-19-119-239.png)
+
+| Frames after the turn | Main: patch minus floor, levels of 255 | Fix |
+|---|---|---|
+| 0 to 19 | 2.93 | 2.52 |
+| 20 to 39 | 5.34 | 2.12 |
+| 120 to 239, mean | -0.41 | -2.52 |
+| 120 to 239, standard deviation | 1.10 | 0.40 |
+
+The bias of the vertex stage does not set the patch in a steady way. Variants of the formula gave these values at frame 19: the steepest slope with no cap on the grazing cosine 3.03 (the same as the fix), twice the fix's bias 1.32, and the larger of the two texel-axis slopes -1.65. A larger bias does not give a brighter patch. A small change of the shadow map changes the probes' transient, and the transient sets the patch.
+
+Every caster in the orbit cabin has flat vertex normals. A census of the scene's meshes found no vertex normal more than 1° off its triangle's normal on the hull (588 triangles), the lamps, the panes, the airlock doors, the person or the crates. Only the sun, the earth and the moon spheres have smooth normals, and they are not in the cabin.
 
 ## The deck
 
