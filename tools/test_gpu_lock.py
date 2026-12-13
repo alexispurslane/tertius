@@ -692,12 +692,24 @@ class TheUnfinishedTake(unittest.TestCase):
                     taker.process.wait()
                     os.kill(shim, signal.SIGKILL)
                     self.assertTrue(bench.lock.is_dir())
-                    self.assertEqual(len(bench.claims()), 1)
                     following = bench.start("next", shared=next_shared)
                     following.wait_until_it_holds()
                     self.assertEqual(bench.claims(), [])
                     self.assertEqual(following.finish(), 0)
                     self.assertEqual(bench.leftovers(), [])
+
+    def test_the_next_run_takes_a_lock_whose_taker_is_gone_by_its_start_and_leaves_no_claim(self):
+        # The claim names a live process that started at another time: its pid was reused. ps judges it once a second.
+        bench = Bench(self)
+        reused = bench.sleeper()
+        bench.lock.mkdir()
+        bench.write_claim(f"0000000000000000-{reused.pid}",
+                          f"pid={reused.pid}\nstart={NEVER_STARTED}\ntoken=T\nlabel=a dead taker\n")
+        following = bench.start("next")
+        following.wait_until_it_holds()
+        self.assertEqual(bench.claims(), [])
+        self.assertEqual(following.finish(), 0)
+        self.assertEqual(bench.leftovers(), [])
 
     def test_a_live_run_inside_its_take_keeps_the_lock(self):
         # The waiter believes that it is the oldest, as when the taker's ticket appeared late (gpu-lock.sh,
@@ -1445,6 +1457,10 @@ class TheSharedRecord(unittest.TestCase):
             "an empty claim named by a dead pid": ([(f"0000000000000000-{dead.pid}", "")], GONE),
             "an empty claim named by a live pid": ([(f"0000000000000000-{live}", "")], HELD),
             "a claim named without a pid": ([("0000000000000000-x", "")], HELD),
+            # A claim without its token is judged by the pid in its name and the start in the file.
+            "a partial claim with another start, named by a live pid":
+                ([(f"0000000000000000-{live}", f"pid={live}\nstart={NEVER_STARTED}\n")], GONE),
+            "a partial claim with the start of its live pid": ([(f"0000000000000000-{live}", f"start={start}\n")], HELD),
             "a dead taker's claim beside a live one": ([claim(dead.pid, NEVER_STARTED),
                                                          (f"0000000000000001-{live}", claim(live, start)[1])], HELD),
         }

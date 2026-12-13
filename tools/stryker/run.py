@@ -79,6 +79,17 @@ def start_of(pid):
     return ' '.join(out.split())
 
 
+def read_fields(path):
+    """The lines key=value of the file path as a dict, complete or not, and an empty dict for no file. It reads them as
+    the read of bash does (tools/README.md, "The record of a machine lock"): without NUL bytes, only the lines that end
+    with a newline, and each line split at its first =."""
+    try:
+        text = Path(path).read_bytes().replace(b'\0', b'').decode('utf-8', 'surrogateescape')
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return {}
+    return dict(line.split('=', 1) for line in text.split('\n')[:-1] if '=' in line)
+
+
 def read_record(folder):
     """The record in the file holder of folder, as read_record_file reads it."""
     return read_record_file(Path(folder) / 'holder')
@@ -86,13 +97,8 @@ def read_record(folder):
 
 def read_record_file(path):
     """The record in the file path as a dict of its lines key=value, or None unless it has its pid in ASCII digits, its
-    start and its token. It reads the record as the read of bash does (tools/README.md, "The record of a machine lock"):
-    without NUL bytes, only the lines that end with a newline, and each line split at its first =."""
-    try:
-        text = Path(path).read_bytes().replace(b'\0', b'').decode('utf-8', 'surrogateescape')
-    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
-        return None
-    record = dict(line.split('=', 1) for line in text.split('\n')[:-1] if '=' in line)
+    start and its token."""
+    record = read_fields(path)
     pid = record.get('pid', '')
     complete = pid.isascii() and pid.isdigit() and record.get('start') and record.get('token')
     return record if complete else None
@@ -117,13 +123,14 @@ def gone(pid, start):
 
 def writer_gone(path):
     """True when the writer of the claim at path is gone. The claim's name ends with its writer's ticket, <time>-<pid>.
-    A complete record judges by its pid and start, and a claim without one by the pid in its name, with kill -0 alone. A
-    name without a pid in ASCII digits counts as alive. tools/gpu-lock.sh has the same rule (writer_gone)."""
+    A complete record judges by its pid and start. A claim without one judges by the pid in its name and the start in
+    the file, if it has one, else by kill -0 alone. A name without a pid in ASCII digits counts as alive.
+    tools/gpu-lock.sh has the same rule (writer_gone)."""
     record = read_record_file(path)
     if record:
         return gone(int(record['pid']), record['start'])
     pid = Path(path).name.rsplit('-', 1)[-1]
-    return pid.isascii() and pid.isdigit() and gone(int(pid), '')
+    return pid.isascii() and pid.isdigit() and gone(int(pid), read_fields(path).get('start', ''))
 
 
 class Lock:
@@ -143,9 +150,13 @@ class Lock:
         return [path for path in self.path.parent.glob(f'{glob.escape(self.path.name)}.take.*') if path != self.claim]
 
     def _takers_gone(self):
-        """True when another run's claim is next to the lock and every other run's claim names a run that is gone."""
-        claims = self._other_claims()
-        return bool(claims) and all(writer_gone(claim) for claim in claims)
+        """True when another run's claim is next to the lock and every other run's claim names a run that is gone, and
+        the lock is still there without a record and with the same claims after the judgment. A live run can end its
+        take, or the lock can go, while the claims are judged."""
+        claims = sorted(self._other_claims())
+        if not claims or not all(writer_gone(claim) for claim in claims):
+            return False
+        return self.path.is_dir() and self._holder() is None and sorted(self._other_claims()) == claims
 
     def _forget_dead_claims(self):
         for claim in self._other_claims():

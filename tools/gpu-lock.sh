@@ -226,14 +226,14 @@ remove_empty_shared() {
 }
 
 # Succeeds when another run's claim is next to the lock and every other run's claim names a run that is gone. A claim
-# is named by its writer's ticket, so writer_gone judges it as a ticket of the queue. Sets takers to the names of the
+# is named by its writer's ticket, so writer_gone judges it as a ticket of the queue. Sets the array takers to the
 # claims of other runs.
 takers_gone() {
     local entry found=1
-    takers=
+    takers=()
     for entry in "$lock".take.*; do
         [ "$entry" = "$claim" ] && continue
-        takers+="$entry "
+        takers+=("$entry")
         writer_gone "$entry" || return 1
         found=0
     done
@@ -248,22 +248,24 @@ forget_dead_claims() {
     done
 }
 
-# Clears a lock without a complete record whose taker is gone (takers_gone). The renamed lock goes back if a record
-# came into it or another claim came since the check, because then a live run can be taking it. The second look only
-# compares the claims' names: in the same second, gone counts a process that kill -0 finds as alive.
+# Clears a lock without a complete record whose taker is gone (takers_gone), and removes the claims that it judged. The
+# renamed lock goes back if a record came into it or another claim came since the check, because then a live run can
+# be taking it. The second look and the removal only use the claims' names: in the same second, gone counts a process
+# that kill -0 finds as alive.
 clear_unfinished() {
     takers_gone || return
-    local cleared=$lock.stale.$ticket judged=$takers entry now=
+    local cleared=$lock.stale.$ticket entry
+    local -a now=()
     mv "$lock" "$cleared" 2> /dev/null || return
     for entry in "$lock".take.*; do
-        [ "$entry" != "$claim" ] && now+="$entry "
+        [ "$entry" != "$claim" ] && now+=("$entry")
     done
-    if read_record "$cleared/holder" || [ "$now" != "$judged" ]; then
+    if read_record "$cleared/holder" || [ "${now[*]}" != "${takers[*]}" ]; then
         mv "$cleared" "$lock"
         return
     fi
     rm -rf "$cleared"
-    forget_dead_claims
+    rm -f "${takers[@]}"
 }
 
 # Clears the lock if its record names a process that is gone. The renamed lock holds the token that the check read,
