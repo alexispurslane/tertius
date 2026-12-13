@@ -61,12 +61,14 @@ def assemble(items, issues, pull_requests):
 
 
 def expected_status(item, pull_request):
-    if item.get("state") == "CLOSED" or (pull_request and pull_request["state"] == "MERGED"):
+    # The item's own state decides first. An open issue whose pull requests all merged was reopened (#321), so it
+    # follows the rules of an issue with no active pull request.
+    if item.get("state") in {"CLOSED", "MERGED"}:
         return "Done"
-    if pull_request:
-        if pull_request["state"] == "CLOSED":
-            return "Todo"
+    if pull_request and pull_request["state"] == "OPEN":
         return "In Progress" if pull_request["isDraft"] else "In Review"
+    if pull_request and pull_request["state"] == "CLOSED":
+        return "Todo"
     children = item.get("children", [])
     if children:
         if all(child["state"] == "CLOSED" for child in children):
