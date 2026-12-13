@@ -1,0 +1,14 @@
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp b/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
+index eeab68658..d5cfb2ff2 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
+@@ -57,6 +57,9 @@ void main()
+                 ProbeRecord q = readProbe(probe.probeRecords, n);
+                 if (q.distance <= 0.0)
+                     continue;
++                // EXPERIMENT C (#315): no neighbor on another plane.
++                if (dot(q.normal, r.normal) < 0.99)
++                    continue;
+                 float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
+                 float place = exp(-0.5 * plane * plane);
+                 vec4 theirs = cells.v[n * CellCount + cell];

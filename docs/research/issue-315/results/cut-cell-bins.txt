@@ -1,0 +1,53 @@
+# corr.py: cut-cell film binned, 58eee5bde (a) against main 5948bfa00 (b)
+floor rows 0.6 to 1 grain a 0.6932 b 0.7148
+  known luma   13.9 to   14.8: pixels   83422, extra grain -0.0004, extra flicker +0.0113
+  known luma   14.8 to   15.6: pixels   83494, extra grain -0.0031, extra flicker -0.0152
+  known luma   15.6 to   17.7: pixels   83195, extra grain +0.0169, extra flicker +1.0740
+  known luma   17.7 to   18.1: pixels   84413, extra grain +0.0095, extra flicker +0.6499
+  known luma   18.1 to   18.4: pixels   85490, extra grain +0.0048, extra flicker +0.3454
+  known luma   18.4 to   18.7: pixels   84332, extra grain +0.0046, extra flicker +0.2370
+  known luma   18.7 to   19.5: pixels   83468, extra grain +0.0100, extra flicker +0.3111
+  known luma   19.5 to   22.1: pixels   83265, extra grain +0.0633, extra flicker +0.1338
+  known luma   22.1 to   27.6: pixels   83011, extra grain +0.0409, extra flicker +0.0973
+  known luma   27.6 to  112.6: pixels   83004, extra grain +0.0690, extra flicker +0.1563
+  correlation of known luma with extra grain 0.161 with extra flicker -0.034
+whole frame grain a 1.2394 b 1.2768
+  known luma   13.9 to   17.2: pixels  207571, extra grain +0.0039, extra flicker +0.1342
+  known luma   17.2 to   18.3: pixels  208441, extra grain +0.0097, extra flicker +0.6897
+  known luma   18.3 to   19.7: pixels  209081, extra grain +0.0101, extra flicker +0.2996
+  known luma   19.7 to   23.5: pixels  207550, extra grain +0.0539, extra flicker +0.3317
+  known luma   23.5 to   26.7: pixels  207590, extra grain +0.0454, extra flicker +0.1441
+  known luma   26.7 to   31.2: pixels  207880, extra grain +0.0368, extra flicker +0.1228
+  known luma   31.2 to   36.6: pixels  207631, extra grain +0.0422, extra flicker +0.2188
+  known luma   36.6 to   42.0: pixels  207455, extra grain +0.0444, extra flicker +0.3483
+  known luma   42.0 to   52.4: pixels  207557, extra grain +0.0839, extra flicker +0.0951
+  known luma   52.4 to  112.6: pixels  207432, extra grain +0.0428, extra flicker +0.9225
+  correlation of known luma with extra grain 0.104 with extra flicker 0.041
+corr58 0
+
+# corr.py: cut-cell film binned, #292 1b6a83776 (a) against main 5948bfa00 (b)
+floor rows 0.6 to 1 grain a 0.7088 b 0.7148
+  known luma   13.9 to   14.8: pixels   83422, extra grain -0.0004, extra flicker -0.0088
+  known luma   14.8 to   15.6: pixels   83494, extra grain -0.0013, extra flicker -0.0076
+  known luma   15.6 to   17.7: pixels   83195, extra grain +0.0019, extra flicker +0.0437
+  known luma   17.7 to   18.1: pixels   84413, extra grain +0.0005, extra flicker +0.0473
+  known luma   18.1 to   18.4: pixels   85490, extra grain +0.0004, extra flicker +0.0035
+  known luma   18.4 to   18.7: pixels   84332, extra grain +0.0008, extra flicker -0.0057
+  known luma   18.7 to   19.5: pixels   83468, extra grain +0.0003, extra flicker +0.0218
+  known luma   19.5 to   22.1: pixels   83265, extra grain +0.0369, extra flicker -0.0792
+  known luma   22.1 to   27.6: pixels   83011, extra grain +0.0103, extra flicker +0.1464
+  known luma   27.6 to  112.6: pixels   83004, extra grain +0.0100, extra flicker -0.1085
+  correlation of known luma with extra grain 0.009 with extra flicker -0.023
+whole frame grain a 1.2717 b 1.2768
+  known luma   13.9 to   17.2: pixels  207571, extra grain +0.0003, extra flicker -0.0059
+  known luma   17.2 to   18.3: pixels  208441, extra grain +0.0011, extra flicker +0.0372
+  known luma   18.3 to   19.7: pixels  209081, extra grain +0.0028, extra flicker +0.0026
+  known luma   19.7 to   23.5: pixels  207550, extra grain +0.0246, extra flicker +0.0179
+  known luma   23.5 to   26.7: pixels  207590, extra grain +0.0061, extra flicker -0.0094
+  known luma   26.7 to   31.2: pixels  207880, extra grain +0.0035, extra flicker -0.0817
+  known luma   31.2 to   36.6: pixels  207631, extra grain +0.0074, extra flicker -0.0670
+  known luma   36.6 to   42.0: pixels  207455, extra grain +0.0024, extra flicker +0.0230
+  known luma   42.0 to   52.4: pixels  207557, extra grain +0.0053, extra flicker +0.1623
+  known luma   52.4 to  112.6: pixels  207432, extra grain -0.0024, extra flicker +0.1363
+  correlation of known luma with extra grain -0.024 with extra flicker 0.023
+corr292 0

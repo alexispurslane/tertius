@@ -1,0 +1,5 @@
+# film_lg.py <film> 0.6:1:0:1 20, boarding floor rows 0.6 to 1, frames 20 to 179
+rings-boarding.mkv: frames 160 level 57.23 grain 0.640 (0.0112) step 2.307 flicker 2.3714 (0.04144)
+fill-boarding.mkv: frames 160 level 57.16 grain 0.640 (0.0112) step 2.352 flicker 2.3944 (0.04189)
+sameplane-boarding.mkv: frames 160 level 57.21 grain 0.647 (0.0113) step 2.354 flicker 2.3800 (0.04160)
+main5948-boarding.mkv: frames 160 level 57.21 grain 0.646 (0.0113) step 2.353 flicker 2.3790 (0.04158)

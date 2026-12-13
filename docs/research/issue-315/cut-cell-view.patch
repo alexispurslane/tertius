@@ -1,0 +1,31 @@
+diff --git a/src/Tertius.Rendering/Shaders/composite_pass.glsl b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+index aad176129..d9105b770 100644
+--- a/src/Tertius.Rendering/Shaders/composite_pass.glsl
++++ b/src/Tertius.Rendering/Shaders/composite_pass.glsl
+@@ -108,6 +108,8 @@ void main()
+     outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
+     if (frame.screenProbes.w == 1u)
+         outColor = vec4(indirectDiffuse, 1.0);
++    else if (frame.screenProbes.w == 3u)
++        outColor = vec4(indirect.diffuse, 1.0);
+     else if (frame.screenProbes.w == 2u)
+         outColor = vec4(directDiffuse + directSpecular, 1.0);
+     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp b/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
+index eeab68658..3b74b3d0e 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
+@@ -68,7 +68,12 @@ void main()
+                 weights += weight * shareAbove(middle, q.normal);
+             }
+     // THE KNOWN SHARE.
+-    float scale = weights > 1e-6 ? CellSolidAngle * ownShare / weights : 0.0;
++    // SCRATCH (#315): project 1 in the cells that this probe's plane cuts and 0 elsewhere, in place of the light.
++    bool cut = ownShare > 0.0 && ownShare < 1.0;
++    harmonicsAt(pointDirection(points.u[index * CellCount + cell]), y);
++    for (int i = 0; i < 9; i++)
++        sums[i] = vec3(cut ? 1.0 : 0.0) * y[i];
++    float scale = CellSolidAngle;
+     vec3 c[9];
+     for (int i = 0; i < 9; i++)
+     {
