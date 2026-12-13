@@ -32,8 +32,9 @@ public sealed class SceneTests
             // The ground, three boxes and two spheres cast shadows into all four cascades.
             stats.ShadowCasters.Should().Be(6);
             stats.ShadowCascades.Should().Be(4);
-            // One multi-draw per opaque range, one for the transparent range and one per shadow cascade.
-            stats.IndirectDrawCalls.Should().Be(4 + ShadowCascades.Count);
+            // One multi-draw per opaque range, one for the transparent range, and two per shadow cascade: the one-sided
+            // casters' faces toward the light, then those away from it (#235).
+            stats.IndirectDrawCalls.Should().Be(4 + 2 * ShadowCascades.Count);
 
             static Vector2 Pixel(Vector3 p) => Gpu.Project(point: p, width: Width, height: Height);
             float sky = image.MeanLuma(new(Width * 0.5f, Height * 0.12f), 3);

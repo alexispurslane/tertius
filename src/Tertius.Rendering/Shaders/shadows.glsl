@@ -13,23 +13,18 @@
 // puts no light inside a shadow (t8-rjno, t1-gout). The tiles compute their filter with exact weights, from nine
 // gathers or from sixteen reads at texel corners (tileLitFraction), and keep the symmetric filter (tileShadow).
 //
-// Bias of the cascades and the tiles (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, decision 33), in parts that
-// each scale with the texel size. Every tap compares against the receiver's own depth, and the filter compares texels
-// up to its reach, 2.5 texels, from the lookup along each texel axis. No tap compares against the receiver's plane
-// extrapolated toward the light: at a grazing light, that plane passes under a wall that stands on the receiver, and
-// the taps saw the light past the wall (ter-kn1d).
-//  - The cascades move each lookup along the geometric normal by three texels times sin(angle to the light),
-//    frame.shadowParams.w, and add half a texel of constant depth bias, frame.shadowParams.z. A lookup h above its
-//    receiver's plane clears the plane's taps d texels away when h is at least d sin(angle), so the offset covers the
-//    receiver's slope, and the cascades' casters take no slope-scaled bias. That bias moved a caster that the light
-//    grazes back past a receiver that touched a thin wall from inside, and lit a closed room's inner corners (#235,
-//    ShadowBias.CascadeNormalOffsetTexels).
-//  - The tiles move each lookup by one texel times sin(angle to the light), frame.shadowParams.y, and the local shadow
-//    pass adds a slope-scaled depth bias to their casters, ShadowBias.TileSlopeBias, which covers the receiver's slope
-//    over the filter's reach along an axis. On a slope diagonal to the texel grid the corner texels lie up to 2.5
-//    texels off along both axes, and Vulkan lets the slope be the larger of the two axes' slopes, so their comparisons
-//    can fall a little short: at most about 2% of the taps at extreme grazing angles (ARCHITECTURE.md, "Shadow bias").
-//  The batcher writes both offsets in every frame, so the tiles read theirs in a frame without cascades too.
+// Bias, the same model for the cascades and the tiles (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, decision 33), in parts that
+// each scale with the texel size:
+//  - The shadow passes add a slope-scaled depth bias to the casters, ShadowBias.SlopeBias. Every tap compares against
+//    the receiver's own depth, and the filter compares texels up to its reach, 2.5 texels, from the lookup along each
+//    texel axis, so the bias covers the receiver's slope over that reach along an axis. On a slope diagonal to the
+//    texel grid the corner texels lie up to 2.5 texels off along both axes, and Vulkan lets the slope be the larger of
+//    the two axes' slopes, so their comparisons can fall a little short: at most about 2% of the taps at extreme
+//    grazing angles, which the cascades' lit-side rule doubles (ARCHITECTURE.md, "Shadow bias").
+//    No tap compares against the receiver's plane extrapolated toward the light: at a grazing light, that plane passes
+//    under a wall that stands on the receiver, and the taps saw the light past the wall (ter-kn1d).
+//  - A normal offset of one texel, scaled by sin(angle to the light), frame.shadowParams.y, which the batcher writes in
+//    every frame for the cascades and the tiles alike, plus half a texel of constant depth bias for the cascades.
 #ifndef TERTIUS_SHADOWS_GLSL
 #define TERTIUS_SHADOWS_GLSL
 
@@ -104,7 +99,7 @@ float lightOutsideShadow(float litFraction)
 float sampleCascade(uint set, uint cascade, vec3 position, vec3 geometricNormal, float sinTheta)
 {
     float texel = frame.shadowTexel[cascade];
-    vec3 lookup = position + geometricNormal * (frame.shadowParams.w * texel * sinTheta);
+    vec3 lookup = position + geometricNormal * (frame.shadowParams.y * texel * sinTheta);
     vec4 clip = frame.cascadeSets[set].viewProj[cascade] * vec4(lookup, 1.0);
     float reference = clip.z + frame.shadowParams.z;
     // ShadowMap.Layer: the layers of a set follow those of the sets before it.
@@ -168,11 +163,10 @@ vec3 cascadeClip(uint set, uint cascade, vec3 position)
 }
 
 // How far across a cascade box a clip position lies: 0 at the box's center, 1 at the margin of the filter, more beyond.
-// The margin keeps a held point the filter's reach plus the cascades' normal offset (frame.shadowParams.w) from the box's
-// edge.
+// The margin keeps a held point the filter's reach plus the normal offset (frame.shadowParams.y) from the box's edge.
 float acrossBox(vec3 clip)
 {
-    float margin = 2.0 * (FilterClearanceTexels + frame.shadowParams.w) * frame.shadowParams.x;
+    float margin = 2.0 * (FilterClearanceTexels + frame.shadowParams.y) * frame.shadowParams.x;
     return max(abs(clip.x), abs(clip.y)) / (1.0 - margin);
 }
 

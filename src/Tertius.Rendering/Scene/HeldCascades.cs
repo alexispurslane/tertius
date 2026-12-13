@@ -126,7 +126,7 @@ internal sealed class HeldCascades
     private static bool Covers(in ShadowCascade carried, in ShadowCascade fit)
     {
         Vector3 slice = carried.Basis.ToLight(fit.SliceCenter);
-        float clearance = (ShadowBias.FilterClearanceTexels + ShadowBias.CascadeNormalOffsetTexels) * carried.TexelSize;
+        float clearance = (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * carried.TexelSize;
         float across = MathF.Max(MathF.Abs(slice.X - carried.Center.X), MathF.Abs(slice.Y - carried.Center.Y));
         return across + fit.Radius <= carried.HalfExtent - clearance
             && MathF.Abs(slice.Z - carried.Center.Z) + fit.Radius <= carried.DepthHalfRange;

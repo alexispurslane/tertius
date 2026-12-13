@@ -149,7 +149,7 @@ public sealed class StressTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TwentyThousandShadowCastersDrawOneIndirectDrawPerCascade()
+    public void TwentyThousandShadowCastersDrawTwoIndirectDrawsPerCascade()
     {
         const int width = 1280,
             height = 720;
@@ -171,9 +171,10 @@ public sealed class StressTests(ITestOutputHelper output)
             stats
                 .ShadowInstances.Should()
                 .BeGreaterThanOrEqualTo(stats.ShadowCasters, "every caster is in at least one cascade");
-            // Three meshes: at most three commands per cascade, and one multi-draw per cascade plus the near range.
+            // Three meshes: at most three commands per cascade. The near range draws once, and each cascade draws its
+            // one-sided casters twice: their faces toward the light, then those away from it (#235).
             stats.ShadowCommands.Should().BeInRange(ShadowCascades.Count, 3 * ShadowCascades.Count);
-            stats.IndirectDrawCalls.Should().Be(1 + ShadowCascades.Count);
+            stats.IndirectDrawCalls.Should().Be(1 + 2 * ShadowCascades.Count);
 
             // Shadows make the field darker than the same field without shadow maps.
             SetFlags(snapshot, RenderFlags.Visible);
