@@ -315,8 +315,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
-        Span<DescriptorSetLayoutBinding> faceSurface = [Image(binding: 0, stages: ShaderStageFlags.FragmentBit)];
-        FaceSurfaceSet = CreateLayout(bindings: faceSurface, name: "face surface set");
+        FaceSurfaceSet = CreateFaceSurfaceSetLayout();
 
         (MeterSet, ExposureSet) = CreateExposureSetLayouts();
         (EnvironmentPrefilterSet, EnvironmentLevelsSet) = CreateEnvironmentSetLayouts(EnvironmentSampler);
@@ -352,8 +351,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         FsrInputLayout = ComputeLayout<Extent2D>(sets: [FrameSet, MeterSet], name: "FSR input layout");
 
-        (SurfaceTestLayout, AccumulateLayout, ScreenTraceLayout, ContactOcclusionLayout, ScreenProbeLayout) =
-            CreateTemporalLayouts();
+        (SurfaceTestLayout, AccumulateLayout, ScreenTraceLayout) = CreateTemporalLayouts();
+        (ContactOcclusionLayout, ScreenProbeLayout) = CreateDiffuseLayouts();
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
     }
@@ -361,13 +360,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>
     /// The temporal lighting's compute layouts: sets 0 to 2 and each one's own set 3, after the sets that they name.
     /// </summary>
-    private (
-        PipelineLayout SurfaceTest,
-        PipelineLayout Accumulate,
-        PipelineLayout Trace,
-        PipelineLayout ContactOcclusion,
-        PipelineLayout ScreenProbe
-    ) CreateTemporalLayouts() =>
+    private (PipelineLayout SurfaceTest, PipelineLayout Accumulate, PipelineLayout Trace) CreateTemporalLayouts() =>
         (
             ComputeLayout<SurfaceTestPushConstants>(
                 sets: [FrameSet, TextureSet, GBufferSet, SurfaceTestSet],
@@ -380,7 +373,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             ComputeLayout<ScreenTracePushConstants>(
                 sets: [FrameSet, TextureSet, GBufferSet, ScreenTraceSet],
                 name: "screen trace layout"
-            ),
+            )
+        );
+
+    /// <summary>The compute layouts of contact occlusion and the screen probes.</summary>
+    private (PipelineLayout ContactOcclusion, PipelineLayout ScreenProbe) CreateDiffuseLayouts() =>
+        (
             // The push constant is the draw's index since the last reset.
             ComputeLayout<uint>(
                 sets: [FrameSet, TextureSet, GBufferSet, ContactOcclusionSet],
@@ -1303,6 +1301,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// The layout of the surface test set: the last surface history and the last device depth as sampled images and four
     /// storage images, for the compute stage.
     /// </summary>
+    private DescriptorSetLayout CreateFaceSurfaceSetLayout()
+    {
+        Span<DescriptorSetLayoutBinding> faceSurface = [Image(binding: 0, stages: ShaderStageFlags.FragmentBit)];
+        return CreateLayout(bindings: faceSurface, name: "face surface set");
+    }
+
     // The screen probes' set: the surface test image, the motion target, and contact occlusion's open share, blockers'
     // albedo and the probes' kept shares (#308).
     private DescriptorSetLayout CreateScreenProbeSetLayout()
