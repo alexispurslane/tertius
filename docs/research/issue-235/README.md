@@ -19,6 +19,10 @@ The cascade filter is the same 4 × 4 bilinear comparisons one texel apart, comp
 
 ter-kn1d removed an earlier receiver-plane term that every tap used. At a grazing light that plane, lifted by the normal offset, passed under a wall that stands on the receiver. Here the plane serves only the texels toward the light, and `AShadowReachesTheBaseOfAWallOnAFloorThatTheSunGrazes` passes.
 
+## The plane cannot leak
+
+Only the taps toward the light compare against the plane. Over every place of the lookup within its texel and every direction of the plane's slope, those taps weigh at most 0.6248 of the filter. `lightOutsideShadow` gives no light up to a lit fraction of 5/8 (`DoubtfulLitFraction`). So where every tap away from the light sees a caster, a plane of any slope lights nothing. This matters for hair: a fiber takes full light from a sun in its card's plane, where the plane's slope is at its clamp. `AHairCardEdgeOnToTheSunKeepsTheShadowOfACasterInFrontOfIt` holds this with a caster 6 texels toward the sun, at cosines of 0.1 and 0.03. It still passed with every tap toward the light lit whatever the map held, also with the fraction lowered to 1/2, and it failed with every tap lit (shown 0.0985 against a bound of 0.002). So the clamp guards only against acne.
+
 ## The sweeps
 
 The bias of the casters, with the clamp at 20:
@@ -42,13 +46,14 @@ The clamp of the plane's slope, with the bias at 0.5:
 
 | Test | Main a5278e5ef | 63b4c52f8 (#305) | Fix |
 |---|---|---|---|
-| `AThinSlabOnAFloorUnderALowSunDoesNotShadowItsTop`, changed lit pixels of 53,750, sun 8° / 15° | 79 / 0 | 27,504 / 26,063 | Pass |
+| `AThinSlabOnAFloorUnderALowSunDoesNotShadowItsTop`, changed lit pixels of 53,750, sun 8° / 15° | 77 / 0 | 27,502 / 26,063 | Pass |
 | `ASmoothSphereUnderALowSunDoesNotShadowItsLitSide`, changed lit pixels, sun 10° / 25° | 707 / 859 | 88 / 321 | Pass |
 | `ASunInFrontOfAStepLightsItsCreasesWithoutAcne`, changed lit pixels of 43,596, sun 10° / 20° | 209 / 85 | not run | Pass |
 | `ASunBehindAStepLeavesTheCreaseAtItsFootInShadow` | Pass | not run | Pass |
 | `TheStarLightsNoPixelInsideAClosedBox`, lit pixels | 11 | 0 | 0 |
+| `AHairCardEdgeOnToTheSunKeepsTheShadowOfACasterInFrontOfIt`, cosine 0.1 / 0.03 | Pass | not run | Pass |
 
-The bound of the three pixel tests is one in a thousand of the lit pixels. Main's 79 pixels on the slab lie along its sunlit side edge, and its pixels on the step lie at the riser's crease and the nose.
+The bound of the three pixel tests is one in a thousand of the lit pixels. In the thin slab's test only the slab casts, and only in the image, so its own far face is the one thin caster. Main's 77 pixels on the slab lie along its sunlit side edge, and its pixels on the step lie at the riser's crease and the nose.
 
 ![The thin slab under a sun 8° up: main, #305 and the fix](pictures/thin-slab-8deg-main-305-fix.png)
 

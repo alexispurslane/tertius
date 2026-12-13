@@ -61,7 +61,9 @@ public sealed partial class ShadowTests
     /// <summary>
     /// The sun stands low behind the steps of the crease scene, so each step's shadow covers its floor from the riser's
     /// foot out to 2.3 m at 10 degrees up. No light passes the crease at the foot: the floor there takes less than 5%
-    /// of the sun's light that it takes without the steps, at both steps.
+    /// of the sun's light that it takes without the steps, at both steps. The samples lie 2 to 40 cm in front of each
+    /// riser. At the far step the floor is so foreshortened that all of them fall on the pixel row whose center lies
+    /// about 10 cm in front of the riser.
     /// </summary>
     [Fact]
     public void ASunBehindAStepLeavesTheCreaseAtItsFootInShadow()

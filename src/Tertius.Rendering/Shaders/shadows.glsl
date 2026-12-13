@@ -49,9 +49,11 @@ layout(constant_id = 11) const bool tileCornerMeans = false;
 const int FilterTapsPerAxis = 4;
 
 // The steepest receiver plane whose depth the cascade filter extrapolates, as the tangent of the angle between the
-// plane's normal and the light: about 87°, where a receiver takes less than 5% of the light. Measured by a sweep: every
-// shadow test passed from 5 up and without a clamp, and at 2 or less lit ground, a thin slab and a smooth sphere under
-// a low sun took acne (#235).
+// plane's normal and the light: about 87°. Measured by a sweep: every shadow test passed from 5 up and without a clamp,
+// and at 2 or less lit ground, a thin slab and a smooth sphere under a low sun took acne (#235). The clamp guards only
+// against acne, not against leaks: the taps toward the light, the only ones that compare against the plane, weigh at
+// most 5/8 of the filter, and lightOutsideShadow turns a lit fraction of 5/8 into no light. So a steep plane cannot
+// light a receiver whose other taps see a caster, such as a hair card edge-on to the light, which takes full light.
 const float SteepestReceiverTangent = 20.0;
 
 // The change of reversed depth per texel along the cascade map's x and y of a receiver plane with the world normal
