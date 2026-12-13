@@ -33,16 +33,14 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
     /// 2026-12-12). At 0.25 and 0.38 that is round 2's design B plus 10 % (25.8 and 5.4 px, 65.1 and 24.4 px); at 0.5,
     /// the probes' read alone, which main 58eee5bde gives as 92.89 and 31.73 px, plus 0.05 px.
     ///
-    /// The contact at 0.25 is rebased on #281's rays (2026-12-12): 6.09 px, the widest of three noise phases (6.08,
-    /// 6.09, 5.96), plus that spread of 0.13 px. A bisect found the cause in main's #292: its known share in the probes'
-    /// filter, harmonics and integrate took the contact from 5.86 px to 6.30 px, and a revert of those shares gave
-    /// 4.66 px. The rays add nothing to it, and their footprint rays narrow it a little. Main has no rays at 0.25, and its
-    /// probes' fan reads 26 px there (#281's research record on branch research-281-D2, docs/research/issue-281/design-d2).
-    /// Since a ray outside a pixel's core weighs 0 (#281's review), the contact reads 5.47 to 5.60 px over five noise
-    /// phases, under round 2's B plus 10 %, 5.94 px.
+    /// At 0.25 the contact read 6.09 px from 2026-12-12 until #281's review. A bisect had found the cause in main's #292:
+    /// its known share in the probes' filter, harmonics and integrate took the contact from 5.86 px to 6.30 px. Since a
+    /// ray outside a pixel's core weighs 0, the contact reads 5.47 to 5.60 px over five noise phases, so the bound is
+    /// round 2's B plus 10 % again. Main has no rays at 0.25, and its probes' fan reads 26 px there (#281's research
+    /// record on branch research-281-D2, docs/research/issue-281/design-d2).
     /// </summary>
     [Theory]
-    [InlineData(64, 25.8f * 1.1f, 6.09f + 0.13f)]
+    [InlineData(64, 25.8f * 1.1f, 5.4f * 1.1f)]
     [InlineData(97, 65.1f * 1.1f, 24.4f * 1.1f)]
     [InlineData(128, 92.94f, 31.78f)]
     public void ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(

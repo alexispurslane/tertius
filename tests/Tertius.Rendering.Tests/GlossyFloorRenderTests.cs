@@ -990,32 +990,47 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The widths of the path trace at the pose of <see cref="SharpnessFrame"/> (16384 rays per pixel, the renderer's GGX
-    /// model), at roughness 0.1 and 0.2: the 10-to-90 % width of the doorway reflection's left edge in pixels
+    /// model), at roughness 0.1, 0.2 and 0.25: the 10-to-90 % width of the doorway reflection's left edge in pixels
     /// (<see cref="SideEdgeOf"/>), and the lamps' floor pixels above 10 % of their peak (<see cref="LampHaloOf"/>). At
     /// roughness 0.1, the still mean of one ray per pixel, each from the pixel's own lobe, gave 3.7 px and 180 pixels: the
-    /// rays and their sampling match the path trace (docs/research/issue-268-path-trace/results-284.txt).
+    /// rays and their sampling match the path trace (docs/research/issue-268-path-trace/results-284.txt). At
+    /// 0.25 the path trace of the same pose and rays gives 15.3 px (#281's review, 2026-12-13).
     /// </summary>
     private const float PathTraceSideEdge10 = 3.7f,
-        PathTraceSideEdge20 = 11.6f;
+        PathTraceSideEdge20 = 11.6f,
+        PathTraceSideEdge25 = 15.3f;
 
     private const int PathTraceHalo10 = 201,
         PathTraceHalo20 = 266;
 
-    /// <summary>How far, in pixels, the walked reflection's side edge may lie from the path trace's width (#284, criterion 1).</summary>
+    /// <summary>
+    /// How many pixels sharper than the path trace's the walked reflection's side edge may be at roughness 0.1 (#284,
+    /// criterion 1).
+    /// </summary>
     private const float SideEdgeSlack = 1;
 
     /// <summary>
-    /// How far, in pixels, the still reflection's side edge may lie from the path trace's width: #284's Expected 1, which
-    /// the orchestrator widened from 1 px for the still frame on 2026-12-12. A still view's noise history falls at half
-    /// the walk's weight, which cut the still frames' dark shards at roughness 0.2 from 37 to 11 pixels and widened the
-    /// still edge at 0.1 from 4.61 to 4.88 px.
-    ///
-    /// At 0.1 the bound is 4.95 px (#281, criterion 2, amended 2026-12-13). #281's draw takes both numbers of a ray from
-    /// the mask's stratified radial bytes, and the still edge at 0.1 read 4.908 px, against 4.87 px with the angle byte.
-    /// The cause is #323: the spread box treats the stratified rays as independent, so it keeps their spread.
+    /// How many pixels sharper than the path trace's the still reflection's side edge may be at roughness 0.1: #284's
+    /// Expected 1, which the orchestrator widened from 1 px for the still frame on 2026-12-12. A still view's noise
+    /// history falls at half the walk's weight, which cut the still frames' dark shards at roughness 0.2 from 37 to 11
+    /// pixels and widened the still edge at 0.1 from 4.61 to 4.88 px.
     /// </summary>
-    private const float StillSideEdgeSlack10 = 1.25f,
-        StillSideEdgeSlack20 = 1.2f;
+    private const float StillSideEdgeSlack10 = 1.25f;
+
+    /// <summary>
+    /// The widest side edge, in px, of the walked and the still reflection at roughness 0.1: 5.0 px (#281, criterion 2,
+    /// amended 2026-12-13, the last widening of this bound). #281's draw takes both numbers of a ray from the mask's
+    /// stratified radial bytes, and the walk's edge reads up to 4.97 px and the still's up to 4.91 px over five noise
+    /// phases, against main's 4.71 and 4.85 px. The cause is #323: the spread box treats the stratified rays as
+    /// independent, so it keeps their spread.
+    /// </summary>
+    private const float WidestSideEdge10 = 5.0f;
+
+    /// <summary>
+    /// How many pixels sharper than the path trace's the reflection's side edge may be at roughness 0.2 and 0.25, on the
+    /// walk and on the still pose (#281, criterion 2, design D). The edge may be no wider than the path trace's.
+    /// </summary>
+    private const float SideEdgeSharpness = 1.5f;
 
     /// <summary>The share of the path trace's halo by which the reflection's halo may differ from it (#284, criterion 1).</summary>
     private const float HaloSlack = 0.15f;
@@ -1137,11 +1152,19 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The screen tracer's reflection history (the slow history, the rays' light alone at any roughness) of the floor of
-    /// <paramref name="roughness"/> at the pose of <see cref="SharpnessFrame"/>: walked there, and then held still for
-    /// <see cref="SharpnessStillFrames"/> frames.
+    /// A glossy floor at the pose of <see cref="SharpnessFrame"/>, walked there and then held
+    /// still for <see cref="SharpnessStillFrames"/> frames: the screen tracer's reflection history (the slow history, the
+    /// rays' light alone at any roughness) and the luminance of the lit image, each walked and still.
     /// </summary>
-    private static (float[,] Walked, float[,] Still) ReflectionHistoriesAt(float roughness)
+    private sealed record SharpnessImages(
+        float[,] WalkedHistory,
+        float[,] StillHistory,
+        float[,] WalkedImage,
+        float[,] StillImage
+    );
+
+    /// <summary>The <see cref="SharpnessImages"/> of the floor of <paramref name="roughness"/>.</summary>
+    private static SharpnessImages SharpnessImagesAt(float roughness)
     {
         VulkanRenderer renderer = Demo();
         try
@@ -1155,14 +1178,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);
             }
-            float[,] walked = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0)));
+            float[,] walkedHistory = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0)));
+            float[,] walkedImage = LuminanceOf(renderer.ReadHdr());
             for (int still = 0; still < SharpnessStillFrames; still++)
             {
                 Place(scene, EyeAt(SharpnessFrame), EyeAt(SharpnessFrame));
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);
             }
-            return (walked, LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))));
+            return new(
+                WalkedHistory: walkedHistory,
+                StillHistory: LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))),
+                WalkedImage: walkedImage,
+                StillImage: LuminanceOf(renderer.ReadHdr())
+            );
         }
         finally
         {
@@ -1170,33 +1199,48 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The lamps' 10 % halo (<see cref="LampHaloOf"/>) in main 5aa68b372's lit image at the pose of
+    /// <see cref="SharpnessFrame"/>, walked and still, at roughness 0.25, 0.38 and 0.5: the probes' read alone, the hand-over
+    /// before #281.
+    /// </summary>
+    private const int MainWalkedHalo25 = 4194,
+        MainStillHalo25 = 6676,
+        MainWalkedHalo38 = 4116,
+        MainStillHalo38 = 6475,
+        MainWalkedHalo50 = 4315,
+        MainStillHalo50 = 7355;
+
     /// <summary>The floor's reflection against the path trace, on the walk and the still pose (tests/STYLE.md, "Long tests").</summary>
     [Collection(GpuCollection.Name)]
     public sealed class SharpnessAgainstThePathTrace(ITestOutputHelper output)
     {
         /// <summary>
         /// The eye walks toward the glowing doorway over a floor of roughness 0.1 or 0.2, then stands still. On the walk
-        /// and on the still pose, the reflection's side edge lies within <see cref="SideEdgeSlack"/> and
-        /// <see cref="StillSideEdgeSlack10"/> and <see cref="StillSideEdgeSlack20"/> px of the path trace's width, and the lamps' 10 % halo within <see cref="HaloSlack"/> of its pixels (#284, criterion 1). A
-        /// pixel that took its neighbors' rays without its own lobe's weight blurred the edge by 2.4 px and spread each
-        /// lamp into a round halo of 45 % more pixels. The rays' history is the rays' light alone, so at 0.2 it holds no
-        /// share of the probes' reflection.
+        /// and on the still pose, the reflection's side edge is at most <paramref name="sharper"/> or
+        /// <paramref name="stillSharper"/> px sharper than the path trace's and at most <paramref name="widest"/> px wide,
+        /// and the lamps' 10 % halo lies within <see cref="HaloSlack"/> of the path trace's pixels (#284, criterion 1, and
+        /// #281, criterion 2). A pixel that took its neighbors' rays without its own lobe's weight blurred the edge by
+        /// 2.4 px and spread each lamp into a round halo of 45 % more pixels. The rays' history is the rays' light alone,
+        /// and at 0.1 and 0.2 the rays carry 99 % and 91 % of the reflection.
         /// </summary>
         [Theory]
-        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10, StillSideEdgeSlack10)]
-        [InlineData(51, PathTraceSideEdge20, PathTraceHalo20, StillSideEdgeSlack20)]
+        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10, SideEdgeSlack, StillSideEdgeSlack10, WidestSideEdge10)]
+        [InlineData(51, PathTraceSideEdge20, PathTraceHalo20, SideEdgeSharpness, SideEdgeSharpness, PathTraceSideEdge20)]
         public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
             int roughness255,
             float sideEdge,
             int halo,
-            float stillSlack
+            float sharper,
+            float stillSharper,
+            float widest
         )
         {
-            (float[,] walked, float[,] still) = ReflectionHistoriesAt(roughness255 / 255f);
-            (string Pose, float[,] Image, float Slack)[] poses =
+            SharpnessImages images = SharpnessImagesAt(roughness255 / 255f);
+            (string Pose, float[,] Image, float Sharper)[] poses =
             [
-                ("walk", walked, SideEdgeSlack),
-                ("still", still, stillSlack),
+                ("walk", images.WalkedHistory, sharper),
+                ("still", images.StillHistory, stillSharper),
             ];
             foreach ((string pose, float[,] image, float slack) in poses)
             {
@@ -1207,11 +1251,7 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 TestReport.Write(measured);
                 output.WriteLine(measured);
                 edge.Should()
-                    .BeInRange(
-                        sideEdge - slack,
-                        sideEdge + slack,
-                        $"the path trace's side edge is {sideEdge} px ({pose})"
-                    );
+                    .BeInRange(sideEdge - slack, widest, $"the path trace's side edge is {sideEdge} px ({pose})");
                 ((float)lit)
                     .Should()
                     .BeInRange(
@@ -1219,6 +1259,74 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                         halo * (1 + HaloSlack),
                         $"the path trace's halo holds {halo} pixels ({pose})"
                     );
+            }
+        }
+
+        /// <summary>
+        /// The eye walks toward the glowing doorway over a floor of roughness 0.25, then stands still. On the walk and on
+        /// the still pose, the reflection's side edge in the lit image is no wider than the path trace's and at most
+        /// <see cref="SideEdgeSharpness"/> px sharper (#281, criterion 2). The test reads the lit image, not the rays'
+        /// history: at 0.25 the rays carry the core's 80 % of the reflection, and the probes the rest. Main's probes
+        /// alone blurred the edge far past the path trace's.
+        /// </summary>
+        [Fact]
+        public void AQuarterRoughFloorsReflectionKeepsThePathTracesSideEdge()
+        {
+            SharpnessImages images = SharpnessImagesAt(64 / 255f);
+            (string Pose, float Edge)[] edges =
+            [
+                ("walk", SideEdgeOf(images.WalkedImage)),
+                ("still", SideEdgeOf(images.StillImage)),
+            ];
+            foreach ((string pose, float edge) in edges)
+            {
+                string measured =
+                    $"{pose} image at roughness 0.25: side edge {edge:F2} px, path trace {PathTraceSideEdge25:F1}";
+                TestReport.Write(measured);
+                output.WriteLine(measured);
+            }
+            foreach ((string pose, float edge) in edges)
+            {
+                edge.Should()
+                    .BeInRange(
+                        PathTraceSideEdge25 - SideEdgeSharpness,
+                        PathTraceSideEdge25,
+                        $"the path trace's side edge is {PathTraceSideEdge25} px ({pose})"
+                    );
+            }
+        }
+
+        /// <summary>
+        /// The eye walks toward the glowing doorway over a floor of roughness 0.25, 0.38 or 0.5, then stands still. On
+        /// the walk and on the still pose, the lamps' 10 % halo in the lit image holds no more pixels than main's, the
+        /// probes' read alone (#281, criterion 2).
+        /// </summary>
+        [Theory]
+        [InlineData(64, MainWalkedHalo25, MainStillHalo25)]
+        [InlineData(97, MainWalkedHalo38, MainStillHalo38)]
+        [InlineData(128, MainWalkedHalo50, MainStillHalo50)]
+        public void ARoughFloorsLampHalosAreNoLargerThanTheProbesAloneGave(
+            int roughness255,
+            int walkedHalo,
+            int stillHalo
+        )
+        {
+            SharpnessImages images = SharpnessImagesAt(roughness255 / 255f);
+            (string Pose, int Halo, int Main)[] halos =
+            [
+                ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
+                ("still", LampHaloOf(images.StillImage), stillHalo),
+            ];
+            foreach ((string pose, int halo, int main) in halos)
+            {
+                string measured =
+                    $"{pose} image at roughness {roughness255 / 255f:F2}: lamps' halo {halo}, main {main}";
+                TestReport.Write(measured);
+                output.WriteLine(measured);
+            }
+            foreach ((string pose, int halo, int main) in halos)
+            {
+                halo.Should().BeLessThanOrEqualTo(main, $"main's lamps' halo held {main} pixels ({pose})");
             }
         }
     }
