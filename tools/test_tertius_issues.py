@@ -34,6 +34,13 @@ def issue(number, status="Todo", state="OPEN", children=None):
     }
 
 
+def gh_item(number, kind, status):
+    """A project item as `gh project item-list --format json` prints it, cut to the fields that board_sync.py reads."""
+    path = "issues" if kind == "Issue" else "pull"
+    url = f"https://github.com/alexispurslane/tertius/{path}/{number}"
+    return {"id": f"{kind}-{number}", "status": status, "content": {"type": kind, "number": number, "url": url}}
+
+
 class BoardSyncTests(unittest.TestCase):
     def test_a_draft_pull_request_moves_its_issue_and_pr_to_in_progress(self):
         items = [issue(9, status="Todo"), issue(10, status="In Review", state="OPEN")]
@@ -93,6 +100,42 @@ class BoardSyncTests(unittest.TestCase):
             (items[0]["url"], "Done"),
             (items[1]["url"], "Done"),
         ])
+
+    def test_a_closed_unmerged_pull_request_is_done_and_its_open_issue_returns_to_todo(self):
+        # #317: once the audit read the whole board, it planned the closed drafts #207, #211 and #233 from Done back to
+        # Todo, because the items from gh carried a state only for issues.
+        items = [gh_item(9, "Issue", "In Progress"), gh_item(10, "PullRequest", "In Progress")]
+        issues = [{"number": 9, "state": "OPEN", "url": items[0]["content"]["url"]}]
+        prs = [{"number": 10, "state": "CLOSED", "isDraft": True, "url": items[1]["content"]["url"], "closingIssuesReferences": [{"number": 9, "url": issues[0]["url"]}]}]
+
+        changes = board_sync.plan(board_sync.assemble(items, issues, prs), prs)
+
+        self.assertEqual([(change["url"], change["to"]) for change in changes], [
+            (issues[0]["url"], "Todo"),
+            (prs[0]["url"], "Done"),
+        ])
+
+    def test_an_open_pull_request_decides_its_issue_over_an_older_closed_one(self):
+        # #317: gh lists the newest pull request first, and the oldest one that closes an issue decided its status.
+        items = [issue(9, status="Todo")]
+        old = {"number": 10, "state": "CLOSED", "isDraft": True, "url": "https://github.com/alexispurslane/tertius/pull/10", "closingIssuesReferences": [{"number": 9, "url": items[0]["url"]}]}
+        new = {"number": 11, "state": "OPEN", "isDraft": True, "url": "https://github.com/alexispurslane/tertius/pull/11", "closingIssuesReferences": [{"number": 9, "url": items[0]["url"]}]}
+
+        changes = board_sync.plan(items, [new, old])
+
+        self.assertEqual([(change["url"], change["to"]) for change in changes], [(items[0]["url"], "In Progress")])
+
+    def test_a_list_that_reaches_the_cap_stops_the_audit_because_gh_may_have_cut_it(self):
+        # #317: gh cut the issue list at 200 of 205, and the audit crashed on issue #1. It also skipped 113 of 313
+        # project items without a word. A list as long as the cap may be cut, so the audit plans nothing on it.
+        with self.assertRaises(SystemExit) as stop:
+            board_sync.complete([{"number": n} for n in range(board_sync.LIMIT)], "issues")
+        self.assertIn("issues", str(stop.exception))
+
+    def test_a_list_below_the_cap_is_whole(self):
+        entries = [{"number": n} for n in range(board_sync.LIMIT - 1)]
+
+        self.assertEqual(board_sync.complete(entries, "issues"), entries)
 
 
 def recorded(name):
