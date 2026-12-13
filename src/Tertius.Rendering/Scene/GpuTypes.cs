@@ -966,8 +966,7 @@ internal struct AccumulatePushConstants
 }
 
 /// <summary>
-/// The push constants of the screen tracer's five passes, screen_trace.glsl (<see cref="ScreenTraceKernel"/>): its four
-/// passes and the reflection share's (<see cref="ScreenTraceSharePass"/>).
+/// The push constants of the screen tracer's passes, screen_trace.glsl (<see cref="ScreenTraceKernel"/>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenTracePushConstants
@@ -976,30 +975,6 @@ internal struct ScreenTracePushConstants
     public uint DrawIndex;
 
     public uint ReflectionSteps;
-
-    /// <summary>The largest share of a tile's reflection rays, <see cref="GuidedShares.ReflectionCeiling"/>, or 0 with the guiding off.</summary>
-    public float ReflectionCeiling;
-
-    /// <summary>The roughness up to which no reflection ray is guided and every pixel traces its own (<see cref="GuidedShares.RampStart"/>).</summary>
-    public float RampStart;
-
-    /// <summary>The roughness from which a pixel's reflection share is its tile's share (<see cref="GuidedShares.RampEnd"/>).</summary>
-    public float RampEnd;
-
-    /// <summary>The move of a tile's share per draw at a ratio of 1 of its slope to its moment (<see cref="GuidedShares.Step"/>).</summary>
-    public float ShareStep;
-
-    /// <summary>The least share at which a sample's evidence weighs it (<see cref="GuidedShares.Guard"/>).</summary>
-    public float ShareGuard;
-
-    /// <summary>The largest ratio of a tile's summed slope to its summed moment that one draw acts on (<see cref="GuidedShares.MostRatio"/>).</summary>
-    public float ShareMostRatio;
-
-    /// <summary>The largest weight of one reflection sample in its evidence (<see cref="GuidedShares.MostEvidenceWeight"/>).</summary>
-    public float MostEvidenceWeight;
-
-    /// <summary>1 when every tile's reflection share restarts at the ceiling before this draw (<see cref="ScreenTraceImages.SharesRestart"/>), else 0.</summary>
-    public uint SharesRestart;
 
     /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the hardware reflections read, else 0.</summary>
     public ulong TopLevel;
@@ -1020,16 +995,11 @@ internal struct ScreenTracePushConstants
     public uint Unused;
 
     /// <summary>
-    /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the guided rays when
-    /// <paramref name="guided"/> and the ray scene of <paramref name="rays"/>. The draw index wraps at 2^32 draws, more
-    /// than two years at 60 frames per second, which changes only the random numbers.
+    /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the ray scene of
+    /// <paramref name="rays"/>. The draw index wraps at 2^32 draws, more than two years at 60 frames per second, which
+    /// changes only the random numbers.
     /// </summary>
-    public static ScreenTracePushConstants Of(
-        ScreenTrace trace,
-        FrameHistory.PendingFrame frame,
-        bool guided,
-        RaySceneReads rays
-    ) =>
+    public static ScreenTracePushConstants Of(ScreenTrace trace, FrameHistory.PendingFrame frame, RaySceneReads rays) =>
         new()
         {
             TopLevel = rays.TopLevel,
@@ -1038,14 +1008,6 @@ internal struct ScreenTracePushConstants
             FrameIndex = rays.FrameIndex,
             DrawIndex = unchecked((uint)frame.DrawIndex),
             ReflectionSteps = (uint)trace.ReflectionSteps,
-            ReflectionCeiling = guided ? GuidedShares.ReflectionCeiling : 0,
-            RampStart = GuidedShares.RampStart,
-            RampEnd = GuidedShares.RampEnd,
-            ShareStep = GuidedShares.Step,
-            ShareGuard = GuidedShares.Guard,
-            ShareMostRatio = GuidedShares.MostRatio,
-            MostEvidenceWeight = GuidedShares.MostEvidenceWeight,
-            SharesRestart = ScreenTraceImages.SharesRestart(frame) ? 1u : 0u,
         };
 }
 

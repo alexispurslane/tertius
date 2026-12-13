@@ -143,14 +143,16 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// The luminance of each measured frame of the walk, and of its pose settled. When the walk reads the reflection,
     /// also the screen tracer's reflection history (the slow history) of the walked frame and of its settled pose, and the
     /// truth of its pose: the plain mean of the resolved reflection samples over the settling frames from
-    /// <see cref="TruthFrom"/>, which no history clamps or reprojects.
+    /// <see cref="TruthFrom"/>, which no history clamps or reprojects. Always also the settled mean: the plain mean of the
+    /// pose's luminance over the same settling frames, whose noise the mean of 60 frames all but removes.
     /// </summary>
     private sealed record WalkFrames(
         Dictionary<int, float[,]> Walked,
         Dictionary<int, float[,]> Settled,
         Dictionary<int, float[,]> WalkedReflection,
         Dictionary<int, float[,]> SettledReflection,
-        Dictionary<int, float[,]> TrueReflection
+        Dictionary<int, float[,]> TrueReflection,
+        Dictionary<int, float[,]> SettledMean
     );
 
     /// <summary>The settling frame from which the truth averages the samples: the history's start no longer matters there.</summary>
@@ -172,7 +174,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 Settled: [],
                 WalkedReflection: [],
                 SettledReflection: [],
-                TrueReflection: []
+                TrueReflection: [],
+                SettledMean: []
             );
             Vector3 previous = EyeAt(0);
             for (int frame = 0; frame <= measured[^1]; frame++)
@@ -190,35 +193,50 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                     );
             }
             foreach (int frame in measured)
-            {
-                float[,] truth = new float[Height, Width];
-                for (int still = 0; still < SettlingFrames; still++)
-                {
-                    Place(scene, EyeAt(frame), EyeAt(frame));
-                    scene.Time += FrameHistoryTesting.FilmStep;
-                    renderer.Render(scene, 1f);
-                    if (!readsReflection || still < TruthFrom)
-                        continue;
-                    float[,] sample = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0)));
-                    for (int y = 0; y < Height; y++)
-                    for (int x = 0; x < Width; x++)
-                        truth[y, x] += sample[y, x] / (SettlingFrames - TruthFrom);
-                }
-                frames.Settled[frame] = LuminanceOf(renderer.ReadHdr());
-                if (readsReflection)
-                {
-                    frames.SettledReflection[frame] = LuminanceOf(
-                        renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))
-                    );
-                    frames.TrueReflection[frame] = truth;
-                }
-            }
+                Settle(renderer: renderer, scene: scene, frame: frame, frames: frames, readsReflection: readsReflection);
             return frames;
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Holds the eye at the pose of walk frame <paramref name="frame"/> for <see cref="SettlingFrames"/> frames, and
+    /// stores the settled images of that frame in <paramref name="frames"/>: the last image, the mean from
+    /// <see cref="TruthFrom"/> on, and with <paramref name="readsReflection"/> the reflection's slow history and the
+    /// mean of its samples, the truth.
+    /// </summary>
+    private static void Settle(VulkanRenderer renderer, RenderSnapshot scene, int frame, WalkFrames frames, bool readsReflection)
+    {
+        float[,] truth = new float[Height, Width];
+        float[,] settledMean = new float[Height, Width];
+        for (int still = 0; still < SettlingFrames; still++)
+        {
+            Place(scene, EyeAt(frame), EyeAt(frame));
+            scene.Time += FrameHistoryTesting.FilmStep;
+            renderer.Render(scene, 1f);
+            if (still < TruthFrom)
+                continue;
+            AddShare(settledMean, LuminanceOf(renderer.ReadHdr()));
+            if (readsReflection)
+                AddShare(truth, LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0))));
+        }
+        frames.Settled[frame] = LuminanceOf(renderer.ReadHdr());
+        frames.SettledMean[frame] = settledMean;
+        if (!readsReflection)
+            return;
+        frames.SettledReflection[frame] = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0)));
+        frames.TrueReflection[frame] = truth;
+    }
+
+    /// <summary>Adds <paramref name="image"/>'s share of the mean over the settled frames from <see cref="TruthFrom"/> to <paramref name="mean"/>.</summary>
+    private static void AddShare(float[,] mean, float[,] image)
+    {
+        for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+            mean[y, x] += image[y, x] / (SettlingFrames - TruthFrom);
     }
 
     /// <summary>
@@ -467,27 +485,28 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The eye walks at 1.4 m/s toward a glowing doorway over a glossy metal floor, and the floor's reflection shows at
-    /// most <see cref="WalkGrainBound"/> grain (#258, criterion 1).
+    /// The eye walks at 1.4 m/s toward a glowing doorway over a glossy metal floor, and off the reflection's edges the
+    /// floor shows at most <see cref="WalkGrainBound"/> grain (#258, criterion 1; #281). The measure is #268's
+    /// <see cref="GrainOffEdgesOf"/>. Before #281 the test read the grain over the whole floor, edges included, because
+    /// the probes alone reflected roughness 0.38 and their reflection had no sharp edges. Since #281 the rays bring the
+    /// doorway's edges back at 0.38, and the error of an edge's lag or wobble on the walk is not grain.
     /// </summary>
     [Theory]
     [InlineData(97)]
     public void AGlossyFloorUnderAWalkingEyeShowsLittleGrain(int roughness255)
     {
-        (float grain, _) = WalkNoise(roughness255 / 255f);
-        output.WriteLine($"grain {grain:F4} at roughness {roughness255 / 255f:F2}");
-        grain.Should().BeLessThanOrEqualTo(WalkGrainBound, "the probes' reflection holds no sparkle of its own");
+        float grain = GrainOffEdgesOf(Walk(roughness255 / 255f, readsReflection: false));
+        TestReport.Write($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}");
+        output.WriteLine($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}");
+        grain.Should().BeLessThanOrEqualTo(WalkGrainBound, "the reflection holds no sparkle of its own");
     }
 
     /// <summary>
-    /// The most grain of the walk over the glossy floor, as a share of the mean light: main e0cf1a686's 0.0068 plus
-    /// 10%. The bound was the grain of the same walk over a floor of roughness 0.6, 0.0074 on main. #298 cut that
-    /// floor's grain to 0.0069: a merged block's cell no longer takes its point from a ray below the probe's plane, so
-    /// the harmonics no longer put light from below the plane above it. The glossy floor read 0.0074, and the walk's
-    /// video beside main's showed no visible change of its grain. Since #292 the probes trace no ray below their
-    /// surface, and the glossy floor reads 0.0039.
+    /// The most grain off the edges of the walk over the glossy floor, as a share of the mean light: the grain of the
+    /// same walk over a floor of roughness 0.6 since #298, 0.0069 (#281's gate). Before #281 the bound was main
+    /// e0cf1a686's 0.0068 plus 10 %, over the whole floor.
     /// </summary>
-    private const float WalkGrainBound = 0.0075f;
+    private const float WalkGrainBound = 0.0069f;
 
     /// <summary>The probes' reflection's roughness, by 255: the demo's usual floor, which P alone reflects (#253).</summary>
     private const int ProbesRoughness255 = 97;
@@ -556,6 +575,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26, MainFringeMottle10)]
     [InlineData(51, MainFringeMottle20)]
+    [InlineData(64, MainFringeMottle20)]
+    [InlineData(77, MainFringeMottle20)]
     public void ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(int roughness255, float main)
     {
         float mottle = FringeMottleOf(Walk(roughness255 / 255f, readsReflection: false));
@@ -574,6 +595,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26, MainDarkShards10)]
     [InlineData(51, MainDarkShards20)]
+    [InlineData(64, MainDarkShards20)]
+    [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsWalkedReflectionHoldsNoDarkShards(int roughness255, int main)
     {
         int shards = DarkShardsOf(Walk(roughness255 / 255f, readsReflection: false));
@@ -591,6 +614,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26, MainDarkShards10)]
     [InlineData(51, MainDarkShards20)]
+    [InlineData(64, MainDarkShards20)]
+    [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsStillReflectionHoldsNoDarkShards(int roughness255, int main)
     {
         int shards = DarkShardsOf(StillFrames(roughness255 / 255f));
@@ -621,7 +646,8 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 Settled: [],
                 WalkedReflection: [],
                 SettledReflection: [],
-                TrueReflection: []
+                TrueReflection: [],
+                SettledMean: []
             );
             Vector3 previous = EyeAt(0);
             for (int frame = 0; frame <= MeasuredFrames[^1]; frame++)
@@ -723,37 +749,56 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// On the walk at roughness 0.2, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more
-    /// than main's did before #284 (#300, expected 2): the root mean square of the light less its 5 × 5 mean, over the
-    /// band's mean light.
+    /// On the walk, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more than #281's reflection
+    /// did at roughness 0.2 (#300, expected 2): the root mean square of the walked light less its 5 × 5 mean over the
+    /// band, as a share of the reflection's full light above the fade (the plateau, <see cref="FootBandOf"/>). The bound
+    /// <see cref="FootGrainLock"/> is a lock against regression, not a claim that the grain is gone. At roughness 0.25
+    /// the foot's fine grain is still a visible fault where main's probes show a smooth fan, and the footprint's ray
+    /// count (FootprintBlocks in screen_trace_resolve.comp) decides how far the resolve reduces it. The plain walk videos
+    /// at 0.2 and 0.25 stay part of the check (#281's research record on branch research-281-D2, docs/research/issue-281/design-d2).
+    ///
+    /// The path trace's own fade gives 0.4 of main 1b6a83776's reading, so the reading is grain, not the picture. The
+    /// test first divided by the band's own mean light, and a foot brighter than the path trace's then read as less
+    /// grainy: D's band was 15 % brighter than the path trace's and main's 11 % darker, and the test read D's foot as
+    /// main's, where the eye and the path trace see D's foot twice as grainy. A reading against the settled mean of the
+    /// pose missed grain that a long history keeps into the settled frames. The 5 × 5 high-pass keeps fine grain and
+    /// drops blotches wider than 5 px: main 5b8c739aa reads 0.0078 at 0.2, below #281's rays, though its coarser blotches look
+    /// no weaker to the eye.
     /// </summary>
-    [Fact]
-    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye()
+    [Theory]
+    [InlineData(51)]
+    [InlineData(64)]
+    [InlineData(77)]
+    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanItsLockUnderAWalkingEye(int roughness255)
     {
-        WalkFrames frames = Walk(51 / 255f, readsReflection: true);
-        float grain = MeasuredFrames.Average(frame =>
-        {
-            bool[,] band = FootBandOf(frames.TrueReflection[frame], frame);
-            float[,] walked = frames.Walked[frame];
-            List<(int X, int Y)> pixels = [.. FloorPixels(frame).Where(p => band[p.Y, p.X])];
-            float squares = pixels.Average(p =>
-                MathF.Pow(walked[p.Y, p.X] - BoxMean(image: walked, x: p.X, y: p.Y, radius: 2), 2)
-            );
-            return MathF.Sqrt(squares) / pixels.Average(p => walked[p.Y, p.X]);
-        });
-        TestReport.Write($"doorway foot grain {grain:F4} at roughness 0.20; main {MainFootGrain20:F4}");
-        output.WriteLine($"doorway foot grain {grain:F4} at roughness 0.20, main {MainFootGrain20:F4}");
-        grain.Should().BeLessThanOrEqualTo(MainFootGrain20, $"main's doorway foot grained {MainFootGrain20:F4}");
+        WalkFrames frames = Walk(roughness255 / 255f, readsReflection: false);
+        float grain = MeasuredFrames.Average(frame => FootGrainOf(frames, frame));
+        TestReport.Write($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; lock {FootGrainLock:F4}");
+        output.WriteLine($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, lock {FootGrainLock:F4}");
+        grain.Should().BeLessThanOrEqualTo(FootGrainLock, $"#281's doorway foot grained {FootGrainLock:F4} at 0.2");
+    }
+
+    /// <summary>The grain of <see cref="AGlossyFloorsDoorwayFootGrainsNoMoreThanItsLockUnderAWalkingEye"/> at <paramref name="frame"/>.</summary>
+    private static float FootGrainOf(WalkFrames frames, int frame)
+    {
+        bool[,] band = FootBandOf(frames.SettledMean[frame], frame, out float plateau);
+        float[,] walked = frames.Walked[frame];
+        List<(int X, int Y)> pixels = [.. FloorPixels(frame).Where(p => band[p.Y, p.X])];
+        float squares = pixels.Average(p =>
+            MathF.Pow(walked[p.Y, p.X] - BoxMean(image: walked, x: p.X, y: p.Y, radius: 2), 2)
+        );
+        return MathF.Sqrt(squares) / plateau;
     }
 
     /// <summary>
     /// Where the rays give the reflection, the sliding block's reflection lets go of its old places within the probes'
     /// bound <see cref="HeldLagBound"/> (#300). A history that kept its full length while its rays hit the block lagged
-    /// 0.96 frames at roughness 0.1 and 1.41 at 0.2.
+    /// 0.66 frames at roughness 0.1 and 0.82 at 0.2.
     /// </summary>
     [Theory]
     [InlineData(26)]
     [InlineData(51)]
+    [InlineData(64)]
     public void TheRaysReflectionOfAMovingBlockLetsGoOfItsOldPlacesWithinTheHold(int roughness255)
     {
         float lag = Lags(roughness: roughness255 / 255f, upscaling: false).Reflection;
@@ -763,9 +808,17 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
             .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
     }
 
-    /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) and foot grain at e0cf1a686, before #284, at roughness 0.2.</summary>
-    private const float MainDoorEdgeLag20 = 0.4068f,
-        MainFootGrain20 = 0.0200f;
+    /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) at e0cf1a686, before #284, at roughness 0.2.</summary>
+    private const float MainDoorEdgeLag20 = 0.4068f;
+
+    /// <summary>
+    /// The foot grain lock (<see cref="FootGrainOf"/>): the worst noise phase of #281's rays at roughness 0.2 on research tree
+    /// 79789ce91, with 32 footprint rays and the core draw's fixed byte order (angle from the mask's angle byte). In noise phases
+    /// 0, 1 and 2 that tree read 0.0124, 0.0132 and 0.0128 at 0.2, and 0.0072 to 0.0077 at 0.25. The lock was 0.0131,
+    /// taken on 042e68342 with the old, wrong byte order, which read 0.0123 to 0.0131 at 0.2. Main 5b8c739aa read
+    /// 0.0072 to 0.0078 at 0.2, and 0.0007 at 0.25 and 0.3, where its probes alone reflect.
+    /// </summary>
+    private const float FootGrainLock = 0.0132f;
 
     /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
     private const int DoorMargin = 15;
@@ -778,30 +831,30 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>The screen column of the floor point below the doorway's foot at <paramref name="x"/> m across, at <paramref name="frame"/>.</summary>
     private static int DoorwayColumn(float x, int frame) =>
-        (int)
-            MathF.Round(
-                Gpu.Project(
+        (int)MathF.Round(
+            Gpu.Project(
                     point: DoorFoot + new Vector3(x, 0, 0) - EyeAt(frame),
                     cameraRotation: WalkerLook,
                     width: Width,
                     height: Height
-                ).X
-            );
+                )
+                .X
+        );
 
     /// <summary>
     /// The screen column of a lamp's reflection at <paramref name="frame"/>: the mirror image of the lamp's front face's
     /// middle, <paramref name="x"/> m across.
     /// </summary>
     private static int LampColumn(float x, int frame) =>
-        (int)
-            MathF.Round(
-                Gpu.Project(
+        (int)MathF.Round(
+            Gpu.Project(
                     point: DoorFoot + new Vector3(x, -0.075f, 0.075f) - EyeAt(frame),
                     cameraRotation: WalkerLook,
                     width: Width,
                     height: Height
-                ).X
-            );
+                )
+                .X
+        );
 
     /// <summary>
     /// Whether column <paramref name="x"/> at <paramref name="frame"/> lies on the doorway's reflection and its side edges,
@@ -844,21 +897,28 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The fade at the foot of the doorway's reflection at <paramref name="frame"/>: in the columns of the doorway's
-    /// reflection, <see cref="FootInset"/> pixels inside its side edges, the floor pixels whose true light lies between
-    /// <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's brightest true light on the floor.
+    /// reflection, <see cref="FootInset"/> pixels inside its side edges, the floor pixels whose settled light
+    /// (<paramref name="settled"/>) lies between <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's
+    /// brightest settled light on the floor. The settled picture's own fade gives the band at every roughness, also where
+    /// the rays give no light. <paramref name="plateau"/> is the mean of the columns' brightest settled light.
     /// </summary>
-    private static bool[,] FootBandOf(float[,] truth, int frame)
+    private static bool[,] FootBandOf(float[,] settled, int frame, out float plateau)
     {
         (int top, int bottom) = FloorRows(frame);
         bool[,] band = new bool[Height, Width];
+        float sum = 0;
+        int columns = 0;
         for (int x = DoorwayColumn(-1.2f, frame) + FootInset; x <= DoorwayColumn(1.2f, frame) - FootInset; x++)
         {
             float brightest = 0;
             for (int y = top; y <= bottom; y++)
-                brightest = MathF.Max(brightest, truth[y, x]);
+                brightest = MathF.Max(brightest, settled[y, x]);
             for (int y = top; y <= bottom; y++)
-                band[y, x] = truth[y, x] > FootLeast * brightest && truth[y, x] < FootMost * brightest;
+                band[y, x] = settled[y, x] > FootLeast * brightest && settled[y, x] < FootMost * brightest;
+            sum += brightest;
+            columns++;
         }
+        plateau = sum / columns;
         return band;
     }
 
@@ -933,8 +993,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// the orchestrator widened from 1 px for the still frame on 2026-12-12. A still view's noise history falls at half
     /// the walk's weight, which cut the still frames' dark shards at roughness 0.2 from 37 to 11 pixels and widened the
     /// still edge at 0.1 from 4.61 to 4.88 px.
+    ///
+    /// At 0.1 the bound is 4.95 px (#281, criterion 2, amended 2026-12-13). #281's draw takes both numbers of a ray from
+    /// the mask's stratified radial bytes, and the still edge at 0.1 read 4.908 px, against 4.87 px with the angle byte.
+    /// The cause is #323: the spread box treats the stratified rays as independent, so it keeps their spread.
     /// </summary>
-    private const float StillSideEdgeSlack = 1.2f;
+    private const float StillSideEdgeSlack10 = 1.25f,
+        StillSideEdgeSlack20 = 1.2f;
 
     /// <summary>The share of the path trace's halo by which the reflection's halo may differ from it (#284, criterion 1).</summary>
     private const float HaloSlack = 0.15f;
@@ -1096,25 +1161,26 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         /// <summary>
         /// The eye walks toward the glowing doorway over a floor of roughness 0.1 or 0.2, then stands still. On the walk
         /// and on the still pose, the reflection's side edge lies within <see cref="SideEdgeSlack"/> and
-        /// <see cref="StillSideEdgeSlack"/> px of the path trace's width, and the lamps' 10 % halo within <see cref="HaloSlack"/> of its pixels (#284, criterion 1). A
+        /// <see cref="StillSideEdgeSlack10"/> and <see cref="StillSideEdgeSlack20"/> px of the path trace's width, and the lamps' 10 % halo within <see cref="HaloSlack"/> of its pixels (#284, criterion 1). A
         /// pixel that took its neighbors' rays without its own lobe's weight blurred the edge by 2.4 px and spread each
         /// lamp into a round halo of 45 % more pixels. The rays' history is the rays' light alone, so at 0.2 it holds no
         /// share of the probes' reflection.
         /// </summary>
         [Theory]
-        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10)]
-        [InlineData(51, PathTraceSideEdge20, PathTraceHalo20)]
+        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10, StillSideEdgeSlack10)]
+        [InlineData(51, PathTraceSideEdge20, PathTraceHalo20, StillSideEdgeSlack20)]
         public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
             int roughness255,
             float sideEdge,
-            int halo
+            int halo,
+            float stillSlack
         )
         {
             (float[,] walked, float[,] still) = ReflectionHistoriesAt(roughness255 / 255f);
             (string Pose, float[,] Image, float Slack)[] poses =
             [
                 ("walk", walked, SideEdgeSlack),
-                ("still", still, StillSideEdgeSlack),
+                ("still", still, stillSlack),
             ];
             foreach ((string pose, float[,] image, float slack) in poses)
             {

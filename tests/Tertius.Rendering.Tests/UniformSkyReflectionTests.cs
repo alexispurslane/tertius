@@ -44,9 +44,11 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
     /// </summary>
     [Theory]
     [InlineData(0.05f, 64, 0)]
+    [InlineData(0.05f, 97, 0)]
     [InlineData(0.05f, 128, 0)]
     [InlineData(0.05f, 204, 0)]
     [InlineData(1f, 64, 0)]
+    [InlineData(1f, 97, 0)]
     [InlineData(1f, 128, 0)]
     [InlineData(1f, 204, 0)]
     [InlineData(0.05f, 64, 20)]

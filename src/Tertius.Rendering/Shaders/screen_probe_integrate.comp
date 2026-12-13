@@ -33,6 +33,13 @@
 // Before #292 the cells held the surface's own light below the plane. On a non-metal that light is not dark, and the
 // division lifted it with the sky's: a white non-metal floor of roughness 0.25 under a uniform sky read 1.084 times the
 // shading model's closed form just below the horizon, and now reads 0.999 (UniformSkyReflectionTests).
+//
+// THE CORE'S CORRECTION (#281). Below the trace's MaxRoughness the reflection rays carry the lobe's core, and the
+// composite takes mix(X, L_rays(core), c), with c the core's weight rayCoreWeightOf (reflection_core.glsl). So the read
+// stored here is X = (L_lobe − c L_core) / (1 − c): L_lobe the read of the whole lobe above, and L_core the probes' light
+// in the core, the cells' read around the dominant direction. The composite then gives L_lobe + c (L_rays(core) − L_core).
+// L_lobe mixes the cells' read and the harmonics' by wide, so X mixes them by wide / (1 − c). wide is above 0 only above
+// roughness 0.447, where c is at most 0.15 under the default MaxRoughness of 0.5, so X never falls below 0.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -266,6 +273,11 @@ void main()
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
+    // THE CORE'S CORRECTION: the harmonics' share of the stored read, wide / (1 − c). It is computed here, so that one
+    // value instead of the roughness and wide stays live across the probe loops below: carried to the end, they took the
+    // integrate from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, 0.063 ms on the deck (#281).
+    float core = screenTraceOn ? rayCoreWeightOf(s.roughness) : 0.0;
+    float harmonicsShare = min(wide / max(1.0 - core, 1e-6), 1.0);
     vec2 center = vec2(pixel) + 0.5;
     ivec2 tile = ivec2(center / float(ProbeTile));
     Gathered g;
@@ -345,7 +357,8 @@ void main()
     // THE KNOWN SHARE and THE HORIZON. On the pixel's own plane, the diffuse light's known share is diffuseOwn.
     vec3 known = max(g.known * vec3(1.0 / max(diffuseOwn, LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
     vec3 irradiance = harmonicIrradiance(g.c, s.normal) / known.x;
-    vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, wide);
+    // THE CORE'S CORRECTION.
+    vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, harmonicsShare);
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));

@@ -42,26 +42,11 @@ layout(set = 3, binding = 12, rgba16ui) uniform uimage2D ownRay;
 // Reflection radiance in RGB and hit distance in alpha.
 layout(set = 3, binding = 13, rgba32f) uniform writeonly image2D specularSample;
 OWN_RAY_LIST(3, 14, reflectionOwnRays);
-// The light pyramid (ARCHITECTURE.md, "Guided rays", light_pyramid.glsl): each pixel's guide light, and the sums
-// of levels 1 to L, mip m level m + 1, whose padding holds no light. Bindings 15 to 19 are the light age's.
-layout(set = 3, binding = 20) uniform texture2D lightFinest;    // R32F
-layout(set = 3, binding = 21) uniform texture2D lightLevels;    // R32F
 // The hit light (ticket ter-67y3, ScreenTraceImages.HitLight), one record per location: rgb the light that
 // leaves each pixel that a walk can hit toward a ray of the kind (leavingLightOf), and a the pixel's moved mark, 1 where
 // its surface moved since the last draw (movedSurfaceAt), else 0. The leaving light pass writes it, and a hit reads
-// both.
-layout(set = 3, binding = 22, rgba32f) uniform image2D hitLight;
-// The reflection share of each tile of TileBlocks × TileBlocks blocks (ScreenTraceImages.ReflectionShare, GuidedShares):
-// the share of the tile's reflection rays that take the guided draw, after the last drawn frame. The tracer reads it at a
-// pixel's block (tileShareAt), and the share pass moves it after the resolve. It covers the tiles of the largest render
-// size.
-layout(set = 3, binding = 23, r32f) uniform image2D reflectionShare;
-// The guide of each block's reflection ray (ScreenTraceImages.BlockGuide), which the block pass writes while the rays are
-// guided: x its guided density along its direction, y and z its evidence for its tile's share (shareEvidenceOf), which
-// the share pass sums, and w the share at which it was drawn.
-layout(set = 3, binding = 24, rgba32f) uniform image2D blockGuide;
-// The blocks along each side of a tile of the reflection share (ScreenTraceImages.TileBlocks).
-const int TileBlocks = 8;
+// both. Bindings 15 to 19 are the light age's.
+layout(set = 3, binding = 20, rgba32f) uniform image2D hitLight;
 #include "sent_light.glsl"
 #include "screen_probe_light.glsl"
 
@@ -90,7 +75,7 @@ layout(set = 3, binding = 18, r8) uniform writeonly image2D lightChangeMask;
 // The reflection sample's spread (TemporalSignal.SampleSpread), which the resolve writes: r the standard deviation of the
 // sample's luminance, the mean of its rays; g 1 where one of them hit a moved surface. The spread box of the temporal
 // dispatch reads it (accumulate_temporal.comp).
-layout(set = 3, binding = 25, rg32f) uniform writeonly image2D specularSpread;
+layout(set = 3, binding = 21, rg32f) uniform writeonly image2D specularSpread;
 
 // The age of a pixel whose light the record never saw change, in the frame that first shows it: no evidence. Each later
 // frame that shows it unchanged lowers it by one, down to −(MostLightAge + 1).
@@ -245,14 +230,6 @@ layout(push_constant, std430) uniform ScreenTracePush
 {
     uint drawIndex;          // the draw's index since the last reset (section 6, "Randomness")
     uint reflectionSteps;    // the caps of decision 41
-    float reflectionCeiling; // GuidedShares.ReflectionCeiling, or 0 with the guiding off
-    float rampStart;         // GuidedShares.RampStart and RampEnd, roughnesses
-    float rampEnd;
-    float shareStep;         // GuidedShares.Step, Guard, MostRatio and MostEvidenceWeight
-    float shareGuard;
-    float shareMostRatio;
-    float mostEvidenceWeight;
-    uint sharesRestart;      // 1 when every tile's share restarts at the ceiling before this draw (ScreenTraceImages.SharesRestart)
     // The ray scene's addresses (ray_hit.glsl), which only the hardware reflections read, else 0 (RaySceneReads).
     uvec2 topLevel;
     uvec2 instances;
@@ -277,21 +254,7 @@ const float LeastRayCosine = 0.00006103515625;
 // The constants of pcg3d's third value, one per use: a direction takes two dimensions from one draw, its x and y.
 const uint DirectionDraw = 0x5245u;   // "RE"
 const uint TurnDraw = 0x5254u;        // the block's turn
-// The guided draw: the descent's levels, three per draw from "GD" on, and the target's place in its slab, "GT".
-const uint GuideDraw = 0x4744u;
-const uint TargetDraw = 0x4754u;
-// A reflection ray's guided draw adds this salt to both constants, so that a pixel's two rays do not aim at the same
-// target in a draw.
-const uint ReflectionGuideSalt = 0x0100u;
-// A reflection ray's turn of the guided draw (guidedTurn): a hash per group of 2 × 2 cells and window of 4 draws, "RP",
-// and a phase per cell, "RC".
-const uint TurnWindowDraw = 0x5250u;
-const uint TurnPhaseDraw = 0x5243u;
-
-// The depth of the box that a guided reflection ray aims at, as a share of the target's depth
-// (LightPyramid.TargetDepthShare). It is no thickness: a guided ray that the walk rejects behind a thin surface counts
-// as a miss (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer, decision 7).
-const float TargetDepthShare = 0.05;
+const uint FootprintDraw = 0x4650u;   // "FP", the turn of a pixel's footprint blocks (screen_trace_resolve.comp)
 
 // The reflection rays' blue-noise mask (BlueNoiseMask), which blue_noise.glsl reads.
 layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
@@ -309,13 +272,24 @@ float unitOf(uint word)
     return float(word >> 8) * (1.0 / 16777216.0);
 }
 
-// The two numbers of a reflection ray's GGX draw, (angle, radial), from the mask: each byte picks a step of 1/256, and
-// 16 bits of the draw place the number inside it. The sum is an integer below 2^24, which a float holds exactly, so a
-// number stays below 1.
+// The cell and the frame of the mask's second read for a reflection ray's radius: far from the ray's own cell and half
+// the mask's period on, so that its byte does not follow the angle's.
+const ivec2 RadiusReadShift = ivec2(37, 71);
+const uint RadiusReadFrames = BlueNoiseFrames / 2u;
+
+// The two numbers of a reflection ray's GGX draw, (angle, radial), from the mask's radial bytes (#281): the angle from
+// the ray's cell, the radius from a second read at RadiusReadShift and RadiusReadFrames on. The radial byte is blue in
+// space and time, and the angle byte is close to white noise. Neighbouring blocks that drew their angles from the angle
+// byte often sent their rays to the same side of a reflected edge, and a smooth floor's soft fringe mottled at
+// roughness 0.2 by 0.099 of its mean light, against main's 0.074. With both numbers from radial bytes it mottles by
+// 0.058 to 0.070. Each byte picks a step of 1/256, and 16 bits of the draw place the number inside it. The sum is an
+// integer below 2^24, which a float holds exactly, so a number stays below 1.
 vec2 reflectionNumbersOf(ivec2 cell, uint drawIndex, uvec3 draw)
 {
-    uvec2 bytes = blueNoiseBytesOf(cell, drawIndex);
-    uvec2 numbers = (bytes.yx << 16) | (draw.xy >> 16);
+    uvec2 bytes = uvec2(
+        blueNoiseBytesOf(cell, drawIndex).x, blueNoiseBytesOf(cell + RadiusReadShift, drawIndex + RadiusReadFrames).x
+    );
+    uvec2 numbers = (bytes << 16) | (draw.xy >> 16);
     return vec2(numbers) * (1.0 / 16777216.0);
 }
 
@@ -419,62 +393,17 @@ bool fits(TracingPixel p, TracingPixel c)
     return fit;
 }
 
-// The unit tangent and bitangent of a unit normal (Duff et al. 2017), with no branch on the pole.
-void basisOf(vec3 n, out vec3 tangent, out vec3 bitangent)
-{
-    float s = n.z >= 0.0 ? 1.0 : -1.0;
-    float a = -1.0 / (s + n.z);
-    float b = n.x * n.y * a;
-    tangent = vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
-    bitangent = vec3(b, s + n.y * n.y * a, -n.y);
-}
-
-// What a pixel's lobe draw of reflection rays depends on: its lobe normal, its view direction and its alpha (TracingPixel).
-struct ReflectionLobe
-{
-    vec3 normal;
-    vec3 V;
-    float alpha;
-};
-
-ReflectionLobe reflectionLobeOf(TracingPixel p)
-{
-    return ReflectionLobe(p.normal, p.V, p.alpha);
-}
-
-// The density per steradian of a lobe draw along `direction`: GGX's visible normals at the lobe's alpha,
-// D(h) G1(v) / (4 n·v), with n·v floored at MinNdotV.
-float lobeDensity(ReflectionLobe lobe, vec3 direction)
-{
-    float nv = max(dot(lobe.normal, lobe.V), MinNdotV);
-    vec3 h = halfVectorOf(direction, lobe.V, lobe.normal);
-    float alphaSq = lobe.alpha * lobe.alpha;
-    float lambdaPart = nv + sqrt(alphaSq + (1.0 - alphaSq) * nv * nv);
-    return ggxDistribution(lobe.normal, h, lobe.alpha) / (2.0 * lambdaPart);
-}
-
-// The density per steradian of a reflection ray along `direction` from the pixel (lobeDensity).
+// The density per steradian of a reflection ray along `direction` from the pixel: the draw of its lobe's core
+// (reflection_core.glsl), 0 outside the core.
 float reflectionDensity(TracingPixel p, vec3 direction)
 {
-    return lobeDensity(reflectionLobeOf(p), direction);
+    return coreDensity(reflectionCoreOf(p.normal, p.V, p.alpha), p.V, direction);
 }
 
-// A reflection ray: the view direction reflected about a half vector from GGX's visible normals at alpha, sampled by
-// spherical caps (Dupuy and Benyoub 2023).
+// A reflection ray: the view direction reflected about a half vector of the lobe's core (reflection_core.glsl).
 vec3 reflectionDirection(TracingPixel p, vec2 u)
 {
-    vec3 tangent, bitangent;
-    basisOf(p.normal, tangent, bitangent);
-    // A normal map can turn the shading normal from the eye: the floor keeps the sample in the upper hemisphere.
-    float nv = max(dot(p.normal, p.V), MinNdotV);
-    vec3 v = normalize(vec3(dot(p.V, tangent), dot(p.V, bitangent), nv));
-    vec3 stretched = normalize(vec3(v.xy * p.alpha, v.z));
-    float phi = 2.0 * PI * u.x;
-    float z = (1.0 - u.y) * (1.0 + stretched.z) - stretched.z;
-    float sine = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
-    vec3 cap = vec3(sine * cos(phi), sine * sin(phi), z) + stretched;
-    vec3 h = normalize(vec3(cap.xy * p.alpha, max(cap.z, 0.0)));
-    return reflect(-p.V, h.x * tangent + h.y * bitangent + h.z * p.normal);
+    return reflect(-p.V, coreHalfVector(reflectionCoreOf(p.normal, p.V, p.alpha), u));
 }
 
 // On a walk's miss, the environment's light along the sampled reflection direction. The environment holds the light at
@@ -527,7 +456,8 @@ SignalReprojections reprojectionsAt(ivec2 pixel)
 }
 
 // Radiance available at a screen-space hit, including its reprojected glossy reflection. Its indirect light is the
-// composite's (sceneIndirectLight), so a reflected surface shows the light that the surface itself shows.
+// composite's (sceneIndirectLight), so a reflected surface shows the light that the surface itself shows. Its glossy
+// reflection mixes the probes' read and the rays' core by c, as the composite's does (reflection_core.glsl).
 vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
 {
     MaterialFactors factors = materialFactors(s, lobesOf(s, V));
@@ -536,7 +466,7 @@ vec3 leavingLightOf(ivec2 q, ShadingInput s, vec3 V, SignalReprojections r)
     vec3 indirectSpecular = factors.specular * indirect.specular;
     vec3 light = sentDiffuseLight(q, imageLoad(directDiffuseLight, q).rgb, r.diffuse)
         + indirectDiffuse;
-    float share = glossyShare(s.roughness);
+    float share = rayCoreWeightOf(s.roughness);
     vec3 specular = indirectSpecular;
     if (share > 0.0 && holdsHistory(r.specular))
         specular = mix(specular, factors.specular * lastLightOf(r.specular), share);
@@ -568,219 +498,6 @@ bool hittable(ivec2 pixel)
     return texelFetch(depthFinest, pixel, 0).r > 0.0;
 }
 
-// The guide light of a cell of the light pyramid's level, 0 beyond the level's image, whose fetch is undefined.
-float pyramidLightAt(int level, ivec2 cell)
-{
-    if (level == 0)
-        return all(lessThan(cell, textureSize(lightFinest, 0))) ? texelFetch(lightFinest, cell, 0).r : 0.0;
-    return all(lessThan(cell, textureSize(lightLevels, level - 1))) ? texelFetch(lightLevels, cell, level - 1).r : 0.0;
-}
-
-// The guide light of the whole screen: the top level's one cell. 0 when no lit pixel is in view.
-float guideTotal()
-{
-    return texelFetch(lightLevels, ivec2(0), textureQueryLevels(lightLevels) - 1).r;
-}
-
-// The pixel at which a guided ray from `pixel` aims, each pixel in proportion to its guide light: from the top, each level
-// takes a child in proportion to its light (LightPyramid.Drawn). The total must be above 0.
-ivec2 guidedTargetOf(ivec2 pixel, uint salt)
-{
-    int top = textureQueryLevels(lightLevels);
-    ivec2 cell = ivec2(0);
-    // Each draw gives the random units of three levels.
-    uvec3 draw = uvec3(0u);
-    for (int level = top; level >= 1; level--)
-    {
-        int index = top - level;
-        if (index % 3 == 0)
-            draw = drawOf(pixel, trace.drawIndex, GuideDraw + salt + uint(index / 3));
-        float unit = unitOf(draw[index % 3]);
-        float lights[4];
-        float total = 0.0;
-        for (int child = 0; child < 4; child++)
-        {
-            lights[child] = pyramidLightAt(level - 1, 2 * cell + ivec2(child & 1, child >> 1));
-            total += lights[child];
-        }
-        float reach = unit * total;
-        int chosen = 0;
-        float below = 0.0;
-        for (int child = 0; child < 4; child++)
-        {
-            if (lights[child] <= 0.0)
-                continue;
-            chosen = child;
-            below += lights[child];
-            if (reach < below)
-                break;
-        }
-        cell = 2 * cell + ivec2(chosen & 1, chosen >> 1);
-    }
-    return cell;
-}
-
-// The point at which a guided ray from `pixel` aims in its target pixel: a uniform point of the target's box, its volume
-// from its center's depth to TargetDepthShare behind it (LightPyramid.TargetOf), with the salt of guidedTargetOf.
-vec3 guidedPointOf(ivec2 pixel, ivec2 target, uint salt)
-{
-    uvec3 draw = drawOf(pixel, trace.drawIndex, TargetDraw + salt);
-    vec2 place = vec2(target) + vec2(unitOf(draw.x), unitOf(draw.y));
-    return viewRayThrough(place) * ((1.0 + TargetDepthShare * unitOf(draw.z)) / texelFetch(depthFinest, target, 0).r);
-}
-
-// The end of a chord that no side of the slab ends (LightPyramid.NoEnd).
-const float NoChordEnd = 1e30;
-
-// The chord (t from x to y) where also α + β t ≥ 0 (LightPyramid.Chord.Inside).
-vec2 chordInside(vec2 chord, float alpha, float beta)
-{
-    if (beta > 0.0)
-        return vec2(max(chord.x, -alpha / beta), chord.y);
-    if (beta < 0.0)
-        return vec2(chord.x, min(chord.y, -alpha / beta));
-    return alpha < 0.0 ? chord.xx : chord;
-}
-
-// (t / z)² at the distance t along the ray, z the point's view depth.
-float squareOverDepth(float t, float originDepth, float along)
-{
-    float ratio = t / (originDepth + t * along);
-    return ratio * ratio;
-}
-
-// The density per steradian of the directions of the guided rays from `origin` that aim at the pixel q, along
-// `direction`, times the screen's guide light: q's guide light times the integral of t² over q's target box along the
-// ray, over the box's volume element, and 0 where the ray misses the box or q has no light (LightPyramid.PixelDensity).
-// A pixel without light, most of the 3 × 3 around a hit in a dark region, returns before its depth's fetch.
-float pixelDensityOf(vec3 origin, vec3 direction, ivec2 q)
-{
-    bool inside = all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, textureSize(lightFinest, 0)));
-    float light = inside ? texelFetch(lightFinest, q, 0).r : 0.0;
-    if (light <= 0.0)
-        return 0.0;
-    float w = texelFetch(depthFinest, q, 0).r;
-    if (w <= 0.0)
-        return 0.0;
-    float front = 1.0 / w;
-    float back = (1.0 + TargetDepthShare) / w;
-    vec3 forward = frame.cameraForward.xyz;
-    float originDepth = dot(origin, forward);
-    float along = dot(direction, forward);
-    // The chord of the ray through the box: t from 0 where every side of the box holds the ray's point.
-    vec2 chord = chordInside(chordInside(vec2(0.0, NoChordEnd), originDepth - front, along), back - originDepth, -along);
-    vec3 right = frame.cameraRight.xyz / dot(frame.cameraRight.xyz, frame.cameraRight.xyz);
-    vec3 up = frame.cameraUp.xyz / dot(frame.cameraUp.xyz, frame.cameraUp.xyz);
-    for (int side = 0; side < 2; side++)
-    {
-        // The pixel's columns and rows, each edge a plane through the eye, as pixelOf places the jittered pixels.
-        vec2 edge = (vec2(q + side) + frame.renderParams.yz) * frame.viewport.zw * 2.0 - 1.0;
-        float facing = side == 0 ? 1.0 : -1.0;
-        vec3 acrossX = (right - edge.x * forward) * facing;
-        vec3 acrossY = (-up - edge.y * forward) * facing;
-        chord = chordInside(chord, dot(origin, acrossX), dot(direction, acrossX));
-        chord = chordInside(chord, dot(origin, acrossY), dot(direction, acrossY));
-    }
-    if (chord.y <= chord.x)
-        return 0.0;
-    // Simpson's rule over the chord: z changes by at most TargetDepthShare inside the box, so t² / z² is nearly a
-    // quadratic in t, which the rule integrates exactly.
-    float squares = (chord.y - chord.x) / 6.0 * (squareOverDepth(chord.x, originDepth, along)
-        + 4.0 * squareOverDepth(0.5 * (chord.x + chord.y), originDepth, along) + squareOverDepth(chord.y, originDepth, along));
-    // The pixel's area at depth 1, 4 tan h tan v / (width · height), times the box's depth: a uniform point of the box
-    // has the density 1 / (A z² dz).
-    float areaDepth = 4.0 * length(frame.cameraRight.xyz) * length(frame.cameraUp.xyz) * frame.viewport.z
-        * frame.viewport.w * (back - front);
-    return light * squares / areaDepth;
-}
-
-// The density per steradian with which a guided ray from `origin` runs along `direction` and counts, and whether one that
-// aims at `target` counts: it counts when the walk hits a pixel of the 3 × 3 around its target, and it crosses the
-// target's box. So the density sums pixelDensityOf over the 3 × 3 pixels around the hit, in rows from the top, over the
-// screen's guide light, which must be above 0 (ARCHITECTURE.md, "Guided rays", LightPyramid.GuidedDensity and
-// Counts).
-float guidedDensityOf(vec3 origin, vec3 direction, ivec2 hit, ivec2 target, out bool counts)
-{
-    float density = 0.0;
-    counts = false;
-    for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++)
-        {
-            ivec2 q = hit + ivec2(x, y);
-            float pixel = pixelDensityOf(origin, direction, q);
-            density += pixel;
-            counts = counts || all(equal(q, target)) && pixel > 0.0;
-        }
-    return density / guideTotal();
-}
-
-// The density of the one-sample mixture of a lobe draw and the guided draw at the share (GuidedShares.MixtureDensity).
-float mixtureDensity(float share, float lobeDensity, float guidedDensity)
-{
-    return (1.0 - share) * lobeDensity + share * guidedDensity;
-}
-
-// The reflection share that the pixel's roughness allows: 0 up to rampStart, rising linearly to the ceiling at rampEnd
-// (GuidedShares.ReflectionShareOf). A sharp lobe gives a guided direction almost no density, so its guided draw would
-// waste the ray.
-float reflectionRampOf(TracingPixel p)
-{
-    return trace.reflectionCeiling * clamp((sqrt(p.alpha) - trace.rampStart) / (trace.rampEnd - trace.rampStart), 0.0, 1.0);
-}
-
-// The reflection share of the tiles around the pixel's block, bilinear between the tiles' centers and clamped to the
-// tiles that the render size covers: the ceiling while the shares restart (GuidedShares.TileShareAt). A block's four
-// pixels read the same share. A block's center lies an odd multiple of 1 / 16 of a tile from a tile's center, so the
-// weights are exact.
-float tileShareAt(ivec2 pixel)
-{
-    if (trace.sharesRestart != 0u)
-        return trace.reflectionCeiling;
-    ivec2 tiles = ((ivec2(frame.viewport.xy) + 1) / 2 + TileBlocks - 1) / TileBlocks;
-    vec2 place = clamp((vec2(pixel / 2) + 0.5) / float(TileBlocks), vec2(0.5), vec2(tiles) - 0.5) - 0.5;
-    ivec2 low = ivec2(place);
-    ivec2 high = min(low + 1, tiles - 1);
-    vec2 f = place - vec2(low);
-    float top = mix(imageLoad(reflectionShare, low).r, imageLoad(reflectionShare, ivec2(high.x, low.y)).r, f.x);
-    float bottom = mix(imageLoad(reflectionShare, ivec2(low.x, high.y)).r, imageLoad(reflectionShare, high).r, f.x);
-    return mix(top, bottom, f.y);
-}
-
-// Whether the pixel's reflection rays take part in the guiding: its roughness lies above the ramp's start, the guiding is
-// on, and a lit pixel is in view. Only then can a ray take the guided draw, or find the guided density that its tile's
-// evidence needs.
-bool guidesReflectionsOf(TracingPixel p)
-{
-    return reflectionRampOf(p) > 0.0 && guideTotal() > 0.0;
-}
-
-// The fraction of reflection rays steered toward the light pyramid, capped by the receiving lobe.
-float guidedShareOf(TracingPixel p, ivec2 pixel)
-{
-    return guidesReflectionsOf(p) ? min(reflectionRampOf(p), tileShareAt(pixel)) : 0.0;
-}
-
-// Whether the reflection ray of the cell takes the guided draw in the draw, at the share: on a fixed pattern in time, an
-// exact count where a coin is random. Where the guided draws bring nothing, a coin adds s / (1 − s) of the squared mean to
-// the variance, and an exact count only the factor 1 / (1 − s) (ter-fe63). Within each window of 4 draws, the 2 × 2 cells
-// of a group take the four slots of a Bayer pattern, turned by a hash of the group and the window: each slot holds a
-// quarter of the cells, so the frame has no beat, and a block's guided ray does not keep to one pixel of the block, whose
-// chosen pixel turns with a period of 4 (chosenPixelOf). Across the windows, a Van der Corput sequence shifted by a hash
-// per cell places the share's fraction of the slot: the count stays exact within one at any share, and a change of the
-// share moves no cell's phase.
-bool guidedTurn(ivec2 cell, uint drawIndex, float share)
-{
-    const uint bayer[4] = uint[4](0u, 3u, 1u, 2u);
-    uint window = drawIndex >> 2;
-    uint turn = drawOf(cell >> 1, window, TurnWindowDraw).x;
-    uint slot = ((drawIndex & 3u) + bayer[(cell.x & 1) + 2 * (cell.y & 1)] + (turn & 3u)) & 3u;
-    uint order = ((slot & 1u) << 1) | (slot >> 1);
-    float sequence = float(bitfieldReverse(window) >> 8) * (1.0 / 16777216.0);
-    float phase = unitOf(drawOf(cell, 0u, TurnPhaseDraw).x);
-    return (float(order) + min(fract(sequence + phase), 0.99999994)) * 0.25 < share;
-}
-
-
 // The 16-bit units of a unit direction's octahedral code.
 uvec2 directionCodeOf(vec3 direction)
 {
@@ -796,10 +513,7 @@ vec3 directionOfCode(uvec2 code)
 struct TracedRay
 {
     vec3 direction;
-    float density;        // the mixture density at the ray's share, which is the lobe density at a share of 0
-    float lobeDensity;    // the density of the kind's lobe draw along the direction
-    float guidedDensity;  // the guided density along the direction, for a ray that finds it (traceFrom), else 0
-    float share;          // the ray's guided share (guidedShareOf)
+    float density;    // the density per steradian of the lobe's core draw along the direction (reflectionDensity)
     vec3 light;       // the hit's light faded into the miss's, in scene units; 0 for a ray that traced nothing
     float distance;   // from the ray's start to the hit, in m; 0 for a miss
     bool traced;      // false for a direction below the pixel's geometric plane, which brings no light
@@ -856,32 +570,18 @@ vec3 openSpaceLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
 // ray's hit is (hitRadiance, with the cache's irradiance). A ray that leaves the ray scene reads the open space's light
 // (openSpaceLightOf). So a reflection takes the light at its own surface's place, not the light at the eye. The
 // ray's cone, which picks a lit hit's texture level, is the lobe's width, alpha rad.
-TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result, bool guided, bool findsGuidedDensity,
-    ivec2 target)
+TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result)
 {
     vec3 origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
     RayHit h = traceRay(origin, result.direction, MissDistance);
     if (!h.hit)
     {
-        // A miss has no guided density, and a guided ray brings nothing on a miss, as after a walk.
-        result.density = mixtureDensity(result.share, result.lobeDensity, 0.0);
-        if (!guided)
-            result.light = min(openSpaceLightOf(p, pixel, result.direction), vec3(GlossyRadianceLimit));
+        result.light = min(openSpaceLightOf(p, pixel, result.direction), vec3(GlossyRadianceLimit));
         return result;
     }
     vec3 point = origin + result.direction * h.t;
     ivec2 hitPixel;
     bool shown = screenShows(point, hitFaceNormal(h, result.direction), hitPixel);
-    if (findsGuidedDensity)
-    {
-        // The guided draw aims at pixels, so a hit that the screen does not show has no guided density.
-        bool counts = false;
-        if (shown)
-            result.guidedDensity = guidedDensityOf(p.origin, result.direction, hitPixel, target, counts);
-        result.density = mixtureDensity(result.share, result.lobeDensity, result.guidedDensity);
-        if (guided && !counts)
-            return result;
-    }
     result.distance = h.t;
     if (!shown)
     {
@@ -906,32 +606,11 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     TracedRay result;
     uvec3 draw = drawOf(pixel, trace.drawIndex, DirectionDraw);
     vec2 u = reflectionNumbersOf(cell, trace.drawIndex, draw);
-    float share = guidedShareOf(p, pixel);
-    bool guided = share > 0.0 && guidedTurn(cell, trace.drawIndex, share);
-    // A rough reflection ray finds its guided density at a share of 0 too: its tile's evidence needs it, so that a tile at
-    // 0 can rise again.
-    bool findsGuidedDensity = guidesReflectionsOf(p);
-    ivec2 target = ivec2(-1);
-    vec3 drawn;
-    if (guided)
-    {
-        uint salt = ReflectionGuideSalt;
-        target = guidedTargetOf(pixel, salt);
-        drawn = normalize(guidedPointOf(pixel, target, salt) - p.origin);
-    }
-    else
-        drawn = reflectionDirection(p, u);
-    // The record holds the direction's code, and the resolve weighs the ray by the code's direction. So an unguided
-    // reflection ray walks that direction, and its density is that direction's: at the roughness floor, the rounding of
-    // the code alone moves D(h) by several percent. A ray of a share above 0 walks its drawn direction: the guided density
-    // is a box function of the direction, and a rounded direction near a box's edge would count where its draw did not
-    // land, which loses light. Its lobe density and weight are smooth at the ramp's roughnesses, so the code's rounding
-    // moves them by far less than a percent.
-    result.direction = share <= 0.0 ? directionOfCode(directionCodeOf(drawn)) : drawn;
-    result.lobeDensity = reflectionDensity(p, result.direction);
-    result.density = result.lobeDensity;
-    result.guidedDensity = 0.0;
-    result.share = share;
+    // The record holds the direction's code, and the resolve weighs the ray by the code's direction. So the ray walks
+    // that direction, and its density is that direction's: at the roughness floor, the rounding of the code alone moves
+    // D(h) by several percent.
+    result.direction = directionOfCode(directionCodeOf(reflectionDirection(p, u)));
+    result.density = reflectionDensity(p, result.direction);
     result.light = vec3(0.0);
     result.distance = 0.0;
     result.traced = dot(result.direction, p.s.geometricNormal) > 0.0;
@@ -946,7 +625,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     if (!result.traced)
         return result;
 #ifdef TERTIUS_HARDWARE_REFLECTIONS
-    return traceThroughTheRayScene(pixel, p, result, guided, findsGuidedDensity, target);
+    return traceThroughTheRayScene(pixel, p, result);
 #endif
     ScreenWalk walk = screenWalkOf(screenRayOf(p.origin, result.direction, p.viewDepth), result.direction, p.ownCard);
     vec2 hit;
@@ -955,20 +634,8 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     uint steps = trace.reflectionSteps;
     if (walkScreen(depthFinest, depthPyramid, walk, steps, hit, hitPixel, entryShare) != WalkHit)
     {
-        // A miss has no guided density. A guided ray counts only where it hits a pixel near its target, so a miss brings
-        // nothing.
-        result.density = mixtureDensity(share, result.lobeDensity, 0.0);
-        if (!guided)
-            result.light = missLightOf(p, pixel, result.direction);
+        result.light = missLightOf(p, pixel, result.direction);
         return result;
-    }
-    if (findsGuidedDensity)
-    {
-        bool counts;
-        result.guidedDensity = guidedDensityOf(p.origin, result.direction, hitPixel, target, counts);
-        result.density = mixtureDensity(share, result.lobeDensity, result.guidedDensity);
-        if (guided && !counts)
-            return result;
     }
     // The hit's surface point from its own distance, not from the ray's inverse depth, which is coarse far away.
     vec3 hitPoint = normalize(viewRayThrough(hit)) * texelFetch(gbufferDistance, hitPixel, 0).r;
@@ -997,49 +664,20 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
 }
 
 // The weight of a reflection ray's light at a receiving pixel that takes the rays of several senders, one ray from each
-// (#284): the receiver's specularWeightOf toward the ray's hit, over `sendersDensity`. The receiver and the senders can
-// be any tracing pixels, the receiver itself among them for its own ray. The direction toward the hit runs from the
-// receiver's own origin to the sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps
-// `direction`. A ray of density 0 weighs 0. The caller chooses the density by its estimate:
-// 1. For a ratio estimate Σ w L / Σ w, the density with which the ray's own sender drew it. A ray that the receiver's
-//    lobe would rarely draw counts little against the rays that its lobe favors, however near its sender lies. Where
-//    every ray comes from an unguided lobe, below the guided ramp's start, its variance is lower than the sum's, and the
-//    sum there widened a smooth floor's lamp halos to 265 pixels, against the path trace's 201. But its normalization
-//    loses light where a few rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at
-//    roughness 0.1 and 25.5 % less at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
-// 2. For Veach's multi-sample importance sampling with the balance heuristic, Σ w L, the sum of every sender's density
-//    toward the ray's hit: each sender's lobe density (lobeDensity, from its ReflectionLobe) and guided density, mixed
-//    at its guided share. Its mean is approximately the receiver's reflection whatever lobes and guides the senders
-//    drew from, as long as their densities cover the receiver's lobe and the hits lie far away compared with the
-//    spacing of the senders' origins: each density is per steradian at its own sender's origin, and the senders reuse
-//    one sender's guided density. The ratio drifts toward guided rays' light: a glowing panel's reflection at roughness
-//    0.4 came out 0.591 against the lobe alone's 0.422, and 0.401 with the sum.
+// (#284): the receiver's specularWeightOf toward the ray's hit, over `density`, the density with which the ray's own
+// sender drew it, for the ratio estimate Σ w L / Σ w. The receiver and the senders can be any tracing pixels, the
+// receiver itself among them for its own ray. The direction toward the hit runs from the receiver's own origin to the
+// sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps `direction`. A ray of density 0
+// weighs 0. A ray that the receiver's lobe would rarely draw counts little against the rays that its lobe favors, however
+// near its sender lies. The ratio's variance is lower than that of the sum Σ w L over every sender's density, and the sum
+// widened a smooth floor's lamp halos to 265 pixels, against the path trace's 201. But the ratio's normalization loses
+// light where a few rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at roughness
+// 0.1 and 25.5 % less at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
 vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
-    vec3 direction, float hitDistance, float sendersDensity)
+    vec3 direction, float hitDistance, float density)
 {
     vec3 toward = hitDistance > 0.0 ? normalize(senderOrigin + direction * hitDistance - receiver.origin) : direction;
-    return sendersDensity > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, sendersDensity) : vec3(0.0);
-}
-
-// The evidence of a block's reflection ray from the pixel for its tile's share (GuidedShares.EvidenceOf): x the slope in
-// the share of the mean of w², w² (l − g) / q, and y the moment w². w is the luminance that the ray adds to the pixel's
-// specular sample, at most mostEvidenceWeight; l, g and q are its lobe, guided and mixture densities, q at the share
-// max(share, shareGuard). Zero where the ray brings no light, where the pixel's reflection rays take no part in the
-// guiding (guidesReflectionsOf), and at the top of the hand-over band, above which no pixel traces a reflection ray. The
-// sums of a tile stay finite: |l − g| / q is at most 1 / shareGuard, and w² at most mostEvidenceWeight².
-vec2 shareEvidenceOf(TracingPixel p, TracedRay ray)
-{
-    if (!ray.traced || ray.density <= 0.0 || !guidesReflectionsOf(p))
-        return vec2(0.0);
-    SurfaceLobes lobes = lobesOf(p.s, p.V);
-    vec3 weight = specularWeightOf(p, lobes, materialFactors(p.s, lobes), ray.direction, ray.density);
-    float w = luminance(glossyShare(sqrt(p.alpha)) * ray.light * weight);
-    if (!(w > 0.0))
-        return vec2(0.0);
-    w = min(w, trace.mostEvidenceWeight);
-    float moment = w * w;
-    float mixture = mixtureDensity(max(ray.share, trace.shareGuard), ray.lobeDensity, ray.guidedDensity);
-    return vec2(moment * (ray.lobeDensity - ray.guidedDensity) / mixture, moment);
+    return density > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
 }
 
 // The half bits of log2 of a density: a reflection ray's density passes 65,504, the largest half float, at the roughness

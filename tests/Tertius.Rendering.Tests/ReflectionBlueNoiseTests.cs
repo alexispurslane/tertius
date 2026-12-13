@@ -65,10 +65,18 @@ public sealed class ReflectionBlueNoiseTests
         return blurred / (variance / 25);
     }
 
+    /// <summary>
+    /// Over one period of the mask, a block's reflection angles take each eighth of the circle eight times: the angle is
+    /// the radial byte of the block's cell, which the mask spreads evenly over its frames. Until #281 the draw read the
+    /// angle and the radius from one cell's two bytes, whose 64 frames fill each of the unit square's 64 strata once.
+    /// Since #281 the angle comes from the radial byte, because the angle byte is close to white noise over the blocks and
+    /// a smooth floor's soft fringe mottled at roughness 0.2 by 0.099 of its mean light, against main's 0.074. The
+    /// radius comes from a second read half a period on, so the pair no longer fills the 64 strata exactly.
+    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void ABlocksReflectionNumbersOverOnePeriodFillEachOfTheSixtyFourStrataOfTheUnitSquareOnce(int period)
+    public void ABlocksReflectionAnglesOverOnePeriodTakeEachEighthOfTheCircleEightTimes(int period)
     {
         const int draws = 2 * BlueNoiseMask.Frames,
             blocks = 32;
@@ -76,15 +84,15 @@ public sealed class ReflectionBlueNoiseTests
 
         for (int block = 0; block < blocks; block++)
         {
-            var strata = new HashSet<int>();
+            int[] eighths = new int[8];
             for (int draw = period * BlueNoiseMask.Frames; draw < (period + 1) * BlueNoiseMask.Frames; draw++)
-            {
-                int texel = 4 * (block * draws + draw);
-                strata.Add((int)values[texel] * 8 + (int)values[texel + 1]);
-            }
-            strata
+                eighths[(int)values[4 * (block * draws + draw)]]++;
+            eighths
                 .Should()
-                .HaveCount(BlueNoiseMask.Frames, $"block {block} takes each stratum once in period {period}");
+                .AllBeEquivalentTo(
+                    BlueNoiseMask.Frames / 8,
+                    $"block {block} takes each eighth of the circle as often as the others in period {period}"
+                );
         }
     }
 

@@ -67,7 +67,6 @@ internal static class HistoryInstrumentationSelection
             "screen_trace_own_rays_hardware.comp",
             "screen_trace_leaving_light.comp",
             "screen_trace_resolve.comp",
-            "screen_trace_share.comp",
         ]
     );
 

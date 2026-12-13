@@ -752,9 +752,15 @@ public sealed class ScreenProbeRenderTests
     /// The hand-over from the reflection rays to the probes' reflection lies below the demo's usual roughness of 0.38
     /// (#253): there the rays, a quarter ray per pixel over a lobe about 22° wide, gave the boarding floor grain and
     /// sparkles, and the probes' reflection is still. A metal floor of roughness 0.38, 3 m below the eye, reflects a
-    /// panel that glows 1 m above it. The panel's mirror image lies just below the image's middle. The grain of the floor's
-    /// image, the mean of |luminance − its 5 × 5 box mean| over the rows from the middle to the bottom quarter, stays under
-    /// 2 % of its mean after 16 frames. Rays at this roughness leave several times that.
+    /// panel that glows 1 m above it. The panel's mirror image lies just below the image's middle. Off the reflection's
+    /// edges, the grain of the floor's image, the mean of |luminance − its 5 × 5 box mean| over the rows from the middle to
+    /// the bottom quarter, stays under 2 % of its mean after 16 frames. Rays over the whole lobe at this roughness leave
+    /// several times that. The edges are the <see cref="GrainEdgeShare"/> of those pixels with the steepest light by the
+    /// Sobel gradient of the image after <see cref="GrainSettledFrames"/> still frames, as #268 reads a walk's grain.
+    /// Before #281 the measure took every pixel, because the probes alone reflected roughness 0.38 and gave no sharp
+    /// edges. Since #281 the rays' core brings the panel's edges back at 0.38, and |luminance − its box mean| reads a
+    /// sharp edge as grain: 90 % of the whole region's measure of 0.020 lay on the edges, and it did not fall after 256
+    /// frames.
     /// </summary>
     [Fact]
     public void AFloorAtTheDemosUsualRoughnessReflectsWithoutGrain()
@@ -788,32 +794,99 @@ public sealed class ScreenProbeRenderTests
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);
             }
-            float[] hdr = renderer.ReadHdr();
-            float[,] luminance = new float[Height, Width];
-            for (int y = 0; y < Height; y++)
-            for (int x = 0; x < Width; x++)
-                luminance[y, x] = Luminance(hdr, 4 * (y * Width + x));
-            float sum = 0,
-                grain = 0;
-            int count = 0;
-            for (int y = Height / 2; y < 3 * Height / 4; y++)
-            for (int x = 2; x < Width - 2; x++)
+            float[,] luminance = LuminanceImage(renderer.ReadHdr());
+            for (int frame = 16; frame < GrainSettledFrames; frame++)
             {
-                float mean = 0;
-                for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2; dx <= 2; dx++)
-                    mean += luminance[y + dy, x + dx] / 25;
-                grain += MathF.Abs(luminance[y, x] - mean);
-                sum += luminance[y, x];
-                count++;
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
             }
-            (sum / count).Should().BeGreaterThan(0.01f, "the floor reflects the panel's light");
-            (grain / sum).Should().BeLessThan(0.02f, "the probes' reflection holds no grain of rays");
+            (float light, float grain) = GrainOffTheEdgesOf(luminance, GrainEdgesOf(LuminanceImage(renderer.ReadHdr())));
+            light.Should().BeGreaterThan(0.01f, "the floor reflects the panel's light");
+            TestReport.Write($"grain off the edges {grain:F5} at roughness 0.38");
+            grain.Should().BeLessThan(0.02f, "the reflection holds no grain of rays off its edges");
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// The mean light of <paramref name="luminance"/> off <paramref name="edges"/>, over the rows from the image's middle to
+    /// its bottom quarter, and its grain there: the mean of |luminance − its 5 × 5 box mean| as a share of the mean light.
+    /// </summary>
+    private static (float Light, float Grain) GrainOffTheEdgesOf(float[,] luminance, bool[,] edges)
+    {
+        float sum = 0,
+            grain = 0;
+        int count = 0;
+        for (int y = Height / 2; y < 3 * Height / 4; y++)
+        for (int x = 2; x < Width - 2; x++)
+        {
+            if (edges[y, x])
+                continue;
+            float mean = 0;
+            for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+                mean += luminance[y + dy, x + dx] / 25;
+            grain += MathF.Abs(luminance[y, x] - mean);
+            sum += luminance[y, x];
+            count++;
+        }
+        return (sum / count, grain / sum);
+    }
+
+    /// <summary>The still frames after which <see cref="AFloorAtTheDemosUsualRoughnessReflectsWithoutGrain"/> finds the edges.</summary>
+    private const int GrainSettledFrames = 256;
+
+    /// <summary>The share of the grain's pixels that count as the reflection's edges: #268's share.</summary>
+    private const float GrainEdgeShare = 0.1f;
+
+    /// <summary>The luminance of each pixel of an RGBA image of the test's size.</summary>
+    private static float[,] LuminanceImage(float[] rgba)
+    {
+        float[,] luminance = new float[Height, Width];
+        for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+            luminance[y, x] = Luminance(rgba, 4 * (y * Width + x));
+        return luminance;
+    }
+
+    /// <summary>
+    /// The edges among the grain's pixels (the rows from the middle to the bottom quarter, 2 pixels in from the sides) of
+    /// <paramref name="settled"/>: their <see cref="GrainEdgeShare"/> with the steepest light by the Sobel gradient.
+    /// </summary>
+    private static bool[,] GrainEdgesOf(float[,] settled)
+    {
+        float[,] steepness = new float[Height, Width];
+        var all = new List<float>();
+        for (int y = Height / 2; y < 3 * Height / 4; y++)
+        for (int x = 2; x < Width - 2; x++)
+        {
+            float across =
+                settled[y - 1, x + 1]
+                + 2 * settled[y, x + 1]
+                + settled[y + 1, x + 1]
+                - settled[y - 1, x - 1]
+                - 2 * settled[y, x - 1]
+                - settled[y + 1, x - 1];
+            float down =
+                settled[y + 1, x - 1]
+                + 2 * settled[y + 1, x]
+                + settled[y + 1, x + 1]
+                - settled[y - 1, x - 1]
+                - 2 * settled[y - 1, x]
+                - settled[y - 1, x + 1];
+            steepness[y, x] = MathF.Sqrt(across * across + down * down);
+            all.Add(steepness[y, x]);
+        }
+        all.Sort();
+        float least = all[Math.Min(all.Count - 1, (int)((1 - GrainEdgeShare) * all.Count))];
+        bool[,] edges = new bool[Height, Width];
+        for (int y = Height / 2; y < 3 * Height / 4; y++)
+        for (int x = 2; x < Width - 2; x++)
+            edges[y, x] = steepness[y, x] > least || least > 0 && steepness[y, x] == least;
+        return edges;
     }
 
     /// <summary>

@@ -1,0 +1,41 @@
+#version 460
+// Where the core draw of reflection_core.glsl puts the two numbers of a reflection ray, (angle, radial), the order of
+// reflectionNumbersOf (screen_trace.glsl), for the cases of
+// ReflectionCoreTests.TheCoreDrawTakesTheMasksAngleAsItsAngleAndItsRadialNumberAsItsRadius, one case per pixel in reading
+// order: r the draw's angle around the normal from the draw of the angle number 0 at the same radial number, over 2π, in
+// [0, 1), and g its distance from the cap's center on the stretched view's disk over the cap's radius there. The view is
+// the normal, where the cap's ellipse is a circle about the normal.
+#extension GL_GOOGLE_include_directive : require
+#include "screen_trace.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint NumberSteps = 8u;
+const float Roughnesses[2] = float[2](0.1, 0.2);
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(pixel), frame.viewport.xy)))
+        return;
+    uint index = uint(pixel.x) + uint(pixel.y) * uint(frame.viewport.x);
+    if (index >= 2u * NumberSteps * NumberSteps)
+    {
+        imageStore(specularSample, pixel, vec4(0.0));
+        return;
+    }
+    // ReflectionCoreTests.NumbersOf: the angle number steps fastest, then the radial number, then the roughness.
+    uint step = index % (NumberSteps * NumberSteps);
+    vec2 u = vec2((float(step % NumberSteps) + 0.3) / float(NumberSteps), (float(step / NumberSteps) + 0.5) / float(NumberSteps));
+    float roughness = Roughnesses[index / (NumberSteps * NumberSteps)];
+    vec3 n = normalize(vec3(0.3, 1.0, -0.2));
+    ReflectionCore core = reflectionCoreOf(n, n, roughness * roughness);
+    vec3 h = coreHalfVector(core, u);
+    vec3 local = vec3(dot(h, core.t), dot(h, core.b), dot(h, core.n));
+    // The core's frame at the normal view turns with the rounding of the view, so the angle is measured from a draw.
+    vec3 h0 = coreHalfVector(core, vec2(0.0, u.y));
+    vec2 start = vec2(dot(h0, core.t), dot(h0, core.b));
+    vec3 stretched = normalize(vec3(local.xy / core.alpha, local.z));
+    float turn = (atan(local.y, local.x) - atan(start.y, start.x)) / 6.2831853;
+    imageStore(specularSample, pixel, vec4(fract(turn + 1.0), length(stretched.xy) / core.sinCap, 0.0, 0.0));
+}
