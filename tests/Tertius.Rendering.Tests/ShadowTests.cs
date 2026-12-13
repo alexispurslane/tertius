@@ -21,8 +21,8 @@ public sealed partial class ShadowTests
 
     /// <summary>
     /// The height of the wall of the scene along the cascade seams under a sun at <paramref name="sunElevation"/>, in
-    /// meters: <see cref="SeamsWallHeight"/> at <see cref="SeamsSunElevation"/>, and so tall at any other elevation that
-    /// the shadow of its top falls at the same place on the ground.
+    /// meters: <see cref="SeamsWallHeight"/> at <see cref="SeamsSunElevation"/>, and so tall at any other elevation
+    /// that the shadow of its top falls at the same place on the ground.
     /// </summary>
     private static float SeamsWallHeightUnder(float sunElevation) =>
         SeamsWallHeight * MathF.Tan(sunElevation) / MathF.Tan(SeamsSunElevation);
@@ -1659,8 +1659,8 @@ public sealed partial class ShadowTests
 
     /// <summary>
     /// The scene of the seams: the ground <paramref name="cameraHeight"/> below a camera looking down by
-    /// <paramref name="pitch"/>, under a sun at <paramref name="sunElevation"/> up from +X, and with <paramref name="wall"/>
-    /// the wall at <paramref name="wallX"/>, <see cref="SeamsWallHeightUnder"/> tall.
+    /// <paramref name="pitch"/>, under a sun at <paramref name="sunElevation"/> up from +X, and with
+    /// <paramref name="wall"/> the wall at <paramref name="wallX"/>, <see cref="SeamsWallHeightUnder"/> tall.
     /// </summary>
     private static RenderSnapshot SeamsScene(
         Kit kit,
@@ -1859,10 +1859,10 @@ public sealed partial class ShadowTests
     /// rule. It holds at this scene's phase of the grids, not at every phase: at seam 2 (a = 0.259 m, b = 1.865 m) the
     /// step was 1.982 m under D = 1/2 against 2.346 m, and is 2.564 m under D = 5/8 against 2.812 m, a margin of
     /// 0.248 m, while the worst rounding could add up to 1.062 m (t1-gout).
-    /// It holds under suns 30°, 20° and 12° up, and the wall grows with the sun, so its shadow's edge stays in place.
+    /// It holds under suns 30°, 20° and 12° up. The wall's height follows the sun, so its shadow's edge stays in place.
     /// Under a low sun a texel stretches along the ground, so an offset that moves each lookup across the map moves the
-    /// edge far: a normal offset of 3 texels in place of the slope-scaled bias stepped by 0.573 m at the first seam under
-    /// a sun 12° up (#235).
+    /// edge far: a normal offset of 3 texels in place of the slope-scaled bias stepped by 0.573 m at the first seam
+    /// under a sun 12° up (#235).
     /// </summary>
     [Theory]
     [InlineData(30f)]
@@ -1927,8 +1927,8 @@ public sealed partial class ShadowTests
     private static readonly float SeamEdgePitch = 12f * MathF.PI / 180f;
 
     /// <summary>
-    /// The HDR image of the seams scene of the shadow's edge, with or without the <paramref name="wall"/>, under a sun at
-    /// <paramref name="sunElevation"/>.
+    /// The HDR image of the seams scene of the shadow's edge, with or without the <paramref name="wall"/>, under a sun
+    /// at <paramref name="sunElevation"/>.
     /// </summary>
     private static float[] SeamEdgeImage(VulkanRenderer renderer, Kit kit, bool wall, float sunElevation)
     {
@@ -1947,9 +1947,10 @@ public sealed partial class ShadowTests
     }
 
     /// <summary>
-    /// Where the sun's share on the ground of the seams scene first reaches one half, searched from 16 texels inside the
-    /// shadow's edge at <paramref name="edgeX"/>, or from just outside the wall's shaded face, outward to the lit side, in steps of a sixteenth of
-    /// <paramref name="texel"/>, at view depth <paramref name="depth"/>. NaN when the share never reaches one half.
+    /// Where the sun's share on the ground of the seams scene first reaches one half, searched from 16 texels inside
+    /// the shadow's edge at <paramref name="edgeX"/>, or from just outside the wall's shaded face, outward to the lit
+    /// side, in steps of a sixteenth of <paramref name="texel"/>, at view depth <paramref name="depth"/>. NaN when the
+    /// share never reaches one half.
     /// </summary>
     private static float SeamsEdgeCrossing(float[] lit, float[] shadowed, float edgeX, float depth, float texel)
     {
@@ -2142,7 +2143,7 @@ public sealed partial class ShadowTests
             int rangeDraws =
                 (stats.NearCommands > 0 ? 1 : 0) + (stats.MiddleCommands > 0 ? 1 : 0) + (stats.FarCommands > 0 ? 1 : 0);
             shadowDraws.Should().Be(ShadowCascades.Count);
-            stats.IndirectDrawCalls.Should().Be(rangeDraws + 2 * shadowDraws);
+            stats.IndirectDrawCalls.Should().Be(rangeDraws + shadowDraws);
             stats
                 .IndirectCommands.Should()
                 .Be(stats.NearCommands + stats.MiddleCommands + stats.FarCommands + stats.ShadowCommands);

@@ -23,11 +23,14 @@ namespace Tertius.Rendering;
 /// layers of a set without casters too, because the shading passes sample every set that a light names. Depth clamping
 /// pancakes casters between a cascade box and its light onto the box's light side. Every face is drawn, so single-sided
 /// meshes such as planes cast shadows too.</para>
-/// <para>The slope-scaled depth bias goes only where the light can fall (#235, ARCHITECTURE.md, "Shadow bias"). A face of a
-/// one-sided material that faces the light takes it, and one that faces away takes none, because the light never falls
-/// on that face. So the bias cannot move a caster past its own far side: the map keeps the nearer of the near face moved
-/// back and the far face where it is. A face of a two-sided material takes the bias on both sides, because both are
-/// lit. The one-sided and the two-sided casters draw in runs of their own, as in the passes that shade.</para>
+/// <para>The slope-scaled depth bias goes only where the light can fall (#235, ARCHITECTURE.md, "Shadow bias"). The
+/// casters of a one-sided material take it in the vertex stage (shadow_caster.glsl): a vertex whose normal faces the
+/// light moves away from it by <see cref="ShadowBias.SlopeBias"/> times the depth change per texel of a plane with
+/// that normal, and a vertex whose normal faces away keeps its depth, because the light never falls on that face. So
+/// the bias cannot move a closed caster past its own far side: the map keeps the nearer of the near face moved back
+/// and the far face where it is. The casters of a two-sided material take the rasterizer's slope-scaled bias on both
+/// faces, because the light falls on both. The one-sided and the two-sided casters draw in runs of their own, as in
+/// the passes that shade.</para>
 /// <para>The texel grid passes through the origin of the camera's reference frame, which the snapshot gives as
 /// <see cref="RenderSnapshot.OriginInFrame"/> (<see cref="ShadowCascades.Anchor"/>).</para>
 /// </remarks>
@@ -35,14 +38,11 @@ internal sealed unsafe class ShadowPass : RenderPass
 {
     private readonly ShadowMap map;
 
-    /// <summary>The pipelines of the two-sided casters, which draw both faces with the slope-scaled bias.</summary>
+    /// <summary>The pipelines of the two-sided casters, with the rasterizer's slope bias on both faces.</summary>
     private readonly (Pipeline Solid, Pipeline Cutout) bothFaces;
 
-    /// <summary>The pipelines of the one-sided casters' faces toward the light, with the slope-scaled bias.</summary>
-    private readonly (Pipeline Solid, Pipeline Cutout) towardLight;
-
-    /// <summary>The pipelines of the one-sided casters' faces away from the light, without the slope-scaled bias.</summary>
-    private readonly (Pipeline Solid, Pipeline Cutout) awayFromLight;
+    /// <summary>The pipelines of the one-sided casters, which bias the vertices that face the light.</summary>
+    private readonly (Pipeline Solid, Pipeline Cutout) facing;
 
     private Caster[] casters = new Caster[64];
     private int[] order = new int[64];
@@ -65,31 +65,28 @@ internal sealed unsafe class ShadowPass : RenderPass
             DepthCompare = CompareOp.Greater,
             DepthClamp = true,
             CullMode = CullModeFlags.None,
-            // A cascade's clip y follows the light's Y axis and Z points toward the light, but the framebuffer's y points
-            // down, so a face toward the light winds clockwise on the map (ShadowCascades.ViewProjection).
-            FrontFace = FrontFace.Clockwise,
             // Reversed depth: a negative bias moves casters away from the light.
             DepthBiasSlope = -ShadowBias.SlopeBias,
         };
         bothFaces = CreatePipelines(device: device, shaders: shaders, desc: desc);
-        towardLight = CreatePipelines(
-            device: device,
-            shaders: shaders,
-            desc: desc with
-            {
-                Name = "shadow cascades, toward the light",
-                CullMode = CullModeFlags.BackBit,
-            }
-        );
-        awayFromLight = CreatePipelines(
-            device: device,
-            shaders: shaders,
-            desc: desc with
-            {
-                Name = "shadow cascades, away from the light",
-                CullMode = CullModeFlags.FrontBit,
-                DepthBiasSlope = 0f,
-            }
+        GraphicsPipelineDesc facingDesc = desc with
+        {
+            Name = "shadow cascades, one-sided",
+            VertexShader = "shadow_facing.vert",
+            VertexInput = VertexInput.PositionAndNormal,
+            DepthBiasSlope = 0f,
+        };
+        facing = (
+            facingDesc.Get(device, shaders),
+            (
+                facingDesc with
+                {
+                    Name = facingDesc.Name + " cutout",
+                    VertexShader = "shadow_cutout_facing.vert",
+                    FragmentShader = "shadow_cutout.frag",
+                    VertexInput = VertexInput.PositionNormalAndTexCoord,
+                }
+            ).Get(device, shaders)
         );
     }
 
@@ -228,8 +225,8 @@ internal sealed unsafe class ShadowPass : RenderPass
         );
 
     /// <summary>
-    /// For each cascade of each set, appends the instances of its four runs in mesh order, with one indirect command per
-    /// stretch of one mesh in each run: the one-sided casters' solid and cutout runs, then the two-sided casters'.
+    /// For each cascade of each set, appends the instances of its four runs in mesh order, with one indirect command
+    /// per stretch of one mesh in each run: the one-sided casters' solid and cutout runs, then the two-sided casters'.
     /// </summary>
     private void Emit(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, int casterCount)
     {
@@ -248,7 +245,10 @@ internal sealed unsafe class ShadowPass : RenderPass
         }
     }
 
-    /// <summary>Appends the solid run, then the cutout run, of the casters of <paramref name="twoSided"/> in <paramref name="layer"/>.</summary>
+    /// <summary>
+    /// Appends the solid run, then the cutout run, of the casters of <paramref name="twoSided"/> in
+    /// <paramref name="layer"/>.
+    /// </summary>
     private OpaqueRuns EmitRuns(
         PreparedScene scene,
         ReadOnlySpan<MeshInfo> meshes,
@@ -271,10 +271,13 @@ internal sealed unsafe class ShadowPass : RenderPass
             )
         );
 
-    /// <summary>One run of a layer: the casters of <see cref="Cutout"/> and <see cref="TwoSided"/> that touch <see cref="Layer"/>.</summary>
+    /// <summary>
+    /// One run of a layer: the casters of <see cref="Cutout"/> and <see cref="TwoSided"/> that touch
+    /// <see cref="Layer"/>.
+    /// </summary>
     private readonly record struct Run(int Layer, bool Cutout, bool TwoSided);
 
-    /// <summary>Appends the instances of the casters of <paramref name="run"/>, in mesh order, and their commands.</summary>
+    /// <summary>Appends the instances of <paramref name="run"/>'s casters in mesh order, and their commands.</summary>
     private CommandRange EmitRun(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, Run run, int casterCount)
     {
         int bit = 1 << run.Layer,
@@ -369,6 +372,7 @@ internal sealed unsafe class ShadowPass : RenderPass
         // normal offset, y, in every frame, because the tiles take it too.
         constants.ShadowParams.X = 1f / map.Size;
         constants.ShadowParams.Z = ShadowBias.ConstantBiasTexels * depthPerUv / map.Size;
+        constants.ShadowParams.W = ShadowBias.SlopeBias;
     }
 
     public override void Record(FrameContext context)
@@ -426,25 +430,17 @@ internal sealed unsafe class ShadowPass : RenderPass
     }
 
     /// <summary>
-    /// Draws one layer's casters: the one-sided casters' faces toward the light and the two-sided casters' faces with the
-    /// slope-scaled bias, solid runs before cutout runs, then the one-sided casters' faces away from the light without it.
+    /// Draws one layer's casters: the solid runs before the cutout runs, the one-sided casters with the bias of the
+    /// faces toward the light and the two-sided casters with the bias of both faces.
     /// </summary>
-    private void DrawCasters(FrameContext context, SidedRuns runs)
-    {
+    private void DrawCasters(FrameContext context, SidedRuns runs) =>
         GeometryPass.DrawRuns(
             context: context,
             first: runs.OneSided,
             second: runs.TwoSided,
-            solid: (First: towardLight.Solid, Second: bothFaces.Solid),
-            cutout: (First: towardLight.Cutout, Second: bothFaces.Cutout)
+            solid: (First: facing.Solid, Second: bothFaces.Solid),
+            cutout: (First: facing.Cutout, Second: bothFaces.Cutout)
         );
-        GeometryPass.DrawRuns(
-            context: context,
-            runs: runs.OneSided,
-            solid: awayFromLight.Solid,
-            cutout: awayFromLight.Cutout
-        );
-    }
 
     /// <summary>
     /// Adds the barriers for what the casters of a depth-only shadow pass read: the geometry, and the materials, whose
@@ -484,8 +480,8 @@ internal sealed unsafe class ShadowPass : RenderPass
     }
 
     /// <summary>
-    /// A selected caster: its GPU instance, its mesh, whether it draws in the cutout run and in a two-sided run, and a bit for each cascade of each
-    /// set that it touches.
+    /// A selected caster: its GPU instance, its mesh, whether it draws in the cutout run and in a two-sided run, and a
+    /// bit for each cascade of each set that it touches.
     /// </summary>
     private readonly record struct Caster(GpuInstance Instance, int Mesh, bool Cutout, bool TwoSided, int Mask);
 }

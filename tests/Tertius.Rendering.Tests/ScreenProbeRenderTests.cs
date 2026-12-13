@@ -33,16 +33,17 @@ public sealed class ScreenProbeRenderTests
     private static float Luminance(float[] rgba, int at) =>
         0.2126f * rgba[at] + 0.7152f * rgba[at + 1] + 0.0722f * rgba[at + 2];
 
-    /// <summary>The star's direction in the closed box tests: up and to one side, so the light falls on two outer walls.</summary>
+    /// <summary>The star's direction in the closed box tests: up and to one side, onto two outer walls.</summary>
     private static readonly Vector3 BoxStar = Vector3.Normalize(new(0.3f, 1, 0.2f));
 
     /// <summary>
     /// The camera stands inside a closed box of walls 10 cm thick on a white floor, under the star and the ambient sky.
     /// No light reaches the inside: the probes' rays meet only the box's dark inner faces, so the inside stays dark where
     /// the closed forms of the environment light it. The box's faces have albedo 1, so no bounce loses light, and any
-    /// light that leaks in grows with the frames: on main 2b5a5135d, with the cut's warm-up of #234, the star's light that
-    /// the direct pass leaked along one inner edge raised the inside to 0.076 after 240 frames, as bright as the closed
-    /// forms (#235). The test draws 240 stills, so the cut's warm-up adds its bounces to the hash grid cache 240 times.
+    /// light that leaks in grows with the frames: on main 2b5a5135d, with the cut's warm-up of #234, the star's light
+    /// that the direct pass leaked along one inner edge raised the inside to 0.076 after 240 frames, as bright as the
+    /// closed forms (#235). The test draws 240 stills, so the cut's warm-up adds its bounces to the hash grid cache
+    /// 240 times.
     /// </summary>
     [Fact]
     public void TheInsideOfAClosedBoxOnALitFloorStaysDark()
