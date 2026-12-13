@@ -20,6 +20,7 @@ takes up to 32 more block rays from the screen footprint of the pixel's core (`s
 | skip dropped | 79789ce91 | the 2.5 px reach skip removed (section 9); the radius sources and the 32 row of section 14 |
 | round 3 | 81d598773 | the radius sources, the foot lock of 0.0132 (section 14) |
 | merge of main a5278e5ef | b11c1225f | the revert of #305; the final A/B of section 15 |
+| round 4 | fdd126e29 | the base of the balanced mask trees K and A and the box-off trees (section 16) |
 
 The screening runs (`out/rep-x-*.txt`) ran on febabc2ff plus one shader edit of `scripts/xp.py` each. The final numbers
 come from 042e68342 with the 0.25 held lag case, which this record's commit adds. The deck timing ran before the merge
@@ -590,6 +591,147 @@ differences over main carry over.
 The classes on b11c1225f: 370 tests, 2 failures, the 0.2 mottle and the 0.2 walk side edge of section 14
 (`out/classes-b11c1225f-failures.txt`). The foot test passes with its new lock.
 
+## 16. A balanced mask, and why a blue angle widens the 0.1 walk edge
+
+Every number in this section comes from trees at fdd126e29, which contain main a5278e5ef (the revert of #305). The
+bars are main 5b8c739aa's and the path trace's. a5278e5ef's tree equals 5b8c739aa's.
+
+### The balanced mask
+
+`scripts/stbn_balanced.c` is `native/stbn.c` with one change in its value weight: each byte's distance over its own
+range, so that both run from 0 to 1. The angle stays on its circle.
+
+```c
+valueWeight[dr][da] = llround(1048576.0 * exp(-sqrt((dr / 255.0) * (dr / 255.0) + (da / 128.0) * (da / 128.0))));
+```
+
+where `dr` = the radial bytes' plain difference (0 to 255) and `da` = the angle bytes' wrapped difference (0 to 128).
+The size, the frame count, the seeds and the 100 million swaps are the same. It runs in 38 s on aleph. The same build of
+the unchanged generator wrote the store's mask byte for byte, as a control. `scripts/maskstats.py` and `scripts/maps.py`
+read it (`out/maskstats-balanced.txt`, `out/maps-balanced.txt`):
+
+| Measure | Old radial | Old angle | Balanced radial | Balanced angle | White noise |
+|---|---|---|---|---|---|
+| Mean r² per pixel over 64 frames | 0.4979 to 0.5020 | 0.4980 to 0.5019 | 0.4979 to 0.5020 | 0.4980 to 0.5019 | 0.5 |
+| Correlation with the right neighbour | −0.187 | −0.053 | −0.164 | −0.110 | 0 |
+| Correlation with the next frame | −0.445 | −0.185 | −0.361 | −0.256 | 0 |
+| Spread of the 3 × 3 mean of r² | 0.052 | 0.092 | 0.054 | 0.074 | 0.096 |
+| Quarter bins that a 3 × 3 block hits, of 4 | 3.913 | 3.523 | 3.875 | 3.858 | 3.700 |
+
+Both bytes stay exactly uniform, and both are now blue. The fringe stand-in's lines (x > 0.3) fall from 0.0307 to
+0.0203, and its rings (r > 0.8) rise from 0.0164 to 0.0177.
+
+### The trees
+
+- **base**: fdd126e29 as it is.
+- **K**: the balanced mask for the core draw only. One RGBA8 image holds the main mask in r and g and the balanced
+  mask in b and a (`scripts/pack.py`). `blueNoiseCoreBytesOf` reads b and a, and only `reflectionNumbersOf` calls it.
+  Every other user reads r and g as before. A control build with the main mask in both halves gave the base's numbers
+  exactly.
+- **A**: the balanced mask for every user, the production shape: the build embeds it in place of the main mask.
+  `scripts/which.py` checks which mask each build embeds.
+
+K and A read the same reflection numbers to the last digit, so the doorway measures do not depend on the mask's other
+users.
+
+### The reflection measures
+
+Noise phases 0/1/2 for the mottle, shards and foot grain, and phases 0 to 4 for the side edges (`scripts/yrun.sh`,
+`out/rep-y-*.txt` and `out/rep-ye-*.txt`):
+
+| Source | Mottle at 0.2 (≤ 0.0742) | Walk edge at 0.2 (10.6 to 12.6 px) | Walk edge at 0.1 (≤ 4.7, mean ≤ 4.50) | Walk shards at 0.2 | Foot grain at 0.2 | Foot grain at 0.25 |
+|---|---|---|---|---|---|---|
+| base | 0.0988 / 0.0986 / 0.0979 | 10.22 to 10.42 | 4.44 to 4.59, mean 4.53 | 4 / 4 / 7 | 0.0124 / 0.0132 / 0.0128 | 0.0072 / 0.0076 / 0.0077 |
+| balanced (K and A) | 0.0646 / 0.0641 / 0.0557 | 10.60 to 10.93 | 4.59 to 4.80, mean 4.71 | 5 / 9 / 6 | 0.0118 / 0.0122 / 0.0121 | 0.0074 / 0.0074 / 0.0073 |
+| b3 (section 14, 79789ce91) | 0.0577 / 0.0599 / 0.0627 | 10.62 to 11.05 | 4.68 to 4.97 | 4 / 6 / 3 | not read | not read |
+
+The balanced mask passes the 0.2 mottle and the 0.2 walk edge. It fails the 0.1 walk edge: 4.75, 4.78 and 4.80 px in
+phases 0 to 2, and a mean of 4.71. The still edge at 0.1 does not move: 4.86 to 4.87 px on the base, 4.85 on the
+balanced mask. Other changes: the mottle at 0.25 falls from 0.0531 / 0.0552 / 0.0519 to 0.0456 / 0.0460 / 0.0381, and the
+walk shards at 0.3 fall from 15 / 18 / 13 to 8 / 11 / 10, under their bound of 16. The balanced mask is not adopted, and no bound moved.
+
+The plain walk videos, base left and balanced right, phase 0: `media/walk-r26-base-left-balanced-right.mp4` (0.1)
+and `media/walk-r51-base-left-balanced-right.mp4` (0.2).
+
+### The mask's other users
+
+| User | Shader | What it reads | Tests | Base against A |
+|---|---|---|---|---|
+| The reflection rays' core draw | `screen_trace.glsl`, `reflectionNumbersOf` | the angle byte as φ, the radial byte as r | the doorway measures above | above |
+| Contact occlusion | `contact_occlusion.comp` | the angle byte as the slices' turn, the radial byte as the steps' offset | `ContactOcclusionRenderTests`, 19 pass on both | change in one draw 0.006013 to 0.006163; on the groups' edges 0.006469 to 0.006413, beside them 0.006356 to 0.006209; the foot's open share within 1 % |
+| The specular short-history fix's turn | `accumulate_spatial.comp` | the radial byte | `ShortHistoryFixRenderTests` | equal outputs. Under the spread box the fix does not run for specular light. |
+| The output's dither | `tonemap.glsl` | the radial byte | `OutputDitherTests` | equal outputs |
+| The mask itself | | both | `BlueNoiseMaskTests`, 3 pass on both | |
+| Committed reference images | the final output | | `LitPuffRenderTests`, `ModelRenderTests`, `OutlineRenderTests`, `Fsr3UpscalerTests` | all pass. FLIP means: puffs-lit 0.009553 to 0.009609, model-parts 0.004682 to 0.004972, frame-outlines 0.008829 to 0.008884, fsr3-pattern equal |
+
+148 tests ran in each tree (`scripts/users.sh`, `out/users-diff.txt`). No user regresses past its test. Contact
+occlusion's change in one draw rises 2.5 %, inside its test's bound. Main's whole-lobe draw also reads the angle byte as
+φ, but this branch replaces it with the core draw.
+
+### The 0.1 walk edge goes through the spread box
+
+The first suspect was that a blue angle narrows the box, which then pulls the history harder toward a blurred centre.
+The measures say the opposite.
+
+1. **With the box off, the masks give equal edges and equal mottle.** The box-off trees add 10³⁰ to the box's half
+   width in `accumulate_temporal.comp`, so the clamp and its anti-lag never act (`out/rep-yo-*.txt`):
+
+   | Box off, phases 0 to 4 | Walk edge at 0.1 (px) | Walk edge at 0.2 (px) | Mottle at 0.2 |
+   |---|---|---|---|
+   | base | 5.62 to 5.72 | 10.05 to 10.11 | 0.144 to 0.161 |
+   | balanced | 5.61 to 5.75 | 9.85 to 9.98 | 0.146 to 0.162 |
+
+   The box takes the base's 0.1 walk edge from about 5.7 px to 4.5 px: it removes the walk's lag. Without it the
+   mask changes neither the edge nor the mottle. So the mask reaches both bars only through the box.
+
+2. **Under the blue angle, the box is wider on the edge's bright side, and the clamp acts less.** `scripts/R281T.cs`
+   reads the accumulation trace (layers 5 to 7) across the 0.1 side edge on walk frames 80 to 100
+   (`out/trace/*-r26.txt`). Offsets are pixels from the edge, positive on the bright side:
+
+   | Offset (px) | Half width, base | Half width, balanced | Share clamped, base | Share clamped, balanced |
+   |---|---|---|---|---|
+   | +10 | 0.020 | 0.040 | 0.000 | 0.000 |
+   | +8 | 0.045 | 0.064 | 0.018 | 0.000 |
+   | +6 | 0.107 | 0.111 | 0.104 | 0.000 |
+   | +4 | 0.211 | 0.240 | 0.063 | 0.002 |
+   | +2 | 0.468 | 0.503 | 0.061 | 0.022 |
+
+   Over 0 to +12 px, the clamp acts on 5.3 % of the pixels per frame on the base and on 1.8 % (phase 0) and 2.1 %
+   (phase 1) on the balanced mask. The box's half width is `spreadSigmas` times the larger of the filtered sample's
+   spread and its noise history. The resolve's per-sample spread is larger there on the balanced mask: 0.069 against
+   0.055 at +4 px, and 0.0065 against 0.0029 at +10 px.
+
+3. **The still edge does not move, because a still view has no lag.** The box's width matters only where the history
+   lags, so only the walk edge changes.
+
+4. **The box's width comes from an estimate that misses most of the real error.** At the still pose after the walk,
+   over 64 frames, each pixel's sample varies by a measured standard deviation. The resolve claims a spread of
+   √(Σ ω² (ℓ − m)²) / Σ ω, which treats the rays as independent. On the bright shoulder (+4 to +12 px) the claimed
+   spread is 0.12 to 0.27 of the measured deviation, on both masks alike. At the edge itself it is 0.5 to 0.8. So the
+   box's width on the shoulder depends on which rays happen to cross the edge, and the mask changes that on the walk. I
+   did not find why the balanced mask's claimed spread rises on the walk but not at the still pose.
+
+So the cause is in the box, not in the choice between the bars. The base's sharp 0.1 walk edge rests on a box that its
+spread estimate leaves narrow on the shoulder. The balanced mask widens the box there on the walk, and the walk edge
+keeps more lag. The 0.2 mottle also reaches the mask only through the box (point 1), but these traces do not show how.
+
+### The proposed fix: size the box by the sample's measured noise
+
+Set the box's half width from the filtered sample's measured frame-to-frame deviation, not from the resolve's plug-in
+ray spread. The evidence for it:
+
+- The plug-in spread is 0.12 to 0.27 of the real error on the shoulder, and it changes with how the mask places rays.
+- The mask reaches both bars only through the box (point 1), and on the walk it does so through the box's width (point 2).
+
+With a width that follows the real noise, the mask no longer sets the box. The remaining trade between lag and mottle
+becomes one parameter, `spreadSigmas`, set by measure. This is a proposal: it is not built or measured, and
+`spreadSigmas` would need retuning against both bars.
+
+### Still open
+
+The walk shards at 0.3 read 15 / 18 / 13 on the base against a bound of 16, and 8 / 11 / 10 on the balanced mask. Their
+cause is the next step after the mask work.
+
 ## Test classes
 
 On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,
@@ -611,3 +753,6 @@ session scratchpad `281D2/`. The pose and walk dumps go through `pt268/dump.sh` 
 `docs/research/issue-268-path-trace/scripts/`.
 Round 3 added `maskstats.py` and `maps.py` (the mask's bytes and the fringe stand-in), `xp5.pl` (the radius sources),
 and `xrun5.sh` and `xrun6.sh` (their runs).
+Round 4 added `stbn_balanced.c` (the balanced generator), `pack.py` and `which.py` (the core-only mask and its check),
+`yrun.sh`, `users.sh` and `outs.py` (the measures and the users' tests), `R281T.cs` and `trace-run.sh` (the clamp trace)
+and `vidbal.sh` (the videos).

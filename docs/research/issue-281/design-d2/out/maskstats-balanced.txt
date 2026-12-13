@@ -1,0 +1,39 @@
+== radial byte as r = sqrt(u)
+  per pixel, 64 frames: mean r^2 0.5000 (min 0.4979, max 0.5020); KS vs sqrt(U) at pixel (0,0) 0.0137
+  per frame, 16384 pixels: mean r^2 from 0.4993 to 0.5011; KS frame 0 0.0056; KS all 0.0021
+  histogram of r over all, 8 bins: 0.0156 0.0469 0.0781 0.1094 0.1406 0.1719 0.2031 0.2344  sqrt(U): 0.0156 0.0469 0.0781 0.1094 0.1406 0.1719 0.2031 0.2344
+  windows of  2 frames at a pixel: mean r^2 0.5000, sd 0.1632 (white noise sd 0.2041)
+  windows of  4 frames at a pixel: mean r^2 0.5000, sd 0.0857 (white noise sd 0.1443)
+  windows of  8 frames at a pixel: mean r^2 0.5000, sd 0.0512 (white noise sd 0.1021)
+  windows of 16 frames at a pixel: mean r^2 0.5000, sd 0.0307 (white noise sd 0.0722)
+  3x3 neighbours in one frame: mean r^2 0.5000, sd 0.0539 (white noise 0.0962)
+  3x3: quarter bins of u hit, mean 3.875 of 4 (white noise 3.700)
+  correlation with the right neighbour -0.164, with the next frame -0.361
+== angle byte as r = sqrt(u)
+  per pixel, 64 frames: mean r^2 0.5000 (min 0.4980, max 0.5019); KS vs sqrt(U) at pixel (0,0) 0.0137
+  per frame, 16384 pixels: mean r^2 from 0.4958 to 0.5028; KS frame 0 0.0051; KS all 0.0021
+  histogram of r over all, 8 bins: 0.0156 0.0469 0.0781 0.1094 0.1406 0.1719 0.2031 0.2344  sqrt(U): 0.0156 0.0469 0.0781 0.1094 0.1406 0.1719 0.2031 0.2344
+  windows of  2 frames at a pixel: mean r^2 0.5000, sd 0.1761 (white noise sd 0.2041)
+  windows of  4 frames at a pixel: mean r^2 0.5000, sd 0.1136 (white noise sd 0.1443)
+  windows of  8 frames at a pixel: mean r^2 0.5000, sd 0.0756 (white noise sd 0.1021)
+  windows of 16 frames at a pixel: mean r^2 0.5000, sd 0.0487 (white noise sd 0.0722)
+  3x3 neighbours in one frame: mean r^2 0.5000, sd 0.0735 (white noise 0.0962)
+  3x3: quarter bins of u hit, mean 3.858 of 4 (white noise 3.700)
+  correlation with the right neighbour -0.110, with the next frame -0.256
+== fringe stand-in: mean |change of 15x15 box mean| between frames, indicator r cos(phi - phi0) > t
+  t     phi0   share   correct   old    white
+  -0.6  0.00   0.857   0.01644  0.01934  0.02600
+  -0.6  0.70   0.858   0.01652  0.01901  0.02585
+  -0.6  1.57   0.857   0.01667  0.01935  0.02660
+  -0.3  0.00   0.688   0.02050  0.02345  0.03452
+  -0.3  0.70   0.688   0.02049  0.02356  0.03475
+  -0.3  1.57   0.688   0.02029  0.02351  0.03441
+  +0.0  0.00   0.500   0.01617  0.02226  0.03731
+  +0.0  0.70   0.500   0.01650  0.02316  0.03744
+  +0.0  1.57   0.500   0.01613  0.01778  0.03756
+  +0.3  0.00   0.312   0.02027  0.02344  0.03483
+  +0.3  0.70   0.312   0.02043  0.02275  0.03479
+  +0.3  1.57   0.312   0.02038  0.02301  0.03436
+  +0.6  0.00   0.142   0.01665  0.01949  0.02678
+  +0.6  0.70   0.142   0.01640  0.01677  0.02607
+  +0.6  1.57   0.143   0.01638  0.01926  0.02632

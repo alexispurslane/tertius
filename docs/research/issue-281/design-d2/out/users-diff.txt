@@ -1,0 +1,43 @@
+== ContactOcclusionRenderTests.AContactShadowFollowsItsBlockerWithinFourDraws(move: \"arrives from 1 m to the side\", fromX: 1, toX: 0, toZ: 0)
+  base: Pass the foot 4 draws after the box arrives from 1 m to the side, 2 slices per draw: 0.07106 against 0.06545 still there, 0.09005 where it was, 77 % of the change
+  new : Pass the foot 4 draws after the box arrives from 1 m to the side, 2 slices per draw: 0.0715 against 0.06511 still there, 0.09003 where it was, 74 % of the change
+== ContactOcclusionRenderTests.AContactShadowFollowsItsBlockerWithinFourDraws(move: \"moves 0.1 m away from the foot\", fromX: 0, toX: 0, toZ: -0.100000001)
+  base: Pass the foot 4 draws after the box moves 0.1 m away from the foot, 2 slices per draw: 0.08552 against 0.08723 still there, 0.06545 where it was, 92 % of the change
+  new : Pass the foot 4 draws after the box moves 0.1 m away from the foot, 2 slices per draw: 0.08432 against 0.08704 still there, 0.06511 where it was, 88 % of the change
+== ContactOcclusionRenderTests.AContactShadowFollowsItsBlockerWithinFourDraws(move: \"moves 0.1 m toward the foot\", fromX: 0, toX: 0, toZ: 0.100000001)
+  base: Pass the foot 4 draws after the box moves 0.1 m toward the foot, 2 slices per draw: 0.05291 against 0.05276 still there, 0.06545 where it was, 99 % of the change
+  new : Pass the foot 4 draws after the box moves 0.1 m toward the foot, 2 slices per draw: 0.05292 against 0.0531 still there, 0.06511 where it was, 102 % of the change
+== ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 1)
+  base: Pass foot of the box under Ambient, 1 slices per draw: 0.09005 without the open share, 0.0663 with it
+  new : Pass foot of the box under Ambient, 1 slices per draw: 0.09005 without the open share, 0.06648 with it
+== ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Ambient, slices: 2)
+  base: Pass foot of the box under Ambient, 2 slices per draw: 0.09005 without the open share, 0.06552 with it
+  new : Pass foot of the box under Ambient, 2 slices per draw: 0.09005 without the open share, 0.06485 with it
+== ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Emitter, slices: 1)
+  base: Pass foot of the box under Emitter, 1 slices per draw: 2.561 without the open share, 1.886 with it
+  new : Pass foot of the box under Emitter, 1 slices per draw: 2.561 without the open share, 1.891 with it
+== ContactOcclusionRenderTests.AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight(light: Emitter, slices: 2)
+  base: Pass foot of the box under Emitter, 2 slices per draw: 2.561 without the open share, 1.864 with it
+  new : Pass foot of the box under Emitter, 2 slices per draw: 2.561 without the open share, 1.845 with it
+== ContactOcclusionRenderTests.AStillContactShadowChangesAsLittleOnTheEdgesOfThePassesGroupsAsBesideThem
+  base: Pass still contact shadow over 32 draws: mean change 0.006469 on the groups' edges (8873 pixels), 0.006356 beside them (8702 pixels)
+  new : Pass still contact shadow over 32 draws: mean change 0.006413 on the groups' edges (8868 pixels), 0.006209 beside them (8737 pixels)
+== ContactOcclusionRenderTests.AStillContactShadowChangesLittleFromOneDrawToTheNext
+  base: Pass still contact shadow: 497 pixels, mean change of the share in one draw 0.006013
+  new : Pass still contact shadow: 503 pixels, mean change of the share in one draw 0.006163
+== ContactOcclusionRenderTests.OneSliceAndTwoSlicesWalkDifferentDirectionsInADraw
+  base: Pass one draw, 1 slice against 2: 496 pixels in shadow, mean difference 0.1475
+  new : Pass one draw, 1 slice against 2: 480 pixels in shadow, mean difference 0.1497
+== ContactOcclusionRenderTests.TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay
+  base: Pass foot of the box with the view rolled 35° each way: 0.06201 and 0.06214, without the share 0.09005 and 0.09005
+  new : Pass foot of the box with the view rolled 35° each way: 0.06169 and 0.06201, without the share 0.09005 and 0.09005
+== LitPuffRenderTests.LitPuffsAreBrightInTheSunDimInTheShadowOfABoxAndWarmUnderALamp
+  base: Pass puffs-lit.png: largest FLIP value 0.0422, mean 0.009553.
+  new : Pass puffs-lit.png: largest FLIP value 0.0422, mean 0.009609.
+== ModelRenderTests.AModelOfTwoPartsShowsTheImageOfItsPartsDrawnAsPlainEntities
+  base: Pass model-parts.png: largest FLIP value 0.0303, mean 0.004682.
+  new : Pass model-parts.png: largest FLIP value 0.0329, mean 0.004972.
+== OutlineRenderTests.TheOverlayDrawsTheOutlineOfEachKindOfFrameOverTheScene
+  base: Pass frame-outlines.png: largest FLIP value 0.0411, mean 0.008829.
+  new : Pass frame-outlines.png: largest FLIP value 0.0393, mean 0.008884.
+134 tests with equal output
