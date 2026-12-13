@@ -17,6 +17,7 @@ takes up to 32 more block rays from the screen footprint of the pixel's core (`s
 | count | 85bfadb61 | the footprint ray count as a setting, and the 2.5 px reach skip (section 9) |
 | register fix | 24d51c716 | the integrate carries one value of the core correction across its loops (section 11); the final numbers of sections 11 and 12 |
 | merge of main 63b4c52f8 | b7edc5565 | #305 (shadow pass only); the final A/B of section 13 |
+| skip dropped | 79789ce91 | the 2.5 px reach skip removed (section 9); the radius sources and the 32 row of section 14 |
 
 The screening runs (`out/rep-x-*.txt`) ran on febabc2ff plus one shader edit of `scripts/xp.py` each. The final numbers
 come from 042e68342 with the 0.25 held lag case, which this record's commit adds. The deck timing ran before the merge
@@ -424,6 +425,9 @@ session, so the overrun over main is the number to use (section 9).
 
 ## 13. The final overrun over main 63b4c52f8
 
+This A/B is void as a cost bar. Main 63b4c52f8 has shadow acne on casters with smooth normals, and every arm holds it.
+The final A/B waits for the reverted main.
+
 Main moved to 63b4c52f8 (#305): the cascades' slope bias applies only on vertices that face the light. It touches only
 the shadow pass. b7edc5565 merges it into this branch. The look measures and videos of sections 8 to 12 were taken
 against main 5b8c739aa and stay valid, because #305 does not touch reflections.
@@ -444,6 +448,122 @@ samples, and 1124 MHz in one sample at 13 % load at the start of a D2-32 run (`o
 
 The classes on b7edc5565: 371 tests, 2 failures, the same two as on 24d51c716 (section "Test classes").
 
+## 14. Why the correct byte order mottles more at 0.2
+
+Every number in this section comes from trees at 79789ce91, which contain main 63b4c52f8 (#305). #305 put shadow acne on
+casters with smooth normals. The doorway walk has flat casters, so these reflection measures stand. The bars named here
+(mottle 0.0742, side edges 3.7 ± 1 and 11.6 ± 1) are main 5b8c739aa's and the path trace's.
+
+### The mask's two bytes
+
+`scripts/maskstats.py` reads the built mask (`stbn-mask.bin` of `native/stbn.c`) as the core draw reads it: r = √u from
+one byte, φ = 2π u from the other (`out/maskstats.txt`).
+
+| Measure | Radial byte | Angle byte | White noise |
+|---|---|---|---|
+| Mean r² per pixel over 64 frames | 0.4979 to 0.5020 | 0.4980 to 0.5019 | 0.5 |
+| Histogram of r, 8 bins | equal to √U in every bin | equal to √U in every bin | √U |
+| Correlation with the right neighbour | −0.187 | −0.053 | 0 |
+| Correlation with the next frame | −0.445 | −0.185 | 0 |
+| Spread of the 3 × 3 mean of r² | 0.052 | 0.092 | 0.096 |
+| Quarter bins of u that a 3 × 3 block hits, of 4 | 3.913 | 3.523 | 3.700 |
+
+Both bytes are exactly uniform, so the drawn radius is not too near the center. No inverse of a measured distribution
+or rank remap applies, and the draw's mapping stays as it is. The difference is in the structure. The radial byte is
+strongly blue in space and time. The angle byte is close to white noise, and its 3 × 3 blocks cover the quarter bins
+less well than white noise does.
+
+The cause is in the mask's energy. `pairEnergy` in `native/stbn.c` takes one exponential of the joint distance of the
+two bytes:
+
+```c
+int da = abs(a0 - a1);
+return valueWeight[abs(r0 - r1)][da < 256 - da ? da : 256 - da];
+```
+
+where `valueWeight[dr][da]` = 1048576 · exp(−√(dr² + da²) / 256), `dr` = the radial bytes' plain difference (0 to 255),
+and `da` = the angle bytes' wrapped difference (0 to 128). The swaps spread the joint point, and the radial axis has
+twice the angle's range. The optimizer spent its work on the radial byte.
+
+### Readers of the order
+
+u flows only into `coreHalfVector`. The density comes from the drawn direction (`reflectionDensity`), and the
+borrowed weights and the history read the direction and density from the record. No reader assumes either order.
+
+### The fringe follows the angle's structure
+
+`scripts/maps.py` is a stand-in for the fringe: the change between frames of the 15 × 15 box mean of line indicators
+(r cos(φ − φ0) > t) and ring indicators (r > t), for maps of the bytes onto the disk (`out/maps.txt`).
+
+| Map | Lines, x > 0.3 | Rings, r > 0.8 |
+|---|---|---|
+| correct (r radial, φ angle) | 0.0307 | 0.0164 |
+| old (r angle, φ radial) | 0.0229 | 0.0344 |
+| (a) r radial turned by the golden step, φ angle | 0.0318 | 0.0196 |
+| (b2) r radial, φ from a second read's radial byte | 0.0218 | 0.0164 |
+| white | 0.0346 | 0.0363 |
+
+A line through the disk moves with the angle. The fringe at 0.2 is such a line: the doorway's side edge cuts the core.
+Its frame-to-frame change follows the angle's structure, and the rings follow the radius's structure.
+
+### Radius and angle sources
+
+`scripts/xp5.pl` edits `reflectionNumbersOf` in a tree at 79789ce91 for each source. The second read is
+`blueNoiseBytesOf(cell + ivec2(37, 71), drawIndex + 32u)`. `scripts/xrun5.sh` ran the mottle, side edge and shard tests
+over noise phases 0 to 2. `scripts/xrun6.sh` ran the side edge test over phases 0 to 4 (the test's new pre-roll) and
+b3's mottle and shards.
+
+| Source | Angle from | Radius from | Mottle at 0.2, phases 0/1/2 | Walk edge at 0.2, phases 0 to 4 (px) | Walk edge at 0.1, phases 0 to 4 (px) | Walk shards at 0.2 |
+|---|---|---|---|---|---|---|
+| base (79789ce91) | angle byte | radial byte | 0.0988 / 0.0986 / 0.0979 | 10.22 to 10.42 | 4.44 to 4.59 | 4 / 4 / 7 |
+| (a) golden rotation | angle byte | radial byte + 0.618034 · frame | 0.0943 / 0.0932 / 0.0860 | 10.11 to 10.41 | 4.57 to 4.80 | 7 / 5 / 9 |
+| (b) second read | angle byte | second read's radial byte | 0.1073 / 0.0949 / 0.0999 | 10.51 to 11.09 | 4.50 to 4.60 | 4 / 3 / 3 |
+| (c) white noise | hash | hash | 0.0818 / 0.0744 / 0.0769 | 10.05 to 10.43 | 4.39 to 4.77 | 10 / 6 / 9 |
+| (b2) | second read's radial byte | radial byte | 0.0754 / 0.0681 / 0.0673 | 10.25 to 10.34 | 4.68 to 4.90 | 2 / 6 / 3 |
+| (b3) | radial byte | second read's radial byte | 0.0577 / 0.0599 / 0.0627 | 10.62 to 11.05 | 4.68 to 4.97 | 4 / 6 / 3 |
+
+The bounds: a mottle under 0.0742 in every phase, a walk edge of 10.6 to 12.6 px at 0.2, and a walk edge of 4.50 px
+or better at 0.1. The orchestrator's first brief said under 4.7 px. No source meets all three. b3 meets the first two
+and fails the 0.1 edge in every phase. The base itself reads 4.44 to 4.59 at 0.1, so "4.50 or better" holds for it in
+phases 0 and 4 only.
+
+Per phase values are in `out/rep-z-*.txt` (mottle and shards) and `out/rep-e-*.txt` (side edges).
+
+### What the sources show
+
+1. The 0.2 mottle follows the angle's structure. Every source whose angle comes from a strongly blue radial byte reads
+   under the bar: b3 0.058 to 0.063, b2 0.067 to 0.075, and the old order 0.057 to 0.071 (section 8). The sources
+   that keep the near-white angle byte read 0.086 to 0.107. White noise reads 0.074 to 0.082.
+2. The 0.1 walk edge widens whenever the angle comes from the blue radial byte: b2 4.68 to 4.90, b3 4.68 to 4.97, and
+   the old order 4.80. This is the fault that section 8 fixed. The sources that keep the angle byte read 4.39 to 4.80.
+3. The 0.2 walk edge reaches the bound only when the radius comes from a second read: b 10.51 to 11.09 and b3 10.62 to
+   11.05. All other sources read 10.05 to 10.43.
+
+So the angle's structure pulls the two bars in opposite directions. A blue angle quiets the 0.2 fringe and widens the
+0.1 edge, in each of the three sources that have one. A regenerated mask with a blue angle byte would likely do the
+same, so this record does not propose one. I did not find why a blue angle widens the 0.1 edge.
+
+### The 32 row on the head
+
+The count stays at 32. Phases 0/1/2 on 79789ce91:
+
+| Measure | At 0.2 | At 0.25 |
+|---|---|---|
+| Walk shards | 4 / 4 / 7 | 10 / 13 / 5 |
+| Fringe mottle | 0.0988 / 0.0986 / 0.0979 | 0.0531 / 0.0552 / 0.0519 |
+| Foot grain | 0.0124 / 0.0132 / 0.0128 | 0.0072 / 0.0076 / 0.0077 |
+
+The foot lock was 0.0131, taken on 042e68342 with the old byte order. It is now 0.0132, the worst phase at 0.2 on
+79789ce91, in phase 1 (`out/rep-foot32-p*.txt`). The test's comment says so. With the new lock the test passes in
+all three phases (`out/rep-lock-p*.txt`). The walk shards at 0.3 read 15, 18 and 13. The bound
+is main's 64 / 4 = 16, so phase 1 fails. The same case read 17 in a phase of D2 fix 042e68342 with the old byte order,
+and 21 in a phase of main 1b6a83776, so the byte order did not cause it.
+
+### What stays failing
+
+On 79789ce91 the 0.2 mottle (0.0988 against 0.0742) and the 0.2 walk side edge (10.32 against 11.6 ± 1) still fail.
+No bound was loosened. The choice of a source, or of which bar gives, is the orchestrator's.
+
 ## Test classes
 
 On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,
@@ -463,3 +583,5 @@ On D2 fix 042e68342 the same classes had 369 tests and 5 failures: the foot test
 (`vid.sh`, `framecrop.py`) and the foot grain studies (`footcrop.py`, `footplat.py`, `footpt.py`). They write under the
 session scratchpad `281D2/`. The pose and walk dumps go through `pt268/dump.sh` and the research dump patch of
 `docs/research/issue-268-path-trace/scripts/`.
+Round 3 added `maskstats.py` and `maps.py` (the mask's bytes and the fringe stand-in), `xp5.pl` (the radius sources),
+and `xrun5.sh` and `xrun6.sh` (their runs).

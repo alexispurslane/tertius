@@ -1,0 +1,5 @@
+doorway foot grain 0.0132 at roughness 0.20; lock 0.0131
+doorway foot grain 0.0076 at roughness 0.25; lock 0.0131
+doorway foot grain 0.0053 at roughness 0.30; lock 0.0131
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorsDoorwayFootGrainsNoMoreThanDesignD2DidUnderAWalkingEye(roughness255: 51) [FAIL]
+   Tertius.Rendering.Tests  Total: 3, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 7.059s

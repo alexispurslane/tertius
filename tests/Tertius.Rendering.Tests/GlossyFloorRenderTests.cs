@@ -817,11 +817,13 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     private const float MainDoorEdgeLag20 = 0.4068f;
 
     /// <summary>
-    /// The foot grain lock (<see cref="FootGrainOf"/>): design D2's worst noise phase at roughness 0.2 on 042e68342,
-    /// with 32 footprint blocks. D2 read 0.0123, 0.0124 and 0.0131 at 0.2, and 0.0072 to 0.0077 at 0.25. Main 5b8c739aa
-    /// read 0.0072 to 0.0078 at 0.2, and 0.0007 at 0.25 and 0.3, where its probes alone reflect.
+    /// The foot grain lock (<see cref="FootGrainOf"/>): design D2's worst noise phase at roughness 0.2 on 79789ce91,
+    /// with 32 footprint rays and the core draw's fixed byte order (angle from the mask's angle byte). In noise phases
+    /// 0, 1 and 2 that tree read 0.0124, 0.0132 and 0.0128 at 0.2, and 0.0072 to 0.0077 at 0.25. The lock was 0.0131,
+    /// taken on 042e68342 with the old, wrong byte order, which read 0.0123 to 0.0131 at 0.2. Main 5b8c739aa read
+    /// 0.0072 to 0.0078 at 0.2, and 0.0007 at 0.25 and 0.3, where its probes alone reflect.
     /// </summary>
-    private const float FootGrainLock = 0.0131f;
+    private const float FootGrainLock = 0.0132f;
 
     /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
     private const int DoorMargin = 15;
@@ -1130,6 +1132,12 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
             Vector3 previous = EyeAt(0);
+            for (int i = 0; i < int.Parse(Environment.GetEnvironmentVariable("P300_PREROLL") ?? "0"); i++)
+            {
+                Place(scene, EyeAt(0), EyeAt(0));
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
             for (int frame = 0; frame <= SharpnessFrame; frame++)
             {
                 Place(scene, EyeAt(frame), previous);
