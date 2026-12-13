@@ -1513,7 +1513,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
         // The header: the dispatch's x, y, z and count, the eye's place in the cache, the axes, then the near and far
         // counts (probe_cache.glsl's CacheHeader). The keys follow it, then the list, then the cells.
         (int count, int near, int far) = ((int)table[3], (int)table[12], (int)table[13]);
-        System.Numerics.Vector3 eye = new(table.AsSpan(4, 3).ToArray().Select(BitConverter.UInt32BitsToSingle).ToArray());
+        System.Numerics.Vector3 eye = new(
+            table.AsSpan(4, 3).ToArray().Select(BitConverter.UInt32BitsToSingle).ToArray()
+        );
         List<string> faults = [];
         if (near + far != count)
             faults.Add($"{near} near and {far} far cells, but the update runs {count} invocations");
@@ -1523,14 +1525,13 @@ public sealed unsafe class VulkanRenderer : IRenderer
         [
             .. Enumerable
                 .Range(0, Cells)
-                .Where(at =>
-                    table[16 + at] != 0
-                    && (table[CacheCellWord(at, word: 3)] & 1u) != 0
-                ),
+                .Where(at => table[16 + at] != 0 && (table[CacheCellWord(at, word: 3)] & 1u) != 0),
         ];
         int[] listed = [.. nearCells, .. farCells];
         if (listed.Distinct().Count() != listed.Length || !live.SetEquals(listed))
-            faults.Add($"the list holds {listed.Length} cells, {listed.Distinct().Count()} distinct, of {live.Count} live");
+            faults.Add(
+                $"the list holds {listed.Length} cells, {listed.Distinct().Count()} distinct, of {live.Count} live"
+            );
         float Reach(int at) =>
             (
                 new System.Numerics.Vector3(
