@@ -1039,3 +1039,33 @@ and `vidbal.sh` (the videos).Round 5 added `scripts/box/`: `patch.py` (the measu
 `vids.sh` (the videos). Their reports are in `out/box/`.
 Round 6 added `scripts/dd/`: `patch.pl` (distinct footprint blocks), `kind.pl` and `block.pl` (a mask source per ray
 kind), `d1.sh` to `d8.sh` and `g1.sh` (the runs) and `dsum.sh` (the summary lines). Their reports are in `out/r18/`.
+
+## Final gate evidence
+
+PR #324 merged D2 with the b3 block rays into main at c62b19407, and #281 is closed. The pictures of its last gate are in
+`media/final/`. "Main" in them is main 5aa68b372, the base of the final gate. "Head" is the PR head before the speck fix
+(8b5a9a304), and "fix" is the merged shaders (PR head 5cee4d60a).
+
+- `foot-r64-f100-4x-main-head-fix.png` and `foot-r64-f101-4x-main-head-fix.png`: the doorway's foot at roughness 0.25,
+  walk frames 100 and 101, at 4×. The head's row of dark specks along the contact line is gone in the fix.
+- `fade-r64-f100-3x-main-fix.png`: the reflection's fade above the foot at roughness 0.25, frame 100, at 3×.
+- `glow-r26-p2-f079-main-head-pt.png` and `glow-r26-profile.png`: the lamp glow at roughness 0.1 (noise phase 2, frame
+  79) beside the path trace, and its brightness profile.
+- `walk-r51-p0-main-left-head-right.mp4` and `walk-r64-p0-main-left-head-right.mp4`: the walks at roughness 0.2 and
+  0.25, main left, fix right, at game speed.
+
+`media/final/films/` holds frames of two demo films, each arm at one frozen exposure taken from main's auto exposure.
+Every frame has three full-size PNGs: main 5aa68b372, head 5cee4d60a, and the signed difference (head minus main,
+display luminance, gain 8: grey zero, warm brighter, cool darker).
+
+| Frame | Exposure | What the difference shows |
+|---|---|---|
+| Boarding 30 | −4.7952 stops | The floor beside the figure is brighter (the exit's reflection). The hull underside above the door is darker (a sharper reflection of the ground's shadow). |
+| Boarding 90 | −5.7689 stops | The shadowed ground is brighter in broad smooth patches. Main's grey haze at the right is gone. The ship's underside has sharper reflected detail. |
+| Boarding 155 | −6.1647 stops | The stairs do not change. The floor at their foot has a soft streak of reflected light, and the left wall a soft fan of the floor's shadow edge. |
+| Deck 20 | +0.3444 stops | No visible change. 0.00 % of pixels differ by more than 2 levels. |
+| Deck 100 | +0.3523 stops | No visible change. 0.00 % of pixels differ by more than 2 levels. |
+
+The `*-pair.png` crops put main above head at full size: the doorway floor and hull at boarding 30, the ground and
+ship at boarding 90, and the stairs and left wall at boarding 155. None of the frames shows acne, specks, seams or
+light leaks.
