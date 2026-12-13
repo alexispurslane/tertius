@@ -329,17 +329,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
-        ScreenProbeSet = CreateLayout(
-            bindings:
-            [
-                StorageImage(binding: 0),
-                StorageImage(binding: 1),
-                StorageImage(binding: ScreenProbeSetOpenShareBinding),
-                StorageImage(binding: ScreenProbeSetBlockerAlbedoBinding),
-                StorageImage(binding: ScreenProbeSetKeptSharesBinding),
-            ],
-            name: "screen probe set"
-        );
+        ScreenProbeSet = CreateScreenProbeSetLayout();
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
 
@@ -362,17 +352,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         FsrInputLayout = ComputeLayout<Extent2D>(sets: [FrameSet, MeterSet], name: "FSR input layout");
 
-        (SurfaceTestLayout, AccumulateLayout, ScreenTraceLayout) = CreateTemporalLayouts();
-        // The push constant is the draw's index since the last reset.
-        ContactOcclusionLayout = ComputeLayout<uint>(
-            sets: [FrameSet, TextureSet, GBufferSet, ContactOcclusionSet],
-            name: "contact occlusion layout"
-        );
-
-        ScreenProbeLayout = ComputeLayout<ScreenProbePush>(
-            sets: [FrameSet, TextureSet, GBufferSet, ScreenProbeSet],
-            name: "screen probe layout"
-        );
+        (SurfaceTestLayout, AccumulateLayout, ScreenTraceLayout, ContactOcclusionLayout, ScreenProbeLayout) =
+            CreateTemporalLayouts();
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
     }
@@ -380,7 +361,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>
     /// The temporal lighting's compute layouts: sets 0 to 2 and each one's own set 3, after the sets that they name.
     /// </summary>
-    private (PipelineLayout SurfaceTest, PipelineLayout Accumulate, PipelineLayout Trace) CreateTemporalLayouts() =>
+    private (
+        PipelineLayout SurfaceTest,
+        PipelineLayout Accumulate,
+        PipelineLayout Trace,
+        PipelineLayout ContactOcclusion,
+        PipelineLayout ScreenProbe
+    ) CreateTemporalLayouts() =>
         (
             ComputeLayout<SurfaceTestPushConstants>(
                 sets: [FrameSet, TextureSet, GBufferSet, SurfaceTestSet],
@@ -393,6 +380,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             ComputeLayout<ScreenTracePushConstants>(
                 sets: [FrameSet, TextureSet, GBufferSet, ScreenTraceSet],
                 name: "screen trace layout"
+            ),
+            // The push constant is the draw's index since the last reset.
+            ComputeLayout<uint>(
+                sets: [FrameSet, TextureSet, GBufferSet, ContactOcclusionSet],
+                name: "contact occlusion layout"
+            ),
+            ComputeLayout<ScreenProbePush>(
+                sets: [FrameSet, TextureSet, GBufferSet, ScreenProbeSet],
+                name: "screen probe layout"
             )
         );
 
@@ -1307,6 +1303,21 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// The layout of the surface test set: the last surface history and the last device depth as sampled images and four
     /// storage images, for the compute stage.
     /// </summary>
+    // The screen probes' set: the surface test image, the motion target, and contact occlusion's open share, blockers'
+    // albedo and the probes' kept shares (#308).
+    private DescriptorSetLayout CreateScreenProbeSetLayout()
+    {
+        Span<DescriptorSetLayoutBinding> probes =
+        [
+            StorageImage(binding: 0),
+            StorageImage(binding: 1),
+            StorageImage(binding: ScreenProbeSetOpenShareBinding),
+            StorageImage(binding: ScreenProbeSetBlockerAlbedoBinding),
+            StorageImage(binding: ScreenProbeSetKeptSharesBinding),
+        ];
+        return CreateLayout(bindings: probes, name: "screen probe set");
+    }
+
     private DescriptorSetLayout CreateSurfaceTestSetLayout()
     {
         Span<DescriptorSetLayoutBinding> surface =
