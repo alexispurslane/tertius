@@ -20,9 +20,11 @@ def complete(entries, what):
     return entries
 
 
-# Which pull request decides the status of an issue that several of them close: an open one is the active work, and a
-# merged one finished it. gh lists the newest first, so the order of the list decides nothing.
-PRECEDENCE = {"CLOSED": 0, "MERGED": 1, "OPEN": 2}
+def decides(pr):
+    """Which pull request decides the status of an issue that several of them close: an open one, which is the active
+    work, and otherwise the newest, which holds the latest outcome. The largest key decides, so the order of gh's list
+    decides nothing."""
+    return pr["state"] == "OPEN", pr["number"]
 
 
 def plan(items, pull_requests):
@@ -31,7 +33,7 @@ def plan(items, pull_requests):
     for pr in pull_requests:
         for reference in pr.get("closingIssuesReferences", []):
             current = by_url.get(reference["url"])
-            if current is None or PRECEDENCE[pr["state"]] > PRECEDENCE[current["state"]]:
+            if current is None or decides(pr) > decides(current):
                 by_url[reference["url"]] = pr
     changes = []
     for item in items:
@@ -61,14 +63,17 @@ def assemble(items, issues, pull_requests):
 
 
 def expected_status(item, pull_request):
-    # The item's own state decides first. An open issue whose pull requests all merged was reopened (#321), so it
-    # follows the rules of an issue with no active pull request.
+    # The item's own state decides Done: a closed issue, and a merged or closed pull request.
     if item.get("state") in {"CLOSED", "MERGED"}:
         return "Done"
     if pull_request and pull_request["state"] == "OPEN":
         return "In Progress" if pull_request["isDraft"] else "In Review"
     if pull_request and pull_request["state"] == "CLOSED":
         return "Todo"
+    if pull_request and pull_request["state"] == "MERGED":
+        # An open issue whose deciding pull request merged: GitHub has not closed it yet, or someone reopened it (#321).
+        # It keeps its column, except that a reopened issue cannot stay in Done.
+        return "Todo" if item.get("status") in {None, "Done"} else item["status"]
     children = item.get("children", [])
     if children:
         if all(child["state"] == "CLOSED" for child in children):
