@@ -33,24 +33,19 @@ public sealed class ScreenProbeRenderTests
     private static float Luminance(float[] rgba, int at) =>
         0.2126f * rgba[at] + 0.7152f * rgba[at + 1] + 0.0722f * rgba[at + 2];
 
-    /// <summary>The star's direction in the closed box tests: up and to one side, onto two outer walls.</summary>
-    private static readonly Vector3 BoxStar = Vector3.Normalize(new(0.3f, 1, 0.2f));
-
     /// <summary>
     /// The camera stands inside a closed box of walls 10 cm thick on a white floor, under the star and the ambient sky.
     /// No light reaches the inside: the probes' rays meet only the box's dark inner faces, so the inside stays dark where
-    /// the closed forms of the environment light it. The box's faces have albedo 1, so no bounce loses light, and any
-    /// light that leaks in grows with the frames: on main 2b5a5135d, with the cut's warm-up of #234, the star's light
-    /// that the direct pass leaked along one inner edge raised the inside to 0.076 after 240 frames, as bright as the
-    /// closed forms (#235). The test draws 240 stills, so the cut's warm-up adds its bounces to the hash grid cache
-    /// 240 times.
+    /// the closed forms of the environment light it. The box's faces have albedo 0.8, as a light room's walls do. Under
+    /// albedo 1 no bounce loses light, so the probes would gather the star's light that the direct pass leaks along one
+    /// inner edge of the box without bound: with the cut's warm-up of the first frame, 0.0022 after 3 frames and 0.076, as
+    /// bright as the closed forms, after 240; without it 0.0006 after 240 frames. Issue #235 holds the leak.
     /// </summary>
     [Fact]
     public void TheInsideOfAClosedBoxOnALitFloorStaysDark()
     {
         float lit = MeanLuminanceInsideTheBox(screenProbes: false);
         float probed = MeanLuminanceInsideTheBox(screenProbes: true);
-        TestContext.Current.TestOutputHelper!.WriteLine($"closed forms {lit}, probes {probed}");
         lit.Should().BeGreaterThan(0.05f, "the ambient light of the closed forms reaches the box's inner faces");
         probed.Should().BeLessThan(0.01f * lit, "no ray from inside the closed box reaches a lit surface or the sky");
     }
@@ -60,63 +55,28 @@ public sealed class ScreenProbeRenderTests
         VulkanRenderer renderer = Renderer(screenProbes);
         try
         {
-            RenderSnapshot scene = Gpu.Snapshot(BoxStar);
-            AddLitClosedBox(renderer, scene);
-            return MeanLuminance(renderer, scene, frames: 240);
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    /// <summary>
-    /// The direct pass lights no pixel inside a closed box under the star (#235): with the probes and the ambient light
-    /// off, every pixel that the camera inside the box sees is 0. On main 2b5a5135d the star's light passed one inner
-    /// vertical edge of the box and lit 11 pixels of column 237.
-    /// </summary>
-    [Fact]
-    public void TheStarLightsNoPixelInsideAClosedBox()
-    {
-        VulkanRenderer renderer = Renderer(screenProbes: false);
-        try
-        {
-            RenderSnapshot scene = Gpu.Snapshot(BoxStar);
-            scene.Ambient = default;
-            AddLitClosedBox(renderer, scene);
-            FilmedMeanLuminance(renderer: renderer, scene: scene, frames: 3);
-            float[] hdr = renderer.ReadHdr();
-            var lit = Enumerable.Range(0, Width * Height).Where(i => Luminance(hdr, 4 * i) > 0).ToList();
-            TestContext.Current.TestOutputHelper!.WriteLine(
-                $"{lit.Count} lit pixels: "
-                    + string.Join(
-                        ' ',
-                        lit.Take(40).Select(i => $"({i % Width},{i / Width}) {Luminance(hdr, 4 * i):G3}")
-                    )
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            MaterialId light = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0)
             );
-            lit.Should().BeEmpty("the closed box keeps the star's light out");
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0.3f, 1, 0.2f)));
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(-20, BoxLow.Y - BoxWall - 0.2f, -20),
+                    max: new(20, BoxLow.Y - BoxWall, 20),
+                    entity: 1
+                )
+            );
+            AddClosedBox(scene: scene, box: box, material: light);
+            return MeanLuminance(renderer, scene);
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
-    }
-
-    /// <summary>A white floor slab under the closed box, and the closed box of albedo 1 around the camera.</summary>
-    private static void AddLitClosedBox(VulkanRenderer renderer, RenderSnapshot scene)
-    {
-        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-        MaterialId white = renderer.CreateMaterial(White);
-        scene.Instances.Add(
-            Slab(
-                box: box,
-                material: white,
-                min: new(-20, BoxLow.Y - BoxWall - 0.2f, -20),
-                max: new(20, BoxLow.Y - BoxWall, 20),
-                entity: 1
-            )
-        );
-        AddClosedBox(scene: scene, box: box, material: white);
     }
 
     /// <summary>

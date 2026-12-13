@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """The planning logic of the Tertius project-management scripts."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).parents[1]
 SCRIPTS = ROOT / ".agents" / "skills" / "tertius-issues" / "scripts"
@@ -32,6 +35,45 @@ def issue(number, status="Todo", state="OPEN", children=None):
         "state": state,
         "children": children or [],
     }
+
+
+def gh_item(number, kind, status):
+    """A project item as `gh project item-list --format json` prints it, cut to the fields that board_sync.py reads."""
+    path = "issues" if kind == "Issue" else "pull"
+    url = f"https://github.com/alexispurslane/tertius/{path}/{number}"
+    return {"id": f"{kind}-{number}", "status": status, "content": {"type": kind, "number": number, "url": url}}
+
+
+class FakeGh:
+    """gh over a board of open issues 1 to `issues`, each in Todo, of which `items` are project items.
+
+    Like gh, it lists issues newest first and returns at most the --limit that the call asks for.
+    """
+
+    def __init__(self, issues, items):
+        self.issues = [{"number": n, "state": "OPEN", "url": f"https://github.com/alexispurslane/tertius/issues/{n}", "subIssues": {"nodes": []}} for n in range(issues, 0, -1)]
+        self.items = [gh_item(n, "Issue", "Todo") for n in items]
+        self.edits = []
+
+    def close(self, number):
+        self.issues[len(self.issues) - number]["state"] = "CLOSED"
+
+    def __call__(self, *args):
+        if args[2] == "item-edit":
+            self.edits.append(args)
+            return ""
+        limit = int(args[args.index("--limit") + 1])
+        if args[2] == "item-list":
+            return json.dumps({"items": self.items[:limit]})
+        return json.dumps(self.issues[:limit] if args[1] == "issue" else [])
+
+
+def audit(gh, *argv):
+    """What the audit prints over the fake gh."""
+    out = io.StringIO()
+    with mock.patch.object(board_sync, "run", gh), contextlib.redirect_stdout(out):
+        board_sync.main(list(argv))
+    return out.getvalue()
 
 
 class BoardSyncTests(unittest.TestCase):
@@ -93,6 +135,69 @@ class BoardSyncTests(unittest.TestCase):
             (items[0]["url"], "Done"),
             (items[1]["url"], "Done"),
         ])
+
+    def test_a_closed_unmerged_pull_request_is_done_and_its_open_issue_returns_to_todo(self):
+        # #317: once the audit read the whole board, it planned the closed drafts #207, #211 and #233 from Done back to
+        # Todo, because the items from gh carried a state only for issues.
+        items = [gh_item(9, "Issue", "In Progress"), gh_item(10, "PullRequest", "In Progress")]
+        issues = [{"number": 9, "state": "OPEN", "url": items[0]["content"]["url"]}]
+        prs = [{"number": 10, "state": "CLOSED", "isDraft": True, "url": items[1]["content"]["url"], "closingIssuesReferences": [{"number": 9, "url": issues[0]["url"]}]}]
+
+        changes = board_sync.plan(board_sync.assemble(items, issues, prs), prs)
+
+        self.assertEqual([(change["url"], change["to"]) for change in changes], [
+            (issues[0]["url"], "Todo"),
+            (prs[0]["url"], "Done"),
+        ])
+
+    def test_an_open_pull_request_decides_its_issue_over_an_older_closed_one(self):
+        # #317: gh lists the newest pull request first, and the oldest one that closes an issue decided its status.
+        items = [issue(9, status="Todo")]
+        old = {"number": 10, "state": "CLOSED", "isDraft": True, "url": "https://github.com/alexispurslane/tertius/pull/10", "closingIssuesReferences": [{"number": 9, "url": items[0]["url"]}]}
+        new = {"number": 11, "state": "OPEN", "isDraft": True, "url": "https://github.com/alexispurslane/tertius/pull/11", "closingIssuesReferences": [{"number": 9, "url": items[0]["url"]}]}
+
+        changes = board_sync.plan(items, [new, old])
+
+        self.assertEqual([(change["url"], change["to"]) for change in changes], [(items[0]["url"], "In Progress")])
+
+    def test_an_item_from_another_repository_keeps_its_status(self):
+        # Review of #318: a pull request of another repository took the state of the tertius pull request with its number.
+        items = [gh_item(10, "PullRequest", "In Progress")]
+        items[0]["content"]["url"] = "https://github.com/example/other/pull/10"
+        prs = [{"number": 10, "state": "CLOSED", "isDraft": True, "url": "https://github.com/alexispurslane/tertius/pull/10", "closingIssuesReferences": []}]
+
+        self.assertEqual(board_sync.plan(board_sync.assemble(items, [], prs), prs), [])
+
+    def test_the_audit_plans_an_item_that_only_a_list_past_200_holds(self):
+        # #317: gh gave the 200 newest of 205 issues, so the audit never saw issue #1.
+        gh = FakeGh(issues=205, items=range(1, 206))
+        gh.close(1)
+
+        printed = audit(gh)
+
+        self.assertIn("https://github.com/alexispurslane/tertius/issues/1: Todo -> Done", printed)
+
+    def test_the_audit_stops_on_a_list_as_long_as_the_cap_and_plans_nothing(self):
+        gh = FakeGh(issues=board_sync.LIMIT + 1, items=[1])
+        gh.close(1)
+
+        with self.assertRaises(SystemExit) as stop:
+            audit(gh)
+
+        self.assertIn("issues", str(stop.exception))
+        self.assertEqual(gh.edits, [])
+
+    def test_a_list_that_reaches_the_cap_stops_the_audit_because_gh_may_have_cut_it(self):
+        # #317: gh cut the issue list at 200 of 205, and the audit crashed on issue #1. It also skipped 113 of 313
+        # project items without a word. A list as long as the cap may be cut, so the audit plans nothing on it.
+        with self.assertRaises(SystemExit) as stop:
+            board_sync.complete([{"number": n} for n in range(board_sync.LIMIT)], "issues")
+        self.assertIn("issues", str(stop.exception))
+
+    def test_a_list_below_the_cap_is_whole(self):
+        entries = [{"number": n} for n in range(board_sync.LIMIT - 1)]
+
+        self.assertEqual(board_sync.complete(entries, "issues"), entries)
 
 
 def recorded(name):

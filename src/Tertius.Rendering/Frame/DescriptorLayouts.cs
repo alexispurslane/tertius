@@ -1432,12 +1432,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // The tables sit in the frame set because the impostor capture binds only sets 0 and 1.
             Image(binding: 8, stages: shading),
             Image(binding: 9, stages: shading),
-            // The cascade filter gathers the shadow cascades through this sampler, also in the lit puffs' vertex stage.
             new(
                 binding: 10,
                 descriptorType: DescriptorType.Sampler,
                 descriptorCount: 1,
-                stageFlags: graphicsAndCompute,
+                stageFlags: shading,
                 pImmutableSamplers: &linearClamp
             ),
             StorageBuffer(binding: 11, stages: graphicsAndCompute),
