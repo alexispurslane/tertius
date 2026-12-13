@@ -28,8 +28,9 @@ public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionStep
     /// the lobe's core and correct the probes' read of the whole lobe by c = tan²θc / (α² + tan²θc) of the core's light
     /// (#281, reflection_core.glsl), at every roughness: 0.99 at 0.1 and 0.80 at 0.25. Where the probes' cells alone gave
     /// the reflection above 0.25, they blurred a reflected edge to about 90 px, against the path trace's 27 px at 0.25
-    /// and 55 px at 0.38. c fades to 0 at 0.5. The rays to 0.5 cost the deck 0.19 ms; to 0.6 they took it to about
-    /// 8.63 ms, over its 8.6 ms (#281).
+    /// and 55 px at 0.38. c fades to 0 at 0.5. The finished design costs the deck 0.24 ms against main 5aa68b372 (8.71 ms
+    /// against 8.48 ms), 0.15 ms of it in the resolve and 0.09 ms in the rays. In #281's earlier ceiling study, rays to 0.6
+    /// took the deck about 0.11 ms over rays to 0.5 (#281).
     /// </summary>
     public static ScreenTrace Default => new(MaxRoughness: 0.5f, ReflectionSteps: 96);
 
