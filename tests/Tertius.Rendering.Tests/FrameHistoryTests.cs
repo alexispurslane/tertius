@@ -526,7 +526,10 @@ public sealed class FrameHistoryTests
         plain
             .Select(draw => (long)draw.NoiseIndex)
             .Should()
-            .Equal(plain.Select(draw => draw.DrawIndex), "seed 0 draws the noise of the draw index, as before the seed");
+            .Equal(
+                plain.Select(draw => draw.DrawIndex),
+                "seed 0 draws the noise of the draw index, as before the seed"
+            );
         moved
             .Select(draw => (long)draw.NoiseIndex)
             .Should()
@@ -543,7 +546,10 @@ public sealed class FrameHistoryTests
         var unseeded = new FrameHistory(StillRule.Window);
         var seeded = new FrameHistory(StillRule.Window, noiseSeed: 3);
 
-        Vector2[] plain = [.. Enumerable.Range(0, 13).Select(_ => Draw(history: unseeded, snapshot: Snapshot()).Jitter)];
+        Vector2[] plain =
+        [
+            .. Enumerable.Range(0, 13).Select(_ => Draw(history: unseeded, snapshot: Snapshot()).Jitter),
+        ];
         Vector2[] moved = [.. Enumerable.Range(0, 10).Select(_ => Draw(history: seeded, snapshot: Snapshot()).Jitter)];
 
         moved.Should().Equal(plain[3..], "the jitter's phase is a random draw, which the seed moves");

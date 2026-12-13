@@ -1,4 +1,3 @@
-using System.Numerics;
 using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;

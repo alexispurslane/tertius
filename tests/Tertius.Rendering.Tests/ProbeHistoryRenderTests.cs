@@ -420,9 +420,7 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, seed: seed).Flicker
         );
         foreach ((int seed, float flicker) in flickers)
-            TestReport.Write(
-                $"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, seed {seed}"
-            );
+            TestReport.Write($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, seed {seed}");
         foreach ((int seed, float flicker) in flickers)
             flicker
                 .Should()

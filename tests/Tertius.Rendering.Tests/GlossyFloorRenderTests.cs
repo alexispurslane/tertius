@@ -513,9 +513,7 @@ public sealed class GlossyFloorRenderTests
             GrainOffEdgesOf(Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed))
         );
         foreach ((int seed, float grain) in grains)
-            TestReport.Write(
-                $"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}, seed {seed}"
-            );
+            TestReport.Write($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}, seed {seed}");
         foreach ((int seed, float grain) in grains)
             grain
                 .Should()
@@ -543,9 +541,7 @@ public sealed class GlossyFloorRenderTests
         IReadOnlyList<(int Seed, (float Rays, float Probes) Value)> grains = NoisePhases.Read(seed =>
             (
                 Rays: GrainOffEdgesOf(Walk(roughness: 26 / 255f, readsReflection: false, seed: seed)),
-                Probes: GrainOffEdgesOf(
-                    Walk(roughness: ProbesRoughness255 / 255f, readsReflection: false, seed: seed)
-                )
+                Probes: GrainOffEdgesOf(Walk(roughness: ProbesRoughness255 / 255f, readsReflection: false, seed: seed))
             )
         );
         foreach ((int seed, (float grain, float probes)) in grains)
@@ -826,9 +822,7 @@ public sealed class GlossyFloorRenderTests
             DoorEdgeLagOf(Walk(roughness: 51 / 255f, readsReflection: true, seed: seed))
         );
         foreach ((int seed, float lag) in lags)
-            TestReport.Write(
-                $"doorway edge lag {lag:F4} at roughness 0.20; main {MainDoorEdgeLag20:F4}, seed {seed}"
-            );
+            TestReport.Write($"doorway edge lag {lag:F4} at roughness 0.20; main {MainDoorEdgeLag20:F4}, seed {seed}");
         foreach ((int seed, float lag) in lags)
             lag.Should()
                 .BeLessThanOrEqualTo(
@@ -1550,17 +1544,15 @@ public sealed class GlossyFloorRenderTests
             int stillHalo
         )
         {
-            IReadOnlyList<(int Seed, (string Pose, int Halo, int Main)[] Value)> readings = NoisePhases.Read(
-                seed =>
+            IReadOnlyList<(int Seed, (string Pose, int Halo, int Main)[] Value)> readings = NoisePhases.Read(seed =>
+            {
+                SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, seed);
+                return new (string Pose, int Halo, int Main)[]
                 {
-                    SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, seed);
-                    return new (string Pose, int Halo, int Main)[]
-                    {
-                        ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
-                        ("still", LampHaloOf(images.StillImage), stillHalo),
-                    };
-                }
-            );
+                    ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
+                    ("still", LampHaloOf(images.StillImage), stillHalo),
+                };
+            });
             foreach ((int seed, (string Pose, int Halo, int Main)[]? halos) in readings)
             foreach ((string pose, int halo, int main) in halos)
                 TestReport.Write(
@@ -1568,8 +1560,7 @@ public sealed class GlossyFloorRenderTests
                 );
             foreach ((int seed, (string Pose, int Halo, int Main)[]? halos) in readings)
             foreach ((string pose, int halo, int main) in halos)
-                halo.Should()
-                    .BeLessThanOrEqualTo(main, $"main's lamps' halo held {main} pixels ({pose}, seed {seed})");
+                halo.Should().BeLessThanOrEqualTo(main, $"main's lamps' halo held {main} pixels ({pose}, seed {seed})");
         }
     }
 
@@ -1617,8 +1608,7 @@ public sealed class GlossyFloorRenderTests
                 $"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}, upscaling {upscaling}, seed {seed}"
             );
         foreach ((int seed, float lag) in lags)
-            lag.Should()
-                .BeLessThanOrEqualTo(2, $"the reflection follows the block within 2 frames (seed {seed})");
+            lag.Should().BeLessThanOrEqualTo(2, $"the reflection follows the block within 2 frames (seed {seed})");
     }
 
     private const int SmoothRoughness255 = 153;
@@ -1778,10 +1768,7 @@ public sealed class GlossyFloorRenderTests
         foreach ((int seed, float[] shares) in readings)
             shares[2]
                 .Should()
-                .BeGreaterThanOrEqualTo(
-                    AppearedShare,
-                    $"a new instance's light is new to the probes (seed {seed})"
-                );
+                .BeGreaterThanOrEqualTo(AppearedShare, $"a new instance's light is new to the probes (seed {seed})");
     }
 
     /// <summary>

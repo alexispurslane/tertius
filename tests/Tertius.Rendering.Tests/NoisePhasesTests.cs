@@ -53,10 +53,7 @@ public sealed class NoisePhasesTests
     [Fact]
     public void ARunOfOnePhaseMeasuresThatSeedAlone()
     {
-        IReadOnlyList<(int Seed, int Value)> readings = NoisePhases.Read(
-            measure: seed => seed,
-            setting: "211"
-        );
+        IReadOnlyList<(int Seed, int Value)> readings = NoisePhases.Read(measure: seed => seed, setting: "211");
 
         readings.Should().Equal([(Seed: 211, Value: 211)]);
     }
