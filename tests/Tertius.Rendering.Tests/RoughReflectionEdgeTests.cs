@@ -38,6 +38,8 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
     /// filter, harmonics and integrate took the contact from 5.86 px to 6.30 px, and a revert of those shares gave
     /// 4.66 px. The rays add nothing to it, and their footprint rays narrow it a little. Main has no rays at 0.25, and its
     /// probes' fan reads 26 px there (#281's research record on branch research-281-D2, docs/research/issue-281/design-d2).
+    /// Since a ray outside a pixel's core weighs 0 (#281's review), the contact reads 5.47 to 5.60 px over five noise
+    /// phases, under round 2's B plus 10 %, 5.94 px.
     /// </summary>
     [Theory]
     [InlineData(64, 25.8f * 1.1f, 6.09f + 0.13f)]

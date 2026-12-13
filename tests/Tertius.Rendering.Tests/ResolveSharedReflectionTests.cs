@@ -98,6 +98,29 @@ public sealed class ResolveSharedReflectionTests
     }
 
     /// <summary>
+    /// The rays estimate the light of the pixel's own 7.2° core, L_rays(core) of reflection_core.glsl, and the probes carry
+    /// the rest of the lobe (#281). So a ray toward a hit outside the pixel's core counts at no weight, however much of
+    /// the pixel's lobe lies along it. Every block's ray of no light turns 40° from the mirror direction, and each floor
+    /// pixel's sample is its own ray's light of 1. At roughness 0.38, where the lobe is wider than the core, a pixel that
+    /// weighed those rays by its whole lobe took a share of their dark into its sample.
+    /// </summary>
+    [Fact]
+    public void APixelGivesARayOutsideItsCoreNoWeight()
+    {
+        float[] samples = SpecularSamples("core_reflection_setup_turned.comp", roughness: 97 / 255f);
+
+        int compared = 0;
+        for (int at = 0; at < samples.Length; at += 4)
+        {
+            if (samples[at] <= 0)
+                continue;
+            samples[at].Should().BeApproximately(1, 1e-5f, "only the pixel's own ray lies inside its core");
+            compared++;
+        }
+        compared.Should().BeGreaterThan(Width * Height / 4, "the floor fills the lower half of the image");
+    }
+
+    /// <summary>
     /// Whether the four nearest blocks of <paramref name="pixel"/>, whose rays its sample takes where they fit it, all lie
     /// in its group of 2 x 2 blocks, which hold one ray (shared_reflection_setup.glsl): its column and its row are 1 or 2
     /// modulo 4. The whole group must lie on the floor, where every pixel's sample in <paramref name="samples"/> holds
@@ -117,22 +140,23 @@ public sealed class ResolveSharedReflectionTests
     }
 
     /// <summary>
-    /// The specular sample of every pixel of the floor after the resolve of the rays that <paramref name="setup"/> writes,
-    /// with a mirror wall of the same roughness standing on the floor 7 m ahead where <paramref name="wall"/> holds.
+    /// The specular sample of every pixel of a floor of <paramref name="roughness"/> after the resolve of the rays that
+    /// <paramref name="setup"/> writes, with a mirror wall of the same roughness standing on the floor 7 m ahead where
+    /// <paramref name="wall"/> holds.
     /// </summary>
-    private static float[] SpecularSamples(string setup, bool wall = false)
+    private static float[] SpecularSamples(string setup, bool wall = false, float roughness = Roughness)
     {
         ScreenTrace trace = ScreenTrace.Default;
         VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: trace, warmUpFrames: 0);
         try
         {
             RenderSnapshot scene = Dark();
-            scene.Instances.Add(Floor(renderer, Mirror(Roughness)));
+            scene.Instances.Add(Floor(renderer, Mirror(roughness)));
             if (wall)
                 scene.Instances.Add(
                     Block(
                         box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
-                        material: renderer.CreateMaterial(Mirror(Roughness)),
+                        material: renderer.CreateMaterial(Mirror(roughness)),
                         center: new(0, 2, -7.5f),
                         size: new(30, 7, 1)
                     )

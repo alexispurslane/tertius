@@ -1,0 +1,10 @@
+#version 460
+// Every pixel traces its own ray of light 1. Every block's ray brings no light and turns 40° from the mirror direction,
+// out of the reflection's core around each pixel's own mirror direction, recorded with the density of the mirror
+// direction.
+#extension GL_GOOGLE_include_directive : require
+#define OwnRays 1
+#define RecordedDensityScale 1.0
+#define BlockLight 0.0
+#define BlockTurn 0.6981317
+#include "shared_reflection_setup.glsl"

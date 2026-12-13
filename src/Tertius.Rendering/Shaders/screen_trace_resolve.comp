@@ -6,9 +6,10 @@
 // neighbors' rays at its own density along them blurred a smooth floor's reflection: the doorway's edge 2.4 px wider
 // than the path trace's at roughness 0.1, and each lamp a round halo of 45 % more pixels.
 //
-// Each ray counts by the pixel's own lobe toward the ray's hit over the density with which the ray's sender drew it
-// (borrowedRayWeight), and the sample is the ratio estimate Σ w L / Σ w. It keeps the path trace's sharp edges and halos,
-// but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
+// Each ray counts by the pixel's own lobe toward the ray's hit over the density with which the ray's sender drew it, and
+// not at all where that direction lies outside the pixel's own core (borrowedRayWeight). The sample is the ratio
+// estimate Σ w L / Σ w. It keeps the path trace's sharp edges and halos, but its normalization loses about a quarter of
+// a small lamp's reflected light (borrowedRayWeight).
 //
 // The rays draw only the lobe's 7.2° core (#281, reflection_core.glsl), and five rays per pixel left the core's estimate
 // grainy at roughness 0.2 and 0.25. So a pixel also takes up to FootprintBlocks block rays from the screen footprint of

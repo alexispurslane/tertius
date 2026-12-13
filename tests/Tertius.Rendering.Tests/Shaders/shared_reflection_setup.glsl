@@ -7,7 +7,9 @@
 // on the floor holds a ray: where its group's first pixel lies off the floor, the ray runs along the mirror direction of
 // the block's first pixel on the floor. A block without a ray would count as a ray of no light. The includer defines
 // OwnRays and RecordedDensityScale, and may define BlockLight, 1 by default. With OwnRays, every pixel also traces the
-// same direction as its own ray, with a light of 1, recorded with the pixel's own density.
+// same direction as its own ray, with a light of 1, recorded with the pixel's own density. With BlockTurn, every block's
+// ray turns by BlockTurn radians from that direction toward the floor's normal, recorded with the density of the
+// unturned direction.
 #include "screen_trace.glsl"
 
 // The hit distance of every ray, in m.
@@ -57,11 +59,19 @@ void main()
         return;
     }
     TracingPixel c = tracingPixelAt(source);
-    vec3 direction = directionOfCode(directionCodeOf(reflect(-c.V, c.normal)));
+    vec3 mirror = reflect(-c.V, c.normal);
+    vec3 direction = directionOfCode(directionCodeOf(mirror));
     if (all(equal(pixel, 2 * (pixel / 2))))
     {
         float density = reflectionDensity(c, direction) * RecordedDensityScale;
-        RayRecord record = sharedReflection(direction, density, BlockLight);
+        vec3 blockDirection = direction;
+#ifdef BlockTurn
+        // Turned in the plane of incidence toward the normal n: mirror cos t + u sin t, with u the unit part of n
+        // across the mirror direction.
+        vec3 towardNormal = normalize(c.normal - mirror * dot(mirror, c.normal));
+        blockDirection = directionOfCode(directionCodeOf(cos(BlockTurn) * mirror + sin(BlockTurn) * towardNormal));
+#endif
+        RayRecord record = sharedReflection(blockDirection, density, BlockLight);
         imageStore(blockLight, pixel / 2, record.light);
         imageStore(blockRay, pixel / 2, record.ray);
     }
