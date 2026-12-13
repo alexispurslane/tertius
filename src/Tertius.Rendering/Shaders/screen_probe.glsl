@@ -14,6 +14,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "ray_scene.glsl"
+#include "exposure.glsl"
 
 const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
@@ -24,6 +25,24 @@ const float CellAngle = sqrt(CellSolidAngle);
 
 // The most frames of a light's long history (screen_probe_temporal.comp).
 const float LongCap = 48.0;
+
+// THE STORED UNIT (#276, #296). The probes' light per pixel, this frame's (pixelLight) and its histories (history,
+// counts), holds the light times the exposure scale of the frame that wrote it: light near display level whatever the
+// scene's light. The shared-exponent words (shared_exponent.glsl) step by a fixed 2^-24, about 6 · 10⁻⁸, below 2^-15.
+// In physical units they held the stars' reflection, about 6 · 10⁻⁷, in steps of about 10 %. A history moves toward new
+// light by 1 / its frames, so once that share of a change fell under half a step, the rounding froze the history: a
+// headless still's 33-frame history froze at the step that its first noisy draws gave, and the stars' reflection swung
+// by 3.2 % of its light from one still to the next (#296). The words hold at most SharedExponentMax, 65408 in display
+// units, 16 stops over a display level of 1, and clip the light above it. Under AutoExposure.Default, whose exposure
+// rises to at most 10 stops, that top lies at 64 or more in physical units. In the doorway walk with its lamps, the
+// orbit cabin and the stars test, no word reached it (docs/research/issue-296). A reader in the writing frame divides
+// by its exposure scale (screenProbeLightAt in screen_probe_light.glsl). The temporal filter reads the last frame's
+// histories at the last frame's scale, so it multiplies them by the ratio of this frame's exposure to historyStops
+// (frame.glsl). The probes' cells, harmonics and cache keep full floats in physical units.
+vec3 storedLight(vec3 light)
+{
+    return exposed(light, exposureScale(), SceneDisplayLimit);
+}
 
 // The change of a light over its long history, as a share of the light, where its history starts to follow it, and
 // where it follows in full (THE FOLLOW WEIGHT in screen_probe_integrate.comp).

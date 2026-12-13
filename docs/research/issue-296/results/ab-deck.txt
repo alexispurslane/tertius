@@ -1,0 +1,59 @@
+GPU frame span without the capture pass, ms, per run:
+  fix: median 8.566, runs 8.559, 8.535, 8.573, 8.582, 8.595, 8.587, 8.558, 8.535, spread 0.060
+  main: median 8.583, runs 8.573, 8.619, 8.600, 8.544, 8.549, 8.593, 8.557, 8.608, spread 0.074
+
+fix against main: -0.017 ms (-0.2%), the runs overlap: within the noise.
+  composite: 0.191 -> 0.172 ms (-0.019)
+  screen probes: rays: 2.351 -> 2.344 ms (-0.007)
+  screen probes: cache update: 0.348 -> 0.347 ms (-0.001)
+  contact occlusion: 0.286 -> 0.285 ms (-0.001)
+  direct light: 0.431 -> 0.430 ms (-0.001)
+  screen probes: integration: 0.610 -> 0.609 ms (-0.001)
+  FSR 3.1: 0.545 -> 0.544 ms (-0.001)
+  environment faces: 0.124 -> 0.124 ms (+0.001)
+  reflection rays: 0.191 -> 0.191 ms (-0.001)
+  bloom: 0.220 -> 0.219 ms (-0.000)
+  screen probes: filter: 0.110 -> 0.109 ms (-0.000)
+  screen probes: harmonics: 0.086 -> 0.086 ms (-0.000)
+  screen probes: 0.285 -> 0.285 ms (-0.000)
+  ray scene: bottom levels: 0.213 -> 0.213 ms (+0.000)
+  screen probes: cache sweep: 0.036 -> 0.036 ms (-0.000)
+  transparent: 0.090 -> 0.090 ms (-0.000)
+  key and fill: 0.099 -> 0.099 ms (-0.000)
+  depth pyramid: 0.110 -> 0.110 ms (-0.000)
+  G-buffer: 0.541 -> 0.541 ms (+0.000)
+  surface test: 0.096 -> 0.096 ms (-0.000)
+  tone map: 0.059 -> 0.059 ms (-0.000)
+  leaving light: 0.242 -> 0.242 ms (-0.000)
+  scatter columns: 0.012 -> 0.011 ms (-0.000)
+  ray scene: 0.096 -> 0.096 ms (-0.000)
+  screen trace resolve: 0.060 -> 0.060 ms (-0.000)
+  haze: 0.002 -> 0.002 ms (+0.000)
+  local shadows: 0.127 -> 0.127 ms (+0.000)
+  shadow maps: 0.609 -> 0.609 ms (+0.000)
+  accumulate indirect specular: 0.122 -> 0.122 ms (-0.000)
+  environment prefilter: 0.051 -> 0.051 ms (-0.000)
+  back faces: 0.215 -> 0.215 ms (+0.000)
+  screen probes: placement: 0.010 -> 0.010 ms (-0.000)
+  scatter rows: 0.017 -> 0.017 ms (+0.000)
+  deformation: 0.006 -> 0.006 ms (+0.000)
+  outlines: 0.002 -> 0.002 ms (+0.000)
+
+# memory and shader clocks per run (clocks.csv)
+warm-up: 4 busy samples, memory clock {1258: 4} MHz, shader clock 1260-3200 MHz
+main-run-1: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3093-3179 MHz
+fix-run-1: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2170-3185 MHz
+fix-run-2: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3117-3190 MHz
+main-run-2: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2198-3140 MHz
+main-run-3: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1456-3164 MHz
+fix-run-3: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1627-3150 MHz
+fix-run-4: 3 busy samples, memory clock {1258: 3} MHz, shader clock 1341-3149 MHz
+main-run-4: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3077-3226 MHz
+main-run-5: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3116-3202 MHz
+fix-run-5: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3100-3163 MHz
+fix-run-6: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2733-3164 MHz
+main-run-6: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3103-3175 MHz
+main-run-7: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3004-3176 MHz
+fix-run-7: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2165-3167 MHz
+fix-run-8: 3 busy samples, memory clock {1258: 3} MHz, shader clock 3114-3181 MHz
+main-run-8: 3 busy samples, memory clock {1258: 3} MHz, shader clock 2012-3142 MHz
