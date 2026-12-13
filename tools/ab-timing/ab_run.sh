@@ -64,7 +64,8 @@ for spec in "${raw_trees[@]}"; do
         raw_path=$spec
         name=$(basename "$raw_path")
     fi
-    if [[ -z "$name" || "$name" == */* ]]; then
+    # A comma would split the tree's row of loads.csv.
+    if [[ -z "$name" || "$name" == */* || "$name" == *,* ]]; then
         echo "ab_run: invalid tree name '$name' in '$spec'" >&2
         exit 2
     fi
