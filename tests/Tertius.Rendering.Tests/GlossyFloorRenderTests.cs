@@ -839,7 +839,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
             $"dark pixels along the doorway's foot at roughness {roughness255 / 255f:F2}: {perFrame:F2} per frame, at most {worst} (frame {worstFrame})";
         TestReport.Write(reading);
         output.WriteLine(reading);
-        perFrame.Should().BeLessThanOrEqualTo(MostDarkContactPixelsPerFrame, "the doorway's reflection keeps its light along its foot");
+        perFrame
+            .Should()
+            .BeLessThanOrEqualTo(
+                MostDarkContactPixelsPerFrame,
+                "the doorway's reflection keeps its light along its foot"
+            );
     }
 
     /// <summary>The first and the last frame of the walk that <see cref="AGlossyFloorsReflectionKeepsItsLightAlongTheDoorwaysFootUnderAWalkingEye"/> reads.</summary>
