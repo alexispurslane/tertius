@@ -1,0 +1,71 @@
+{
+ "scene": "orbit",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "person"
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "run",
+   "ticks": 249516
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "mouseMove",
+    "delta": [
+     104.7198,
+     0.0
+    ]
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 2
+  },
+  {
+   "do": "film",
+   "name": "level-00",
+   "frames": 20,
+   "every": 1
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "mouseMove",
+    "delta": [
+     104.7198,
+     0.0
+    ]
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 2
+  },
+  {
+   "do": "film",
+   "name": "level-01",
+   "frames": 240,
+   "every": 1
+  }
+ ]
+}
