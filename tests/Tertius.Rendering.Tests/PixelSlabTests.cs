@@ -59,7 +59,8 @@ public sealed class PixelSlabTests
         PixelSlabs slabs = FloorSlabs(share);
 
         (_, float far) = slabs.Surface(32, 40)!.Value.Bounds;
-        far.Should().BeLessThan(slabs.CenterInverseDepth(32, 40), "the premise: the floor's plane recedes over the pixel");
+        far.Should()
+            .BeLessThan(slabs.CenterInverseDepth(32, 40), "the premise: the floor's plane recedes over the pixel");
         slabs.SlabOf(32, 40).Should().Be(new Slab(Near: slabs.CenterInverseDepth(32, 40), Back: far));
     }
 

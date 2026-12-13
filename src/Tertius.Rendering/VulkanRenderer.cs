@@ -561,7 +561,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 $"ScreenProbes needs hardware ray queries, which {device.DeviceName} lacks."
             );
         if (options.ScreenTrace is ScreenTrace && !device.RayQuery)
-            throw new NotSupportedException($"ScreenTrace needs hardware ray queries, which {device.DeviceName} lacks.");
+            throw new NotSupportedException(
+                $"ScreenTrace needs hardware ray queries, which {device.DeviceName} lacks."
+            );
     }
 
     /// <summary>Queues a mesh. It can be drawn from the next <see cref="Render"/> on.</summary>
@@ -2711,10 +2713,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         if (setting is not ScreenTrace trace)
             return null;
         Graph.Add(FrameGraph.Stage.BackFaces, new BackFacePass(device: device, shaders: shaders, layouts: layouts));
-        Graph.Add(
-            FrameGraph.Stage.PixelSlabs,
-            new PixelSlabPass(device: device, shaders: shaders, layouts: layouts)
-        );
+        Graph.Add(FrameGraph.Stage.PixelSlabs, new PixelSlabPass(device: device, shaders: shaders, layouts: layouts));
         TemporalSignal specular = CreateSignal(
             shaders: shaders,
             parameters: SignalParameters.Specular(ReflectedPlaceBelow(trace)),

@@ -40,9 +40,7 @@ public sealed class ScreenTraceSettingTests
     {
         var options = new RendererOptions();
 
-        options
-            .ScreenTrace.Should()
-            .Be(new ScreenTraceSetting(new ScreenTrace(MaxRoughness: 0.5f)));
+        options.ScreenTrace.Should().Be(new ScreenTraceSetting(new ScreenTrace(MaxRoughness: 0.5f)));
         options.WarmUpFrames.Should().Be(32);
     }
 

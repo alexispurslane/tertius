@@ -327,14 +327,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         (SceneLayout, ImpostorLayout, CompositeLayout, OverlayLayout, PostLayout, BloomLayout) =
             CreateGraphicsLayouts();
         FaceLightLayout = CreateFaceLightLayout();
-        (
-            ExposureLayout,
-            EnvironmentPrefilterLayout,
-            PixelSlabLayout,
-            DeformLayout,
-            ScatterLayout,
-            ShadowBoundsLayout
-        ) = CreateComputeLayouts();
+        (ExposureLayout, EnvironmentPrefilterLayout, PixelSlabLayout, DeformLayout, ScatterLayout, ShadowBoundsLayout) =
+            CreateComputeLayouts();
         KeyFillTilesLayout = ComputeLayout<KeyFillTilesPushConstants>(
             sets: [KeyFillTilesSet],
             name: "key fill tiles layout"

@@ -62,10 +62,7 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             layout: layouts.ScreenTraceLayout,
             passSet: images.Sets[context.History.Parity]
         );
-        var push = ScreenTracePushConstants.Of(
-            frame: context.History,
-            rays: rays?.Invoke() ?? RaySceneReads.None
-        );
+        var push = ScreenTracePushConstants.Of(frame: context.History, rays: rays?.Invoke() ?? RaySceneReads.None);
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
             layout: layouts.ScreenTraceLayout,

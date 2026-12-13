@@ -60,7 +60,9 @@ public sealed class ResourceUsesTests
     {
         ResourceState sampled = ResourceUses.Describe(ImageUse.SampledComputeGeneral);
 
-        sampled.Layout.Should().Be(ImageLayout.General, "the pixel slabs live in General, where their pass writes them");
+        sampled
+            .Layout.Should()
+            .Be(ImageLayout.General, "the pixel slabs live in General, where their pass writes them");
         sampled.Stages.Should().Be(PipelineStageFlags2.ComputeShaderBit);
         sampled.Access.Should().Be(AccessFlags2.ShaderSampledReadBit);
     }

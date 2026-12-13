@@ -375,7 +375,9 @@ public sealed class GpuTimingTests
                     ["G-buffer", "surface test", "direct light", "composite"],
                     "the composite takes the closed forms, so no pass sits between the direct pass and it"
                 );
-            passes.Should().NotContain(["back faces", "pixel slabs", "ray scene", "leaving light", "screen trace resolve"]);
+            passes
+                .Should()
+                .NotContain(["back faces", "pixel slabs", "ray scene", "leaving light", "screen trace resolve"]);
         }
         finally
         {
