@@ -76,7 +76,11 @@ public sealed class RoughReflectionEdgeTests
             64 => (25.8f * 1.1f, Contact25),
             97 => (65.1f * 1.1f, 24.4f * 1.1f),
             128 => (Far50, Contact50),
-            _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No edge bound at this roughness."),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(roughness255),
+                roughness255,
+                "No edge bound at this roughness."
+            ),
         };
         IReadOnlyList<(int Seed, (float Far, float Contact) Value)> readings = NoisePhases.Read(seed =>
         {

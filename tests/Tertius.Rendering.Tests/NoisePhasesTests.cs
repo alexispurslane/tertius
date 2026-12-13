@@ -86,7 +86,9 @@ public sealed class NoisePhasesTests
     {
         float bound = NoisePhases.BoundFromMain(locked: 6, mainAtSeeds: MainOneToFive);
 
-        bound.Should().BeApproximately(5 + MathF.Sqrt(2), 1e-5f, "main's worst seed reads 5, one deviation further 6.41");
+        bound
+            .Should()
+            .BeApproximately(5 + MathF.Sqrt(2), 1e-5f, "main's worst seed reads 5, one deviation further 6.41");
     }
 
     [Fact]
@@ -132,7 +134,14 @@ public sealed class NoisePhasesTests
         });
 
         ran.Should().Equal([0, 37, 101, 211, 503], "a mean over the five seeds needs every one in each run");
-        gate.Readings.Should().Equal([(Seed: 0, Value: 0f), (Seed: 37, Value: 37f), (Seed: 101, Value: 101f), (Seed: 211, Value: 211f), (Seed: 503, Value: 503f)]);
+        gate.Readings.Should()
+            .Equal([
+                (Seed: 0, Value: 0f),
+                (Seed: 37, Value: 37f),
+                (Seed: 101, Value: 101f),
+                (Seed: 211, Value: 211f),
+                (Seed: 503, Value: 503f),
+            ]);
         gate.Mean.Should().BeApproximately(170.4f, 1e-4f);
     }
 }

@@ -1564,7 +1564,11 @@ public sealed class GlossyFloorRenderTests
                     new(Sharper: SideEdgeSharpness, Widest: PathTraceSideEdge20),
                     new(Sharper: SideEdgeSharpness, Widest: StillWidestSideEdge20)
                 ),
-                _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No path trace at this roughness."),
+                _ => throw new ArgumentOutOfRangeException(
+                    nameof(roughness255),
+                    roughness255,
+                    "No path trace at this roughness."
+                ),
             };
 
         /// <summary>
@@ -1618,7 +1622,11 @@ public sealed class GlossyFloorRenderTests
                 64 => (MainWalkedHalo25, MainStillHalo25),
                 97 => (MainWalkedHalo38, MainStillHalo38),
                 128 => (WalkedHaloBound50, StillHaloBound50),
-                _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No halo bound at this roughness."),
+                _ => throw new ArgumentOutOfRangeException(
+                    nameof(roughness255),
+                    roughness255,
+                    "No halo bound at this roughness."
+                ),
             };
             IReadOnlyList<(int Seed, (string Pose, int Halo, float Main)[] Value)> readings = NoisePhases.Read(seed =>
             {
@@ -1638,7 +1646,10 @@ public sealed class GlossyFloorRenderTests
             foreach ((string pose, int halo, float main) in halos)
                 ((float)halo)
                     .Should()
-                    .BeLessThanOrEqualTo(main, $"main's lamps' halo held at most {main:F0} pixels ({pose}, seed {seed})");
+                    .BeLessThanOrEqualTo(
+                        main,
+                        $"main's lamps' halo held at most {main:F0} pixels ({pose}, seed {seed})"
+                    );
         }
     }
 
