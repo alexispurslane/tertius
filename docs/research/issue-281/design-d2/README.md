@@ -18,6 +18,8 @@ takes up to 32 more block rays from the screen footprint of the pixel's core (`s
 | register fix | 24d51c716 | the integrate carries one value of the core correction across its loops (section 11); the final numbers of sections 11 and 12 |
 | merge of main 63b4c52f8 | b7edc5565 | #305 (shadow pass only); the final A/B of section 13 |
 | skip dropped | 79789ce91 | the 2.5 px reach skip removed (section 9); the radius sources and the 32 row of section 14 |
+| round 3 | 81d598773 | the radius sources, the foot lock of 0.0132 (section 14) |
+| merge of main a5278e5ef | b11c1225f | the revert of #305; the final A/B of section 15 |
 
 The screening runs (`out/rep-x-*.txt`) ran on febabc2ff plus one shader edit of `scripts/xp.py` each. The final numbers
 come from 042e68342 with the 0.25 held lag case, which this record's commit adds. The deck timing ran before the merge
@@ -426,7 +428,7 @@ session, so the overrun over main is the number to use (section 9).
 ## 13. The final overrun over main 63b4c52f8
 
 This A/B is void as a cost bar. Main 63b4c52f8 has shadow acne on casters with smooth normals, and every arm holds it.
-The final A/B waits for the reverted main.
+Section 15 has the final A/B against the reverted main a5278e5ef.
 
 Main moved to 63b4c52f8 (#305): the cascades' slope bias applies only on vertices that face the light. It touches only
 the shadow pass. b7edc5565 merges it into this branch. The look measures and videos of sections 8 to 12 were taken
@@ -563,6 +565,30 @@ and 21 in a phase of main 1b6a83776, so the byte order did not cause it.
 
 On 79789ce91 the 0.2 mottle (0.0988 against 0.0742) and the 0.2 walk side edge (10.32 against 11.6 ± 1) still fail.
 No bound was loosened. The choice of a source, or of which bar gives, is the orchestrator's.
+
+## 15. The final overrun over main a5278e5ef
+
+Main a5278e5ef reverts #305 (#309, #310). Its tree equals 5b8c739aa, so the numbers of sections 8 to 12 against
+5b8c739aa hold against it. b11c1225f merges it into this branch, and section 14's numbers hold on b11c1225f too,
+because the merge changes only the shadow pass back.
+
+The A/B (`scripts/finala5.sh`): `tools/ab-timing/ab_run.sh` of main, 10 interleaved rounds after one warm-up, the
+exclusive GPU lock, 1920 × 1080, the deck, no step timestamps. The D arm is b11c1225f with the count's fallback set to
+0, so no arm reads an override. The D2 arm is b11c1225f as it is, at 32 rays. The memory clock read 1258 MHz in 98 of
+the 105 busy samples (`out/ab3-finala5-clocks.csv`). The other 7 were start-up samples.
+
+| Arm | Deck median (ms) | Over main (ms) | Resolve (ms) | Reflection rays (ms) | Screen probes (ms) | Accumulate indirect specular (ms) |
+|---|---|---|---|---|---|---|
+| main a5278e5ef | 8.793 | 0 | 0.052 | 0.187 | 3.799 | 0.122 |
+| D (b11c1225f, 0 footprint rays) | 8.885 | +0.092 | 0.086 | 0.273 | 3.762 | 0.135 |
+| D2 (b11c1225f, 32 rays) | 9.066 | +0.273 | 0.265 | 0.274 | 3.764 | 0.139 |
+
+The footprint rays cost 0.18 ms over D, all in the resolve. The register fix puts both arms' screen probes 0.035 ms
+under main's. Main reads 8.793 ms in this session, against 8.453 ms in the orchestrator's earlier A/B, so only the
+differences over main carry over.
+
+The classes on b11c1225f: 370 tests, 2 failures, the 0.2 mottle and the 0.2 walk side edge of section 14
+(`out/classes-b11c1225f-failures.txt`). The foot test passes with its new lock.
 
 ## Test classes
 
