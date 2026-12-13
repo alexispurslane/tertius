@@ -181,15 +181,17 @@ internal sealed class CalibrationProbe
     public GpuImage? Image { get; init; }
     public GpuBuffer? Source { get; init; }
 
-    /// <summary>The storage image that the dispatch writes, which the bench then copies into <see cref="Results"/>.</summary>
+    /// <summary>
+    /// The storage image that the dispatch writes, which the bench then copies into <see cref="Results"/>.
+    /// </summary>
     public GpuImage? Stored { get; init; }
 
     public required Func<string?> Check { get; init; }
 }
 
 /// <summary>
-/// A headless device and the probes of GpuCalibrationTests, HalfStoreTests and StoreRoundingTests, which records each dispatch alone and
-/// waits for it. It owns every probe that it makes.
+/// A headless device and the probes of GpuCalibrationTests, HalfStoreTests, FaceEaseTests and StoreRoundingTests, which
+/// records each dispatch alone and waits for it. It owns every probe that it makes.
 /// </summary>
 internal sealed unsafe class CalibrationBench : IDisposable
 {
@@ -209,7 +211,11 @@ internal sealed unsafe class CalibrationBench : IDisposable
     // declares what it reads and writes.
     private const int MaxProbes = 8;
 
-    /// <summary>The format of <see cref="HalfImageStore"/>'s image: the 16-bit float format of the renderer's images.</summary>
+    /// <summary>
+    /// The explicit RGBA16F format of the store-rounding probes' own images: the storage image of
+    /// <see cref="HalfImageStore"/> and the two color attachments of <see cref="StoreRoundingProbe"/>. It stays
+    /// fixed when an engine target's format changes, so such a change cannot turn the measurement off (issue #132).
+    /// </summary>
     public const Format StoreRoundingFormat = Format.R16G16B16A16Sfloat;
 
     public CalibrationBench(bool validation)
@@ -434,8 +440,8 @@ internal sealed unsafe class CalibrationBench : IDisposable
 
     /// <summary>
     /// The probe of <paramref name="shader"/> over <paramref name="texels"/> texels of a row of
-    /// <see cref="StoreRoundingFormat"/>, which the shader writes with imageStore. After the dispatch the results hold the
-    /// row's half floats, four per texel, exactly as the image stores them. The probe checks nothing.
+    /// <see cref="StoreRoundingFormat"/>, which the shader writes with imageStore. After the dispatch the results hold
+    /// the row's half floats, four per texel, exactly as the image stores them. The probe checks nothing.
     /// </summary>
     public CalibrationProbe HalfImageStore(string shader, int texels)
     {
@@ -658,7 +664,9 @@ internal sealed unsafe class CalibrationBench : IDisposable
         barriers.Flush(vk, commandBuffer);
     }
 
-    /// <summary>Copies the stored image <paramref name="image"/> into <paramref name="results"/>, texel by texel.</summary>
+    /// <summary>
+    /// Copies the stored image <paramref name="image"/> into <paramref name="results"/>, texel by texel.
+    /// </summary>
     private void CopyToResults(CommandBuffer commandBuffer, GpuImage image, GpuBuffer results)
     {
         barriers.Image(image, ImageUse.TransferSource);

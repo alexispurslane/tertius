@@ -8,9 +8,10 @@ namespace Tertius.Rendering.Tests;
 /// stores values that lie between two half floats through four paths: a compute shader's imageStore, a fragment
 /// shader's write into a color attachment without a blend, an additive blend into one, and packHalf2x16. One test holds
 /// every path to the spec: each value comes back as one of its two neighboring half floats. The other reports the
-/// rounding of each path into the file that TERTIUS_STORE_ROUNDING_REPORT names, because the test runner shows no output
-/// of a passing test. The report asserts nothing about the driver, so it is a measurement, not a test of the engine: it
-/// skips unless the variable is set, as the GPU calibration does (ARCHITECTURE.md, "Portable Vulkan", holds its table).
+/// rounding of each path into the file that TERTIUS_STORE_ROUNDING_REPORT names, because the test runner shows no
+/// output of a passing test. The report asserts nothing about the driver, so it is a measurement, not a test of the
+/// engine: it skips unless the variable is set, as the GPU calibration does (ARCHITECTURE.md, "Portable Vulkan", holds
+/// its table).
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class StoreRoundingTests
@@ -90,8 +91,8 @@ public sealed class StoreRoundingTests
     }
 
     /// <summary>
-    /// The compute paths on a device of their own: the RGBA16F image that store_rounding_probe.comp writes, as floats, RGBA
-    /// per texel. Case c is texel c.
+    /// The compute paths on a device of their own: the RGBA16F image that store_rounding_probe.comp writes, as floats,
+    /// RGBA per texel. Case c is texel c.
     /// </summary>
     private static float[] ComputeStores()
     {
@@ -104,7 +105,9 @@ public sealed class StoreRoundingTests
         return [.. probe.Results.AsSpan<Half>(4 * Cases).ToArray().Select(half => (float)half)];
     }
 
-    /// <summary>The cases in channel <paramref name="channel"/> of <paramref name="image"/> that hold neither neighbor.</summary>
+    /// <summary>
+    /// The cases in channel <paramref name="channel"/> of <paramref name="image"/> that hold neither neighbor.
+    /// </summary>
     private static List<string> OutsideTheNeighbors(float[] image, int channel)
     {
         List<string> outside = [];
@@ -118,7 +121,9 @@ public sealed class StoreRoundingTests
         return outside;
     }
 
-    /// <summary>Case <paramref name="c"/> of Shaders/store_rounding.glsl: its two neighboring half floats and its value.</summary>
+    /// <summary>
+    /// Case <paramref name="c"/> of Shaders/store_rounding.glsl: its two neighboring half floats and its value.
+    /// </summary>
     private static (float Lower, float Upper, float Value) Case(int c)
     {
         float sign = c >= Cases / 2 ? -1 : 1;
