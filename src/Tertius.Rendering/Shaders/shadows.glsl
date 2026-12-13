@@ -5,42 +5,42 @@
 // The main view's cascade selection is by view depth. Over the last 10% of each cascade the result blends into the next cascade,
 // and the last cascade fades out to fully lit at 2 km, so there are no shadow-map shadows beyond it.
 //
-// Filtering: 4 × 4 hardware-PCF taps one texel apart. Each tap is a bilinear 2 × 2 comparison, so together they
-// cover 5 × 5 texels with a smooth tent-like weight, and reach 2.5 texels from the lookup (ShadowBias.FilterReachTexels).
-// Past a caster's edge the map holds no caster, and the map's edge lies within half a texel of the caster's real edge,
-// so the filter's lit fraction under the real edge is up to DoubtfulLitFraction. So the cascades' sun share is
-// lightOutsideShadow of the lit fraction, 0 up to DoubtfulLitFraction: the blur lies on the lit side of each edge and
-// puts no light inside a shadow (t8-rjno, t1-gout). The tiles compute their filter with exact weights, from nine
-// gathers or from sixteen reads at texel corners (tileLitFraction), and keep the symmetric filter (tileShadow).
+// Filtering: the 4 × 4 bilinear comparisons one texel apart of hardware PCF, which together cover 5 × 5 texels with a
+// smooth tent-like weight, and reach 2.5 texels from the lookup (ShadowBias.FilterReachTexels). Both the cascades and
+// the tiles compute them with exact weights from gathers (filteredCascade, tileLitFraction). Past a caster's edge the
+// map holds no caster, and the map's edge lies within half a texel of the caster's real edge, so the filter's lit
+// fraction under the real edge is up to DoubtfulLitFraction. So the cascades' sun share is lightOutsideShadow of the
+// lit fraction, 0 up to DoubtfulLitFraction: the blur lies on the lit side of each edge and puts no light inside a
+// shadow (t8-rjno, t1-gout). The tiles keep the symmetric filter (tileShadow).
 //
-// Bias, the same model for the cascades and the tiles (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, decision 33), in parts that
-// each scale with the texel size:
-//  - The shadow passes add a slope-scaled depth bias to the casters, ShadowBias.SlopeBias. Every tap compares against
-//    the receiver's own depth, and the filter compares texels up to its reach, 2.5 texels, from the lookup along each
-//    texel axis, so the bias covers the receiver's slope over that reach along an axis. On a slope diagonal to the
-//    texel grid the corner texels lie up to 2.5 texels off along both axes, and Vulkan lets the slope be the larger of
-//    the two axes' slopes, so their comparisons can fall a little short: at most about 2% of the taps at extreme
-//    grazing angles, which the cascades' lit-side rule doubles (ARCHITECTURE.md, "Shadow bias").
-//    No tap compares against the receiver's plane extrapolated toward the light: at a grazing light, that plane passes
-//    under a wall that stands on the receiver, and the taps saw the light past the wall (ter-kn1d).
+// Bias, in parts that each scale with the texel size
+// (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, decision 33, and ARCHITECTURE.md, "Shadow
+// bias"):
+//  - The cascades compare each texel toward the light against the receiver's own plane at that texel's center, and
+//    each texel away from the light against the receiver's own depth (filteredCascade, #235). Toward the light, a
+//    caster thinner than the filter's reach times its slope, such as a slab 2 cm thick on a floor, lies behind that
+//    plane, so it does not shadow its own top. Away from the light, the plane would pass behind a wall that stands
+//    behind a lit floor, so those texels keep the receiver's depth. The casters of the cascades take a small
+//    slope-scaled bias, ShadowBias.CascadeSlopeBias, which keeps a lit floor lit where the filter reaches across its
+//    crease to a sunlit wall, and is too small to move a face past a wall 10 cm thick.
+//  - The tiles' casters take a slope-scaled bias, ShadowBias.SlopeBias, that covers the receiver's slope over the
+//    filter's reach along a texel axis, because every tap of the tiles compares against the receiver's own depth. On a
+//    slope diagonal to the texel grid the corner texels lie up to 2.5 texels off along both axes, and Vulkan lets the
+//    slope be the larger of the two axes' slopes, so their comparisons can fall a little short.
 //  - A normal offset of one texel, scaled by sin(angle to the light), frame.shadowParams.y, which the batcher writes in
-//    every frame for the cascades and the tiles alike, plus half a texel of constant depth bias for the cascades.
+//    every frame for the cascades and the tiles alike, plus half a texel of constant depth bias for the cascades. The
+//    receiver's plane passes through the lookup, so in the cascades the offset also keeps each texel's comparison a
+//    texel's slope clear of the receiver's own face.
 #ifndef TERTIUS_SHADOWS_GLSL
 #define TERTIUS_SHADOWS_GLSL
 
 #include "cube_faces.glsl"
+// The cascade filter reads its texels through linearClamp, as gathers without a comparison.
+#include "brdf.glsl"
 
 // ShaderConstants.TileCornerMeans: whether tileLitFraction reads a tile's texels as sixteen corner means, or as nine
 // gathers.
 layout(constant_id = 11) const bool tileCornerMeans = false;
-
-// The comparison of the cascades' map with a receiver at depth `reference`, at `coordinate` in layer `layer`.
-float cascadeComparison(vec2 coordinate, float layer, float reference)
-{
-    // Explicit zero gradients (mip 0): the calling code branches per pixel, where implicit derivatives are undefined.
-    return textureGrad(sampler2DArrayShadow(shadowCascades, shadowSampler), vec4(coordinate, layer, reference),
-        vec2(0.0), vec2(0.0));
-}
 
 // The bilinear comparisons of the shadow filter along one axis, one texel apart, in the cascades and the tiles. One
 // texel of a straight edge's travel across the filter changes its lit fraction by 1 / FilterTapsPerAxis. A change of it
@@ -48,19 +48,69 @@ float cascadeComparison(vec2 coordinate, float layer, float reference)
 // and the maps' margins; tileLitFraction's reads, written for 4 taps; and CascadeDoubtfulLitFraction in ShadowTests.
 const int FilterTapsPerAxis = 4;
 
-// The lit fraction of the cascade's texels around `coordinate` for a receiver at depth `reference`: the
-// FilterTapsPerAxis × FilterTapsPerAxis bilinear comparisons one texel apart.
-float filteredCascade(vec2 coordinate, float layer, float reference)
+// The steepest receiver plane whose depth the cascade filter extrapolates, as the tangent of the angle between the
+// plane's normal and the light: about 87°, where a receiver takes less than 5% of the light. Measured by a sweep: every
+// shadow test passed from 5 up and without a clamp, and at 2 or less lit ground, a thin slab and a smooth sphere under
+// a low sun took acne (#235).
+const float SteepestReceiverTangent = 20.0;
+
+// The change of reversed depth per texel along the cascade map's x and y of a receiver plane with the world normal
+// `normal`, which faces the light, in the orthographic cascade `viewProj`. The plane's slope is clamped to
+// SteepestReceiverTangent, so a receiver edge-on to the light does not extrapolate without bound.
+vec2 receiverSlope(mat4 viewProj, vec3 normal)
 {
-    vec2 stride = vec2(frame.shadowParams.x);
-    const float center = 0.5 * float(FilterTapsPerAxis - 1);
+    // The rows of an orthographic cascade are perpendicular: x and y across the map, z toward the light.
+    vec3 xRow = vec3(viewProj[0][0], viewProj[1][0], viewProj[2][0]);
+    vec3 yRow = vec3(viewProj[0][1], viewProj[1][1], viewProj[2][1]);
+    vec3 zRow = vec3(viewProj[0][2], viewProj[1][2], viewProj[2][2]);
+    vec3 along = vec3(dot(normal, xRow) / dot(xRow, xRow), dot(normal, yRow) / dot(yRow, yRow),
+        dot(normal, zRow) / dot(zRow, zRow));
+    // A step within the plane moves clip z by −(along.x dx + along.y dy) / along.z, and a texel spans 2 / size of x.
+    vec2 perTexel = -along.xy / max(along.z, 1e-20) * (2.0 * frame.shadowParams.x);
+    // The plane at the steepest tangent changes depth by that tangent times a texel's meters times the depth per meter.
+    float steepest = SteepestReceiverTangent * (2.0 * frame.shadowParams.x / length(xRow)) * length(zRow);
+    float slope = length(perTexel);
+    return slope > steepest ? perTexel * (steepest / slope) : perTexel;
+}
+
+// The lit fraction of the cascade's texels around `coordinate` for a receiver plane at depth `reference` with the
+// change of depth per texel `slope` (receiverSlope): the FilterTapsPerAxis × FilterTapsPerAxis bilinear comparisons
+// one texel apart, computed with exact weights over the 5 × 5 texels (1 − f, 1, 1, 1, f along each axis, f the lookup's
+// place within its texel), as tileLitFraction weighs them. Each texel toward the light compares against the
+// receiver's plane at the texel's center, where the map holds the depth of the caster that covers it. So a caster that
+// lies behind the receiver's plane there never shadows it, however thin it is (#235). Each texel away from the light
+// compares against the receiver's own depth.
+float filteredCascade(vec2 coordinate, float layer, float reference, vec2 slope)
+{
+    float size = 1.0 / frame.shadowParams.x;
+    vec2 corner = coordinate * size - 2.0;
+    vec2 first = floor(corner);
+    vec2 f = corner - first;
+    // The lookup lies at first + 2 + f in texels, so the center of texel first + (i, j) lies i − 1.5 − f from it.
+    float base = reference - dot(slope, f + 1.5);
+    float wx[6] = float[6](1.0 - f.x, 1.0, 1.0, 1.0, f.x, 0.0);
+    float wy[6] = float[6](1.0 - f.y, 1.0, 1.0, 1.0, f.y, 0.0);
     float lit = 0.0;
-    for (int y = 0; y < FilterTapsPerAxis; y++)
+    for (int j = 0; j < 3; j++)
     {
-        for (int x = 0; x < FilterTapsPerAxis; x++)
-            lit += cascadeComparison(coordinate + (vec2(float(x), float(y)) - center) * stride, layer, reference);
+        float upper = 0.0, lower = 0.0;
+        for (int i = 0; i < 3; i++)
+        {
+            // A gather at the shared corner of four texels reads exactly those four: w the upper left, z the upper
+            // right, x the lower left and y the lower right, with the upper row the one of the smaller index.
+            vec2 at = (first + vec2(float(2 * i) + 1.0, float(2 * j) + 1.0)) / size;
+            vec4 g = textureGather(sampler2DArray(shadowCascades, linearClamp), vec3(at, layer), 0);
+            // Reversed depth: a texel lets the light through where the receiver lies as near the light as its caster.
+            // The plane raises the reference only toward the light. Away from the light, past a crease such as the foot
+            // of a wall behind a lit floor, the plane would pass behind the wall and shadow the floor.
+            float r = base + dot(slope, vec2(float(2 * i), float(2 * j)));
+            vec4 plane = max(vec4(r, r + slope.x, r + slope.y, r + slope.x + slope.y), reference);
+            upper += wx[2 * i] * step(g.w, plane.x) + wx[2 * i + 1] * step(g.z, plane.y);
+            lower += wx[2 * i] * step(g.x, plane.z) + wx[2 * i + 1] * step(g.y, plane.w);
+        }
+        lit += wy[2 * j] * upper + wy[2 * j + 1] * lower;
     }
-    return lit / float(FilterTapsPerAxis * FilterTapsPerAxis);
+    return lit * (1.0 / 16.0);
 }
 
 // The largest lit fraction of a lookup that a caster can still cover (t1-gout): one half for the filter's blur, which is
@@ -100,11 +150,13 @@ float sampleCascade(uint set, uint cascade, vec3 position, vec3 geometricNormal,
 {
     float texel = frame.shadowTexel[cascade];
     vec3 lookup = position + geometricNormal * (frame.shadowParams.y * texel * sinTheta);
-    vec4 clip = frame.cascadeSets[set].viewProj[cascade] * vec4(lookup, 1.0);
+    mat4 viewProj = frame.cascadeSets[set].viewProj[cascade];
+    vec4 clip = viewProj * vec4(lookup, 1.0);
     float reference = clip.z + frame.shadowParams.z;
     // ShadowMap.Layer: the layers of a set follow those of the sets before it.
     float layer = float(set * 4u + cascade);
-    return lightOutsideShadow(filteredCascade(clip.xy * 0.5 + 0.5, layer, reference));
+    return lightOutsideShadow(
+        filteredCascade(clip.xy * 0.5 + 0.5, layer, reference, receiverSlope(viewProj, geometricNormal)));
 }
 
 // How far a world position is beyond the shadow maps: 0 where they shadow it, 1 past their end, and a smooth step over
