@@ -30,10 +30,11 @@
 # The claim names the run that may make the lock. The oldest waiter writes it when it finds no lock, next to the lock:
 # the file <lock>.take.<ticket>, with the run's record. Only a run with its claim makes the lock. It removes the claim
 # once its record is in the lock, when it finds a lock, or when it is no longer the oldest waiter. So a run that dies
-# between the mkdir and its record leaves its claim, and a run that dies while it waits for a held lock leaves none. The oldest waiter
-# clears a lock without a complete record when another run's claim is there and every other run's claim names a run
-# that is gone (issue #127). A lock without such a claim stays: a helper before this rule took it, and the helper before
-# ter-r88x holds such a lock. A waiter removes the claim of a run that is gone when it finds a lock with a live record.
+# between the mkdir and its record leaves its claim, and a run that dies while it waits for a held lock leaves none.
+# The oldest waiter clears a lock without a complete record when another run's claim is there and every other run's
+# claim names a run that is gone (issue #127). A lock without such a claim stays: a helper before this rule took it,
+# and the helper before ter-r88x holds such a lock. A waiter removes the claim of a run that is gone when it finds a
+# lock with a live record.
 #
 # The waiters take turns in the order in which they came. Each waiter writes a ticket, a file named by its start time
 # and its process id, into /tmp/tertius-gpu-measure.queue. The ticket holds the waiter's record, so that the liveness
@@ -193,8 +194,9 @@ cannot_write() {
 }
 
 # Takes the lock in the shared mode: it makes the lock and its folder shared, which needs this run's claim, or joins the
-# shared holders while they are fewer than the cap. It fails while an exclusive run holds the lock, while the cap is reached, and while the lock has
-# neither a holder file nor the folder: a run takes it at this moment, or a helper of 93e46dd7f holds it. If the last
+# shared holders while they are fewer than the cap. It fails while an exclusive run holds the lock, while the cap is
+# reached, and while the lock has neither a holder file nor the folder: a run takes it at this moment, or a helper of
+# 93e46dd7f holds it. If the last
 # shared holder removes the folder before this run's record is in it, the write fails, and the run tries again. If no
 # complete record can be written into a folder that stays, the run removes what it made and ends.
 take_shared() {

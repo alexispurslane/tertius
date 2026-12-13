@@ -11,6 +11,7 @@ runs measure on this machine. The tests of the shared record give the Stryker lo
 /tmp/tertius-stryker.lock.
 """
 
+import atexit
 import contextlib
 import os
 import shlex
@@ -95,6 +96,47 @@ def _default_signals():
         signal.signal(sig, signal.SIG_DFL)
 
 
+# The process groups that a bench started and has not ended. A signal ends the test process without the cleanups of
+# unittest, so these groups also end when the test process exits.
+LIVE_GROUPS: set[int] = set()
+
+
+def end_groups(groups: list[int]) -> list[int]:
+    """Kills each process group of `groups` and waits until no process of them runs. Returns the groups that still run
+    after 10 s."""
+    for group in groups:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signal.SIGKILL)
+    still = [group for group in groups if not wait_for(lambda group=group: not group_runs(group))]
+    LIVE_GROUPS.difference_update(groups)
+    return still
+
+
+atexit.register(lambda: end_groups(sorted(LIVE_GROUPS)))
+
+
+def end_on_signals():
+    """Makes SIGTERM and SIGHUP end the test process as Ctrl-C does, so that the exit ends the bench's groups. Python
+    runs no exit handler when one of these signals ends it with the default action. A signal that the process ignores
+    stays ignored."""
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+    for sent in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sent) == signal.SIG_DFL:
+            signal.signal(sent, interrupt)
+
+
+def group_runs(group: int) -> bool:
+    """Whether a process of the process group `group` runs. A zombie has ended: it writes nothing more."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    out = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], capture_output=True, text=True, check=True).stdout
+    return any(fields[0] == str(group) and not fields[1].startswith("Z")
+               for fields in (line.split() for line in out.splitlines()))
+
+
 class Run:
     """One run of a helper whose command holds the GPU until the test lets it go."""
 
@@ -108,7 +150,8 @@ class Run:
                    "held", str(self.started), str(self.release), str(code)]
         mode = ["--shared"] if shared else []
         self.process = subprocess.Popen(["bash", str(helper), *mode, str(self.log), *command], env={**bench.env, **env},
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=_default_signals)
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=_default_signals,
+                                        start_new_session=True)
 
     def holds(self) -> bool:
         return self.started.exists()
@@ -142,6 +185,7 @@ class Bench:
         self.env = {**os.environ, "TERTIUS_GPU_LOCK": str(self.lock), "TERTIUS_GPU_QUEUE": str(self.queue)}
         self.runs: list[Run] = []
         self.processes: list[subprocess.Popen] = []
+        end_on_signals()
         test.addCleanup(self.stop)
 
     def start(self, name: str, helper: Path = HELPER, code: int = 0, env: dict[str, str] | None = None,
@@ -150,7 +194,8 @@ class Bench:
         mode."""
         run = Run(self, name, helper, code, env or {}, shared)
         self.runs.append(run)
-        self.track(run.process)
+        self.processes.append(run.process)
+        LIVE_GROUPS.add(run.process.pid)
         return run
 
     def old_helper(self) -> Path:
@@ -197,7 +242,7 @@ class Bench:
         return ticket
 
     def sleeper(self) -> subprocess.Popen:
-        return self.track(subprocess.Popen(["sleep", "60"]))
+        return self.popen(["sleep", "60"])
 
     def record(self) -> dict[str, str]:
         """The record of the exclusive holder. It has no fields when the lock has no holder file."""
@@ -245,23 +290,30 @@ class Bench:
         """The lock and every renamed copy of it that is still in the folder."""
         return sorted(p.name for p in self.folder.iterdir() if p.name.startswith("lock"))
 
-    def track(self, process: subprocess.Popen) -> subprocess.Popen:
-        """Makes the end of the test kill the process if it still runs."""
+    def popen(self, args: list[str], **options) -> subprocess.Popen:
+        """Starts a process in a process group of its own, which the end of the test kills."""
+        process = subprocess.Popen(args, start_new_session=True, **options)
         self.processes.append(process)
+        LIVE_GROUPS.add(process.pid)
         return process
 
     def stop(self):
+        """Ends every process that the bench started, with every process that they started, before the folder goes. A
+        run that holds the lock first gets its release, so that its helper releases the lock as it would. A helper does
+        not end its children when it is killed. Such a child, for example a shim, could then write into the folder
+        while the cleanup removes it (issues #141 and #269). So the bench kills the process group of each process,
+        and waits until no process of any group runs."""
         for run in self.runs:
             run.release.touch()
         for run in self.runs:
-            try:
-                run.process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                pass
+            if run.holds():
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    run.process.wait(timeout=2)
+        still = end_groups([process.pid for process in self.processes])
         for process in self.processes:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            process.wait()
+        if still:
+            raise AssertionError(f"a process of the groups {still} still runs after their kill")
 
 
 class TheCommandKnowsThatItHoldsTheLock(unittest.TestCase):
@@ -643,8 +695,7 @@ class TheStaleLock(unittest.TestCase):
         logs = [bench.folder / f"waiter-{i}.log" for i in range(2)]
         command = ["bash", "-c", 'echo "start $EPOCHREALTIME" >> "$1"; sleep 0.3; echo "end $EPOCHREALTIME" >> "$1"',
                    "timed", str(times)]
-        waiters = [bench.track(subprocess.Popen(["bash", str(HELPER), str(log), *command], env=bench.env))
-                   for log in logs]
+        waiters = [bench.popen(["bash", str(HELPER), str(log), *command], env=bench.env) for log in logs]
         for waiter in waiters:
             self.assertEqual(waiter.wait(timeout=20), 0)
         kinds = [line.split()[0] for line in times.read_text().splitlines()]
@@ -677,8 +728,8 @@ class TheUnfinishedTake(unittest.TestCase):
     writes its claim next to the lock when it finds no lock, before its mkdir: the file <lock>.take.<ticket> with its
     record. It removes the claim once its record is in the lock, when it finds a lock, or when it is no longer the
     oldest waiter. The oldest waiter clears a lock without a record when another run's claim is there and every other
-    run's claim names a run that is gone (issue #127). A lock without a record and without such a claim stays, because the helper of 93e46dd7f holds such a
-    lock."""
+    run's claim names a run that is gone (issue #127). A lock without a record and without such a claim stays,
+    because the helper of 93e46dd7f holds such a lock."""
 
     def test_the_next_run_takes_a_lock_whose_taker_died_before_its_record(self):
         # The exclusive taker leaves the lock with holder.new, the shared taker leaves the lock empty.
@@ -910,8 +961,8 @@ class TheSharedMode(unittest.TestCase):
         processes = []
         for i, mode in enumerate(modes):
             flag = ["--shared"] if mode == "shared" else []
-            processes.append(bench.track(subprocess.Popen(["bash", str(HELPER), *flag, str(bench.folder / f"{i}.log"),
-                                                           *command, f"{mode}-{i}"], env=bench.env)))
+            processes.append(bench.popen(["bash", str(HELPER), *flag, str(bench.folder / f"{i}.log"), *command,
+                                          f"{mode}-{i}"], env=bench.env))
             time.sleep(0.05)
         for process in processes:
             self.assertEqual(process.wait(timeout=30), 0)
@@ -1312,6 +1363,86 @@ class TheBenchReadsALockThatChangesWhileItReads(unittest.TestCase):
             bench.record()
 
 
+def still_runs(pid: int) -> bool:
+    """Whether the process `pid` runs. A zombie has ended: it writes nothing more."""
+    out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout
+    return out.strip() != "" and not out.strip().startswith("Z")
+
+
+class TheBenchEndsEveryProcessOfItsRuns(unittest.TestCase):
+    """When the bench stops, no process that a run of the test started still runs: not the helper, and not a command or
+    a shim that the helper started. Such a process could write into the bench's folder while the cleanup removes the
+    folder, and the test would fail in its cleanup (issues #141 and #269)."""
+
+    def shim_process(self, bench: Bench, body: str) -> int:
+        """Starts a waiter whose mkdir of the lock runs `body` with the file $pidfile, and returns the pid that the body
+        writes into that file. The body must start a process that outlives the take, or be one."""
+        pidfile = bench.folder / "shim.pid"
+        env = bench.shim("mkdir", f'if [ "$1" = {shlex.quote(str(bench.lock))} ]; then '
+                         f'pidfile={shlex.quote(str(pidfile))}; {body}; fi; exec "$real" "$@"')
+        bench.start("waiter", env=env)
+        self.assertTrue(wait_for(lambda: (read_if_present(pidfile) or "").endswith("\n")))
+        pid = int(pidfile.read_text())
+        self.addCleanup(lambda: still_runs(pid) and os.kill(pid, signal.SIGKILL))
+        return pid
+
+    def test_a_shim_that_runs_when_the_bench_stops_has_ended(self):
+        bench = Bench(self)
+        pid = self.shim_process(bench, 'echo $$ > "$pidfile"; exec sleep 60')
+        bench.stop()
+        self.assertFalse(still_runs(pid))
+
+    def test_a_process_that_a_shim_left_behind_has_ended_when_the_bench_stops(self):
+        bench = Bench(self)
+        pid = self.shim_process(bench, 'sleep 60 & echo $! > "$pidfile"')
+        bench.stop()
+        self.assertFalse(still_runs(pid))
+
+    def test_an_interrupted_test_run_leaves_no_run_behind(self):
+        # A signal ends the test process without the cleanups of unittest, so Bench.stop does not run.
+        script = (
+            "import importlib.util, sys, time, unittest\n"
+            "spec = importlib.util.spec_from_file_location('gpu_lock_tests', sys.argv[1])\n"
+            "tests = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(tests)\n"
+            "class Interrupted(unittest.TestCase):\n"
+            "    def test(self):\n"
+            "        bench = tests.Bench(self)\n"
+            "        holder = bench.start('holder')\n"
+            "        holder.wait_until_it_holds()\n"
+            "        waiter = bench.start('waiter')\n"
+            "        print(holder.process.pid, waiter.process.pid, flush=True)\n"
+            "        time.sleep(60)\n"
+            "unittest.main(argv=['interrupted'])\n")
+        for sent in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sent=sent.name):
+                runner = subprocess.Popen([sys.executable, "-I", "-c", script, __file__], stdout=subprocess.PIPE,
+                                          stderr=subprocess.DEVNULL, text=True, preexec_fn=_default_signals)
+                helpers = [int(pid) for pid in runner.stdout.readline().split()]
+                self.assertEqual(len(helpers), 2)
+                for pid in helpers:
+                    self.addCleanup(lambda pid=pid: still_runs(pid) and os.kill(pid, signal.SIGKILL))
+                runner.send_signal(sent)
+                runner.wait(timeout=20)
+                runner.stdout.close()
+                for pid in helpers:
+                    self.assertTrue(wait_for(lambda pid=pid: not still_runs(pid), timeout=5), f"{pid} still runs")
+
+    def test_the_command_of_a_killed_helper_has_ended_when_the_bench_stops(self):
+        # A test kills the helper to play a run that dies. The command that the helper started keeps running.
+        bench = Bench(self)
+        run = bench.start("holder")
+        run.wait_until_it_holds()
+        command = int(subprocess.run(["pgrep", "-P", str(run.process.pid)], capture_output=True, text=True,
+                                     check=True).stdout.split()[0])
+        self.addCleanup(lambda: still_runs(command) and os.kill(command, signal.SIGKILL))
+        run.process.kill()
+        run.process.wait()
+        self.assertTrue(still_runs(command))
+        bench.stop()
+        self.assertFalse(still_runs(command))
+
+
 # A Stryker lock in a process of its own: it takes the lock at argv[2] and releases it. With argv[3] and argv[4], it
 # makes the file argv[3] once it holds the lock, and it holds the lock until the file argv[4] exists or argv[3]
 # vanishes. A run that stops on a stale lock prints its message and exits with 1.
@@ -1330,8 +1461,8 @@ lock.release()
 print("took")
 """
 
-# A Stryker lock that takes the lock at argv[2] and stops in the rename of its record: it makes the file argv[3] there and
-# sleeps, so that a test can kill it between its mkdir and its record.
+# A Stryker lock that takes the lock at argv[2] and stops in the rename of its record: it makes the file argv[3] there
+# and sleeps, so that a test can kill it between its mkdir and its record.
 PYTHON_STUCK_TAKE = """
 import importlib.util, os, sys, time
 spec = importlib.util.spec_from_file_location("run", sys.argv[1])
@@ -1378,8 +1509,8 @@ class TheSharedRecord(unittest.TestCase):
             process = holder.process
         else:
             held, release = bench.folder / "writer.held", bench.folder / "writer.release"
-            process = bench.track(subprocess.Popen([sys.executable, "-I", "-c", PYTHON_LOCK, str(STRYKER_RUN),
-                                                    str(bench.lock), str(held), str(release)]))
+            process = bench.popen([sys.executable, "-I", "-c", PYTHON_LOCK, str(STRYKER_RUN), str(bench.lock),
+                                   str(held), str(release)])
             self.assertTrue(wait_for(held.exists))
         text = (bench.lock / "holder").read_text()
         if case == "alive":
@@ -1404,14 +1535,14 @@ class TheSharedRecord(unittest.TestCase):
                  claims: list[tuple[str, str]] = ()) -> dict[str, str]:
         """How the GPU helper and the Stryker lock judge a lock that holds the record `text`, each on a copy of its
         own, with the claim files `claims` (ticket name, text) next to it: GONE when the GPU helper takes it or the
-        Stryker lock stops with the command that removes it, HELD when each waits. For an `expected` GONE, both get up to 10 s, so that a slow start on a loaded machine still counts.
-        For an expected HELD, both get SETTLE, the time in which a wrong GONE shows."""
+        Stryker lock stops with the command that removes it, HELD when each waits. For an `expected` GONE, both get up
+        to 10 s, so that a slow start on a loaded machine still counts. For an expected HELD, both get SETTLE, the time
+        in which a wrong GONE shows."""
         gpu, stryker = Bench(self), Bench(self)
         self.lock_with(gpu, text, list(claims))
         self.lock_with(stryker, text, list(claims))
-        python = stryker.track(subprocess.Popen([sys.executable, "-I", "-c", PYTHON_LOCK, str(STRYKER_RUN),
-                                                 str(stryker.lock)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                                text=True))
+        python = stryker.popen([sys.executable, "-I", "-c", PYTHON_LOCK, str(STRYKER_RUN), str(stryker.lock)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         waiter = gpu.start("judge")
         if expected == GONE:
             wait_for(lambda: waiter.holds() and python.poll() is not None)
@@ -1460,7 +1591,8 @@ class TheSharedRecord(unittest.TestCase):
             # A claim without its token is judged by the pid in its name and the start in the file.
             "a partial claim with another start, named by a live pid":
                 ([(f"0000000000000000-{live}", f"pid={live}\nstart={NEVER_STARTED}\n")], GONE),
-            "a partial claim with the start of its live pid": ([(f"0000000000000000-{live}", f"start={start}\n")], HELD),
+            "a partial claim with the start of its live pid":
+                ([(f"0000000000000000-{live}", f"start={start}\n")], HELD),
             "a dead taker's claim beside a live one": ([claim(dead.pid, NEVER_STARTED),
                                                          (f"0000000000000001-{live}", claim(live, start)[1])], HELD),
         }
@@ -1479,8 +1611,8 @@ class TheSharedRecord(unittest.TestCase):
             os.kill(shim, signal.SIGKILL)
         else:
             inside = bench.folder / "inside"
-            process = bench.track(subprocess.Popen([sys.executable, "-I", "-c", PYTHON_STUCK_TAKE, str(STRYKER_RUN),
-                                                    str(bench.lock), str(inside)]))
+            process = bench.popen([sys.executable, "-I", "-c", PYTHON_STUCK_TAKE, str(STRYKER_RUN), str(bench.lock),
+                                   str(inside)])
             self.assertTrue(wait_for(inside.exists))
             process.kill()
             process.wait()
