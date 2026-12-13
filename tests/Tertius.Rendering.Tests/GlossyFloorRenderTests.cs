@@ -141,14 +141,15 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The luminance of each measured frame of the walk, and of its pose settled. When the walk reads the reflection,
-    /// also the screen tracer's reflection history (the slow history) of the walked frame, and the truth of its pose: the
-    /// plain mean of the resolved reflection samples over the settling frames from <see cref="TruthFrom"/>, which no history
-    /// clamps or reprojects.
+    /// also the screen tracer's reflection history (the slow history) of the walked frame and of its settled pose, and the
+    /// truth of its pose: the plain mean of the resolved reflection samples over the settling frames from
+    /// <see cref="TruthFrom"/>, which no history clamps or reprojects.
     /// </summary>
     private sealed record WalkFrames(
         Dictionary<int, float[,]> Walked,
         Dictionary<int, float[,]> Settled,
         Dictionary<int, float[,]> WalkedReflection,
+        Dictionary<int, float[,]> SettledReflection,
         Dictionary<int, float[,]> TrueReflection
     );
 
@@ -166,7 +167,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
-            var frames = new WalkFrames(Walked: [], Settled: [], WalkedReflection: [], TrueReflection: []);
+            var frames = new WalkFrames(
+                Walked: [],
+                Settled: [],
+                WalkedReflection: [],
+                SettledReflection: [],
+                TrueReflection: []
+            );
             Vector3 previous = EyeAt(0);
             for (int frame = 0; frame <= measured[^1]; frame++)
             {
@@ -199,7 +206,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 }
                 frames.Settled[frame] = LuminanceOf(renderer.ReadHdr());
                 if (readsReflection)
+                {
+                    frames.SettledReflection[frame] = LuminanceOf(
+                        renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0))
+                    );
                     frames.TrueReflection[frame] = truth;
+                }
             }
             return frames;
         }
@@ -604,7 +616,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
-            var frames = new WalkFrames(Walked: [], Settled: [], WalkedReflection: [], TrueReflection: []);
+            var frames = new WalkFrames(
+                Walked: [],
+                Settled: [],
+                WalkedReflection: [],
+                SettledReflection: [],
+                TrueReflection: []
+            );
             Vector3 previous = EyeAt(0);
             for (int frame = 0; frame <= MeasuredFrames[^1]; frame++)
             {
@@ -684,6 +702,164 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                 .Average(p => MathF.Max(BoxMean(image: walked, x: p.X, y: p.Y, radius: 7) - trueMeans[p], 0));
             return excess / light;
         });
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The lag on the doorway's moving edges and the grain on its reflection's foot at roughness 0.2 (#300).
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// On the walk at roughness 0.2, the doorway's edges trail no more than main's did before #284 (#300, expected 1):
+    /// the walked reflection history lies no farther from its settled pose (<see cref="DoorEdgeLagOf"/>). A share of the
+    /// surface's place capped at 1/2 made it 0.57 against main's 0.41.
+    /// </summary>
+    [Fact]
+    public void ASmoothFloorsDoorwayEdgesTrailTheWalkNoMoreThanMainsDid()
+    {
+        float lag = DoorEdgeLagOf(Walk(51 / 255f, readsReflection: true));
+        TestReport.Write($"doorway edge lag {lag:F4} at roughness 0.20; main {MainDoorEdgeLag20:F4}");
+        output.WriteLine($"doorway edge lag {lag:F4} at roughness 0.20, main {MainDoorEdgeLag20:F4}");
+        lag.Should().BeLessThanOrEqualTo(MainDoorEdgeLag20, $"main's doorway edges lagged {MainDoorEdgeLag20:F4}");
+    }
+
+    /// <summary>
+    /// On the walk at roughness 0.2, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more
+    /// than main's did before #284 (#300, expected 2): the root mean square of the light less its 5 × 5 mean, over the
+    /// band's mean light.
+    /// </summary>
+    [Fact]
+    public void AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye()
+    {
+        WalkFrames frames = Walk(51 / 255f, readsReflection: true);
+        float grain = MeasuredFrames.Average(frame =>
+        {
+            bool[,] band = FootBandOf(frames.TrueReflection[frame], frame);
+            float[,] walked = frames.Walked[frame];
+            List<(int X, int Y)> pixels = [.. FloorPixels(frame).Where(p => band[p.Y, p.X])];
+            float squares = pixels.Average(p =>
+                MathF.Pow(walked[p.Y, p.X] - BoxMean(image: walked, x: p.X, y: p.Y, radius: 2), 2)
+            );
+            return MathF.Sqrt(squares) / pixels.Average(p => walked[p.Y, p.X]);
+        });
+        TestReport.Write($"doorway foot grain {grain:F4} at roughness 0.20; main {MainFootGrain20:F4}");
+        output.WriteLine($"doorway foot grain {grain:F4} at roughness 0.20, main {MainFootGrain20:F4}");
+        grain.Should().BeLessThanOrEqualTo(MainFootGrain20, $"main's doorway foot grained {MainFootGrain20:F4}");
+    }
+
+    /// <summary>
+    /// Where the rays give the reflection, the sliding block's reflection lets go of its old places within the probes'
+    /// bound <see cref="HeldLagBound"/> (#300). A history that kept its full length while its rays hit the block lagged
+    /// 0.96 frames at roughness 0.1 and 1.41 at 0.2.
+    /// </summary>
+    [Theory]
+    [InlineData(26)]
+    [InlineData(51)]
+    public void TheRaysReflectionOfAMovingBlockLetsGoOfItsOldPlacesWithinTheHold(int roughness255)
+    {
+        float lag = Lags(roughness: roughness255 / 255f, upscaling: false).Reflection;
+        TestReport.Write($"held lag {lag:F2} frames at roughness {roughness255 / 255f:F2}; at most {HeldLagBound:F2}");
+        output.WriteLine($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2} with the hold");
+        lag.Should()
+            .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
+    }
+
+    /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) and foot grain at e0cf1a686, before #284, at roughness 0.2.</summary>
+    private const float MainDoorEdgeLag20 = 0.4068f,
+        MainFootGrain20 = 0.0200f;
+
+    /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
+    private const int DoorMargin = 15;
+
+    /// <summary>
+    /// How many pixels to each side of a lamp's reflection the lamps' streaks reach, which the doorway's edges leave out:
+    /// their light belongs to #290.
+    /// </summary>
+    private const int LampStreakHalfWidth = 30;
+
+    /// <summary>The screen column of the floor point below the doorway's foot at <paramref name="x"/> m across, at <paramref name="frame"/>.</summary>
+    private static int DoorwayColumn(float x, int frame) =>
+        (int)
+            MathF.Round(
+                Gpu.Project(
+                    point: DoorFoot + new Vector3(x, 0, 0) - EyeAt(frame),
+                    cameraRotation: WalkerLook,
+                    width: Width,
+                    height: Height
+                ).X
+            );
+
+    /// <summary>
+    /// The screen column of a lamp's reflection at <paramref name="frame"/>: the mirror image of the lamp's front face's
+    /// middle, <paramref name="x"/> m across.
+    /// </summary>
+    private static int LampColumn(float x, int frame) =>
+        (int)
+            MathF.Round(
+                Gpu.Project(
+                    point: DoorFoot + new Vector3(x, -0.075f, 0.075f) - EyeAt(frame),
+                    cameraRotation: WalkerLook,
+                    width: Width,
+                    height: Height
+                ).X
+            );
+
+    /// <summary>
+    /// Whether column <paramref name="x"/> at <paramref name="frame"/> lies on the doorway's reflection and its side edges,
+    /// within <see cref="DoorMargin"/>, and outside the lamps' streaks.
+    /// </summary>
+    private static bool OnDoorway(int x, int frame) =>
+        x >= DoorwayColumn(-1.2f, frame) - DoorMargin
+        && x <= DoorwayColumn(1.2f, frame) + DoorMargin
+        && new[] { -2.5f, 2.2f }.All(lamp => Math.Abs(x - LampColumn(lamp, frame)) > LampStreakHalfWidth);
+
+    /// <summary>
+    /// The lag of the walked reflection history on the doorway's edges: the mean difference of the walked history from
+    /// the settled history of its pose over the doorway's edge pixels (<see cref="EdgesOf"/>, <see cref="OnDoorway"/>), as
+    /// a share of the truth's mean over the floor.
+    /// </summary>
+    private static float DoorEdgeLagOf(WalkFrames frames)
+    {
+        float sum = 0;
+        int count = 0;
+        float truth = 0;
+        foreach (int frame in MeasuredFrames)
+        {
+            bool[,] edges = EdgesOf(frames.Settled[frame]);
+            foreach ((int x, int y) in FloorPixels().Where(p => edges[p.Y, p.X] && OnDoorway(p.X, frame)))
+            {
+                sum += MathF.Abs(frames.WalkedReflection[frame][y, x] - frames.SettledReflection[frame][y, x]);
+                count++;
+            }
+            truth += FloorPixels().Average(p => frames.TrueReflection[frame][p.Y, p.X]);
+        }
+        return sum / count / (truth / MeasuredFrames.Length);
+    }
+
+    /// <summary>The shares of a column's brightest true light between which the doorway's foot fades.</summary>
+    private const float FootLeast = 0.15f,
+        FootMost = 0.85f;
+
+    /// <summary>How many pixels the foot's band keeps inside each side edge of the doorway's reflection.</summary>
+    private const int FootInset = 6;
+
+    /// <summary>
+    /// The fade at the foot of the doorway's reflection at <paramref name="frame"/>: in the columns of the doorway's
+    /// reflection, <see cref="FootInset"/> pixels inside its side edges, the floor pixels whose true light lies between
+    /// <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's brightest true light on the floor.
+    /// </summary>
+    private static bool[,] FootBandOf(float[,] truth, int frame)
+    {
+        (int top, int bottom) = FloorRows(frame);
+        bool[,] band = new bool[Height, Width];
+        for (int x = DoorwayColumn(-1.2f, frame) + FootInset; x <= DoorwayColumn(1.2f, frame) - FootInset; x++)
+        {
+            float brightest = 0;
+            for (int y = top; y <= bottom; y++)
+                brightest = MathF.Max(brightest, truth[y, x]);
+            for (int y = top; y <= bottom; y++)
+                band[y, x] = truth[y, x] > FootLeast * brightest && truth[y, x] < FootMost * brightest;
+        }
+        return band;
     }
 
     /// <summary>Main's grain off the edges at d5d57e2e3, before #268, at roughness 0.2.</summary>
