@@ -6,9 +6,10 @@ namespace Tertius.Rendering.Tests;
 /// How each path that stores a 32-bit float into a 16-bit float rounds on this driver (ticket t8-69v7, ARCHITECTURE.md,
 /// "Portable Vulkan"). The Vulkan spec lets a conversion to a half float round toward zero or to the nearest. The probe
 /// stores values that lie between two half floats through four paths: a compute shader's imageStore, a fragment
-/// shader's write into a color attachment without a blend, an additive blend into one, and packHalf2x16. The test reports
-/// the rounding of each path into the file that TERTIUS_STORE_ROUNDING_REPORT names, because the test runner shows no
-/// output of a passing test. It asserts nothing about the driver, so it is a measurement, not a test of the engine: it
+/// shader's write into a color attachment without a blend, an additive blend into one, and packHalf2x16. One test holds
+/// every path to the spec: each value comes back as one of its two neighboring half floats. The other reports the
+/// rounding of each path into the file that TERTIUS_STORE_ROUNDING_REPORT names, because the test runner shows no output
+/// of a passing test. The report asserts nothing about the driver, so it is a measurement, not a test of the engine: it
 /// skips unless the variable is set, as the GPU calibration does (ARCHITECTURE.md, "Portable Vulkan", holds its table).
 /// </summary>
 [Collection(GpuCollection.Name)]
@@ -29,11 +30,38 @@ public sealed class StoreRoundingTests
     private const string ReportVariable = "TERTIUS_STORE_ROUNDING_REPORT";
 
     [Fact]
+    public void EachStorePathIntoAHalfFloatImageGivesOneOfTheTwoNeighboringHalfFloats()
+    {
+        // A path that gives a case's value unchanged stores into a 32-bit image and measures no rounding (issue #132).
+        (string Path, float[] Image, int Channel)[] paths = Measure();
+
+        foreach ((string path, float[] image, int channel) in paths)
+            OutsideTheNeighbors(image, channel).Should().BeEmpty($"the {path} stores into a 16-bit float image");
+    }
+
+    [Fact]
     public void EachStorePathIntoAHalfFloatReportsItsRounding()
     {
         string? file = Environment.GetEnvironmentVariable(ReportVariable);
         Assert.SkipWhen(string.IsNullOrEmpty(file), $"Set {ReportVariable} to a file to measure the store paths.");
         ITestOutputHelper output = TestContext.Current.TestOutputHelper!;
+
+        string report = string.Join(
+            "\n",
+            Measure().Select(path => $"{path.Path}: {Rounding(path.Image, path.Channel)}")
+        );
+
+        output.WriteLine(report);
+        File.WriteAllText(file!, report + "\n");
+    }
+
+    /// <summary>
+    /// Stores the cases through the four paths. Gives each path's image, RGBA per pixel with case c in pixel c of the
+    /// first row, and the channel that holds the stored value.
+    /// </summary>
+    private static (string Path, float[] Image, int Channel)[] Measure()
+    {
+        float[] stored = ComputeStores();
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
@@ -42,11 +70,9 @@ public sealed class StoreRoundingTests
         );
         try
         {
-            var compute = ScreenTraceProbe.On(renderer, "store_rounding_probe.comp");
             var fragment = StoreRoundingProbe.On(renderer);
             renderer.Render(Gpu.Snapshot(Vector3.UnitY, starIrradiance: 0), 1f);
 
-            float[] stored = compute.Read();
             (string Path, float[] Image, int Channel)[] paths =
             [
                 ("compute imageStore", stored, 0),
@@ -54,18 +80,51 @@ public sealed class StoreRoundingTests
                 ("additive blend", fragment.ReadBlended(), 0),
                 ("packHalf2x16", stored, 1),
             ];
-            string report = string.Join(
-                "\n",
-                paths.Select(path => $"{path.Path}: {Rounding(path.Image, path.Channel)}")
-            );
-            output.WriteLine(report);
-            File.WriteAllText(file!, report + "\n");
             string.Join("\n", renderer.ValidationMessages).Should().BeEmpty();
+            return paths;
         }
         finally
         {
             renderer.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The compute paths on a device of their own: the RGBA16F image that store_rounding_probe.comp writes, as floats, RGBA
+    /// per texel. Case c is texel c.
+    /// </summary>
+    private static float[] ComputeStores()
+    {
+        using var bench = new CalibrationBench(validation: true);
+        CalibrationProbe probe = bench.HalfImageStore("store_rounding_probe.comp", Cases);
+
+        bench.Run(probe);
+
+        string.Join("\n", bench.Device.Log.Snapshot()).Should().BeEmpty();
+        return [.. probe.Results.AsSpan<Half>(4 * Cases).ToArray().Select(half => (float)half)];
+    }
+
+    /// <summary>The cases in channel <paramref name="channel"/> of <paramref name="image"/> that hold neither neighbor.</summary>
+    private static List<string> OutsideTheNeighbors(float[] image, int channel)
+    {
+        List<string> outside = [];
+        for (int c = 0; c < Cases; c++)
+        {
+            (float lower, float upper, float value) = Case(c);
+            float actual = image[4 * c + channel];
+            if (actual != lower && actual != upper)
+                outside.Add($"{value:R} -> {actual:R}, not {lower:R} or {upper:R}");
+        }
+        return outside;
+    }
+
+    /// <summary>Case <paramref name="c"/> of Shaders/store_rounding.glsl: its two neighboring half floats and its value.</summary>
+    private static (float Lower, float Upper, float Value) Case(int c)
+    {
+        float sign = c >= Cases / 2 ? -1 : 1;
+        float spacing = Spacings[c % 6];
+        float baseValue = Bases[c % 6];
+        return (sign * baseValue, sign * (baseValue + spacing), sign * (baseValue + Shares[c / 6 % 3] * spacing));
     }
 
     /// <summary>
@@ -81,11 +140,8 @@ public sealed class StoreRoundingTests
         List<string> cases = [];
         for (int c = 0; c < Cases; c++)
         {
-            float sign = c >= Cases / 2 ? -1 : 1;
-            float lower = sign * Bases[c % 6];
-            float upper = sign * (Bases[c % 6] + Spacings[c % 6]);
+            (float lower, float upper, float value) = Case(c);
             float share = Shares[c / 6 % 3];
-            float value = sign * (Bases[c % 6] + share * Spacings[c % 6]);
             float actual = image[4 * c + channel];
             float nearest = (float)(Half)value;
             nearestEven &= actual == nearest;
