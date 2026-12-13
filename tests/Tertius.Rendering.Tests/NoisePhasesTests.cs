@@ -41,15 +41,13 @@ public sealed class NoisePhasesTests
         ran.Should().Equal([0, 37, 101, 211, 503], "far-apart prerolls read independent windows of draws");
         readings
             .Should()
-            .Equal(
-                [
-                    new PhaseReading<int>(Preroll: 0, Value: 1),
-                    new PhaseReading<int>(Preroll: 37, Value: 38),
-                    new PhaseReading<int>(Preroll: 101, Value: 102),
-                    new PhaseReading<int>(Preroll: 211, Value: 212),
-                    new PhaseReading<int>(Preroll: 503, Value: 504),
-                ]
-            );
+            .Equal([
+                new PhaseReading<int>(Preroll: 0, Value: 1),
+                new PhaseReading<int>(Preroll: 37, Value: 38),
+                new PhaseReading<int>(Preroll: 101, Value: 102),
+                new PhaseReading<int>(Preroll: 211, Value: 212),
+                new PhaseReading<int>(Preroll: 503, Value: 504),
+            ]);
     }
 
     [Fact]
@@ -75,7 +73,10 @@ public sealed class NoisePhasesTests
     [Fact]
     public void ABoundFromMainIsMainsWorstPhasePlusItsMargin()
     {
-        float bound = NoisePhases.BoundFromMain(mainAtPrerolls: [0.0200f, 0.0211f, 0.0213f, 0.0190f, 0.0205f], margin: 0.0005f);
+        float bound = NoisePhases.BoundFromMain(
+            mainAtPrerolls: [0.0200f, 0.0211f, 0.0213f, 0.0190f, 0.0205f],
+            margin: 0.0005f
+        );
 
         bound.Should().BeApproximately(0.0218f, 1e-7f, "main's worst phase reads 0.0213");
     }
