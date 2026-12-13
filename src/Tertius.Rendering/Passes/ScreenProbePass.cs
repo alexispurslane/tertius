@@ -402,32 +402,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Begin(context);
 
         frameIndex++;
-        var push = new ScreenProbePush
-        {
-            TopLevel = scene.TopLevel,
-            Instances = scene.Instances,
-            ProbeRecords = records[parity].Address,
-            LastRecords = records[1 - parity].Address,
-            Harmonics = harmonicsBuffer.Address,
-            Points = points.Address,
-            Coverage = coverage.Address,
-            KeptShares = keptShares.Address,
-            Moved = movedCells.Address,
-            PixelLight = pixelLight.Address,
-            History = histories[parity].Address,
-            LastHistory = histories[1 - parity].Address,
-            Counts = counts[parity].Address,
-            LastCounts = counts[1 - parity].Address,
-            Holds = holds[parity].Address,
-            LastHolds = holds[1 - parity].Address,
-            ProbesX = probesX,
-            ProbesY = probesY,
-            FrameIndex = frameIndex,
-            Cache = UsesCache ? CacheTable.Address : 0,
-            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
-            Claims = claims.Address,
-        };
-
+        ScreenProbePush push = PushOf(parity: parity, probesX: probesX, probesY: probesY);
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
         context.TimeStep("placement");
 
@@ -461,6 +436,34 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         RecordPixels(context: context, push: ref push, extent: extent);
     }
+
+    // The push constants of this frame's dispatches, before the steps that set their own fields.
+    private ScreenProbePush PushOf(int parity, uint probesX, uint probesY) =>
+        new()
+        {
+            TopLevel = scene.TopLevel,
+            Instances = scene.Instances,
+            ProbeRecords = records[parity].Address,
+            LastRecords = records[1 - parity].Address,
+            Harmonics = harmonicsBuffer.Address,
+            Points = points.Address,
+            Coverage = coverage.Address,
+            KeptShares = keptShares.Address,
+            Moved = movedCells.Address,
+            PixelLight = pixelLight.Address,
+            History = histories[parity].Address,
+            LastHistory = histories[1 - parity].Address,
+            Counts = counts[parity].Address,
+            LastCounts = counts[1 - parity].Address,
+            Holds = holds[parity].Address,
+            LastHolds = holds[1 - parity].Address,
+            ProbesX = probesX,
+            ProbesY = probesY,
+            FrameIndex = frameIndex,
+            Cache = UsesCache ? CacheTable.Address : 0,
+            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
+            Claims = claims.Address,
+        };
 
     // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
     // a place whose cells the cache lacks, gives the probes' rays no light from the cache. Each frame then adds about one
@@ -892,8 +895,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
+
+        BindImages();
+        Contract.Ensures(BindsOpenShare());
+    }
+
+    // Writes the probes' set's images: the surface test, the motion and contact occlusion's two images, or the empty
+    // ones when the renderer makes no contact occlusion.
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(boundShare), nameof(boundAlbedo))]
+    private void BindImages()
+    {
         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
         layouts.WriteStorageImage(set: set, binding: 1, image: targets.Motion);
+
         boundShare = contact?.OpenShare ?? emptyShare;
         layouts.WriteStorageImage(
             set: set,
@@ -906,7 +920,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             binding: DescriptorLayouts.ScreenProbeSetBlockerAlbedoBinding,
             image: boundAlbedo
         );
-        Contract.Ensures(BindsOpenShare());
     }
 
     /// <summary>Checks the invariant in the class remarks.</summary>
