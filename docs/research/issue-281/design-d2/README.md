@@ -41,6 +41,15 @@ test read 0.0124 to 0.0134, D 0.019 and D + A 0.008: the eye's order. The path t
 `media/foot-test-region-main-D-DA-r20.png` and `media/foot-test-region-main-DA-r20-band.png` crop the test's frames and
 band: D's walk shows vertical streaks, main's coarse blotches, and D + A is the smoothest.
 
+The orchestrator accepted the plateau normalization. The test's bound at 0.2, 0.25 and 0.3 is now a lock: the foot
+grains no more than D2's worst phase at 0.2 on 042e68342, 0.0131 (`AGlossyFloorsDoorwayFootGrainsNoMoreThanDesignD2Did`
+`UnderAWalkingEye`). The lock guards against regression. It does not claim that the grain is gone:
+
+- At 0.25 the foot's fine grain is still a visible fault, where main's probes show a smooth fan.
+- The footprint's ray count (`FootprintBlocks` in `screen_trace_resolve.comp`) decides how far the resolve reduces it
+  (section 8).
+- The plain walk videos at 0.2 and 0.25 stay part of the check.
+
 ## 3. The 0.25 contact edge (6.29 px against 5.94)
 
 The cause is main's #292 "known share" in the probes' filter, harmonics and integrate. #300 is not the cause.
@@ -99,7 +108,7 @@ At roughness 0.2:
 | 1. walk shards | at most 16 | 4/8/3 | 11/12/18 | pass (main fails phase 2) |
 | 1. still shards | at most 16 | 1/2/2 | 1/2/2 | pass |
 | 1. fringe mottle | at most 0.0742 | 0.0710/0.0570/0.0601 | 0.0343/0.0379/0.0376 | pass |
-| 2. foot grain (test) | main, 0.0078 | 0.0123/0.0124/0.0131 | 0.0072/0.0078/0.0078 | fail |
+| 2. foot grain (test) | main, 0.0078 (now the lock 0.0131) | 0.0123/0.0124/0.0131 | 0.0072/0.0078/0.0078 | fail against main, the lock since |
 | 3. side edge, rays' history, walk (test) | 10.1 to 11.6 px | 10.70 | 10.77 | pass |
 | 3. left edge, composite, frame 100 (measure.py) walk / still | 10.1 to 11.6 px | 11.0 / 11.7 | 14.2 / 14.9 | walk pass, still 0.1 px wider |
 | 3. lamps' 10 % halo, rays' history, walk | 266 ± 15 % | 242 | | pass |
@@ -114,7 +123,7 @@ At roughness 0.25:
 | 1. walk shards | at most 16 | 5/5/3 | 0/3/14 | pass |
 | 1. still shards | at most 16 | 0/2/0 | 2/1/3 | pass |
 | 1. fringe mottle | at most 0.0742 | 0.0477/0.0411/0.0445 | 0.0477/0.0545/0.0548 | pass |
-| 2. foot grain (test) | main, 0.0008 | 0.0072/0.0072/0.0077 | 0.0007 | fail |
+| 2. foot grain (test) | main, 0.0008 (now the lock 0.0131) | 0.0072/0.0072/0.0077 | 0.0007 | fail against main, the lock since |
 | far edge | at most 28.38 px | 28.19 | 28.19 | pass |
 | contact edge | at most 5.94 px | 6.08 | 6.08 | fail on both (section 3) |
 | held lag of the moving block | at most 1.0 | 0.57 | 0.84 | pass |
