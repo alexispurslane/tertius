@@ -34,15 +34,14 @@ internal enum ImageUse
 
     /// <summary>
     /// Read and written as a storage image in a compute shader, as the screen tracer uses its images and the
-    /// environment prefilter writes the specular map, and sampled in the same dispatch, as a pyramid's build samples the
-    /// level below the one that it writes.
+    /// environment prefilter writes the specular map, and sampled in the same dispatch.
     /// </summary>
     StorageCompute,
 
     /// <summary>Read and written as a storage image in a fragment shader, as the ambient pass adds to the diffuse image.</summary>
     StorageFragment,
 
-    /// <summary>Sampled or fetched in a compute shader in the General layout, as the trace reads the pyramids.</summary>
+    /// <summary>Sampled or fetched in a compute shader in the General layout, as contact occlusion reads the pixel slabs.</summary>
     SampledComputeGeneral,
     TransferSource,
     TransferDestination,
@@ -132,8 +131,8 @@ internal static class ResourceUses
                 AccessFlags2.ShaderSampledReadBit
             ),
             // Storage images are read and written only in the General layout. Both storage bits, so that any two storage
-            // uses get a barrier: each pass of the screen tracer reads what the one before it wrote. The sampled bit, so that the
-            // barrier between two levels of a pyramid makes the last write visible to the next level's sampled read.
+            // uses get a barrier: each pass of the screen tracer reads what the one before it wrote. The sampled bit, so that a
+            // barrier makes the last storage write visible to a later sampled read in the same layout.
             ImageUse.StorageCompute => new(
                 ImageLayout.General,
                 PipelineStageFlags2.ComputeShaderBit,

@@ -1,4 +1,5 @@
 #version 460
+#define TERTIUS_REFLECTION_RAYS
 // Each pixel's reflection ray, traced as the tracer traces it (traceFrom), against the direction that its draw gives
 // through the blue-noise mask and through pcg3d alone: r 1 where the ray takes the mask's direction, g 1 where it takes
 // pcg3d's, and b 1 where the pixel starts a reflection ray. A pixel that starts none holds 0 in b.

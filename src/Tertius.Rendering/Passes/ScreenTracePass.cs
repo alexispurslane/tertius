@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
@@ -9,28 +8,25 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
     private readonly VulkanDevice device;
     private readonly DescriptorLayouts layouts;
     private readonly ScreenTraceImages images;
-    private readonly ScreenTrace setting;
     private readonly ShaderConstants constants;
     private readonly Pipeline pipeline;
-    private readonly ScreenProbePass? probes;
+    private readonly Func<RaySceneReads>? rays;
 
     public ScreenTraceKernel(
         VulkanDevice device,
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
         ScreenTraceImages images,
-        ScreenTrace setting,
         ShaderConstants constants,
         string name,
         string shader,
-        ScreenProbePass? probes = null
+        Func<RaySceneReads>? rays = null
     )
     {
         this.device = device;
-        this.probes = probes;
+        this.rays = rays;
         this.layouts = layouts;
         this.images = images;
-        this.setting = setting;
         this.constants = constants;
         Name = name;
         pipeline = new ComputePipelineDesc
@@ -67,9 +63,8 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             passSet: images.Sets[context.History.Parity]
         );
         var push = ScreenTracePushConstants.Of(
-            trace: setting,
             frame: context.History,
-            rays: probes?.Reads ?? RaySceneReads.None
+            rays: rays?.Invoke() ?? RaySceneReads.None
         );
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
@@ -152,17 +147,12 @@ internal sealed class ScreenTraceLeavingLightPass(ScreenTraceKernel kernel, Scre
     }
 
     /// <summary>
-    /// The hit light's resources: the leaving light pass writes it at every pixel that a walk can hit, by the pyramid's
-    /// finest level, from this frame's direct light, the last frame's light of both signals and the environment's
-    /// closed form.
+    /// The hit light's resources: the leaving light pass writes it at every pixel that shows a surface, from this
+    /// frame's direct light, the last frame's light of both signals and the environment's closed form.
     /// </summary>
     private void DeclareHitLight(FrameContext context)
     {
         BarrierBatch barriers = context.Barriers;
-        barriers.Image(
-            context.Targets.Pyramid?.Finest ?? throw new UnreachableException("The tracer reads the pyramid."),
-            ImageUse.SampledComputeGeneral
-        );
         kernel.DeclareHistories(barriers, context.History.Parity, slow: false);
         barriers.Image(context.Targets.DirectDiffuse, ImageUse.StorageCompute);
         barriers.Image(context.Targets.DirectSpecular, ImageUse.StorageCompute);
@@ -174,12 +164,8 @@ internal sealed class ScreenTraceLeavingLightPass(ScreenTraceKernel kernel, Scre
     public override void Dispose() => kernel.Dispose();
 }
 
-internal sealed class ScreenTraceRaysPass(
-    ScreenTraceKernel kernel,
-    ScreenTraceImages images,
-    OwnRayDispatch ownRays,
-    bool hardwareReflections
-) : RenderPass
+internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceImages images, OwnRayDispatch ownRays)
+    : RenderPass
 {
     public override string Name => kernel.Name;
 
@@ -195,21 +181,12 @@ internal sealed class ScreenTraceRaysPass(
     private void DeclareRays(FrameContext context)
     {
         BarrierBatch barriers = context.Barriers;
-        RenderTargets targets = context.Targets;
-        PyramidImages pyramid = targets.Pyramid ?? throw new UnreachableException("The tracer reads the pyramid.");
-        barriers.Image(pyramid.Image, ImageUse.SampledComputeGeneral);
-        barriers.Image(pyramid.Finest, ImageUse.SampledComputeGeneral);
-
         // A miss reads the exposure and the environment map.
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
         ScreenTraceKernel.DeclareEnvironment(context);
-        // A hardware reflection's hit that the screen does not show is lit with the shadow maps, as a probe ray's hit is
-        // (ScreenProbePass).
-        if (hardwareReflections)
-        {
-            barriers.Image(context.Shadows.Image, ImageUse.SampledFragmentCompute);
-            context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledFragmentCompute);
-        }
+        // A ray's hit that the screen does not show is lit with the shadow maps, as a probe ray's hit is (ScreenProbePass).
+        barriers.Image(context.Shadows.Image, ImageUse.SampledFragmentCompute);
+        context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledFragmentCompute);
 
         foreach (GpuImage image in (GpuImage[])[images.BlockLight, images.BlockRay, images.OwnLight, images.OwnRay])
             barriers.Image(image, ImageUse.StorageCompute);

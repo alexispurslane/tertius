@@ -32,13 +32,13 @@ public sealed class ResourceUsesTests
     }
 
     [Fact]
-    public void AStorageUseInAComputeShaderAlsoSamplesSoAPyramidLevelSeesTheLevelThatTheDispatchBeforeWrote() =>
+    public void AStorageUseInAComputeShaderAlsoSamplesSoADispatchSeesWhatTheDispatchBeforeWroteAsAStorageImage() =>
         ResourceUses
             .Describe(ImageUse.StorageCompute)
             .Access.Should()
             .HaveFlag(
                 AccessFlags2.ShaderSampledReadBit,
-                "each build of a pyramid level samples the level below, which the dispatch before wrote as a storage image"
+                "a dispatch may sample what the dispatch before wrote as a storage image"
             );
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class ResourceUsesTests
     {
         ResourceState sampled = ResourceUses.Describe(ImageUse.SampledComputeGeneral);
 
-        sampled.Layout.Should().Be(ImageLayout.General, "the pyramids live in General, where their builds write them");
+        sampled.Layout.Should().Be(ImageLayout.General, "the pixel slabs live in General, where their pass writes them");
         sampled.Stages.Should().Be(PipelineStageFlags2.ComputeShaderBit);
         sampled.Access.Should().Be(AccessFlags2.ShaderSampledReadBit);
     }

@@ -38,11 +38,18 @@ internal struct ScreenProbePush
 /// <summary>
 /// What a shader other than the probes' needs to read the ray scene through ray_hit.glsl in this frame: the top level and
 /// the instance table of <see cref="RayScenePass"/>, and the probes' hash grid cache (0 without it) with the frame index
-/// that picks its parity. <see cref="None"/> holds zeros, for a renderer without the probes.
+/// that picks its parity. <see cref="None"/> holds zeros, for a pass that traces no ray.
 /// </summary>
 internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, ulong Cache, uint FrameIndex)
 {
     public static RaySceneReads None => default;
+
+    /// <summary>
+    /// The reads of <paramref name="scene"/> in this frame: with <paramref name="probes"/>, their cache and frame index
+    /// (<see cref="ScreenProbePass.Reads"/>); without them, no cache, and frame index 0, which nothing reads.
+    /// </summary>
+    public static RaySceneReads Of(RayScenePass scene, ScreenProbePass? probes) =>
+        probes?.Reads ?? new(TopLevel: scene.TopLevel, Instances: scene.Instances, Cache: 0, FrameIndex: 0);
 }
 
 /// <summary>
@@ -559,7 +566,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The ray scene and the cache as this frame's probes read them, for the passes after this one in the frame: the
-    /// screen tracer's hardware reflections.
+    /// screen tracer's reflection rays.
     /// </summary>
     public RaySceneReads Reads =>
         new(

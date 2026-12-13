@@ -26,10 +26,13 @@ public sealed class ShaderConstantsTests
             [ShaderConstants.ReflectionSharingPrototypeId] = False,
             [ShaderConstants.ContactOcclusionOnId] = False,
         },
+        // The rays light a hit that the screen does not show as the probes' rays do (ray_hit.glsl).
         ["screen_trace_block_rays.comp"] = new()
         {
             [ShaderConstants.MaxTraceRoughnessId] = new(Type: "float", Default: BitConverter.SingleToUInt32Bits(0.5f)),
             [ShaderConstants.EnvironmentMapId] = False,
+            [ShaderConstants.DropsFibersId] = False,
+            [ShaderConstants.TileCornerMeansId] = False,
         },
         // A face's surfaces only sample their material: the light pass of the face holds the lights' constants.
         ["environment_face.frag"] = new()

@@ -41,11 +41,8 @@ namespace Tertius.Rendering;
 /// <item><term>environment levels</term><description>four level views of the radiance map or the specular map as storage
 /// images. One per dispatch of the map's mips and of its specular levels with the map on, which the pool holds for the
 /// largest map, rewritten when the map's images grow.</description></item>
-/// <item><term>pyramid level</term><description>set 3 of <see cref="PyramidLayout"/>: the level that one dispatch of a
-/// pyramid's build reads and the level that it writes. One per level of the depth pyramid, and one for its finest level,
-/// rewritten on resize.</description></item>
-/// <item><term>pyramid tail</term><description>set 3 of <see cref="PyramidTailLayout"/> for the tail of a pyramid's build: the
-/// mip before the tail and the tail's mips. One per pyramid, rewritten on resize.</description></item>
+/// <item><term>pixel slab</term><description>set 3 of <see cref="PixelSlabLayout"/>: the back share as a sampled image and
+/// the pixel slabs as a storage image (<see cref="PixelSlabPass"/>). One, rewritten on resize.</description></item>
 /// <item><term>scatter</term><description>set 3 of <see cref="ScatterLayout"/>: the diffuse image, the row image and the
 /// HDR image as storage images, and the kernel as a uniform buffer, for the skin scatter's passes. One, allocated under
 /// <see cref="SeparableSubsurface"/> and rewritten on resize.</description></item>
@@ -64,14 +61,14 @@ namespace Tertius.Rendering;
 /// the last device depth as sampled images (<see cref="TemporalSignal"/>). Its bindings are numbered: 0 to 10, 11, the
 /// sample age, with the light age, and 12 with an instrumentation. One per part and parity, rewritten on
 /// resize.</description></item>
-/// <item><term>screen trace</term><description>set 3 of <see cref="ScreenTraceLayout"/>: the depth pyramid's finest
-/// level and its bounds as sampled images, the tracer's inputs and outputs as storage images, the own-ray list of each
+/// <item><term>screen trace</term><description>set 3 of <see cref="ScreenTraceLayout"/>: from binding 2, the
+/// tracer's inputs and outputs as storage images, the own-ray list of each
 /// kind, and the hit light as a storage image (<see cref="ScreenTraceImages"/>). One per parity of the drawn frames, rewritten on resize.</description></item>
 /// <item><term>light</term><description>set 3 of <see cref="CompositeLayout"/>: the direct light's two images and the two
 /// indirect signals' slow histories, plus the existing specular sample for the opt-in reflection footprint, as storage images for the fragment stage (<see cref="CompositePass"/>),
 /// and the open share at binding 6 (<see cref="ContactOcclusionPass"/>). One, rewritten on resize.</description></item>
-/// <item><term>contact occlusion</term><description>set 3 of <see cref="ContactOcclusionLayout"/>: the depth pyramid's
-/// finest level as a sampled image, and the surface test image, the motion target, the last and this frame's open share
+/// <item><term>contact occlusion</term><description>set 3 of <see cref="ContactOcclusionLayout"/>: the pixel
+/// slabs as a sampled image, and the surface test image, the motion target, the last and this frame's open share
 /// histories, the composite's open share and the fresh shares as storage images (<see cref="ContactOcclusionPass"/>). Two,
 /// one per parity of the drawn frames, rewritten on resize.</description></item>
 /// <item><term>face surface</term><description>set 3 of <see cref="FaceLightLayout"/>: the surface record of an
@@ -81,7 +78,7 @@ namespace Tertius.Rendering;
 /// Every pass that draws meshes or reads the G-buffer uses <see cref="SceneLayout"/>, so sets 0 and 1 stay bound
 /// across pipeline changes. <see cref="ImpostorLayout"/>, <see cref="CompositeLayout"/> and
 /// <see cref="FaceLightLayout"/> add set 3 and are compatible with it for sets 0 to 2. The
-/// compute layouts of the depth pyramid, <see cref="PyramidLayout"/>, of the screen tracer, <see cref="ScreenTraceLayout"/>,
+/// compute layouts of the pixel slabs, <see cref="PixelSlabLayout"/>, of the screen tracer, <see cref="ScreenTraceLayout"/>,
 /// of the accumulator and of the skin scatter, <see cref="ScatterLayout"/>, take sets 0 to 2 too, whose bindings that their
 /// shaders read include the compute stage (https://github.com/alexispurslane/tertius/wiki/screen-space-reflections, "Descriptor sets").
 /// </summary>
@@ -98,8 +95,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The storage images of a contact occlusion set: the surface test image, the motion target, the last and this frame's
-    /// histories, the composite's open share, the fresh shares and the blockers' albedo. Binding 0, the depth pyramid's
-    /// finest level, is sampled.
+    /// histories, the composite's open share, the fresh shares and the blockers' albedo. Binding 0, the pixel slabs, is
+    /// sampled.
     /// </summary>
     private const uint ContactOcclusionStorageImages = 7;
 
@@ -134,8 +131,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     public const uint LightSetBlockerAlbedoBinding = LightSetOpenShareBinding + 1;
 
-    /// <summary>The sampled images of a screen tracer set: the depth pyramid's finest level and its bounds.</summary>
-    private const uint ScreenTraceSampledImages = 2;
+    /// <summary>The first binding of a screen tracer set, whose bindings 0 and 1 are free.</summary>
+    private const uint ScreenTraceFirstBinding = 2;
 
     /// <summary>
     /// The storage images of a screen tracer set: the direct light's two images, the surface test image, the motion target,
@@ -239,15 +236,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The binding of this frame's kept positions in the deform set.</summary>
     public const uint DeformKeptPositionsBinding = 5;
 
-    /// <summary>The pyramids of the screen tracer: the depth pyramid (<see cref="PyramidImages"/>).</summary>
-    public const uint Pyramids = 1;
-
-    /// <summary>
-    /// The pyramid level sets of the largest pyramids: levels 1 to 14, for a 16,384 px side
-    /// (<see cref="DepthPyramid.MaxLevels"/>), and the finest level, of each pyramid.
-    /// </summary>
-    public const uint PyramidLevelSets = Pyramids * (DepthPyramid.MaxLevels + 1);
-
     /// <summary>
     /// The levels sets of the largest map in each generation of its images (<see cref="EnvironmentChain.Capacities"/>):
     /// one per dispatch of the downsample of its radiance map and of its eye-independent light cube, one per dispatch of
@@ -323,7 +311,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         (MeterSet, ExposureSet) = CreateExposureSetLayouts();
         (EnvironmentPrefilterSet, EnvironmentLevelsSet) = CreateEnvironmentSetLayouts(EnvironmentSampler);
-        (PyramidLevelSet, PyramidTailSet) = CreatePyramidSetLayouts();
+        PixelSlabSet = CreatePixelSlabSetLayout();
         DeformSet = CreateDeformSetLayout();
         ScatterSet = CreateScatterSetLayout();
         ShadowBoundsSet = CreateShadowBoundsSetLayout();
@@ -342,8 +330,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         (
             ExposureLayout,
             EnvironmentPrefilterLayout,
-            PyramidLayout,
-            PyramidTailLayout,
+            PixelSlabLayout,
             DeformLayout,
             ScatterLayout,
             ShadowBoundsLayout
@@ -443,7 +430,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The impostor atlas: color and depth offset (2D arrays) and <see cref="AtlasSampler"/>.</summary>
     public DescriptorSetLayout AtlasSet { get; }
 
-    /// <summary>Trilinear filtering, clamped to the edge, for the impostor atlas and the trace's reads of the pyramids.</summary>
+    /// <summary>Trilinear filtering, clamped to the edge, for the impostor atlas.</summary>
     public Sampler AtlasSampler { get; }
 
     /// <summary>
@@ -497,28 +484,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public PipelineLayout EnvironmentPrefilterLayout { get; }
 
     /// <summary>
-    /// The level that one dispatch of a pyramid's build reads, a sampled image (binding 0), and the level that it writes,
-    /// a storage image (binding 1), for the compute stage.
+    /// The back share, a sampled image (binding 0), and the pixel slabs, a storage image (binding 1), for the compute
+    /// stage (Shaders/pixel_slab.comp).
     /// </summary>
-    public DescriptorSetLayout PyramidLevelSet { get; }
+    public DescriptorSetLayout PixelSlabSet { get; }
 
-    /// <summary>
-    /// The mip before a pyramid's tail, a sampled image (binding 0), and the tail's mips, an array of
-    /// <see cref="PyramidTail.Mips"/> storage images (binding 1), for the compute stage.
-    /// </summary>
-    public DescriptorSetLayout PyramidTailSet { get; }
-
-    /// <summary>
-    /// Sets 0 to 2 of <see cref="SceneLayout"/>, a pyramid level set and <see cref="PyramidTailPushConstants"/>, for the
-    /// pyramid builds' dispatches of one level, which read no push constants.
-    /// </summary>
-    public PipelineLayout PyramidLayout { get; }
-
-    /// <summary>
-    /// <see cref="PyramidLayout"/> with the pyramid tail set in place of the level set, for a tail. Its push constants
-    /// are the same, so the scene sets that the builds bind stay bound across the two layouts.
-    /// </summary>
-    public PipelineLayout PyramidTailLayout { get; }
+    /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/> and the pixel slab set, with no push constants.</summary>
+    public PipelineLayout PixelSlabLayout { get; }
 
     /// <summary>
     /// Set 3 of <see cref="ScatterLayout"/>: the diffuse image, the row image and the HDR image as storage images (bindings 0
@@ -564,7 +536,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public PipelineLayout SurfaceTestLayout { get; }
 
     /// <summary>
-    /// Set 3 of <see cref="ContactOcclusionLayout"/>: the depth pyramid's finest level (binding 0, sampled), and as storage
+    /// Set 3 of <see cref="ContactOcclusionLayout"/>: the pixel slabs (binding 0, sampled), and as storage
     /// images the surface test image (1), the motion target (2), the last frame's open share history (3), this frame's (4),
     /// the composite's open share (5) and this draw's fresh shares (6) (Shaders/contact_occlusion.comp).
     /// </summary>
@@ -596,8 +568,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public PipelineLayout AccumulateLayout { get; }
 
     /// <summary>
-    /// The images and lists of the screen tracer for the compute stage, in the bindings of screen_trace.glsl: 0 the depth
-    /// pyramid's finest level and 1 its bounds, sampled, then 2 to 16 storage images and 17 and 18 the own-ray lists.
+    /// The images and lists of the screen tracer for the compute stage, in the bindings of screen_trace.glsl: from 2 on,
+    /// the storage images, the own-ray list, the light age's images, the hit light and the sample's spread.
     /// </summary>
     public DescriptorSetLayout ScreenTraceSet { get; }
 
@@ -636,9 +608,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     public DescriptorSet AllocateEnvironmentLevelsSet() => Allocate(pool, EnvironmentLevelsSet, null);
 
-    public DescriptorSet AllocatePyramidLevelSet() => Allocate(pool, PyramidLevelSet, null);
-
-    public DescriptorSet AllocatePyramidTailSet() => Allocate(pool, PyramidTailSet, null);
+    public DescriptorSet AllocatePixelSlabSet() => Allocate(pool, PixelSlabSet, null);
 
     public DescriptorSet AllocateDeformSet() => Allocate(pool, DeformSet, null);
 
@@ -760,7 +730,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public void WriteStorageImage(DescriptorSet set, uint binding, GpuImage image) =>
         WriteStorageImage(set: set, binding: binding, view: image.View);
 
-    /// <summary>Writes a view of a storage image in the General layout, such as one mip of a pyramid.</summary>
+    /// <summary>Writes a view of a storage image in the General layout, such as one mip of an image.</summary>
     public void WriteStorageImage(DescriptorSet set, uint binding, ImageView view) =>
         WriteStorageImage(set: set, binding: binding, arrayElement: 0, view: view);
 
@@ -910,7 +880,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private DescriptorSetLayout CreateGBufferSetLayout(Sampler shadowSampler)
     {
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
-        // Compute shaders read the G-buffer: the depth pyramid's builds, the screen tracer and the accumulator.
+        // Compute shaders read the G-buffer: the pixel slabs, the screen tracer and the accumulator.
         const ShaderStageFlags shading = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;
         // The screen probes' hit lighting (issue #223) reads the cascades and the tiles in a compute shader.
         const ShaderStageFlags shadows = graphics | ShaderStageFlags.ComputeBit;
@@ -1001,14 +971,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     }
 
     /// <summary>
-    /// The pipeline layouts of the compute passes: the exposure, the environment map's prefilter, the depth pyramid, the
+    /// The pipeline layouts of the compute passes: the exposure, the environment map's prefilter, the pixel slabs, the
     /// deformation, the skin scatter and the shadow bounds.
     /// </summary>
     private (
         PipelineLayout Exposure,
         PipelineLayout EnvironmentPrefilter,
-        PipelineLayout Pyramid,
-        PipelineLayout PyramidTail,
+        PipelineLayout PixelSlab,
         PipelineLayout Deform,
         PipelineLayout Scatter,
         PipelineLayout ShadowBounds
@@ -1022,13 +991,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             sets: [EnvironmentPrefilterSet, EnvironmentLevelsSet],
             name: "environment prefilter layout"
         );
-        PipelineLayout pyramid = ComputeLayout<PyramidTailPushConstants>(
-            sets: [FrameSet, TextureSet, GBufferSet, PyramidLevelSet],
-            name: "pyramid layout"
-        );
-        PipelineLayout pyramidTail = ComputeLayout<PyramidTailPushConstants>(
-            sets: [FrameSet, TextureSet, GBufferSet, PyramidTailSet],
-            name: "pyramid tail layout"
+        PipelineLayout pixelSlab = CreatePipelineLayout(
+            sets: [FrameSet, TextureSet, GBufferSet, PixelSlabSet],
+            push: null,
+            name: "pixel slab layout"
         );
         // The deform set alone, so its compute stage sees six storage buffers, within the ten that the scene layout
         // already needs of every device.
@@ -1042,7 +1008,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             sets: [ShadowBoundsSet],
             name: "shadow bounds layout"
         );
-        return (exposure, environmentPrefilter, pyramid, pyramidTail, deform, scatter, shadowBounds);
+        return (exposure, environmentPrefilter, pixelSlab, deform, scatter, shadowBounds);
     }
 
     /// <summary>A layout of <paramref name="sets"/> whose one push constant range is a <typeparamref name="TPush"/> for the compute stage.</summary>
@@ -1074,10 +1040,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
             new(DescriptorType.Sampler, 3 * frames + 3 + EnvironmentPrefilterSets + glowSourceSets),
             // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
-            // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
-            // set, one for each pyramid's tail set, two for each prefilter set (the radiance map and the eye-independent
-            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, two for
-            // each screen tracer set, one for the face surface set and four for the key fill tiles set.
+            // specular map and the irradiance cube, one per glow source set, two for the meter set, one for the pixel
+            // slab set, two for each prefilter set (the radiance map and the eye-independent
+            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, one for
+            // the face surface set and four for the key fill tiles set.
             new(
                 DescriptorType.SampledImage,
                 21
@@ -1086,16 +1052,14 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 6 * frames
                     + glowSourceSets
                     + 2
-                    + PyramidLevelSets
-                    + Pyramids
+                    + 1
                     + 2 * EnvironmentPrefilterSets
                     + 1
                     + 2 * SurfaceTestSets
                     + ContactOcclusionSets
                     + SignalSetSampledImages * SignalSets
-                    + ScreenTraceSampledImages * ScreenTraceSets
             ),
-            // Two for the meter set, one per pyramid level set, each tail set's mips, four per environment levels
+            // Two for the meter set, one for the pixel slab set, four per environment levels
             // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
             // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
             // plus the open share and the blockers' albedo for the light set, and the screen tracer's storage images
@@ -1105,8 +1069,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     private uint SharedStorageImageCount() =>
         2
-        + PyramidLevelSets
-        + Pyramids * PyramidTail.Mips
+        + 1
         + 4 * EnvironmentLevelsSets
         + 3
         + 1
@@ -1124,17 +1087,16 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     {
         uint frames = framesInFlight;
         // The frame sets, the deform sets, the G-buffer, post, atlas, face surface, meter, exposure, prefilter, scatter,
-        // shadow bounds, key fill tiles and light sets, the glow source sets, the pyramid level sets, each pyramid's tail
-        // set, the environment levels sets, the surface test sets, the signal sets, the screen tracer sets and the filter
+        // shadow bounds, key fill tiles and light sets, the glow source sets, the pixel slab set, the
+        // environment levels sets, the surface test sets, the signal sets, the screen tracer sets and the filter
         // sets. The tracer's sets exist even with the tracer off: they cost nothing per frame.
         SetPool shared = CreatePool(
             sizes: SharedPoolSizes(frames, glowSourceSets),
             maxSets: 2 * frames
                 + 11
                 + EnvironmentPrefilterSets
-                + Pyramids
                 + glowSourceSets
-                + PyramidLevelSets
+                + 1
                 + EnvironmentLevelsSets
                 + SurfaceTestSets
                 + ContactOcclusionSets
@@ -1216,26 +1178,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         );
     }
 
-    /// <summary>The layouts of the pyramid level set and the pyramid tail set, whose bindings the compute stage reads.</summary>
-    private (DescriptorSetLayout Level, DescriptorSetLayout PyramidTail) CreatePyramidSetLayouts()
+    /// <summary>The layout of the pixel slab set, whose bindings the compute stage reads.</summary>
+    private DescriptorSetLayout CreatePixelSlabSetLayout()
     {
-        Span<DescriptorSetLayoutBinding> level =
+        Span<DescriptorSetLayoutBinding> bindings =
         [
             Image(binding: 0, stages: ShaderStageFlags.ComputeBit),
             StorageImage(binding: 1),
         ];
-        Span<DescriptorSetLayoutBinding> tail =
-        [
-            Image(binding: 0, stages: ShaderStageFlags.ComputeBit),
-            StorageImage(binding: 1) with
-            {
-                DescriptorCount = PyramidTail.Mips,
-            },
-        ];
-        return (
-            CreateLayout(bindings: level, name: "pyramid level set"),
-            CreateLayout(bindings: tail, name: "pyramid tail set")
-        );
+        return CreateLayout(bindings: bindings, name: "pixel slab set");
     }
 
     /// <summary>The layout of the deform set: <see cref="DeformSetStorageBuffers"/> storage buffers for the compute stage.</summary>
@@ -1360,29 +1311,28 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The layout of the screen tracer set (<see cref="ScreenTraceSet"/>).</summary>
     private DescriptorSetLayout CreateScreenTraceSetLayout()
     {
-        const uint lists = ScreenTraceSampledImages + ScreenTraceStorageImages;
+        const uint lists = ScreenTraceFirstBinding + ScreenTraceStorageImages;
         // The bindings before the hit light, which sits at ScreenTraceHitLightBinding.
-        int beforeHitLight = (int)(lists + ScreenTraceStorageBuffers + ScreenTraceAgeImages);
+        uint beforeHitLight = lists + ScreenTraceStorageBuffers + ScreenTraceAgeImages;
         Span<DescriptorSetLayoutBinding> bindings =
             stackalloc DescriptorSetLayoutBinding[
-                beforeHitLight + (int)(ScreenTraceHitLightImages + ScreenTraceSpreadImages)
+                (int)(beforeHitLight - ScreenTraceFirstBinding + ScreenTraceHitLightImages + ScreenTraceSpreadImages)
             ];
-        for (uint binding = 0; binding < ScreenTraceSampledImages; binding++)
-            bindings[(int)binding] = Image(binding: binding, stages: ShaderStageFlags.ComputeBit);
-        for (uint binding = ScreenTraceSampledImages; binding < lists; binding++)
-            bindings[(int)binding] = StorageImage(binding);
+        int count = 0;
+        for (uint binding = ScreenTraceFirstBinding; binding < lists; binding++)
+            bindings[count++] = StorageImage(binding);
         for (uint binding = lists; binding < lists + ScreenTraceStorageBuffers; binding++)
-            bindings[(int)binding] = new(
+            bindings[count++] = new(
                 binding: binding,
                 descriptorType: DescriptorType.StorageBuffer,
                 descriptorCount: 1,
                 stageFlags: ShaderStageFlags.ComputeBit
             );
         for (uint binding = lists + ScreenTraceStorageBuffers; binding < beforeHitLight; binding++)
-            bindings[(int)binding] = StorageImage(binding);
-        bindings[beforeHitLight] = StorageImage(ScreenTraceHitLightBinding);
+            bindings[count++] = StorageImage(binding);
+        bindings[count++] = StorageImage(ScreenTraceHitLightBinding);
         if (ScreenTraceSpreadImages > 0)
-            bindings[beforeHitLight + 1] = StorageImage(ScreenTraceSpreadBinding);
+            bindings[count] = StorageImage(ScreenTraceSpreadBinding);
         return CreateLayout(bindings: bindings, name: "screen trace set");
     }
 
@@ -1457,7 +1407,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private DescriptorSetLayout CreateFrameSetLayout(Sampler linearClamp, Sampler environment)
     {
         const ShaderStageFlags graphics = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
-        // Compute shaders read these bindings: the depth pyramid's builds, the screen tracer and the accumulator read the
+        // Compute shaders read these bindings: the pixel slabs, the screen tracer and the accumulator read the
         // frame constants, the tables and the exposure, and the screen probes' ray hits read the materials and the
         // material sampler (ray_hit.glsl).
         const ShaderStageFlags graphicsAndCompute = graphics | ShaderStageFlags.ComputeBit;
