@@ -69,6 +69,112 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
     private int? allocationsBeforeFailure;
     private bool disposed;
 
+    // Research hook of #8: the live allocations by name, and the peak of the reserved device memory.
+    private static readonly string? reportPath = Environment.GetEnvironmentVariable("TERTIUS_MEMORY_REPORT");
+    private readonly Dictionary<(ulong Memory, ulong Offset), Record> records = [];
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    private ulong liveBytes;
+    private ulong reservedBytes;
+    private ulong peakReserved;
+    private ulong peakLive;
+    private double peakSeconds;
+    private long sequence;
+    private long peakSequence;
+    private Record[] peakRecords = [];
+    private static readonly System.Text.Json.JsonSerializerOptions ReportJson = new() { WriteIndented = true };
+
+    private sealed record Record(
+        string Name,
+        string Usage,
+        ulong Size,
+        int Type,
+        bool Dedicated,
+        ulong Memory,
+        ulong Offset,
+        long Sequence,
+        double Seconds
+    );
+
+    private void Track(in MemoryAllocation granted, MemoryUsage usage, int type, string name)
+    {
+        if (reportPath is null)
+            return;
+        sequence++;
+        records[(granted.Memory.Handle, granted.Offset)] = new(
+            Name: name,
+            Usage: usage.ToString(),
+            Size: granted.Size,
+            Type: type,
+            Dedicated: granted.Owner is Dedicated,
+            Memory: granted.Memory.Handle,
+            Offset: granted.Offset,
+            Sequence: sequence,
+            Seconds: clock.Elapsed.TotalSeconds
+        );
+        liveBytes += granted.Size;
+        if (reservedBytes > peakReserved || (reservedBytes == peakReserved && liveBytes > peakLive))
+        {
+            peakReserved = reservedBytes;
+            peakLive = liveBytes;
+            peakSeconds = clock.Elapsed.TotalSeconds;
+            peakSequence = sequence;
+            peakRecords = [.. records.Values];
+        }
+    }
+
+    private void Untrack(in MemoryAllocation allocation)
+    {
+        if (reportPath is null)
+            return;
+        if (records.Remove((allocation.Memory.Handle, allocation.Offset), out Record? gone))
+            liveBytes -= gone.Size;
+        if (allocation.Owner is Dedicated)
+            reservedBytes -= allocation.Size;
+    }
+
+    private void WriteReport()
+    {
+        if (reportPath is null)
+            return;
+        PhysicalDeviceMemoryProperties types = memory.Types;
+        var typeRows = new List<object>();
+        for (int i = 0; i < types.MemoryTypeCount; i++)
+            typeRows.Add(
+                new
+                {
+                    Index = i,
+                    Flags = types.MemoryTypes[i].PropertyFlags.ToString(),
+                    Heap = types.MemoryTypes[i].HeapIndex,
+                }
+            );
+        var heaps = new List<object>();
+        for (int i = 0; i < types.MemoryHeapCount; i++)
+            heaps.Add(
+                new
+                {
+                    Index = i,
+                    types.MemoryHeaps[i].Size,
+                    Flags = types.MemoryHeaps[i].Flags.ToString(),
+                }
+            );
+        var report = new
+        {
+            PeakReserved = peakReserved,
+            PeakLive = peakLive,
+            PeakSeconds = peakSeconds,
+            PeakSequence = peakSequence,
+            TotalAllocations = sequence,
+            Blocks = blocks.Select(b => new { b.Type, b.Linear, Memory = b.Memory.Handle }).ToArray(),
+            Types = typeRows,
+            Heaps = heaps,
+            Live = peakRecords.OrderByDescending(r => r.Size).ToArray(),
+        };
+        File.WriteAllText(
+            reportPath,
+            System.Text.Json.JsonSerializer.Serialize(report, ReportJson)
+        );
+    }
+
     /// <summary>An allocator over the memory of <paramref name="device"/>.</summary>
     public DeviceAllocator(VulkanDevice device)
         : this(new VulkanDeviceMemory(device)) { }
@@ -142,6 +248,7 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
                         requirements.Size > BlockSize / 2
                             ? AllocateDedicated(size: requirements.Size, type: type, name: name)
                             : AllocateInBlock(requirements: requirements, type: type, linear: linear);
+                    Track(granted: granted, usage: usage, type: type, name: name);
                     // A GpuOnly allocation in mapped memory hides the address, so that a CPU access fails on every driver.
                     return usage == MemoryUsage.GpuOnly ? granted.WithoutAddress() : granted;
                 }
@@ -267,6 +374,7 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
     {
         lock (gate)
         {
+            Untrack(allocation);
             switch (allocation.Owner)
             {
                 case Block block:
@@ -302,6 +410,7 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
         if (size > properties.MemoryHeaps[(int)heapIndex].Size)
             throw new VulkanException("vkAllocateMemory", Result.ErrorOutOfDeviceMemory);
         DeviceMemory allocated = memory.Allocate(size, (uint)type);
+        reservedBytes += size;
         pointer = null;
         if (IsHostVisible(type))
         {
@@ -343,6 +452,7 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
             if (disposed)
                 return;
             disposed = true;
+            WriteReport();
             // Unmapping is implicit in vkFreeMemory.
             foreach (Block block in blocks)
                 memory.Free(block.Memory);
