@@ -755,13 +755,14 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// On the walk, the fade at the doorway reflection's foot (<see cref="FootBandOf"/>) grains no more than main's did
-    /// (#300, expected 2; #281): the root mean square of the walked frame's error against the settled mean of its pose,
-    /// less the error's 5 × 5 mean, over the band's settled mean light. The error leaves out the true picture's own fine
-    /// structure. The test first read the walked frame's light less its own 5 × 5 mean, and the settled picture alone
-    /// gave most of that reading: 0.0230 of D + A's 0.0238 and 0.0300 of main 1b6a83776's 0.0338 at roughness 0.2. So the
-    /// old reading ranked main's blotched foot near D's streaked foot, and failed D + A, whose foot looked finer than
-    /// main's, against a bound that main itself then exceeded. <paramref name="main"/> is main 1b6a83776's grain, the
-    /// largest of its three noise phases (docs/research/issue-281/design-d2).
+    /// (#300, expected 2; #281): the root mean square of the walked light less its 5 × 5 mean over the band, as a share of
+    /// the reflection's full light above the fade (the plateau, <see cref="FootBandOf"/>). The path trace's own fade
+    /// gives 0.4 of main's reading (docs/research/issue-281/design-d2), so the reading is grain, not the picture. The test
+    /// first divided by the band's own mean light, and a foot brighter than the path trace's then read as less grainy:
+    /// D's band was 15 % brighter than the path trace's and main's 11 % darker, and the test read D's foot as main's,
+    /// where the eye and the path trace see D's foot twice as grainy. Its bound was main's at e0cf1a686, which main
+    /// 1b6a83776 exceeded. A reading against the settled mean of the pose missed grain that a long history keeps into the
+    /// settled frames. <paramref name="main"/> is main 1b6a83776's grain, the largest of its three noise phases.
     /// </summary>
     [Theory]
     [InlineData(51, MainFootGrain20)]
@@ -779,17 +780,13 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <summary>The grain of <see cref="AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye"/> at <paramref name="frame"/>.</summary>
     private static float FootGrainOf(WalkFrames frames, int frame)
     {
-        float[,] mean = frames.SettledMean[frame];
-        bool[,] band = FootBandOf(mean, frame);
-        float[,] error = new float[Height, Width];
-        for (int y = 0; y < Height; y++)
-        for (int x = 0; x < Width; x++)
-            error[y, x] = frames.Walked[frame][y, x] - mean[y, x];
+        bool[,] band = FootBandOf(frames.SettledMean[frame], frame, out float plateau);
+        float[,] walked = frames.Walked[frame];
         List<(int X, int Y)> pixels = [.. FloorPixels(frame).Where(p => band[p.Y, p.X])];
         float squares = pixels.Average(p =>
-            MathF.Pow(error[p.Y, p.X] - BoxMean(image: error, x: p.X, y: p.Y, radius: 2), 2)
+            MathF.Pow(walked[p.Y, p.X] - BoxMean(image: walked, x: p.X, y: p.Y, radius: 2), 2)
         );
-        return MathF.Sqrt(squares) / pixels.Average(p => mean[p.Y, p.X]);
+        return MathF.Sqrt(squares) / plateau;
     }
 
     /// <summary>
@@ -816,9 +813,9 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     /// Main 1b6a83776's foot grain (<see cref="FootGrainOf"/>) at roughness 0.2, 0.25 and 0.3: the largest of its three
     /// noise phases.
     /// </summary>
-    private const float MainFootGrain20 = 0.0263f,
-        MainFootGrain25 = 0.0025f,
-        MainFootGrain30 = 0.0026f;
+    private const float MainFootGrain20 = 0.0134f,
+        MainFootGrain25 = 0.0007f,
+        MainFootGrain30 = 0.0007f;
 
     /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
     private const int DoorMargin = 15;
@@ -898,22 +895,27 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The fade at the foot of the doorway's reflection at <paramref name="frame"/>: in the columns of the doorway's
     /// reflection, <see cref="FootInset"/> pixels inside its side edges, the floor pixels whose settled light
-    /// (<paramref name="truth"/>) lies between <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's brightest
-    /// settled light on the floor. The settled picture's own fade gives the band at every roughness, also where the rays
-    /// give no light.
+    /// (<paramref name="settled"/>) lies between <see cref="FootLeast"/> and <see cref="FootMost"/> of the column's
+    /// brightest settled light on the floor. The settled picture's own fade gives the band at every roughness, also where
+    /// the rays give no light. <paramref name="plateau"/> is the mean of the columns' brightest settled light.
     /// </summary>
-    private static bool[,] FootBandOf(float[,] truth, int frame)
+    private static bool[,] FootBandOf(float[,] settled, int frame, out float plateau)
     {
         (int top, int bottom) = FloorRows(frame);
         bool[,] band = new bool[Height, Width];
+        float sum = 0;
+        int columns = 0;
         for (int x = DoorwayColumn(-1.2f, frame) + FootInset; x <= DoorwayColumn(1.2f, frame) - FootInset; x++)
         {
             float brightest = 0;
             for (int y = top; y <= bottom; y++)
-                brightest = MathF.Max(brightest, truth[y, x]);
+                brightest = MathF.Max(brightest, settled[y, x]);
             for (int y = top; y <= bottom; y++)
-                band[y, x] = truth[y, x] > FootLeast * brightest && truth[y, x] < FootMost * brightest;
+                band[y, x] = settled[y, x] > FootLeast * brightest && settled[y, x] < FootMost * brightest;
+            sum += brightest;
+            columns++;
         }
+        plateau = sum / columns;
         return band;
     }
 
